@@ -762,9 +762,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           </div>
         )}
 
-        <div className="w-full py-2 flex justify-center shrink-0">{insightsEntry}</div>
-
-        <div className="w-full py-2 border-b border-mail-border flex justify-center shrink-0">
+        <div className="w-full py-2 flex justify-center shrink-0">
           <button
             type="button"
             data-testid="sidebar-scheduled-btn-collapsed"
@@ -781,6 +779,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             )}
           </button>
         </div>
+
+        <div className="w-full py-2 border-b border-mail-border flex justify-center shrink-0">{insightsEntry}</div>
 
         {/* Account icons */}
         <SidebarViews collapsed onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
@@ -1062,6 +1062,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             <span className="text-xs text-mail-text-muted">{scheduledPending}</span>
           )}
         </button>
+        {insightsEntry}
         <SidebarViews onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
         <section className={`sidebar-account-section ${useSwitcher ? 'sidebar-switcher-section' : ''}`} aria-label={t('workspace.accounts')}>
           {useSwitcher ? <>
@@ -1090,7 +1091,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
               </button>
               {!unifiedInbox && activeAccount && <BackupStatusIcon accountId={activeAccount.id} onClick={onOpenBackup} />}
             </div>
-            {insightsEntry}
             {!unifiedInbox && renderAccountNotice(activeAccount)}
             <BackupIndicator onOpenBackup={onOpenBackup} />
           </> : <>
@@ -1101,7 +1101,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             <div className="sidebar-account-list" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
               {nestedFolders && unifiedInbox && !unifiedGroup && renderFolderSelector()}
-              {insightsEntry}
               <AccountSections sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup}
                 renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox) : undefined}
                 renderAccount={account => <React.Fragment key={account.id}>

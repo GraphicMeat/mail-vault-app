@@ -315,4 +315,14 @@ describe('Insights workspace entry', () => {
     fireEvent.click(button);expect(open).toHaveBeenCalledOnce();
     expect(useMailStore.getState().activeMailbox).toBe('INBOX');
   });
+  it.each([
+    ['list','stacked',false],['tagcloud','stacked',false],['list','split',false],['list','switcher',false],['list','stacked',true],
+  ])('sits directly below Scheduled in %s / %s / collapsed %s', (style,layout,collapsed) => {
+    useSettingsStore.setState({sidebarStyle:style,sidebarLayout:layout,sidebarCollapsed:collapsed});
+    render(<Sidebar onOpenInsights={() => {}} />);
+    const scheduled = screen.getByTestId(collapsed ? 'sidebar-scheduled-btn-collapsed' : 'sidebar-scheduled-btn');
+    const insights = screen.getByTestId('open-insights');
+    const row = el => collapsed ? el.parentElement : el;
+    expect(row(scheduled).nextElementSibling).toBe(row(insights));
+  });
 });
