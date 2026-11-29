@@ -216,6 +216,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   // runs 10 minutes from it). Only mail sent after the first is read for the code.
   const [codeAsk, setCodeAsk] = useState({ email: null, since: 0, startedAt: 0 });
   const [code, setCode] = useState('');
+  // The daemon is still looking for the mail (false once its 10 minutes ran out or it stopped).
+  const [codeLookingFor, setCodeLookingFor] = useState(false);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState(null);
 
@@ -456,6 +458,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       setCodeFor(email);
       setCode('');
       // The daemon looks for the mail from here on, also once this window is gone.
+      setCodeLookingFor(true);
       void startSigninWatch(ask);
     } catch (e) {
       setCodeError(e instanceof BillingRateLimitError
@@ -502,7 +505,10 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     await verifyRef.current(email, found);
   }, []);
   useEffect(() => onSigninWatch(({ email, state } = {}) => {
-    if (state === 'found' && email && email === codeForRef.current) void takeCode(email);
+    if (!email || email !== codeForRef.current) return;
+    if (state === 'found') void takeCode(email);
+    // Out of time, or stopped from another window: the code can still be typed or asked again.
+    if (state === 'expired' || state === 'stopped') setCodeLookingFor(false);
   }), [takeCode]);
   // A watch started in another window, or before Settings last closed, carries on here.
   useEffect(() => {
@@ -511,6 +517,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       if (gone || !watch?.email || !(watch.active || watch.found) || codeForRef.current) return;
       setCodeAsk({ email: watch.email, since: watch.since, startedAt: watch.startedAt });
       setCodeFor(watch.email);
+      setCodeLookingFor(!!watch.active);
       codeForRef.current = watch.email;
       if (watch.found) void takeCode(watch.email);
     });
@@ -660,7 +667,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           <form className="mt-3 space-y-2" data-testid="billing-code-form"
             onSubmit={e => { e.preventDefault(); handleVerifyCode(); }}>
             <p className="text-xs text-mail-text-muted">{t('settings.billing.codeSent', { email: pa(codeFor, 'email') })}</p>
-            <p className="text-xs text-mail-text-muted">{t('settings.billing.codeLooking')}</p>
+            {codeLookingFor && <p className="text-xs text-mail-text-muted">{t('settings.billing.codeLooking')}</p>}
             <div className="flex gap-2">
               <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={12}
                 aria-label={t('settings.billing.code')} placeholder={t('settings.billing.code')}

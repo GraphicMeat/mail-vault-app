@@ -102,8 +102,17 @@ pub(crate) fn stop(state: &DaemonState) -> bool {
     true
 }
 
+/// A found code works 10 minutes from the latest request; after that it is dropped unclaimed.
+fn drop_stale(state: &DaemonState, slot: &mut Option<Watch>) {
+    if slot.as_ref().is_some_and(|w| !w.active && state.clock.now_ms() - w.started_at > CODE_TTL_MS) {
+        slot.take();
+    }
+}
+
 pub(crate) fn status(state: &DaemonState) -> Value {
-    match &*lock(&state.signin_watch.watch) {
+    let mut slot = lock(&state.signin_watch.watch);
+    drop_stale(state, &mut slot);
+    match &*slot {
         Some(w) => json!({"email": w.email, "since": w.since, "startedAt": w.started_at, "active": w.active, "found": w.code.is_some()}),
         None => Value::Null,
     }
@@ -112,6 +121,7 @@ pub(crate) fn status(state: &DaemonState) -> Value {
 /// The found code for `email`, once.
 pub(crate) fn claim(state: &DaemonState, email: &str) -> Option<String> {
     let mut slot = lock(&state.signin_watch.watch);
+    drop_stale(state, &mut slot);
     let watch = slot.as_mut().filter(|w| w.email.eq_ignore_ascii_case(email))?;
     let code = watch.code.take();
     if code.is_some() && !watch.active {
@@ -168,22 +178,34 @@ async fn run(state: Arc<DaemonState>, generation: u64, accounts: Vec<Value>, sin
     }
 }
 
-/// An app RPC, answered by the handler the app's own call would reach, with
-/// the daemon's token put in first.
+/// An app RPC, answered by the handler the app's own call would reach, the
+/// way `handle_request` does: the daemon's token put in first, the connection
+/// shown on Network Activity as the account, and a refused token noted so the
+/// next look refreshes it.
 async fn call(state: &Arc<DaemonState>, method: &str, mut params: Value) -> Result<Value, String> {
-    let injected = crate::oauth_tokens::inject(state, method, &mut params).await;
-    if let Some(refusal) = injected.refusal {
+    let crate::oauth_tokens::Injection { injected, refusal } = crate::oauth_tokens::inject(state, method, &mut params).await;
+    if let Some(refusal) = refusal {
         return Err(refusal);
     }
-    let resp = if method.starts_with("graph_") {
-        crate::handlers::graph::route(state, method, &params, json!(0)).await
-    } else {
-        crate::handlers::imap::route(state, method, &params, json!(0)).await
-    }
-    .ok_or_else(|| format!("{method} not routed"))?;
+    let email = params["accountEmail"].as_str().or_else(|| params["account"]["email"].as_str()).unwrap_or("").to_string();
+    let route = async {
+        if method.starts_with("graph_") {
+            crate::handlers::graph::route(state, method, &params, json!(0)).await
+        } else {
+            crate::handlers::imap::route(state, method, &params, json!(0)).await
+        }
+    };
+    let resp = if email.is_empty() { route.await } else { mailvault_core::net_activity::with_account(email, route).await };
+    let resp = resp.ok_or_else(|| format!("{method} not routed"))?;
     match resp.error {
-        Some(e) => Err(e.message),
-        None => Ok(resp.result.unwrap_or(Value::Null)),
+        Some(e) => {
+            crate::oauth_tokens::note_refusal(state, &injected, &e.message);
+            Err(e.message)
+        }
+        None => {
+            crate::oauth_tokens::note_accepted(state, &injected);
+            Ok(resp.result.unwrap_or(Value::Null))
+        }
     }
 }
 
@@ -337,6 +359,19 @@ mod tests {
         assert_eq!(rpc(&s, "message.signin_watch.claim", json!({"email": "Payer@mock.test"})).await["code"], "806375");
         assert_eq!(rpc(&s, "message.signin_watch.claim", json!({"email": "payer@mock.test"})).await["code"], Value::Null);
         assert_eq!(rpc(&s, "message.signin_watch.status", json!({})).await, Value::Null);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_found_code_nobody_claimed_is_dropped_once_it_has_expired() {
+        let s = st();
+        s.clock.set(1_800_000_000_000);
+        fake(&s, 1, "806375");
+        let mut rx = s.events.subscribe();
+        rpc(&s, "message.signin_watch.start", start_params(&s, "payer@mock.test")).await;
+        assert_eq!(event(&mut rx).await["state"], "found");
+        s.clock.advance(11 * 60_000);
+        assert_eq!(rpc(&s, "message.signin_watch.status", json!({})).await, Value::Null);
+        assert_eq!(rpc(&s, "message.signin_watch.claim", json!({"email": "payer@mock.test"})).await["code"], Value::Null);
     }
 
     #[tokio::test(flavor = "multi_thread")]

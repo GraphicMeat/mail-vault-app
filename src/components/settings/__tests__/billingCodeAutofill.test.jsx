@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/api', () => ({ sendNotification: vi.fn().mockResolvedValue(undefined) }));
 const billing = {
@@ -113,6 +113,16 @@ describe('Billing code sign-in fills the code in', () => {
     watch.claimSigninCode.mockResolvedValue('806375');
     render(<BillingSettings />);
     await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+  });
+
+  it('stops saying it is looking once the 10 minutes are up, and keeps the form for typing', async () => {
+    render(<BillingSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
+    await screen.findByTestId('billing-code-form');
+    screen.getByText(/checking your Inbox and Spam/i);
+    await act(async () => { await tellWindows({ email: 'payer@mock.test', state: 'expired' }); });
+    expect(screen.queryByText(/checking your Inbox and Spam/i)).toBeNull();
+    screen.getByTestId('billing-code-form');
   });
 
   it('a code the other window claimed is not tried here', async () => {

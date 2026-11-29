@@ -48,6 +48,7 @@
     "search-index-progress",
     "send-server-append-complete",
     "settings-changed",
+    "signin-code-watch",
     "snooze",
     "sync-owner",
     "tags-assigned",

@@ -45,14 +45,17 @@ describe('useDetachedSettings', () => {
   });
 
   it('brings the open Settings window forward instead of opening another', async () => {
-    const { result } = renderHook(() => useDetachedSettings({ closeSettings: vi.fn(), payload: () => ({}) }));
+    const closeSettings = vi.fn();
+    const { result } = renderHook(() => useDetachedSettings({ closeSettings, payload: () => ({}) }));
     expect(await result.current.focusDetached()).toBe(false);
     await act(() => result.current.detach({}));
     existing = { setFocus: focus };
     expect(await result.current.focusDetached()).toBe(true);
     expect(focus).toHaveBeenCalled();
+    closeSettings.mockClear();
     await act(() => result.current.detach({}));
     expect(invoke).toHaveBeenCalledTimes(1);
+    expect(closeSettings).toHaveBeenCalled();
     // Closed by the user: Settings opens in the main window again.
     act(() => result.current.forget());
     expect(await result.current.focusDetached()).toBe(false);

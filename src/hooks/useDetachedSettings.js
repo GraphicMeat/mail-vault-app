@@ -27,7 +27,8 @@ export function useDetachedSettings({ closeSettings, payload }) {
   }, [openWindow]);
 
   const detach = useCallback(async request => {
-    if (await focusDetached()) return;
+    // Already in its own window (a page asked for opened a copy here): move there.
+    if (await focusDetached()) { closeSettings(); return; }
     const token = crypto.randomUUID();
     let stopReady;
     try {

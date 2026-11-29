@@ -844,7 +844,7 @@ function App() {
             onDelete={({ uid, accountId, mailbox }) => useMailStore.getState().deleteEmailFromServer(uid, { accountId, mailboxOverride: mailbox })}
           />
           <AbdPill />
-          {settingsMinimized && <SettingsBubble location={settingsLocation} onRestore={openSettings}
+          {settingsMinimized && <SettingsBubble location={settingsLocation} onRestore={() => openSettingsHere()}
             onClose={() => useUnsavedStore.getState().leave(closeSettings)} />}
           {composeWindows.filter(w => w.minimized).map(w => {
             const data = composeSessionData(w);
