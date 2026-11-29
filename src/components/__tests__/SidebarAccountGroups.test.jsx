@@ -84,6 +84,15 @@ describe('sidebar account groups', () => {
     fireEvent.click(within(work()).getByRole('button', { name: 'Expand Work' }));
     expect(within(work()).getByRole('button', { name: /Bob/ })).toBeTruthy();
   });
+  it('shows the group unread sum only while folded', () => {
+    useSettingsStore.setState({ unreadPerAccount: { b: 3, c: 4 } });
+    render(<Sidebar />);
+    const work = () => screen.getByRole('group', { name: 'Work' });
+    const groupCount = () => work().querySelector('.sidebar-group-open .sidebar-unread-count');
+    expect(groupCount()).toBeNull();
+    fireEvent.click(within(work()).getByRole('button', { name: 'Collapse Work' }));
+    expect(groupCount()?.textContent).toBe('7');
+  });
   it('falls back to All Inboxes when the open group disappears', async () => {
     const load = useMailStore.getState().loadUnifiedInbox;
     useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work', loadUnifiedInbox: vi.fn().mockResolvedValue() });

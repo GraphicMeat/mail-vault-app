@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: an open account group in the sidebar no longer shows an unread count on its row, since each account below shows its own. A closed group shows the unread count of all its accounts together.
 - Changed: Insights now sits right below Scheduled at the top of the sidebar, in every layout and in the collapsed sidebar, instead of among the accounts.
 - Fixed: signing in to Premium with the mailed code did not always fill the code in by itself. MailVault now checks Inbox and Spam on the server every few seconds for 10 minutes, or until the code arrives, also with Settings closed or in its own window, and a spam tag on the subject no longer hides the mail. Signing out of Premium or cancelling stops the check. Open in new window now moves Settings to the new window, with a sign-in in progress carried over, instead of leaving it open in the main window too.
 - Fixed: with a saved view open, picking Inbox, Sent, Drafts, Trash or Archive under All Inboxes did nothing, and the folder last opened still looked selected. It now leaves the view and opens that folder. In the Folders under account layout, opening a view also closes the folders under the selected account; picking an inbox opens them again with the All mail, Server or Vault choice you had.

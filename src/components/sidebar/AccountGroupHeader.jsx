@@ -15,7 +15,7 @@ export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, 
       aria-label={pa(t('sidebar.groupInbox', { name }), 'name')} onClick={() => onOpen(name)}>
       <Inbox size={14} aria-hidden="true" />
       <span className="sidebar-group-label"><Private kind="name">{name}</Private></span>
-      {unread > 0 && <span className="sidebar-unread-count">{unread > 99 ? '99+' : unread}</span>}
+      {collapsed && unread > 0 && <span className="sidebar-unread-count">{unread > 99 ? '99+' : unread}</span>}
     </button>
   </div>;
 }
