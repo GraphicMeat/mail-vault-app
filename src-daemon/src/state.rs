@@ -150,6 +150,8 @@ pub struct DaemonState {
     /// The daemon's delete queue (`delete_queue`): which journalled deletes
     /// are being sent right now, so one uid is never sent twice at once.
     pub(crate) delete_queue: crate::delete_queue::QueueState,
+    /// Billing's code sign-in watch (`signin_watch`).
+    pub(crate) signin_watch: crate::signin_watch::Registry,
     /// One user bulk owner; pending state stays in the existing app.db meta.
     pub(crate) bulk: std::sync::Mutex<mailvault_core::bulk::Coordinator>,
     /// Task 3.4, generalized by Task 4.7 (decision 7): per-operation-kind run

@@ -13,7 +13,11 @@
 //!   subject or snippet talks about one (or the subject about a password
 //!   reset), so the body is worth reading for it.
 //!
-//! Both read only what they are handed: no vault, no network.
+//! - `message.signin_watch.start/stop/status/claim`: Billing's code sign-in
+//!   watch (`crate::signin_watch`), which looks for the sign-in mail on the
+//!   server on a thread of its own.
+//!
+//! The first two read only what they are handed: no vault, no network.
 use crate::handlers::common::{blocking, done};
 use crate::ipc::RpcResponse;
 use crate::state::DaemonState;
@@ -25,7 +29,7 @@ fn text(params: &Value, key: &str) -> String {
     params.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-pub(crate) async fn route(_state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
+pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     Some(match method {
         "message.verify_sender" => done(id, serde_json::to_value(sender_check::verify_sender(params)).map_err(|e| e.to_string())),
         // A body can be long: read it off the runtime's threads.
@@ -41,6 +45,19 @@ pub(crate) async fn route(_state: &Arc<DaemonState>, method: &str, params: &Valu
                 .await,
             )
         }
+        "message.signin_watch.start" => {
+            let email = text(params, "email").trim().to_lowercase();
+            let since = params["since"].as_i64().unwrap_or(0);
+            let started_at = params["startedAt"].as_i64().unwrap_or(since);
+            let accounts = params["accounts"].as_array().cloned().unwrap_or_default();
+            if email.is_empty() || since <= 0 {
+                return Some(RpcResponse::error(id, crate::ipc::INVALID_PARAMS, "email and since are required".to_string()));
+            }
+            done(id, crate::signin_watch::start(state, email, since, started_at, accounts).map(|()| json!({"watching": true})))
+        }
+        "message.signin_watch.stop" => done(id, Ok::<_, String>(json!({"stopped": crate::signin_watch::stop(state)}))),
+        "message.signin_watch.status" => done(id, Ok::<_, String>(crate::signin_watch::status(state))),
+        "message.signin_watch.claim" => done(id, Ok::<_, String>(json!({"code": crate::signin_watch::claim(state, &text(params, "email"))}))),
         _ => return None,
     })
 }

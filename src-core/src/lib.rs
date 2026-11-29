@@ -82,6 +82,7 @@ pub mod pipeline;
 pub mod presets;
 pub mod provider;
 pub mod refresh_policy;
+pub mod signin_code;
 pub mod verification_code;
 pub mod body_scan;
 pub mod unsubscribe;

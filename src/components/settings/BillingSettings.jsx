@@ -11,7 +11,7 @@ import {
   signinStart, signinVerify,
 } from '../../services/billingApi';
 import { notify } from '../../stores/focusStore';
-import { watchSigninCode } from '../../services/workflows/signinCodeWatch';
+import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch } from '../../services/workflows/signinCodeWatch';
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startCheckout } from '../../services/checkout';
 import { PlanPicker, defaultPlanId, planCtaLabel } from '../billing/PlanPicker';
@@ -448,12 +448,15 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     const startedAt = Date.now();
     try {
       await signinStart(email, getLocale());
-      setCodeAsk(prev => ({
+      const ask = {
         email, startedAt,
-        since: prev.email === email && startedAt - prev.since < CODE_LIFETIME ? prev.since : startedAt,
-      }));
+        since: codeAsk.email === email && startedAt - codeAsk.since < CODE_LIFETIME ? codeAsk.since : startedAt,
+      };
+      setCodeAsk(ask);
       setCodeFor(email);
       setCode('');
+      // The daemon looks for the mail from here on, also once this window is gone.
+      void startSigninWatch(ask);
     } catch (e) {
       setCodeError(e instanceof BillingRateLimitError
         ? t('settings.billing.tooManyCodes', { minutes: Math.max(1, Math.ceil(e.retryAfterMs / 60000)) })
@@ -470,6 +473,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       const cid = await signinVerify(email, typed.trim());
       setCodeFor(null);
       setCode('');
+      void stopSigninWatch();
       await signInWithEmail(email, cid);
     } catch (e) {
       setCodeError(e.code === 'code_expired' ? t('settings.billing.codeExpired')
@@ -487,15 +491,31 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     await verifyCode(codeFor, code);
   };
 
-  // While a code is on its way, look for it in this account's Inbox and Spam and sign in with
-  // it the moment it arrives.
+  // While a code is on its way the daemon looks for it in Inbox and Spam (signinCodeWatch);
+  // the moment it is found, this window takes it (once, across windows) and signs in.
+  const codeForRef = useRef(codeFor);
+  codeForRef.current = codeFor;
+  const takeCode = useCallback(async (email) => {
+    const found = await claimSigninCode(email);
+    if (!found) return;
+    setCode(found);
+    await verifyRef.current(email, found);
+  }, []);
+  useEffect(() => onSigninWatch(({ email, state } = {}) => {
+    if (state === 'found' && email && email === codeForRef.current) void takeCode(email);
+  }), [takeCode]);
+  // A watch started in another window, or before Settings last closed, carries on here.
   useEffect(() => {
-    if (!codeFor) return undefined;
-    return watchSigninCode({
-      email: codeFor, since: codeAsk.since, startedAt: codeAsk.startedAt,
-      onCode: (found) => { setCode(found); return verifyRef.current(codeFor, found); },
+    let gone = false;
+    void signinWatchStatus().then(watch => {
+      if (gone || !watch?.email || !(watch.active || watch.found) || codeForRef.current) return;
+      setCodeAsk({ email: watch.email, since: watch.since, startedAt: watch.startedAt });
+      setCodeFor(watch.email);
+      codeForRef.current = watch.email;
+      if (watch.found) void takeCode(watch.email);
     });
-  }, [codeFor, codeAsk]);
+    return () => { gone = true; };
+  }, [takeCode]);
 
   const handleCheckout = async (planId) => {
     setCheckoutError(null);
@@ -533,6 +553,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       warning = 'Could not release the device seat. This device may still count toward your device limit until the subscription syncs.';
     }
     // Always clear local state regardless of server call success
+    void stopSigninWatch();
+    setCodeFor(null);
+    setCode('');
     useSettingsStore.getState().clearBillingProfile();
     setSelectedEmail(accountEmails[0] || '');
     setSyncError(null);
@@ -652,7 +675,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
             <div className="flex gap-3">
               <button type="button" disabled={codeBusy} onClick={() => { const to = codeFor; setCodeFor(null); handleSignIn(to); }}
                 className="text-xs text-mail-accent hover:underline disabled:opacity-50">{t('settings.billing.newCode')}</button>
-              <button type="button" disabled={codeBusy} onClick={() => { setCodeFor(null); setCode(''); setCodeError(null); }}
+              <button type="button" disabled={codeBusy} onClick={() => { setCodeFor(null); setCode(''); setCodeError(null); void stopSigninWatch(); }}
                 className="text-xs text-mail-text-muted hover:underline disabled:opacity-50">{t('common.cancel')}</button>
             </div>
           </form>

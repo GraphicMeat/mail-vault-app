@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: signing in to Premium with the mailed code did not always fill the code in by itself. MailVault now checks Inbox and Spam on the server every few seconds for 10 minutes, or until the code arrives, also with Settings closed or in its own window, and a spam tag on the subject no longer hides the mail. Signing out of Premium or cancelling stops the check. Open in new window now moves Settings to the new window, with a sign-in in progress carried over, instead of leaving it open in the main window too.
 - Fixed: with a saved view open, picking Inbox, Sent, Drafts, Trash or Archive under All Inboxes did nothing, and the folder last opened still looked selected. It now leaves the view and opens that folder. In the Folders under account layout, opening a view also closes the folders under the selected account; picking an inbox opens them again with the All mail, Server or Vault choice you had.
 - Fixed: deleting many emails in a saved view left them on screen until the server answered. They now leave the list at the click, a view's included, while the delete runs in the background, shown in the same bottom right progress panel as other bulk actions. An email waiting for its mailbox to resync is no longer also counted as failed.
 - Fixed: in the setup tour's Make it yours, the highlight around a focused menu or choice was still cut off at its left edge. It now shows whole. The new email sound has a Preview sound button beside it, to hear the chosen sound again.

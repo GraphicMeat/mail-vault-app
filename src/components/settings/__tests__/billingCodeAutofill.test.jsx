@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
- * After "Sign In to Premium" mails the code, Billing watches this account's Inbox and Spam
- * for it (signinCodeWatch) and, when it arrives, fills it in and signs in: no typing.
+ * After "Sign In to Premium" mails the code, the daemon watches this account's Inbox and Spam
+ * for it (signinCodeWatch -> message.signin_watch.*) and, when it arrives, Billing fills it in
+ * and signs in: no typing. The watch outlives the window: closing or detaching Settings keeps
+ * it, and the Billing that opens next picks it up.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -23,7 +25,14 @@ const billing = {
   BillingRateLimitError: class BillingRateLimitError extends Error {},
 };
 vi.mock('../../../services/billingApi', () => billing);
-const watch = { watchSigninCode: vi.fn() };
+let tellWindows = () => {};
+const watch = {
+  startSigninWatch: vi.fn().mockResolvedValue(undefined),
+  stopSigninWatch: vi.fn().mockResolvedValue(undefined),
+  signinWatchStatus: vi.fn().mockResolvedValue(null),
+  claimSigninCode: vi.fn().mockResolvedValue(null),
+  onSigninWatch: vi.fn((cb) => { tellWindows = cb; return () => {}; }),
+};
 vi.mock('../../../services/workflows/signinCodeWatch', () => watch);
 vi.mock('../../../services/workflows/billingSeat', () => ({ refreshAddressSignIn: vi.fn().mockResolvedValue(null) }));
 
@@ -34,6 +43,8 @@ const { BillingSettings } = await import('../BillingSettings');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  watch.signinWatchStatus.mockResolvedValue(null);
+  watch.claimSigninCode.mockResolvedValue(null);
   useMailStore.setState({ accounts: [{ id: 'a1', email: 'payer@mock.test' }] });
   useSettingsStore.setState({ billingProfile: null, billingEmail: '', billingLastChecked: null, billingCodeSignInNeeded: false, shareGrant: null });
   billing.fetchSubscriptionStatus.mockResolvedValue({
@@ -43,43 +54,90 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const addressSignedIn = () => useSettingsStore.setState({
+  billingEmail: 'payer@mock.test',
+  billingProfile: { customerId: null, customerEmail: 'payer@mock.test', hasSubscription: true, status: 'active', premiumAccess: true, clientAccessGranted: true, activeClients: [] },
+  billingLastChecked: Date.now(),
+});
+
+async function codeArrives(code = '806375') {
+  watch.claimSigninCode.mockResolvedValueOnce(code);
+  await tellWindows({ email: 'payer@mock.test', state: 'found' });
+}
+
 describe('Billing code sign-in fills the code in', () => {
-  it('signs in with the code found in the mail', async () => {
-    let handOver;
-    const stop = vi.fn();
-    watch.watchSigninCode.mockImplementation(({ onCode }) => { handOver = onCode; return stop; });
+  it('signs in with the code the daemon found in the mail', async () => {
     render(<BillingSettings />);
     fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
     await screen.findByTestId('billing-code-form');
-    expect(watch.watchSigninCode).toHaveBeenCalledWith(expect.objectContaining({ email: 'payer@mock.test', since: expect.any(Number) }));
+    expect(watch.startSigninWatch).toHaveBeenCalledWith(expect.objectContaining({ email: 'payer@mock.test', since: expect.any(Number), startedAt: expect.any(Number) }));
     screen.getByText(/checking your Inbox and Spam/i);
 
-    await handOver('806375');
+    await codeArrives();
     await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+    expect(watch.claimSigninCode).toHaveBeenCalledWith('payer@mock.test');
     await waitFor(() => expect(hasPremiumAccess(useSettingsStore.getState().billingProfile)).toBe(true));
     expect(billing.fetchSubscriptionStatus).toHaveBeenCalledWith(expect.objectContaining({ customerId: 'cus_9' }));
-    expect(stop).toHaveBeenCalled();
   });
 
   it('stops watching when the code form is cancelled', async () => {
-    const stop = vi.fn();
-    watch.watchSigninCode.mockReturnValue(stop);
     render(<BillingSettings />);
     fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
     await screen.findByTestId('billing-code-form');
     fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
-    expect(stop).toHaveBeenCalled();
+    expect(watch.stopSigninWatch).toHaveBeenCalled();
+  });
+
+  it('keeps watching when Settings closes or moves to its own window', async () => {
+    const { unmount } = render(<BillingSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
+    await screen.findByTestId('billing-code-form');
+    unmount();
+    expect(watch.stopSigninWatch).not.toHaveBeenCalled();
+  });
+
+  it('a Billing opened while the code is on its way shows the code form and signs in with it', async () => {
+    const now = Date.now();
+    watch.signinWatchStatus.mockResolvedValue({ email: 'payer@mock.test', since: now - 60_000, startedAt: now - 30_000, active: true, found: false });
+    render(<BillingSettings />);
+    await screen.findByTestId('billing-code-form');
+    screen.getByText(/checking your Inbox and Spam/i);
+    expect(watch.startSigninWatch).not.toHaveBeenCalled();
+    await codeArrives();
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+  });
+
+  it('a Billing opened after the code arrived signs in with it', async () => {
+    const now = Date.now();
+    watch.signinWatchStatus.mockResolvedValue({ email: 'payer@mock.test', since: now - 60_000, startedAt: now - 60_000, active: false, found: true });
+    watch.claimSigninCode.mockResolvedValue('806375');
+    render(<BillingSettings />);
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+  });
+
+  it('a code the other window claimed is not tried here', async () => {
+    render(<BillingSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
+    await screen.findByTestId('billing-code-form');
+    await tellWindows({ email: 'payer@mock.test', state: 'found' });
+    await waitFor(() => expect(watch.claimSigninCode).toHaveBeenCalled());
+    expect(billing.signinVerify).not.toHaveBeenCalled();
+  });
+
+  it('Premium sign-out stops the watch', async () => {
+    addressSignedIn();
+    render(<BillingSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /Email me a code/i }));
+    await screen.findByTestId('billing-code-form');
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Sign Out$/ }));
+    await waitFor(() => expect(watch.stopSigninWatch).toHaveBeenCalled());
   });
 
   // A 2.25.0 address sign-in stays signed in, but the billing portal and the device list need
   // the Stripe id: Billing offers the code for those instead of a Manage button that fails.
   it('a computer signed in by address gets the code offer for managing its plan', async () => {
-    watch.watchSigninCode.mockReturnValue(vi.fn());
-    useSettingsStore.setState({
-      billingEmail: 'payer@mock.test',
-      billingProfile: { customerId: null, customerEmail: 'payer@mock.test', hasSubscription: true, status: 'active', premiumAccess: true, clientAccessGranted: true, activeClients: [] },
-      billingLastChecked: Date.now(),
-    });
+    addressSignedIn();
     render(<BillingSettings />);
     screen.getByText(/manage your plan or devices here/i);
     fireEvent.click(screen.getByRole('button', { name: /Email me a code/i }));
@@ -90,32 +148,25 @@ describe('Billing code sign-in fills the code in', () => {
   // A focus refresh just before the code arrives must not swallow the sign-in with its
   // cooldown: the code is spent by then, and the user would be left signed out, silently.
   it('signs in with a fresh code even right after a refresh', async () => {
-    let handOver;
-    watch.watchSigninCode.mockImplementation(({ onCode }) => { handOver = onCode; return vi.fn(); });
-    useSettingsStore.setState({
-      billingEmail: 'payer@mock.test',
-      billingProfile: { customerId: null, customerEmail: 'payer@mock.test', hasSubscription: true, status: 'active', premiumAccess: true, clientAccessGranted: true, activeClients: [] },
-      billingLastChecked: Date.now(),
-    });
+    addressSignedIn();
     render(<BillingSettings />);
     fireEvent.click(screen.getByRole('button', { name: /Email me a code/i }));
     await screen.findByTestId('billing-code-form');
     window.dispatchEvent(new Event('focus'));
-    await handOver('806375');
+    await codeArrives();
     await waitFor(() => expect(billing.fetchSubscriptionStatus).toHaveBeenCalledWith(expect.objectContaining({ customerId: 'cus_9' })));
     await waitFor(() => expect(useSettingsStore.getState().billingProfile?.customerId).toBe('cus_9'));
   });
 
   it('after Send a new code, still reads the mail sent for the first request', async () => {
-    watch.watchSigninCode.mockReturnValue(vi.fn());
     render(<BillingSettings />);
     fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
     await screen.findByTestId('billing-code-form');
-    const first = watch.watchSigninCode.mock.calls.at(-1)[0];
+    const first = watch.startSigninWatch.mock.calls.at(-1)[0];
     await new Promise(r => setTimeout(r, 5));
     fireEvent.click(screen.getByRole('button', { name: /Send a new code/i }));
     await waitFor(() => expect(billing.signinStart).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(watch.watchSigninCode.mock.calls.at(-1)[0].startedAt).toBeGreaterThan(first.since));
-    expect(watch.watchSigninCode.mock.calls.at(-1)[0].since).toBe(first.since);
+    await waitFor(() => expect(watch.startSigninWatch.mock.calls.at(-1)[0].startedAt).toBeGreaterThan(first.since));
+    expect(watch.startSigninWatch.mock.calls.at(-1)[0].since).toBe(first.since);
   });
 });

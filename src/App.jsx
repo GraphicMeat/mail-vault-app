@@ -79,6 +79,7 @@ import { useLifecycleStore } from './stores/lifecycleStore';
 import { useUpdateAvailable } from './hooks/useUpdateAvailable';
 import { usePipelineCoordinator } from './hooks/usePipelineCoordinator';
 import { useAfterSettingsClose, useSettingsWindow } from './hooks/useSettingsWindow';
+import { useDetachedSettings } from './hooks/useDetachedSettings';
 import { useExportWindow } from './hooks/useExportWindow';
 import { currentQuickActionScopeSnapshot, watchQuickActionScope } from './hooks/useQuickActionConfiguration';
 import { useSearchIndexConfig } from './hooks/useSearchIndexConfig';
@@ -107,7 +108,6 @@ import { isTerminalCompose, composeSessionData } from './services/composeSession
 import { openInBrowser } from './services/billingApi';
 import { faqUrl } from './services/faqUrl';
 import { tErr, t as tr, useT, setLocale } from './i18n/index.js';
-import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getAccountCacheMailboxes } from './services/cacheManager';
@@ -279,11 +279,35 @@ function App() {
     isMounted: settingsMounted,
     isMinimized: settingsMinimized,
     request: settingsWindowRequest,
-    openSettings,
+    openSettings: openSettingsHere,
     closeSettings,
     minimizeSettings,
   } = useSettingsWindow();
   const afterSettingsClose = useAfterSettingsClose(settingsMounted);
+  // "Open in new window" moves Settings there; the main window's copy closes.
+  const { auxRef: settingsAuxRef, detach: detachSettings, focusDetached: focusDetachedSettings, forget: forgetDetachedSettings } = useDetachedSettings({
+    closeSettings,
+    payload: () => {
+      const state = useMailStore.getState();
+      return {
+        accounts: state.accounts, activeAccountId: state.activeAccountId,
+        mailboxes: state.mailboxes,
+        accountMailboxes: Object.fromEntries((state.accounts || []).map(account => [account.id,
+          getAccountCacheMailboxes(account.id) || (account.id === state.activeAccountId ? state.mailboxes : [])])),
+        settings: Object.fromEntries(Object.entries(useSettingsStore.getState()).filter(([, value]) => typeof value !== 'function')),
+        theme: { theme: useThemeStore.getState().theme, palette: useThemeStore.getState().palette },
+        quickActionScope: currentQuickActionScopeSnapshot(),
+        // Mail renders here: Network Activity's remote-images line reads this window's count.
+        remoteImages: useNetActivityStore.getState().remoteImages,
+      };
+    },
+  });
+  // Settings opened from here while it has a window of its own brings that window forward;
+  // a request for a particular page opens it here as before.
+  const openSettings = useCallback(async (request) => {
+    if (!request?.tab && await focusDetachedSettings()) return;
+    openSettingsHere(request);
+  }, [focusDetachedSettings, openSettingsHere]);
   const [settingsLocation, setSettingsLocation] = useState('');
   useEffect(() => {
     if (!settingsMounted) setSettingsLocation('');
@@ -388,40 +412,7 @@ function App() {
   // The button opens the choice of channel; the email template above is only
   // one of them (GitHub Discussions is the one others can find later).
   const handleReportBug = useCallback(() => setShowBugModal(true), []);
-  const settingsAuxRef = useRef(null);
   const settingsRelayMuted = useRef(false);
-  const detachSettings = useCallback(async request => {
-    if (settingsAuxRef.current?.label) {
-      const existing = await WebviewWindow.getByLabel(settingsAuxRef.current.label);
-      if (existing) { await existing.setFocus(); return; }
-    }
-    const token = crypto.randomUUID();
-    let stopReady;
-    try {
-      stopReady = await listen('settings-window-ready', async event => {
-        if (event.payload?.token !== token) return;
-        const state = useMailStore.getState();
-        await emitTo(event.payload.label, 'settings-window-payload', {
-          token, request, accounts: state.accounts, activeAccountId: state.activeAccountId,
-          mailboxes: state.mailboxes,
-          accountMailboxes: Object.fromEntries((state.accounts || []).map(account => [account.id,
-            getAccountCacheMailboxes(account.id) || (account.id === state.activeAccountId ? state.mailboxes : [])])),
-          settings: Object.fromEntries(Object.entries(useSettingsStore.getState()).filter(([, value]) => typeof value !== 'function')),
-          theme: { theme: useThemeStore.getState().theme, palette: useThemeStore.getState().palette },
-          quickActionScope: currentQuickActionScopeSnapshot(),
-          // Mail renders here: Network Activity's remote-images line reads this window's count.
-          remoteImages: useNetActivityStore.getState().remoteImages,
-        });
-        stopReady?.();
-      });
-      const label = await invoke('open_auxiliary_window', { kind: 'settings', token });
-      settingsAuxRef.current = { token, label };
-      minimizeSettings();
-    } catch (cause) {
-      stopReady?.();
-      console.warn('[settings] could not detach:', cause);
-    }
-  }, [minimizeSettings]);
 
   useEffect(() => {
     let disposed = false;
@@ -447,7 +438,7 @@ function App() {
       }),
       listen('settings-window-closed', event => {
         if (event.payload?.token !== settingsAuxRef.current?.token) return;
-        settingsAuxRef.current = null;
+        forgetDetachedSettings();
         closeSettings();
         void import('./stores/viewStore').then(({ useViewStore }) => useViewStore.getState().loadViews())
           .catch(error => console.warn('[views] could not load the views:', error?.message || error));
@@ -500,7 +491,7 @@ function App() {
     return () => {
       disposed = true; stops.forEach(stop => stop()); stopSettings(); stopTheme(); stopMail(); stopRemoteImages(); stopScope();
     };
-  }, [closeSettings, handleReportBug]);
+  }, [closeSettings, handleReportBug, forgetDetachedSettings, settingsAuxRef]);
 
 
   // Debug: log accounts changes

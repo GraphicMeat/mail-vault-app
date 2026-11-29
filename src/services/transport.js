@@ -323,6 +323,8 @@ export const DAEMON_OWNED = new Set([
   // The sender shield's verdict and the one-time code in a mail, decided by
   // the daemon from the header fields and text the app hands over.
   'message.verify_sender', 'message.code',
+  // Billing's code sign-in watch: the daemon looks for the mailed code.
+  'message.signin_watch.start', 'message.signin_watch.stop', 'message.signin_watch.status', 'message.signin_watch.claim',
   // Phase 1 step 0a: the daemon owns frontend-settings.json (atomic writes,
   // a version, backups) and emits `settings-changed {keys, version}`.
   // safeStorage.js is the caller; it keeps the shell's two settings commands

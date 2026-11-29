@@ -44,6 +44,7 @@ mod drive_gate;
 mod events;
 mod export_fetch;
 mod follow_up_worker;
+mod signin_watch;
 mod folder_move_job;
 mod format_migration_job;
 mod handlers;
@@ -642,6 +643,7 @@ async fn daemon_main() {
         prefetch_high_water: std::sync::Mutex::new(Vec::new()),
         journal: std::sync::Mutex::new(()),
         delete_queue: Default::default(),
+        signin_watch: Default::default(),
         bulk: std::sync::Mutex::new(mailvault_core::bulk::Coordinator::load(&data_dir)),
         custody,
         run_tokens: std::sync::Mutex::new(std::collections::HashMap::new()),

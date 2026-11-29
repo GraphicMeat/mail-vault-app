@@ -555,6 +555,22 @@ export async function messageCode(subject, text) {
   return tauriInvoke('message.code', { subject: subject || '', text: text || '' });
 }
 
+// Billing's code sign-in watch (`message.signin_watch.*`): the daemon looks for
+// the mailed code in Inbox and Spam on a thread of its own, for 10 minutes or
+// until it is found, and tells every window `signin-code-watch {email, state}`.
+export async function signinWatchStart({ email, since, startedAt, accounts }) {
+  return tauriInvoke('message.signin_watch.start', { email, since, startedAt, accounts });
+}
+export async function signinWatchStop() {
+  return tauriInvoke('message.signin_watch.stop', {});
+}
+export async function signinWatchStatus() {
+  return tauriInvoke('message.signin_watch.status', {});
+}
+export async function signinWatchClaim(email) {
+  return tauriInvoke('message.signin_watch.claim', { email });
+}
+
 // ── OAuth2 API functions ────────────────────────────────────────────────────
 
 // `googleClient` ("thunderbird" | "mailvault") picks the Google app a new

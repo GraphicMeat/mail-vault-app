@@ -183,6 +183,7 @@ impl DaemonState {
             prefetch_high_water: std::sync::Mutex::new(Vec::new()),
             journal: std::sync::Mutex::new(()),
             delete_queue: Default::default(),
+            signin_watch: Default::default(),
             bulk: std::sync::Mutex::new(mailvault_core::bulk::Coordinator::load(
                 &app_dir_for_index,
             )),
