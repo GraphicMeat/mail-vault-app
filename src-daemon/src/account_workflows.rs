@@ -2889,6 +2889,7 @@ mod tests {
             let (owned_done, owned_finished) = std::sync::mpsc::channel();
             credentials::TEST_OWNED_COMPLETIONS.arm(rig.state.app_dir.clone(), owned_done);
             let _drain = credentials::TestTaskDrain(owned_finished);
+            let workflow = workflow_done(&rig);
             let mut pause = DocumentPause {
                 release: Some(release),
                 entered: notice,
@@ -2911,6 +2912,11 @@ mod tests {
             );
             pause.finish();
             drop(_drain);
+            // the spawned save task holds the admission lease until it sees
+            // the expired deadline; wait for it before asserting release.
+            workflow
+                .recv_timeout(Duration::from_secs(5))
+                .expect("spawned save task finished and released its lease");
             let stored = if let Some(store) = credentials::sealed() {
                 let secrets = store.secrets().unwrap();
                 serde_json::from_str::<Value>(&secrets.credentials["a"]).unwrap()
