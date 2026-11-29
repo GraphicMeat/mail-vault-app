@@ -53,6 +53,12 @@ describe('thread reader layouts', () => {
     expect(screen.getAllByTestId('header-toggle')).toHaveLength(2);
     expect(onComposeReply).not.toHaveBeenCalled();
   });
+  it('names the recipient on a collapsed compact summary', () => {
+    useSettingsStore.setState({ threadReaderLayout: 'compact', threadSortOrder: 'oldest-first' });
+    const addressed = emails.map((e, i) => ({ ...e, to: [{ name: i ? 'Reader' : 'Guoda', address: 'r@example.com' }] }));
+    render(<ThreadView thread={{ ...thread, emails: addressed }} />);
+    expect(screen.getByRole('button', { name: /Older.*To: Guoda/ })).toBeTruthy();
+  });
 });
 
 describe('thread message click targets', () => {

@@ -3,8 +3,7 @@
 // A collapsed thread row has to answer "who was this sent to" without being
 // opened: the recipient line is the second line of every thread message, and
 // only `More` (date, message-id, source) waits behind the expand. The
-// single-email header keeps its contract — recipient line and More together
-// appear on expand.
+// single-email header is the same: who sent it to whom is never folded away.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
@@ -43,9 +42,11 @@ describe('EmailSenderInfo thread variant', () => {
 });
 
 describe('EmailSenderInfo single variant', () => {
-  it('keeps the recipient line behind the expand', () => {
-    render(<EmailSenderInfo email={EMAIL} variant="single" expanded={false} />);
-    expect(screen.queryByText(/^To:/)).toBeNull();
+  it('names the recipients while collapsed, without the More control', () => {
+    render(<EmailSenderInfo email={{ ...EMAIL, cc: [{ name: 'Copy', address: 'copy@mock.test' }] }} variant="single" expanded={false} />);
+    expect(screen.getByText(/^To: me@mock\.test/)).toBeTruthy();
+    expect(screen.getByText(/CC: Copy/)).toBeTruthy();
+    expect(screen.queryByText('More')).toBeNull();
   });
 });
 
