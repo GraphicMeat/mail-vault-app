@@ -930,6 +930,9 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   // Folders under the selected account: the same selector, mounted inside the
   // account list right below that account (or All Inboxes), not in a section.
   const nested = sidebarLayout === 'nested';
+  // An open view closes the folders under the selected row; picking an inbox
+  // again reopens them, in the mail source (All mail / Server / Vault) kept in the store.
+  const nestedFolders = nested && !activeViewId;
   const openNewFolder = () => setNameDialog({ mode: 'create', node: null });
   // The group that holds the selector under its header: a group inbox that is
   // open, or the active account's group while it is collapsed (its rows, and
@@ -975,7 +978,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           openMailFolder(account.id, lastMailbox || 'INBOX');
         }}
         onOpenBackup={id => { if (chooser) closeChooser(); onOpenBackup?.(id); }}
-        trailing={nested && !chooser && !unifiedInbox && account.id === activeAccountId ? <NewFolderButton onClick={openNewFolder} /> : null} />
+        trailing={nestedFolders && !chooser && !unifiedInbox && account.id === activeAccountId ? <NewFolderButton onClick={openNewFolder} /> : null} />
     </div>
   );
   // Keyed by account: switching accounts must swap the notice, not collapse it.
@@ -1097,14 +1100,14 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             </div>
             <div className="sidebar-account-list" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
-              {nested && unifiedInbox && !unifiedGroup && renderFolderSelector()}
+              {nestedFolders && unifiedInbox && !unifiedGroup && renderFolderSelector()}
               {insightsEntry}
               <AccountSections sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup}
-                renderAfterHeader={nested ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox) : undefined}
+                renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox) : undefined}
                 renderAccount={account => <React.Fragment key={account.id}>
                 {renderAccount(account)}
                 {account.id === activeAccountId && renderAccountNotice(account)}
-                {nested && !unifiedInbox && account.id === activeAccountId && renderFolderSelector()}
+                {nestedFolders && !unifiedInbox && account.id === activeAccountId && renderFolderSelector()}
               </React.Fragment>} />
               {orderedAccounts.length === 0 && <Button variant="ghost" fullWidth className="justify-start" size="sm" onClick={onAddAccount} data-testid="add-account-btn"><Plus size={16} />{t('sidebar.addAccount')}</Button>}
               <BackupIndicator onOpenBackup={onOpenBackup} />

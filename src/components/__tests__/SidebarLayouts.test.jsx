@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@te
 import { Sidebar } from '../Sidebar';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useViewStore } from '../../stores/viewStore';
 import { openFolder } from '../../services/workflows/loadSubtree';
 import { t } from '../../i18n';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
@@ -46,7 +47,7 @@ beforeEach(() => {
     activateAccount, setUnifiedInbox,
   });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); useViewStore.setState({ activeViewId: null }); });
 const switcher = () => screen.getByRole('button', { name: new RegExp(t('sidebar.switchAccount')) });
 const openChooser = () => { switcher().focus(); fireEvent.click(switcher()); return screen.getByRole('dialog', { name: t('workspace.accounts') }); };
 
@@ -253,6 +254,22 @@ describe('Sidebar layouts', () => {
       expect(screen.queryByRole('button', { name: /^Design studio/ })).toBeNull();
       expect(within(selector()).getByTestId('new-folder-btn')).toBeTruthy();
       expect(screen.getAllByTestId('new-folder-btn')).toHaveLength(1);
+    });
+
+    it.each([
+      ['an account', {}, {}],
+      ['All Inboxes', {}, { unifiedInbox: true, unifiedFolder: 'INBOX' }],
+      ['a group inbox', { accountGroups: { studio: 'Work', personal: 'Work' } }, { unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' }],
+    ])('closes the folders while a view is open and reopens them in the same source for %s', (_name, settings, mail) => {
+      useSettingsStore.setState({ sidebarLayout: 'nested', ...settings });
+      useMailStore.setState({ viewMode: 'server', ...mail });
+      useViewStore.setState({ activeViewId: 'view-1' });
+      render(<Sidebar />);
+      expect(screen.queryByTestId('folder-selector')).toBeNull();
+      expect(screen.queryByTestId('new-folder-btn')).toBeNull();
+      act(() => useViewStore.setState({ activeViewId: null }));
+      const source = within(selector()).getByRole('group', { name: t('sidebar.mailSource') });
+      expect(within(source).getByRole('button', { name: t('sidebar.viewServer') }).getAttribute('aria-pressed')).toBe('true');
     });
 
     it('keeps the stacked Folders section for the other layouts', () => {

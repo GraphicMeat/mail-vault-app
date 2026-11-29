@@ -2,6 +2,7 @@ import React from 'react';
 import { Inbox, Send, File, Trash2, Archive } from 'lucide-react';
 import { useAccountStore } from '../../stores/accountStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useViewStore } from '../../stores/viewStore';
 import { folderIconColor } from '../../utils/folderIconColor';
 import { t as tr } from '../../i18n/index.js';
 
@@ -21,11 +22,17 @@ function UnifiedIcon({ folder, ...props }) {
 }
 
 export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '' }) {
-  // A full page over the mail view leaves no folder looking selected.
+  // A full page or an open view over the mail list leaves no folder looking selected.
   const current = useAccountStore(s => s.unifiedFolder);
-  const unifiedFolder = mailHidden ? null : current;
+  const viewOpen = useViewStore(s => !!s.activeViewId);
+  const unifiedFolder = mailHidden || viewOpen ? null : current;
   const activateUnifiedFolder = useAccountStore(s => s.switchUnifiedFolder);
-  const switchUnifiedFolder = folder => { onOpenMail?.(); return activateUnifiedFolder(folder); };
+  // Opening a folder leaves the view: the list shows one or the other.
+  const switchUnifiedFolder = folder => {
+    if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
+    onOpenMail?.();
+    return activateUnifiedFolder(folder);
+  };
   const query = searchQuery.trim().toLocaleLowerCase();
   const folders = UNIFIED_FOLDERS().filter(folder => !query || folder.name.toLocaleLowerCase().includes(query));
   if (!folders.length) return <p role="status" className="px-2 py-3 text-xs text-mail-text-muted">{tr('sidebar.noFoldersFound')}</p>;
