@@ -97,7 +97,7 @@ fn export_attachments(state: &Arc<DaemonState>, params: &Value, job: &mut Export
                 Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
             })?;
             def.has_attachments = true;
-            messages_of(state, &def, &accounts, &keys)?
+            messages_of(state, &def, &accounts, &keys, folder_param(params)?.as_ref())?
         }
     };
     // An unreachable vault fails the export whole, as before; a message it
@@ -138,6 +138,8 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
         "views.evaluate" => {
             let accounts = accounts_of(state, params)?;
             let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(500) as usize;
+            // One folder of the view (`views.folders` targets): account -> mailbox.
+            let folder = folder_param(params)?;
             // Every app.db read happens here, before the index lock is taken.
             let (def, keys) = app_db::with(app_dir, |conn| {
                 let def = definition(conn, params)?;
@@ -146,7 +148,7 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
             // `members`: every message the view finds, past the rows the list
             // renders, for select-all. Named, never rendered.
             if params.get("members").and_then(Value::as_bool) == Some(true) {
-                return match members_of(state, &def, &accounts, &keys)? {
+                return match members_of(state, &def, &accounts, &keys, folder.as_ref())? {
                     Err(reason) => Ok(serde_json::json!({ "available": false, "reason": reason, "members": [] })),
                     Ok(members) => {
                         let total = members.len();
@@ -154,7 +156,19 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
                     }
                 };
             }
-            evaluate(state, &def, &accounts, &keys, limit)
+            evaluate(state, &def, &accounts, &keys, limit, folder.as_ref())
+        }
+        // The folders an open view finds mail in, for the sidebar under it:
+        // `{ available, folders: [{ key, role?, name, count, targets }] }`.
+        // Always the whole view, never one folder of it. A folder holding none
+        // of its mail is left out.
+        "views.folders" => {
+            let accounts = accounts_of(state, params)?;
+            let (def, keys) = app_db::with(app_dir, |conn| {
+                let def = definition(conn, params)?;
+                Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
+            })?;
+            folders(state, &def, &accounts, &keys)
         }
         // Who sends what the view's words find, for the builder's "keep these
         // out" suggestions: `{ available, senders: [{ address, name, count,
@@ -184,7 +198,7 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
             for view in &all {
                 let empty = HashMap::new();
                 let per_view = keys.get(&view.id).unwrap_or(&empty);
-                let reply = evaluate(state, &view.def, &accounts, per_view, 0)?;
+                let reply = evaluate(state, &view.def, &accounts, per_view, 0, None)?;
                 // Zero is a claim about the mail. An index that cannot answer
                 // has not made it, so the whole reply is empty rather than a
                 // column of confident noughts.
@@ -580,8 +594,9 @@ fn messages_of(
     def: &ViewDef,
     accounts: &[Account],
     keys: &HashMap<String, Vec<String>>,
+    folder: Option<&Folder>,
 ) -> Result<Vec<(String, String, u32)>, String> {
-    let members = members_of(state, def, accounts, keys)?.map_err(|reason| format!("search index unavailable: {reason}"))?;
+    let members = members_of(state, def, accounts, keys, folder)?.map_err(|reason| format!("search index unavailable: {reason}"))?;
     Ok(members.into_iter().map(|m| (m.account_id, m.mailbox, m.uid)).collect())
 }
 
@@ -618,6 +633,7 @@ fn members_of(
     def: &ViewDef,
     accounts: &[Account],
     keys: &HashMap<String, Vec<String>>,
+    folder: Option<&Folder>,
 ) -> Result<Result<Vec<Member>, String>, String> {
     use mailvault_core::search_index::query::MAX_LIMIT;
     let now = mailvault_core::clock::now_secs();
@@ -627,6 +643,10 @@ fn members_of(
     let mut seen = std::collections::HashSet::new();
     for account in accounts.iter().filter(|account| def.accounts.is_empty() || def.accounts.contains(&account.account_id)) {
         let mut request = SearchRequest { limit: Some(MAX_LIMIT), ..request_for(def, account, keys, now) };
+        if let Some(folder) = folder {
+            let Some(mailbox) = folder.get(&account.account_id) else { continue };
+            request.mailboxes = Some(vec![mailbox.clone()]);
+        }
         // The custody proof `evaluate` stamps rows with, read once per
         // account and never under the index lock.
         let mut custody: Option<HashMap<(String, u32), Value>> = None;
@@ -959,18 +979,116 @@ fn overlay_server_flags(state: &DaemonState, account_id: &str, rows: &mut [Value
     }
 }
 
+/// One folder of a view: each account's own path for it.
+type Folder = std::collections::BTreeMap<String, String>;
+
+fn folder_param(params: &Value) -> Result<Option<Folder>, String> {
+    match params.get("folder") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone()).map(Some).map_err(|e| format!("folder: {e}")),
+    }
+}
+
+/// The view's requests (`view_eval::batches`): accounts the view filters
+/// alike are one statement, and no account named is every account. Narrowed
+/// to `folder`, each account reads only its own path for it (accounts that
+/// share a path still share a statement), and an account it names nothing on
+/// is left out. The view's own exclusions stay.
+fn view_batches<'a>(
+    def: &ViewDef,
+    accounts: &'a [Account],
+    keys: &HashMap<String, Vec<String>>,
+    now: i64,
+    folder: Option<&Folder>,
+) -> Vec<(SearchRequest, Vec<&'a Account>)> {
+    let Some(folder) = folder else { return mailvault_core::view_eval::batches(def, accounts, keys, now) };
+    let mut paths: Vec<&String> = folder.values().collect();
+    paths.sort();
+    paths.dedup();
+    let mut out = Vec::new();
+    for path in paths {
+        let on_path: Vec<Account> =
+            accounts.iter().filter(|account| folder.get(&account.account_id) == Some(path)).cloned().collect();
+        let narrowed = ViewDef { mailboxes: vec![path.clone()], ..def.clone() };
+        for (request, group) in mailvault_core::view_eval::batches(&narrowed, &on_path, keys, now) {
+            let ids: Vec<&str> = group.iter().map(|account| account.account_id.as_str()).collect();
+            out.push((request, accounts.iter().filter(|account| ids.contains(&account.account_id.as_str())).collect()));
+        }
+    }
+    out
+}
+
+/// Where a folder sits in the list under a view, and the key it goes by on
+/// every account: its IMAP role, else its own path.
+const ROLES: [(&str, &str); 5] = [("\\Sent", "sent"), ("\\Drafts", "drafts"), ("\\Archive", "archive"), ("\\Junk", "junk"), ("\\Trash", "trash")];
+const ROLE_ORDER: [&str; 6] = ["inbox", "sent", "drafts", "archive", "junk", "trash"];
+
+fn role_of(path: &str, account: &Account) -> Option<&'static str> {
+    if path.eq_ignore_ascii_case("INBOX") {
+        return Some("inbox");
+    }
+    ROLES.iter().find(|(use_, _)| account.special_use.get(*use_).is_some_and(|p| p == path)).map(|(_, role)| *role)
+}
+
+/// `views.folders`: what the view finds per folder, grouped across accounts
+/// by role (Sent is Sent whatever each account calls it), else by path.
+fn folders(
+    state: &DaemonState,
+    def: &ViewDef,
+    accounts: &[Account],
+    keys: &HashMap<String, Vec<String>>,
+) -> Result<Value, String> {
+    let now = mailvault_core::clock::now_secs();
+    // key -> (role, (first account's position, its path), count, targets)
+    let mut groups: HashMap<String, (Option<&'static str>, (usize, String), u64, Folder)> = HashMap::new();
+    for (request, _) in mailvault_core::view_eval::batches(def, accounts, keys, now) {
+        let counted = match crate::search_index::folder_counts(&state.search_index, &request)? {
+            Err(reason) => return Ok(serde_json::json!({ "available": false, "reason": reason, "folders": [] })),
+            Ok(counted) => counted,
+        };
+        for (account_id, vault_dir, count) in counted {
+            let Some((position, account)) = accounts.iter().enumerate().find(|(_, a)| a.account_id == account_id) else { continue };
+            let (mailbox, local_only, ambiguous) =
+                crate::handlers::mail_search::mailbox_for_vault_dir(&vault_dir, &account.known_mailboxes);
+            let path = if local_only { vault_dir.clone() } else { mailbox };
+            // A local folder or a name two folders share is never guessed a role.
+            let role = if local_only || ambiguous { None } else { role_of(&path, account) };
+            let key = role.map_or_else(|| format!("box:{path}"), str::to_owned);
+            let entry = groups.entry(key).or_insert_with(|| (role, (position, path.clone()), 0, Folder::new()));
+            if position < entry.1 .0 {
+                entry.1 = (position, path.clone());
+            }
+            entry.2 += count;
+            entry.3.insert(account_id, path);
+        }
+    }
+    let mut list: Vec<(String, (Option<&'static str>, (usize, String), u64, Folder))> =
+        groups.into_iter().filter(|(_, group)| group.2 > 0).collect();
+    let rank = |role: Option<&str>| role.and_then(|r| ROLE_ORDER.iter().position(|o| *o == r)).unwrap_or(ROLE_ORDER.len());
+    list.sort_by(|(_, a), (_, b)| rank(a.0).cmp(&rank(b.0)).then_with(|| a.1 .1.to_lowercase().cmp(&b.1 .1.to_lowercase())));
+    let folders: Vec<Value> = list
+        .into_iter()
+        .map(|(key, (role, (_, name), count, targets))| {
+            let mut folder = serde_json::json!({ "key": key, "name": name, "count": count, "targets": targets });
+            if let Some(role) = role {
+                folder["role"] = role.into();
+            }
+            folder
+        })
+        .collect();
+    Ok(serde_json::json!({ "available": true, "folders": folders }))
+}
+
 fn evaluate(
     state: &DaemonState,
     def: &ViewDef,
     accounts: &[Account],
     keys: &HashMap<String, Vec<String>>,
     limit: usize,
+    folder: Option<&Folder>,
 ) -> Result<Value, String> {
     let now = mailvault_core::clock::now_secs();
-    // Accounts the view filters alike are one statement (`view_eval::batches`).
-    // No account named is every account: a view made before a second account
-    // was added must not empty itself when one arrives.
-    let batches = mailvault_core::view_eval::batches(def, accounts, keys, now);
+    let batches = view_batches(def, accounts, keys, now, folder);
     let mut rows: Vec<Value> = Vec::new();
     let mut total = 0u64;
     for (mut request, group) in batches {
@@ -1348,7 +1466,7 @@ mod tests {
 
     fn evaluate_def(s: &Arc<DaemonState>, def: &ViewDef, accounts: &Value) -> u64 {
         let accounts: Vec<Account> = serde_json::from_value(accounts.clone()).unwrap();
-        super::evaluate(s, def, &accounts, &HashMap::new(), 0).unwrap()["total"].as_u64().unwrap()
+        super::evaluate(s, def, &accounts, &HashMap::new(), 0, None).unwrap()["total"].as_u64().unwrap()
     }
 
     async fn evaluate(s: &Arc<DaemonState>, def: Value) -> Value {
@@ -2415,5 +2533,88 @@ mod tests {
         assert_eq!(of(4)["isArchived"], true, "{out}");
         assert_eq!(of(5)["source"], "local", "{out}");
         assert!(of(5).get("serverDeleted").is_none(), "{out}");
+    }
+
+    /// Two accounts, each with an inbox, its own sent folder under its own
+    /// name, and one custom folder on b. `INBOX` mail on both, sent mail on
+    /// both, and nothing in a's Drafts.
+    fn index_two_accounts(s: &Arc<DaemonState>) -> Value {
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let put = |uid: u32, account: &str, mailbox: &str| {
+            seed(&conn, uid, &format!("{uid}{p}S.eml"), &format!("Message {uid}"), false, &format!("<{uid}@x.test>"));
+            conn.execute(
+                "UPDATE messages SET account_id = ?1, vault_dir = ?2 WHERE uid = ?3 AND account_id = 'a' AND vault_dir = 'INBOX'",
+                rusqlite::params![account, mailvault_core::vault_dir::vault_dir_name(mailbox), uid],
+            )
+            .unwrap();
+        };
+        put(1, "a", "INBOX");
+        put(2, "a", "Sent Items");
+        put(3, "b", "INBOX");
+        put(4, "b", "[Gmail]/Sent Mail");
+        put(5, "b", "Projects");
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+        json!([
+            { "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Sent Items", "Drafts"],
+              "specialUse": { "\\Sent": "Sent Items", "\\Drafts": "Drafts" } },
+            { "accountId": "b", "address": "you@x.test", "knownMailboxes": ["INBOX", "[Gmail]/Sent Mail", "Projects"],
+              "specialUse": { "\\Sent": "[Gmail]/Sent Mail" } }
+        ])
+    }
+
+    /// The folders under an open view: one entry per role across accounts,
+    /// each naming the folder it is on every account, and a folder the view
+    /// finds nothing in is not there at all.
+    #[tokio::test]
+    async fn a_views_folders_are_grouped_by_role_and_an_empty_one_is_left_out() {
+        let s = st();
+        let accounts = index_two_accounts(&s);
+        let out = call(&s, "views.folders", json!({ "def": {}, "accounts": accounts })).await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(
+            out["folders"],
+            json!([
+                { "key": "inbox", "role": "inbox", "name": "INBOX", "count": 2, "targets": { "a": "INBOX", "b": "INBOX" } },
+                { "key": "sent", "role": "sent", "name": "Sent Items", "count": 2,
+                  "targets": { "a": "Sent Items", "b": "[Gmail]/Sent Mail" } },
+                { "key": "box:Projects", "name": "Projects", "count": 1, "targets": { "b": "Projects" } }
+            ]),
+            "no Drafts: a has the folder, the view finds nothing in it"
+        );
+
+        // A view that finds no sent mail shows no Sent folder.
+        let received = call(&s, "views.folders", json!({ "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts })).await;
+        let keys: Vec<&str> = received["folders"].as_array().unwrap().iter().map(|f| f["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, vec!["inbox", "box:Projects"], "{received}");
+    }
+
+    /// A folder picked under a view narrows the view to it, on each account
+    /// by that account's own name for it, for the rows and for select-all.
+    #[tokio::test]
+    async fn a_view_narrowed_to_a_folder_finds_only_what_is_in_it() {
+        let s = st();
+        let accounts = index_two_accounts(&s);
+        let folder = json!({ "a": "Sent Items", "b": "[Gmail]/Sent Mail" });
+        let out = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": folder })).await;
+        let mut uids: Vec<u64> = out["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+        uids.sort();
+        assert_eq!(uids, vec![2, 4], "{out}");
+        assert_eq!(out["total"], 2, "{out}");
+
+        let members = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": folder, "members": true })).await;
+        let mut uids: Vec<u64> = members["members"].as_array().unwrap().iter().map(|m| m["uid"].as_u64().unwrap()).collect();
+        uids.sort();
+        assert_eq!(uids, vec![2, 4], "{members}");
+
+        // An account the folder names nothing on is left out, and the view's
+        // own exclusions still hold inside the folder.
+        let only_b = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": { "b": "Projects" } })).await;
+        assert_eq!(only_b["total"], 1, "{only_b}");
+        let kept_out = call(&s, "views.evaluate", json!({
+            "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts, "folder": folder
+        })).await;
+        assert_eq!(kept_out["total"], 0, "{kept_out}");
     }
 }

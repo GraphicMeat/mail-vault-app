@@ -120,8 +120,8 @@ describe('Saved views, tags and custom fields', function () {
       if (!document.querySelector('[data-testid="view-row-builtin-starred"]')) return false;
       return {
         rowEdits: document.querySelectorAll('[data-testid^="view-edit-"]').length,
-        // Every button in the list is a row; anything else is a control on one.
-        listExtras: document.querySelectorAll('.sidebar-view-list button:not([data-testid^="view-row-"])').length,
+        // Every button in the list is a row (or an open view's folder); anything else is a control on one.
+        listExtras: document.querySelectorAll('.sidebar-view-list button:not([data-testid^="view-row-"]):not([data-testid^="view-folder-"])').length,
         headingEdits: document.querySelectorAll('.sidebar-section-heading [data-testid="view-edit"]').length,
       };
     }), { timeout: 15000, timeoutMsg: 'the Views section never showed the starred view' });

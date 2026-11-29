@@ -433,6 +433,7 @@ export const RPC_METHODS = Object.freeze([
   "views.delete",
   "views.evaluate",
   "views.export_attachments",
+  "views.folders",
   "views.hidden_members",
   "views.keyword_detail",
   "views.keywords",

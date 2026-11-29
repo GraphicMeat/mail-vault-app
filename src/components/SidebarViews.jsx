@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Pencil, ChevronRight, ChevronDown, StickyNote, Users } from 'lucide-react';
+import { Plus, Pencil, ChevronRight, ChevronDown, StickyNote, Users, Inbox, Send, File, Archive, ShieldAlert, Trash2, Folder } from 'lucide-react';
 import { useViewStore, viewLabel } from '../stores/viewStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useT } from '../i18n/index.js';
@@ -18,6 +18,17 @@ import { ViewIcon } from './ViewIcon';
 /// While a full page (Notes to Self, Contacts, Insights) hides the mail view, no view is
 /// marked: the page is the one selection on screen. A view click leaves that
 /// page through `onOpenMail`, the exit every other mail entry takes.
+/// A folder under a view: its role's own name and icon on every account, else
+/// the folder's path.
+const FOLDER_ROLES = {
+  inbox: { label: 'sidebar.inbox', icon: Inbox },
+  sent: { label: 'list.sent', icon: Send },
+  drafts: { label: 'sidebar.drafts', icon: File },
+  archive: { label: 'common.archive', icon: Archive },
+  junk: { label: 'mobile.folder.junk', icon: ShieldAlert },
+  trash: { label: 'settings.storage.trash', icon: Trash2 },
+};
+
 export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, onOpenContacts, onOpenMail, notesOpen = false, contactsOpen = false, mailHidden = notesOpen || contactsOpen }) {
   const t = useT();
   const views = useViewStore(state => state.views);
@@ -26,6 +37,9 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   const unavailableReason = useViewStore(state => state.unavailableReason);
   const openView = useViewStore(state => state.openView);
   const closeView = useViewStore(state => state.closeView);
+  const viewFolders = useViewStore(state => state.viewFolders);
+  const activeFolderKey = useViewStore(state => state.activeFolderKey);
+  const openViewFolder = useViewStore(state => state.openViewFolder);
   const folded = useSettingsStore(state => state.viewsSectionCollapsed);
   const toggleFold = useSettingsStore(state => state.toggleViewsSection);
 
@@ -35,21 +49,51 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   /// through the store and the Views page picks it up as it opens.
   const newView = () => { useViewStore.setState({ pendingNew: true }); openSettingsPage(); };
 
+  /// The open view's folders, right below its row. Only the wide sidebar
+  /// shows them, and never a folder the view finds nothing in.
+  const folderList = (view) => {
+    const shown = (viewFolders || []).filter(folder => folder.count > 0);
+    if (!shown.length) return null;
+    return <div className="sidebar-view-folders" role="group" aria-label={viewLabel(view, t)} data-testid={`view-folders-${view.id}`}>
+      {shown.map(folder => {
+        const role = FOLDER_ROLES[folder.role];
+        const Icon = role?.icon || Folder;
+        const name = role ? t(role.label) : folder.name;
+        const active = activeFolderKey === folder.key;
+        return <button key={folder.key} type="button" data-testid={`view-folder-${folder.key}`}
+          className={`sidebar-view-row sidebar-view-folder-row${active ? ' is-active' : ''}`}
+          aria-current={active ? 'true' : undefined} title={name}
+          onClick={() => { onOpenMail?.(); return openViewFolder?.(folder.key); }}>
+          <Icon size={14} aria-hidden="true" />
+          <span className="sidebar-view-name">{name}</span>
+          <span className="sidebar-view-count">{folder.count}</span>
+        </button>;
+      })}
+    </div>;
+  };
+
   const row = (view) => {
     const label = viewLabel(view, t);
     const count = counts?.[view.id];
-    const active = activeViewId === view.id && !mailHidden;
-    return <button key={view.id} type="button" data-testid={`view-row-${view.id}`}
+    const open = activeViewId === view.id && !mailHidden;
+    // A folder of the view is the selection then, not the view itself; the
+    // rail shows no folders, so there the view stays marked.
+    const active = open && (collapsed || !activeFolderKey);
+    const button = <button key={view.id} type="button" data-testid={`view-row-${view.id}`}
       className={`sidebar-view-row${active ? ' is-active' : ''}`}
       aria-current={active ? 'true' : undefined}
       title={label}
-      onClick={() => { onOpenMail?.(); return active ? closeView() : openView(view); }}>
+      // From a folder the title goes back to the whole view; from the whole
+      // view it closes it.
+      onClick={() => { onOpenMail?.(); return active ? closeView() : open ? openView(view, { folder: null }) : openView(view); }}>
       <ViewIcon icon={view.icon} size={collapsed ? 18 : 14} />
       {!collapsed && <>
         <span className="sidebar-view-name">{label}</span>
         {count ? <span className="sidebar-view-count" data-testid={`view-count-${view.id}`}>{count}</span> : null}
       </>}
     </button>;
+    if (collapsed || !open) return button;
+    return <React.Fragment key={view.id}>{button}{folderList(view)}</React.Fragment>;
   };
 
   const notesEntry = <button type="button" data-testid="open-notes"

@@ -525,6 +525,15 @@ pub(crate) fn sender_counts(
     with_index(st, request, |conn| core::query::sender_counts(conn, request, limit))
 }
 
+/// Messages a request finds per `(account_id, vault_dir)`; the inner `Err`
+/// says why the index cannot answer, as for `search_page`.
+pub(crate) fn folder_counts(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+) -> Result<Result<Vec<(String, String, u64)>, &'static str>, String> {
+    with_index(st, request, |conn| core::query::folder_counts(conn, request))
+}
+
 /// Every `(account_id, vault_dir, uid)` a request matches, uncapped and
 /// without row JSON, under one index lock hold; the inner `Err` says why the
 /// index cannot answer (`off`, `unavailable`, `building`).

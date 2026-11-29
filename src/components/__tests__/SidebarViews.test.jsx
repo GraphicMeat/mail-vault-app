@@ -219,3 +219,71 @@ describe('the Notes to Self entry', () => {
     expect(screen.getByTestId('open-notes').getAttribute('aria-label')).toBe('notes.title');
   });
 });
+
+describe('the folders under the open view', () => {
+  const FOLDERS = [
+    { key: 'inbox', role: 'inbox', name: 'INBOX', count: 5, targets: {} },
+    { key: 'sent', role: 'sent', name: 'Sent Items', count: 0, targets: {} },
+    { key: 'box:Projects', name: 'Projects', count: 2, targets: {} },
+  ];
+  beforeEach(() => {
+    useViewStoreMock.setState({ viewFolders: FOLDERS, activeFolderKey: null, openViewFolder: vi.fn(async () => true) });
+  });
+
+  it('lists the folders below the open view only, and none it finds nothing in', () => {
+    useViewStoreMock.setState({ activeViewId: 'v1' });
+    render(<SidebarViews />);
+    const list = screen.getByTestId('view-folders-v1');
+    expect(list.textContent).toContain('sidebar.inbox');
+    expect(list.textContent).toContain('Projects');
+    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
+    expect(screen.getByTestId('view-folder-inbox').textContent).toContain('5');
+    expect(screen.queryByTestId('view-folders-builtin-starred')).toBeNull();
+    // Right below its own row.
+    expect(screen.getByTestId('view-row-v1').nextElementSibling).toBe(list);
+  });
+
+  it('shows no folders with no view open, on a full page, or in the rail', () => {
+    const { unmount } = render(<SidebarViews />);
+    expect(screen.queryByTestId('view-folder-inbox')).toBeNull();
+    unmount();
+    useViewStoreMock.setState({ activeViewId: 'v1' });
+    const page = render(<SidebarViews notesOpen />);
+    expect(screen.queryByTestId('view-folder-inbox')).toBeNull();
+    page.unmount();
+    render(<SidebarViews collapsed />);
+    expect(screen.queryByTestId('view-folder-inbox')).toBeNull();
+  });
+
+  it('opens the folder that was clicked, and marks it instead of the view', () => {
+    useViewStoreMock.setState({ activeViewId: 'v1' });
+    const onOpenMail = vi.fn();
+    const { rerender } = render(<SidebarViews onOpenMail={onOpenMail} />);
+    fireEvent.click(screen.getByTestId('view-folder-box:Projects'));
+    expect(useViewStoreMock.getState().openViewFolder).toHaveBeenCalledWith('box:Projects');
+    expect(onOpenMail).toHaveBeenCalled();
+    useViewStoreMock.setState({ activeFolderKey: 'box:Projects' });
+    rerender(<SidebarViews onOpenMail={onOpenMail} />);
+    expect(screen.getByTestId('view-folder-box:Projects').getAttribute('aria-current')).toBe('true');
+    expect(screen.getByTestId('view-row-v1').getAttribute('aria-current')).toBeNull();
+  });
+
+  it('keeps the view marked in the rail while a folder of it is open', () => {
+    useViewStoreMock.setState({ activeViewId: 'v1', activeFolderKey: 'inbox' });
+    render(<SidebarViews collapsed />);
+    expect(screen.getByTestId('view-row-v1').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('the view title goes back to the whole view from a folder, and closes it from there', () => {
+    useViewStoreMock.setState({ activeViewId: 'v1', activeFolderKey: 'inbox' });
+    const { rerender } = render(<SidebarViews />);
+    fireEvent.click(screen.getByTestId('view-row-v1'));
+    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith(MINE, { folder: null });
+    expect(useViewStoreMock.getState().closeView).not.toHaveBeenCalled();
+    useViewStoreMock.setState({ activeFolderKey: null });
+    rerender(<SidebarViews />);
+    fireEvent.click(screen.getByTestId('view-row-v1'));
+    expect(useViewStoreMock.getState().closeView).toHaveBeenCalledOnce();
+  });
+});
+

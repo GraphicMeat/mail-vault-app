@@ -684,6 +684,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* An open view's folders, indented under its row. */
+.sidebar-view-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-view-folder-row {
+  padding-left: 30px;
+  font-size: 12.5px;
+}
+
+.sidebar-view-folder-row svg {
+  flex: 0 0 auto;
+  color: var(--mail-text-muted);
+}
+
 .sidebar-views-unavailable {
   padding: 0 8px 6px;
   font-size: 11px;

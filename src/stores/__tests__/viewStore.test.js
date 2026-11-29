@@ -11,6 +11,10 @@ vi.mock('../../services/daemonClient', () => ({
   DaemonError: class DaemonError extends Error {},
 }));
 vi.mock('../mailStore', () => ({ useMailStore: { getState: () => harness.mailState } }));
+vi.mock('../../services/attachmentExport', async () => {
+  const actual = await vi.importActual('../../services/attachmentExport');
+  return { ...actual, runAttachmentExport: (_key, start) => start('job-1'), startExportJob: vi.fn(async () => ({})) };
+});
 vi.mock('../../services/cacheManager', () => ({
   getAccountCacheMailboxes: id => harness.cacheMailboxes[id] || [],
 }));
@@ -1090,3 +1094,123 @@ describe('who a view takes mail from', () => {
     expect(reply.senders).toHaveLength(1);
   });
 });
+
+describe('the folders under an open view', () => {
+  const SENT = { key: 'sent', role: 'sent', name: 'Sent Items', count: 2, targets: { 'acct-1': 'Sent Items' } };
+  const INBOX = { key: 'inbox', role: 'inbox', name: 'INBOX', count: 5, targets: { 'acct-1': 'INBOX' } };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+  const daemon = (folders) => harness.daemonCall.mockImplementation(async (method, params) => {
+    if (method === 'views.folders') return { available: true, folders: folders() };
+    if (method === 'views.counts') return { 'builtin-starred': 7 };
+    if (method === 'views.evaluate') {
+      if (params.members) return { available: true, members: [{ accountId: 'acct-1', mailbox: 'Sent Items', uid: 9 }], total: 1 };
+      return params.folder ? { available: true, rows: [row(9, { _mailbox: 'Sent Items' })], total: 2 } : { available: true, rows: [row(1)], total: 7 };
+    }
+    return {};
+  });
+
+  it('asks which folders the view finds mail in once it is open', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    const asked = harness.daemonCall.mock.calls.filter(([method]) => method === 'views.folders');
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[0][1]).toMatchObject({ viewId: STARRED.id });
+    expect(asked[0][1].folder).toBeUndefined();
+    expect(useViewStore.getState().viewFolders.map(f => f.key)).toEqual(['inbox', 'sent']);
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+  });
+
+  it('narrows the view to a folder, and its badge stays the whole view', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    const narrowed = harness.daemonCall.mock.calls.filter(([method, params]) => method === 'views.evaluate' && params.folder);
+    expect(narrowed.at(-1)[1]).toMatchObject({ viewId: STARRED.id, folder: { 'acct-1': 'Sent Items' } });
+    expect(useViewStore.getState().activeFolderKey).toBe('sent');
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([9]);
+    expect(useViewStore.getState().counts['builtin-starred']).toBe(7);
+    // The folder list itself is always the whole view's.
+    expect(harness.daemonCall.mock.calls.filter(([method, params]) => method === 'views.folders' && params.folder)).toHaveLength(0);
+  });
+
+  it('selects every message of the folder, not of the whole view', async () => {
+    daemon(() => [INBOX, SENT]);
+    harness.mailState.setSelection = vi.fn();
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    await useViewStore.getState().selectAllInView();
+    const asked = harness.daemonCall.mock.calls.filter(([, params]) => params?.members);
+    expect(asked.at(-1)[1]).toMatchObject({ folder: { 'acct-1': 'Sent Items' } });
+  });
+
+  it('a re-run keeps the folder, and asking for all of it shows all of it', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    await useViewStore.getState().openView(STARRED.id);
+    expect(useViewStore.getState().activeFolderKey).toBe('sent');
+    expect(harness.daemonCall.mock.calls.filter(([m]) => m === 'views.evaluate').at(-1)[1].folder).toEqual({ 'acct-1': 'Sent Items' });
+    await useViewStore.getState().openView(STARRED, { folder: null });
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+    // Another view never inherits it.
+    await useViewStore.getState().openViewFolder('sent');
+    await useViewStore.getState().openView(MINE);
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+  });
+
+  it('downloads the attachments of the folder the view is narrowed to', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    const started = vi.fn(async () => ({}));
+    const { startExportJob } = await import('../../services/attachmentExport');
+    vi.mocked(startExportJob).mockImplementation(started);
+    await useViewStore.getState().exportAttachments(STARRED.def, '/tmp/out', 'slot');
+    expect(started).toHaveBeenCalledWith('views.export_attachments', 'slot',
+      expect.objectContaining({ destDir: '/tmp/out', folder: { 'acct-1': 'Sent Items' } }));
+  });
+
+  it('drops a folder that empties, and leaves it for the whole view when it was open', async () => {
+    let folders = [INBOX, SENT];
+    daemon(() => folders);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    folders = [INBOX];
+    await useViewStore.getState().refreshCounts();
+    await settle();
+    expect(useViewStore.getState().viewFolders.map(f => f.key)).toEqual(['inbox']);
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  it('keeps no folder of a view that was closed or replaced', async () => {
+    let release;
+    harness.daemonCall.mockImplementation(async (method, params) => {
+      if (method === 'views.folders' && params.viewId === STARRED.id) {
+        await new Promise(resolve => { release = resolve; });
+        return { available: true, folders: [INBOX, SENT] };
+      }
+      if (method === 'views.folders') return { available: true, folders: [INBOX] };
+      if (method === 'views.evaluate') return { available: true, rows: [], total: 0 };
+      return {};
+    });
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    useViewStore.setState({ views: [STARRED, MINE] });
+    await useViewStore.getState().openView(MINE);
+    await settle();
+    release?.();
+    await settle();
+    expect(useViewStore.getState().viewFolders.map(f => f.key)).toEqual(['inbox']);
+    useViewStore.getState().closeView();
+    expect(useViewStore.getState().viewFolders).toEqual([]);
+  });
+});
+

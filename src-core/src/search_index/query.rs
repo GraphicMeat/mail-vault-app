@@ -676,6 +676,25 @@ pub fn member_keys(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<V
     Ok(rows)
 }
 
+/// How many messages a request finds in each `(account_id, vault_dir)`: the
+/// folders a view's mail sits in. Same filters as `search`, no page cap.
+pub fn folder_counts(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Vec<(String, String, u64)>, String> {
+    let (where_sql, args, _) = where_clause(conn, req)?;
+    let mut st = conn
+        .prepare(&format!(
+            "SELECT m.account_id, m.vault_dir, COUNT(*) FROM messages m WHERE {where_sql} GROUP BY m.account_id, m.vault_dir"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            Ok((r.get(0)?, r.get(1)?, u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0)))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(rows)
+}
+
 /// Who sent what a request finds, most mail first: the senders to offer a
 /// person who wants to keep some of them out of a view. Same filters as
 /// `search`, no page cap. `limit` is clamped to `MAX_LIMIT`.

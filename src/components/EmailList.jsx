@@ -208,7 +208,12 @@ function EmailListComponent({ stacked = false }) {
   // belongs to the folder behind it, so none of that may be drawn as the view.
   const viewLoading = useViewStore(s => !!s.activeViewId && s.loading);
   // What the open view holds, from the daemon: the rows on screen are one page.
-  const viewTotal = useViewStore(s => (s.activeViewId ? s.counts[s.activeViewId] : undefined));
+  // Narrowed to one of its folders, it is that folder's count.
+  const viewTotal = useViewStore(s => {
+    if (!s.activeViewId) return undefined;
+    if (s.activeFolderKey) return s.viewFolders?.find(folder => folder.key === s.activeFolderKey)?.count;
+    return s.counts[s.activeViewId];
+  });
   const closeView = useViewStore(s => s.closeView);
   // "Hide view mail" is a folder's switch: inside a view the view's rows are
   // the point, and with no views there is nothing for it to hide.

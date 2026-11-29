@@ -129,6 +129,9 @@ let countsNext = null;
 /// (`refreshHiddenMembers`).
 let hiddenInFlight = null;
 let hiddenNext = null;
+/// Bumped whenever the view on screen changes: a folder list that lands for
+/// the view before it is dropped.
+let foldersGeneration = 0;
 
 export const useViewStore = create((set, get) => ({
   views: [],
@@ -146,6 +149,31 @@ export const useViewStore = create((set, get) => ({
   /// "off"), or null. An empty list is a different statement.
   unavailableReason: null,
   loading: false,
+  /// The folders the open view finds mail in (`views.folders`), for the
+  /// sidebar under its row: `[{ key, role?, name, count, targets }]`. Always
+  /// the whole view's, and never a folder it finds nothing in.
+  viewFolders: [],
+  /// The one of them the view is narrowed to, or null for all of it.
+  activeFolderKey: null,
+
+  /// Asks which folders the open view finds mail in. A folder that emptied
+  /// drops out, and when it was the one on screen the whole view comes back.
+  refreshFolders: async () => {
+    const id = get().activeViewId;
+    if (!id) return;
+    const mine = foldersGeneration;
+    let reply;
+    try {
+      reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload() });
+    } catch {
+      return;
+    }
+    if (mine !== foldersGeneration || get().activeViewId !== id || !reply?.available) return;
+    const folders = (reply.folders || []).filter(folder => folder?.key && folder.count > 0);
+    set({ viewFolders: folders });
+    const open = get().activeFolderKey;
+    if (open && !folders.some(folder => folder.key === open)) await get().openView(id, { folder: null });
+  },
 
   loadViews: async () => {
     const views = await daemonCall('views.list', {});
@@ -185,6 +213,9 @@ export const useViewStore = create((set, get) => ({
       });
       return countsNext;
     }
+    // Beside the count, not behind it: the folders under the open view are
+    // what a person looks at once it opens.
+    void get().refreshFolders();
     countsInFlight = (async () => {
       try {
         const counts = await daemonCall('views.counts', { accounts: accountsPayload() });
@@ -206,17 +237,35 @@ export const useViewStore = create((set, get) => ({
     return countsInFlight;
   },
 
-  openView: async (view) => {
+  /// Narrows the open view to one of its folders (`viewFolders`).
+  openViewFolder: (key) => {
+    const { activeViewId, viewFolders } = get();
+    if (!activeViewId || !viewFolders.some(folder => folder.key === key)) return Promise.resolve(false);
+    return get().openView(activeViewId, { folder: key });
+  },
+
+  /// `folder`: a key of `viewFolders`, to show only that folder of the view,
+  /// or null for all of it. Left out, a re-run of the view on screen (an
+  /// edit saved, the index done building) keeps the folder it was narrowed to.
+  openView: async (view, { folder } = {}) => {
     const id = typeof view === 'string' ? view : view?.id;
     if (!id) return false;
     const mine = ++runGeneration;
     // The search box is not what is on screen any more; leaving the query and
     // its filters behind would let a later restart run a search nobody typed.
     useSearchStore.getState().clearSearch();
-    set({ activeViewId: id, loading: true, unavailableReason: null });
+    const sameView = get().activeViewId === id;
+    if (!sameView) foldersGeneration += 1;
+    const folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
+    const targets = folderKey ? get().viewFolders.find(folder => folder.key === folderKey)?.targets : null;
+    set({
+      activeViewId: id, loading: true, unavailableReason: null,
+      activeFolderKey: targets ? folderKey : null,
+      ...(sameView ? {} : { viewFolders: [] }),
+    });
     let reply;
     try {
-      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload() });
+      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...(targets ? { folder: targets } : {}) });
     } catch (error) {
       if (mine !== runGeneration) return false;
       set({ loading: false, unavailableReason: 'error' });
@@ -254,7 +303,8 @@ export const useViewStore = create((set, get) => ({
     }
     set(state => ({
       loading: false,
-      ...(typeof reply.total === 'number' ? { counts: { ...state.counts, [id]: reply.total } } : {}),
+      // The badge counts the whole view, never one folder of it.
+      ...(typeof reply.total === 'number' && !targets ? { counts: { ...state.counts, [id]: reply.total } } : {}),
     }));
     useSearchStore.getState().showRows(rows);
     // The badge beside every view is only true as of its last count, and
@@ -274,7 +324,11 @@ export const useViewStore = create((set, get) => ({
     const mine = runGeneration;
     let reply;
     try {
-      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), members: true });
+      const { activeFolderKey, viewFolders } = get();
+      const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
+      reply = await daemonCall('views.evaluate', {
+        viewId: id, accounts: accountsPayload(), members: true, ...(targets ? { folder: targets } : {}),
+      });
     } catch (error) {
       console.warn('[views] could not list the view to select it:', error?.message || error);
       return null;
@@ -298,7 +352,8 @@ export const useViewStore = create((set, get) => ({
 
   closeView: () => {
     runGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null, loading: false });
+    foldersGeneration += 1;
+    set({ activeViewId: null, unavailableReason: null, loading: false, viewFolders: [], activeFolderKey: null });
     useSearchStore.getState().clearSearch();
   },
 
@@ -466,8 +521,14 @@ export const useViewStore = create((set, get) => ({
   /// `folder` is the one the person picked, `destDir` the new folder inside
   /// it: the shell holds the picked folder's access for the job
   /// (`startExportJob`).
-  exportAttachments: (def, destDir, folder) => runAttachmentExport(viewExportKey(get().activeViewId), jobId =>
-    startExportJob('views.export_attachments', folder, { def, accounts: accountsPayload(), destDir, jobId })),
+  exportAttachments: (def, destDir, folder) => runAttachmentExport(viewExportKey(get().activeViewId), jobId => {
+    // The view narrowed to one of its folders downloads that folder's.
+    const { activeFolderKey, viewFolders } = get();
+    const targets = activeFolderKey ? viewFolders.find(entry => entry.key === activeFolderKey)?.targets : null;
+    return startExportJob('views.export_attachments', folder, {
+      def, accounts: accountsPayload(), destDir, jobId, ...(targets ? { folder: targets } : {}),
+    });
+  }),
   exportRowAttachments: (rows, destDir, folder) => runAttachmentExport(viewExportKey(null), jobId =>
     startExportJob('views.export_attachments', folder, {
       messages: rows.filter(row => row._accountId && row._mailbox && row.uid != null)
