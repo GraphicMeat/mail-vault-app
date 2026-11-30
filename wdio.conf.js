@@ -443,6 +443,9 @@ export const config = {
     // read through `ps`: a measurement on the mini, and it needs the Blitz fixture
     // folder. src-render/tools/memory-job.sh runs it through wdio.blitz.conf.js.
     './tests/e2e/connected-blitz-memory.test.js',
+    // A Gmail label model and a 700-message All Mail: wdio.gmail.conf.js loads
+    // that account and selects these by name.
+    './tests/e2e/connected-view-gmail-*.test.js',
   ],
   suites: {
     // CI-safe: no accounts needed, works from empty/welcome state

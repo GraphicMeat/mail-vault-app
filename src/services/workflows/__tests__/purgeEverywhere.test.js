@@ -888,3 +888,25 @@ it('leaves a replayed purge alone while another run holds the manager', async ()
     delete bulkOperationManager.isRunning;
   }
 });
+
+// A saved view's (or a search's) hit is the vault copy: it carries the
+// Message-ID but no native identity. The same message's row in the folder list
+// carries one. That missing evidence was read as a conflicting identity, so a
+// row's Delete everywhere on the hit hid nothing and the row stayed in the view.
+it('hides a view hit without native identity although its folder row has one', async () => {
+  const { registerRows, unregisterRows } = await import('../../../stores/messageRows');
+  const hit = { ...serverMsg(1), _accountId: ACCOUNT.id, _mailbox: 'INBOX.Spam', source: 'local', isLocal: true, isArchived: true };
+  delete hit._nativeIdentity;
+  mockSearch.searchResults = [hit];
+  registerRows({ name: 'testViewHits', store: { getState: () => mockSearch }, fields: [], rank: 50, rows: (s) => s.searchResults, held: (s) => s.searchResults });
+  try {
+    const scope = captureBulkScope([1], useMailStore.getState(), [hit]);
+    expect(scope.targetHints[0].nativeIdentity).toBeNull();
+    expect(scope.targetHints[0].messageId).toBe('m1@mock');
+    await purgeEverywhere([1], { scope });
+    expect(mockRemoveSearchResults).toHaveBeenCalledWith([`${ACCOUNT.id}|INBOX.Spam|1`]);
+    expect(native.start).toHaveBeenCalledTimes(1);
+  } finally {
+    unregisterRows('testViewHits');
+  }
+});

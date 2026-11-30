@@ -1,0 +1,477 @@
+/**
+ * E2E: Delete everywhere from a saved view on a Gmail account.
+ *
+ * Gmail keeps a vault copy per label folder (INBOX and [Gmail]/All Mail here),
+ * and a view reads the search index, not a folder list. The field reports
+ * this covers (view "Komunaliniai"):
+ *
+ *   1. Delete everywhere of an INBOX copy removed it and its All Mail twin's
+ *      file, but the twin's index row stayed (All Mail is only partly cached,
+ *      so the index keeps a gone file's row as "evicted"): the message stayed
+ *      in the view and could not be deleted again.
+ *   2. Delete everywhere of an All Mail copy whose header row was never cached
+ *      (partial cache, folder identity cached, hint without native identity)
+ *      was refused as errors.bulkIdentityUncertain: "1 was skipped because
+ *      this mailbox needs to resync".
+ *   3. Delete everywhere of a vault INBOX copy whose server copy another
+ *      client already moved to Trash did nothing.
+ *   4. No toast may say "needs to resync" for a delete the app can finish.
+ *
+ * Every case asserts the row leaves the view at once, the view's count drops,
+ * a fresh evaluation of the view (and re-opening it) does not bring it back,
+ * the daemon's outcome for the target (not refused), and what the server holds.
+ *
+ * wdio.gmail.conf.js only: the account, its label model and the 700-message
+ * All Mail come from tests/e2e/gmailViewFixture.js.
+ */
+import { ImapFlow } from 'imapflow';
+import { readdirSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { MOCK_PASSWORD, appDataDir } from './mockImap.js';
+import { waitForApp, reloadApp, waitForEmails } from './helpers.js';
+import { clickSelectionAction, selectionActionReady } from './selectionBar.js';
+import { GMAIL_ACCOUNT_ID, GMAIL_EMAIL, GMAIL_ALL_MAIL, GMAIL_TRASH, GMAIL_TARGETS, VIEW_TOKEN } from './gmailViewFixture.js';
+
+const VIEW_ID = 'e2e-view-komunaliniai';
+const HIDE_BUDGET_MS = 1000;
+const T = GMAIL_TARGETS;
+// What the view holds once set up: each target's INBOX copy, and the All Mail
+// copies of `twin` and `allMail`.
+const COPIES = {
+  twinInbox: { subject: T.twin.subject, mailbox: 'INBOX', uid: T.twin.inboxUid },
+  twinAll: { subject: T.twin.subject, mailbox: GMAIL_ALL_MAIL, uid: T.twin.allMailUid },
+  allMailInbox: { subject: T.allMail.subject, mailbox: 'INBOX', uid: T.allMail.inboxUid },
+  allMailAll: { subject: T.allMail.subject, mailbox: GMAIL_ALL_MAIL, uid: T.allMail.allMailUid },
+  trashedInbox: { subject: T.trashed.subject, mailbox: 'INBOX', uid: T.trashed.inboxUid },
+};
+const ALL_COPIES = Object.values(COPIES);
+
+describe('Delete everywhere from a view on a Gmail account', function () {
+  this.timeout(900_000);
+  const preconditions = {};
+
+  // ── The server, behind the app's back ──────────────────────────────────
+
+  async function withServer(fn) {
+    const { host, port } = browser.mockImap[0];
+    const client = new ImapFlow({ host, port, secure: false, auth: { user: GMAIL_EMAIL, pass: MOCK_PASSWORD }, logger: false });
+    await client.connect();
+    try {
+      return await fn(client);
+    } finally {
+      await client.logout();
+    }
+  }
+
+  /** Where the server holds `subject`: { mailbox: [uid] } over INBOX, All Mail and Trash. */
+  const serverHolds = (subject) => withServer(async (client) => {
+    const out = {};
+    for (const mailbox of ['INBOX', GMAIL_ALL_MAIL, GMAIL_TRASH]) {
+      const lock = await client.getMailboxLock(mailbox);
+      try {
+        out[mailbox] = await client.search({ subject }, { uid: true });
+      } finally {
+        lock.release();
+      }
+    }
+    return out;
+  });
+
+  // ── The app ────────────────────────────────────────────────────────────
+
+  const rpc = (method, params) => browser.executeAsync((m, p, done) => {
+    window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: m, params: p })
+      .then((value) => done({ ok: true, value }), (error) => done({ ok: false, error: String(error?.message || error) }));
+  }, method, params);
+
+  const command = (name, args) => browser.executeAsync((n, a, done) => {
+    window.__TAURI_INTERNALS__.invoke(n, a)
+      .then((value) => done({ ok: true, value }), (error) => done({ ok: false, error: String(error?.message || error) }));
+  }, name, args);
+
+  const ACCOUNTS = [{ accountId: GMAIL_ACCOUNT_ID, address: GMAIL_EMAIL }];
+  const evaluate = () => rpc('views.evaluate', { viewId: VIEW_ID, accounts: ACCOUNTS });
+  const daemonCount = async () => (await rpc('views.counts', { accounts: ACCOUNTS })).value?.[VIEW_ID] ?? 0;
+  const badge = () => browser.execute((id) => {
+    const el = document.querySelector(`[data-testid="view-count-${id}"]`);
+    return el ? Number((el.textContent || '').trim()) : 0;
+  }, VIEW_ID);
+
+  /** The header-cache row(s) the app holds at `uids` in `mailbox`. */
+  const cachedRows = async (mailbox, uids) => {
+    const reply = await rpc('load_email_cache_by_uids', { accountId: GMAIL_ACCOUNT_ID, mailbox, uids, envelope: true });
+    if (!reply.ok) return { error: reply.error };
+    let value = reply.value;
+    if (typeof value === 'string') { try { value = JSON.parse(value); } catch { /* as is */ } }
+    const rows = Array.isArray(value) ? value : value?.emails || [];
+    return { uids: rows.map((r) => r.uid) };
+  };
+
+  const domRows = () => browser.execute((token) =>
+    [...document.querySelectorAll('[data-testid="email-row"]')]
+      .filter((row) => !row.closest('[data-quick-actions-preview]'))
+      .map((row) => ({
+        uid: Number(row.getAttribute('data-uid')),
+        subject: (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(),
+        checked: !!row.querySelector('input[type="checkbox"]')?.checked,
+        icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
+      })).filter((r) => r.subject.startsWith(token)), VIEW_TOKEN);
+
+  const storeRows = () => browser.execute((token) =>
+    (window.__SEARCH_STORE__?.getState().searchResults || [])
+      .filter((e) => (e.subject || '').startsWith(token))
+      .map((e) => ({ subject: e.subject, mailbox: e._mailbox, uid: e.uid,
+        // Diagnostics: what a delete's hint is built from.
+        messageId: e.messageId ?? e.message_id ?? null, hasMessageIdField: Object.hasOwn(e, 'messageId') || Object.hasOwn(e, 'message_id'),
+        nativeIdentity: !!e._nativeIdentity, source: e.source ?? null })), VIEW_TOKEN);
+
+  const same = (a, b) => a.subject === b.subject && Number(a.uid) === Number(b.uid);
+  const inStore = (rows, copy) => rows.some((r) => same(r, copy) && r.mailbox === copy.mailbox);
+
+  const clearChecks = async () => {
+    await browser.execute(() => {
+      for (const box of document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')) {
+        if (box.checked) box.click();
+      }
+    });
+    await browser.waitUntil(async () => browser.execute(() =>
+      [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')].every((c) => !c.checked)),
+    { timeout: 10_000, interval: 200, timeoutMsg: 'rows stayed ticked after clearing the selection' });
+  };
+
+  /** Tick exactly these copies (by subject and uid), and wait for the bar to offer `action`. */
+  async function tick(copies, action) {
+    await clearChecks();
+    const clicked = await browser.execute((wanted) => {
+      let n = 0;
+      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
+        if (row.closest('[data-quick-actions-preview]')) continue;
+        const subject = (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim();
+        const uid = Number(row.getAttribute('data-uid'));
+        if (!wanted.some((w) => w.subject === subject && w.uid === uid)) continue;
+        row.querySelector('input[type="checkbox"]')?.click();
+        n += 1;
+      }
+      return n;
+    }, copies.map(({ subject, uid }) => ({ subject, uid })));
+    expect(clicked).toBe(copies.length);
+    await browser.waitUntil(async () => {
+      const rows = await domRows();
+      return copies.every((c) => rows.find((r) => same(r, c))?.checked);
+    }, { timeout: 10_000, interval: 200, timeoutMsg: `${JSON.stringify(copies)} never showed ticked` });
+    await browser.waitUntil(() => selectionActionReady(action),
+      { timeout: 10_000, interval: 200, timeoutMsg: `the selection bar never offered "${action}"` });
+  }
+
+  const waitDialog = (why) => browser.waitUntil(async () => browser.execute(() => {
+    const dialog = document.querySelector('[role="alertdialog"]');
+    const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
+    return buttons.length > 0 && buttons[buttons.length - 1].offsetHeight > 0;
+  }), { timeout: 10_000, interval: 100, timeoutMsg: why });
+
+  /** Confirm and stamp, in the page, when the copies left the DOM and the view's rows. */
+  const confirmAndTime = (copies, label) => browser.executeAsync((wanted, wantedLabel, done) => {
+    const dialog = document.querySelector('[role="alertdialog"]');
+    const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
+    const confirm = buttons.find((b) => (b.textContent || '').trim() === wantedLabel) || null;
+    if (!confirm) { done({ error: `no "${wantedLabel}" button; saw ${JSON.stringify(buttons.map((b) => (b.textContent || '').trim()))}` }); return; }
+    const match = (subject, uid) => wanted.some((w) => w.subject === subject && w.uid === Number(uid));
+    const inDom = () => [...document.querySelectorAll('[data-testid="email-row"]')]
+      .some((row) => match((row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(), row.getAttribute('data-uid')));
+    const inStoreNow = () => (window.__SEARCH_STORE__?.getState().searchResults || []).some((e) => match(e.subject, e.uid));
+    const out = { domGoneMs: null, storeGoneMs: null };
+    let t0 = null;
+    let finished = false;
+    const observer = new MutationObserver(() => check());
+    const unsubscribe = window.__SEARCH_STORE__?.subscribe(() => check());
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      observer.disconnect();
+      unsubscribe?.();
+      done(out);
+    };
+    function check() {
+      if (t0 === null || finished) return;
+      const now = Math.round(performance.now() - t0);
+      if (out.domGoneMs === null && !inDom()) out.domGoneMs = now;
+      if (out.storeGoneMs === null && !inStoreNow()) out.storeGoneMs = now;
+      if (out.domGoneMs !== null && out.storeGoneMs !== null) finish();
+    }
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    setTimeout(() => { check(); finish(); }, 6000);
+    t0 = performance.now();
+    confirm.click();
+    check();
+  }, copies.map(({ subject, uid }) => ({ subject, uid })), label);
+
+  /** Every toast text the page showed since the last reset (window.__e2eToasts). */
+  const toasts = () => browser.execute(() => [...(window.__e2eToasts || [])]);
+  /** Every message the store's toast channel (`error`) carried since the last reset. */
+  const storeErrors = () => browser.execute(() => [...(window.__e2eStoreErrors || [])]);
+  const resetToasts = () => browser.execute(() => { window.__e2eToasts = new Set(); window.__e2eStoreErrors = []; });
+  /** Record every non-null `error` the mail store takes: the channel the purge's outcome toast uses. */
+  const watchStoreErrors = () => browser.execute(() => {
+    window.__e2eStoreErrors = [];
+    window.__e2eStoreErrorsOff?.();
+    window.__e2eStoreErrorsOff = window.__MAIL_STORE__.subscribe((state, prev) => {
+      if (state.error && state.error !== prev?.error) window.__e2eStoreErrors.push(String(state.error));
+    });
+    return typeof window.__e2eStoreErrorsOff === 'function';
+  });
+
+  /** The daemon's record of the last bulk run: its purge targets. */
+  const lastPurge = async () => {
+    const status = await rpc('bulk.status', {});
+    return status.value;
+  };
+
+  const openView = async () => {
+    await browser.execute((id) => document.querySelector(`[data-testid="view-row-${id}"]`)?.click(), VIEW_ID);
+    await browser.waitUntil(async () => browser.execute((id) =>
+      document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') === 'true', VIEW_ID),
+    { timeout: 10_000, timeoutMsg: 'the view did not become the open one' });
+  };
+
+  /**
+   * One Delete everywhere of `copies` from the open view, with every check:
+   * the rows go at once, the toast never asks for a resync, `gone` (the copies
+   * that must leave the view, `copies` and their twins) stay gone after a
+   * fresh evaluation and a re-open, and the count drops by `gone.length`.
+   */
+  async function deleteEverywhere(copies, gone, why) {
+    const countBefore = await daemonCount();
+    const badgeBefore = await badge();
+    // Anti-vacuity: every copy is listed before the delete.
+    const before = await storeRows();
+    for (const c of gone) expect(inStore(before, c)).toBe(true);
+    console.log(`[view-gmail] ${why}: rows before ${JSON.stringify(before.filter((r) => copies.some((c) => same(r, c) && r.mailbox === c.mailbox)))}`);
+
+    await resetToasts();
+    await tick(copies, 'deleteEverywhere');
+    expect(await clickSelectionAction('deleteEverywhere')).toBe(true);
+    await waitDialog(`${why}: the Delete everywhere confirmation never appeared`);
+    const timed = await confirmAndTime(copies, 'Delete everywhere');
+    console.log(`[view-gmail] ${why}: ${JSON.stringify(timed)}`);
+    expect(timed.error).toBeUndefined();
+    expect(timed.domGoneMs).not.toBeNull();
+    expect(timed.storeGoneMs).not.toBeNull();
+    expect(timed.domGoneMs).toBeLessThanOrEqual(HIDE_BUDGET_MS);
+
+    // The run lands: the daemon's view of the copies, then the toasts.
+    let evaluated = null;
+    await browser.waitUntil(async () => {
+      evaluated = await evaluate();
+      const rows = evaluated.value?.rows || [];
+      return evaluated.ok && evaluated.value?.available === true
+        && gone.every((c) => !rows.some((r) => same(r, c) && r._mailbox === c.mailbox));
+    }, { timeout: 90_000, interval: 2000 }).catch(async () => {
+      throw new Error(`${why}: the view still finds ${JSON.stringify((evaluated?.value?.rows || [])
+        .filter((r) => (r.subject || '').startsWith(VIEW_TOKEN)).map((r) => [r.subject, r._mailbox, r.uid]))}; `
+        + `bulk.status ${JSON.stringify(await lastPurge())}; toasts ${JSON.stringify(await toasts())}`);
+    });
+    // Toasts settle after the run; give the retry path its time too.
+    await browser.pause(4000);
+    const seen = await toasts();
+    const errors = await storeErrors();
+    console.log(`[view-gmail] ${why}: toasts ${JSON.stringify(seen)}; store messages ${JSON.stringify(errors)}`);
+    // The store's toast channel is the one the purge's outcome ("skipped
+    // because this mailbox needs to resync") goes through; the DOM is a second look.
+    expect(errors.filter((text) => /resync/i.test(text))).toEqual([]);
+    expect(seen.filter((text) => /resync/i.test(text))).toEqual([]);
+
+    // Not back in the open view, nor after re-opening it.
+    const after = await storeRows();
+    for (const c of gone) expect(inStore(after, c)).toBe(false);
+    await openView();
+    await browser.pause(1500);
+    const reopened = await storeRows();
+    for (const c of gone) expect(inStore(reopened, c)).toBe(false);
+
+    // The count drops by what left.
+    await browser.waitUntil(async () => (await daemonCount()) === countBefore - gone.length,
+      { timeout: 30_000, interval: 1000 }).catch(async () => {
+      throw new Error(`${why}: the view counted ${await daemonCount()} after, ${countBefore} before; ${gone.length} left`);
+    });
+    await browser.waitUntil(async () => (await badge()) === badgeBefore - gone.length,
+      { timeout: 30_000, interval: 500 }).catch(async () => {
+      throw new Error(`${why}: the sidebar badge read ${await badge()} after, ${badgeBefore} before`);
+    });
+    await clearChecks();
+  }
+
+  before(async function () {
+    await waitForApp();
+    await waitForEmails();
+    expect((browser.mockAccounts || []).some((a) => a.id === GMAIL_ACCOUNT_ID)).toBe(true);
+
+    // Watch every toast for the whole run (the bottom and top docks, and any alert/status).
+    await browser.execute(() => {
+      window.__e2eToasts = new Set();
+      const record = () => {
+        for (const el of document.querySelectorAll('[data-toast-dock] > *, [role="alert"], [role="status"]')) {
+          const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (text) window.__e2eToasts.add(text);
+        }
+      };
+      window.__e2eToastObserver?.disconnect();
+      window.__e2eToastObserver = new MutationObserver(record);
+      window.__e2eToastObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+      record();
+    });
+
+    // 1. The INBOX copies into the vault.
+    // One account: the store, not the sidebar's account rows, picks the folder.
+    await browser.execute((id) => window.__MAIL_STORE__.getState().activateAccount(id, 'INBOX'), GMAIL_ACCOUNT_ID);
+    const inboxCopies = [COPIES.twinInbox, COPIES.allMailInbox, COPIES.trashedInbox];
+    await browser.waitUntil(async () => {
+      const rows = await domRows();
+      return inboxCopies.every((c) => rows.some((r) => same(r, c)));
+    }, { timeout: 60_000, interval: 500, timeoutMsg: 'the Gmail INBOX never listed the three targets' });
+    await tick(inboxCopies, 'archive');
+    expect(await clickSelectionAction('archive')).toBe(true);
+    await browser.waitUntil(async () => {
+      const rows = await domRows();
+      return inboxCopies.every((c) => rows.find((r) => same(r, c))?.icon?.startsWith('archived'));
+    }, { timeout: 120_000, interval: 500, timeoutMsg: 'the INBOX targets never became archived rows' });
+    await clearChecks();
+
+    // 2. All Mail opened once: its newest page is cached, the targets are not.
+    await browser.execute((id, mailbox) => window.__MAIL_STORE__.getState().activateAccount(id, mailbox), GMAIL_ACCOUNT_ID, GMAIL_ALL_MAIL);
+    await browser.waitUntil(async () => browser.execute(() =>
+      [...document.querySelectorAll('[data-testid="email-row"] [data-testid="row-subject"]')].some((s) => /Gmail filler/.test(s.textContent || ''))),
+    { timeout: 60_000, interval: 500, timeoutMsg: 'All Mail never listed its newest mail' });
+    const meta = await rpc('load_email_cache_meta', { accountId: GMAIL_ACCOUNT_ID, mailbox: GMAIL_ALL_MAIL });
+    preconditions.allMailMeta = meta.ok ? { nativeIdentity: !!(typeof meta.value === 'string' ? JSON.parse(meta.value) : meta.value)?.nativeIdentity } : meta;
+
+    // 3. The All Mail copies of `twin` and `allMail` into the vault, by uid,
+    // the way a backup or Hoarder stores them: no list row is ever cached.
+    const archived = await browser.executeAsync((id, mailbox, uids, done) => {
+      const account = window.__MAIL_STORE__.getState().accounts.find((a) => a.id === id);
+      window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: 'archive_emails', params: { accountId: id, accountJson: JSON.stringify(account), mailbox, uids } })
+        .then((value) => done({ ok: true, value }), (error) => done({ ok: false, error: String(error?.message || error) }));
+    }, GMAIL_ACCOUNT_ID, GMAIL_ALL_MAIL, [COPIES.twinAll.uid, COPIES.allMailAll.uid]);
+    console.log(`[view-gmail] archive of the All Mail copies: ${JSON.stringify(archived)}`);
+    expect(archived.ok).toBe(true);
+    preconditions.allMailRowsCached = await cachedRows(GMAIL_ALL_MAIL, [COPIES.twinAll.uid, COPIES.allMailAll.uid]);
+    // Whether the vault folders carry a generation stamp (.uidvalidity): an
+    // unstamped All Mail is what made finding 2 refuse in the daemon.
+    try {
+      const root = join(appDataDir(browser.testDataDir), 'Maildir', GMAIL_ACCOUNT_ID);
+      preconditions.vaultDirs = readdirSync(root).map((dir) => ({ dir, stamp: existsSync(join(root, dir, '.uidvalidity')) ? readFileSync(join(root, dir, '.uidvalidity'), 'utf-8').trim() : null }));
+    } catch (error) {
+      preconditions.vaultDirs = `unreadable: ${error.message}`;
+    }
+    console.log(`[view-gmail] preconditions: ${JSON.stringify(preconditions)}`);
+    // Finding 2's shape: a partly cached All Mail with no row at the targets.
+    expect(preconditions.allMailRowsCached.uids).toEqual([]);
+
+    // 4. The view, through the daemon, and the window reloaded to list it.
+    const listed = await rpc('views.list', {});
+    expect(listed.ok).toBe(true);
+    const saved = await rpc('views.save', { view: {
+      id: VIEW_ID, name: VIEW_TOKEN, icon: 'mail', position: 0, builtin: null,
+      def: { accounts: [GMAIL_ACCOUNT_ID], mailboxes: [], query: VIEW_TOKEN },
+    } });
+    expect(saved.ok).toBe(true);
+    for (const view of listed.value || []) {
+      if (view.id !== VIEW_ID) expect((await rpc('views.delete', { id: view.id })).ok).toBe(true);
+    }
+    let evaluated = null;
+    await browser.waitUntil(async () => {
+      evaluated = await evaluate();
+      return evaluated.ok && evaluated.value?.available === true && evaluated.value.total === ALL_COPIES.length;
+    }, { timeout: 180_000, interval: 2000 }).catch(() => {
+      throw new Error(`the view never held exactly the ${ALL_COPIES.length} copies: ${JSON.stringify(evaluated?.value?.rows?.map((r) => [r.subject, r._mailbox, r.uid]) ?? evaluated)}`);
+    });
+
+    await reloadApp();
+    await waitForEmails();
+    if (await browser.execute(() => document.querySelector('[data-testid="views-fold"]')?.getAttribute('aria-expanded') === 'false')) {
+      await browser.execute(() => document.querySelector('[data-testid="views-fold"]').click());
+    }
+    await browser.waitUntil(async () => browser.execute((id) => !!document.querySelector(`[data-testid="view-row-${id}"]`), VIEW_ID),
+      { timeout: 30_000, interval: 300, timeoutMsg: 'the sidebar never listed the view' });
+    // The reload dropped the observer: watch again.
+    await browser.execute(() => {
+      window.__e2eToasts = new Set();
+      const record = () => {
+        for (const el of document.querySelectorAll('[data-toast-dock] > *, [role="alert"], [role="status"]')) {
+          const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (text) window.__e2eToasts.add(text);
+        }
+      };
+      window.__e2eToastObserver = new MutationObserver(record);
+      window.__e2eToastObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    expect(await watchStoreErrors()).toBe(true);
+    // Anti-vacuity for the watcher: a message set on the store is recorded.
+    await browser.execute(() => window.__MAIL_STORE__.setState({ error: 'e2e watcher probe' }));
+    expect(await storeErrors()).toContain('e2e watcher probe');
+    await browser.execute(() => window.__MAIL_STORE__.setState({ error: null }));
+    await openView();
+    await browser.waitUntil(async () => {
+      const store = await storeRows();
+      const dom = await domRows();
+      return ALL_COPIES.every((c) => inStore(store, c) && dom.some((r) => same(r, c)));
+    }, { timeout: 30_000, interval: 300, timeoutMsg: 'the open view never listed every copy' });
+    await browser.waitUntil(async () => (await badge()) === ALL_COPIES.length,
+      { timeout: 30_000, interval: 500, timeoutMsg: 'the sidebar badge never counted every copy' });
+  });
+
+  after(async function () {
+    await browser.execute(() => window.__e2eToastObserver?.disconnect()).catch(() => {});
+    await rpc('views.delete', { id: VIEW_ID }).catch(() => {});
+    console.log(`[view-gmail] preconditions: ${JSON.stringify(preconditions)}`);
+  });
+
+  it('deletes an uncached All Mail copy everywhere: no resync, gone from the view, the server and its INBOX twin', async function () {
+    // The INBOX copy holds the same bytes: a label twin, it goes with it.
+    await deleteEverywhere([COPIES.allMailAll], [COPIES.allMailAll, COPIES.allMailInbox], 'all mail copy');
+    let held = null;
+    await browser.waitUntil(async () => {
+      held = await serverHolds(T.allMail.subject);
+      return Object.values(held).every((uids) => uids.length === 0);
+    }, { timeout: 60_000, interval: 1000 }).catch(() => {
+      throw new Error(`the server still holds the All Mail target: ${JSON.stringify(held)}`);
+    });
+  });
+
+  it('deletes an INBOX copy everywhere: its partly cached All Mail twin leaves the view for good', async function () {
+    await deleteEverywhere([COPIES.twinInbox], [COPIES.twinInbox, COPIES.twinAll], 'inbox copy with an all mail twin');
+    let held = null;
+    await browser.waitUntil(async () => {
+      held = await serverHolds(T.twin.subject);
+      return Object.values(held).every((uids) => uids.length === 0);
+    }, { timeout: 60_000, interval: 1000 }).catch(() => {
+      throw new Error(`the server still holds the twin target: ${JSON.stringify(held)}`);
+    });
+    // A hard reload rebuilds every list from the daemon: still gone.
+    await reloadApp();
+    await waitForEmails();
+    await watchStoreErrors();
+    await openView();
+    await browser.pause(2000);
+    const rows = await storeRows();
+    expect(inStore(rows, COPIES.twinInbox) || inStore(rows, COPIES.twinAll)).toBe(false);
+  });
+
+  it('deletes a vault INBOX copy whose server copy is already in Trash: gone from the view', async function () {
+    // Another client moves it to the Bin: Gmail takes every label copy with it.
+    await withServer(async (client) => {
+      const lock = await client.getMailboxLock('INBOX');
+      try {
+        await client.messageMove(String(T.trashed.inboxUid), GMAIL_TRASH, { uid: true });
+      } finally {
+        lock.release();
+      }
+    });
+    const held = await serverHolds(T.trashed.subject);
+    expect(held.INBOX).toEqual([]);
+    expect(held[GMAIL_TRASH].length).toBe(1);
+
+    await deleteEverywhere([COPIES.trashedInbox], [COPIES.trashedInbox], 'inbox copy already in trash');
+    // Whether the Trash copy goes too is not asserted: logged for the record.
+    console.log(`[view-gmail] server after the trashed delete: ${JSON.stringify(await serverHolds(T.trashed.subject))}`);
+  });
+});

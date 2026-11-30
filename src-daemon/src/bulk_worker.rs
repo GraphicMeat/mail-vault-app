@@ -3372,6 +3372,110 @@ mod tests {
             "SELECT count(*) FROM messages WHERE account_id='acc' AND uid=7",[],|r|r.get::<_,i64>(0)).unwrap();
         assert_eq!(indexed,0,"the gone copy leaves the index, so it leaves the view");
     }
+    /// The field report (finding 2): delete everywhere from a view of a Gmail
+    /// All Mail copy. The hint has a Message-ID and no native identity (a
+    /// search hit), All Mail has a cached native identity, and its header cache
+    /// is partial: the target's row was never cached. It was refused as
+    /// `bulkIdentityUncertain` ("needs to resync"). The server and the vault
+    /// prove it: it must go, with no refusal. `no_generation`: the vault folder
+    /// carries no generation stamp, as a copy written by a path that never
+    /// stamps one.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_of_an_uncached_all_mail_copy_under_a_cached_identity_lands() {
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        // `reissued`/`no_mid`: the boundary of the unstamped case. Another
+        // message on the server at the uid, or a hint with no Message-ID to
+        // bind the bytes by, still refuses and keeps everything.
+        for case in ["stamped","no_generation","reissued","no_mid"] {
+            let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+            seed_gmail_account(&state);
+            // All Mail uids 1..=3 are archived-only mail; the target is uid 4,
+            // labelled INBOX (INBOX uid 1).
+            let mut scenario=Scenario::gmail();
+            for n in 1..=3 { scenario=scenario.gmail_message(mock_imap::state::GmailMsg::new(numbered(n))); }
+            let on_server=if case=="reissued" {"From: b@example.test\r\nSubject: other\r\nMessage-ID: <reissued@test>\r\n\r\nnot it\r\n".to_string()} else {numbered(4)};
+            let provider=MockImap::start(scenario.gmail_message(mock_imap::state::GmailMsg::new(on_server).labels(&["\\Inbox"])));
+            assert!(provider.state().find(GMAIL_ALL).unwrap().messages.iter().any(|m|m.uid==4),"precondition: All Mail uid 4 is the target");
+            let cfg=purge_credentials(&state,&provider);
+            seed_vault_copy(&state,GMAIL_ALL,4,&numbered(4),"m4@test");
+            if case!="stamped" {
+                let _=std::fs::remove_file(mailvault_core::message_store::mailbox_dir(dir.path(),"acc",GMAIL_ALL).join(mailvault_core::maildir::GENERATION_FILE));
+            }
+            // Partly cached All Mail: one row of the 500 the server counts, not the target's.
+            let owner=mailvault_core::imap::NativeHeaderIdentity::new(&cfg,"acc",GMAIL_ALL,Some(1));
+            crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc",GMAIL_ALL,&json!({"nativeIdentity":owner,"nativeExpectedIdentity":null,"uidValidity":1,
+                "emails":[{"uid":1,"messageId":"<m1@test>"}],"syncTotalEmails":500,"syncUidNext":501}).to_string())).unwrap();
+            assert!(crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::native_identity(c,"acc",GMAIL_ALL)).unwrap().is_some(),"{case}: precondition: a cached native identity");
+            assert!(crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::load_by_uids(c,"acc",GMAIL_ALL,&[4])).unwrap().is_empty(),"{case}: precondition: no header row at the target");
+            let mut scope=folder_scope(&cfg,GMAIL_ALL,&[4],false);
+            if case=="no_mid" { scope["targetHints"][0]["messageId"]=serde_json::Value::Null; scope["targetHints"][0]["messageIdPresent"]=json!(false); }
+            let pending=run_purge_rpc(&state,case,scope).await;
+            let target=&pending["worker"]["purgeTargets"][0];
+            let kept=mailvault_core::message_store::read_raw(dir.path(),"acc",GMAIL_ALL,4).unwrap().is_some();
+            if matches!(case,"reissued"|"no_mid") {
+                assert_eq!(target["refused"],json!(true),"{case}: {pending}");
+                if case=="reissued" { assert_eq!(target["lastError"],json!("errors.bulkIdentityChanged"),"{case}: {pending}"); }
+                assert!(kept,"{case}: the vault copy stays");
+                assert!(provider.state().find(GMAIL_ALL).unwrap().messages.iter().any(|m|m.uid==4),"{case}: the server copy stays: {:?}",provider.commands());
+                continue;
+            }
+            assert_eq!((&target["refused"],&target["lastError"]),(&json!(false),&json!(null)),"{case}: {pending}");
+            assert_eq!((&pending["result"]["deleted"],&pending["result"]["failed"],&pending["result"]["needsResync"]),(&json!(1),&json!(0),&json!(0)),"{case}: {pending}");
+            for mailbox in ["INBOX",GMAIL_ALL] {
+                assert!(!holds(&provider,mailbox,"<m4@test>"),"{case}: {mailbox} still holds it: {:?}",provider.commands());
+            }
+            assert!(!kept,"{case}: the vault copy goes");
+            assert!(holds(&provider,GMAIL_ALL,"<m1@test>"),"{case}: the other mail stays");
+        }
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+    }
+    /// The field report (finding 3): delete everywhere of an All Inboxes search
+    /// hit, a vault INBOX copy whose server copy another client already moved
+    /// to Trash. INBOX no longer holds the uid under the same generation, so
+    /// the server half is done; the vault copy (and with it the hit) must go.
+    /// `native`: the hint carries INBOX's identity (a cached row) or not (a
+    /// search hit).
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_of_an_inbox_copy_already_moved_to_trash_removes_the_vault_copy() {
+        use mailvault_core::search_index::{db as index_db, lock};
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        for native in [false,true] {
+            let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+            seed_gmail_account(&state);
+            let provider=MockImap::start(Scenario::gmail()
+                .gmail_message(mock_imap::state::GmailMsg::new(numbered(1)).labels(&["\\Inbox"]))
+                .gmail_message(mock_imap::state::GmailMsg::new("Message-ID: <keep@test>\r\n\r\nkeep").labels(&["\\Inbox"])));
+            let cfg=purge_credentials(&state,&provider);
+            seed_vault_copy(&state,"INBOX",1,&numbered(1),"m1@test");
+            let owner=mailvault_core::imap::NativeHeaderIdentity::new(&cfg,"acc","INBOX",Some(1));
+            crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc","INBOX",&json!({"nativeIdentity":owner,"nativeExpectedIdentity":null,"uidValidity":1,
+                "emails":[{"uid":1,"messageId":"<m1@test>"},{"uid":2,"messageId":"<keep@test>"}]}).to_string())).unwrap();
+            let conn=index_db::open(&state.data_dir).unwrap();
+            conn.execute("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,1,'1.eml',0,0,'<m1@test>',0)",
+                rusqlite::params![mailvault_core::search_index::text::vault_dir_name("INBOX")]).unwrap();
+            *lock(&state.search_index.db)=Some(conn);
+            // Another client moved it to the Bin: every label copy goes, Trash holds it.
+            provider.mutate(|s| {
+                s.expunge("INBOX",&[1]);
+                s.expunge(GMAIL_ALL,&[1]);
+                let bin=s.find_mut(GMAIL_BIN).unwrap();
+                let uid=bin.uid_next;
+                bin.add(mock_imap::Message::new(uid,numbered(1)));
+            });
+            assert!(!holds(&provider,"INBOX","<m1@test>") && holds(&provider,GMAIL_BIN,"<m1@test>"),"precondition: the server copy is in Trash");
+            let pending=run_purge_rpc(&state,if native {"native"} else {"hit"},folder_scope(&cfg,"INBOX",&[1],native)).await;
+            let case=format!("native={native}: {pending}");
+            let target=&pending["worker"]["purgeTargets"][0];
+            assert_eq!((&target["refused"],&target["lastError"]),(&json!(false),&json!(null)),"{case}");
+            assert_eq!((&pending["result"]["deleted"],&pending["result"]["failed"],&pending["result"]["needsResync"]),(&json!(1),&json!(0),&json!(0)),"{case}");
+            assert!(mailvault_core::message_store::read_raw(dir.path(),"acc","INBOX",1).unwrap().is_none(),"the vault copy goes: {case}");
+            let indexed=lock(&state.search_index.db).as_ref().unwrap().query_row(
+                "SELECT count(*) FROM messages WHERE account_id='acc' AND uid=1",[],|r|r.get::<_,i64>(0)).unwrap();
+            assert_eq!(indexed,0,"the hit leaves the index: {case}");
+            assert!(holds(&provider,"INBOX","<keep@test>"),"the other INBOX message stays: {case}");
+        }
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+    }
     /// The app retries a purge it refused (proving the row first) with a
     /// second `bulk.start` right after the first drains. The daemon must admit
     /// it: a refusal here leaves every retry silently unsent.

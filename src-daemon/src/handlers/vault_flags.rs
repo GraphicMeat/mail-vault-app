@@ -139,6 +139,16 @@ pub(crate) fn known_mailboxes(state: &Arc<DaemonState>, account_id: &str) -> Vec
 pub(crate) fn shares_flags_across_folders(state: &Arc<DaemonState>, account_id: &str) -> bool {
     crate::ai_gate::listed_record(&state.app_dir, account_id)
         .is_some_and(|record| mailvault_core::provider::Provider::Google.owns_account(&record))
+        || test_gmail_account(account_id)
+}
+
+/// Debug builds only: the e2e harness's Gmail-shaped mock account
+/// (`wdio.gmail.conf.js`) lives on 127.0.0.1, which no host check reads as
+/// Google. `MAILVAULT_TEST_GMAIL_ACCOUNTS` names such accounts by id.
+fn test_gmail_account(account_id: &str) -> bool {
+    cfg!(debug_assertions)
+        && std::env::var("MAILVAULT_TEST_GMAIL_ACCOUNTS")
+            .is_ok_and(|ids| ids.split(',').any(|id| id.trim() == account_id))
 }
 
 /// Carry a flag change on `mailbox`'s messages to their other copies in the
