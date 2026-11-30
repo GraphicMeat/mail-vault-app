@@ -3312,7 +3312,9 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   const contradictsHint = (row, hint, state) => {
     const at = resolveEmailLocation(row, state);
     const actual = at && captureSelectionSnapshot(row, at.accountId, at.mailbox);
-    return actual && ((actual.nativeIdentity && originalTargetId(actual.nativeIdentity) !== originalTargetId(hint.nativeIdentity))
+    // A hint without native identity (a view's or a search's vault hit) is
+    // missing evidence too, not a conflict with the folder row's identity.
+    return actual && ((actual.nativeIdentity && hint.nativeIdentity && originalTargetId(actual.nativeIdentity) !== originalTargetId(hint.nativeIdentity))
       || (actual.messageIdPresent && hint.messageIdPresent && actual.messageId !== hint.messageId)
       || (actual.graphId && actual.graphId !== hint.graphId)
       || (actual.jmapId && actual.jmapId !== hint.jmapId));
