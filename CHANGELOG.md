@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: an email you sent could show twice in Sent and in its thread, though it went out once. When saving the copy to Sent on the server lost its connection, MailVault kept its own copy, and Gmail's copy of the same email was added next to it. Once the server's copy is synced, MailVault's copy is now removed. Copies already doubled are cleaned up on the next sync of Sent.
 - Changed: a compose window opened on its own now shows the message's subject as its title, in the Window menu and the title bar, so several drafts are easy to tell apart. It reads New Message, Reply or Forward until a subject is typed, and while privacy mode is on.
 - Changed: an open email's To and CC now show each recipient's name with their email address, such as Ann Lee <ann@example.com>, instead of the name alone. An address with no name shows on its own.
 - Fixed: some attachments showed a coded name such as `=?UTF-8?Q?S=C4=85skaita...pdf?=` instead of their real name. Attachment names written that way by the sender are now shown, saved and downloaded with their proper letters, such as Sąskaita Faktūra 2026-10-31.pdf, and search finds them by that name. Mail already in the vault is read again once to fix its names.

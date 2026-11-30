@@ -498,24 +498,11 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
             return;
         };
         let uid = identity.scope.uid;
-        let (id, mb) = (account_id, mailbox);
         let cleanup_owner = landed_owner.clone();
         let removed = blocking(move || -> Result<(), String> {
             let _cleanup_owner = cleanup_owner;
-            let _local = st.account_lifecycle.try_commit(&[original]).map_err(|_| "errors.keychainBusy".to_owned())?;
-            with_local_ownership(&st, &identity.scope, Some(&identity.sha256), |root, mut proof, raw| {
-                if raw.is_some() {
-                    proof.state = State::Cleaned;
-                    // Failure keeps the local copy and custody. Transport already
-                    // succeeded, so this can only be a logged cleanup failure.
-                    app_db::with(&st.app_dir, |c| compose_receipts::save(c, &proof))?;
-                    #[cfg(test)]
-                    let _landed_done = tests::landed_pause(&st.app_dir);
-                    vault_files::delete(&st.vault_registry, root, &id, &mb, uid)?;
-                    daemon_custody::with_conn(&st, |c| entries::remove(c, &id, &mb, &[uid]))?;
-                }
-                Ok(())
-            })?.ok_or("local compose identity changed before cleanup")?;
+            retire_landed_copy(&st, original, &identity.scope, Some(&identity.sha256))?
+                .ok_or("local compose identity changed before cleanup")?;
             Ok(())
         })
         .await
@@ -527,6 +514,97 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
     })
     .await;
     entry
+}
+
+/// A sent copy compose kept beside the server's own: the APPEND failed or
+/// its recheck missed, then the server filed its Sent copy anyway (Gmail does
+/// from SMTP) and a sync fetched it under its own uid. Each `local_sent` row
+/// of `mailbox` whose Message-ID the server's `server_mailbox` holds goes, by
+/// the landed cleanup's own rule (`retire_landed_copy`). Answers how many went.
+pub(crate) async fn retire_orphan_sent_copies(
+    state: &Arc<DaemonState>, account: &ImapConfig, stamp: AccountStamp,
+    account_id: &str, mailbox: &str, server_mailbox: &str,
+) -> Result<usize, String> {
+    // Graph and JMAP file the Sent copy themselves, and have no IMAP to ask.
+    if account.uses_graph() || account.uses_jmap() {
+        return Ok(0);
+    }
+    let (st, id, mb) = (Arc::clone(state), account_id.to_owned(), mailbox.to_owned());
+    let rows = blocking(move || daemon_custody::with_conn(&st, |c| entries::local_sent_rows(c, &id, &mb))).await.and_then(|r| r)?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let held = tokio::time::timeout(std::time::Duration::from_secs(ORPHAN_CHECK_SECS), async {
+        let mut session = crate::imap::create_imap_session_no_compress(account, &state.imap_pool).await?;
+        let looked = async {
+            crate::imap::select_mailbox(&mut session, server_mailbox).await?;
+            let mut held = Vec::new();
+            for (uid, message_id) in &rows {
+                match crate::imap::message_id_uids(&mut session, message_id).await {
+                    Ok(uids) => {
+                        if let Some(server_uid) = uids.into_iter().max() {
+                            held.push((*uid, message_id.clone(), server_uid));
+                        }
+                    }
+                    Err(e) if e == crate::imap::NO_USABLE_MESSAGE_ID => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok::<_, String>(held)
+        }
+        .await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), session.logout()).await;
+        looked
+    })
+    .await
+    .map_err(|_| format!("timeout after {ORPHAN_CHECK_SECS}s"))??;
+
+    let mut removed = 0;
+    for (uid, message_id, server_uid) in held {
+        let Some(scope) = Scope::new(account_id, mailbox, uid, &message_id) else { continue };
+        let (st, original) = (Arc::clone(state), stamp.clone());
+        match blocking(move || retire_landed_copy(&st, original, &scope, None)).await.and_then(|r| r) {
+            Ok(Some(true)) => {
+                removed += 1;
+                info!("[send:orphan_copy_retired] account={} mailbox={} uid={} server_uid={}", account.email, mailbox, uid, server_uid);
+            }
+            Ok(Some(false)) => {}
+            Ok(None) => info!("[send:orphan_copy_kept] account={} mailbox={} uid={} server_uid={} not this message's own copy", account.email, mailbox, uid, server_uid),
+            Err(e) => warn!("[send:orphan_copy_retire_fail] account={} mailbox={} uid={} server_uid={} error={}", account.email, mailbox, uid, server_uid, e),
+        }
+    }
+    if removed > 0 {
+        // The rows went: the app rereads the folder, as for a pruned row.
+        state.sync_engine.note_change(account_id, mailbox, 0, removed);
+    }
+    Ok(removed)
+}
+
+/// The orphan check's budget: one session, one search per kept sent copy.
+const ORPHAN_CHECK_SECS: u64 = 60;
+
+/// The server holds this message's Sent copy, so the local one at `scope`
+/// goes: receipt Cleaned first, then the file, then its row. Only a copy
+/// proven this message's own (`with_local_ownership`) is touched. Answers
+/// `None` when it is not (kept), `Some(false)` when it was already gone,
+/// `Some(true)` when it went. Blocking: runs under the mailbox lock.
+fn retire_landed_copy(state: &Arc<DaemonState>, original: AccountStamp, scope: &Scope, expected_sha256: Option<&str>) -> Result<Option<bool>, String> {
+    let _local = state.account_lifecycle.try_commit(&[original]).map_err(|_| "errors.keychainBusy".to_owned())?;
+    let (id, mb, uid) = (scope.account_id.as_str(), scope.mailbox.as_str(), scope.uid);
+    with_local_ownership(state, scope, expected_sha256, |root, mut proof, raw| {
+        if raw.is_none() {
+            return Ok(false);
+        }
+        proof.state = State::Cleaned;
+        // Failure keeps the local copy and custody. Transport already
+        // succeeded, so this can only be a logged cleanup failure.
+        app_db::with(&state.app_dir, |c| compose_receipts::save(c, &proof))?;
+        #[cfg(test)]
+        let _landed_done = tests::landed_pause(&state.app_dir);
+        vault_files::delete(&state.vault_registry, root, id, mb, uid)?;
+        daemon_custody::with_conn(state, |c| entries::remove(c, id, mb, &[uid]))?;
+        Ok(true)
+    })
 }
 
 #[cfg(test)]
@@ -1698,5 +1776,150 @@ mod tests {
         assert!(server.commands().is_empty(), "IMAP was dialled: {:?}", server.commands());
         let reminders = mailvault_core::app_db::with(&s.app_dir, |c| mailvault_core::app_db::follow_up::list(c, None)).unwrap();
         assert!(reminders.is_empty(), "a Graph send records no reminder");
+    }
+
+    // A sent copy kept after its APPEND failed: the server filed its own
+    // copy anyway (Gmail, from SMTP), and the two showed in the thread.
+
+    /// Stage and send with no Sent folder to APPEND to: what a failed APPEND
+    /// leaves, a `local_sent` copy with a Present receipt, without the
+    /// recheck's 15 s.
+    async fn orphan_sent_copy(s: &Arc<DaemonState>, server: &MockImap) -> (Value, u32) {
+        let staged = ok(s, "compose.stage", stage_params(account_json(server))).await;
+        let uid = staged["uid"].as_u64().unwrap() as u32;
+        ok(s, "compose.send", send_params(account_json(server), &staged, json!({}))).await;
+        assert_eq!(row_of(s, uid).expect("the kept sent row")["source"], json!("local_sent"));
+        (staged, uid)
+    }
+
+    /// The server's Sent folder files `raw` under a uid of its own.
+    fn server_files(server: &MockImap, raw: Vec<u8>) -> u32 {
+        let mut uid = 0;
+        server.mutate(|st| {
+            let mb = st.find_mut("Sent").unwrap();
+            uid = mb.uid_next;
+            mb.add(mock_imap::state::Message::new(uid, raw));
+        });
+        uid
+    }
+
+    async fn reconcile(s: &Arc<DaemonState>, server: &MockImap) -> usize {
+        let account: ImapConfig = serde_json::from_value(account_json(server)).unwrap();
+        let stamp = s.account_lifecycle.capture("acct-1").unwrap();
+        retire_orphan_sent_copies(s, &account, stamp, "acct-1", "Sent", "Sent").await.unwrap()
+    }
+
+    fn receipt_states(s: &Arc<DaemonState>) -> Vec<Value> {
+        persisted_receipts(s).into_iter().map(|r| r["state"].clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn orphan_sent_copy_goes_once_the_server_holds_its_message_id() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        let (_staged, uid) = orphan_sent_copy(&s, &server).await;
+        let server_uid = server_files(&server, raw_of(&s, uid));
+
+        assert_eq!(reconcile(&s, &server).await, 1);
+
+        assert_eq!(flags_of(&s, uid), None, "the local copy is gone");
+        assert_eq!(row_of(&s, uid), None, "and its row");
+        assert_eq!(receipt_states(&s), vec![json!("cleaned")]);
+        let sent = server.state().find("Sent").unwrap().messages.iter().map(|m| m.uid).collect::<Vec<_>>();
+        assert_eq!(sent, vec![server_uid], "the server's copy stays");
+    }
+
+    #[tokio::test]
+    async fn orphan_sent_copy_stays_while_the_server_lacks_its_message_id() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        let (staged, uid) = orphan_sent_copy(&s, &server).await;
+        let mut other = String::from_utf8(raw_of(&s, uid)).unwrap();
+        other = other.replace(staged["messageId"].as_str().unwrap(), "<someone-else@example.com>");
+        server_files(&server, other.into_bytes());
+
+        assert_eq!(reconcile(&s, &server).await, 0);
+
+        assert_eq!(flags_of(&s, uid), Some(vec!["archived".to_string(), "seen".to_string()]));
+        assert_eq!(row_of(&s, uid).unwrap()["source"], json!("local_sent"));
+        assert_eq!(receipt_states(&s), vec![json!("present")]);
+    }
+
+    #[tokio::test]
+    async fn orphan_sent_copy_with_other_bytes_or_custody_is_kept() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        // Bytes changed under the same Message-ID: not the copy the receipt names.
+        let (_a, uid_a) = orphan_sent_copy(&s, &server).await;
+        let raw_a = raw_of(&s, uid_a);
+        server_files(&server, raw_a.clone());
+        let mut changed = raw_a.clone();
+        changed.extend_from_slice(b"EDITED SAME MID");
+        with_mailbox_write(&s, "acct-1", "Sent", |root| vault_files::store(&s.vault_registry, root, "acct-1", "Sent", uid_a, &changed, &["seen".into()], true)).unwrap();
+
+        assert_eq!(reconcile(&s, &server).await, 0);
+        assert_eq!(raw_of(&s, uid_a), changed, "the changed copy stays");
+        assert!(row_of(&s, uid_a).is_some());
+        assert_eq!(receipt_states(&s), vec![json!("present")], "a collision is not cleaned evidence");
+
+        // No receipt, and the file at the uid is another message now: the
+        // custody row alone never proves the copy is this message's.
+        let s = st(true);
+        let (staged_b, uid_b) = orphan_sent_copy(&s, &server).await;
+        let raw_b = raw_of(&s, uid_b);
+        server_files(&server, raw_b.clone());
+        app_db::with(&s.app_dir, |c| compose_receipts::remove_account(c, "acct-1")).unwrap();
+        let foreign = String::from_utf8(raw_b).unwrap()
+            .replace(staged_b["messageId"].as_str().unwrap(), "<another@example.com>").into_bytes();
+        with_mailbox_write(&s, "acct-1", "Sent", |root| vault_files::store(&s.vault_registry, root, "acct-1", "Sent", uid_b, &foreign, &["seen".into()], true)).unwrap();
+
+        assert_eq!(reconcile(&s, &server).await, 0);
+        assert_eq!(raw_of(&s, uid_b), foreign, "the other message stays");
+        assert_eq!(row_of(&s, uid_b).unwrap()["message_id"], staged_b["messageId"]);
+    }
+
+    #[tokio::test]
+    async fn orphan_sent_reconcile_leaves_a_staged_draft_and_dials_nothing() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        let staged = ok(&s, "compose.stage", stage_params(account_json(&server))).await;
+        let uid = staged["uid"].as_u64().unwrap() as u32;
+        server_files(&server, raw_of(&s, uid));
+
+        assert_eq!(reconcile(&s, &server).await, 0);
+
+        assert_eq!(row_of(&s, uid).unwrap()["source"], json!("local_draft"), "a draft is not a sent copy");
+        assert!(flags_of(&s, uid).is_some());
+        assert_eq!(server.connection_count(), 0, "no sent copies, no network");
+    }
+
+    /// The hook: a sync of the Sent folder retires the orphan in the
+    /// background, and the change feed tells the app the folder changed.
+    #[tokio::test]
+    async fn orphan_sent_copy_goes_after_a_sync_of_its_folder() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        let (_staged, uid) = orphan_sent_copy(&s, &server).await;
+        server_files(&server, raw_of(&s, uid));
+        let before = s.sync_engine.change_gen();
+        let account: crate::sync_engine::SyncAccount = serde_json::from_value(json!({
+            "id": "acct-1", "email": "luke@mock.test", "imapConfig": account_json(&server),
+        })).unwrap();
+
+        assert!(s.sync_engine.sync_account(&account, "Sent").await.success);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while row_of(&s, uid).is_some() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(row_of(&s, uid), None, "the sync's reconcile retired the orphan");
+        assert_eq!(flags_of(&s, uid), None);
+        let (_, changes) = s.sync_engine.wait_changes(before, 2_000).await;
+        assert!(changes.iter().any(|c| c.mailbox == "Sent" && c.updated_flags > 0), "{changes:?}");
     }
 }

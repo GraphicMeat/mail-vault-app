@@ -142,6 +142,25 @@ pub fn local_uids(conn: &Connection, account_id: &str, mailbox: &str) -> Result<
     Ok(uids)
 }
 
+/// The mailbox's sent copies compose kept (`local_sent`, never a
+/// `local_draft`), as (uid, Message-ID), in uid order. A row with no
+/// Message-ID is left out: nothing on the server can be matched to it.
+pub fn local_sent_rows(conn: &Connection, account_id: &str, mailbox: &str) -> Result<Vec<(u32, String)>, String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT uid, json_extract(entry_json, '$.message_id') FROM vault_entries \
+             WHERE account_id = ?1 AND mailbox_path = ?2 \
+             AND json_extract(entry_json, '$.source') = 'local_sent' ORDER BY uid",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map(params![account_id, mailbox], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, Option<String>>(1).ok().flatten())))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows.into_iter().filter_map(|(uid, mid)| mid.filter(|m| !m.trim().is_empty()).map(|m| (uid, m))).collect())
+}
+
 /// Follow a generation repair: orphaned uids' entries go, rebound ones move
 /// to their new uid (the entry's own `uid` field too). One transaction. Every
 /// moving entry is read before any is written, so a chain (5→6, 6→7) lands
@@ -354,6 +373,21 @@ mod tests {
         upsert(&c, "a", "Sent", &[json!({"uid": 5, "source": "local_sent"})]).unwrap();
         let got = local_uids(&c, "a", "INBOX").unwrap();
         assert_eq!(got, HashSet::from([2, 3]));
+    }
+
+    #[test]
+    fn local_sent_rows_names_only_sent_copies_with_a_message_id() {
+        let (_t, c) = store();
+        upsert(&c, "a", "Sent", &[
+            json!({"uid": 1, "source": "local_sent", "message_id": "<one@x>"}),
+            json!({"uid": 2, "source": "local_draft", "message_id": "<two@x>"}),
+            json!({"uid": 3, "source": "local_sent"}),
+            json!({"uid": 4, "message_id": "<four@x>"}),
+            json!({"uid": 5, "source": "local_sent", "message_id": 42}),
+        ]).unwrap();
+        upsert(&c, "a", "INBOX", &[json!({"uid": 6, "source": "local_sent", "message_id": "<six@x>"})]).unwrap();
+        assert_eq!(local_sent_rows(&c, "a", "Sent").unwrap(), vec![(1, "<one@x>".to_string())]);
+        assert!(local_sent_rows(&c, "b", "Sent").unwrap().is_empty());
     }
 
     #[test]

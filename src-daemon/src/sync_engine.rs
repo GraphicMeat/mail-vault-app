@@ -218,6 +218,9 @@ pub struct SyncEngine {
     /// (`set_daemon`); weak, so the state and its engine do not keep each
     /// other alive.
     daemon: std::sync::OnceLock<std::sync::Weak<crate::state::DaemonState>>,
+    /// `account_id\x01mailbox` folders whose kept sent copies were checked
+    /// against the server once this run (`orphan_check_due`).
+    orphans_checked: std::sync::Mutex<HashSet<String>>,
 }
 
 impl SyncEngine {
@@ -257,6 +260,7 @@ impl SyncEngine {
             vault_gate,
             custody_db: std::sync::Mutex::new(None),
             daemon: std::sync::OnceLock::new(),
+            orphans_checked: std::sync::Mutex::new(HashSet::new()),
         }
     }
 
@@ -744,11 +748,33 @@ impl SyncEngine {
                     Ok(Err(error)) | Err(error) => warn!("[sync] dropping stale cached copies in {} failed: {}", mailbox, error),
                 }
             }
+            // A sent copy compose kept after its APPEND failed, while the
+            // server filed its own (Gmail does from SMTP): the server's has
+            // just been fetched, and the two would show as one message twice.
+            // In the background, off the folder lock; no network unless the
+            // folder holds such a copy.
+            if let Some(state) = self.daemon_state().filter(|_| self.orphan_check_due(account_id, mailbox, result.arrivals)) {
+                let (config, held) = (account.imap_config.clone(), stamp.clone());
+                let (id, local_mb, server_mb) = (account_id.clone(), mailbox.to_string(), result.mailbox.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = crate::handlers::compose::retire_orphan_sent_copies(&state, &config, held, &id, &local_mb, &server_mb).await {
+                        warn!("[send:orphan_copy_check_fail] account={} mailbox={} error={}", config.email, local_mb, e);
+                    }
+                });
+            }
         } else {
             warn!("[sync] Sync failed for {}: {:?}", account.email, result.error);
         }
 
         result
+    }
+
+    /// Whether a successful sync of this folder checks its kept sent copies
+    /// against the server: once per run (copies left by an older build), then
+    /// only when the sync brought mail in, the server's copy among it.
+    fn orphan_check_due(&self, account_id: &str, mailbox: &str, arrivals: usize) -> bool {
+        let first = self.orphans_checked.lock().unwrap_or_else(|e| e.into_inner()).insert(format!("{}\x01{}", account_id, mailbox));
+        first || arrivals > 0
     }
 
     /// The path this account actually serves for `requested`, as far as we know.
