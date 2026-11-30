@@ -17,6 +17,7 @@ import {
   serverMsg,
   useMailStore,
   purgeEverywhere,
+  purgeEverywhereReporting,
   mockSyncNow,
   mockWaitForSync,
   mockGetEmailHeadersByUids,
@@ -138,10 +139,44 @@ it('keeps the refusal queued when the resync fails', async () => {
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
 });
 
-it('does not resync a row that has no Message-ID to prove it by', async () => {
-  prime({ emails: [{ ...bare(1), messageId: undefined }, bare(2)] });
+// Spam often carries no Message-ID. A row cached before native identity is
+// proved by the cache row at its uid showing the same message (subject, date,
+// sender), bound to the folder's generation; the worker deletes a uid with no
+// expected Message-ID only under that generation.
+const noMid = (uid, extra = {}) => ({ ...bare(uid), messageId: undefined, ...extra });
+it('deletes a row with no Message-ID once the cache shows the same message at its uid', async () => {
+  prime({ emails: [noMid(1), bare(2)] });
+  mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
+  const result = await purgeEverywhereReporting([1]);
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(native.start.mock.calls[1][0].scope.targetHints[0]).toMatchObject({ uid: 1, nativeIdentity: { originHash: 'A' } });
+  expect(result).toMatchObject(counts(1, 0, 0));
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+  expect(useMailStore.getState().error).toBeNull();
+});
+
+it('resyncs first when the cache cannot prove a row with no Message-ID', async () => {
+  prime({ emails: [noMid(1), bare(2)] });
+  mockGetEmailHeadersMeta.mockResolvedValueOnce({ uidValidity: 1, nativeIdentity: null });
+  mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
+  const result = await purgeEverywhere([1]);
+  expect(mockSyncNow).toHaveBeenCalledTimes(1);
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject(counts(1, 0, 0));
+});
+
+it('never proves a row with no Message-ID by another message at its uid', async () => {
+  prime({ emails: [noMid(1), bare(2)] });
+  mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid, { subject: 'Other' })));
   await purgeEverywhere([1]);
-  expect(mockSyncNow).not.toHaveBeenCalled();
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(useMailStore.getState().emails.map((e) => e.uid).sort()).toEqual([1, 2]);
+});
+
+it('never proves a row with no Message-ID by its folder identity alone', async () => {
+  prime({ emails: [noMid(1), bare(2)] });
+  mockGetEmailHeadersByUids.mockResolvedValue([]);
+  await purgeEverywhere([1]);
   expect(native.start).toHaveBeenCalledTimes(1);
 });
 

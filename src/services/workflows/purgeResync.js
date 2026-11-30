@@ -9,7 +9,8 @@
 //
 // A fresh row stands in for the original only when its Message-ID equals the
 // one the user saw. A uid the server reissued to another message would pass
-// every other check, so a hint with no Message-ID is never retried.
+// every other check, so a hint with no Message-ID is retried only when the
+// cached row at its uid shows the very message the list showed.
 
 import * as db from '../db';
 import { syncNow, waitForSync, toSyncAccount } from '../syncService';
@@ -25,9 +26,17 @@ const IDENTITY_CHANGED = 'errors.bulkIdentityChanged';
 const midOf = (hint) => (hint?.messageIdPresent ? normalizeMessageId(hint.messageId) : '') || '';
 
 // Only a missing identity heals by proving; a changed one is a different message.
-const waitsForResync = ({ hint, target }) =>
+// A hint with no Message-ID (common for spam) waits too when the row the user
+// saw is at hand to compare the cached one with.
+const waitsForResync = ({ hint, target }, rowOf) =>
   target?.refused && target.needsResync && target.lastError === 'errors.bulkIdentityUncertain'
-  && !hint.nativeIdentity && !!midOf(hint);
+  && !hint.nativeIdentity && (!!midOf(hint) || !!rowOf?.(hint));
+
+// A message with no Message-ID is told apart by what the list showed of it.
+const sender = (from) => (typeof from === 'string' ? from : from?.address || '').toLowerCase();
+const sameMessage = (seen, cached) => !!seen && !!cached && !!(seen.date || seen.subject)
+  && (seen.subject || '') === (cached.subject || '') && (seen.date || '') === (cached.date || '')
+  && sender(seen.from) === sender(cached.from);
 
 // Prove hints from the header cache: a cached row with the same Message-ID, or,
 // for a uid the cache never held (a search hit past the cached window), the
@@ -35,7 +44,7 @@ const waitsForResync = ({ hint, target }) =>
 // Message-ID at that uid on the server before it deletes, so a uid that now
 // names another message is refused there. A cached row with ANOTHER Message-ID
 // is the opposite: proof the uid moved on.
-async function proveFromCache(accountId, mailbox, hints) {
+async function proveFromCache(accountId, mailbox, hints, rowOf) {
   const [rows, meta] = await Promise.all([
     db.getEmailHeadersByUids(accountId, mailbox, hints.map((hint) => hint.uid)),
     db.getEmailHeadersMeta(accountId, mailbox),
@@ -50,7 +59,14 @@ async function proveFromCache(accountId, mailbox, hints) {
     const mid = midOf(fresh);
     if (mid && mid !== midOf(hint)) changed.push(hint);
     else if (fresh?.nativeIdentity && mid) proved.push({ original: hint, fresh });
-    else if (!row && identity?.uidValidity != null) {
+    else if (!midOf(hint)) {
+      // No Message-ID on either side: only the cached row at the uid, under the
+      // folder's generation, showing the same message proves it. A uid the
+      // cache never held proves nothing here.
+      if (!row || !fresh?.nativeIdentity) continue;
+      if (sameMessage(rowOf?.(hint), row)) proved.push({ original: hint, fresh });
+      else changed.push(hint);
+    } else if (!row && identity?.uidValidity != null) {
       proved.push({ original: hint, fresh: Object.freeze({ ...hint, nativeIdentity: identity }) });
     }
   }
@@ -58,10 +74,10 @@ async function proveFromCache(accountId, mailbox, hints) {
 }
 
 // The cache first; a sync only for what it could not settle.
-async function reprove(accountId, mailbox, hints) {
+async function reprove(accountId, mailbox, hints, rowOf) {
   let first = { proved: [], changed: [] };
   try {
-    first = await proveFromCache(accountId, mailbox, hints);
+    first = await proveFromCache(accountId, mailbox, hints, rowOf);
     const settled = new Set([...first.proved.map(({ original }) => original), ...first.changed]);
     const left = hints.filter((hint) => !settled.has(hint));
     if (!left.length) return first;
@@ -69,7 +85,7 @@ async function reprove(accountId, mailbox, hints) {
     if (!account) return first;
     const { ticket } = await syncNow(toSyncAccount(account), mailbox);
     if (!(await waitForSync(ticket, SYNC_TIMEOUT_MS))?.success) return first;
-    const second = await proveFromCache(accountId, mailbox, left);
+    const second = await proveFromCache(accountId, mailbox, left, rowOf);
     return { proved: [...first.proved, ...second.proved], changed: [...first.changed, ...second.changed] };
   } catch (error) {
     console.warn('[purgeResync] proving %s/%s failed:', accountId, mailbox, error);
@@ -83,8 +99,8 @@ async function reprove(accountId, mailbox, hints) {
  * first one untouched when nothing was retried, else the two merged, with each
  * retried outcome filed under its ORIGINAL hint, which is what the caller keys on.
  */
-export async function retryAfterResync(operation, scope, onProgress, panel) {
-  const stale = (operation?.outcomes || []).filter(waitsForResync);
+export async function retryAfterResync(operation, scope, onProgress, panel, rowOf) {
+  const stale = (operation?.outcomes || []).filter((outcome) => waitsForResync(outcome, rowOf));
   if (!stale.length) return operation;
   const groups = new Map();
   for (const { hint } of stale) {
@@ -95,7 +111,7 @@ export async function retryAfterResync(operation, scope, onProgress, panel) {
   const proved = [];
   const changed = new Set();
   for (const group of groups.values()) {
-    const found = await reprove(group.accountId, group.mailbox, group.hints);
+    const found = await reprove(group.accountId, group.mailbox, group.hints, rowOf);
     proved.push(...found.proved);
     for (const hint of found.changed) changed.add(originalTargetId(hint));
   }

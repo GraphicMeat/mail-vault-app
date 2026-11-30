@@ -3326,6 +3326,8 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
     rowsById.get(id).push(row);
   }
   const hintsById = new Map(scope.targetHints.map(hint => [_targetId(hint), hint]));
+  // The row the user saw, for proving a message with no Message-ID (purgeResync).
+  const seenRow = hint => (rowsById.get(_targetId(hint)) || []).find(row => sameHint(row, hint, live));
   // Keep offscreen originals eligible; a known replacement under the same
   // numeric key must not be optimistically hidden.
   const targets = scope.targetHints.filter(hint => {
@@ -3370,7 +3372,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
           onProgress: op => onProgress?.({ ...op, phase: op.currentPhase }) });
         // A row cached before native identity existed is refused as "needs resync":
         // sync its mailbox, re-prove the row and run once more rather than drop the delete.
-        try { return await retryAfterResync(run, runScope, op => onProgress?.({ ...op, phase: op.currentPhase }), panel && !retry); }
+        try { return await retryAfterResync(run, runScope, op => onProgress?.({ ...op, phase: op.currentPhase }), panel && !retry, seenRow); }
         catch (error) { console.warn('[purgeEverywhere] retry after resync failed:', error); return run; }
       });
     } catch (error) { failure = error; }
