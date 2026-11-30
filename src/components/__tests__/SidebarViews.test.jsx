@@ -255,6 +255,27 @@ describe('the folders under the open view', () => {
     expect(screen.queryByTestId('view-folder-inbox')).toBeNull();
   });
 
+  it('draws each folder with the sidebar glyph and its folder icon colour', () => {
+    useViewStoreMock.setState({ activeViewId: 'v1', viewFolders: [
+      ...FOLDERS,
+      { key: 'junk', role: 'junk', name: 'Spam', count: 1, targets: { a: '[Gmail]/Spam' } },
+      { key: 'box:Clients', name: 'Clients', count: 1, targets: { a: 'Clients' } },
+    ] });
+    useSettingsStoreMock.setState({ folderIconStyle: 'colorful', folderIconColors: { 'a|Clients': '#ec4899' } });
+    const { unmount } = render(<SidebarViews />);
+    const icon = key => screen.getByTestId(`view-folder-${key}`).querySelector('[data-icon]');
+    expect(icon('inbox').getAttribute('data-icon')).toBe('Inbox');
+    expect(icon('inbox').style.color).toBe('rgb(59, 130, 246)');
+    expect(icon('junk').getAttribute('data-icon')).toBe('Trash2');
+    expect(icon('junk').style.color).toBe('rgb(245, 158, 11)');
+    expect(icon('box:Projects').style.color).toBe('rgb(20, 184, 166)');
+    expect(icon('box:Clients').style.color).toBe('rgb(236, 72, 153)');
+    unmount();
+    useSettingsStoreMock.setState({ folderIconStyle: 'theme', folderIconColors: {} });
+    render(<SidebarViews />);
+    expect(icon('inbox').getAttribute('style')).toContain('var(--mail-accent-text)');
+  });
+
   it('opens the folder that was clicked, and marks it instead of the view', () => {
     useViewStoreMock.setState({ activeViewId: 'v1' });
     const onOpenMail = vi.fn();

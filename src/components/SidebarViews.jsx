@@ -1,5 +1,6 @@
 import React from 'react';
-import { Plus, Pencil, ChevronRight, ChevronDown, StickyNote, Users, Inbox, Send, File, Archive, ShieldAlert, Trash2, Folder } from 'lucide-react';
+import { Plus, Pencil, ChevronRight, ChevronDown, StickyNote, Users } from 'lucide-react';
+import { FolderIcon } from './FolderTree';
 import { useViewStore, viewLabel } from '../stores/viewStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useT } from '../i18n/index.js';
@@ -20,13 +21,20 @@ import { ViewIcon } from './ViewIcon';
 /// page through `onOpenMail`, the exit every other mail entry takes.
 /// A folder under a view: its role's own name and icon on every account, else
 /// the folder's path.
+/// The icon is the sidebar tree's: same glyph, same colour look, and the colour
+/// picked for the folder when the view finds it in one account only.
 const FOLDER_ROLES = {
-  inbox: { label: 'sidebar.inbox', icon: Inbox },
-  sent: { label: 'list.sent', icon: Send },
-  drafts: { label: 'sidebar.drafts', icon: File },
-  archive: { label: 'common.archive', icon: Archive },
-  junk: { label: 'mobile.folder.junk', icon: ShieldAlert },
-  trash: { label: 'settings.storage.trash', icon: Trash2 },
+  inbox: { label: 'sidebar.inbox', specialUse: '\\Inbox' },
+  sent: { label: 'list.sent', specialUse: '\\Sent' },
+  drafts: { label: 'sidebar.drafts', specialUse: '\\Drafts' },
+  archive: { label: 'common.archive', specialUse: '\\Archive' },
+  junk: { label: 'mobile.folder.junk', specialUse: '\\Junk' },
+  trash: { label: 'settings.storage.trash', specialUse: '\\Trash' },
+};
+const folderNode = (folder) => {
+  const [only, ...more] = Object.entries(folder.targets || {});
+  const [accountId, path] = only && !more.length ? only : [undefined, folder.name];
+  return { accountId, node: { path, specialUse: FOLDER_ROLES[folder.role]?.specialUse ?? null } };
 };
 
 export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, onOpenContacts, onOpenMail, notesOpen = false, contactsOpen = false, mailHidden = notesOpen || contactsOpen }) {
@@ -57,14 +65,14 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
     return <div className="sidebar-view-folders" role="group" aria-label={viewLabel(view, t)} data-testid={`view-folders-${view.id}`}>
       {shown.map(folder => {
         const role = FOLDER_ROLES[folder.role];
-        const Icon = role?.icon || Folder;
+        const { node, accountId } = folderNode(folder);
         const name = role ? t(role.label) : folder.name;
         const active = activeFolderKey === folder.key;
         return <button key={folder.key} type="button" data-testid={`view-folder-${folder.key}`}
           className={`sidebar-view-row sidebar-view-folder-row${active ? ' is-active' : ''}`}
           aria-current={active ? 'true' : undefined} title={name}
           onClick={() => { onOpenMail?.(); return openViewFolder?.(folder.key); }}>
-          <Icon size={14} aria-hidden="true" />
+          <FolderIcon node={node} accountId={accountId} size={14} aria-hidden="true" />
           <span className="sidebar-view-name">{name}</span>
           <span className="sidebar-view-count">{folder.count}</span>
         </button>;

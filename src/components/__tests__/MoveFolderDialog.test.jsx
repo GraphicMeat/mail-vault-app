@@ -108,6 +108,15 @@ describe('MoveFolderDialog', () => {
     expect(calls('folder_move.plan')).toEqual([]);
   });
 
+  it('draws each folder with its sidebar icon colour', () => {
+    useSettingsStore.setState({ folderIconStyle: 'colorful', folderIconColors: { 'src|Projects': '#ec4899' } });
+    draw();
+    const color = (path) => row(path).querySelector('svg').style.color;
+    expect(color('Trash')).toBe('rgb(239, 68, 68)');
+    expect(color('Projects')).toBe('rgb(236, 72, 153)');
+    useSettingsStore.setState({ folderIconColors: {} });
+  });
+
   it('cannot move a folder into itself or a folder inside it, but a name that only starts the same is fine', () => {
     draw();
     for (const p of ['Clients', 'Clients/2025', 'Clients/2025/Q1']) expect(row(p).disabled, p).toBe(true);

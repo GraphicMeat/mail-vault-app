@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderInput, FolderSymlink, Loader2, Search } from 'lucide-react';
+import { FolderIcon } from './FolderTree';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { EmailSelector, useAccountSections } from './ui/EmailSelector';
@@ -139,7 +140,7 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
   const copies = plan && !plan.pending && !plan.refusal && !plan.fastRename;
   const isPicked = (path) => !!target && target.path === path;
 
-  const row = (path, label, { depth = 0, folderId, disabled = false, title } = {}) => (
+  const row = (path, label, { depth = 0, folderId, disabled = false, title, folder } = {}) => (
     <button
       key={path ?? TOP}
       type="button"
@@ -154,7 +155,8 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
         isPicked(path) ? 'bg-mail-accent/10 text-mail-accent-text' : 'text-mail-text hover:bg-mail-surface-hover'}`}
       style={{ paddingLeft: `${12 + depth * 16}px` }}
     >
-      <FolderSymlink size={14} className="text-mail-text-muted flex-shrink-0" />
+      {folder ? <FolderIcon node={folder} accountId={destId} size={14} className="flex-shrink-0" aria-hidden="true" />
+        : <FolderSymlink size={14} className="text-mail-text-muted flex-shrink-0" />}
       <span className="truncate">{label}</span>
     </button>
   );
@@ -215,6 +217,7 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
                   folderId: f._graphFolderId,
                   disabled: insideSource(f.path),
                   title: f.trail.join(' › '),
+                  folder: f,
                 }))}
               </>
             )}

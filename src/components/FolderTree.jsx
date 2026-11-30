@@ -15,10 +15,12 @@ export { getMailboxIcon };
 // Custom icon colours are saved per account; the tree is told which one it draws.
 const AccountScope = createContext(null);
 
-/** A folder's icon: its role colour, the theme accent, or the colour picked for it. */
-function FolderIcon({ node, ...props }) {
+/** A folder's icon: its role colour, the theme accent, or the colour picked for it.
+ *  Outside a tree (Move to, a view's folders) the caller names the account. */
+export function FolderIcon({ node, accountId: forAccount, ...props }) {
   const Icon = getMailboxIcon(node);
-  const accountId = useContext(AccountScope);
+  const scoped = useContext(AccountScope);
+  const accountId = forAccount ?? scoped;
   const style = useSettingsStore(s => s.folderIconStyle);
   const colors = useSettingsStore(s => s.folderIconColors);
   return <Icon {...props} style={{ color: folderIconColor(node, { style, colors, accountId }) }} />;

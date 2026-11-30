@@ -698,7 +698,6 @@
 
 .sidebar-view-folder-row svg {
   flex: 0 0 auto;
-  color: var(--mail-text-muted);
 }
 
 .sidebar-views-unavailable {

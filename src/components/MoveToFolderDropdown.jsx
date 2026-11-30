@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { useAccountStore } from '../stores/accountStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { getAccountCacheMailboxes } from '../services/cacheManager';
-import { FolderSymlink, Search, Loader2 } from 'lucide-react';
+import { Search, Loader2 } from 'lucide-react';
+import { FolderIcon } from './FolderTree';
 import { motion } from 'framer-motion';
 import { mailboxLabel, decodeImapUtf7 } from '../utils/imapUtf7';
 import { buildMailboxTree } from '../services/workflows/mailboxTree';
@@ -197,7 +198,7 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
                         hover:bg-mail-surface-hover transition-colors disabled:opacity-50 text-left"
               style={{ paddingLeft: `${12 + (searching ? 0 : folder.depth * 16)}px` }}
             >
-              <FolderSymlink size={14} className="text-mail-text-muted flex-shrink-0" />
+              <FolderIcon node={folder} accountId={accountId || activeAccountId} size={14} className="flex-shrink-0" aria-hidden="true" />
               <span className="truncate">
                 {searching ? folder.trail.slice(-2).join(' \u203a ') : mailboxLabel(folder.name)}
               </span>
