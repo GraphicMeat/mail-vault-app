@@ -26,6 +26,7 @@ import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useCaptureSenderDetails } from '../../hooks/useCaptureSenderDetails';
 import { usePrivacyStore } from '../../stores/privacyStore';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 // ── Auth Detail Popover ────────────────────────────────────────────────
 
@@ -285,10 +286,10 @@ export function EmailHeader({ email, expanded, onToggle, showRaw, onToggleRaw, l
           {/* A social capture can leave the To row out (privacyStore.captureHideTo): the live layout changes, so the shot's frame rects stay true. */}
           {(!hideTo || email.cc?.length > 0) && (
             <div className="text-sm text-mail-text-muted">
-              {!hideTo && t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
+              {!hideTo && t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}
               {email.cc?.length > 0 && (
                 <span className={hideTo ? '' : 'ml-2'}>
-                  {t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}
+                  {t('email.header.cc', { cc: formatRecipientLine(email.cc, pa) })}
                 </span>
               )}
             </div>

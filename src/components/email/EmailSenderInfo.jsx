@@ -18,6 +18,7 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { BimiLogo } from './BimiLogo';
 import { Avatar } from '../ui/Avatar';
 import { useUnsubscribeStore, unsubscribeTarget } from '../../stores/unsubscribeStore';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 /**
  * Shared sender info component with two variants: single and thread.
@@ -222,9 +223,9 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
             viewer, behind More in an open thread row. */}
         <div className="text-xs text-mail-text-muted mt-1">
           <div>
-            {t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
+            {t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}
             {email.cc?.length > 0 && (
-              <span className="ml-2">{t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}</span>
+              <span className="ml-2">{t('email.header.cc', { cc: formatRecipientLine(email.cc, pa) })}</span>
             )}
             {expanded && variant !== 'single' && (
               <button

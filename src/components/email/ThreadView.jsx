@@ -73,6 +73,7 @@ import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { AddressText } from './AddressText';
 import { t as tr, useT  } from '../../i18n/index.js';
 import { ReadDelayProgress } from '../ReadDelayProgress';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 // ── Thread Email Item Content ────────────────────────────────────────────────
 
@@ -468,7 +469,7 @@ function ThreadEmailItem({ email, threadEmails = [], bodiesMapRef, registerListe
             className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-mail-surface-hover">
             <ConnectedStateIcon email={email} size={14} />
             <span className="flex-1 min-w-0">
-              <span className="flex justify-between gap-2"><span className="truncate text-sm font-semibold"><Private kind="name">{getSenderName(email)}</Private><span className="ml-2 text-xs font-normal text-mail-text-muted">{t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}</span></span><span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date)}</span></span>
+              <span className="flex justify-between gap-2"><span className="truncate text-sm font-semibold"><Private kind="name">{getSenderName(email)}</Private><span className="ml-2 text-xs font-normal text-mail-text-muted">{t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}</span></span><span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date)}</span></span>
               <span className="block truncate text-xs text-mail-text-muted"><Private kind="text">{loadedEmail?.text?.substring(0, 200) || email.subject}</Private></span>
             </span>
           </button>

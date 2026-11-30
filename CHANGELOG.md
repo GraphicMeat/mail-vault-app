@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: an open email's To and CC now show each recipient's name with their email address, such as Ann Lee <ann@example.com>, instead of the name alone. An address with no name shows on its own.
 - Fixed: some attachments showed a coded name such as `=?UTF-8?Q?S=C4=85skaita...pdf?=` instead of their real name. Attachment names written that way by the sender are now shown, saved and downloaded with their proper letters, such as Sąskaita Faktūra 2026-10-31.pdf, and search finds them by that name. Mail already in the vault is read again once to fix its names.
 - Fixed: on Gmail, an email deleted everywhere could stay in a view or in search, and deleting it again did nothing. Gmail keeps a copy per label, such as All Mail; MailVault removed that copy's file but its search entry stayed whenever All Mail was only partly downloaded. The delete now removes the entry too, and deleting such a leftover once more clears it.
 - Changed: after signing out of Premium, Billing offers the address that held the subscription to sign in again, also after a restart, instead of the first account.

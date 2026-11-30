@@ -10,6 +10,7 @@ import { getSenderName } from '../../utils/emailParser';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 /**
  * Portal-based sender info popover for chat view.
@@ -141,10 +142,10 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
         {/* To/CC */}
         <div className="text-xs text-mail-text-muted space-y-0.5">
           <div>
-            {t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
+            {t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}
           </div>
           {email.cc?.length > 0 && (
-            <div>{t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}</div>
+            <div>{t('email.header.cc', { cc: formatRecipientLine(email.cc, pa) })}</div>
           )}
         </div>
 
