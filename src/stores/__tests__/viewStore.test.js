@@ -167,6 +167,46 @@ describe('saved views', () => {
     expect(useSearchStore.getState().searchResults).toEqual([]);
   });
 
+  // After a relaunch the view opened before the index did: the badges came
+  // back with the index, the list stayed on "cannot be shown".
+  it('runs a view the closed index could not answer again once the counts come back', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: false, reason: 'unavailable', rows: [] });
+    await useViewStore.getState().openView(STARRED);
+    expect(useViewStore.getState().unavailableReason).toBe('unavailable');
+
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.counts') return { 'builtin-starred': 1 };
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    await useViewStore.getState().refreshCounts();
+    await vi.waitFor(() => expect(useViewStore.getState().unavailableReason).toBeNull());
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  it('runs an unanswered view again once its folders come back', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: false, reason: 'unavailable', rows: [] });
+    await useViewStore.getState().openView(STARRED);
+
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.folders') return { available: true, folders: [{ key: 'a|INBOX', name: 'Inbox', count: 1, targets: [] }] };
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    await useViewStore.getState().refreshFolders();
+    await vi.waitFor(() => expect(useViewStore.getState().unavailableReason).toBeNull());
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  it('does not run a view again while the index still cannot count', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: false, reason: 'unavailable', rows: [] });
+    await useViewStore.getState().openView(STARRED);
+    harness.daemonCall.mockResolvedValue({});
+    await useViewStore.getState().refreshCounts();
+    await Promise.resolve();
+    expect(harness.daemonCall.mock.calls.filter(([method]) => method === 'views.evaluate')).toHaveLength(1);
+  });
+
   it('shows no folder rows under a view that failed to run', async () => {
     harness.daemonCall.mockRejectedValueOnce(new Error('daemon gone'));
     await useViewStore.getState().openView(STARRED);

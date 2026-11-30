@@ -171,8 +171,20 @@ export const useViewStore = create((set, get) => ({
     if (mine !== foldersGeneration || get().activeViewId !== id || !reply?.available) return;
     const folders = (reply.folders || []).filter(folder => folder?.key && folder.count > 0);
     set({ viewFolders: folders });
+    if (get().rerunUnanswered()) return;
     const open = get().activeFolderKey;
     if (open && !folders.some(folder => folder.key === open)) await get().openView(id, { folder: null });
+  },
+
+  /// The index just answered (counts, folders), so a view on screen it could
+  /// not answer before is run again: opened before the index after a
+  /// relaunch, the badges came back and the list stayed on "cannot be shown".
+  /// True when it asked. Not for `off`, which the index answering never ends.
+  rerunUnanswered: () => {
+    const { activeViewId, unavailableReason, loading } = get();
+    if (!activeViewId || !unavailableReason || unavailableReason === 'off' || loading) return false;
+    void get().openView(activeViewId);
+    return true;
   },
 
   loadViews: async () => {
@@ -222,6 +234,8 @@ export const useViewStore = create((set, get) => ({
         const next = counts && typeof counts === 'object' ? counts : {};
         if (keepOnEmpty && !Object.keys(next).length) return;
         set({ counts: next });
+        // `{}` is the index not answering; anything else is it answering.
+        if (Object.keys(next).length) get().rerunUnanswered();
         // Whatever changed what a view counts changed what it holds. Not on
         // the early return above: an index mid-build would answer "unknown"
         // and briefly show every hidden message again.

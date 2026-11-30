@@ -36,7 +36,10 @@ export function ViewsReindexNotice() {
       if (!status?.firstPassDone) return;
       shownThisRun.current = false;
       const views = useViewStore.getState();
-      if (views.activeViewId && views.unavailableReason === 'building') void views.openView(views.activeViewId);
+      // Not only a rebuild: a view opened before the index after a relaunch
+      // came back "unavailable" and waits on the same moment. `off` never ends.
+      const waiting = views.unavailableReason && views.unavailableReason !== 'off';
+      if (views.activeViewId && waiting && !views.loading) void views.openView(views.activeViewId);
     }).then((un) => { if (alive) stop = un; else un?.(); });
     return () => { alive = false; stop?.(); };
   }, []);

@@ -110,6 +110,22 @@ describe('the views notice while the index is rebuilt', () => {
     expect(openView).toHaveBeenCalledWith('v1');
   });
 
+  // Opened before the index after a relaunch: the index opening is a pass
+  // that has its first pass, and the view waiting on it runs again.
+  it('runs a view the closed index could not answer again once it opens', async () => {
+    await mount();
+    openAs('v1', 'unavailable');
+    act(() => progress({ state: 'idle', firstPassDone: true }));
+    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith('v1');
+  });
+
+  it('leaves a view alone while the index is off', async () => {
+    await mount();
+    openAs('v1', 'off');
+    act(() => progress({ state: 'off', firstPassDone: true }));
+    expect(useViewStoreMock.getState().openView).not.toHaveBeenCalled();
+  });
+
   it('leaves a view that already answered alone when a pass ends', async () => {
     await mount();
     openAs('v1', null);
