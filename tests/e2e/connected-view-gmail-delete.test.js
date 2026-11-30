@@ -245,11 +245,15 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     return status.value;
   };
 
+  /** Open the view (again): a click on the open view's row can toggle it, so click until it is the open one. */
   const openView = async () => {
-    await browser.execute((id) => document.querySelector(`[data-testid="view-row-${id}"]`)?.click(), VIEW_ID);
-    await browser.waitUntil(async () => browser.execute((id) =>
-      document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') === 'true', VIEW_ID),
-    { timeout: 10_000, timeoutMsg: 'the view did not become the open one' });
+    const isOpen = () => browser.execute((id) =>
+      document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') === 'true', VIEW_ID);
+    await browser.waitUntil(async () => {
+      await browser.execute((id) => document.querySelector(`[data-testid="view-row-${id}"]`)?.click(), VIEW_ID);
+      await browser.pause(700);
+      return isOpen();
+    }, { timeout: 15_000, interval: 300, timeoutMsg: 'the view did not become the open one' });
   };
 
   /**
@@ -289,7 +293,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     }, { timeout: 90_000, interval: 2000 }).catch(async () => {
       throw new Error(`${why}: the view still finds ${JSON.stringify((evaluated?.value?.rows || [])
         .filter((r) => (r.subject || '').startsWith(VIEW_TOKEN)).map((r) => [r.subject, r._mailbox, r.uid]))}; `
-        + `bulk.status ${JSON.stringify(await lastPurge())}; toasts ${JSON.stringify(await toasts())}`);
+        + `bulk.status ${JSON.stringify(await lastPurge())}; toasts ${JSON.stringify(await toasts())}; store messages ${JSON.stringify(await storeErrors())}`);
     });
     // Toasts settle after the run; give the retry path its time too.
     await browser.pause(4000);
