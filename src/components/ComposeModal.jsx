@@ -43,6 +43,7 @@ import { useScheduleZoneSuggestion } from './compose/useScheduleZoneSuggestion';
 import { useDraftState } from './compose/useDraftState';
 import { useDraftAutosave } from './compose/useDraftAutosave';
 import { useComposeSend } from './compose/useComposeSend';
+import { useDetachedWindowTitle } from './compose/useDetachedWindowTitle';
 import { AttachmentChip, sizeLabel } from './compose/AttachmentChip';
 
 // The message a reply answers shows beside it as the reading pane would show
@@ -876,6 +877,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       default: return t('compose.newMessage');
     }
   };
+  useDetachedWindowTitle(detached, formData.subject, getTitle());
 
   // Save editor state before minimizing so it persists across unmount/remount
   const handleMinimize = async () => {
