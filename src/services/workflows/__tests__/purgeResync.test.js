@@ -25,6 +25,7 @@ import {
   mockSearch,
 } from './purgeEverywhereHarness';
 import { retryAfterResync } from '../purgeResync.js';
+import { captureBulkScope } from '../../bulkSelection';
 import '../bindStoreActions';
 
 const MAILBOX = 'INBOX.Spam';
@@ -161,6 +162,28 @@ it('resyncs first when the cache cannot prove a row with no Message-ID', async (
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
   const result = await purgeEverywhere([1]);
   expect(mockSyncNow).toHaveBeenCalledTimes(1);
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject(counts(1, 0, 0));
+});
+
+it('proves a row that lost its Message-ID field by the cached row, dates spelled apart', async () => {
+  prime({ emails: [noMid(1), bare(2)] });
+  mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => ({
+    ...bare(uid), date: Date.parse('2026-08-01T10:00:00Z'), from: { address: 'THEM@mock.test' },
+  })));
+  const result = await purgeEverywhere([1]);
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(native.start.mock.calls[1][0].scope.targetHints[0]).toMatchObject({ uid: 1, messageId: 'm1@mock', nativeIdentity: { originHash: 'A' } });
+  expect(result).toMatchObject(counts(1, 0, 0));
+});
+
+it('proves a no-Message-ID message deleted from the reader', async () => {
+  const open = noMid(1);
+  prime({ emails: [bare(2)] });
+  useMailStore.setState({ selectedEmail: open });
+  mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
+  // What the reader (ThreadView) hands the purge: a scope captured from the open row.
+  const result = await purgeEverywhere([1], { scope: captureBulkScope([1], useMailStore.getState(), [open]) });
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(result).toMatchObject(counts(1, 0, 0));
 });

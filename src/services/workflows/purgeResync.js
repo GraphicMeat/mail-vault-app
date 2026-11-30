@@ -33,10 +33,17 @@ const waitsForResync = ({ hint, target }, rowOf) =>
   && !hint.nativeIdentity && (!!midOf(hint) || !!rowOf?.(hint));
 
 // A message with no Message-ID is told apart by what the list showed of it.
-const sender = (from) => (typeof from === 'string' ? from : from?.address || '').toLowerCase();
+// A list row and a header-cache row can spell one date differently (ISO,
+// epoch, Date), so dates compare as instants.
+const sender = (from) => String(typeof from === 'string' ? from : from?.address || '').trim().toLowerCase();
+const instant = (date) => {
+  if (date == null || date === '') return '';
+  const time = date instanceof Date ? date.getTime() : typeof date === 'number' ? date : Date.parse(date);
+  return Number.isFinite(time) ? time : String(date);
+};
 const sameMessage = (seen, cached) => !!seen && !!cached && !!(seen.date || seen.subject)
-  && (seen.subject || '') === (cached.subject || '') && (seen.date || '') === (cached.date || '')
-  && sender(seen.from) === sender(cached.from);
+  && String(seen.subject ?? '').trim() === String(cached.subject ?? '').trim()
+  && instant(seen.date) === instant(cached.date) && sender(seen.from) === sender(cached.from);
 
 // Prove hints from the header cache: a cached row with the same Message-ID, or,
 // for a uid the cache never held (a search hit past the cached window), the
@@ -57,16 +64,18 @@ async function proveFromCache(accountId, mailbox, hints, rowOf) {
     const row = bound.find((r) => r.uid === hint.uid);
     const fresh = row && captureSelectionSnapshot(row, accountId, mailbox);
     const mid = midOf(fresh);
-    if (mid && mid !== midOf(hint)) changed.push(hint);
-    else if (fresh?.nativeIdentity && mid) proved.push({ original: hint, fresh });
-    else if (!midOf(hint)) {
-      // No Message-ID on either side: only the cached row at the uid, under the
-      // folder's generation, showing the same message proves it. A uid the
-      // cache never held proves nothing here.
+    if (!midOf(hint)) {
+      // No Message-ID on the hint (none on the message, or a row that never
+      // carried the field): only the cached row at the uid, under the folder's
+      // generation, showing the same message proves it, with whatever
+      // Message-ID the cache holds for the worker to check on the server. A
+      // uid the cache never held proves nothing here.
       if (!row || !fresh?.nativeIdentity) continue;
       if (sameMessage(rowOf?.(hint), row)) proved.push({ original: hint, fresh });
       else changed.push(hint);
-    } else if (!row && identity?.uidValidity != null) {
+    } else if (mid && mid !== midOf(hint)) changed.push(hint);
+    else if (fresh?.nativeIdentity && mid) proved.push({ original: hint, fresh });
+    else if (!row && identity?.uidValidity != null) {
       proved.push({ original: hint, fresh: Object.freeze({ ...hint, nativeIdentity: identity }) });
     }
   }
