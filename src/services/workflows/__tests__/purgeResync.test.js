@@ -248,3 +248,29 @@ it('deletes vault-lane search hits across accounts in All Inboxes without a warn
   expect(result).toMatchObject({ deleted: 3, failed: 0, needsResync: 0 });
   expect(useMailStore.getState().error).toBeNull();
 });
+
+// Field report: an All Inboxes search hit (vault INBOX copy; its server copy
+// already moved to Trash) opened in the reader. Delete everywhere must reach
+// the worker with that copy's own hint, not drop it before sending.
+it('sends a reader delete of an All Inboxes vault search hit to the worker', async () => {
+  const hit = {
+    ...serverMsg(31871), _accountId: ACCOUNT.id, _mailbox: 'INBOX', vaultDir: 'INBOX',
+    isLocal: true, source: 'local', isArchived: true,
+  };
+  useMailStore.setState({
+    accounts: [ACCOUNT], activeMailbox: 'UNIFIED', emails: [], sentEmails: [], localEmails: [],
+    selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(), selectedEmail: hit,
+  });
+  mockSearch.searchResults = [hit];
+  mockGetEmailHeadersByUids.mockResolvedValue([]);
+  mockGetEmailHeadersMeta.mockImplementation(async (accountId, mailbox) => ({
+    uidValidity: 1, nativeIdentity: { accountId, mailbox, uidValidity: 1, originHash: 'A' },
+  }));
+  const state = useMailStore.getState();
+  const key = (await import('../../../stores/slices/unifiedHelpers')).selectionKey(hit, state);
+  await purgeEverywhere([key], { scope: captureBulkScope([key], state, [hit]) });
+  expect(native.start).toHaveBeenCalled();
+  expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([
+    expect.objectContaining({ accountId: ACCOUNT.id, mailbox: 'INBOX', uid: 31871, messageId: 'm31871@mock' }),
+  ]);
+});
