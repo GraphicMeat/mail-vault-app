@@ -4,6 +4,7 @@ import { useAccountStore } from '../../stores/accountStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useViewStore } from '../../stores/viewStore';
 import { folderIconColor } from '../../utils/folderIconColor';
+import { groupUnread } from '../../services/accountGroups';
 import { t as tr } from '../../i18n/index.js';
 
 const UNIFIED_FOLDERS = () => ([
@@ -33,6 +34,14 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
     onOpenMail?.();
     return activateUnifiedFolder(folder);
   };
+  // Inbox's unread count across the shown accounts (a group's own when one is
+  // open), as an account's tree shows its Inbox's; not on the open folder.
+  const accounts = useAccountStore(s => s.accounts);
+  const group = useAccountStore(s => s.unifiedGroup);
+  const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
+  const accountGroups = useSettingsStore(s => s.accountGroups);
+  const unreadPerAccount = useSettingsStore(s => s.unreadPerAccount);
+  const inboxUnread = groupUnread(accounts, group || null, { hiddenAccounts, accountGroups, unreadPerAccount });
   const query = searchQuery.trim().toLocaleLowerCase();
   const folders = UNIFIED_FOLDERS().filter(folder => !query || folder.name.toLocaleLowerCase().includes(query));
   if (!folders.length) return <p role="status" className="px-2 py-3 text-xs text-mail-text-muted">{tr('sidebar.noFoldersFound')}</p>;
@@ -96,7 +105,10 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
           >
             <div className="w-5 shrink-0" aria-hidden="true" />
             <UnifiedIcon folder={folder} size={16} />
-            <span className="text-sm truncate">{folder.name}</span>
+            <span className="text-sm flex-1 truncate">{folder.name}</span>
+            {folder.id === 'INBOX' && !isActive && inboxUnread > 0 && (
+              <span data-testid="folder-unseen" className="ml-auto text-xs tabular-nums text-mail-text-muted">{inboxUnread > 99 ? '99+' : inboxUnread}</span>
+            )}
           </div>
         );
       })}

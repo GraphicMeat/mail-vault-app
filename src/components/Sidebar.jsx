@@ -763,7 +763,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             >
               <Inbox size={16} />
               {allUnread > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full
+                <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full
                                   bg-mail-accent-fill text-white text-[9px] leading-[14px] text-center">
                   {allUnread > 99 ? '99+' : allUnread}
                 </span>
