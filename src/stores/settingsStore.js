@@ -691,17 +691,21 @@ export const useSettingsStore = create(
 
       // Billing
       billingEmail: '',
+      // The last address signed in with a subscription. Survives sign-out, so
+      // Billing offers that address again instead of the first account.
+      billingLastPremiumEmail: '',
       billingProfile: null,   // cached { customerId, hasSubscription, status, priceId, interval, currentPeriodEnd, cancelAtPeriodEnd, premiumAccess, clientLimit, activeClientCount, activeClients, currentClientId, clientAccessGranted }
       billingLastChecked: null,
-      setBillingEmail: (email) => set({ billingEmail: email }),
+      setBillingEmail: (email) => set(s => ({ billingEmail: email, ...rememberPremiumEmail(email, s.billingProfile) })),
       // True after the server said this device holds no seat for a 2.25.0 address sign-in
       // (services/workflows/billingSeat.js): Billing asks for the emailed code until a profile with a
       // customer id arrives.
       billingCodeSignInNeeded: false,
-      setBillingProfile: (profile) => set({
+      setBillingProfile: (profile) => set(s => ({
         billingProfile: profile, billingLastChecked: Date.now(),
+        ...rememberPremiumEmail(s.billingEmail, profile),
         ...(profile?.customerId ? { billingCodeSignInNeeded: false } : {}),
-      }),
+      })),
       clearBillingProfile: () => set({ billingProfile: null, billingLastChecked: null, billingEmail: '', billingCodeSignInNeeded: false }),
 
       // Lifecycle messages: the notes MailVault writes into the inbox about
@@ -1886,6 +1890,10 @@ export function isTrackerBlockingActive(state) {
 export function refusesMailFontDownloads(state) {
   const s = state || useSettingsStore.getState();
   return isTrackerBlockingActive(s) || !!s?.holdExternalContent;
+}
+
+function rememberPremiumEmail(email, profile) {
+  return email && profile?.hasSubscription ? { billingLastPremiumEmail: email } : {};
 }
 
 export function hasPremiumAccess(billingProfile) {

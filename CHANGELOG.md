@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: after signing out of Premium, Billing offers the address that held the subscription to sign in again, also after a restart, instead of the first account.
 - Changed: a backup round of several mailboxes now ends with one Backup complete notification for all of them, with the total of new emails, instead of one per mailbox. A mailbox whose backup fails or only partly finishes is still reported on its own right away.
 - Changed: Insights in the sidebar now has the same muted colour as Scheduled.
 - Added: opening a saved view in the sidebar now lists the folders its emails are in right below the view, such as Inbox, Sent, Archive or your own folders, each with how many of the view's emails it holds. Click a folder to see only that part of the view, and the view's name to see all of it again. A folder the view finds no email in, such as Sent for a view of mail you only received, is not listed, and one that empties while the view is open disappears. Sent is one folder across all your accounts, whatever each account calls it.

@@ -164,23 +164,17 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   const addressedAccounts = useMemo(() => accounts.filter(a => addressesOf(a).length), [accounts, addressesOf]);
   const emailRows = useAccountSections(addressedAccounts, { valueFor: firstAddress, addressOf: firstAddress, aliasesOf: otherAddresses });
 
-  // Selected email: prefer billingEmail if it matches an account, else first account
-  const [selectedEmail, setSelectedEmail] = useState(() => {
-    if (billingEmail && accountEmails.some(e => e.toLowerCase() === billingEmail.toLowerCase())) {
-      return billingEmail;
-    }
-    return accountEmails[0] || '';
-  });
+  // Selected email: the signed-in address, else the last one that held Premium,
+  // else the first account.
+  const owned = useCallback(e => !!e && accountEmails.some(a => a.toLowerCase() === e.toLowerCase()), [accountEmails]);
+  const suggestedEmail = () => [billingEmail, useSettingsStore.getState().billingLastPremiumEmail].find(owned) || accountEmails[0] || '';
+  const [selectedEmail, setSelectedEmail] = useState(suggestedEmail);
 
   // Keep selected email in sync if accounts change
   useEffect(() => {
-    if (selectedEmail && accountEmails.some(e => e.toLowerCase() === selectedEmail.toLowerCase())) return;
-    // Current selection is stale — reset to first account or billingEmail
-    if (billingEmail && accountEmails.some(e => e.toLowerCase() === billingEmail.toLowerCase())) {
-      setSelectedEmail(billingEmail);
-    } else if (accountEmails.length > 0) {
-      setSelectedEmail(accountEmails[0]);
-    }
+    if (owned(selectedEmail)) return;
+    const next = suggestedEmail();
+    if (next) setSelectedEmail(next);
   }, [accountEmails]);
 
   const [syncing, setSyncing] = useState(false);
@@ -564,7 +558,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     setCodeFor(null);
     setCode('');
     useSettingsStore.getState().clearBillingProfile();
-    setSelectedEmail(accountEmails[0] || '');
+    setSelectedEmail(suggestedEmail());
     setSyncError(null);
     setSignInNotice(null);
     setLogoutLoading(false);
