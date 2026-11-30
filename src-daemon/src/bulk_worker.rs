@@ -1233,7 +1233,14 @@ fn server_local_proof_with_conn(c:&rusqlite::Connection,root:&std::path::Path,t:
         // bound by the vault's own generation below and by its Message-ID.
         let unsynced=owner.is_none() && original_mid.map(mailvault_core::maildir::normalize_message_id).is_some_and(|mid|!mid.is_empty());
         if generation.map_or(!relaxed && !unsynced,|generation|generation!=*validity) {return Err("errors.bulkIdentityChanged".into());}
-        if !artifacts.is_empty() && mailvault_core::maildir::read_generation(&mailvault_core::message_store::mailbox_dir(root,&t.account_id,&t.mailbox)).map_or(!proved,|generation|generation!=*validity) {
+        // A vault folder with no generation stamp (written before stamps, or
+        // by a path that never stamps one, as Gmail's All Mail copies often
+        // are) cannot say which UID space its files belong to. A Message-ID
+        // binds them instead: every artifact must carry the one the server
+        // holds at this uid (checked below), as for an unsynced folder. A
+        // stamp naming another generation still refuses.
+        let mid_bound=original_mid.map(mailvault_core::maildir::normalize_message_id).is_some_and(|mid|!mid.is_empty());
+        if !artifacts.is_empty() && mailvault_core::maildir::read_generation(&mailvault_core::message_store::mailbox_dir(root,&t.account_id,&t.mailbox)).map_or(!proved && !mid_bound,|generation|generation!=*validity) {
             return Err("errors.bulkIdentityUncertain".into());
         }
     }
