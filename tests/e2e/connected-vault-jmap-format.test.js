@@ -929,7 +929,6 @@ describe('Vault storage format: Maildir to JMAP and back, through the app', func
       if (b.getAttribute('aria-expanded') !== 'true') b.click();
       return true;
     })).toBe(true);
-    await browser.waitUntil(() => clickIn('More'), { timeout: 10_000, interval: 200, timeoutMsg: 'the header never offered More' });
     await browser.waitUntil(() => clickIn('View Source'), { timeout: 10_000, interval: 200, timeoutMsg: 'the header never offered View Source' });
     const wantId = `Message-ID: <${messageIdOf(4)}>`;
     let shown = null;

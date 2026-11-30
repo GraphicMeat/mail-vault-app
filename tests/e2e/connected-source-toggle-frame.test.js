@@ -89,7 +89,6 @@ describe('View Source and the frame that comes back', function () {
       const b = document.querySelector('[data-testid="sender-header"] [data-testid="header-toggle"]');
       if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
     });
-    await browser.waitUntil(() => clickHeaderButton('More'), { timeout: 10_000, interval: 200, timeoutMsg: 'the header never offered More' });
     await browser.waitUntil(() => clickHeaderButton('View Source'), { timeout: 10_000, interval: 200, timeoutMsg: 'the header never offered View Source' });
     await browser.waitUntil(async () => (await frameState(PHISH_LINK_HREF)) === null, { timeout: 15_000, interval: 200, timeoutMsg: 'View Source never replaced the frame' });
 
@@ -115,7 +114,7 @@ describe('View Source and the frame that comes back', function () {
     await browser.execute((q) => window.__SEARCH_STORE__.setState({ searchActive: true, searchQuery: q }), term);
     await browser.waitUntil(async () => (await marks()) > 0, { timeout: 10_000, interval: 200, timeoutMsg: 'the first frame never showed the open search' });
 
-    // The case above left the header's More open.
+    // The case above left the header's details open.
     await browser.waitUntil(() => clickHeaderButton('View Source'), { timeout: 10_000, interval: 200, timeoutMsg: 'the header never offered View Source' });
     await browser.waitUntil(async () => (await marks()) === -1, { timeout: 15_000, interval: 200, timeoutMsg: 'View Source never replaced the frame' });
     await browser.waitUntil(() => clickHeaderButton('Rendered'), { timeout: 10_000, interval: 200, timeoutMsg: 'the header never offered Rendered' });

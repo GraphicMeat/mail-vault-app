@@ -53,7 +53,10 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
 }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const [headerExpanded, setHeaderExpanded] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  // Single viewer: the chevron by the time IS the details toggle. A thread
+  // row's chevron folds the message, so there the details wait behind More.
+  const detailsOpen = variant === 'single' ? !!expanded : moreOpen;
   // Sender Details popover (parity with chat view) — anchored to the clicked element
   const [detailsAnchor, setDetailsAnchor] = useState(null);
   const openDetails = (e) => {
@@ -214,27 +217,28 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
         </div>
 
         {/* To/CC line, always: who sent it to whom is never behind the
-            expand, in a thread row or the single viewer. Only More (date,
-            message-id, source) waits for it. */}
+            expand, in a thread row or the single viewer. Only the details
+            (date, message-id, source) wait: behind the chevron in the single
+            viewer, behind More in an open thread row. */}
         <div className="text-xs text-mail-text-muted mt-1">
           <div>
             {t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
             {email.cc?.length > 0 && (
               <span className="ml-2">{t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}</span>
             )}
-            {expanded && (
+            {expanded && variant !== 'single' && (
               <button
-                onClick={(e) => { e.stopPropagation(); setHeaderExpanded(!headerExpanded); }}
+                onClick={(e) => { e.stopPropagation(); setMoreOpen(!moreOpen); }}
                 className="ml-2 text-mail-accent-text hover:underline"
               >
-                {headerExpanded ? t('email.sender.less') : t('email.sender.more')}
+                {moreOpen ? t('email.sender.less') : t('email.sender.more')}
               </button>
             )}
           </div>
 
           {/* Extended details */}
           <AnimatePresence>
-            {headerExpanded && (
+            {detailsOpen && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}

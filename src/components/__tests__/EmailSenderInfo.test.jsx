@@ -47,6 +47,17 @@ describe('EmailSenderInfo single variant', () => {
     expect(screen.getByText(/^To: me@mock\.test/)).toBeTruthy();
     expect(screen.getByText(/CC: Copy/)).toBeTruthy();
     expect(screen.queryByText('More')).toBeNull();
+    expect(screen.queryByText(/^Message-ID:/)).toBeNull();
+  });
+
+  // The chevron beside the time IS the details toggle here: no second
+  // More link under it doing the same thing one step later.
+  it('the chevron opens the details directly, with no More link', () => {
+    render(<EmailSenderInfo email={{ ...EMAIL, messageId: '<m1@mock.test>' }} variant="single" expanded />);
+    expect(screen.queryByText('More')).toBeNull();
+    expect(screen.queryByText('Less')).toBeNull();
+    expect(screen.getByText(/<m1@mock\.test>/)).toBeTruthy();
+    expect(screen.getByText('View Source')).toBeTruthy();
   });
 });
 
