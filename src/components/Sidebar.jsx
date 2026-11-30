@@ -27,7 +27,7 @@ import { AccountChooser } from './sidebar/AccountChooser';
 import { AccountSections } from './sidebar/AccountSections';
 import { UnifiedFolderList } from './sidebar/UnifiedFolderList';
 import { useAccountGroupNav } from '../hooks/useAccountGroupNav';
-import { groupAccounts } from '../services/accountGroups';
+import { groupAccounts, groupUnread } from '../services/accountGroups';
 import { BackupStatusIcon, CollapsedAccountButton, ExpandedAccountRow } from './sidebar/AccountRows';
 import { SidebarViews } from './SidebarViews';
 import { useViewStore } from '../stores/viewStore';
@@ -527,6 +527,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const groupNav = useAccountGroupNav(sections, accounts, mailHidden, onOpenMail);
   const collapsed = sidebarCollapsed;
   const showUnifiedInbox = orderedAccounts.length >= 2;
+  // All Inboxes counts every shown account; a group inbox only its own.
+  const unifiedUnread = groupUnread(orderedAccounts, unifiedInbox ? unifiedGroup || null : null, { accountGroups, unreadPerAccount });
+  const allUnread = groupUnread(orderedAccounts, null, { unreadPerAccount });
+  const unreadBadge = count => count > 0 && <span className="sidebar-unread-count">{count > 99 ? '99+' : count}</span>;
   const activeAccount = orderedAccounts.find(a => a.id === activeAccountId);
 
   const folderTree = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
@@ -751,13 +755,19 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
               data-testid="all-inboxes-btn"
               aria-current={unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId ? 'true' : undefined}
               onClick={() => { onOpenMail?.(); setUnifiedInbox(true); }}
-              className={`p-2 rounded-lg transition-all
+              className={`relative p-2 rounded-lg transition-all
                          ${unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId
                            ? 'bg-mail-accent/10 text-mail-accent-text'
                            : 'text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover'}`}
               title={t('sidebar.allInboxes')}
             >
               <Inbox size={16} />
+              {allUnread > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full
+                                  bg-mail-accent-fill text-white text-[9px] leading-[14px] text-center">
+                  {allUnread > 99 ? '99+' : allUnread}
+                </span>
+              )}
             </button>
           </div>
         )}
@@ -957,7 +967,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         setUnifiedInbox(true);
       }}>
       <span className="sidebar-unified-icon"><Inbox size={17} /></span>
-      <span>{t('sidebar.allInboxes')}</span>
+      <span className="flex-1 min-w-0 truncate text-left">{t('sidebar.allInboxes')}</span>
+      {allUnread > 0 && <span className="sidebar-unread-count" aria-hidden="true">{allUnread > 99 ? '99+' : allUnread}</span>}
     </button>
   );
   const renderAccount = (account, chooser = false) => (
@@ -1083,7 +1094,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
                 <span className="sidebar-account-label"><span className="sidebar-account-name">{shownAccountLabel}</span>
                   {!unifiedInbox && activeAccount && selectedAccountLabel !== activeAccount.email && <span className="sidebar-account-address">{shownAccountEmail}</span>}
                 </span>
-                {!unifiedInbox && activeAccount && unreadPerAccount[activeAccount.id] > 0 && <span className="sidebar-unread-count">{unreadPerAccount[activeAccount.id] > 99 ? '99+' : unreadPerAccount[activeAccount.id]}</span>}
+                {unreadBadge(unifiedInbox ? unifiedUnread : activeAccount ? unreadPerAccount[activeAccount.id] || 0 : 0)}
                 {!unifiedInbox && activeAccount && connectionStatus !== 'connected' && (connectionStatus === 'error'
                   ? <AlertCircle size={14} className="text-mail-warning shrink-0" aria-label={t('sidebar.connectionProblem')} />
                   : <Loader size={13} className="text-mail-text-muted animate-spin shrink-0" aria-label={t('sidebar.connecting')} />)}

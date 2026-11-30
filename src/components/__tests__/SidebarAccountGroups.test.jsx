@@ -89,6 +89,21 @@ describe('sidebar account groups', () => {
     fireEvent.click(within(work()).getByRole('button', { name: 'Expand Work' }));
     expect(within(work()).getByRole('button', { name: /Bob/ })).toBeTruthy();
   });
+  it('All Inboxes shows the unread sum of every shown account', () => {
+    useSettingsStore.setState({ unreadPerAccount: { a: 2, b: 3, c: 4 }, hiddenAccounts: { c: true } });
+    const view = render(<Sidebar />);
+    expect(screen.getByTestId('all-inboxes-btn').querySelector('.sidebar-unread-count')?.textContent).toBe('5');
+    view.unmount();
+    useSettingsStore.setState({ sidebarCollapsed: true });
+    const rail = render(<Sidebar />);
+    expect(screen.getByTestId('all-inboxes-btn').textContent).toContain('5');
+    rail.unmount();
+    useSettingsStore.setState({ sidebarCollapsed: false, sidebarLayout: 'switcher' });
+    useMailStore.setState({ unifiedInbox: true, unifiedGroup: null });
+    render(<Sidebar />);
+    const top = screen.getByRole('button', { name: new RegExp(t('sidebar.switchAccount')) });
+    expect(top.querySelector('.sidebar-unread-count')?.textContent).toBe('5');
+  });
   it('shows the group unread sum only while folded', () => {
     useSettingsStore.setState({ unreadPerAccount: { b: 3, c: 4 } });
     render(<Sidebar />);
