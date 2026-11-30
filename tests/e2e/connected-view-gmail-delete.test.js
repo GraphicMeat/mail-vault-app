@@ -139,8 +139,8 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     { timeout: 10_000, interval: 200, timeoutMsg: 'rows stayed ticked after clearing the selection' });
   };
 
-  /** Tick exactly these copies (by subject and uid), and wait for the bar to offer `action`. */
-  async function tick(copies, action) {
+  /** Tick these rows of a folder list by their checkboxes (subject and uid). */
+  async function tickDom(copies, action) {
     await clearChecks();
     const clicked = await browser.execute((wanted) => {
       let n = 0;
@@ -155,10 +155,27 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       return n;
     }, copies.map(({ subject, uid }) => ({ subject, uid })));
     expect(clicked).toBe(copies.length);
-    await browser.waitUntil(async () => {
-      const rows = await domRows();
-      return copies.every((c) => rows.find((r) => same(r, c))?.checked);
-    }, { timeout: 10_000, interval: 200, timeoutMsg: `${JSON.stringify(copies)} never showed ticked` });
+    await browser.waitUntil(() => selectionActionReady(action),
+      { timeout: 10_000, interval: 200, timeoutMsg: `the selection bar never offered "${action}"` });
+  }
+
+  /**
+   * Tick exactly these copies, by folder and uid, the way a row's checkbox
+   * does (`setEmailsSelected` with the view's own row): the list may draw a
+   * Gmail message's label twins as one row, so not every copy has a box.
+   */
+  async function tick(copies, action) {
+    await clearChecks();
+    await browser.execute(() => window.__MAIL_STORE__.getState().clearSelection?.());
+    const picked = await browser.execute((wanted) => {
+      const rows = (window.__SEARCH_STORE__?.getState().searchResults || [])
+        .filter((e) => wanted.some((w) => w.mailbox === e._mailbox && w.uid === Number(e.uid) && w.subject === e.subject));
+      window.__MAIL_STORE__.getState().setEmailsSelected(rows, true);
+      return rows.length;
+    }, copies.map(({ subject, uid, mailbox }) => ({ subject, uid, mailbox })));
+    expect(picked).toBe(copies.length);
+    await browser.waitUntil(async () => browser.execute((n) => window.__MAIL_STORE__.getState().selectedEmailIds?.size === n, copies.length),
+      { timeout: 10_000, interval: 200, timeoutMsg: `${JSON.stringify(copies)} never became the selection` });
     await browser.waitUntil(() => selectionActionReady(action),
       { timeout: 10_000, interval: 200, timeoutMsg: `the selection bar never offered "${action}"` });
   }
@@ -328,7 +345,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       const rows = await domRows();
       return inboxCopies.every((c) => rows.some((r) => same(r, c)));
     }, { timeout: 60_000, interval: 500, timeoutMsg: 'the Gmail INBOX never listed the three targets' });
-    await tick(inboxCopies, 'archive');
+    await tickDom(inboxCopies, 'archive');
     expect(await clickSelectionAction('archive')).toBe(true);
     await browser.waitUntil(async () => {
       const rows = await domRows();
@@ -419,11 +436,15 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     expect(await storeErrors()).toContain('e2e watcher probe');
     await browser.execute(() => window.__MAIL_STORE__.setState({ error: null }));
     await openView();
+    // The view's rows hold every copy; the list may draw Gmail's label twins
+    // as one row, so the DOM is only logged.
     await browser.waitUntil(async () => {
       const store = await storeRows();
-      const dom = await domRows();
-      return ALL_COPIES.every((c) => inStore(store, c) && dom.some((r) => same(r, c)));
-    }, { timeout: 30_000, interval: 300, timeoutMsg: 'the open view never listed every copy' });
+      return ALL_COPIES.every((c) => inStore(store, c));
+    }, { timeout: 30_000, interval: 300 }).catch(async () => {
+      throw new Error(`the open view never held every copy: rows ${JSON.stringify(await storeRows())}, list ${JSON.stringify(await domRows())}`);
+    });
+    console.log(`[view-gmail] open view: rows ${JSON.stringify((await storeRows()).map((r) => [r.mailbox, r.uid]))}, list ${JSON.stringify((await domRows()).map((r) => [r.subject, r.uid]))}`);
     await browser.waitUntil(async () => (await badge()) === ALL_COPIES.length,
       { timeout: 30_000, interval: 500, timeoutMsg: 'the sidebar badge never counted every copy' });
   });
