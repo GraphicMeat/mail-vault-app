@@ -1277,6 +1277,21 @@ pub fn nudge(st: &SearchIndexState, account_id: &str, mailbox: &str) {
     send(st, Signal::Nudge { account_id: account_id.into(), vault_dir: core::text::vault_dir_name(mailbox) });
 }
 
+/// Drop the index rows of files a delete just removed. A folder's pass keeps
+/// the row of a gone file while the header cache cannot vouch for the whole
+/// folder (Gmail's All Mail, partly cached): that is an evicted copy to it, so
+/// a deleted message would stay in every view. The deleter knows better. A
+/// closed index is a no-op; its next pass decides.
+pub fn forget_uids(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: &[u32]) {
+    let guard = lock(&st.db);
+    let Some(conn) = guard.as_ref() else { return };
+    for uid in uids {
+        if let Err(e) = core::writer::forget(conn, account_id, mailbox, *uid) {
+            warn!("search index {account_id}/{mailbox}: uid {uid} not forgotten: {e}");
+        }
+    }
+}
+
 /// Stamp each header row of one folder with the list's preview line
 /// (`previewText`, the index's `messages.snippet`), for the rows the index has
 /// read a body for. Its own name, not `snippet`: vault rows already carry

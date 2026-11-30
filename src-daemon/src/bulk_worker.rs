@@ -916,31 +916,16 @@ impl Ports for MailPorts {
         Ok(())
     }
     async fn purge_prepare(&mut self,t:&PurgeTarget,hint:&mailvault_core::bulk::TargetHint)->Result<Prepared,String> {
-        // A delete clicked again on a row that outlived the first: the server copy
-        // is gone and no vault copy is left, so there is nothing to prove or remove.
-        // Whatever the list or the header cache still holds of it goes too.
-        let native=hint.native_identity.as_ref().map(|n|(n.uid_validity,n.origin_hash.as_str()));
-        if self.state.recent.was_purged(&t.account_id,&t.mailbox,t.uid,hint.message_id.as_deref(),native)
-            && self.local_inventory(t).is_ok_and(|inventory|inventory.candidates.get(&t.uid).is_none_or(Vec::is_empty)) {
+        let prepared=self.prepare_target(t,hint).await;
+        // Nothing left to delete: no server copy and no file. A view or search
+        // still listing it reads an index row the folder's pass may keep (a
+        // partly cached All Mail cannot tell gone from evicted): drop it, so
+        // the delete the user asked for takes the row away.
+        if matches!(&prepared,Err(error) if error==bulk_worker::ALREADY_GONE || error==bulk_worker::SERVER_GONE) {
             let (state,target)=(self.state.clone(),t.clone());
-            let _=common::blocking(move||crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::remove_headers(c,&target.account_id,&target.mailbox,&[target.uid]).map(|_|()))).await;
-            return Err(bulk_worker::ALREADY_GONE.into());
+            let _=self.blocking(move||crate::search_index::forget_uids(&state.search_index,&target.account_id,&target.mailbox,&[target.uid])).await;
         }
-        let inventory=self.local_inventory(t)?;
-        if hint.native_identity.is_none() {
-            // A row with no native identity is a message composed here (its
-            // receipt proves it), or a server message's row that never got one:
-            // a vault search hit, a cache row older than identity. The second is
-            // proved by its folder's identity, like any other server target.
-            return match self.prepare_local_receipt(t,hint,inventory.clone()).await {
-                Err(error) if error=="errors.bulkIdentityUncertain" => match self.folder_hint(t,hint).await? {
-                    Some(proved)=>self.prepare_server(t,&proved,inventory).await,
-                    None=>Err(error),
-                },
-                other=>other,
-            };
-        }
-        self.prepare_server(t,hint,inventory).await
+        prepared
     }
     async fn purge_server(&mut self,t:&PurgeTarget,cancel:Arc<AtomicBool>)->Result<(),String> {
         let removed=self.delete_on_server(t,cancel).await;
@@ -996,11 +981,50 @@ impl Ports for MailPorts {
     }
     async fn purge_local(&mut self,t:&PurgeTarget)->Result<PurgeEffect,String> {
         let effect=self.purge_local_copy(t).await?;
-        if effect==PurgeEffect::Complete { self.purge_twins(t).await; }
+        if effect==PurgeEffect::Complete {
+            // Twins are found through this copy's index row: look first, then drop it.
+            self.purge_twins(t).await;
+            let (state,target)=(self.state.clone(),t.clone());
+            let _=self.blocking(move||crate::search_index::forget_uids(&state.search_index,&target.account_id,&target.mailbox,&[target.uid])).await;
+        }
         Ok(effect)
     }
     async fn purge_mirror(&mut self,t:&PurgeTarget)->Result<PurgeMirror,String> {
         self.purge_mirror_copy(t).await
+    }
+}
+
+impl MailPorts {
+    async fn prepare_target(&mut self,t:&PurgeTarget,hint:&mailvault_core::bulk::TargetHint)->Result<Prepared,String> {
+        // A delete clicked again on a row that outlived the first: the server copy
+        // is gone and no vault copy is left, so there is nothing to prove or remove.
+        // Whatever the list or the header cache still holds of it goes too.
+        let native=hint.native_identity.as_ref().map(|n|(n.uid_validity,n.origin_hash.as_str()));
+        if self.state.recent.was_purged(&t.account_id,&t.mailbox,t.uid,hint.message_id.as_deref(),native)
+            && self.local_inventory(t).is_ok_and(|inventory|inventory.candidates.get(&t.uid).is_none_or(Vec::is_empty)) {
+            let (state,target)=(self.state.clone(),t.clone());
+            let _=common::blocking(move||crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::remove_headers(c,&target.account_id,&target.mailbox,&[target.uid]).map(|_|()))).await;
+            return Err(bulk_worker::ALREADY_GONE.into());
+        }
+        let step=|step:&'static str|{let uid=t.uid;let mailbox=t.mailbox.clone();move|error:String|{
+            if error!=bulk_worker::SERVER_GONE && error!=bulk_worker::ALREADY_GONE { tracing::warn!("bulk purge: uid {uid} in {mailbox} refused at {step}: {error}"); }
+            error
+        }};
+        let inventory=self.local_inventory(t).map_err(step("local inventory"))?;
+        if hint.native_identity.is_none() {
+            // A row with no native identity is a message composed here (its
+            // receipt proves it), or a server message's row that never got one:
+            // a vault search hit, a cache row older than identity. The second is
+            // proved by its folder's identity, like any other server target.
+            return match self.prepare_local_receipt(t,hint,inventory.clone()).await {
+                Err(error) if error=="errors.bulkIdentityUncertain" => match self.folder_hint(t,hint).await.map_err(step("folder identity"))? {
+                    Some(proved)=>self.prepare_server(t,&proved,inventory).await.map_err(step("server proof (folder identity)")),
+                    None=>Err(error).map_err(step(if hint.message_id_present && hint.message_id.is_some() {"folder identity: none cached, uid not live"} else {"folder identity: no Message-ID"})),
+                },
+                other=>other,
+            };
+        }
+        self.prepare_server(t,hint,inventory).await.map_err(step("server proof"))
     }
 }
 
@@ -1320,7 +1344,11 @@ fn purge_local_twins(state:&Arc<DaemonState>,t:&PurgeTarget,sha256:&str,targets:
         if folder.eq_ignore_ascii_case(&t.mailbox) || trash.iter().any(|f|f.eq_ignore_ascii_case(folder))
             || targets.contains(&(t.account_id.clone(),folder.clone(),*uid)) { continue; }
         match remove_proved_twin(state,&t.account_id,folder,*uid,sha256) {
-            Ok(true)=>{removed+=1;crate::search_index::nudge(&state.search_index,&t.account_id,folder);}
+            Ok(true)=>{
+                removed+=1;
+                crate::search_index::forget_uids(&state.search_index,&t.account_id,folder,&[*uid]);
+                crate::search_index::nudge(&state.search_index,&t.account_id,folder);
+            }
             Ok(false)=>tracing::info!("bulk purge: kept twin uid {uid} in {folder}: its bytes are not the purged message's"),
             Err(e)=>tracing::warn!("bulk purge: kept twin uid {uid} in {folder}: {e}"),
         }
@@ -3320,6 +3348,50 @@ mod tests {
         }
         std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
     }
+    /// The field report: a Gmail All Mail copy whose file and server copy were
+    /// already gone stayed in a view. All Mail is only partly cached, so the
+    /// index's pass keeps the row as an evicted copy, and deleting it again
+    /// found nothing to remove. That delete now drops the row.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_of_a_gone_all_mail_copy_drops_its_index_row() {
+        use mailvault_core::search_index::{db as index_db, lock};
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+        seed_gmail_account(&state);
+        crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc",GMAIL_ALL,&json!({"emails":[{"uid":3,"messageId":"<m3@test>"}],"syncTotalEmails":500,"syncUidNext":501}).to_string())).unwrap();
+        let conn=index_db::open(&state.data_dir).unwrap();
+        conn.execute("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,7,'7:2,S.eml',0,0,'<m7@test>',0)",
+            rusqlite::params![mailvault_core::search_index::text::vault_dir_name(GMAIL_ALL)]).unwrap();
+        *lock(&state.search_index.db)=Some(conn);
+        let provider=MockImap::start(Scenario::gmail().gmail_message(mock_imap::state::GmailMsg::new(numbered(3)).labels(&["\\Inbox"])));
+        let cfg=purge_credentials(&state,&provider);
+        let pending=run_purge_rpc(&state,"gmail-ghost",folder_scope(&cfg,GMAIL_ALL,&[7],true)).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert_eq!((&pending["result"]["deleted"],&pending["result"]["failed"]),(&json!(1),&json!(0)),"{pending}");
+        let indexed=lock(&state.search_index.db).as_ref().unwrap().query_row(
+            "SELECT count(*) FROM messages WHERE account_id='acc' AND uid=7",[],|r|r.get::<_,i64>(0)).unwrap();
+        assert_eq!(indexed,0,"the gone copy leaves the index, so it leaves the view");
+    }
+    /// The app retries a purge it refused (proving the row first) with a
+    /// second `bulk.start` right after the first drains. The daemon must admit
+    /// it: a refusal here leaves every retry silently unsent.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_admits_a_second_run_right_after_the_first_drains() {
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+        seed_gmail_account(&state);
+        seed_vault_copy(&state,"INBOX",1,&numbered(1),"m1@test");
+        seed_vault_copy(&state,"INBOX",2,&numbered(2),"m2@test");
+        let provider=MockImap::start(Scenario::gmail()
+            .gmail_message(mock_imap::state::GmailMsg::new(numbered(1)).labels(&["\\Inbox"]))
+            .gmail_message(mock_imap::state::GmailMsg::new(numbered(2)).labels(&["\\Inbox"])));
+        let cfg=purge_credentials(&state,&provider);
+        let first=run_purge_rpc(&state,"first",folder_scope(&cfg,"INBOX",&[1],false)).await;
+        assert_eq!(first["result"]["deleted"],json!(1),"{first}");
+        let second=run_purge_rpc(&state,"second",folder_scope(&cfg,"INBOX",&[2],false)).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert_eq!(second["result"]["deleted"],json!(1),"{second}");
+    }
     /// Views read the vault, which holds a Gmail message once per label
     /// folder. Purging the INBOX copy left the All Mail copy (file, header
     /// row) in the vault, so the message stayed in the view. The account's
@@ -3335,7 +3407,10 @@ mod tests {
         for (mailbox,uid,raw,mid) in [("INBOX",1,numbered(1),"m1@test"),("INBOX",2,numbered(2),"m2@test"),(GMAIL_ALL,1,numbered(1),"m1@test"),(GMAIL_ALL,2,edited.to_string(),"m2@test"),(GMAIL_BIN,5,numbered(1),"m1@test")] {
             seed_vault_copy(&state,mailbox,uid,&raw,mid);
         }
-        crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc",GMAIL_ALL,&json!({"emails":[{"uid":1,"messageId":"<m1@test>"},{"uid":2,"messageId":"<m2@test>"}]}).to_string())).unwrap();
+        // All Mail only partly cached (2 of the 500 the server counts), as on a
+        // real Gmail account: the index's pass cannot tell a gone file from an
+        // evicted one there, so the purge itself must drop the rows it removed.
+        crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc",GMAIL_ALL,&json!({"emails":[{"uid":1,"messageId":"<m1@test>"},{"uid":2,"messageId":"<m2@test>"}],"syncTotalEmails":500,"syncUidNext":501}).to_string())).unwrap();
         let conn=index_db::open(&state.data_dir).unwrap();
         for (mailbox,uid,id) in [("INBOX",1u32,"<m1@test>"),("INBOX",2,"<m2@test>"),(GMAIL_ALL,1,"<m1@test>"),(GMAIL_ALL,2,"<m2@test>"),(GMAIL_BIN,5,"<m1@test>")] {
             conn.execute("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,?2,?3,0,0,?4,0)",
@@ -3356,6 +3431,12 @@ mod tests {
         assert!(!row(GMAIL_ALL,1),"and its header row");
         assert!(kept(GMAIL_ALL,2) && row(GMAIL_ALL,2),"a twin whose bytes differ stays");
         assert!(kept(GMAIL_BIN,5),"the Trash copy is not a label twin");
+        let indexed=|mailbox:&str,uid:u32|lock(&state.search_index.db).as_ref().unwrap().query_row(
+            "SELECT count(*) FROM messages WHERE account_id='acc' AND vault_dir=?1 AND uid=?2",
+            rusqlite::params![mailvault_core::search_index::text::vault_dir_name(mailbox),uid],|r|r.get::<_,i64>(0)).unwrap()>0;
+        assert!(!indexed("INBOX",1) && !indexed("INBOX",2),"views read the index: the purged copies leave it");
+        assert!(!indexed(GMAIL_ALL,1),"the removed twin leaves the index although All Mail is only partly cached");
+        assert!(indexed(GMAIL_ALL,2) && indexed(GMAIL_BIN,5),"copies that stay keep their rows");
     }
     #[tokio::test(flavor="multi_thread")]
     async fn bulk_purge_local_replacement_after_actual_server_success_is_preserved() {
