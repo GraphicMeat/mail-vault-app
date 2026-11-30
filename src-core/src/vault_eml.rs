@@ -153,9 +153,7 @@ pub fn walk_mime_parts_light(
 
     if is_attachment || is_inline_non_text {
         let size = part.get_body_raw().map(|b| b.len()).unwrap_or(0);
-        let filename = disposition.params.get("filename")
-            .or_else(|| part.ctype.params.get("name"))
-            .cloned();
+        let filename = crate::mime::attachment_filename(part);
         let content_id = part.headers.iter()
             .find(|h| h.get_key().eq_ignore_ascii_case("Content-ID"))
             .map(|h| h.get_value());
@@ -324,10 +322,7 @@ pub fn read_light_at(cur_dir: &Path, uid: u32, hint: Option<&Path>) -> Option<Li
 }
 
 pub fn part_filename(part: &mailparse::ParsedMail) -> String {
-    let disposition = part.get_content_disposition();
-    disposition.params.get("filename")
-        .or_else(|| part.ctype.params.get("name"))
-        .cloned()
+    crate::mime::attachment_filename(part)
         .unwrap_or_else(|| "attachment".to_string())
 }
 
@@ -399,9 +394,7 @@ pub fn walk_mime_parts(
         if let Ok(body) = part.get_body_raw() {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::STANDARD.encode(&body);
-            let filename = disposition.params.get("filename")
-                .or_else(|| part.ctype.params.get("name"))
-                .cloned();
+            let filename = crate::mime::attachment_filename(part);
             let content_id = part.headers.iter()
                 .find(|h| h.get_key().eq_ignore_ascii_case("Content-ID"))
                 .map(|h| h.get_value());

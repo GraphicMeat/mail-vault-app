@@ -4,7 +4,7 @@ use std::path::Path;
 
 pub const DB_DIR: &str = "search_index";
 pub const DB_FILE: &str = "index.db";
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE messages (
@@ -90,6 +90,19 @@ ALTER TABLE messages ADD COLUMN to_lc TEXT NOT NULL DEFAULT '';
 /// its preview without a rebuild and without dropping out of search.
 const SCHEMA_V5: &str = "
 ALTER TABLE messages ADD COLUMN snippet TEXT;
+";
+
+/// Attachment names were stored with RFC 2047 encoded-words left raw
+/// (`=?UTF-8?Q?...?=`). Read those messages again (`REREAD` = -1) and drop
+/// their attachment rows so the backfill records the decoded names. Rows kept
+/// without a file (negative `mtime_ns`) keep their marker.
+const SCHEMA_V6: &str = "
+CREATE TEMP TABLE v6_raw AS SELECT id FROM messages WHERE mtime_ns >= 0 AND (
+  row_json LIKE '%\"filename\":\"%=?%?=%'
+  OR id IN (SELECT message_row FROM attachments WHERE filename LIKE '%=?%?=%'));
+DELETE FROM attachments WHERE message_row IN (SELECT id FROM v6_raw);
+UPDATE messages SET mtime_ns = -1 WHERE id IN (SELECT id FROM v6_raw);
+DROP TABLE v6_raw;
 ";
 
 #[derive(Debug)]
@@ -248,6 +261,12 @@ fn migrate(conn: &Connection) -> Result<(), Fail> {
     if version < 5 {
         conn.execute_batch(&format!(
             "BEGIN; {SCHEMA_V5} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '5'); COMMIT;"
+        ))
+        .map_err(schema_sql)?;
+    }
+    if version < 6 {
+        conn.execute_batch(&format!(
+            "BEGIN; {SCHEMA_V6} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '6'); COMMIT;"
         ))
         .map_err(schema_sql)?;
     }
@@ -519,7 +538,7 @@ mod tests {
             let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1", [table], |r| r.get(0)).unwrap();
             assert_eq!(n, 1, "{table}");
         }
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
         assert!(tmp.path().join("search_index/index.db").exists());
         assert!(!tmp.path().join("search_index/index.db-shm").exists(), "exclusive mode must not create a shared-memory file");
     }
@@ -546,7 +565,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
         let flags = |uid: u32| -> String {
             conn.query_row("SELECT flags FROM messages WHERE uid = ?1", [uid], |r| r.get(0)).unwrap()
         };
@@ -617,7 +636,7 @@ mod tests {
     fn v2_migration_adds_attachments_table_and_bumps_version() {
         let tmp = tempfile::tempdir().unwrap();
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
         let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'attachments'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
     }
@@ -643,7 +662,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
         let rows: i64 = conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 1, "v1 rows survive the migration to v2");
         conn.execute(
@@ -681,6 +700,34 @@ mod tests {
         let version: String = raw.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).unwrap();
         assert_eq!(table, "attachments", "failed migration must preserve the conflicting derived table until the worker decides to rebuild");
         assert_eq!(version, "1");
+    }
+
+    #[test]
+    fn a_v5_index_rereads_messages_whose_attachment_names_were_stored_encoded() {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let conn = open(tmp.path()).unwrap();
+            let raw = r#"{"attachments":[{"filename":"=?UTF-8?Q?S=C4=85skaita=2Epdf?="}]}"#;
+            let clean = r#"{"attachments":[{"filename":"a.pdf"}]}"#;
+            for (id, mtime, json) in [(1, 5, "{}"), (2, 7, raw), (3, 9, clean), (4, -2, raw)] {
+                conn.execute(
+                    "INSERT INTO messages (id, account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, row_json) VALUES (?1, 'a', 'INBOX', ?1, 'f', 0, ?2, 0, ?3)",
+                    rusqlite::params![id, mtime, json],
+                )
+                .unwrap();
+            }
+            conn.execute("INSERT INTO attachments (message_row, part_index, filename, size, state) VALUES (1, 0, '=?utf-8?Q?Fakt=C5=ABra_?=1.pdf', 1, 'ok')", []).unwrap();
+            conn.execute("INSERT INTO attachments (message_row, part_index, filename, size, state) VALUES (3, 0, 'a.pdf', 1, 'ok')", []).unwrap();
+            meta_set(&conn, "schema_version", "5").unwrap();
+        }
+        let conn = open(tmp.path()).unwrap();
+        let mtimes: Vec<i64> = conn.prepare("SELECT mtime_ns FROM messages ORDER BY id").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(mtimes, vec![-1, -1, 9, -2]);
+        let kept: Vec<i64> = conn.prepare("SELECT message_row FROM attachments ORDER BY message_row").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(kept, vec![3]);
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
     }
 
     #[test]

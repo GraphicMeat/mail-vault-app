@@ -12,6 +12,16 @@
 //! whitespace only between two adjacent encoded-words (per RFC 2047
 //! §6.2), and keeps non-token text verbatim.
 
+/// An attachment part's name: the disposition's `filename`, else the type's
+/// `name`. Senders often put RFC 2047 encoded-words inside these quoted
+/// parameters, which `mailparse` leaves raw, so decode them here.
+pub fn attachment_filename(part: &mailparse::ParsedMail) -> Option<String> {
+    let disposition = part.get_content_disposition();
+    disposition.params.get("filename")
+        .or_else(|| part.ctype.params.get("name"))
+        .map(|n| decode_rfc2047(n.as_bytes()))
+}
+
 /// Decode RFC 2047 encoded-words in raw header bytes.
 ///
 /// Falls back to a lossy UTF-8 string if no encoded-word marker is present
@@ -220,5 +230,34 @@ mod tests {
             decode_rfc2047(b"=?utf-8?Q?broken plain text"),
             "=?utf-8?Q?broken plain text"
         );
+    }
+
+    fn first_leaf(raw: &[u8]) -> String {
+        let mail = mailparse::parse_mail(raw).unwrap();
+        attachment_filename(&mail.subparts[1]).unwrap()
+    }
+
+    #[test]
+    fn attachment_filename_decodes_encoded_word_in_disposition() {
+        let raw = b"Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment;\r\n filename==?UTF-8?Q?S=C4=85skaita_Fakt=C5=ABra_2026-10-31=2Epdf?=\r\n\r\nx\r\n--b--\r\n";
+        assert_eq!(first_leaf(raw), "S\u{105}skaita Fakt\u{16b}ra 2026-10-31.pdf");
+    }
+
+    #[test]
+    fn attachment_filename_falls_back_to_encoded_type_name() {
+        let raw = b"Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: application/pdf;\r\n name==?UTF-8?B?xaBpbmRpcy5wZGY=?=\r\nContent-Disposition: attachment\r\n\r\nx\r\n--b--\r\n";
+        assert_eq!(first_leaf(raw), "\u{160}indis.pdf");
+    }
+
+    #[test]
+    fn attachment_filename_decodes_word_glued_to_text() {
+        let raw = b"Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment;\r\n filename=\"=?utf-8?Q?Fakt=C5=ABra_?=222051118.pdf\"\r\n\r\nx\r\n--b--\r\n";
+        assert_eq!(first_leaf(raw), "Fakt\u{16b}ra 222051118.pdf");
+    }
+
+    #[test]
+    fn attachment_filename_keeps_plain_and_rfc2231_names() {
+        let raw = b"Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename*=UTF-8''S%C4%85skaita.pdf\r\n\r\nx\r\n--b--\r\n";
+        assert_eq!(first_leaf(raw), "S\u{105}skaita.pdf");
     }
 }

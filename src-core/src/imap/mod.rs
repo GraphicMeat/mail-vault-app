@@ -3697,11 +3697,7 @@ fn walk_mime_parts(
         if let Ok(body) = part.get_body_raw() {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::STANDARD.encode(&body);
-            let filename = disposition
-                .params
-                .get("filename")
-                .or_else(|| part.ctype.params.get("name"))
-                .cloned();
+            let filename = crate::mime::attachment_filename(part);
             let content_id = part
                 .headers
                 .iter()
@@ -3746,11 +3742,7 @@ fn walk_mime_parts_light(
 
     if is_attachment || is_inline_non_text {
         let size = part.get_body_raw().map(|b| b.len()).unwrap_or(0);
-        let filename = disposition
-            .params
-            .get("filename")
-            .or_else(|| part.ctype.params.get("name"))
-            .cloned();
+        let filename = crate::mime::attachment_filename(part);
         let content_id = part
             .headers
             .iter()

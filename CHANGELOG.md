@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: some attachments showed a coded name such as `=?UTF-8?Q?S=C4=85skaita...pdf?=` instead of their real name. Attachment names written that way by the sender are now shown, saved and downloaded with their proper letters, such as Sąskaita Faktūra 2026-10-31.pdf, and search finds them by that name. Mail already in the vault is read again once to fix its names.
 - Fixed: on Gmail, an email deleted everywhere could stay in a view or in search, and deleting it again did nothing. Gmail keeps a copy per label, such as All Mail; MailVault removed that copy's file but its search entry stayed whenever All Mail was only partly downloaded. The delete now removes the entry too, and deleting such a leftover once more clears it.
 - Changed: after signing out of Premium, Billing offers the address that held the subscription to sign in again, also after a restart, instead of the first account.
 - Changed: a backup round of several mailboxes now ends with one Backup complete notification for all of them, with the total of new emails, instead of one per mailbox. A mailbox whose backup fails or only partly finishes is still reported on its own right away.
