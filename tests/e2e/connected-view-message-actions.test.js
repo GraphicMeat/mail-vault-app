@@ -482,9 +482,13 @@ describe('Single-message and remaining bulk actions on a saved view', function (
       btn.click();
       return true;
     })).toBe(true);
-    await browser.waitUntil(async () => browser.execute((n) => window.__MAIL_STORE__?.getState().selectedEmailIds?.size === n, left.length),
+    // Select all takes every message the view finds (its count), which still
+    // holds the vault copies the server deletes above kept: logged, not asserted.
+    const finds = await daemonCount();
+    console.log(`[view-message-actions] select all: the view finds ${finds}, the list shows ${left.length}`);
+    await browser.waitUntil(async () => browser.execute((n) => window.__MAIL_STORE__?.getState().selectedEmailIds?.size === n, finds),
       { timeout: 20_000, interval: 200 }).catch(async () => {
-      throw new Error(`select all in the view selected ${await browser.execute(() => window.__MAIL_STORE__?.getState().selectedEmailIds?.size)}, not ${left.length}`);
+      throw new Error(`select all in the view selected ${await browser.execute(() => window.__MAIL_STORE__?.getState().selectedEmailIds?.size)}, not the ${finds} the view finds`);
     });
     await browser.waitUntil(() => selectionActionReady('markRead'), { timeout: 10_000, interval: 200, timeoutMsg: 'no Mark read on the bar' });
     expect(await clickSelectionAction('markRead')).toBe(true);

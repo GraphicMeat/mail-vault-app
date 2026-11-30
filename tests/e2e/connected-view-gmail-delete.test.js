@@ -25,7 +25,7 @@
  * All Mail come from tests/e2e/gmailViewFixture.js.
  */
 import { ImapFlow } from 'imapflow';
-import { readdirSync, existsSync, readFileSync } from 'node:fs';
+import { readdirSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { MOCK_PASSWORD, appDataDir } from './mockImap.js';
 import { waitForApp, reloadApp, waitForEmails } from './helpers.js';
@@ -353,15 +353,24 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     }, GMAIL_ACCOUNT_ID, GMAIL_ALL_MAIL, [COPIES.twinAll.uid, COPIES.allMailAll.uid]);
     console.log(`[view-gmail] archive of the All Mail copies: ${JSON.stringify(archived)}`);
     expect(archived.ok).toBe(true);
+    // archive_emails caches the rows it archives and stamps the folder's
+    // generation (.uidvalidity). The field's All Mail copies had neither: a
+    // partly cached All Mail never listed them, and the folder carried no
+    // stamp (the daemon refused exactly that as "needs to resync"). Both are
+    // put back that way here, the rows through the cache's own removal and
+    // the stamp by hand; which writer leaves them unstamped is not known.
+    preconditions.allMailRowsAfterArchive = await cachedRows(GMAIL_ALL_MAIL, [COPIES.twinAll.uid, COPIES.allMailAll.uid]);
+    const dropped = await rpc('save_email_cache', { accountId: GMAIL_ACCOUNT_ID, mailbox: GMAIL_ALL_MAIL,
+      data: JSON.stringify({ removedUids: [COPIES.twinAll.uid, COPIES.allMailAll.uid] }) });
+    expect(dropped.ok).toBe(true);
     preconditions.allMailRowsCached = await cachedRows(GMAIL_ALL_MAIL, [COPIES.twinAll.uid, COPIES.allMailAll.uid]);
-    // Whether the vault folders carry a generation stamp (.uidvalidity): an
-    // unstamped All Mail is what made finding 2 refuse in the daemon.
-    try {
-      const root = join(appDataDir(browser.testDataDir), 'Maildir', GMAIL_ACCOUNT_ID);
-      preconditions.vaultDirs = readdirSync(root).map((dir) => ({ dir, stamp: existsSync(join(root, dir, '.uidvalidity')) ? readFileSync(join(root, dir, '.uidvalidity'), 'utf-8').trim() : null }));
-    } catch (error) {
-      preconditions.vaultDirs = `unreadable: ${error.message}`;
-    }
+    const root = join(appDataDir(browser.testDataDir), 'Maildir', GMAIL_ACCOUNT_ID);
+    preconditions.vaultDirsBefore = readdirSync(root).map((dir) => ({ dir, stamp: existsSync(join(root, dir, '.uidvalidity')) ? readFileSync(join(root, dir, '.uidvalidity'), 'utf-8').trim() : null }));
+    const allMailDir = readdirSync(root).find((dir) => /All_Mail/i.test(dir));
+    expect(allMailDir).toBeTruthy();
+    rmSync(join(root, allMailDir, '.uidvalidity'), { force: true });
+    preconditions.allMailStamped = existsSync(join(root, allMailDir, '.uidvalidity'));
+    expect(preconditions.allMailStamped).toBe(false);
     console.log(`[view-gmail] preconditions: ${JSON.stringify(preconditions)}`);
     // Finding 2's shape: a partly cached All Mail with no row at the targets.
     expect(preconditions.allMailRowsCached.uids).toEqual([]);
