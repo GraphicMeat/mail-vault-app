@@ -69,7 +69,7 @@ function type(label, value) {
 
 async function addOther({ email = 'me@example.com', password = 'secret' } = {}) {
   openProvider(t('account.otherCustom'));
-  type(`${t('account.emailAddress')}*`, email);
+  type(t('account.emailOrUsername'), email);
   type(t('account.passwordRequired'), password);
 }
 

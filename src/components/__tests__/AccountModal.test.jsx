@@ -566,3 +566,67 @@ describe('AccountModal: Outlook.com over IMAP needs IMAP turned on', () => {
     } finally { nativeBoundary.reply = null; vi.unstubAllGlobals(); }
   });
 });
+
+// A self-hosted server (Dovecot with system users) often signs in with a bare
+// user name like "ian", not an address. The Other / Custom form takes one, and
+// an optional address to send from, which goes out as the account's fromEmail.
+describe('AccountModal: a user name instead of an address', () => {
+  beforeEach(() => { mockAddAccount.mockReset().mockResolvedValue({ id: 'acct-u', email: 'ian' }); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  async function openCustom() {
+    render(<AccountModal onClose={vi.fn()} onSuccess={vi.fn()} />);
+    fireEvent.click(screen.getByText(t('account.otherCustom')));
+    return screen.findByLabelText(t('account.emailOrUsername'));
+  }
+
+  function fillServers() {
+    fireEvent.change(screen.getByLabelText(t('account.imapHostRequired')), { target: { name: 'imapHost', value: 'mail.example.test' } });
+    fireEvent.change(screen.getByLabelText(t('account.smtpHostRequired')), { target: { name: 'smtpHost', value: 'mail.example.test' } });
+    fireEvent.change(screen.getByLabelText(t('account.passwordRequired')), { target: { name: 'password', value: 'secret' } });
+  }
+
+  it('accepts a bare user name and adds the account with it as the login', async () => {
+    const login = await openCustom();
+    expect(login.type).toBe('text');
+    fireEvent.change(login, { target: { name: 'email', value: 'ian' } });
+    fireEvent.click(screen.getByText(t('account.enterManualSettings')));
+    fillServers();
+    fireEvent.change(screen.getByLabelText(t('account.sendFromAddressOptional')), { target: { name: 'fromEmail', value: 'ian@example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.addAccount') }));
+    await waitFor(() => expect(mockAddAccount).toHaveBeenCalledTimes(1));
+    expect(mockAddAccount.mock.calls[0][0]).toMatchObject({ email: 'ian', fromEmail: 'ian@example.test', imapHost: 'mail.example.test' });
+  });
+
+  it('sends no fromEmail when the send-from address is left empty', async () => {
+    const login = await openCustom();
+    fireEvent.change(login, { target: { name: 'email', value: 'ian' } });
+    fireEvent.click(screen.getByText(t('account.enterManualSettings')));
+    fillServers();
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.addAccount') }));
+    await waitFor(() => expect(mockAddAccount).toHaveBeenCalledTimes(1));
+    expect(mockAddAccount.mock.calls[0][0].email).toBe('ian');
+    expect(Object.hasOwn(mockAddAccount.mock.calls[0][0], 'fromEmail')).toBe(false);
+  });
+
+  it('asks for no send-from address when the login is already an address', async () => {
+    const login = await openCustom();
+    fireEvent.change(login, { target: { name: 'email', value: 'ian@example.test' } });
+    expect(screen.queryByLabelText(t('account.sendFromAddressOptional'))).toBeNull();
+  });
+
+  it('goes straight to the server fields when auto-detect has no domain to look up', async () => {
+    const login = await openCustom();
+    fireEvent.change(login, { target: { name: 'email', value: 'ian' } });
+    fireEvent.change(screen.getByLabelText(t('account.passwordRequired')), { target: { name: 'password', value: 'secret' } });
+    fireEvent.click(screen.getByText(t('account.autoDetectServerSettings')));
+    expect(await screen.findByLabelText(t('account.imapHostRequired'))).toBeTruthy();
+  });
+
+  it('keeps the address-only field for a named provider', async () => {
+    render(<AccountModal onClose={vi.fn()} onSuccess={vi.fn()} />);
+    fireEvent.click(screen.getByText('iCloud Mail'));
+    const field = await screen.findByLabelText(t('account.emailAddress') + '*');
+    expect(field.type).toBe('email');
+  });
+});

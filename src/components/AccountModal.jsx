@@ -24,6 +24,9 @@ import { JmapFields, EMPTY_JMAP, jmapReady } from './account/JmapFields';
 const APPLE_APP_PASSWORD_URL = 'https://account.apple.com';
 const ICLOUD_GUIDE_URL = appLink('https://mailvaultapp.com/guides/add-icloud-mail-to-mailvault.html', 'icloud_app_password');
 
+// An address placeholder, the same in every language.
+const EXAMPLE_ADDRESS = 'you@example.com';
+
 // Common email provider configurations
 export const PROVIDER_CONFIGS = () => ({
   gmail: {
@@ -258,6 +261,7 @@ export function AccountModal({ onClose, onSuccess }) {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    fromEmail: '',
     password: '',
     imapHost: '',
     imapPort: 993,
@@ -376,6 +380,13 @@ export function AccountModal({ onClose, onSuccess }) {
     console.log('[AccountModal] handleAutoDetect called');
     if (!formData.email || !formData.password) {
       setError(t('account.enterEmailAddressPasswordFirst'));
+      return;
+    }
+
+    // A bare user name has no domain to look anything up by.
+    if (!formData.email.includes('@')) {
+      setError(null);
+      setShowManualConfig(true);
       return;
     }
 
@@ -639,6 +650,10 @@ export function AccountModal({ onClose, onSuccess }) {
 
     try {
       const accountData = jmapAccount || { ...formDataToSubmit };
+      // The send-from address only exists for a bare user name login.
+      const fromEmail = String(accountData.fromEmail || '').trim();
+      if (fromEmail && !String(accountData.email || '').includes('@')) accountData.fromEmail = fromEmail;
+      else delete accountData.fromEmail;
 
       // Set the auth type properly
       if (authType === 'oauth2') {
@@ -684,6 +699,11 @@ export function AccountModal({ onClose, onSuccess }) {
   const showOAuth2Option = providerConfig?.supportsOAuth2;
   const isFastmail = provider === 'fastmail' || isFastmailAccount(formData);
   const isJmap = protocol === 'jmap';
+  // Other / Custom over IMAP may sign in with a bare user name (Dovecot with
+  // system users); every named provider signs in with an address.
+  const allowsUsername = provider === 'custom' && !isJmap;
+  const loginIsUsername = allowsUsername && !!formData.email.trim() && !formData.email.includes('@');
+  const loginLabel = isFastmail ? t('account.loginAddress') : allowsUsername ? t('account.emailOrUsername') : t('account.emailAddress');
   const jmapOffered = !!providerConfig?.jmapSessionUrl
     || (provider === 'custom' && (showManualConfig || !!detectedProvider));
   const protocolOption = (value, label) => (
@@ -991,17 +1011,20 @@ export function AccountModal({ onClose, onSuccess }) {
               {!(showOAuth2Option && authType === 'oauth2') && (
                 <div>
                   <label className="block text-sm text-mail-text-muted mb-1.5">
-                    {isFastmail ? t('account.loginAddress') : t('account.emailAddress')} *
+                    {loginLabel} *
                   </label>
                   <div className="relative">
                     <Mail size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-mail-text-muted" />
-                    <input aria-label={isFastmail ? t('account.loginAddress') : t('account.emailAddress') + "*"}
-                      type="email"
+                    <input aria-label={isFastmail || allowsUsername ? loginLabel : loginLabel + "*"}
+                      type={allowsUsername ? 'text' : 'email'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       name="email"
                       autoFocus
                       value={formData.email}
                       onChange={handleInputChange}
-                      placeholder={isFastmail ? 'you@fastmail.com' : 'you@example.com'}
+                      placeholder={isFastmail ? 'you@fastmail.com' : EXAMPLE_ADDRESS}
                       required
                       className={`${privateInput} w-full pl-10 pr-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
                                 text-mail-text placeholder-mail-text-muted
@@ -1009,6 +1032,26 @@ export function AccountModal({ onClose, onSuccess }) {
                                 transition-all`}
                     />
                   </div>
+                </div>
+              )}
+
+              {loginIsUsername && (
+                <div>
+                  <label className="block text-sm text-mail-text-muted mb-1.5">
+                    {t('account.sendFromAddressOptional')}
+                  </label>
+                  <input aria-label={t('account.sendFromAddressOptional')}
+                    type="email"
+                    name="fromEmail"
+                    value={formData.fromEmail}
+                    onChange={handleInputChange}
+                    placeholder={EXAMPLE_ADDRESS}
+                    className={`${privateInput} w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
+                              text-mail-text placeholder-mail-text-muted
+                              focus:border-mail-accent focus:ring-1 focus:ring-mail-accent
+                              transition-all`}
+                  />
+                  <p className="text-xs text-mail-text-muted mt-1">{t('account.sendFromAddressHint')}</p>
                 </div>
               )}
 

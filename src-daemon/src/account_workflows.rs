@@ -3074,6 +3074,23 @@ mod tests {
             .await
             .is_err());
     }
+    /// A self-hosted server (Dovecot with system users) signs in with a bare
+    /// user name. The login goes to the server as typed, and the account keeps
+    /// its separate send-from address.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn s23b_native_imap_add_with_a_bare_user_name_login() {
+        let rig = Rig::new(vec![], vec![]);
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let mut scenario = mock_imap::Scenario::new();
+        scenario.state.expect_login = Some(("ian".into(), "synthetic-password".into()));
+        let server = mock_imap::MockImap::start(scenario);
+        let account = json!({"id":"u","email":"ian","fromEmail":"ian@example.test","imapHost":server.host(),"imapPort":server.port(),"imapSecure":false,"password":"synthetic-password"});
+        let added = rig.call("accounts.add", json!({"account":account})).await.unwrap();
+        assert_eq!(added["ok"], true, "{added}");
+        assert_eq!(added["account"]["email"], "ian");
+        assert_eq!(added["account"]["fromEmail"], "ian@example.test");
+        assert!(added["connectionCheck"].is_object());
+    }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn s24_change_server_refuses_bad_smtp_before_account_or_credential_write() {
         let rig = Rig::new(vec![], vec![]);
