@@ -4322,6 +4322,7 @@
   "errors.backupStalled": "Backup stopped responding. It will finish stopping before another attempt starts.",
   "errors.backupRunUncertain": "Backup completion is uncertain. Its account remains reserved until the daemon restarts.",
   "svc.backupScheduler.completedTitle": "Backup complete - {{account}}",
+  "svc.backupScheduler.completedTitleMany": "Backup complete - {{count}} mailboxes",
   "svc.backupScheduler.partialTitle": "Backup partially complete - {{account}}",
   "svc.backupScheduler.failedTitle": "Backup failed - {{account}}",
   "svc.backupScheduler.completedCount": "{{count}} new emails backed up.",

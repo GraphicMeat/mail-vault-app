@@ -33,6 +33,17 @@ const stableKeyOf = o => `${o.intent?.runId}/${o.intent?.executionId}/${o.at}`;
 const keyOf = o => `${current?.accessIncarnation}/${o.intent?.runId}/${o.intent?.executionId}/${o.at}`;
 const remember = o => { presented.add(keyOf(o)); presentedRuns.add(stableKeyOf(o)); };
 const hasHost = () => [...observers].some(o => o.present);
+// One "Backup complete" per round: successes wait until nothing is active or queued.
+let successBatch = [];
+function flushSuccesses() {
+  const v = current;
+  if (!successBatch.length || !v || v.active || v.queue?.length || v.pendingAccess?.length) return;
+  const batch = successBatch; successBatch = [];
+  const count = batch.reduce((sum, b) => sum + b.count, 0);
+  const title = batch.length === 1 ? t('svc.backupScheduler.completedTitle', { account: batch[0].account })
+    : t('svc.backupScheduler.completedTitleMany', { count: batch.length });
+  ignoreFailure(() => notify(title, t('svc.backupScheduler.completedCount', { count })));
+}
 const ignoreFailure = fn => { try { Promise.resolve(fn()).catch(() => {}); } catch { /* presentation cannot change a native result */ } };
 
 function partialNotice(result) {
@@ -60,7 +71,9 @@ function present(outcome) {
   const partial = result.status === 'degraded';
   const account = useMailStore.getState().accounts.find(a => a.id === outcome.intent.accountId);
   const count = outcome.result?.emails_backed_up || 0;
-  if ((success && settings.backupNotifyOnSuccess) || (!success && settings.backupNotifyOnFailure)) {
+  if (success && settings.backupNotifyOnSuccess && !result.message) {
+    successBatch.push({ account: account?.email || outcome.intent.accountId, count });
+  } else if ((success && settings.backupNotifyOnSuccess) || (!success && settings.backupNotifyOnFailure)) {
     const descriptor = outcome.presentation || {};
     const title = descriptor.titleKey || (success ? 'svc.backupScheduler.completedTitle' : partial ? 'svc.backupScheduler.partialTitle' : 'svc.backupScheduler.failedTitle');
     ignoreFailure(() => notify(t(title, { account: account?.email || outcome.intent.accountId }), result.message || t('svc.backupScheduler.completedCount', { count })));
@@ -114,6 +127,7 @@ function consume(view, query = false) {
     hostHydrated = true;
   } else if (hasHost()) {
     for (const out of view.lastOutcomes || []) present(out);
+    flushSuccesses();
   }
   for (const [accountId, waiter] of pending) {
     const receipt = view.requests?.[waiter.requestId];
@@ -179,7 +193,7 @@ async function ensure() {
 function maybeDetach() {
   if (observers.size || pending.size) return;
   generation++; unlisteners.splice(0).forEach(fn => ignoreFailure(fn));
-  initialization = null; current = null; hostHydrated = false;
+  initialization = null; current = null; hostHydrated = false; successBatch = [];
   clearTimeout(doneTimer);
 }
 export const backupScheduler = {

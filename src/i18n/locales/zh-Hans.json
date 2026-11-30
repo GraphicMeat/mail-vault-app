@@ -4318,6 +4318,7 @@
   "errors.backupStalled": "备份已停止响应。完全停止后才会开始下一次尝试。",
   "errors.backupRunUncertain": "无法确认备份是否完成。MailVault 进程重启前，此账户将保持保留状态。",
   "svc.backupScheduler.completedTitle": "备份完成 - {{account}}",
+  "svc.backupScheduler.completedTitleMany": "备份完成 - {{count}} 个邮箱",
   "svc.backupScheduler.partialTitle": "备份部分完成 - {{account}}",
   "svc.backupScheduler.failedTitle": "备份失败 - {{account}}",
   "svc.backupScheduler.completedCount": "已备份 {{count}} 封新邮件。",

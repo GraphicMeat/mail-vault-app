@@ -4318,6 +4318,7 @@
   "errors.backupStalled": "La copia de seguridad dejó de responder. Terminará de detenerse antes de otro intento.",
   "errors.backupRunUncertain": "No se puede confirmar que la copia haya terminado. La cuenta queda reservada hasta reiniciar el proceso de MailVault.",
   "svc.backupScheduler.completedTitle": "Copia completada - {{account}}",
+  "svc.backupScheduler.completedTitleMany": "Copia completada - {{count}} buzones",
   "svc.backupScheduler.partialTitle": "Copia parcialmente completada - {{account}}",
   "svc.backupScheduler.failedTitle": "Error de copia - {{account}}",
   "svc.backupScheduler.completedCount": "{{count}} correos nuevos copiados.",

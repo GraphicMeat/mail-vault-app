@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: a backup round of several mailboxes now ends with one Backup complete notification for all of them, with the total of new emails, instead of one per mailbox. A mailbox whose backup fails or only partly finishes is still reported on its own right away.
+- Changed: Insights in the sidebar now has the same muted colour as Scheduled.
 - Added: opening a saved view in the sidebar now lists the folders its emails are in right below the view, such as Inbox, Sent, Archive or your own folders, each with how many of the view's emails it holds. Click a folder to see only that part of the view, and the view's name to see all of it again. A folder the view finds no email in, such as Sent for a view of mail you only received, is not listed, and one that empties while the view is open disappears. Sent is one folder across all your accounts, whatever each account calls it.
 - Changed: an open email always shows who it was sent to, with To and CC under the sender, without opening the details first. In a thread's Compact layout, a folded message also names its recipients beside the sender. In an open email, the arrow beside the time now shows the date, message ID and source right away, instead of a More link under it.
 - Changed: an open account group in the sidebar no longer shows an unread count on its row, since each account below shows its own. A closed group shows the unread count of all its accounts together.

@@ -69,6 +69,11 @@ describe('sidebar account groups', () => {
     expect(css).not.toMatch(/\.sidebar-group-open\[aria-current[^{]*\{[^}]*background/);
     expect(css).not.toMatch(/\.sidebar-group-header\s*\{/);
   });
+  it('colours Insights like Scheduled: muted, full text on hover', () => {
+    const css = readFileSync('src/styles/sidebar-navigation.css', 'utf8');
+    expect(css).toMatch(/\.sidebar-insights-row:not\(\.sidebar-account-selected\)\s*\{[^}]*color:\s*var\(--mail-text-muted\)/);
+    expect(css).toMatch(/\.sidebar-insights-row:not\(\.sidebar-account-selected\):hover\s*\{[^}]*color:\s*var\(--mail-text\)/);
+  });
   it('folds, keeps unread sum, and restores the fold after remount', () => {
     useSettingsStore.setState({ unreadPerAccount: { b: 3, c: 4 } });
     const view = render(<Sidebar />);

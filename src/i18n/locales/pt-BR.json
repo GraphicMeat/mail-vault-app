@@ -4318,6 +4318,7 @@
   "errors.backupStalled": "O backup parou de responder. Ele será totalmente interrompido antes de uma nova tentativa.",
   "errors.backupRunUncertain": "A conclusão do backup é incerta. A conta permanece reservada até reiniciar o processo do MailVault.",
   "svc.backupScheduler.completedTitle": "Backup concluído - {{account}}",
+  "svc.backupScheduler.completedTitleMany": "Backup concluído - {{count}} caixas de correio",
   "svc.backupScheduler.partialTitle": "Backup parcialmente concluído - {{account}}",
   "svc.backupScheduler.failedTitle": "Falha no backup - {{account}}",
   "svc.backupScheduler.completedCount": "{{count}} novos e-mails salvos.",

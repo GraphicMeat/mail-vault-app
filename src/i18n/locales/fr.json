@@ -4318,6 +4318,7 @@
   "errors.backupStalled": "La sauvegarde ne répond plus. Son arrêt se terminera avant une nouvelle tentative.",
   "errors.backupRunUncertain": "La fin de la sauvegarde est incertaine. Le compte reste réservé jusqu’au redémarrage du processus MailVault.",
   "svc.backupScheduler.completedTitle": "Sauvegarde terminée - {{account}}",
+  "svc.backupScheduler.completedTitleMany": "Sauvegarde terminée - {{count}} boîtes mail",
   "svc.backupScheduler.partialTitle": "Sauvegarde partielle - {{account}}",
   "svc.backupScheduler.failedTitle": "Échec de la sauvegarde - {{account}}",
   "svc.backupScheduler.completedCount": "{{count}} nouveaux e-mails sauvegardés.",
