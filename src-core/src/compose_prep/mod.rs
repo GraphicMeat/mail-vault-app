@@ -661,7 +661,6 @@ pub fn check(params: &Value, ctx: &Context, now: i64) -> Result<Value> {
     fence(&p.request_id, p.expected_settings_version, ctx)?;
     // Validate explicit zone even for immediate plans; unknown zones cannot authorize a send.
     zone(&p.time_zone)?;
-    let _ = &p.from_address;
     let mut out = json!({"requestId":p.request_id,"settingsVersion":ctx.settings_version});
     if let Some(id) = p.draft_id {
         out["draftId"] = json!(id)
@@ -671,10 +670,18 @@ pub fn check(params: &Value, ctx: &Context, now: i64) -> Result<Value> {
     }
     let invalid = if let Some(problem) = recipient_problem(&p.to, &p.cc, &p.bcc) {
         Some(problem)
-    } else if !ctx.accounts.iter().any(|a| a.id == p.account_id) {
-        Some(("compose.noAccountSelected", None))
+    } else if let Some(account) = ctx.accounts.iter().find(|a| a.id == p.account_id) {
+        // A login that is a user name ("ian") is no address to send from: the
+        // picked From, else the default From, else the login must be one.
+        let default_from = ctx.settings["sendAsAddresses"][&account.id].as_str().unwrap_or("");
+        let from = [p.from_address.as_str(), default_from, account.email.as_str()]
+            .into_iter()
+            .map(trim)
+            .find(|s| !s.is_empty())
+            .unwrap_or("");
+        (!from.contains('@')).then_some(("compose.noSendFromAddress", None))
     } else {
-        None
+        Some(("compose.noAccountSelected", None))
     };
     if let Some((key, address)) = invalid {
         out["kind"] = json!("invalid");

@@ -33,7 +33,7 @@ const key = address => (address || '').trim().toLowerCase();
 export function AliasesView({
   accountId, login, accountName = '', aliases, defaultFrom = '', onDefault, onAdd, onRemove, onRename,
   hint = null, onRefresh, running = false, status = 'idle', statusText = '', suggestions = [], onAddSuggestion,
-  showSource = false, onVerify, renderSignature, dialog = null,
+  showSource = false, onVerify, renderSignature, dialog = null, focusAdd = false,
 }) {
   const t = useT();
   const { Private, privateAttr: pa, privateInputClass } = useViewEnv();
@@ -144,7 +144,7 @@ export function AliasesView({
         <div className="alias-add-fields">
           <div className="alias-add-address">
             <label htmlFor={`${ids}-add`} className="block text-sm font-medium text-mail-text mb-2">{t('settings.accounts.aliases.addAddress')}</label>
-            <input id={`${ids}-add`} ref={addInputRef} type="email" autoComplete="off" spellCheck={false}
+            <input id={`${ids}-add`} ref={addInputRef} type="email" autoComplete="off" spellCheck={false} autoFocus={focusAdd}
               autoCapitalize="none" inputMode="email"
               value={newAddress}
               onChange={event => { setNewAddress(event.target.value); setAddError(null); }}

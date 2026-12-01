@@ -472,6 +472,8 @@
   "compose.originalMessage": "Ursprüngliche Nachricht",
   "compose.pleaseEnterLeastOneRecipient": "Gib mindestens einen Empfänger an",
   "compose.invalidRecipient": "„{{address}}“ ist keine E-Mail-Adresse",
+  "compose.noSendFromAddress": "Dieses Konto meldet sich mit einem Benutzernamen an und hat daher keine E-Mail-Adresse zum Senden. Fügen Sie eine hinzu, um zu senden.",
+  "compose.addSendFromAddress": "Adresse hinzufügen",
   "compose.re": "Re: {{originalSubject}}",
   "compose.recipientExampleCom": "empfaenger@beispiel.de",
   "compose.removeAttachment": "Anhang entfernen",

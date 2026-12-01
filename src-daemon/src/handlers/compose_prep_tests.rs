@@ -317,6 +317,32 @@ async fn compose_prep_distinguishes_empty_accounts_from_unreadable_records() {
     );
 }
 
+/// An account signed in with a bare user name ("ian") has no address to send
+/// from until a default From is set: the check refuses before anything is
+/// queued, instead of the server refusing "From: ian" after the undo window.
+#[tokio::test]
+async fn compose_check_refuses_a_from_that_is_not_an_address() {
+    let (_dir, s) = seed();
+    std::fs::write(s.app_dir.join("accounts.json"), json!([{"id":"one","email":"ian"},{"id":"two","email":"bob"}]).to_string()).unwrap();
+    let mut p = chk();
+    p["fromAddress"] = json!("");
+    p["accountId"] = json!("two");
+    assert_eq!(rpc(&s, "compose.check", p.clone()).await.unwrap()["key"], "compose.noSendFromAddress");
+    p["fromAddress"] = json!("bob");
+    assert_eq!(rpc(&s, "compose.check", p.clone()).await.unwrap()["key"], "compose.noSendFromAddress");
+    // A picked address goes.
+    p["fromAddress"] = json!("bob@example.test");
+    assert_ne!(rpc(&s, "compose.check", p.clone()).await.unwrap()["kind"], "invalid");
+    // So does the default From ("one" has default@example.test in the seed).
+    p["accountId"] = json!("one");
+    p["fromAddress"] = json!("");
+    assert_ne!(rpc(&s, "compose.check", p.clone()).await.unwrap()["kind"], "invalid");
+    // Recipients are still checked first.
+    p["accountId"] = json!("two");
+    p["to"] = json!("");
+    assert_eq!(rpc(&s, "compose.check", p).await.unwrap()["key"], "compose.pleaseEnterLeastOneRecipient");
+}
+
 #[path = "../../../src-core/tests/support/compose_prep_supplement.rs"]
 mod supplement;
 #[tokio::test]

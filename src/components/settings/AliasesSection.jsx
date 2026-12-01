@@ -75,6 +75,10 @@ export function AliasesSection({ account, displayName = '' }) {
     [stored, login]
   );
   const accountName = displayName || (account.name && key(account.name) !== key(login) ? account.name : '');
+  // A login that is a user name ("ian") is no address to send from: until a
+  // default From is picked, the add field is where to go, and the first
+  // address added becomes the default.
+  const needsFrom = !login.includes('@') && !key(defaultFrom);
 
   const [lookup, setLookup] = useState(() => lookups.get(accountId) || null);
   const [runningFor, setRunningFor] = useState(null);
@@ -127,7 +131,12 @@ export function AliasesSection({ account, displayName = '' }) {
   return (
     <DesktopViewEnv>
       <AliasesView accountId={accountId} login={login} accountName={accountName} aliases={aliases} defaultFrom={defaultFrom}
-        onAdd={(address, name) => addAliasFor(account, { address, name, source: 'manual' })}
+        onAdd={async (address, name) => {
+          const result = await addAliasFor(account, { address, name, source: 'manual' });
+          if (result.ok && needsFrom) useSettingsStore.getState().setSendAsAddress(accountId, result.alias?.address || address.trim());
+          return result;
+        }}
+        focusAdd={needsFrom}
         onRemove={address => removeAliasFor(account, address)}
         onDefault={address => useSettingsStore.getState().setSendAsAddress(accountId, address)}
         onRename={(address, name) => useSettingsStore.getState().updateAlias(accountId, address, { name })}

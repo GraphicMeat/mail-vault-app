@@ -472,6 +472,8 @@
   "compose.originalMessage": "Mensaje original",
   "compose.pleaseEnterLeastOneRecipient": "Introduce al menos un destinatario",
   "compose.invalidRecipient": "«{{address}}» no es una dirección de correo",
+  "compose.noSendFromAddress": "Esta cuenta inicia sesión con un nombre de usuario, así que no tiene dirección de correo desde la que enviar. Añade una para enviar.",
+  "compose.addSendFromAddress": "Añadir una dirección",
   "compose.re": "Re: {{originalSubject}}",
   "compose.recipientExampleCom": "destinatario@ejemplo.com",
   "compose.removeAttachment": "Quitar adjunto",

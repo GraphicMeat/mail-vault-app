@@ -397,3 +397,46 @@ describe('a JMAP account', () => {
     expect(refreshAliases).toHaveBeenCalledWith(JMAP);
   });
 });
+
+// An account signed in with a bare user name ("ian") sends from nothing until
+// it has an address. Compose's "add an address" link lands here: the add field
+// has focus, and the first address added becomes the default From.
+describe('a login that is a user name, not an address', () => {
+  const IAN = { id: 'studio', name: 'Ian', email: 'ian', imapHost: 'imap.example.test' };
+
+  it('puts focus in the add field', async () => {
+    render(<AliasesSection account={IAN} />);
+    await settle();
+    expect(document.activeElement).toBe(screen.getByTestId('alias-add-input'));
+  });
+
+  it('makes the first address added the default From', async () => {
+    render(<AliasesSection account={IAN} />);
+    await settle();
+    fireEvent.change(screen.getByTestId('alias-add-input'), { target: { value: 'ian@example.test' } });
+    fireEvent.click(screen.getByTestId('alias-add-btn'));
+    await waitFor(() => expect(store().sendAsAddresses.studio).toBe('ian@example.test'));
+  });
+
+  it('leaves a chosen default From alone', async () => {
+    seed([{ address: 'ian@example.test', name: '', source: 'manual' }]);
+    useSettingsStore.setState({ sendAsAddresses: { studio: 'ian@example.test' } });
+    render(<AliasesSection account={IAN} />);
+    await settle();
+    expect(document.activeElement).not.toBe(screen.getByTestId('alias-add-input'));
+    fireEvent.change(screen.getByTestId('alias-add-input'), { target: { value: 'other@example.test' } });
+    fireEvent.click(screen.getByTestId('alias-add-btn'));
+    await waitFor(() => expect(store().aliases.studio).toHaveLength(2));
+    expect(store().sendAsAddresses.studio).toBe('ian@example.test');
+  });
+
+  it('does neither for a login that is an address', async () => {
+    render(<AliasesSection account={ACCOUNT} />);
+    await settle();
+    expect(document.activeElement).not.toBe(screen.getByTestId('alias-add-input'));
+    fireEvent.change(screen.getByTestId('alias-add-input'), { target: { value: 'other@example.test' } });
+    fireEvent.click(screen.getByTestId('alias-add-btn'));
+    await waitFor(() => expect(store().aliases.studio).toHaveLength(1));
+    expect(store().sendAsAddresses.studio || '').toBe('');
+  });
+});

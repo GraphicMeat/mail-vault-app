@@ -99,7 +99,7 @@ function validateCheck(result, input, requestId, version) {
   if (result.kind === 'confirm_size' && only(result, [...base, 'limitBytes']) && Number.isSafeInteger(result.limitBytes) && result.limitBytes >= 0) return;
   if (result.kind === 'invalid' && only(result, [...base, 'key', 'args'])) {
     if (result.key === 'compose.invalidRecipient' && only(result.args, ['address']) && typeof result.args.address === 'string') return;
-    if (['compose.pleaseEnterLeastOneRecipient', 'compose.noAccountSelected', 'scheduled.picker.pastTime'].includes(result.key) && !Object.hasOwn(result, 'args')) return;
+    if (['compose.pleaseEnterLeastOneRecipient', 'compose.noAccountSelected', 'compose.noSendFromAddress', 'scheduled.picker.pastTime'].includes(result.key) && !Object.hasOwn(result, 'args')) return;
   }
   if (result.kind === 'ready' && only(result, [...base, 'route'])) {
     const route = result.route;

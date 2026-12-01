@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { useAccountStore } from '../stores/accountStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { getOAuth2AuthUrl, exchangeOAuth2Code, testConnection, resolveEmailSettings } from '../services/api';
@@ -651,9 +652,8 @@ export function AccountModal({ onClose, onSuccess }) {
     try {
       const accountData = jmapAccount || { ...formDataToSubmit };
       // The send-from address only exists for a bare user name login.
-      const fromEmail = String(accountData.fromEmail || '').trim();
-      if (fromEmail && !String(accountData.email || '').includes('@')) accountData.fromEmail = fromEmail;
-      else delete accountData.fromEmail;
+      const fromEmail = String(accountData.email || '').includes('@') ? '' : String(accountData.fromEmail || '').trim();
+      delete accountData.fromEmail;
 
       // Set the auth type properly
       if (authType === 'oauth2') {
@@ -671,6 +671,13 @@ export function AccountModal({ onClose, onSuccess }) {
       });
       const added = await addAccount(accountData);
       console.log('[AccountModal] addAccount completed successfully');
+      // Compose sends from the default From, so the send-from address is an
+      // alias picked as the default (Settings > Accounts > Aliases).
+      if (fromEmail && added?.id) {
+        const { addAlias } = await import('../services/aliases');
+        const alias = await addAlias({ id: added.id, email: accountData.email }, { address: fromEmail });
+        if (alias?.ok) useSettingsStore.getState().setSendAsAddress(added.id, fromEmail);
+      }
       setConnectionCheck(added?.connectionCheck || null);
       setSuccess(true);
       setTimeout(() => {

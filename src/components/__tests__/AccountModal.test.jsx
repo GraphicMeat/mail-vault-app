@@ -30,9 +30,13 @@ vi.mock('framer-motion', () => ({
 
 // useT() (AccountModal, and ui/Dialog underneath it) subscribes to this for
 // locale-change re-renders — a fixed epoch is all a render test needs.
-vi.mock('../../stores/settingsStore', () => ({
-  useSettingsStore: (selector) => selector({ localeEpoch: 0 }),
-}));
+const { setSendAsAddress, addAlias } = vi.hoisted(() => ({ setSendAsAddress: vi.fn(), addAlias: vi.fn() }));
+vi.mock('../../stores/settingsStore', () => {
+  const hook = (selector) => selector({ localeEpoch: 0 });
+  hook.getState = () => ({ setSendAsAddress });
+  return { useSettingsStore: hook };
+});
+vi.mock('../../services/aliases', () => ({ addAlias: (...a) => addAlias(...a) }));
 
 const nativeBoundary=vi.hoisted(()=>({accounts:[],calls:[],reply:null}));
 vi.mock('../../services/db',async()=>await import('../../services/db/accounts.js'));
@@ -571,7 +575,11 @@ describe('AccountModal: Outlook.com over IMAP needs IMAP turned on', () => {
 // user name like "ian", not an address. The Other / Custom form takes one, and
 // an optional address to send from, which goes out as the account's fromEmail.
 describe('AccountModal: a user name instead of an address', () => {
-  beforeEach(() => { mockAddAccount.mockReset().mockResolvedValue({ id: 'acct-u', email: 'ian' }); });
+  beforeEach(() => {
+    mockAddAccount.mockReset().mockResolvedValue({ id: 'acct-u', email: 'ian' });
+    addAlias.mockReset().mockResolvedValue({ ok: true });
+    setSendAsAddress.mockReset();
+  });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
   async function openCustom() {
@@ -595,7 +603,12 @@ describe('AccountModal: a user name instead of an address', () => {
     fireEvent.change(screen.getByLabelText(t('account.sendFromAddressOptional')), { target: { name: 'fromEmail', value: 'ian@example.test' } });
     fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.addAccount') }));
     await waitFor(() => expect(mockAddAccount).toHaveBeenCalledTimes(1));
-    expect(mockAddAccount.mock.calls[0][0]).toMatchObject({ email: 'ian', fromEmail: 'ian@example.test', imapHost: 'mail.example.test' });
+    expect(mockAddAccount.mock.calls[0][0]).toMatchObject({ email: 'ian', imapHost: 'mail.example.test' });
+    // Compose sends from the default From (Settings > Accounts > Aliases), so
+    // the address lands there: an alias, picked as the default.
+    expect(Object.hasOwn(mockAddAccount.mock.calls[0][0], 'fromEmail')).toBe(false);
+    await waitFor(() => expect(setSendAsAddress).toHaveBeenCalledWith('acct-u', 'ian@example.test'));
+    expect(addAlias).toHaveBeenCalledWith({ id: 'acct-u', email: 'ian' }, { address: 'ian@example.test' });
   });
 
   it('sends no fromEmail when the send-from address is left empty', async () => {
@@ -607,6 +620,8 @@ describe('AccountModal: a user name instead of an address', () => {
     await waitFor(() => expect(mockAddAccount).toHaveBeenCalledTimes(1));
     expect(mockAddAccount.mock.calls[0][0].email).toBe('ian');
     expect(Object.hasOwn(mockAddAccount.mock.calls[0][0], 'fromEmail')).toBe(false);
+    expect(addAlias).not.toHaveBeenCalled();
+    expect(setSendAsAddress).not.toHaveBeenCalled();
   });
 
   it('asks for no send-from address when the login is already an address', async () => {

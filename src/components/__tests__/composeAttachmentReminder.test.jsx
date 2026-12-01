@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent, act, within } from '@testing-library/react';
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
@@ -489,4 +489,32 @@ it('invalidates a pending check on a parent-owned source fill before native prep
   replaceSource({ uid: 1, text: 'Complete late source' });
   await act(async () => finish({ kind: 'ready', route: { delay: null } }));
   expect(queueSend).not.toHaveBeenCalled();
+});
+
+// An account signed in with a bare user name ("ian") has no address to send
+// from. Send says so, before anything is queued, and offers the way to add one:
+// Settings > Accounts > Aliases for that account, the draft kept.
+describe('an account with no address to send from', () => {
+  const ian = { id: 'acct-u', email: 'ian', name: 'Ian' };
+  beforeEach(() => { mail.accounts = [ian]; mail.activeAccountId = 'acct-u'; mail.lastSelectedAccountId = 'acct-u'; mail.requestSettingsTab = vi.fn(); });
+  afterEach(() => { mail.activeAccountId = 'acct-1'; mail.lastSelectedAccountId = 'acct-1'; delete mail.requestSettingsTab; cleanup(); });
+
+  it('says it cannot send and links to the account\'s addresses', async () => {
+    const { t } = await import('../../i18n');
+    open('<p>Hello</p>');
+    fireEvent.click(await screen.findByTestId('compose-send'));
+    const error = await screen.findByTestId('compose-error');
+    expect(error.textContent).toContain(t('compose.noSendFromAddress'));
+    expect(queueSend).not.toHaveBeenCalled();
+    fireEvent.click(within(error).getByTestId('compose-add-send-from'));
+    await waitFor(() => expect(mail.requestSettingsTab).toHaveBeenCalledWith('accounts', { accountId: 'acct-u', section: 'aliases' }));
+  });
+
+  it('offers no link for any other send error', async () => {
+    mail.accounts = [account]; mail.activeAccountId = 'acct-1'; mail.lastSelectedAccountId = 'acct-1';
+    open('<p>Body</p>', { to: '' });
+    fireEvent.click(screen.getByTestId('compose-send'));
+    await screen.findByTestId('compose-error');
+    expect(screen.queryByTestId('compose-add-send-from')).toBeNull();
+  });
 });

@@ -1326,6 +1326,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               {terminalState === 'working' ? t('compose.draftCleanupWorking') : error || draftSaveError || t('compose.draftAttachmentsOmitted', { names: draftOmitted })}
               {!terminalState && preparationFailed && <button type="button" className="ml-3 underline" onClick={() => { setError(null); setPreparationRetry(value => value + 1); }}>{t('common.retry')}</button>}
               {!terminalState && draftSaveError && <button type="button" className="ml-3 underline" onClick={() => setDraftRetry(value => value + 1)}>{t('common.retry')}</button>}
+              {!terminalState && error && error === t('compose.noSendFromAddress') && <button type="button" data-testid="compose-add-send-from" className="ml-3 underline" onClick={openAliases}>{t('compose.addSendFromAddress')}</button>}
             </div>
           )}
           {/* Footer */}

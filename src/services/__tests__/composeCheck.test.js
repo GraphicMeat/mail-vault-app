@@ -55,7 +55,7 @@ it.each([
 });
 it('accepts only exact native invalid/confirm/route unions including absent optional draft identity', async () => {
   expect(prep.checkCompose).toBeTypeOf('function');
-  for (const outcome of [{ kind: 'invalid', key: 'compose.pleaseEnterLeastOneRecipient' }, { kind: 'invalid', key: 'compose.invalidRecipient', args: { address: 'bad' } }, { kind: 'invalid', key: 'compose.noAccountSelected' }, { kind: 'invalid', key: 'scheduled.picker.pastTime' }, { kind: 'confirm_attachment' }, { kind: 'confirm_size', limitBytes: 2286828 }, { kind: 'ready', route: { delay: 300 } }, { kind: 'ready', route: { draft: { localTime: '2030-01-01T09:00', tz: 'UTC' } } }]) {
+  for (const outcome of [{ kind: 'invalid', key: 'compose.pleaseEnterLeastOneRecipient' }, { kind: 'invalid', key: 'compose.invalidRecipient', args: { address: 'bad' } }, { kind: 'invalid', key: 'compose.noAccountSelected' }, { kind: 'invalid', key: 'compose.noSendFromAddress' }, { kind: 'invalid', key: 'scheduled.picker.pastTime' }, { kind: 'confirm_attachment' }, { kind: 'confirm_size', limitBytes: 2286828 }, { kind: 'ready', route: { delay: 300 } }, { kind: 'ready', route: { draft: { localTime: '2030-01-01T09:00', tz: 'UTC' } } }]) {
     send.mockImplementation(async (_, p) => { const { route, ...base } = ready(p); return { ...base, ...outcome }; });
     expect(await prep.checkCompose(input())).toMatchObject(outcome);
   }

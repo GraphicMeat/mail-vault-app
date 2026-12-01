@@ -472,6 +472,8 @@
   "compose.originalMessage": "原始邮件",
   "compose.pleaseEnterLeastOneRecipient": "请至少填写一位收件人",
   "compose.invalidRecipient": "“{{address}}”不是有效的电子邮件地址",
+  "compose.noSendFromAddress": "此账户使用用户名登录，没有可用于发送的邮箱地址。请添加一个地址后再发送。",
+  "compose.addSendFromAddress": "添加地址",
   "compose.re": "回复: {{originalSubject}}",
   "compose.recipientExampleCom": "recipient@example.com",
   "compose.removeAttachment": "移除附件",

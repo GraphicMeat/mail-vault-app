@@ -62,8 +62,12 @@ export function checkDemoCompose(p, { accounts, values, version, now }) {
   if (!p.to.trim()) return invalid('compose.pleaseEnterLeastOneRecipient');
   const bad = [p.to, p.cc, p.bcc].flatMap(invalidRecipients)[0];
   if (bad !== undefined) return invalid('compose.invalidRecipient', { address: bad });
-  if (!accounts.some(a => a.id === p.accountId)) return invalid('compose.noAccountSelected');
+  const account = accounts.find(a => a.id === p.accountId);
+  if (!account) return invalid('compose.noAccountSelected');
   const settings = values['mailvault-settings']?.state || {};
+  // A login that is a user name ("ian") is no address to send from.
+  const from = p.fromAddress.trim() || String(settings.sendAsAddresses?.[account.id] || '').trim() || String(account.email || '').trim();
+  if (!from.includes('@')) return invalid('compose.noSendFromAddress');
   const bp = settings.billingProfile;
   const premium = settings.shareGrant?.expiresAt > now || !!bp?.hasSubscription && (
     typeof bp.clientAccessGranted === 'boolean' ? bp.clientAccessGranted : typeof bp.premiumAccess === 'boolean' ? bp.premiumAccess
