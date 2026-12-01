@@ -69,6 +69,23 @@ describe('useRowSelection', () => {
     expect(uids(setEmailsSelected.mock.calls[1])).toEqual([1, 2, 3, 4, 5]);
   });
 
+  // A saved view's rows are search hits the mail store's pool never holds, so a
+  // bare {uid, account, mailbox} tick snapshotted to a hint with no Message-ID
+  // and the daemon refused its Delete everywhere ("no Message-ID").
+  it('a tick passes the row on screen, with its Message-ID, not a bare key', () => {
+    const hit = { uid: 31963, _accountId: 'g1', _mailbox: 'INBOX', messageId: '<s@aruodas.lt>' };
+    const twin = { uid: 63861, _accountId: 'g1', _mailbox: '[Google Mail]/All Mail', messageId: '<g@x>' };
+    const view = [{ type: 'email', email: hit }, { type: 'thread', thread: { emails: [twin] } }];
+    const setEmailsSelected = vi.fn();
+    const viewHook = renderHook(() => useRowSelection({
+      threadedDisplay: view, setEmailsSelected, selectedEmailIds: new Set(), activeAccountId: 'a1', activeMailbox: 'INBOX',
+    }));
+    act(() => viewHook.result.current.checkEmailRow(31963, 'g1', 'INBOX', false));
+    act(() => viewHook.result.current.checkEmailRow(63861, 'g1', '[Google Mail]/All Mail', false));
+    expect(setEmailsSelected.mock.calls[0][0]).toEqual([hit]);
+    expect(setEmailsSelected.mock.calls[1][0]).toEqual([twin]);
+  });
+
   it('selKey keys a row of the open folder by its bare uid', () => {
     const { result } = setup();
     expect(result.current.selKey({ uid: 4 })).toBe(4);
