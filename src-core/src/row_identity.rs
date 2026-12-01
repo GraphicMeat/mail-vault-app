@@ -131,13 +131,19 @@ pub fn stamp_envelope_text(text: String, account: &str, mailbox: &str) -> String
 pub fn stored_fields(row: &mut Value, account: &str, mailbox: &str) {
     strip_volatile(row);
     let Some(object) = row.as_object_mut() else { return };
-    let message_id = message_id_of(object).map(str::to_owned);
     object.insert("accountId".into(), account.into());
     object.insert("mailbox".into(), mailbox.into());
-    // A row stored with the snake-case key keeps only that one: readers that
-    // accept both spellings (`#[serde(alias = "message_id")]`) see two keys as
-    // a duplicate field and drop the row. Read-time stamping adds `messageId`.
-    if !object.contains_key("message_id") {
+    // One Message-ID key per stored row: readers that accept both spellings
+    // (`#[serde(alias = "message_id")]`) see two keys as a duplicate field and
+    // drop the row. A row with the snake-case key keeps only that one (its own
+    // value, else the camelCase one); read-time stamping adds `messageId`.
+    if object.contains_key("message_id") {
+        let camel = object.remove("messageId");
+        if !object.get("message_id").is_some_and(Value::is_string) {
+            if let Some(id) = camel.filter(Value::is_string) { object.insert("message_id".into(), id); }
+        }
+    } else {
+        let message_id = message_id_of(object).map(str::to_owned);
         object.insert("messageId".into(), message_id.map_or(Value::Null, Value::String));
     }
 }
@@ -372,6 +378,19 @@ mod tests {
             assert_eq!(row["identityPending"], true, "{row}");
         }
         assert_eq!(stamp_envelope_text("not json".into(), "acc", "INBOX"), "not json");
+    }
+
+    /// An app row written back (a bin row recovered, a header saved) carries
+    /// `messageId`; stored beside `message_id`, serde-alias readers (Insights)
+    /// see a duplicate field and drop the row. One key stays: the snake one.
+    #[test]
+    fn stored_fields_keep_one_message_id_key_when_both_arrive() {
+        let mut both = json!({"uid": 4, "messageId": "<a@a>", "message_id": "<a@a>"});
+        stored_fields(&mut both, "acc", "INBOX");
+        assert_eq!(both, json!({"uid": 4, "message_id": "<a@a>", "accountId": "acc", "mailbox": "INBOX"}));
+        let mut null_snake = json!({"uid": 5, "messageId": "<b@b>", "message_id": null});
+        stored_fields(&mut null_snake, "acc", "INBOX");
+        assert_eq!(null_snake, json!({"uid": 5, "message_id": "<b@b>", "accountId": "acc", "mailbox": "INBOX"}));
     }
 
     #[test]
