@@ -715,7 +715,12 @@ mod tests {
         let entry = json!({"uid": 3, "source": "local_sent", "flags": ["seen"]});
         with_conn(&s, |c| entries::upsert(c, "acct", "Sent", &[entry.clone()]).map(|_| ())).unwrap();
         let text = with_conn(&s, |c| entries::read(c, "acct", "Sent")).unwrap().unwrap();
-        assert_eq!(serde_json::from_str::<Vec<Value>>(&text).unwrap(), vec![entry]);
+        // The entry as handed over, plus the fields that name its message.
+        let mut stored = entry.clone();
+        stored["accountId"] = json!("acct");
+        stored["mailbox"] = json!("Sent");
+        stored["messageId"] = Value::Null;
+        assert_eq!(serde_json::from_str::<Vec<Value>>(&text).unwrap(), vec![stored]);
         with_conn(&s, |c| entries::remove(c, "acct", "Sent", &[3]).map(|_| ())).unwrap();
         assert_eq!(with_conn(&s, |c| entries::read(c, "acct", "Sent")).unwrap(), None);
     }

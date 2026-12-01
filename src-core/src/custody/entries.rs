@@ -290,7 +290,9 @@ mod tests {
         let mut entry = entry.clone();
         entry["accountId"] = json!(account);
         entry["mailbox"] = json!(mailbox);
-        entry["messageId"] = entry.get("messageId").or_else(|| entry.get("message_id")).cloned().unwrap_or(Value::Null);
+        if entry.get("message_id").is_none() {
+            entry["messageId"] = entry.get("messageId").cloned().unwrap_or(Value::Null);
+        }
         entry
     }
 
@@ -366,7 +368,7 @@ mod tests {
         let (_t, c) = store();
         upsert(&c, "a", "INBOX", &[json!({"uid": 7, "subject": "s", "source": "local_draft"})]).unwrap();
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &[change(7, &["\\Seen", "\\Flagged"], None)]).unwrap(), 1);
-        assert_eq!(parsed(&c, "a", "INBOX")[0], json!({"uid": 7, "subject": "s", "source": "local_draft", "flags": ["\\Seen", "\\Flagged"]}));
+        assert_eq!(parsed(&c, "a", "INBOX")[0], stored(&json!({"uid": 7, "subject": "s", "source": "local_draft", "flags": ["\\Seen", "\\Flagged"]}), "a", "INBOX"));
     }
 
     /// A star keeps the entry's read state and keywords; a mark read keeps
@@ -384,7 +386,7 @@ mod tests {
         let rows = parsed(&c, "a", "INBOX");
         assert_eq!(rows[0]["flags"], json!(["\\Seen", "$Forwarded", "\\Flagged"]));
         assert_eq!(rows[1]["flags"], json!(["\\Flagged", "\\Seen"]));
-        assert_eq!(rows[2], json!({"uid": 3, "subject": "s", "flags": ["\\Flagged"]}));
+        assert_eq!(rows[2], stored(&json!({"uid": 3, "subject": "s", "flags": ["\\Flagged"]}), "a", "INBOX"));
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &[change(1, &["\\Flagged"], Some(false))]).unwrap(), 1);
         assert_eq!(parsed(&c, "a", "INBOX")[0]["flags"], json!(["\\Seen", "$Forwarded"]));
     }
@@ -423,7 +425,8 @@ mod tests {
         // 5 -> 6 and 6 -> 7 at once: the second pair's old uid is the first pair's new one.
         remap(&c, "a", "INBOX", &[(5, 6), (6, 7)], &[9]).unwrap();
         let rows = parsed(&c, "a", "INBOX");
-        assert_eq!(rows, vec![json!({"uid": 6, "k": "five"}), json!({"uid": 7, "k": "six"}), json!({"uid": 20, "k": "stays"})]);
+        let named = |v: Value| stored(&v, "a", "INBOX");
+        assert_eq!(rows, vec![named(json!({"uid": 6, "k": "five"})), named(json!({"uid": 7, "k": "six"})), named(json!({"uid": 20, "k": "stays"}))]);
         remap(&c, "a", "INBOX", &[(404, 405)], &[406]).unwrap(); // nothing to move: not an error
         assert_eq!(parsed(&c, "a", "INBOX").len(), 3);
     }
@@ -441,7 +444,8 @@ mod tests {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        assert_eq!(rows, vec![(5, "42".to_string()), (60, "{\"uid\":60}".to_string())]);
+        assert_eq!(rows[0], (5, "42".to_string()), "a row that is not an object stays as it is");
+        assert_eq!((rows[1].0, serde_json::from_str::<Value>(&rows[1].1).unwrap()), (60, stored(&json!({"uid": 60}), "a", "INBOX")));
     }
 
     #[test]
@@ -458,7 +462,7 @@ mod tests {
         // A row already at the destination for the same uid is replaced, not doubled.
         upsert(&c, "a", "Old", &[json!({"uid": 1, "k": "old"})]).unwrap();
         assert_eq!(rename_mailbox(&c, "a", "Old", "Archive/Projects").unwrap(), 1);
-        assert_eq!(parsed(&c, "a", "Archive/Projects"), vec![json!({"uid": 1, "k": "old"})]);
+        assert_eq!(parsed(&c, "a", "Archive/Projects"), vec![stored(&json!({"uid": 1, "k": "old"}), "a", "Archive/Projects")]);
     }
 
     #[test]

@@ -483,7 +483,7 @@ fn apply_ops(conn: &mut Connection, ops: &[(i64, Op)]) -> rusqlite::Result<Vec<S
 /// Text that is not a JSON object is stored as it came.
 macro_rules! row_json_named {
     () => {
-        "CASE WHEN json_valid(?15) AND json_type(?15) = 'object' THEN json_set(?15, '$.accountId', ?1, '$.uid', ?3, '$.messageId', COALESCE(json_extract(?15, '$.messageId'), json_extract(?15, '$.message_id'), ?7)) ELSE ?15 END"
+        "CASE WHEN json_valid(?15) AND json_type(?15) = 'object' THEN json_set(?15, '$.accountId', ?1, '$.uid', ?3, CASE WHEN json_type(?15, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, CASE WHEN json_type(?15, '$.message_id') IS NULL THEN COALESCE(json_extract(?15, '$.messageId'), ?7) ELSE ?3 END) ELSE ?15 END"
     };
 }
 
@@ -940,7 +940,7 @@ pub fn add_listed_rows(
                     "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
                         from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags, to_lc, snippet)
                      VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                       CASE WHEN json_valid(?14) AND json_type(?14) = 'object' THEN json_set(?14, '$.accountId', ?1, '$.uid', ?3, '$.messageId', COALESCE(json_extract(?14, '$.messageId'), json_extract(?14, '$.message_id'), ?6)) ELSE ?14 END,
+                       CASE WHEN json_valid(?14) AND json_type(?14) = 'object' THEN json_set(?14, '$.accountId', ?1, '$.uid', ?3, CASE WHEN json_type(?14, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, CASE WHEN json_type(?14, '$.message_id') IS NULL THEN COALESCE(json_extract(?14, '$.messageId'), ?6) ELSE ?3 END) ELSE ?14 END,
                        ?15, ?16, NULL)
                      ON CONFLICT(account_id, vault_dir, uid) DO NOTHING RETURNING id",
                 )

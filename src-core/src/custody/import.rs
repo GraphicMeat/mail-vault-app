@@ -577,6 +577,9 @@ mod tests {
         let conn = open(tmp.path()).unwrap();
         let newer = json!({"uid": 7, "source": "local", "serverDeleted": false, "probe": "written by the newer app"});
         entries::upsert(&conn, "acct-a", "INBOX", &[newer.clone()]).unwrap();
+        // As the store keeps it (the upsert adds the fields naming the message).
+        let newer = by_uid(&conn, "acct-a", "INBOX").remove(0);
+        assert_eq!(newer["probe"], "written by the newer app");
         let report = import_legacy(&conn, tmp.path());
         assert_eq!((report.imported, report.kept_existing), (4, 1));
         assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![newer, entry_9(), entry_11()]);

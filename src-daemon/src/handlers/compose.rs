@@ -340,7 +340,10 @@ fn stage(
         let _stage_done = tests::stage_pause(&state.app_dir);
         info!("[send:stage_local] account={} mailbox={} uid={}", account.email, mailbox, uid);
         let row = compose::staged_row(account, email, uid, message_id.as_deref(), hints, &compose::now_iso());
-        let entry = compose::with_flags(&row, false);
+        let mut entry = compose::with_flags(&row, false);
+        // The row as the store keeps it (`row_identity::stored_fields`): the
+        // answer is the row written, names included.
+        mailvault_core::row_identity::stored_fields(&mut entry, account_id, mailbox);
         let _ = persist_present(state, account_id, mailbox, uid, &raw);
         if let Err(e) = daemon_custody::with_conn(state, |c| entries::upsert(c, account_id, mailbox, std::slice::from_ref(&entry))) {
             warn!("[send:stage_index_fail] mailbox={} uid={} error={}", mailbox, uid, e);

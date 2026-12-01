@@ -315,6 +315,8 @@ mod tests {
         let (_v, s) = st();
         let stored = json!({"uid": 7, "message_id": "<kept@x.test>", "subject": "Aruodas"});
         put(&s, stored.clone());
+        // As the store keeps it (it adds the fields naming the message): the probe must leave exactly this.
+        let stored = entry(&s).unwrap();
         let server = two_folders(Some("<kept@x.test>"));
 
         let r = ask(&s, &server, json!({})).await;
@@ -344,12 +346,13 @@ mod tests {
     async fn no_message_id_anywhere_is_unknown_and_never_reaches_the_server() {
         let (_v, s) = st();
         put(&s, json!({"uid": 7, "message_id": null}));
+        let before = entry(&s).unwrap();
         // Nothing listens here: a sweep would be an error, not this answer.
         let params = json!({"account": {"email": "u@x.test", "password": "x", "imapHost": "127.0.0.1", "imapPort": 1},
             "accountId": "acc", "mailbox": "INBOX", "uid": 7});
         let r = handle_request_for_test(&s, "custody.probe_server_copy", params).await.result.unwrap();
         assert_eq!(r, json!({"state": "unknown", "reason": "no-message-id"}));
-        assert_eq!(entry(&s).unwrap(), json!({"uid": 7, "message_id": null}));
+        assert_eq!(entry(&s).unwrap(), before);
     }
 
     #[tokio::test]
@@ -402,6 +405,8 @@ mod tests {
         let (_v, s) = st();
         let stored = json!({"uid": 7, "message_id": "<kept@x.test>"});
         put(&s, stored.clone());
+        // As the store keeps it (it adds the fields naming the message): the probe must leave exactly this.
+        let stored = entry(&s).unwrap();
         let server = MockImap::start(
             Scenario::new()
                 .mailbox(Mailbox::new("INBOX"))
@@ -419,6 +424,8 @@ mod tests {
         let (_v, s) = st();
         let stored = json!({"uid": 7, "message_id": "<kept@x.test>"});
         put(&s, stored.clone());
+        // As the store keeps it (it adds the fields naming the message): the probe must leave exactly this.
+        let stored = entry(&s).unwrap();
         let params = json!({"account": {"email": "u@x.test", "password": "x", "imapHost": "127.0.0.1", "imapPort": 1},
             "accountId": "acc", "mailbox": "INBOX", "uid": 7});
         let r = handle_request_for_test(&s, "custody.probe_server_copy", params).await.result.unwrap();

@@ -189,23 +189,29 @@ pub mod migrate {
         fn update(self) -> &'static str {
             // Only valid JSON objects missing one of the fields: a malformed row
             // is skipped (never aborts the unit), a converged one is not rewritten.
+            // A row naming its Message-ID in the snake spelling keeps that one key
+            // (the second path/value pair then rewrites `uid` with itself), so no
+            // reader gets the field twice (`stored_fields`).
             match self {
                 Table::HeaderCache => "UPDATE header_cache SET header_json = json_set(header_json, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
-                    '$.messageId', COALESCE(json_extract(header_json, '$.messageId'), json_extract(header_json, '$.message_id'))) \
+                    CASE WHEN json_type(header_json, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, \
+                    CASE WHEN json_type(header_json, '$.message_id') IS NULL THEN json_extract(header_json, '$.messageId') ELSE uid END) \
                     WHERE rowid BETWEEN ?1 AND ?2 AND json_valid(header_json) AND json_type(header_json) = 'object' \
-                    AND (json_type(header_json, '$.accountId') IS NULL OR json_type(header_json, '$.mailbox') IS NULL \
-                    OR json_type(header_json, '$.uid') IS NULL OR json_type(header_json, '$.messageId') IS NULL)",
+                    AND (json_type(header_json, '$.accountId') IS NULL OR json_type(header_json, '$.mailbox') IS NULL OR json_type(header_json, '$.uid') IS NULL \
+                    OR (json_type(header_json, '$.messageId') IS NULL AND json_type(header_json, '$.message_id') IS NULL))",
                 Table::VaultEntries => "UPDATE vault_entries SET entry_json = json_set(entry_json, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
-                    '$.messageId', COALESCE(json_extract(entry_json, '$.messageId'), json_extract(entry_json, '$.message_id'))) \
+                    CASE WHEN json_type(entry_json, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, \
+                    CASE WHEN json_type(entry_json, '$.message_id') IS NULL THEN json_extract(entry_json, '$.messageId') ELSE uid END) \
                     WHERE rowid BETWEEN ?1 AND ?2 AND json_valid(entry_json) AND json_type(entry_json) = 'object' \
-                    AND (json_type(entry_json, '$.accountId') IS NULL OR json_type(entry_json, '$.mailbox') IS NULL \
-                    OR json_type(entry_json, '$.uid') IS NULL OR json_type(entry_json, '$.messageId') IS NULL)",
+                    AND (json_type(entry_json, '$.accountId') IS NULL OR json_type(entry_json, '$.mailbox') IS NULL OR json_type(entry_json, '$.uid') IS NULL \
+                    OR (json_type(entry_json, '$.messageId') IS NULL AND json_type(entry_json, '$.message_id') IS NULL))",
                 // The folder is the vault dir's mailbox, known only at read time.
                 Table::IndexMessages => "UPDATE messages SET row_json = json_set(row_json, '$.accountId', account_id, '$.uid', uid, \
-                    '$.messageId', COALESCE(json_extract(row_json, '$.messageId'), json_extract(row_json, '$.message_id'), message_id)) \
+                    CASE WHEN json_type(row_json, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, \
+                    CASE WHEN json_type(row_json, '$.message_id') IS NULL THEN COALESCE(json_extract(row_json, '$.messageId'), message_id) ELSE uid END) \
                     WHERE id BETWEEN ?1 AND ?2 AND json_valid(row_json) AND json_type(row_json) = 'object' \
                     AND (json_type(row_json, '$.accountId') IS NULL OR json_type(row_json, '$.uid') IS NULL \
-                    OR json_type(row_json, '$.messageId') IS NULL)",
+                    OR (json_type(row_json, '$.messageId') IS NULL AND json_type(row_json, '$.message_id') IS NULL))",
             }
         }
         fn next_bound(self) -> &'static str {
