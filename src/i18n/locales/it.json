@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "Impossibile raggiungere il servizio di fatturazione. Controlla la connessione.",
   "errors.cannotOpenBrowser": "Impossibile aprire il browser. Consenti i pop-up per questa app.",
   "errors.changeServerOauth": "Il cambio server non è disponibile per gli account OAuth",
-  "errors.conn.couldConnectMailServerCheck": "Impossibile connettersi al server di posta. Controlla host, porta e cifratura qui sopra e riprova.",
+  "errors.conn.couldConnectMailServerCheck": "Impossibile connettersi al server di posta. Controlla host, porta e cifratura dell'account e riprova.",
   "errors.conn.couldReachMailServerCheck": "Impossibile raggiungere il server di posta. Controlla le impostazioni qui sopra e riprova.",
   "errors.conn.problem.computerOnline": "Questo computer non è online.",
   "errors.conn.problem.portBlocked": "Nessuna risposta da {{host}}, porta {{port}}.",

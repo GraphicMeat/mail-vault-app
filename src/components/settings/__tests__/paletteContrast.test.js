@@ -28,6 +28,11 @@ for (const mode of ['dark', 'light']) {
           }
         }
       });
+      it('keeps each toast type readable on its own opaque tint', () => {
+        for (const [foreground, background] of [['danger', 'danger-tint'], ['success', 'success-tint'], ['warning', 'warning-tint'], ['accent-text', 'accent-tint']]) {
+          expect(contrast(theme[foreground], theme[background]), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5);
+        }
+      });
       it('keeps white action labels readable at rest and on hover', () => {
         for (const token of ['accent-fill', 'accent-hover', 'danger-fill', 'danger-hover']) expect(contrast('#ffffff', theme[token])).toBeGreaterThanOrEqual(4.5);
       });

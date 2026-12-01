@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "Abrechnungsdienst nicht erreichbar. Prüfe deine Internetverbindung.",
   "errors.cannotOpenBrowser": "Browser konnte nicht geöffnet werden. Erlaube Pop-ups für diese App.",
   "errors.changeServerOauth": "Serverwechsel ist für OAuth-Konten nicht verfügbar",
-  "errors.conn.couldConnectMailServerCheck": "Verbindung zum Mailserver nicht möglich. Prüfe Host, Port und Verschlüsselung oben und versuch es erneut.",
+  "errors.conn.couldConnectMailServerCheck": "Verbindung zum Mailserver nicht möglich. Prüfe Host, Port und Verschlüsselung des Kontos und versuch es erneut.",
   "errors.conn.couldReachMailServerCheck": "Mailserver nicht erreichbar. Prüfe die Einstellungen oben und versuch es erneut.",
   "errors.conn.problem.computerOnline": "Dieser Computer ist nicht online.",
   "errors.conn.problem.portBlocked": "Auf {{host}}, Port {{port}}, hat nichts geantwortet.",

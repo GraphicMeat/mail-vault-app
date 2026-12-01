@@ -328,6 +328,11 @@ body {
    (up to desktop's cap on their share of the row). */
 .mv-row__line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .mv-row__line > .mv-row__subject { flex: 1 1 auto; }
+/* Only whole chips: one that does not fit wraps onto a second line the row clips, instead of
+   showing half a box. The box is one chip tall (chips are sized in px), so the row keeps its height. */
+.mv-row__line > .local-mail-labels { flex-wrap: wrap; align-content: flex-start; height: 22px; overflow: hidden; }
+.mv-row__line .local-mail-label { min-width: 0; }
+.mv-row__line .local-mail-label > span { overflow: hidden; text-overflow: ellipsis; }
 /* The message's tags under the viewer's header, and atop its label sheet: every chip, wrapped.
    The header block pads 16px already, so they start where the subject and sender do. */
 .local-mail-labels.mv-viewer__tags { display: flex; flex-wrap: wrap; max-width: none; margin: 4px 0 0; }

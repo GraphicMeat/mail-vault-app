@@ -805,7 +805,7 @@
   "errors.composeWindowRequestInProgress": "A compose request is already in progress.",
   "errors.composeWindowSettingUnavailable": "This compose setting is unavailable.",
   "errors.changeServerOauth": "Change server is not available for OAuth accounts",
-  "errors.conn.couldConnectMailServerCheck": "Could not connect to the mail server. Check the host, port and encryption above, then try again.",
+  "errors.conn.couldConnectMailServerCheck": "Could not connect to the mail server. Check the account's host, port and encryption, then try again.",
   "errors.conn.couldReachMailServerCheck": "Could not reach the mail server. Check the settings above and try again.",
   "errors.conn.problem.computerOnline": "This computer is not online.",
   "errors.conn.problem.portBlocked": "Nothing answered on {{host}}, port {{port}}.",

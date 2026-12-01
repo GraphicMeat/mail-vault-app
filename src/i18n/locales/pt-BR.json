@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "Não foi possível acessar o serviço de cobrança. Verifique sua conexão.",
   "errors.cannotOpenBrowser": "Não foi possível abrir o navegador. Permita pop-ups para este app.",
   "errors.changeServerOauth": "A troca de servidor não está disponível para contas OAuth",
-  "errors.conn.couldConnectMailServerCheck": "Não foi possível conectar ao servidor de e-mail. Verifique host, porta e criptografia acima e tente novamente.",
+  "errors.conn.couldConnectMailServerCheck": "Não foi possível conectar ao servidor de e-mail. Verifique host, porta e criptografia da conta e tente novamente.",
   "errors.conn.couldReachMailServerCheck": "Não foi possível acessar o servidor de e-mail. Verifique as configurações acima e tente novamente.",
   "errors.conn.problem.computerOnline": "Este computador não está online.",
   "errors.conn.problem.portBlocked": "Nada respondeu em {{host}}, porta {{port}}.",

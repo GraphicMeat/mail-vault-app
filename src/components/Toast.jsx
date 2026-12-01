@@ -21,9 +21,11 @@ export function Toast({ message, type = 'error', duration = 5000, onClose }) {
   };
 
   const colors = {
-    error: 'bg-mail-danger/10 border-mail-danger/20 text-mail-danger',
-    success: 'bg-mail-success/10 border-mail-success/20 text-mail-success',
-    info: 'bg-mail-accent/10 border-mail-accent/20 text-mail-accent-text',
+    // Opaque tints: the toast floats over the message list, and a see-through
+    // ground let the rows' text run through its words.
+    error: 'bg-mail-danger-tint border-mail-danger/20 text-mail-danger',
+    success: 'bg-mail-success-tint border-mail-success/20 text-mail-success',
+    info: 'bg-mail-accent-tint border-mail-accent/20 text-mail-accent-text',
     warning: 'bg-mail-warning-tint border-mail-warning/20 text-mail-warning'
   };
   

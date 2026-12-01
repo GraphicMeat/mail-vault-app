@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "无法连接计费服务，请检查网络连接。",
   "errors.cannotOpenBrowser": "无法打开浏览器，请允许本应用弹出窗口。",
   "errors.changeServerOauth": "OAuth 账户不支持更换服务器",
-  "errors.conn.couldConnectMailServerCheck": "无法连接到邮件服务器。请检查上方的主机、端口和加密设置后重试。",
+  "errors.conn.couldConnectMailServerCheck": "无法连接到邮件服务器。请检查该账户的主机、端口和加密设置后重试。",
   "errors.conn.couldReachMailServerCheck": "无法访问邮件服务器。请检查上方设置后重试。",
   "errors.conn.problem.computerOnline": "这台电脑未联网。",
   "errors.conn.problem.portBlocked": "{{host}} 的 {{port}} 端口没有响应。",

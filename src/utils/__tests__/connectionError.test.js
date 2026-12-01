@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describeConnectionError, connectionFailureStatus } from '../connectionError';
 import { t } from '../../i18n';
 
@@ -168,6 +170,13 @@ describe('describeConnectionError on a JMAP account', () => {
 
   it('reads the code off the message when there is no errorCode', () => {
     expect(describeConnectionError('E_JMAP_NO_SUBMISSION: the server does not let a@x send').message).toBe(t('errors.jmapNoSubmission'));
+  });
+
+  it('points at no form: the generic message also shows as the main window toast', () => {
+    for (const locale of ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'zh-Hans']) {
+      const text = JSON.parse(readFileSync(resolve(process.cwd(), `src/i18n/locales/${locale}.json`), 'utf8'))['errors.conn.couldConnectMailServerCheck'];
+      expect(text, locale).not.toMatch(/\babove\b|\boben\b|de arriba|ci-dessus|qui sopra|上の|위의|acima|上方/);
+    }
   });
 
   it('leaves a JMAP code it has no words for to the generic rules', () => {

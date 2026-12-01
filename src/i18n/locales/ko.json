@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "결제 서비스에 연결할 수 없습니다. 인터넷 연결을 확인하세요.",
   "errors.cannotOpenBrowser": "브라우저를 열 수 없습니다. 이 앱의 팝업을 허용하세요.",
   "errors.changeServerOauth": "OAuth 계정에서는 서버 변경을 사용할 수 없습니다",
-  "errors.conn.couldConnectMailServerCheck": "메일 서버에 연결할 수 없습니다. 위의 호스트, 포트, 암호화를 확인한 뒤 다시 시도하세요.",
+  "errors.conn.couldConnectMailServerCheck": "메일 서버에 연결할 수 없습니다. 계정의 호스트, 포트, 암호화를 확인한 뒤 다시 시도하세요.",
   "errors.conn.couldReachMailServerCheck": "메일 서버에 접속할 수 없습니다. 위 설정을 확인한 뒤 다시 시도하세요.",
   "errors.conn.problem.computerOnline": "이 컴퓨터가 오프라인 상태입니다.",
   "errors.conn.problem.portBlocked": "{{host}}의 {{port}} 포트에서 응답이 없습니다.",

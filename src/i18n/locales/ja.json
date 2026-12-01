@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "課金サービスに接続できませんでした。インターネット接続を確認してください。",
   "errors.cannotOpenBrowser": "ブラウザーを開けませんでした。このアプリのポップアップを許可してください。",
   "errors.changeServerOauth": "OAuth アカウントではサーバー変更を利用できません",
-  "errors.conn.couldConnectMailServerCheck": "メールサーバーに接続できませんでした。上のホスト・ポート・暗号化を確認して再試行してください。",
+  "errors.conn.couldConnectMailServerCheck": "メールサーバーに接続できませんでした。アカウントのホスト・ポート・暗号化を確認して再試行してください。",
   "errors.conn.couldReachMailServerCheck": "メールサーバーに到達できませんでした。上の設定を確認して再試行してください。",
   "errors.conn.problem.computerOnline": "このコンピューターはオンラインではありません。",
   "errors.conn.problem.portBlocked": "{{host}} のポート {{port}} から応答がありませんでした。",

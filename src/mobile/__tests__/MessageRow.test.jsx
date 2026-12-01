@@ -177,3 +177,20 @@ describe('mobile wrappers supply mobile defaults to the shared cores', () => {
     expect(formatEmailDate(NaN, now)).toBe('');
   });
 });
+
+// On a narrow phone the subject line cannot fit every tag: a chip that does not fit whole wraps
+// onto a second line the row clips, so no chip shows cut in half, and the line keeps its height.
+describe('MessageRow tag chips', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/mobile/mobile.css'), 'utf8');
+  it('shows only whole chips on the subject line', () => {
+    const rule = css.match(/\.mv-row__line > \.local-mail-labels \{([^}]*)\}/);
+    expect(rule, 'subject-line chip rule').not.toBeNull();
+    expect(rule[1]).toMatch(/flex-wrap: wrap/);
+    expect(rule[1]).toMatch(/height: 22px/);
+    expect(rule[1]).toMatch(/overflow: hidden/);
+  });
+  it('lets a lone chip wider than the line shorten its name instead of clipping its box', () => {
+    expect(css).toMatch(/\.mv-row__line \.local-mail-label \{[^}]*min-width: 0/);
+    expect(css).toMatch(/\.mv-row__line \.local-mail-label > span \{[^}]*text-overflow: ellipsis/);
+  });
+});

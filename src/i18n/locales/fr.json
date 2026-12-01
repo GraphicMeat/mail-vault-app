@@ -794,7 +794,7 @@
   "errors.billingUnreachable": "Impossible de joindre le service de facturation. Vérifiez votre connexion.",
   "errors.cannotOpenBrowser": "Impossible d'ouvrir le navigateur. Autorisez les pop-ups pour cette app.",
   "errors.changeServerOauth": "Le changement de serveur n'est pas disponible pour les comptes OAuth",
-  "errors.conn.couldConnectMailServerCheck": "Connexion au serveur de messagerie impossible. Vérifiez l'hôte, le port et le chiffrement ci-dessus, puis réessayez.",
+  "errors.conn.couldConnectMailServerCheck": "Connexion au serveur de messagerie impossible. Vérifiez l'hôte, le port et le chiffrement du compte, puis réessayez.",
   "errors.conn.couldReachMailServerCheck": "Impossible de joindre le serveur de messagerie. Vérifiez les paramètres ci-dessus et réessayez.",
   "errors.conn.problem.computerOnline": "Cet ordinateur n'est pas connecté.",
   "errors.conn.problem.portBlocked": "Rien n'a répondu sur {{host}}, port {{port}}.",
