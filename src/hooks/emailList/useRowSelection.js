@@ -24,8 +24,13 @@ export function useRowSelection({ threadedDisplay, setEmailsSelected, selectedEm
     selectionAnchorRef.current = target;
   }, [selKey, setEmailsSelected]);
   const checkEmailRow = useCallback((uid, accountId, mailbox, shiftKey) => {
-    const email = { uid, _accountId: accountId || undefined, _mailbox: mailbox || undefined };
-    checkRows([email], !useMailStore.getState().selectedEmailIds.has(selKey(email)), shiftKey);
+    const bare = { uid, _accountId: accountId || undefined, _mailbox: mailbox || undefined };
+    // The row on screen, not the bare key: a saved view's or a search's rows
+    // are not in the mail store's pool, and a bare key snapshots to a hint
+    // with no Message-ID that a Delete everywhere is refused for.
+    const key = selKey(bare);
+    const email = emailsInRowRange(rowsRef.current, key, key, selKey)?.find(e => selKey(e) === key) || bare;
+    checkRows([email], !useMailStore.getState().selectedEmailIds.has(key), shiftKey);
   }, [checkRows, selKey]);
   useEffect(() => { if (selectedEmailIds.size === 0) selectionAnchorRef.current = null; }, [selectedEmailIds]);
   useEffect(() => { selectionAnchorRef.current = null; }, [activeAccountId, activeMailbox]);

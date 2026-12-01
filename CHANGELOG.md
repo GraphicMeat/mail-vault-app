@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: in a saved view or a search, emails ticked one by one with their checkboxes and then deleted everywhere could fail with "2 email(s) failed" and stay on screen. Their ticks now carry what proves the email, so Delete everywhere removes them.
 - Fixed: on a JMAP account such as Fastmail, Look for aliases said "Google did not allow the lookup" when the server would not share its address list, which happens with an API token that lacks Submission access. It now names your mail server and says what the token needs, and suggests the addresses found in your mail instead of none.
 - Added: an account under Other / Custom can sign in with a user name, such as `ian`, instead of an email address, for a server like Dovecot that logs you in that way. Enter the server settings by hand, and optionally the address your mail is sent from, which becomes the account's default From; leave it empty to only keep mail. Sending from such an account with no address says so before anything goes, with an Add an address button that opens Settings > Accounts > Aliases for it, ready to type one; the first address added there becomes the default From.
 - Fixed: an email you sent could show twice in Sent and in its thread, though it went out once. When saving the copy to Sent on the server lost its connection, MailVault kept its own copy, and Gmail's copy of the same email was added next to it. Once the server's copy is synced, MailVault's copy is now removed. Copies already doubled are cleaned up on the next sync of Sent.
