@@ -3,7 +3,7 @@ import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { useAccountStore } from '../../stores/accountStore';
 import { useMailStore } from '../../stores/mailStore';
-import { resolveEmailLocation, emailScopeKey, spansMailboxes, rowKey, selectionKey, inLocalFolder } from '../../stores/slices/unifiedHelpers';
+import { resolveEmailLocation, emailScopeKey, selectionKey, inLocalFolder } from '../../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../../utils/quickActionFacts';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -134,7 +134,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
       // message in a spanning view.
       try {
         const opened = useMailStore.getState();
-        const selectionId = rowKey(initialEmail, spansMailboxes(opened));
+        const selectionId = selectionKey(initialEmail, opened);
         const selection = selectEmail(selectionId, initialEmail.source || 'server');
         selectionOwnership.current = {
           generation: getSelectionGeneration(),

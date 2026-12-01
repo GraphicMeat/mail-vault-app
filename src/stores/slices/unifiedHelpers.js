@@ -426,33 +426,26 @@ export function _parseSelKey(key) {
 }
 
 // ── The OPEN message ───────────────────────────────────────────────────────
-// `selectedEmailId` names one row. In a single-folder list a uid does that; in
-// a list spanning mailboxes it does not, so the id is the full key there. Every
-// reader has to ask the same question, or one of them silently never matches —
+// `selectedEmailId` names one row, by the same full key in every list. Every
+// reader has to ask the same question, or one of them silently never matches,
 // which is how j/k navigation came to do nothing in the unified inbox while the
 // row highlight worked fine.
-export function rowKey(email, spans) {
-  return spans ? _selKey(email) : email.uid;
+export function rowKey(email, spans) { // eslint-disable-line no-unused-vars
+  // One shape in every list: a row that names its account (every row does,
+  // since the store boundary stamps them) is keyed by account, folder and uid.
+  return _selKey(email);
 }
 
 // ── The selection key ──────────────────────────────────────────────────────
-// What the checkbox writes and every bulk workflow reads back. A list spanning
-// mailboxes keys by account, folder and uid. A single folder's list keys by
-// bare uid — except for a row it merged in from ANOTHER folder (a Sent copy in
-// the INBOX list, which carries `_fromSentFolder` / `_mailbox`), which gets
-// the full key: INBOX's own message under that number is a different message,
-// and a bare uid cannot say which of the two was ticked. A map keyed by bare
-// uid let the Sent copy win that collision, and a delete aimed at the folder's
-// own message deleted the Sent one.
+// What the checkbox writes and every bulk workflow reads back: account, folder
+// and uid, in every list. A bare uid named no folder: a Sent copy merged into
+// the INBOX list collided with INBOX's own message under that number, and a
+// selection keyed by it snapshotted no identity, so Delete everywhere was
+// refused. Only a row that cannot be placed at all falls back to its uid.
 export function selectionKey(email, state) {
   const loc = resolveEmailLocation(email, state);
-  if (spansMailboxes(state)) {
-    if (loc) return _selKey({ _accountId: loc.accountId, _mailbox: loc.mailbox, uid: email.uid });
-    return email._accountId ? _selKey(email) : email.uid;
-  }
-  if (!loc) return email._accountId ? _selKey(email) : email.uid;
-  if (loc.accountId === state.activeAccountId && loc.mailbox === state.activeMailbox) return email.uid;
-  return _selKey({ _accountId: loc.accountId, _mailbox: loc.mailbox, uid: email.uid });
+  if (loc) return _selKey({ _accountId: loc.accountId, _mailbox: loc.mailbox, uid: email.uid });
+  return _selKey(email);
 }
 
 /**
@@ -494,10 +487,12 @@ const listTime = e => e?._ts ?? (new Date(e?.date || e?.internalDate || 0).getTi
  * the next newer one. With no open email, or no date to place it by, it
  * starts at the top.
  */
-export function stepThroughList(rows, currentId, spans, delta, openEmail = null) {
+export function stepThroughList(rows, currentId, keyOf, delta, openEmail = null) {
   if (!rows?.length) return null;
   const clamp = i => rows[Math.min(Math.max(i, 0), rows.length - 1)] ?? null;
-  const idx = rows.findIndex(e => rowKey(e, spans) === currentId);
+  // `keyOf` is the caller's selectionKey; a stamped row keys the same by rowKey.
+  const key = typeof keyOf === 'function' ? keyOf : rowKey;
+  const idx = rows.findIndex(e => key(e) === currentId);
   if (idx !== -1) return clamp(idx + delta);
   const at = openEmail ? listTime(openEmail) : 0;
   if (!at) return rows[0];

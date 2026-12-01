@@ -633,7 +633,13 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       // its absence is "unproven", never "complete". Same for one snapshotted
       // from an unproven state — this restores the claim, it cannot invent one.
       serverUids: restored.serverUids ?? NO_SERVER_UIDS,
-      selectedEmailId: restored.selectedUid || null,
+      // A descriptor written before every key named its folder holds a bare
+      // uid: read it as a row of the folder it describes.
+      selectedEmailId: restored.selectedUid == null || restored.selectedUid === ''
+        ? null
+        : _parseSelKey(restored.selectedUid).accountId
+          ? restored.selectedUid
+          : _selKey({ _accountId: accountId, _mailbox: restoredFolder, uid: restored.selectedUid }),
       selectedEmail: null,
       selectedEmailSource: null,
       selectedThread: null,

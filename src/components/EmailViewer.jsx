@@ -49,7 +49,7 @@ import { TrackerAlertIcon } from './TrackerAlertIcon';
 import { remoteAllowed, scanForFrame, scanHead, refusalHead, getCachedTrackers, getCachedAlerts, LINK_ALERT_STYLE } from '../services/bodyScan';
 import { ExternalContentBar } from './email/ExternalContentBar';
 import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
-import { emailScopeKey, selectionKey, spansMailboxes, rowKey, resolveEmailLocation, inLocalFolder, vaultHas } from '../stores/slices/unifiedHelpers';
+import { emailScopeKey, selectionKey, resolveEmailLocation, inLocalFolder, vaultHas } from '../stores/slices/unifiedHelpers';
 import { isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { viewportShift } from '../hooks/useViewportShift';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -917,7 +917,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 <button
                   data-testid="email-body-retry"
                   // A bare uid names no message in a spanning view.
-                  onClick={() => selectEmail(rowKey(selectedEmail, spansMailboxes(useMailStore.getState())), 'server')}
+                  onClick={() => selectEmail(selectionKey(selectedEmail, useMailStore.getState()), 'server')}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-mail-text bg-mail-bg
                             border border-mail-border rounded-lg hover:bg-mail-surface-hover transition-colors"
                 >

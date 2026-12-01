@@ -4,7 +4,7 @@
 // the row asks for that one. Keyed by emailScopeKey, the key the reader and
 // every row already agree on.
 import { useMailStore } from '../../stores/mailStore';
-import { emailScopeKey, rowKey, spansMailboxes } from '../../stores/slices/unifiedHelpers';
+import { emailScopeKey, selectionKey } from '../../stores/slices/unifiedHelpers';
 
 let reader = null;
 const watchers = new Set();
@@ -19,7 +19,7 @@ export function registerReaderWindow(entry) {
 // What a row click does: the same selection, by the same key.
 function selectRow(email) {
   const state = useMailStore.getState();
-  return state.selectEmail(rowKey(email, spansMailboxes(state)), email.source, email._mailbox, null, email);
+  return state.selectEmail(selectionKey(email, state), email.source, email._mailbox, null, email);
 }
 
 /**

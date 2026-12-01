@@ -80,7 +80,7 @@ describe('ensureIdentity', () => {
 });
 
 // ── Which lists span more than one mailbox ─────────────────────────────────
-import { spansMailboxes } from '../unifiedHelpers';
+import { spansMailboxes, rowKey } from '../unifiedHelpers';
 
 // What the checkbox writes and every bulk workflow reads. A single folder's
 // list keys by bare uid — except for a row it merged in from ANOTHER folder
@@ -90,9 +90,19 @@ import { spansMailboxes } from '../unifiedHelpers';
 describe('selectionKey', () => {
   const single = { activeMailbox: 'INBOX', activeAccountId: 'a1', getSentMailboxPath: () => 'Sent' };
 
-  it('keys a row of the folder on screen by its bare uid', () => {
-    expect(selectionKey({ uid: 7 }, single)).toBe(7);
-    expect(selectionKey({ uid: 7, _mailbox: 'INBOX' }, single)).toBe(7);
+  // One key shape everywhere: a bare uid names no account or folder, and a
+  // selection snapshotted from it proved nothing to a Delete everywhere.
+  it('keys a row of the folder on screen by account, folder and uid', () => {
+    const full = _selKey({ _accountId: 'a1', _mailbox: 'INBOX', uid: 7 });
+    expect(selectionKey({ uid: 7 }, single)).toBe(full);
+    expect(selectionKey({ uid: 7, _mailbox: 'INBOX' }, single)).toBe(full);
+    expect(selectionKey({ uid: 7, accountId: 'a1', mailbox: 'INBOX' }, single)).toBe(full);
+  });
+
+  it('rowKey names the open row by account, folder and uid in any list', () => {
+    const r = { uid: 7, _accountId: 'a1', _mailbox: 'INBOX' };
+    expect(rowKey(r, false)).toBe(_selKey(r));
+    expect(rowKey(r, true)).toBe(_selKey(r));
   });
 
   it('keeps a foreign account row composite even when it shares the active folder name', () => {

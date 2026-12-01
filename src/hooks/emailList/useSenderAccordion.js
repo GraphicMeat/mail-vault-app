@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { rowKey, spansMailboxes } from '../../stores/slices/unifiedHelpers';
+import { selectionKey } from '../../stores/slices/unifiedHelpers';
 import { useMailStore } from '../../stores/mailStore';
 
 export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping, selectEmailRow }) {
@@ -87,7 +87,7 @@ export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping
             const sender = groups.find(s => s.senderEmail === fr.senderEmail);
             const topic = sender?.topics.find(t => `${fr.senderEmail}-${t.topicId}` === fr.topicKey);
             const email = topic?.emails.find(e => e.uid === fr.emailUid);
-            if (email) selectEmailRow(rowKey(email, spansMailboxes(useMailStore.getState())), email);
+            if (email) selectEmailRow(selectionKey(email, useMailStore.getState()), email);
           }
         }
       }

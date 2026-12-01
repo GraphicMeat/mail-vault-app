@@ -499,9 +499,8 @@ function actionLocation(email, state) {
 
 function actionSelectionKey(email, state) {
   const location = actionLocation(email, state);
-  if (!location) return email?._accountId ? `${email._accountId}:${email._mailbox ?? ''}:${email.uid}` : email?.uid;
-  const spans = state.activeMailbox === 'UNIFIED' || !!state.mailboxScope;
-  if (!spans && location.accountId === state.activeAccountId && location.mailbox === state.activeMailbox) return email.uid;
+  // The same key shape selectionKey writes: account, folder and uid, always.
+  if (!location) return email?._accountId ? `${email._accountId}:${email._mailbox ?? ''}:${email.uid}` : `${email?.uid}`;
   return `${location.accountId}:${location.mailbox}:${email.uid}`;
 }
 

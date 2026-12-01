@@ -5,7 +5,7 @@ import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useSyncStore } from '../stores/syncStore';
-import { selectionKey, rowKey, spansMailboxes, emailScopeKey, resolveEmailLocation, viewOwnAddresses } from '../stores/slices/unifiedHelpers';
+import { selectionKey, emailScopeKey, resolveEmailLocation, viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
@@ -1097,7 +1097,7 @@ function EmailListComponent({ stacked = false }) {
                           // stamped `_mailbox` is the answer.
                           const mailbox = item.email._mailbox
                             || (item.email._fromSentFolder ? getSentMailboxPath(item.email._accountId || item.email._srcAccountId) : null);
-                          selectEmailRow(rowKey(item.email, spansMailboxes(useMailStore.getState())), item.email, mailbox);
+                          selectEmailRow(selectionKey(item.email, useMailStore.getState()), item.email, mailbox);
                           if (layoutMode !== 'three-column') {
                             setExpandedEmail(expandedEmail === selKey(item.email) ? null : selKey(item.email));
                           }

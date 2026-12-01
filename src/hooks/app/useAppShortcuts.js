@@ -2,7 +2,7 @@ import { useT } from '../../i18n/index.js';
 import { currentListView } from '../../stores/viewStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useMailStore } from '../../stores/mailStore';
-import { rowKey, spansMailboxes, stepThroughList, viewId } from '../../stores/slices/unifiedHelpers';
+import { selectionKey, stepThroughList, viewId } from '../../stores/slices/unifiedHelpers';
 import { filterUnread } from '../../utils/emailParser';
 import { useKeyboardShortcuts } from '../useKeyboardShortcuts';
 import { openActiveReply } from '../../utils/composeOpener';
@@ -24,8 +24,9 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
   // the store still holds every loaded message, so navigating the raw
   // sortedEmails would select rows that aren't on screen.
   //
-  // Every comparison goes through rowKey. Comparing the open message's id to a
-  // bare `e.uid` is what made this do nothing at all in the unified inbox.
+  // Every comparison goes through selectionKey, the key selectEmail writes.
+  // Comparing the open message's id to a bare `e.uid` is what made this do
+  // nothing at all in the unified inbox.
   const step = (delta) => {
     if (currentListView() === 'explorer' && useSettingsStore.getState().viewStyle !== 'chat') {
       window.dispatchEvent(new CustomEvent('mailvault:explorer-step', { detail: delta }));
@@ -33,8 +34,7 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     }
     const state = useMailStore.getState();
     const { sortedEmails, selectedEmailId, selectedEmail, selectEmail, unreadOnly, unreadKeep } = state;
-    const spans = spansMailboxes(state);
-    const keyOf = (e) => rowKey(e, spans);
+    const keyOf = (e) => selectionKey(e, state);
     const visible = filterUnread(sortedEmails, unreadOnly, selectedEmailId, keyOf, unreadKeep);
     // The open email places the step when the list no longer shows it. Not
     // matched by key: a body fetched from the server carries no _accountId.
@@ -42,7 +42,7 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     // the place, so the step does not start again from the top of the list.
     const anchor = state.readerAnchor?.view === viewId(state) ? state.readerAnchor.email : null;
     const open = selectedEmail || state.selectedThread?.lastEmail || anchor || null;
-    const target = stepThroughList(visible, selectedEmailId, spans, delta, open);
+    const target = stepThroughList(visible, selectedEmailId, keyOf, delta, open);
     if (target) selectEmail(keyOf(target));
   };
 
@@ -96,8 +96,8 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
       }
     },
     // selectedEmailId IS the selection key in every view (see selectEmail's
-    // rowKey write), which is exactly what the toggle wants: a bare uid in a
-    // single folder's list, the full key in one that spans mailboxes.
+    // selectionKey write), which is exactly what the toggle wants: account,
+    // folder and uid.
     toggleStar: () => {
       // On the key this actually spends: with only `selectedEmail` set, the
       // old test passed and `null` went to toggleFlagged, which resolves

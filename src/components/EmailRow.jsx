@@ -9,7 +9,7 @@ import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
 import { getCachedAlerts } from '../services/bodyScan';
 import { useMailStore } from '../stores/mailStore';
-import { emailScopeKey, selectionKey, spansMailboxes, rowKey } from '../stores/slices/unifiedHelpers';
+import { emailScopeKey, selectionKey } from '../stores/slices/unifiedHelpers';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
 import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon } from './SenderAlertIcon';
@@ -206,7 +206,7 @@ function RowDate({ email }) {
 function openRow(email, onSelect) {
   // The row's own message rides along so a caller can hand one stable
   // callback to every row instead of a closure per row.
-  onSelect(rowKey(email, spansMailboxes(useMailStore.getState())), email.source, email._mailbox, email);
+  onSelect(selectionKey(email, useMailStore.getState()), email.source, email._mailbox, email);
 }
 
 // The second click of a double click opens nothing: the first already did,
