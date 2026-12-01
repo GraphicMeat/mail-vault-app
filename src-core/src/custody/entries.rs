@@ -314,7 +314,7 @@ mod tests {
         let (_t, c) = store();
         upsert(&c, "a", "Old", &[json!({"uid": 4, "message_id": "<n@n>", "nativeIdentity": {"stale": true}}), json!({"uid": 5})]).unwrap();
         let rows = parsed(&c, "a", "Old");
-        assert_eq!(rows[0], json!({"uid": 4, "message_id": "<n@n>", "accountId": "a", "mailbox": "Old", "messageId": "<n@n>"}));
+        assert_eq!(rows[0], json!({"uid": 4, "message_id": "<n@n>", "accountId": "a", "mailbox": "Old"}));
         assert!(rows[1]["messageId"].is_null() && rows[1].as_object().unwrap().contains_key("messageId"));
         rename_mailbox(&c, "a", "Old", "New").unwrap();
         assert!(parsed(&c, "a", "New").iter().all(|row| row["mailbox"] == "New"));

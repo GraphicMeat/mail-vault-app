@@ -134,7 +134,12 @@ pub fn stored_fields(row: &mut Value, account: &str, mailbox: &str) {
     let message_id = message_id_of(object).map(str::to_owned);
     object.insert("accountId".into(), account.into());
     object.insert("mailbox".into(), mailbox.into());
-    object.insert("messageId".into(), message_id.map_or(Value::Null, Value::String));
+    // A row stored with the snake-case key keeps only that one: readers that
+    // accept both spellings (`#[serde(alias = "message_id")]`) see two keys as
+    // a duplicate field and drop the row. Read-time stamping adds `messageId`.
+    if !object.contains_key("message_id") {
+        object.insert("messageId".into(), message_id.map_or(Value::Null, Value::String));
+    }
 }
 
 /// Does `row` carry everything a delete needs to name its message?
@@ -373,7 +378,7 @@ mod tests {
     fn stored_fields_write_the_four_and_drop_the_volatile_keys() {
         let mut row = json!({"uid": 4, "message_id": "<s@s>", "nativeIdentity": {}, "_nativeIdentity": {}, "identityPending": true});
         stored_fields(&mut row, "acc", "INBOX");
-        assert_eq!(row, json!({"uid": 4, "message_id": "<s@s>", "accountId": "acc", "mailbox": "INBOX", "messageId": "<s@s>"}));
+        assert_eq!(row, json!({"uid": 4, "message_id": "<s@s>", "accountId": "acc", "mailbox": "INBOX"}));
     }
 
     #[test]
@@ -426,14 +431,22 @@ mod tests {
                 assert_eq!(row["accountId"], "acc");
                 assert_eq!(row["mailbox"], "INBOX");
                 assert_eq!(row["uid"], uid);
-                assert!(row.as_object().unwrap().contains_key("messageId"));
-                if uid % 2 == 0 { assert_eq!(row["messageId"], format!("<m{uid}@x>")); } else { assert!(row["messageId"].is_null()); }
+                // Every row names its Message-ID once: a snake-case key stays the
+                // only one, a row without one gains `messageId: null`.
+                if uid % 2 == 0 {
+                    assert_eq!(row["message_id"], format!("<m{uid}@x>"));
+                    assert!(!row.as_object().unwrap().contains_key("messageId"));
+                } else {
+                    assert!(row.as_object().unwrap().contains_key("messageId"));
+                    assert!(row["messageId"].is_null());
+                }
             }
             assert_eq!(header(&c, 9999), Value::String("not json".into()), "a malformed row is skipped, never aborts");
             while migrate::unit(&c, Table::VaultEntries).unwrap().is_some() {}
             let entry: String = c.query_row("SELECT entry_json FROM vault_entries WHERE uid = 2", [], |r| r.get(0)).unwrap();
             let entry: Value = serde_json::from_str(&entry).unwrap();
-            assert_eq!((entry["mailbox"].as_str(), entry["messageId"].as_str()), (Some("Archive"), Some("<m2@x>")));
+            assert_eq!((entry["mailbox"].as_str(), entry["message_id"].as_str()), (Some("Archive"), Some("<m2@x>")));
+            assert!(!entry.as_object().unwrap().contains_key("messageId"), "one Message-ID key per stored row");
         }
 
         #[test]
