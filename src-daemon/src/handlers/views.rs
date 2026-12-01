@@ -623,6 +623,15 @@ struct Member {
     origin: Option<Value>,
     #[serde(rename = "_localOnlyFolder", skip_serializing_if = "std::ops::Not::not")]
     local_only_folder: bool,
+    /// The row identity its rendered row carries (`row_identity::stamp`):
+    /// a vault hit's folder generation is pending (`null` + `identityPending`),
+    /// a local-only one carries `localIdentity` instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_identity: Option<Value>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    identity_pending: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_identity: Option<Value>,
 }
 
 /// Every message a view finds, walked page by page past the index's
@@ -691,6 +700,9 @@ fn members_of(
                         server_absent: field("serverAbsent"),
                         origin: field("_origin"),
                         local_only_folder: row.get("_localOnlyFolder").and_then(Value::as_bool) == Some(true),
+                        native_identity: field("nativeIdentity"),
+                        identity_pending: row.get("identityPending").and_then(Value::as_bool) == Some(true),
+                        local_identity: field("localIdentity"),
                     });
                 }
             }
@@ -2533,6 +2545,11 @@ mod tests {
         assert_eq!(of(4)["isArchived"], true, "{out}");
         assert_eq!(of(5)["source"], "local", "{out}");
         assert!(of(5).get("serverDeleted").is_none(), "{out}");
+        // Each member names its message the way its rendered row does.
+        assert!(of(4)["localIdentity"].is_object() && of(4).get("nativeIdentity").is_none(), "{out}");
+        assert!(of(5)["nativeIdentity"].is_null() && of(5)["identityPending"] == true, "{out}");
+        assert_eq!(of(5)["messageId"], "<five@x.test>", "{out}");
+        assert!(mailvault_core::row_identity::is_complete(&shown["rows"][0]), "{shown}");
     }
 
     /// Two accounts, each with an inbox, its own sent folder under its own

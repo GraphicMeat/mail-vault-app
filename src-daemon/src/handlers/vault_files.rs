@@ -299,7 +299,12 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                     let rows = registry_read(&state, stamp, &account_id, &mailbox, |root| {
                         state.vault_registry.light_rows(root, &account_id, &mailbox, uids.as_deref())
                     });
-                    rows.map_or(Value::Null, Value::Array)
+                    // Vault copies name their message; the folder generation
+                    // they were stored under is not known, so it is pending.
+                    rows.map_or(Value::Null, |mut rows| {
+                        mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &mailbox, None);
+                        Value::Array(rows)
+                    })
                 })
                 .await,
             )
@@ -1108,6 +1113,8 @@ mod tests {
         assert_eq!(rows[0]["subject"], json!("hi"));
         assert_eq!(rows[0]["isArchived"], json!(false));
         assert!(rows[0].get("text").is_none(), "light rows carry no body");
+        assert!(mailvault_core::row_identity::is_complete(&rows[0]), "{}", rows[0]);
+        assert_eq!((rows[0]["accountId"].as_str(), rows[0]["mailbox"].as_str()), (Some("acc"), Some("INBOX")));
 
         for params in [json!({"accountId": "acc", "mailbox": "INBOX"}), json!({"accountId": "acc", "mailbox": "INBOX", "uids": null})] {
             let rows = call(&s, "vault_light_rows", params).await.result.unwrap();

@@ -1138,6 +1138,7 @@ async fn run_server_lane(
                         .and_then(|(emails, exists, identity)| {
                             let mut rows = server_rows(emails, &account_id, &job.mailbox, has_attachments)?;
                             for row in &mut rows { row["_nativeIdentity"] = json!(identity); }
+                            mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &job.mailbox, Some(&identity));
                             Ok((rows, u64::from(exists)))
                         })
                 } else {
@@ -1168,6 +1169,7 @@ async fn run_server_lane(
                                 let mut rows = server_rows(emails, &account_id, &mailbox, has_attachments)?;
                                 let identity = mailvault_core::imap::NativeHeaderIdentity::new(&config, &account_id, &mailbox, validity);
                                 for row in &mut rows { row["_nativeIdentity"] = json!(identity); }
+                                mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &mailbox, Some(&identity));
                                 Ok(((rows, u64::from(exists)), session, Some(mailbox)))
                             }
                         })
@@ -1424,6 +1426,12 @@ pub(crate) fn stamp_local_row(
             }
         }
     }
+    // A vault hit names its message too. Its folder generation is not known
+    // here (the vault copy may predate the folder's current UIDVALIDITY), so a
+    // server copy's row is pending: the delete proves it by its Message-ID
+    // against the live folder. A local-only copy carries its local identity.
+    let folder = row.get("_mailbox").and_then(Value::as_str).unwrap_or(vault_dir).to_owned();
+    let _ = mailvault_core::row_identity::stamp(row, account_id, &folder, None);
 }
 
 fn failure(account_id: &str, mailbox: &str, code: &str) -> SearchFailure {
@@ -2925,6 +2933,8 @@ mod tests {
             assert_eq!(row["_localOnlyFolder"], true);
             assert_eq!(row["_mailbox"], mailbox);
             assert_eq!(row["vaultDir"], mailbox);
+            assert!(mailvault_core::row_identity::is_complete(row), "{row}");
+            assert!(row["localIdentity"].is_object(), "{row}");
         }
     }
 
@@ -2955,6 +2965,10 @@ mod tests {
             .unwrap();
         assert_eq!(row["_mailbox"], "Archive", "{row}");
         assert!(row.get("_localOnlyFolder").is_none(), "{row}");
+        // A vault hit of a server folder names its message and leaves the
+        // folder's generation to the delete's live proof.
+        assert!(mailvault_core::row_identity::is_complete(row), "{row}");
+        assert_eq!((row["accountId"].as_str(), row["mailbox"].as_str(), row["identityPending"].as_bool()), (Some("acct"), Some("Archive"), Some(true)), "{row}");
     }
 
     /// A folder kept only on this computer (MBOX import mode 3) that the app
@@ -2980,6 +2994,8 @@ mod tests {
         assert_eq!(row["_mailbox"], name);
         assert_eq!(row["vaultDir"], "MBOX_import_2026-09-29");
         assert!(row.get("_localOnlyFolder").is_none(), "{row}");
+        assert!(mailvault_core::row_identity::is_complete(row), "a search hit names its message: {row}");
+        assert_eq!(row["mailbox"], name);
     }
 
     #[test]

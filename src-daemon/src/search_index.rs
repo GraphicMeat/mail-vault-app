@@ -1131,6 +1131,8 @@ pub fn rows_reply(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: 
             obj.insert("uid".into(), (*uid).into());
             obj.insert("isArchived".into(), flags.iter().any(|f| f == "archived").into());
             obj.insert("flags".into(), serde_json::json!(flags));
+            // A vault row names its message; its generation is pending.
+            let _ = mailvault_core::row_identity::stamp(&mut row, account_id, mailbox, None);
             rows.push(row);
         }
         Ok(rows)
@@ -2306,6 +2308,7 @@ mod tests {
         assert_eq!(rows[0]["subject"], "Budget");
         assert_eq!(rows[0]["hasAttachments"], true);
         assert_eq!(rows[0]["isArchived"], true, "from the current name, not the parse-time value");
+        assert!(mailvault_core::row_identity::is_complete(&rows[0]), "a vault row names its message: {}", rows[0]);
         let flags: Vec<String> = rows[0]["flags"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect();
         assert!(flags.iter().any(|f| f == "\\Seen") && flags.iter().any(|f| f == "archived"), "{flags:?}");
         // The mailbox argument is the server path; the index keys by the sanitized dir.

@@ -226,10 +226,14 @@ macro_rules! req {
 /// The list's first page (`load_email_cache_partial`, a JSON text) with each
 /// row's preview line from the search index (`search_index::attach_snippets`).
 /// Text that does not parse goes back untouched.
+/// The list read's rows with their preview lines, each stamped with its
+/// identity (`row_identity`): account, folder, uid, Message-ID and the
+/// folder generation the envelope records.
 fn with_snippets(state: &DaemonState, account_id: &str, mailbox: &str, text: String) -> String {
     let Ok(mut entry) = serde_json::from_str::<Value>(&text) else { return text };
     let Some(rows) = entry.get_mut("emails").and_then(Value::as_array_mut) else { return text };
     crate::search_index::attach_snippets(&state.search_index, account_id, mailbox, rows);
+    mailvault_core::row_identity::stamp_envelope(&mut entry, account_id, mailbox);
     serde_json::to_string(&entry).unwrap_or(text)
 }
 
@@ -321,8 +325,22 @@ pub(crate) async fn native_header_seed(state: &Arc<DaemonState>, account_id: &st
 }
 
 pub(crate) fn with_native_expectation(mut batch: Value, expected: Option<Value>) -> Value {
+    stamp_live_batch(&mut batch);
     if let Some(expected) = expected { batch["nativeExpectedIdentity"] = expected; }
     batch
+}
+
+/// A live fetch's rows (`emails`, or Graph's `headers`) stamped with the
+/// batch's own generation (`row_identity`), which names their account and
+/// folder. A batch without one is left as it came.
+pub(crate) fn stamp_live_batch(batch: &mut Value) {
+    let Some(identity) = batch.get("nativeIdentity").and_then(|v| serde_json::from_value::<mailvault_core::imap::NativeHeaderIdentity>(v.clone()).ok()) else { return };
+    if identity.account_id.is_empty() || identity.mailbox.is_empty() { return; }
+    for key in ["emails", "headers"] {
+        if let Some(rows) = batch.get_mut(key).and_then(Value::as_array_mut) {
+            mailvault_core::row_identity::stamp_all(rows, &identity.account_id, &identity.mailbox, Some(&identity));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -390,7 +408,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 blocking(move || -> Result<Value, String> {
                     let order = header_order(&vault_root(&state)?, &account_id, &mailbox);
                     daemon_custody::with_conn(&state, |c| sql_cache::load_headers(c, &account_id, &mailbox, None, order))
-                        .map(|v| v.map_or(Value::Null, Value::String))
+                        .map(|v| v.map_or(Value::Null, |t| Value::String(mailvault_core::row_identity::stamp_envelope_text(t, &account_id, &mailbox))))
                 })
                 .await
                 .and_then(|r| r),
@@ -454,12 +472,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 id,
                 blocking(move || -> Result<Value, String> {
                     vault_root(&state)?;
-                    let (mut rows, meta) = daemon_custody::with_conn(&state, |c| {
+                    let (mut rows, meta, identity) = daemon_custody::with_conn(&state, |c| {
                         let rows = sql_cache::load_by_uids(c, &account_id, &mailbox, &uids)?;
                         let meta = if envelope { sql_cache::load_meta(c, &account_id, &mailbox)? } else { None };
-                        Ok((rows, meta))
+                        // A damaged owner marks the rows pending; it never fails the read.
+                        let identity = sql_cache::native_identity(c, &account_id, &mailbox).ok().flatten();
+                        Ok((rows, meta, identity))
                     })?;
                     crate::search_index::attach_snippets(&state.search_index, &account_id, &mailbox, &mut rows);
+                    mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &mailbox, identity.as_ref());
                     if !envelope { return Ok(Value::Array(rows)); }
                     let mut batch = meta.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or_else(|| serde_json::json!({}));
                     batch["emails"] = Value::Array(rows);
@@ -763,6 +784,50 @@ mod tests {
         let r = call(&s, "load_email_cache_by_uids", json!({"accountId": "a", "mailbox": "INBOX", "uids": [7]})).await.result.unwrap();
         assert!(r.is_array());
         assert_eq!(r[0]["subject"], "hi");
+    }
+
+    #[test]
+    fn a_live_batch_stamps_its_rows_with_its_own_generation() {
+        let proof = json!({"accountId": "a", "mailbox": "INBOX", "uidValidity": 3, "originHash": "o"});
+        for key in ["emails", "headers"] {
+            let batch = with_native_expectation(json!({"nativeIdentity": proof, key: [{"uid": 1, "messageId": "<l@l>"}, {"uid": 2}]}), Some(Value::Null));
+            for row in batch[key].as_array().unwrap() {
+                assert!(mailvault_core::row_identity::is_complete(row), "{row}");
+                assert_eq!(row["nativeIdentity"], proof);
+            }
+            assert!(batch["nativeExpectedIdentity"].is_null());
+        }
+        let bare = with_native_expectation(json!({"emails": [{"uid": 1}]}), None);
+        assert_eq!(bare, json!({"emails": [{"uid": 1}]}), "no generation, nothing claimed");
+    }
+
+    /// Every list read names each row's message (`row_identity`): a row
+    /// handed to selection carries what a delete needs, whatever built it.
+    #[tokio::test]
+    async fn every_header_list_read_returns_complete_rows() {
+        use mailvault_core::row_identity::is_complete;
+        let (_t, s) = st(true);
+        let proof = json!({"accountId": "a", "mailbox": "INBOX", "uidValidity": 7, "originHash": "original"});
+        crate::custody::with_conn(&s, |c| sql_cache::save_headers(c, "a", "INBOX", &json!({"nativeIdentity": proof, "nativeExpectedIdentity": null, "emails": [{"uid": 7, "messageId": "<s@s>", "date": "2026-01-02T10:00:00Z"}, {"uid": 8, "date": "2026-01-03T10:00:00Z"}]}).to_string())).unwrap();
+        // A folder the cache holds no generation for: rows are pending, still complete.
+        call(&s, "save_email_cache", json!({"accountId": "a", "mailbox": "Sent", "data": json!({"emails": [{"uid": 3}], "totalEmails": 1}).to_string()})).await;
+        let text = |v: Value| -> Value { serde_json::from_str(v.as_str().unwrap()).unwrap() };
+        for (mailbox, envelope) in [
+            ("INBOX", text(call(&s, "load_email_cache", json!({"accountId": "a", "mailbox": "INBOX"})).await.result.unwrap())),
+            ("INBOX", text(call(&s, "load_email_cache_partial", json!({"accountId": "a", "mailbox": "INBOX", "limit": 50})).await.result.unwrap())),
+            ("INBOX", text(call(&s, "load_email_cache_window", json!({"accountId": "a", "mailbox": "INBOX", "sinceMs": 0, "minRows": 1})).await.result.unwrap())),
+            ("INBOX", call(&s, "load_email_cache_by_uids", json!({"accountId": "a", "mailbox": "INBOX", "uids": [7, 8], "envelope": true})).await.result.unwrap()),
+            ("INBOX", json!({"emails": call(&s, "load_email_cache_by_uids", json!({"accountId": "a", "mailbox": "INBOX", "uids": [7, 8]})).await.result.unwrap()})),
+            ("Sent", text(call(&s, "load_email_cache", json!({"accountId": "a", "mailbox": "Sent"})).await.result.unwrap())),
+        ] {
+            let rows = envelope["emails"].as_array().unwrap();
+            assert!(!rows.is_empty());
+            for row in rows {
+                assert!(is_complete(row), "{mailbox}: {row}");
+                assert_eq!(row["mailbox"], mailbox);
+                if mailbox == "INBOX" { assert_eq!(row["nativeIdentity"], proof, "{row}"); } else { assert_eq!(row["identityPending"], true, "{row}"); }
+            }
+        }
     }
 
     #[tokio::test]
