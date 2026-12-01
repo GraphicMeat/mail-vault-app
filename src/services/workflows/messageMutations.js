@@ -1199,10 +1199,10 @@ function _resolveOneDelete({ key: uid, accountId: explicitAccountId = null, mail
     throw new Error(tr('errors.unresolvedUnifiedRow', { key: uid }));
   }
   const unified = !explicitScope && isUnified ? requireUnifiedContext(uid, state) : null;
-  // A single folder's list keys its own rows by bare uid and a message of
-  // another folder by its full key (selectionKey): a merged Sent copy, or a
-  // Sent message opened from a pinned follow-up reminder, whose key App.jsx's
-  // keyboard delete hands over as it is. Read as a bare uid, that key was
+  // Every list keys its rows by the full key (selectionKey), including a merged
+  // Sent copy or a Sent message opened from a pinned follow-up reminder, whose
+  // key App.jsx's keyboard delete hands over as it is. A bare uid (a legacy
+  // caller) means the open folder. Read as a bare uid, a full key was once
   // journalled as a delete in the open folder.
   const ownKey = !explicitScope && !isUnified ? _parseSelKey(uid) : null;
   const keyed = ownKey?.accountId && ownKey?.mailbox
