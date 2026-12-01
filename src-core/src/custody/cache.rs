@@ -168,8 +168,10 @@ pub fn save_headers_reporting_new(conn: &Connection, account: &str, mailbox: &st
         ).map_err(err)?;
         for row in rows {
             let Some(uid) = row.get("uid").and_then(Value::as_u64).and_then(|u| u32::try_from(u).ok()) else { continue };
+            // Per-row identity is read-time only (it goes stale with the
+            // folder's generation); the four naming fields are stored.
             let mut stored_row = row.clone();
-            if let Some(row) = stored_row.as_object_mut() { row.remove("_nativeIdentity"); row.remove("_nativeExpectedIdentity"); }
+            crate::row_identity::stored_fields(&mut stored_row, account, mailbox);
             let json = serde_json::to_string(&stored_row).map_err(|e| e.to_string())?;
             // An unchanged header costs one primary-key read and no index work.
             let stored: Option<String> = tx.query_row(
@@ -1402,7 +1404,9 @@ fn restore_missing_headers_for(conn: &Connection, account: &str, mailbox: &str, 
         let written_at = now_ms();
         for row in rows {
             let Some(uid) = row.get("uid").and_then(Value::as_u64).and_then(|u| u32::try_from(u).ok()) else { continue };
-            let json = serde_json::to_string(row).map_err(|e| e.to_string())?;
+            let mut stored_row = row.clone();
+            crate::row_identity::stored_fields(&mut stored_row, account, mailbox);
+            let json = serde_json::to_string(&stored_row).map_err(|e| e.to_string())?;
             if stmt.execute(params![account, mailbox, uid, sort_ms(row), written_at, json]).map_err(err)? == 1 {
                 crate::people::message_addr::index_row(&tx, account, mailbox, uid, sort_ms(row), row)?;
                 restored.push(uid);
@@ -1426,7 +1430,8 @@ pub fn rename_mailbox(conn: &Connection, account: &str, from: &str, to: &str) ->
         params![account, from, to],
     )
     .map_err(err)?;
-    tx.execute("UPDATE OR REPLACE header_cache SET mailbox_path=?3 WHERE account_id=?1 AND mailbox_path=?2", params![account,from,to]).map_err(err)?;
+    // A stored row names its folder (`row_identity::stored_fields`): it moves with the row.
+    tx.execute("UPDATE OR REPLACE header_cache SET mailbox_path=?3, header_json=CASE WHEN json_valid(header_json) AND json_type(header_json,'$.mailbox') IS NOT NULL THEN json_set(header_json,'$.mailbox',?3) ELSE header_json END WHERE account_id=?1 AND mailbox_path=?2", params![account,from,to]).map_err(err)?;
     tx.execute("UPDATE OR REPLACE header_cache_meta SET mailbox_path=?3 WHERE account_id=?1 AND mailbox_path=?2", params![account,from,to]).map_err(err)?;
     crate::people::message_addr::rename_mailbox(&tx, account, from, to)?;
     tx.commit().map_err(err)

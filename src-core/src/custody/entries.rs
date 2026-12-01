@@ -1,7 +1,8 @@
 //! What the app records per stored message, one JSON object per (account,
 //! raw mailbox path, uid). No field is modelled: `entry_json` is the object
-//! the caller handed over, byte for byte, so nothing a future writer adds
-//! is lost here. `mailbox_path` is the RAW server path (`Projects/2026`),
+//! the caller handed over, so nothing a future writer adds is lost here, plus
+//! the four fields that name its message (`accountId`, `mailbox`, `uid`,
+//! `messageId`; `row_identity::stored_fields`). `mailbox_path` is the RAW server path (`Projects/2026`),
 //! exactly what the per-mailbox files nested by.
 
 use crate::vault_flags::FlagChange;
@@ -63,7 +64,11 @@ pub fn upsert(conn: &Connection, account_id: &str, mailbox: &str, entries: &[Val
                 skipped += 1;
                 continue;
             };
-            let json = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+            // The entry as handed over, plus the four fields that name its
+            // message (`row_identity::stored_fields`); nothing else is touched.
+            let mut entry = entry.clone();
+            crate::row_identity::stored_fields(&mut entry, account_id, mailbox);
+            let json = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
             stmt.execute(params![account_id, mailbox, uid, json]).map_err(err)?;
             written += 1;
         }
@@ -215,7 +220,7 @@ pub fn remap(conn: &Connection, account_id: &str, mailbox: &str, rebound: &[(u32
 /// already at `to` for the same uid is replaced.
 pub fn rename_mailbox(conn: &Connection, account_id: &str, from: &str, to: &str) -> Result<usize, String> {
     conn.execute(
-        "UPDATE OR REPLACE vault_entries SET mailbox_path = ?3 WHERE account_id = ?1 AND mailbox_path = ?2",
+        "UPDATE OR REPLACE vault_entries SET mailbox_path = ?3, entry_json = CASE WHEN json_valid(entry_json) AND json_type(entry_json, '$.mailbox') IS NOT NULL THEN json_set(entry_json, '$.mailbox', ?3) ELSE entry_json END WHERE account_id = ?1 AND mailbox_path = ?2",
         params![account_id, from, to],
     )
     .map_err(err)
@@ -279,17 +284,38 @@ mod tests {
         assert_eq!(read(&c, "b", "INBOX").unwrap(), None, "another account");
     }
 
+    /// `entry` as `upsert` stores it: every field kept, plus the four that
+    /// name its message.
+    fn stored(entry: &Value, account: &str, mailbox: &str) -> Value {
+        let mut entry = entry.clone();
+        entry["accountId"] = json!(account);
+        entry["mailbox"] = json!(mailbox);
+        entry["messageId"] = entry.get("messageId").or_else(|| entry.get("message_id")).cloned().unwrap_or(Value::Null);
+        entry
+    }
+
     #[test]
     fn upsert_replaces_by_uid_and_keeps_every_field_byte_for_byte() {
         let (_t, c) = store();
         assert_eq!(upsert(&c, "a", "INBOX", &[full_entry()]).unwrap(), (1, 0));
-        assert_eq!(parsed(&c, "a", "INBOX"), vec![full_entry()]);
+        assert_eq!(parsed(&c, "a", "INBOX"), vec![stored(&full_entry(), "a", "INBOX")]);
         // Re-appending the same uid with one more field replaces, never duplicates
         // (`markServerDeleted` re-appends an entry to add a field).
         let mut again = full_entry();
         again["serverAbsent"] = json!(true);
         upsert(&c, "a", "INBOX", &[again.clone()]).unwrap();
-        assert_eq!(parsed(&c, "a", "INBOX"), vec![again]);
+        assert_eq!(parsed(&c, "a", "INBOX"), vec![stored(&again, "a", "INBOX")]);
+    }
+
+    #[test]
+    fn upsert_names_the_message_and_a_rename_moves_the_name_with_it() {
+        let (_t, c) = store();
+        upsert(&c, "a", "Old", &[json!({"uid": 4, "message_id": "<n@n>", "nativeIdentity": {"stale": true}}), json!({"uid": 5})]).unwrap();
+        let rows = parsed(&c, "a", "Old");
+        assert_eq!(rows[0], json!({"uid": 4, "message_id": "<n@n>", "accountId": "a", "mailbox": "Old", "messageId": "<n@n>"}));
+        assert!(rows[1]["messageId"].is_null() && rows[1].as_object().unwrap().contains_key("messageId"));
+        rename_mailbox(&c, "a", "Old", "New").unwrap();
+        assert!(parsed(&c, "a", "New").iter().all(|row| row["mailbox"] == "New"));
     }
 
     #[test]

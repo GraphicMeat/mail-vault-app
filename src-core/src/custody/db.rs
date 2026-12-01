@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 pub const DB_DIR: &str = "custody";
 pub const DB_FILE: &str = "custody.db";
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE vault_entries (
@@ -115,6 +115,13 @@ CREATE TABLE IF NOT EXISTS message_addr (
 CREATE INDEX IF NOT EXISTS message_addr_addr ON message_addr(address, sort_ms DESC);
 ";
 
+/// Row identity (v5): no row is rewritten here. The step only records where
+/// the daemon's `row_identity_job` starts walking `header_cache` and
+/// `vault_entries` to add `accountId`, `mailbox`, `uid` and `messageId` to
+/// each stored row, one short unit at a time, after the socket is up.
+pub const ROW_IDENTITY_CURSOR_HEADER_CACHE: &str = "row_identity_cursor.header_cache";
+pub const ROW_IDENTITY_CURSOR_VAULT_ENTRIES: &str = "row_identity_cursor.vault_entries";
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// Not a database this build can read. The file is left as it is: its
@@ -193,6 +200,14 @@ fn migrate(conn: &Connection) -> Result<(), OpenError> {
     if version < 4 {
         conn.execute_batch(&format!(
             "BEGIN; {SCHEMA_V4} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4'); COMMIT;"
+        ))
+        .map_err(sql)?;
+    }
+    if version < 5 {
+        conn.execute_batch(&format!(
+            "BEGIN; INSERT OR IGNORE INTO meta(key, value) VALUES ('{ROW_IDENTITY_CURSOR_HEADER_CACHE}', '0'); \
+             INSERT OR IGNORE INTO meta(key, value) VALUES ('{ROW_IDENTITY_CURSOR_VAULT_ENTRIES}', '0'); \
+             INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '5'); COMMIT;"
         ))
         .map_err(sql)?;
     }
@@ -304,7 +319,7 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 1, "table {t} missing");
         }
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("4"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some(SCHEMA_VERSION.to_string().as_str()));
     }
 
     #[test]
@@ -327,5 +342,31 @@ mod tests {
         assert_eq!(kept, 3);
         let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name='message_addr'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    /// Built from the v4 DDL: the step adds the row-identity cursors and
+    /// rewrites no row (the daemon's job does that, a unit at a time).
+    #[test]
+    fn a_v4_vault_upgrades_to_v5_with_row_identity_cursors_and_untouched_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(DB_DIR)).unwrap();
+        {
+            let raw = rusqlite::Connection::open(db_path(tmp.path())).unwrap();
+            raw.execute_batch(&format!(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4}
+                 INSERT INTO meta VALUES ('schema_version', '4');
+                 INSERT INTO header_cache VALUES ('a', 'INBOX', 7, 1, 1, '{{\"uid\":7,\"message_id\":\"<m@m>\"}}');
+                 INSERT INTO vault_entries VALUES ('a', 'INBOX', 7, '{{\"uid\":7}}');"
+            ))
+            .unwrap();
+        }
+        let conn = open(tmp.path()).unwrap();
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, ROW_IDENTITY_CURSOR_HEADER_CACHE).as_deref(), Some("0"));
+        assert_eq!(meta_get(&conn, ROW_IDENTITY_CURSOR_VAULT_ENTRIES).as_deref(), Some("0"));
+        let header: String = conn.query_row("SELECT header_json FROM header_cache", [], |r| r.get(0)).unwrap();
+        assert_eq!(header, "{\"uid\":7,\"message_id\":\"<m@m>\"}", "the step rewrites no row");
+        let entry: String = conn.query_row("SELECT entry_json FROM vault_entries", [], |r| r.get(0)).unwrap();
+        assert_eq!(entry, "{\"uid\":7}");
     }
 }

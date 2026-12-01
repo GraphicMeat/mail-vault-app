@@ -477,15 +477,25 @@ fn apply_ops(conn: &mut Connection, ops: &[(i64, Op)]) -> rusqlite::Result<Vec<S
     Ok(removed_keys)
 }
 
-pub(crate) const UPSERT: &str = "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
+/// `row_json` as stored: the doc's row plus the fields that name its message
+/// (`accountId`, `uid`, `messageId`; the folder is stamped at read time from
+/// the vault dir). `?1` account, `?3` uid, `?7` message id, `?15` the row.
+/// Text that is not a JSON object is stored as it came.
+macro_rules! row_json_named {
+    () => {
+        "CASE WHEN json_valid(?15) AND json_type(?15) = 'object' THEN json_set(?15, '$.accountId', ?1, '$.uid', ?3, '$.messageId', COALESCE(json_extract(?15, '$.messageId'), json_extract(?15, '$.message_id'), ?7)) ELSE ?15 END"
+    };
+}
+
+pub(crate) const UPSERT: &str = concat!("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
     from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags, to_lc, snippet)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ", row_json_named!(), ", ?16, ?17, ?18)
   ON CONFLICT(account_id, vault_dir, uid) DO UPDATE SET filename=excluded.filename, size=excluded.size,
     mtime_ns=excluded.mtime_ns, message_id=excluded.message_id, date_utc=excluded.date_utc,
     from_addr_lc=excluded.from_addr_lc, from_name_lc=excluded.from_name_lc, subject_lc=excluded.subject_lc,
     addrs_lc=excluded.addrs_lc, has_attachments=excluded.has_attachments, body_state=excluded.body_state,
     row_json=excluded.row_json, flags=excluded.flags, to_lc=excluded.to_lc, snippet=excluded.snippet
-  RETURNING id";
+  RETURNING id");
 
 /// One transaction per batch. `docs` bodies are already capped (or emptied
 /// when bodies are off) by the caller.
@@ -929,7 +939,9 @@ pub fn add_listed_rows(
                 .prepare_cached(
                     "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
                         from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags, to_lc, snippet)
-                     VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, NULL)
+                     VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                       CASE WHEN json_valid(?14) AND json_type(?14) = 'object' THEN json_set(?14, '$.accountId', ?1, '$.uid', ?3, '$.messageId', COALESCE(json_extract(?14, '$.messageId'), json_extract(?14, '$.message_id'), ?6)) ELSE ?14 END,
+                       ?15, ?16, NULL)
                      ON CONFLICT(account_id, vault_dir, uid) DO NOTHING RETURNING id",
                 )
                 .map_err(db_err)?;

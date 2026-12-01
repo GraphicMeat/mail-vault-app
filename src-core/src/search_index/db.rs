@@ -4,7 +4,7 @@ use std::path::Path;
 
 pub const DB_DIR: &str = "search_index";
 pub const DB_FILE: &str = "index.db";
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE messages (
@@ -104,6 +104,12 @@ DELETE FROM attachments WHERE message_row IN (SELECT id FROM v6_raw);
 UPDATE messages SET mtime_ns = -1 WHERE id IN (SELECT id FROM v6_raw);
 DROP TABLE v6_raw;
 ";
+
+/// Row identity (v7): a migration step, never a rebuild (a rebuild would put
+/// every saved view in "building" for a whole vault). It only records where
+/// the daemon's `row_identity_job` starts adding `accountId`, `uid` and
+/// `messageId` to each stored `row_json`, one short unit at a time.
+pub const ROW_IDENTITY_CURSOR: &str = "row_identity_cursor.messages";
 
 #[derive(Debug)]
 pub enum OpenError {
@@ -267,6 +273,13 @@ fn migrate(conn: &Connection) -> Result<(), Fail> {
     if version < 6 {
         conn.execute_batch(&format!(
             "BEGIN; {SCHEMA_V6} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '6'); COMMIT;"
+        ))
+        .map_err(schema_sql)?;
+    }
+    if version < 7 {
+        conn.execute_batch(&format!(
+            "BEGIN; INSERT OR IGNORE INTO meta(key, value) VALUES ('{ROW_IDENTITY_CURSOR}', '0'); \
+             INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '7'); COMMIT;"
         ))
         .map_err(schema_sql)?;
     }
@@ -538,7 +551,7 @@ mod tests {
             let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1", [table], |r| r.get(0)).unwrap();
             assert_eq!(n, 1, "{table}");
         }
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         assert!(tmp.path().join("search_index/index.db").exists());
         assert!(!tmp.path().join("search_index/index.db-shm").exists(), "exclusive mode must not create a shared-memory file");
     }
@@ -565,7 +578,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         let flags = |uid: u32| -> String {
             conn.query_row("SELECT flags FROM messages WHERE uid = ?1", [uid], |r| r.get(0)).unwrap()
         };
@@ -636,7 +649,7 @@ mod tests {
     fn v2_migration_adds_attachments_table_and_bumps_version() {
         let tmp = tempfile::tempdir().unwrap();
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'attachments'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
     }
@@ -662,7 +675,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         let rows: i64 = conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 1, "v1 rows survive the migration to v2");
         conn.execute(
@@ -727,7 +740,36 @@ mod tests {
         let kept: Vec<i64> = conn.prepare("SELECT message_row FROM attachments ORDER BY message_row").unwrap()
             .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(kept, vec![3]);
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("6"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some(SCHEMA_VERSION.to_string().as_str()));
+    }
+
+    /// Built from the v6 DDL: the step keeps every row as it is (no rebuild,
+    /// no rewrite) and records the row-identity cursor.
+    #[test]
+    fn a_v6_index_upgrades_to_v7_in_place_with_a_row_identity_cursor() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(DB_DIR)).unwrap();
+        {
+            let raw = rusqlite::Connection::open(tmp.path().join(DB_DIR).join(DB_FILE)).unwrap();
+            raw.execute_batch(&format!(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} {SCHEMA_V6}
+                 INSERT INTO meta VALUES ('schema_version', '6');
+                 INSERT INTO meta VALUES ('{FIRST_PASS_DONE}', '1');"
+            ))
+            .unwrap();
+            raw.execute(
+                "INSERT INTO messages (id, account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc, row_json) VALUES (1, 'a', 'INBOX', 7, 'f', 0, 5, '<m@m>', 0, '{\"subject\":\"s\"}')",
+                [],
+            )
+            .unwrap();
+        }
+        let conn = open(tmp.path()).unwrap();
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, ROW_IDENTITY_CURSOR).as_deref(), Some("0"));
+        assert_eq!(meta_get(&conn, FIRST_PASS_DONE).as_deref(), Some("1"), "no rebuild");
+        let (json, mtime): (String, i64) = conn.query_row("SELECT row_json, mtime_ns FROM messages WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(json, "{\"subject\":\"s\"}");
+        assert_eq!(mtime, 5);
     }
 
     #[test]

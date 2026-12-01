@@ -36,7 +36,9 @@ pub fn strip_volatile(row: &mut Value) {
 /// A message with no server copy: composed here and still staged, or kept
 /// only on this machine.
 pub fn is_local_row(row: &Map<String, Value>) -> bool {
-    row.get("source").and_then(Value::as_str) == Some("local-only") || row.get("_localStaged").and_then(Value::as_bool) == Some(true)
+    row.get("source").and_then(Value::as_str) == Some("local-only")
+        || row.get("_localStaged").and_then(Value::as_bool) == Some(true)
+        || row.get("_localOnlyFolder").and_then(Value::as_bool) == Some(true)
 }
 
 fn own_account(row: &Map<String, Value>) -> Option<&str> {
@@ -147,6 +149,103 @@ pub fn is_complete(row: &Value) -> bool {
     text("accountId") && text("mailbox") && uid && message_id && (native ^ local)
 }
 
+/// The stored-row convergence: one table at a time, one unit at a time.
+///
+/// Each unit is ONE `UPDATE` (a `json_set` over at most `UNIT_ROWS` rows past
+/// the table's cursor) in its own short `BEGIN IMMEDIATE` transaction, with
+/// the cursor written in the same transaction, so a concurrent writer never
+/// has its row overwritten with stale JSON and a restart resumes where the
+/// last committed unit stopped. Readers never wait for it: rows are stamped
+/// at read time whatever the table holds.
+pub mod migrate {
+    use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+
+    pub const UNIT_ROWS: i64 = 200;
+    /// The cursor value once a table has been walked to its end.
+    pub const DONE: &str = "done";
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Table {
+        HeaderCache,
+        VaultEntries,
+        IndexMessages,
+    }
+
+    impl Table {
+        pub fn name(self) -> &'static str {
+            match self {
+                Table::HeaderCache => "header_cache",
+                Table::VaultEntries => "vault_entries",
+                Table::IndexMessages => "messages",
+            }
+        }
+        pub fn cursor_key(self) -> &'static str {
+            match self {
+                Table::HeaderCache => crate::custody::db::ROW_IDENTITY_CURSOR_HEADER_CACHE,
+                Table::VaultEntries => crate::custody::db::ROW_IDENTITY_CURSOR_VAULT_ENTRIES,
+                Table::IndexMessages => crate::search_index::db::ROW_IDENTITY_CURSOR,
+            }
+        }
+        fn update(self) -> &'static str {
+            // Only valid JSON objects missing one of the fields: a malformed row
+            // is skipped (never aborts the unit), a converged one is not rewritten.
+            match self {
+                Table::HeaderCache => "UPDATE header_cache SET header_json = json_set(header_json, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
+                    '$.messageId', COALESCE(json_extract(header_json, '$.messageId'), json_extract(header_json, '$.message_id'))) \
+                    WHERE rowid BETWEEN ?1 AND ?2 AND json_valid(header_json) AND json_type(header_json) = 'object' \
+                    AND (json_type(header_json, '$.accountId') IS NULL OR json_type(header_json, '$.mailbox') IS NULL \
+                    OR json_type(header_json, '$.uid') IS NULL OR json_type(header_json, '$.messageId') IS NULL)",
+                Table::VaultEntries => "UPDATE vault_entries SET entry_json = json_set(entry_json, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
+                    '$.messageId', COALESCE(json_extract(entry_json, '$.messageId'), json_extract(entry_json, '$.message_id'))) \
+                    WHERE rowid BETWEEN ?1 AND ?2 AND json_valid(entry_json) AND json_type(entry_json) = 'object' \
+                    AND (json_type(entry_json, '$.accountId') IS NULL OR json_type(entry_json, '$.mailbox') IS NULL \
+                    OR json_type(entry_json, '$.uid') IS NULL OR json_type(entry_json, '$.messageId') IS NULL)",
+                // The folder is the vault dir's mailbox, known only at read time.
+                Table::IndexMessages => "UPDATE messages SET row_json = json_set(row_json, '$.accountId', account_id, '$.uid', uid, \
+                    '$.messageId', COALESCE(json_extract(row_json, '$.messageId'), json_extract(row_json, '$.message_id'), message_id)) \
+                    WHERE id BETWEEN ?1 AND ?2 AND json_valid(row_json) AND json_type(row_json) = 'object' \
+                    AND (json_type(row_json, '$.accountId') IS NULL OR json_type(row_json, '$.uid') IS NULL \
+                    OR json_type(row_json, '$.messageId') IS NULL)",
+            }
+        }
+        fn next_bound(self) -> &'static str {
+            match self {
+                Table::HeaderCache => "SELECT max(rowid) FROM (SELECT rowid FROM header_cache WHERE rowid > ?1 ORDER BY rowid LIMIT ?2)",
+                Table::VaultEntries => "SELECT max(rowid) FROM (SELECT rowid FROM vault_entries WHERE rowid > ?1 ORDER BY rowid LIMIT ?2)",
+                Table::IndexMessages => "SELECT max(id) FROM (SELECT id FROM messages WHERE id > ?1 ORDER BY id LIMIT ?2)",
+            }
+        }
+    }
+
+    /// Where the table's walk stands: `None` when it is done (or the store
+    /// never had the cursor, which a store without the step cannot have).
+    pub fn cursor(conn: &Connection, table: Table) -> Result<Option<i64>, String> {
+        let value = crate::sqlite_meta::meta_get_checked(conn, table.cursor_key())?;
+        Ok(match value.as_deref() {
+            None | Some(DONE) => None,
+            Some(text) => Some(text.parse::<i64>().unwrap_or(0)),
+        })
+    }
+
+    /// One unit. `Ok(Some(n))`: `n` rows rewritten, more may follow;
+    /// `Ok(None)`: the table is done (its cursor now says so).
+    pub fn unit(conn: &Connection, table: Table) -> Result<Option<usize>, String> {
+        let err = |e: rusqlite::Error| e.to_string();
+        let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(err)?;
+        let Some(from) = cursor(&tx, table)? else { return Ok(None) };
+        let upto: Option<i64> = tx.query_row(table.next_bound(), params![from, UNIT_ROWS], |r| r.get(0)).optional().map_err(err)?.flatten();
+        let Some(upto) = upto else {
+            crate::sqlite_meta::meta_set(&tx, table.cursor_key(), DONE)?;
+            tx.commit().map_err(err)?;
+            return Ok(None);
+        };
+        let rewritten = tx.execute(table.update(), params![from + 1, upto]).map_err(err)?;
+        crate::sqlite_meta::meta_set(&tx, table.cursor_key(), &upto.to_string())?;
+        tx.commit().map_err(err)?;
+        Ok(Some(rewritten))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,7 +273,7 @@ mod tests {
 
     #[test]
     fn a_local_row_gets_a_local_identity_and_no_native_one() {
-        for mut row in [json!({"uid": 3, "source": "local-only"}), json!({"uid": 3, "_localStaged": true, "nativeIdentity": {"x": 1}})] {
+        for mut row in [json!({"uid": 3, "source": "local-only"}), json!({"uid": 3, "_localStaged": true, "nativeIdentity": {"x": 1}}), json!({"uid": 3, "source": "local", "_localOnlyFolder": true})] {
             stamp(&mut row, "acc", "Sent", Some(&identity("acc", "Sent"))).unwrap();
             assert!(row.get("nativeIdentity").is_none(), "{row}");
             assert!(row["localIdentity"].is_object(), "{row}");
@@ -285,5 +384,94 @@ mod tests {
         }
         assert_eq!(row["accountId"], "acc");
         assert_eq!(row["messageId"], "<m@m>");
+    }
+
+    mod migration {
+        use super::super::migrate::{self, Table};
+        use crate::custody::db as custody_db;
+        use serde_json::Value;
+
+        fn header(c: &rusqlite::Connection, uid: u32) -> Value {
+            let text: String = c.query_row("SELECT header_json FROM header_cache WHERE uid = ?1", [uid], |r| r.get(0)).unwrap();
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        }
+
+        fn seeded(n: u32) -> (tempfile::TempDir, rusqlite::Connection) {
+            let tmp = tempfile::tempdir().unwrap();
+            let c = custody_db::open(tmp.path()).unwrap();
+            for uid in 1..=n {
+                let json = if uid % 2 == 0 { format!("{{\"uid\":{uid},\"message_id\":\"<m{uid}@x>\"}}") } else { format!("{{\"uid\":{uid}}}") };
+                c.execute("INSERT INTO header_cache VALUES ('acc', 'INBOX', ?1, 0, 0, ?2)", rusqlite::params![uid, json]).unwrap();
+                c.execute("INSERT INTO vault_entries VALUES ('acc', 'Archive', ?1, ?2)", rusqlite::params![uid, json]).unwrap();
+            }
+            (tmp, c)
+        }
+
+        #[test]
+        fn the_walk_names_every_stored_row_and_ends_done() {
+            let (_t, c) = seeded(450);
+            c.execute("INSERT INTO header_cache VALUES ('acc', 'INBOX', 9999, 0, 0, 'not json')", []).unwrap();
+            let mut units = 0;
+            while migrate::unit(&c, Table::HeaderCache).unwrap().is_some() { units += 1; }
+            assert_eq!(units, 3, "451 rows in units of 200");
+            assert_eq!(migrate::cursor(&c, Table::HeaderCache).unwrap(), None);
+            for uid in 1..=450u32 {
+                let row = header(&c, uid);
+                assert_eq!(row["accountId"], "acc");
+                assert_eq!(row["mailbox"], "INBOX");
+                assert_eq!(row["uid"], uid);
+                assert!(row.as_object().unwrap().contains_key("messageId"));
+                if uid % 2 == 0 { assert_eq!(row["messageId"], format!("<m{uid}@x>")); } else { assert!(row["messageId"].is_null()); }
+            }
+            assert_eq!(header(&c, 9999), Value::String("not json".into()), "a malformed row is skipped, never aborts");
+            while migrate::unit(&c, Table::VaultEntries).unwrap().is_some() {}
+            let entry: String = c.query_row("SELECT entry_json FROM vault_entries WHERE uid = 2", [], |r| r.get(0)).unwrap();
+            let entry: Value = serde_json::from_str(&entry).unwrap();
+            assert_eq!((entry["mailbox"].as_str(), entry["messageId"].as_str()), (Some("Archive"), Some("<m2@x>")));
+        }
+
+        #[test]
+        fn a_walk_resumes_from_its_committed_cursor_and_a_second_pass_changes_nothing() {
+            let (tmp, c) = seeded(300);
+            assert_eq!(migrate::unit(&c, Table::HeaderCache).unwrap(), Some(200));
+            drop(c);
+            let c = custody_db::open(tmp.path()).unwrap();
+            assert_eq!(migrate::cursor(&c, Table::HeaderCache).unwrap(), Some(200));
+            assert_eq!(migrate::unit(&c, Table::HeaderCache).unwrap(), Some(100));
+            assert_eq!(migrate::unit(&c, Table::HeaderCache).unwrap(), None);
+            let before: Vec<String> = c.prepare("SELECT header_json FROM header_cache ORDER BY uid").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+            crate::sqlite_meta::meta_set(&c, Table::HeaderCache.cursor_key(), "0").unwrap();
+            let mut rewritten = 0;
+            while let Some(n) = migrate::unit(&c, Table::HeaderCache).unwrap() { rewritten += n; }
+            assert_eq!(rewritten, 0, "idempotent");
+            let after: Vec<String> = c.prepare("SELECT header_json FROM header_cache ORDER BY uid").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+            assert_eq!(before, after);
+        }
+
+        #[test]
+        fn no_unit_holds_the_store_between_units() {
+            // Each unit commits: a write (the sync's) lands between two units
+            // and is never overwritten by the next.
+            let (_t, c) = seeded(400);
+            migrate::unit(&c, Table::HeaderCache).unwrap();
+            assert!(c.is_autocommit(), "no transaction left open after a unit");
+            c.execute("UPDATE header_cache SET header_json = '{\"uid\":300,\"subject\":\"fresh\"}' WHERE uid = 300", []).unwrap();
+            while migrate::unit(&c, Table::HeaderCache).unwrap().is_some() {}
+            let row = header(&c, 300);
+            assert_eq!(row["subject"], "fresh", "the concurrent write survives");
+            assert_eq!(row["accountId"], "acc");
+        }
+
+        #[test]
+        fn the_index_walk_takes_the_message_id_column() {
+            let tmp = tempfile::tempdir().unwrap();
+            let c = crate::search_index::db::open(tmp.path()).unwrap();
+            c.execute("INSERT INTO messages (id, account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc, row_json) VALUES (1, 'acc', 'INBOX', 7, 'f', 0, 0, '<c@c>', 0, '{\"subject\":\"s\"}')", []).unwrap();
+            assert_eq!(migrate::unit(&c, Table::IndexMessages).unwrap(), Some(1));
+            assert_eq!(migrate::unit(&c, Table::IndexMessages).unwrap(), None);
+            let json: String = c.query_row("SELECT row_json FROM messages WHERE id = 1", [], |r| r.get(0)).unwrap();
+            let row: Value = serde_json::from_str(&json).unwrap();
+            assert_eq!((row["accountId"].as_str(), row["uid"].as_u64(), row["messageId"].as_str(), row["subject"].as_str()), (Some("acc"), Some(7), Some("<c@c>"), Some("s")));
+        }
     }
 }
