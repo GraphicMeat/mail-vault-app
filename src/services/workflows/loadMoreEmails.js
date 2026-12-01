@@ -7,7 +7,7 @@ import { getSyncStatus } from '../syncService';
 import { saveRestoreDescriptor as _saveRestore, listGraphMessages } from '../cacheManager';
 import { isGraphAccount } from '../graphConfig';
 import { graphCursorAfter, graphPageArgs, sameGraphCursor } from '../graphCursor';
-import { _buildRestoreDescriptor } from '../../stores/slices/unifiedHelpers';
+import { _buildRestoreDescriptor, ensureIdentity } from '../../stores/slices/unifiedHelpers';
 import { serverUids } from '../../stores/slices/serverUids';
 import { isLocalMailbox } from './mailboxTree';
 import {
@@ -149,7 +149,7 @@ async function _loadMoreGraph(useMailStore, account, accountId, mailbox) {
     if (now.activeAccountId !== accountId || now.activeMailbox !== mailbox) return done({});
     const held = new Set(now.emails.map(e => e.uid));
     useMailStore.setState({
-      emails: [...now.emails, ...drained.emails.filter(e => !held.has(e.uid))],
+      emails: [...now.emails, ...ensureIdentity(drained.emails.filter(e => !held.has(e.uid)), accountId, mailbox)],
       cachedCount: drained.cached,
     });
   }
@@ -245,7 +245,7 @@ export async function loadMoreEmails() {
       // Dedupe against the live store — activateAccount may have committed
       // headers while the cache read was in flight.
       const loadedUids = new Set(current.emails.map(e => e.uid));
-      const freshCached = drained.emails.filter(e => !loadedUids.has(e.uid));
+      const freshCached = ensureIdentity(drained.emails.filter(e => !loadedUids.has(e.uid)), activeAccountId, activeMailbox);
       const updatedServerUidSet = new Set(current.serverUids.uids);
       for (const e of drained.emails) updatedServerUidSet.add(e.uid);
       useMailStore.setState({
@@ -317,7 +317,7 @@ export async function loadMoreEmails() {
       // Dedupe: a page can overlap what's already loaded when the store was
       // seeded from a cache whose size isn't a multiple of PAGE_SIZE.
       const existingUids = new Set(current.emails.map(e => e.uid));
-      const freshEmails = serverResult.emails.filter(e => !existingUids.has(e.uid));
+      const freshEmails = ensureIdentity(serverResult.emails.filter(e => !existingUids.has(e.uid)), activeAccountId, activeMailbox);
       const newEmails = [...current.emails, ...freshEmails];
       const updatedServerUidSet = new Set(current.serverUids.uids);
       for (const e of serverResult.emails) updatedServerUidSet.add(e.uid);

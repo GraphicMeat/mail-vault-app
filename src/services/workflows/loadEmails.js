@@ -11,7 +11,7 @@ import { pickGraphCursor, graphCursorAfter, graphPageArgs } from '../graphCursor
 import { syncNow, waitForSync, getSyncStatus, toSyncAccount } from '../syncService';
 import { adoptGraphFolderKeysFromListing } from './adoptGraphFolderKeys';
 import { saveRestoreDescriptor as _saveRestore, listGraphMessages as _listGraphMessages, getGraphMessageId, restoreGraphIdMap as _restoreGraphIdMap, getAccountCacheMailboxes } from '../cacheManager';
-import { _buildRestoreDescriptor, rebaseFlags, vaultKey, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
+import { _buildRestoreDescriptor, ensureIdentity, rebaseFlags, vaultKey, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
 import { paintMovedFlags } from '../../stores/messageRows';
 import { serverUids } from '../../stores/slices/serverUids';
 import { serverVerifiedPatch, refuseEmptyOnce, clearEmptyRefusals, EMPTY_REVERIFY_MS } from '../../stores/slices/syncSlice';
@@ -325,7 +325,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
         // have committed rows while the cache read was in flight.
         const current = get();
         const loadedUids = new Set(current.emails.map(e => e.uid));
-        const fresh = drained.emails.filter(e => !loadedUids.has(e.uid));
+        const fresh = ensureIdentity(drained.emails.filter(e => !loadedUids.has(e.uid)), activeAccountId, activeMailbox);
         const widenedServerUids = new Set(current.serverUids.uids);
         for (const e of drained.emails) widenedServerUids.add(e.uid);
         useMailStore.setState({
@@ -949,7 +949,7 @@ function _revalidateGraphTail({ account, accountId, mailbox, folderId, from, flo
         }));
         const byUid = new Map(fresh.map(r => [r.uid, r]));
         const kept = cur.emails.filter(e => !goneUids.has(e.uid)).map(e => byUid.get(e.uid) ?? e);
-        const added = fresh.filter(r => !held.has(r.uid));
+        const added = ensureIdentity(fresh.filter(r => !held.has(r.uid)), accountId, mailbox);
         const uids = new Set(cur.serverUids.uids);
         for (const r of fresh) uids.add(r.uid);
         for (const uid of goneUids) uids.delete(uid);

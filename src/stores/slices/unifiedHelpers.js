@@ -114,10 +114,13 @@ export function requireUnifiedContext(key, state) {
 // under this header). Unknown location returns null — no body beats wrong body.
 export function resolveEmailLocation(email, state) {
   if (!email || !state) return null;
-  const accountId = email._accountId || email._srcAccountId || state.activeAccountId;
+  // The row's own identity first. The daemon stamps `accountId`/`mailbox` and
+  // their `_` mirrors alike; the mirrors are read first because the app
+  // rewrites them when it moves or re-places a row (`{ ...row, _mailbox }`).
+  const accountId = email._accountId || email.accountId || email._srcAccountId || state.activeAccountId;
   if (!accountId) return null;
 
-  let mailbox = email._mailbox;
+  let mailbox = email._mailbox || email.mailbox;
   // Only the active account's folder paths are known from view state; a foreign
   // account's untagged message stays unresolved rather than guessing 'INBOX'.
   if (!mailbox && accountId === state.activeAccountId) {
@@ -351,6 +354,44 @@ export function spansMailboxes(state) {
   return state?.activeMailbox === 'UNIFIED' || !!state?.mailboxScope;
 }
 
+// ── Row identity at the store boundary ────────────────────────────────────
+// Every row the daemon returns names its message (`accountId`, `mailbox`,
+// `uid`, `messageId`, and `nativeIdentity` or `localIdentity`). A row from an
+// older daemon, or a cache written before that, may not: a loader that knows
+// which folder it read stamps the missing names from that context here, so no
+// row reaches a store without them. A row that cannot be placed (no uid, no
+// account, no real folder) is dropped, loudly: a row without identity is a
+// refused delete waiting to happen.
+export function ensureIdentity(rows, accountId, mailbox) {
+  if (!Array.isArray(rows)) return rows;
+  const out = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    // The row's own names win (mirrors first, as everywhere); the loader's
+    // folder only fills what is missing.
+    const account = row._accountId || row.accountId || accountId;
+    const folder = row._mailbox || row.mailbox || mailbox;
+    if (!account || !folder || folder === 'UNIFIED' || row.uid == null) {
+      console.warn('[row-identity] dropped a row that names no message', { uid: row.uid, accountId: account, mailbox: folder });
+      continue;
+    }
+    const hasMessageId = Object.hasOwn(row, 'messageId') && row.messageId !== undefined;
+    if (row.accountId === account && row.mailbox === folder && row._accountId === account && row._mailbox === folder && hasMessageId) {
+      out.push(row);
+      continue;
+    }
+    out.push({
+      ...row,
+      accountId: account,
+      mailbox: folder,
+      _accountId: account,
+      _mailbox: folder,
+      messageId: hasMessageId ? row.messageId : (row.message_id ?? null),
+    });
+  }
+  return out;
+}
+
 // ── Selection key helpers ──────────────────────────────────────────────────
 // A key has to name a message, and a uid names one only inside one mailbox of
 // one account. `accountId:uid` was not enough: the unified list merges each
@@ -362,8 +403,10 @@ export function spansMailboxes(state) {
 // reading the accountId from the left and the uid from the right leaves the
 // whole middle to the mailbox — which may itself contain a colon.
 export function _selKey(email) {
-  if (!email._accountId) return `${email.uid}`;
-  return `${email._accountId}:${email._mailbox ?? ''}:${email.uid}`;
+  // Mirrors first, as `resolveEmailLocation` reads them.
+  const accountId = email._accountId || email.accountId;
+  if (!accountId) return `${email.uid}`;
+  return `${accountId}:${email._mailbox || email.mailbox || ''}:${email.uid}`;
 }
 
 export function _parseSelKey(key) {

@@ -355,9 +355,15 @@ export const useViewStore = create((set, get) => ({
     const tombstones = mail.deleteTombstones;
     const rows = (reply.members || [])
       .filter(m => m?.accountId && m.mailbox && m.uid != null)
+      // The member's whole identity, as the daemon stamped it on the row
+      // (`views.rs` Member): a tick on it snapshots what a delete proves.
       .map(m => ({
-        uid: m.uid, _accountId: m.accountId, _mailbox: m.mailbox,
-        ...(m.messageId ? { messageId: m.messageId } : {}),
+        uid: m.uid, accountId: m.accountId, mailbox: m.mailbox, _accountId: m.accountId, _mailbox: m.mailbox,
+        messageId: m.messageId ?? null,
+        ...(m.source ? { source: m.source } : {}),
+        ...(m.nativeIdentity ? { nativeIdentity: m.nativeIdentity } : {}),
+        ...(m.identityPending === true ? { identityPending: true } : {}),
+        ...(m.localIdentity ? { localIdentity: m.localIdentity } : {}),
       }))
       .filter(row => !tombstones?.size || !tombstones.has(emailKey(row)));
     mail.setSelection(rows.map(row => selectionKey(row, mail)), rows);

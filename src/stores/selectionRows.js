@@ -43,6 +43,10 @@ export function resolveSelection(keys, state, { rows = [], index = selectionRowI
     }
     const stub = { uid, _accountId: accountId, _mailbox: mailbox };
     if (snapshot?.messageId) stub.messageId = snapshot.messageId;
+    // The snapshot's whole identity rides along, so a re-capture of the stub
+    // proves the same message the tick did.
+    if (snapshot?.nativeIdentity) stub.nativeIdentity = snapshot.nativeIdentity;
+    if (snapshot?.identityPending === true) stub.identityPending = true;
     // `keyOnly`: nothing but the key names it, no evidence of what it is.
     resolved.push({ key, email: stub, location: { accountId, mailbox }, offScreen: true, keyOnly: !snapshot });
   }

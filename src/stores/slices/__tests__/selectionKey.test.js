@@ -8,8 +8,8 @@
  * level down: there the uid was read against the selected folder, here it is
  * read against the account.
  */
-import { describe, it, expect } from 'vitest';
-import { _selKey, _parseSelKey, selectionKey } from '../unifiedHelpers';
+import { describe, it, expect, vi } from 'vitest';
+import { _selKey, _parseSelKey, selectionKey, ensureIdentity } from '../unifiedHelpers';
 
 const row = (accountId, mailbox, uid) => ({ _accountId: accountId, _mailbox: mailbox, uid });
 
@@ -42,6 +42,40 @@ describe('_selKey', () => {
   it('survives a folder name containing the separator', () => {
     const email = row('acct-1', 'Weird:Name', 7);
     expect(_parseSelKey(_selKey(email))).toMatchObject({ accountId: 'acct-1', uid: 7 });
+    // Account from the first colon, uid from the last: the whole middle is the folder.
+    expect(_parseSelKey(_selKey(row('acct-1', 'A:B:C', 9)))).toEqual({ accountId: 'acct-1', mailbox: 'A:B:C', uid: 9 });
+  });
+
+  it('keys a daemon-stamped row by its canonical identity', () => {
+    expect(_selKey({ accountId: 'acct-1', mailbox: 'INBOX', uid: 34 })).toBe(_selKey(row('acct-1', 'INBOX', 34)));
+  });
+});
+
+describe('ensureIdentity', () => {
+  it('names every row of a loader\'s folder and keeps a row\'s own names', () => {
+    const [own, merged, stamped] = ensureIdentity([
+      { uid: 1, message_id: '<a@a>' },
+      { uid: 2, _accountId: 'a1', _mailbox: 'Sent', _fromSentFolder: true },
+      { uid: 3, accountId: 'a1', mailbox: 'INBOX', _accountId: 'a1', _mailbox: 'INBOX', messageId: null },
+    ], 'a1', 'INBOX');
+    expect(own).toMatchObject({ accountId: 'a1', mailbox: 'INBOX', _accountId: 'a1', _mailbox: 'INBOX', messageId: '<a@a>' });
+    expect(merged).toMatchObject({ accountId: 'a1', mailbox: 'Sent', _mailbox: 'Sent' });
+    expect(merged).toHaveProperty('messageId', null);
+    expect(stamped.mailbox).toBe('INBOX');
+  });
+
+  it('returns an already complete row as the same object', () => {
+    const row = { uid: 3, accountId: 'a1', mailbox: 'INBOX', _accountId: 'a1', _mailbox: 'INBOX', messageId: '<m@m>' };
+    expect(ensureIdentity([row], 'a1', 'INBOX')[0]).toBe(row);
+  });
+
+  it('drops, loudly, a row it cannot place', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(ensureIdentity([{ uid: 1 }], null, 'INBOX')).toEqual([]);
+    expect(ensureIdentity([{ uid: 1 }], 'a1', 'UNIFIED')).toEqual([]);
+    expect(ensureIdentity([{ subject: 'no uid' }], 'a1', 'INBOX')).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
   });
 });
 
