@@ -73,6 +73,8 @@ const hintValue = (hint) => ({
           source: hint.localIdentity.source ?? null,
           staged: hint.localIdentity.staged ?? false,
         },
+  // Written only when set, as the native side does (`TargetHint`).
+  ...(hint.identityPending === true ? { identityPending: true } : {}),
 });
 const scopeValue = (scope) => ({
   accountId: scope?.accountId ?? null,

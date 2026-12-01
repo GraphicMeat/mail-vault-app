@@ -55,6 +55,34 @@ pub struct TargetHint {
     pub graph_id: Option<String>,
     pub jmap_id: Option<String>,
     pub local_identity: Option<LocalIdentityHint>,
+    /// The row's folder had no generation when it was read (a folder never
+    /// synced, a vault copy): `nativeIdentity` is null on purpose, and the
+    /// delete proves the folder live by Message-ID. Written only when set, so
+    /// a record an earlier build wrote reads back byte for byte.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub identity_pending: bool,
+}
+
+impl TargetHint {
+    /// The row named itself a message with no server copy (`local-only`, or
+    /// a send still staged here), not a server row that lacks proof.
+    pub fn names_local(&self) -> bool {
+        self.local_identity.as_ref().is_some_and(|l| l.staged || l.source.as_deref() == Some("local-only"))
+    }
+
+    /// For a refusal's log line: what this hint lacks to name its message on
+    /// the server, or `None` when it carries a generation.
+    pub fn missing_identity(&self) -> Option<&'static str> {
+        if self.native_identity.is_some() { return None; }
+        let has_mid = self.message_id_present && self.message_id.as_deref().is_some_and(|m| !m.trim().is_empty());
+        Some(match (self.names_local(), self.identity_pending, has_mid) {
+            (true, _, _) => "nativeIdentity (a local row: localIdentity)",
+            (false, true, true) => "nativeIdentity (identityPending: folder proved live by Message-ID)",
+            (false, true, false) => "nativeIdentity and messageId (identityPending without a Message-ID)",
+            (false, false, true) => "nativeIdentity (neither identityPending nor localIdentity)",
+            (false, false, false) => "nativeIdentity, localIdentity, identityPending and messageId",
+        })
+    }
 }
 
 /// Presentation hints for later local provenance resolution, never authority.
@@ -1207,5 +1235,37 @@ impl Coordinator {
             return Err("errors.bulkOwned".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::*;
+
+    fn hint(extra: serde_json::Value) -> TargetHint {
+        let mut base = json!({"accountId":"a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m@m>","graphId":null,"jmapId":null,"localIdentity":null});
+        for (k, v) in extra.as_object().unwrap() { base[k] = v.clone(); }
+        serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn identity_pending_is_optional_on_the_wire_and_written_only_when_set() {
+        let old = hint(json!({}));
+        assert!(!old.identity_pending);
+        assert!(serde_json::to_value(&old).unwrap().get("identityPending").is_none(), "an earlier build's record reads back unchanged");
+        let pending = hint(json!({"identityPending": true}));
+        assert_eq!(serde_json::to_value(&pending).unwrap()["identityPending"], true);
+    }
+
+    #[test]
+    fn a_refusal_names_the_missing_field() {
+        let native = hint(json!({"nativeIdentity": {"accountId":"a","mailbox":"INBOX","uidValidity":1,"originHash":"o"}}));
+        assert_eq!(native.missing_identity(), None);
+        assert!(hint(json!({"localIdentity": {"source":"local-only","staged":false}})).names_local());
+        assert!(hint(json!({"localIdentity": {"source":null,"staged":true}})).names_local());
+        assert!(!hint(json!({"localIdentity": {"source":"server","staged":false}})).names_local());
+        assert!(hint(json!({"identityPending": true})).missing_identity().unwrap().contains("identityPending"));
+        assert!(hint(json!({"identityPending": true, "messageId": null, "messageIdPresent": true})).missing_identity().unwrap().contains("messageId"));
+        assert!(hint(json!({})).missing_identity().unwrap().contains("neither"));
     }
 }

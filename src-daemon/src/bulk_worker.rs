@@ -1019,7 +1019,10 @@ impl MailPorts {
             return match self.prepare_local_receipt(t,hint,inventory.clone()).await {
                 Err(error) if error=="errors.bulkIdentityUncertain" => match self.folder_hint(t,hint).await.map_err(step("folder identity"))? {
                     Some(proved)=>self.prepare_server(t,&proved,inventory).await.map_err(step("server proof (folder identity)")),
-                    None=>Err(error).map_err(step(if hint.message_id_present && hint.message_id.is_some() {"folder identity: none cached, uid not live"} else {"folder identity: no Message-ID"})),
+                    None=>{
+                        tracing::warn!("bulk purge: uid {} in {}: hint lacks {}", t.uid, t.mailbox, hint.missing_identity().unwrap_or("nothing"));
+                        Err(error).map_err(step(if hint.message_id_present && hint.message_id.is_some() {"folder identity: none cached, uid not live"} else {"folder identity: no Message-ID"}))
+                    },
                 },
                 other=>other,
             };
@@ -1622,7 +1625,10 @@ pub(crate) fn freeze(
             if *uid == 0 { return Err("errors.bulkIdentityUncertain".into()); }
             let hint = hints.get(&(group.account_id.clone(), group.mailbox.clone(), *uid))
                 .ok_or("errors.bulkIdentityUncertain")?;
-            let original = hint.native_identity.as_ref().ok_or("errors.bulkIdentityUncertain")?;
+            let Some(original) = hint.native_identity.as_ref() else {
+                tracing::warn!("bulk admit: uid {uid} in {} refused: no {}", group.mailbox, hint.missing_identity().unwrap_or("nativeIdentity"));
+                return Err("errors.bulkIdentityUncertain".into());
+            };
             if original.account_id != group.account_id || original.mailbox != group.mailbox {
                 return Err("errors.bulkIdentityChanged".into());
             }
