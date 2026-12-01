@@ -360,6 +360,17 @@ pub(crate) fn with_read_state(flags: &mut Vec<String>, seen: bool) {
     }
 }
 
+/// A row whose JSON names no Message-ID takes the index's `message_id`
+/// column: rows stored before row identity (and header-only rows) can lack it
+/// in JSON while the column holds it.
+fn fill_message_id(obj: &mut serde_json::Map<String, Value>, column: Option<&str>) {
+    let named = |key: &str| obj.get(key).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
+    if named("messageId") || named("message_id") { return; }
+    if let Some(id) = column.filter(|id| !id.is_empty()) {
+        obj.insert("messageId".into(), id.into());
+    }
+}
+
 /// One row per hit from the stored header cache. Current filename flags remain
 /// authoritative; the reader revalidates the message when a result is opened.
 pub fn assemble_rows(page: &core::query::SearchPage) -> Vec<serde_json::Value> {
@@ -398,6 +409,7 @@ pub fn assemble_rows(page: &core::query::SearchPage) -> Vec<serde_json::Value> {
                 with_read_state(&mut flags, seen);
             }
             let obj = row.as_object_mut()?;
+            fill_message_id(obj, h.message_id.as_deref());
             obj.insert("uid".into(), h.uid.into());
             obj.insert("vaultDir".into(), h.vault_dir.clone().into());
             obj.insert("flags".into(), serde_json::json!(flags));
@@ -1120,14 +1132,15 @@ pub fn rows_reply(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: 
     let Some(conn) = guard.as_ref() else { return Vec::new() };
     let vault_dir = core::text::vault_dir_name(mailbox);
     let rows = (|| -> Result<Vec<Value>, String> {
-        let mut stmt = conn.prepare_cached("SELECT filename, row_json, flags FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3").map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare_cached("SELECT filename, row_json, flags, message_id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3").map_err(|e| e.to_string())?;
         let mut rows = Vec::new();
         for uid in uids {
-            let Some((filename, row_json, letters)) = stmt.query_row((account_id, vault_dir.as_str(), *uid), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).optional().map_err(|e| e.to_string())? else { continue };
+            let Some((filename, row_json, letters, column_mid)) = stmt.query_row((account_id, vault_dir.as_str(), *uid), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?))).optional().map_err(|e| e.to_string())? else { continue };
             let Ok(mut row) = serde_json::from_str::<serde_json::Value>(&row_json) else { continue };
             // A JMAP record's name holds no flags: the row's letters answer for it.
             let flags = message_store::listed_flags(&filename, &letters);
             let Some(obj) = row.as_object_mut() else { continue };
+            fill_message_id(obj, column_mid.as_deref());
             obj.insert("uid".into(), (*uid).into());
             obj.insert("isArchived".into(), flags.iter().any(|f| f == "archived").into());
             obj.insert("flags".into(), serde_json::json!(flags));
@@ -2247,6 +2260,26 @@ mod tests {
         let rows = crate::search_index::assemble_rows(&page);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["messageId"], "<indexed@x.test>");
+    }
+
+    /// A row_json stored without the Message-ID the index column holds (older
+    /// rows, header-only rows) still hands the app the Message-ID: a hit
+    /// without it is a refused Delete everywhere ("no Message-ID").
+    #[test]
+    fn assemble_rows_takes_the_message_id_column_when_the_row_has_none() {
+        use mailvault_core::search_index::query::{SearchHit, SearchPage};
+        let hit = |uid: u32, row_json: &str| SearchHit {
+            account_id: "a".into(), vault_dir: "INBOX".into(), uid,
+            filename: format!("{uid}{INFO_PREFIX}.eml"), message_id: Some(format!("<col{uid}@x>")),
+            row_json: row_json.into(), body_matched: false, attach_matched: false,
+            date_utc: 1, row_id: i64::from(uid), snippet: None, seen: None,
+        };
+        let page = SearchPage { hits: vec![hit(1, r#"{"subject":"s"}"#), hit(2, r#"{"messageId":null}"#), hit(3, r#"{"message_id":"<own@x>"}"#)], total: 3, needles: vec![] };
+        let rows = crate::search_index::assemble_rows(&page);
+        assert_eq!(rows[0]["messageId"], "<col1@x>");
+        assert_eq!(rows[1]["messageId"], "<col2@x>");
+        assert_eq!(rows[2]["message_id"], "<own@x>", "a row's own Message-ID stands");
+        assert!(rows[2].get("messageId").is_none());
     }
 
     #[test]
