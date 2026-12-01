@@ -13,7 +13,7 @@ const { DEFAULT_DOCK, keepId } = await import('../../shared/keep');
 const entry = (uid, address = 'sam@x') => ({
   accountId: 'a1', mailbox: 'INBOX', uid, subject: `s${uid}`, sender: { name: 'Sam', address },
 });
-const valid = { ...entry(9), keptAt: 5 };
+const valid = { ...entry(9), messageId: '<m9@x>', keptAt: 5 };
 
 beforeEach(() => {
   storage.clear();

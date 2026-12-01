@@ -34,6 +34,9 @@ function restoreItem(raw) {
   const sender = raw.sender && typeof raw.sender === 'object' ? raw.sender : {};
   return {
     accountId, mailbox, uid, keptAt,
+    // The message's own name, so a reopen finds it after its uid moved. An
+    // item kept before items carried it reads as null (always present).
+    messageId: isText(raw.messageId) ? raw.messageId : null,
     subject: asText(raw.subject).slice(0, MAX_SUBJECT),
     sender: { name: asText(sender.name), address: asText(sender.address) },
   };

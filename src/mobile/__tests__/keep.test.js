@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_DOCK } from '../../shared/keep';
 
 const entry = (uid) => ({ accountId: 'a1', mailbox: 'INBOX', uid, subject: `s${uid}`, sender: { name: 'Sam', address: 'sam@x' } });
-const valid = { ...entry(9), keptAt: 5 };
+const valid = { ...entry(9), messageId: '<m9@x>', keptAt: 5 };
 const KEY = 'mailvault-keep';
 
 async function load() {

@@ -23,6 +23,7 @@ export function KeepButton({ email }) {
   const Icon = kept ? BookmarkCheck : BookmarkPlus;
   const toggle = () => useKeepStore.getState().toggle({
     ...rowIdentity(email, useMailStore.getState()),
+    messageId: email.messageId ?? email.message_id ?? null,
     subject: email.subject || '',
     sender: { name: email.from?.name || '', address: email.from?.address || '' },
   });

@@ -6,7 +6,7 @@ import {
 } from '../keep.js';
 
 const entry = (uid, address = 'sam@x', extra = {}) => ({
-  accountId: 'a1', mailbox: 'INBOX', uid, subject: `s${uid}`, sender: { name: 'Sam', address }, ...extra,
+  accountId: 'a1', mailbox: 'INBOX', uid, messageId: `<m${uid}@x>`, subject: `s${uid}`, sender: { name: 'Sam', address }, ...extra,
 });
 const kept = (uid, keptAt, address, extra) => ({ ...entry(uid, address, extra), keptAt });
 
@@ -100,6 +100,11 @@ describe('restoreKeep', () => {
     expect(restored.items).toEqual([valid]);
     expect(restored.dock).toEqual(DEFAULT_DOCK);
     expect(restoreKeep(null)).toEqual({ items: [], dock: DEFAULT_DOCK });
+  });
+  it('keeps the Message-ID and reads an item kept before it as null', () => {
+    const [named, old] = restoreKeep({ items: [kept(1, 1, 'sam@x'), { accountId: 'a', mailbox: 'M', uid: 2, keptAt: 1 }] }).items;
+    expect(named.messageId).toBe('<m1@x>');
+    expect(old).toHaveProperty('messageId', null);
   });
   it('cuts a long subject and defaults a missing sender', () => {
     const [item] = restoreKeep({ items: [{ accountId: 'a', mailbox: 'M', uid: 1, keptAt: 1, subject: 'x'.repeat(900) }] }).items;
