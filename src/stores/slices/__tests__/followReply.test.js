@@ -31,7 +31,7 @@ const threads = () => buildThreads([parent, reply]);
 beforeEach(() => {
   useSettingsStore.setState({ threadMode: 'expandable', hideViewMail: false });
   useMailStore.setState({ activeAccountId: 'acct-1', activeMailbox: 'INBOX',
-    selectedEmailId: 10, selectedEmail: parent, selectedThread: null, followReply: null });
+    selectedEmailId: 'acct-1:INBOX:10', selectedEmail: parent, selectedThread: null, followReply: null });
 });
 
 describe('followSentReply', () => {
@@ -59,7 +59,7 @@ describe('followSentReply', () => {
     useMailStore.getState().followSentReply(parent, reply.messageId);
     useMailStore.getState().selectThread([...threads().values()][0]);
     expect(useMailStore.getState().followReply).toBeNull();
-    useMailStore.setState({ selectedThread: null, selectedEmailId: 10, selectedEmail: parent });
+    useMailStore.setState({ selectedThread: null, selectedEmailId: 'acct-1:INBOX:10', selectedEmail: parent });
     useMailStore.getState().followSentReply(parent, reply.messageId);
     useMailStore.getState().closeEmail();
     expect(useMailStore.getState().followReply).toBeNull();
@@ -71,10 +71,10 @@ describe('followSentReply', () => {
     expect(useMailStore.getState().followReply).not.toBeNull();
 
     await useMailStore.getState().selectEmail(99);
-    useMailStore.setState({ selectedEmailId: 99, selectedEmail: { ...parent, uid: 99 } });
+    useMailStore.setState({ selectedEmailId: 'acct-1:INBOX:99', selectedEmail: { ...parent, uid: 99 } });
     expect(useMailStore.getState().followReply).toBeNull();
 
-    useMailStore.setState({ selectedEmailId: 10, selectedEmail: parent, selectedThread: null });
+    useMailStore.setState({ selectedEmailId: 'acct-1:INBOX:10', selectedEmail: parent, selectedThread: null });
     useMailStore.getState().syncSelectedThread(threads());
     expect(useMailStore.getState().selectedThread).toBeNull();
   });

@@ -948,7 +948,7 @@ describe('the generation of the rows a delete was chosen from', () => {
   it('rides with the submit when every row of the group was read in one generation', async () => {
     prime({ emails: [shown(7, 5), shown(8, 5), row(9)] });
 
-    await deleteMessages([{ key: 7 }, { key: 8 }]);
+    await deleteMessages([{ key: `a1:INBOX:7` }, { key: `a1:INBOX:8` }]);
 
     expect(mockSubmit).toHaveBeenCalledWith(
       { accountId: 'a1', mailbox: 'INBOX', uids: [7, 8] },
@@ -959,8 +959,8 @@ describe('the generation of the rows a delete was chosen from', () => {
   it('is left out when the rows disagree or one has no generation', async () => {
     prime({ emails: [shown(7, 5), shown(8, 6), shown(10, 5), row(11)] });
 
-    await deleteMessages([{ key: 7 }, { key: 8 }]);
-    await deleteMessages([{ key: 10 }, { key: 11 }]);
+    await deleteMessages([{ key: `a1:INBOX:7` }, { key: `a1:INBOX:8` }]);
+    await deleteMessages([{ key: `a1:INBOX:10` }, { key: `a1:INBOX:11` }]);
 
     expect(mockSubmit).toHaveBeenCalledTimes(2);
     for (const [, options] of mockSubmit.mock.calls) expect(options).not.toHaveProperty('shownUidValidity');

@@ -205,7 +205,7 @@ describe('selectEmail: vault miss opens on the index snippet', () => {
     bodyA.resolve({ uid: 500, html: '<p>the numbers</p>', flags: [] });
     await openingA;
     const state = useMailStore.getState();
-    expect(state.selectedEmailId).toBe(501);
+    expect(state.selectedEmailId).toBe(`${ACCOUNT.id}:INBOX:501`);
     expect(state.selectedEmail.html).toBe('<p>lunch</p>');
   });
 

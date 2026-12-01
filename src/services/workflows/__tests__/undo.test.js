@@ -185,6 +185,8 @@ const { whenUnreadIdle } = await import('../../unreadCountsClient');
 const { t, tErr } = await import('../../../i18n/index.js');
 
 const ACCOUNT = { id: 'a1', email: 'a1@x' };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 
 const row = (uid, extra = {}) => ({
   uid, messageId: `m${uid}@mock`, subject: `m${uid}`, flags: [],
@@ -242,7 +244,7 @@ describe('undo after a move', () => {
   it('offers the move back, addressed by the COPYUID the server reported', async () => {
     primeStore({ emails: [row(7), row(8)] });
 
-    await useMailStore.getState().moveEmails([7, 8], 'Archive');
+    await useMailStore.getState().moveEmails([k(7), k(8)], 'Archive');
 
     const { undo } = useMailStore.getState();
     expect(undo).toMatchObject({
@@ -269,7 +271,7 @@ describe('undo after a move', () => {
     });
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     expect(useMailStore.getState().undo.labelParams).toEqual({ count: 1, folder: 'Archive' });
 
     mockMoveEmails.mockClear();
@@ -283,7 +285,7 @@ describe('undo after a move', () => {
     mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: null });
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     mockMoveEmails.mockClear();
 
     await expect(useMailStore.getState().runUndo()).resolves.toBe(false);
@@ -296,7 +298,7 @@ describe('undo after a move', () => {
     netOnline = false;
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     expect(useMailStore.getState().undo.labelKey).toBe('undo.moved');
 
     await useMailStore.getState().runUndo();
@@ -310,7 +312,7 @@ describe('undo after a move', () => {
 
   it('names the leaf folder, not its full path', async () => {
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().moveEmails([7], 'INBOX.Archive.2026');
+    await useMailStore.getState().moveEmails([k(7)], 'INBOX.Archive.2026');
     expect(useMailStore.getState().undo.labelParams.folder).toBe('2026');
   });
 });
@@ -319,7 +321,7 @@ describe('undo after a delete', () => {
   it('offers a delete-to-Trash back, and restoring lifts the custody stamp', async () => {
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
 
     expect(useMailStore.getState().undo).toMatchObject({
       labelKey: 'undo.deleted', labelParams: { count: 1 }, canUndo: true,
@@ -382,7 +384,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: null });
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
 
     expect(useMailStore.getState().undo).toMatchObject({
       labelKey: 'undo.deleted', labelParams: { count: 1 }, canUndo: true,
@@ -404,7 +406,7 @@ describe('undo after a delete', () => {
     mockRestoreMessages.mockResolvedValueOnce({ restored: [], failed: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, error: 'deletedBin.goneFromTrash' }] });
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     clearForUndo();
 
     await expect(useMailStore.getState().runUndo()).resolves.toBe(false);
@@ -422,7 +424,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: 5, binId: 'b7' });
     primeStore({ emails: [row(7)], activeMailbox: 'Sent' });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7, 'Sent'));
 
     expect(mockDeleteQueueSubmit).toHaveBeenCalledWith(
       { accountId: 'a1', mailbox: 'Sent', uids: [7] },
@@ -444,7 +446,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail.mockResolvedValue({ trash: null, trashUid: null });
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
 
     const { undo } = useMailStore.getState();
     expect(undo).toMatchObject({ labelKey: 'undo.deletedPermanently', canUndo: false });
@@ -456,7 +458,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail.mockResolvedValue({ trash: null, trashUid: null, binId: 'b7' });
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     expect(useMailStore.getState().undo).toMatchObject({ labelKey: 'undo.deletedKept', labelParams: { count: 1 }, canUndo: true });
     useMailStore.getState().loadEmails.mockClear();
 
@@ -472,7 +474,7 @@ describe('undo after a delete', () => {
   it('recovering locally shows the message again under the uid the delete hid', async () => {
     mockDeleteEmail.mockResolvedValue({ trash: null, trashUid: null, binId: 'b7' });
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
     mockDaemonCall.mockResolvedValueOnce({ recovered: [{ id: 'b7', accountId: 'a1', mailbox: 'INBOX', uid: 7 }], failed: [] });
 
@@ -488,7 +490,7 @@ describe('undo after a delete', () => {
   it('a server recover that answers the tombstoned uid shows the message again', async () => {
     mockDeleteEmail.mockResolvedValue({ trash: null, trashUid: null, binId: 'b7' });
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
     mockDaemonCall.mockResolvedValueOnce({ recovered: [{ id: 'b7', accountId: 'a1', mailbox: 'INBOX', uid: 7 }], failed: [] });
 
@@ -501,7 +503,7 @@ describe('undo after a delete', () => {
   it('Cmd+Z after the slot is gone brings the last delete back from the bin, once', async () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: 5, binId: 'b7' });
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     // A later action took the slot, and was undone itself.
     useMailStore.getState().clearUndo();
 
@@ -517,7 +519,7 @@ describe('undo after a delete', () => {
   it('Cmd+Z that fails on a JMAP error says it in catalog words, not the raw code', async () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: 5, binId: 'b7' });
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     useMailStore.getState().clearUndo();
     mockDaemonCall.mockRejectedValueOnce(new Error('E_JMAP_NO_TRASH: no trash mailbox'));
 
@@ -535,7 +537,7 @@ describe('undo after a delete', () => {
   it('a second Cmd+Z during the restore waits for it and never recovers the same bin copy', async () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: 5, binId: 'b7' });
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     clearForUndo();
     let release;
     mockRestoreMessages.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
@@ -563,7 +565,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 5, binId: 'b7' })
       .mockResolvedValueOnce({ trash: null, trashUid: null, binId: 'b8' });
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)] });
     await useMailStore.getState().deleteSelectedFromServer();
     expect(useMailStore.getState().undo).toMatchObject({ labelKey: 'undo.deletedKept', canUndo: true });
     clearForUndo();
@@ -588,7 +590,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: 5, binId: 'b7' });
     mockRestoreMessages.mockResolvedValueOnce({ restored: [], failed: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, error: 'deletedBin.recoverFailed' }] });
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
 
     await expect(undoLastAction()).resolves.toBe(false);
     await expect(undoLastAction()).resolves.toBe(true);
@@ -599,7 +601,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail.mockResolvedValue({ trash: 'Trash', trashUid: 5, binId: 'b7' });
     mockRestoreMessages.mockImplementation(backAs({ 7: 41 }));
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     clearForUndo();
 
     await expect(undoLastAction()).resolves.toBe(true);
@@ -617,7 +619,7 @@ describe('undo after a delete', () => {
     mockDeleteEmail
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 5 })
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 6 });
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)] });
 
     await useMailStore.getState().deleteSelectedFromServer();
     expect(useMailStore.getState().undo).toMatchObject({
@@ -646,7 +648,7 @@ describe('undo after a delete', () => {
     const outcomes = [];
     for (const uid of [7, 8, 9]) {
       outcomes.push(await useMailStore.getState()
-        .deleteEmailFromServer(uid, { skipRefresh: true, mailboxOverride: 'INBOX' }));
+        .deleteEmailFromServer(k(uid), { skipRefresh: true, mailboxOverride: 'INBOX' }));
     }
     // A slot per message would describe one and strand four.
     expect(useMailStore.getState().undo).toBeNull();
@@ -670,7 +672,7 @@ describe('undo after a delete', () => {
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 5 })
       .mockResolvedValueOnce({ trash: null, trashUid: null })
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 6 });
-    primeStore({ emails: [row(7), row(8), row(9)], selected: [7, 8, 9] });
+    primeStore({ emails: [row(7), row(8), row(9)], selected: [k(7), k(8), k(9)] });
 
     await useMailStore.getState().deleteSelectedFromServer();
 
@@ -689,7 +691,7 @@ describe('undo after a delete', () => {
 
   it('a bulk delete that emptied Trash offers no undo button', async () => {
     mockDeleteEmail.mockResolvedValue({ trash: null, trashUid: null });
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)] });
 
     await useMailStore.getState().deleteSelectedFromServer();
 
@@ -766,7 +768,7 @@ describe('undo puts the row back first, then the server follows', () => {
 
   it('the row is back before the move answers, and then carries its new uid', async () => {
     primeStore({ emails: [row(7, { _nativeIdentity: { accountId: 'a1', mailbox: 'INBOX', uidValidity: 1, originHash: 'original' } }), row(8)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     expect(useMailStore.getState().totalEmails).toBe(1);
     useMailStore.getState().loadEmails.mockClear();
     clearForUndo();
@@ -780,14 +782,14 @@ describe('undo puts the row back first, then the server follows', () => {
     expect(useMailStore.getState().totalEmails).toBe(2);
 
     useMailStore.getState().setEmailsSelected([useMailStore.getState().emails.find(e => e.uid === 7)], true);
-    expect(useMailStore.getState().selectedEmailSnapshots.get(7).nativeIdentity.uidValidity).toBe(1);
+    expect(useMailStore.getState().selectedEmailSnapshots.get(k(7)).nativeIdentity.uidValidity).toBe(1);
     move.resolve({ restored: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, newUid: 41 }], failed: [] });
     await expect(undone).resolves.toBe(true);
 
     expect(uids()).toEqual([8, 41]);
     expect(useMailStore.getState().emails.find(e => e.uid === 41)._nativeIdentity).toBeUndefined();
-    expect(useMailStore.getState().selectedEmailSnapshots.has(7)).toBe(false);
-    expect(useMailStore.getState().selectedEmailSnapshots.get(41)).toBeNull();
+    expect(useMailStore.getState().selectedEmailSnapshots.has(k(7))).toBe(false);
+    expect(useMailStore.getState().selectedEmailSnapshots.get(k(41))).toBeNull();
     // Filed under the new uid, the retired one pruned, by the daemon
     // (handlers/deleted.rs: the header cache carries the new uid): the app
     // writes no header cache of its own.
@@ -807,7 +809,7 @@ describe('undo puts the row back first, then the server follows', () => {
     primeStore({ emails: [row(7), row(8)] });
     memoRemember('a1', 'INBOX', [row(7), row(8)], { totalEmails: 2, totalCached: 2, highestModseq: 5, uidValidity: 1 });
     memoRemember('a1', 'Archive', [row(1)], { totalEmails: 1, totalCached: 1, highestModseq: 5, uidValidity: 1 });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     mockRestoreMessages.mockImplementationOnce(backAs({ 7: 41 }));
 
     await expect(useMailStore.getState().runUndo()).resolves.toBe(true);
@@ -827,7 +829,7 @@ describe('undo puts the row back first, then the server follows', () => {
       row(7, { date: '2026-09-02T10:00:00Z' }),
       row(8, { date: '2026-09-01T10:00:00Z' }),
     ] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     const move = deferred();
     mockRestoreMessages.mockReturnValueOnce(move.promise);
 
@@ -847,20 +849,20 @@ describe('undo puts the row back first, then the server follows', () => {
   // fetched as it stands, the server says "gone" and the row is pruned.
   it('a row opened while the move is on the wire opens under its new uid, and stays', async () => {
     primeStore({ emails: [row(7), row(8)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     const move = deferred();
     mockRestoreMessages.mockReturnValueOnce(move.promise);
 
     const undone = useMailStore.getState().runUndo();
     await vi.waitFor(() => expect(mockRestoreMessages).toHaveBeenCalled());
-    const opening = useMailStore.getState().selectEmail(7);
+    const opening = useMailStore.getState().selectEmail(k(7));
     move.resolve(await backAs({ 7: 41 })([{ accountId: 'a1', mailbox: 'INBOX', uid: 7 }]));
     await undone;
     await opening;
 
     expect(mockFetchEmailLight).not.toHaveBeenCalledWith(ACCOUNT, 7, 'INBOX', 'a1');
     expect(mockFetchEmailLight).toHaveBeenCalledWith(ACCOUNT, 41, 'INBOX', 'a1');
-    expect(useMailStore.getState().selectedEmailId).toBe(41);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(41));
     expect(useMailStore.getState().selectedEmail?.uid).toBe(41);
     expect(uids()).toEqual([8, 41]);
     expect(useMailStore.getState().totalEmails).toBe(2);
@@ -868,7 +870,7 @@ describe('undo puts the row back first, then the server follows', () => {
 
   it('a mark-read and a move issued while the move is on the wire reach the new uid', async () => {
     primeStore({ emails: [row(7), row(8)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     const move = deferred();
     mockRestoreMessages.mockReturnValueOnce(move.promise);
 
@@ -882,7 +884,7 @@ describe('undo puts the row back first, then the server follows', () => {
     expect(mockUpdateEmailFlags).toHaveBeenLastCalledWith(ACCOUNT, 41, ['\\Seen'], 'add', 'INBOX');
     expect(useMailStore.getState().emails.find(e => e.uid === 41)?.flags).toContain('\\Seen');
 
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     expect(mockMoveEmails).toHaveBeenLastCalledWith(ACCOUNT, [41], 'INBOX', 'Archive');
   });
 
@@ -895,7 +897,7 @@ describe('undo puts the row back first, then the server follows', () => {
       restored: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, newUid: null }],
       failed: [{ accountId: 'a1', mailbox: 'INBOX', uid: 8, error: 'deletedBin.goneFromTrash' }],
     });
-    primeStore({ emails: [row(7), row(8), row(9)], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8), row(9)], selected: [k(7), k(8)] });
     await useMailStore.getState().deleteSelectedFromServer();
     useMailStore.getState().loadEmails.mockClear();
     clearForUndo();
@@ -914,7 +916,7 @@ describe('undo puts the row back first, then the server follows', () => {
 
   it('takes the row back out when the server refuses the move, in catalog words', async () => {
     primeStore({ emails: [row(7), row(8)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     mockRestoreMessages.mockResolvedValueOnce({ restored: [], failed: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, error: 'deletedBin.recoverFailed' }] });
 
     await expect(useMailStore.getState().runUndo()).resolves.toBe(false);
@@ -929,7 +931,7 @@ describe('undo puts the row back first, then the server follows', () => {
   // go out again and the folder reloads to show what is true.
   it('takes the row back out and reloads when the restore call itself fails', async () => {
     primeStore({ emails: [row(7), row(8)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     useMailStore.getState().loadEmails.mockClear();
     mockRestoreMessages.mockRejectedValueOnce(new Error('no route'));
 
@@ -948,9 +950,9 @@ describe('undo puts the row back first, then the server follows', () => {
     mockRestoreMessages.mockImplementationOnce(backAs({ 7: 41 }));
     primeStore({ emails: [row(7), row(8)] });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     await useMailStore.getState().runUndo();
-    await useMailStore.getState().deleteEmailFromServer(41);
+    await useMailStore.getState().deleteEmailFromServer(k(41));
 
     expect(mockDeleteEmail).toHaveBeenLastCalledWith(ACCOUNT, 41, 'INBOX');
     expect(uids()).toEqual([8]);
@@ -994,13 +996,13 @@ describe('undo puts the row back first, then the server follows', () => {
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 5 })
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 6 });
     primeStore({ emails: [row(7), row(8)] });
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     const move = deferred();
     mockRestoreMessages.mockReturnValueOnce(move.promise);
 
     const undone = useMailStore.getState().runUndo();
     await vi.waitFor(() => expect(mockRestoreMessages).toHaveBeenCalled());
-    const again = useMailStore.getState().deleteEmailFromServer(7);
+    const again = useMailStore.getState().deleteEmailFromServer(k(7));
     move.resolve(await backAs({ 7: 41 })([{ accountId: 'a1', mailbox: 'INBOX', uid: 7 }]));
     await undone;
     await again;
@@ -1048,7 +1050,7 @@ describe('undo puts the row back first, then the server follows', () => {
       _sortedEmailsFingerprint: '',
     });
 
-    await useMailStore.getState().deleteEmailFromServer(7);
+    await useMailStore.getState().deleteEmailFromServer(k(7));
     clearForUndo();
     await useMailStore.getState().runUndo();
 
@@ -1079,7 +1081,7 @@ describe('undo after a flag change', () => {
   it('offers the star back, and taking it sets no new slot', async () => {
     primeStore({ emails: [row(7)] });
 
-    await useMailStore.getState().toggleFlagged(7);
+    await useMailStore.getState().toggleFlagged(k(7));
     expect(useMailStore.getState().undo).toMatchObject({
       labelKey: 'undo.starred', labelParams: { count: 1 }, canUndo: true,
     });
@@ -1094,7 +1096,7 @@ describe('undo after a flag change', () => {
   it('offers the star back after an UNstar, and taking it re-adds the flag', async () => {
     primeStore({ emails: [row(7, { flags: ['\\Flagged'] })] });
 
-    await useMailStore.getState().toggleFlagged(7);
+    await useMailStore.getState().toggleFlagged(k(7));
     expect(useMailStore.getState().undo).toMatchObject({
       labelKey: 'undo.unstarred', labelParams: { count: 1 }, canUndo: true,
     });
@@ -1124,7 +1126,7 @@ describe('undo after a flag change', () => {
     // Row 8 is already read: marking both read changes one message, so the
     // offer must be for one — undoing all of them would mark 8 unread, which
     // this action never did.
-    primeStore({ emails: [row(7), row(8, { flags: ['\\Seen'] })], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8, { flags: ['\\Seen'] })], selected: [k(7), k(8)] });
 
     await useMailStore.getState().markSelectedAsRead();
 
@@ -1140,7 +1142,7 @@ describe('undo after a flag change', () => {
   });
 
   it('offers nothing when the change was a no-op on every row', async () => {
-    primeStore({ emails: [row(7, { flags: ['\\Seen'] })], selected: [7] });
+    primeStore({ emails: [row(7, { flags: ['\\Seen'] })], selected: [k(7)] });
 
     await useMailStore.getState().markSelectedAsRead();
 
@@ -1173,7 +1175,7 @@ describe('undo after a delete on a JMAP account', () => {
   });
 
   it('keeps both rows on screen when the labels come back under their old uids', async () => {
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8], accounts: [JMAP] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)], accounts: [JMAP] });
     useMailStore.setState({
       localEmails: [row(7, { source: 'local' }), row(8, { source: 'local' })],
       archivedEmailIds: new Set(['a1:INBOX:7', 'a1:INBOX:8']),
@@ -1202,7 +1204,7 @@ describe('undo after a delete on a JMAP account', () => {
   // takes each new uid from the reply by the old uid it names, never by the
   // order of the reply.
   it('re-keys each row by the old uid the reply names, not by its order', async () => {
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8], accounts: [JMAP] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)], accounts: [JMAP] });
     await useMailStore.getState().deleteSelectedFromServer();
     // m7 went to Trash as 10 and m8 as 9.
     mockRestoreMessages.mockResolvedValueOnce({ restored: [

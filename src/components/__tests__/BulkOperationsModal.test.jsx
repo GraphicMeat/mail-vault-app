@@ -55,6 +55,8 @@ const CACHED_ROWS = CACHED_UIDS.map(uid => ({
 }));
 
 const tombstones = new Set(['acct-1|INBOX|2']);
+// Selection keys of the open folder's rows: account, folder and uid.
+const K = (...uids) => uids.map(uid => `acct-1:INBOX:${uid}`);
 const archivedEmailIds = new Set();
 
 // What the real openBulkModal() produces for acct-1/INBOX/'all' — the modal
@@ -180,7 +182,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     // 5 and 4 from the window, 1 only from the cache; 2 tombstoned, 3 \Deleted.
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 4, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 4, 1) });
   });
 
   // A range pick writes the list's own selection keys. A bare uid names one
@@ -236,7 +238,7 @@ describe('BulkOperationsModal', () => {
       const onConfirm = vi.fn();
       await pickAllAndArchive(onConfirm);
 
-      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 4, 1, 'acct-1:Sent:4'] });
+      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [...K(5, 4, 1), 'acct-1:Sent:4'] });
     });
   });
 
@@ -260,7 +262,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 1) });
   });
 
   it('leaves out a message a local snooze holds out of the folder', async () => {
@@ -277,7 +279,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 4] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 4) });
   });
 
   describe('mail a saved view holds', () => {
@@ -299,7 +301,7 @@ describe('BulkOperationsModal', () => {
       fireEvent.click(screen.getByText('Archive'));
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
-      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 1] });
+      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 1) });
     });
 
     it('keeps it with the setting off', async () => {
@@ -446,7 +448,7 @@ describe('BulkOperationsModal', () => {
 
     // Hand-toggle a row checkbox while minimized — same store action a real
     // EmailRow checkbox calls, mutating selectedEmailIds directly.
-    useMessageListStoreMock.getState().toggleEmailSelection(4);
+    useMessageListStoreMock.getState().toggleEmailSelection(K(4)[0]);
     expect(useMessageListStoreMock.getState().selectedEmailIds.size).toBe(2);
 
     // Reopen — same session, same range, same pool.
@@ -460,7 +462,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 1) });
   });
 
   // The sidecar cache read is async — a range picked before it lands must
@@ -481,7 +483,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Next'));
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 4, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 4, 1) });
   });
 
   // Regression test for the second wipe route the reviewer found: once the
@@ -498,7 +500,7 @@ describe('BulkOperationsModal', () => {
     expect(screen.getByText('3 emails selected')).toBeTruthy(); // 5, 4, 1
 
     // Hand edit: drop uid 4.
-    act(() => { useMessageListStoreMock.getState().toggleEmailSelection(4); });
+    act(() => { useMessageListStoreMock.getState().toggleEmailSelection(K(4)[0]); });
     expect(screen.getByText('2 emails selected')).toBeTruthy();
 
     // New mail arrives in the same mailbox — sortedEmails (the window) grows.
@@ -513,7 +515,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Next'));
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 1) });
   });
 
   // The defect: an action bar workflow can clear selectedEmailIds out from
@@ -543,7 +545,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Next'));
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 4, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 4, 1) });
   });
 
   // Regression pin for the review finding on the fix above: a plain
@@ -599,7 +601,7 @@ describe('BulkOperationsModal', () => {
     expect(screen.getByText('3 emails selected')).toBeTruthy(); // 5, 4, 1
 
     // Hand-narrow the selection while "All" is still the active range.
-    act(() => { useMessageListStoreMock.getState().toggleEmailSelection(4); });
+    act(() => { useMessageListStoreMock.getState().toggleEmailSelection(K(4)[0]); });
     expect(screen.getByText('2 emails selected')).toBeTruthy(); // 5, 1
 
     // Re-click the SAME, still-active control — not a different range.
@@ -609,7 +611,7 @@ describe('BulkOperationsModal', () => {
     fireEvent.click(screen.getByText('Next'));
     fireEvent.click(screen.getByText('Archive'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: [5, 4, 1] });
+    expect(onConfirm).toHaveBeenCalledWith({ action: 'archive', uids: K(5, 4, 1) });
   });
 
   // Explicit guard, driven directly: correctness here must not rest on
@@ -721,7 +723,7 @@ describe('BulkOperationsModal', () => {
       expect(screen.getByText('No copy will be left anywhere. This cannot be undone.')).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete everywhere' }));
-      expect(onConfirm).toHaveBeenCalledWith({ action: 'delete_everywhere', uids: [5, 4, 1] });
+      expect(onConfirm).toHaveBeenCalledWith({ action: 'delete_everywhere', uids: K(5, 4, 1) });
     });
 
     it('plain Delete from Server confirmation copy is unchanged by the new delete_everywhere branch', async () => {
@@ -740,7 +742,7 @@ describe('BulkOperationsModal', () => {
       expect(screen.queryByText(/no copy will be left anywhere/i)).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete from server' }));
-      expect(onConfirm).toHaveBeenCalledWith({ action: 'delete', uids: [5, 4, 1] });
+      expect(onConfirm).toHaveBeenCalledWith({ action: 'delete', uids: K(5, 4, 1) });
     });
   });
 
@@ -905,7 +907,7 @@ describe('BulkOperationsModal', () => {
       expect(screen.getByText(/checked in your vault and on your backup drive before it leaves the server/)).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('bulk-delete-confirm'));
-      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive_backup_delete', uids: [5, 4, 1] });
+      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive_backup_delete', uids: K(5, 4, 1) });
     });
 
     it('disables Confirm with "Choose a backup folder first" when the backup folder went away while minimized', async () => {
@@ -935,7 +937,7 @@ describe('BulkOperationsModal', () => {
       fireEvent.click(archiveDeleteOption());
       fireEvent.click(screen.getByTestId('bulk-step2-confirm'));
       fireEvent.click(screen.getByTestId('bulk-delete-confirm'));
-      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive_and_delete', uids: [5, 4, 1] });
+      expect(onConfirm).toHaveBeenCalledWith({ action: 'archive_and_delete', uids: K(5, 4, 1) });
     });
 
     it('does not start a Premium action from a session that outlived the subscription', async () => {

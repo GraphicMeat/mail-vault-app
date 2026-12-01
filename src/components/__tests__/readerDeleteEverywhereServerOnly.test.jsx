@@ -86,7 +86,7 @@ describe('reader Delete everywhere on a message only the server holds', () => {
     expect(await confirmPurge()).toBe('Delete from server');
 
     await vi.waitFor(() => expect(purge).toHaveBeenCalledTimes(1));
-    expect(purge.mock.calls[0][0]).toEqual([41]);
+    expect(purge.mock.calls[0][0]).toEqual(['acct-1:INBOX:41']);
   });
 
   it('ThreadView asks, then purges the server copy', async () => {
@@ -98,7 +98,7 @@ describe('reader Delete everywhere on a message only the server holds', () => {
     expect(await confirmPurge()).toBe('Delete from server');
 
     await vi.waitFor(() => expect(purge).toHaveBeenCalledTimes(1));
-    expect(purge.mock.calls[0][0]).toEqual([42]);
+    expect(purge.mock.calls[0][0]).toEqual(['acct-1:INBOX:42']);
   });
 
   // Server view writes isArchived false on every row it lists. The vault's

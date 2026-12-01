@@ -29,6 +29,8 @@ import { captureBulkScope } from '../../bulkSelection';
 import '../bindStoreActions';
 
 const MAILBOX = 'INBOX.Spam';
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid) => `${ACCOUNT.id}:${MAILBOX}:${uid}`;
 const identity = { accountId: ACCOUNT.id, mailbox: MAILBOX, uidValidity: 1, originHash: 'A' };
 // What an old cache hands the list: no native identity on the row.
 const bare = (uid) => serverMsg(uid);
@@ -68,7 +70,7 @@ beforeEach(() => {
 });
 
 it('re-proves the refused row from the header cache by Message-ID and deletes it', async () => {
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(mockSyncNow).not.toHaveBeenCalled();
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(native.start.mock.calls[1][0].scope.targetHints[0]).toMatchObject({
@@ -80,7 +82,7 @@ it('re-proves the refused row from the header cache by Message-ID and deletes it
 
 it('resyncs the mailbox when the cache cannot prove the row, then deletes it', async () => {
   mockGetEmailHeadersMeta.mockResolvedValueOnce({ uidValidity: 1, nativeIdentity: null });
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(mockSyncNow).toHaveBeenCalledTimes(1);
   expect(mockSyncNow.mock.calls[0][1]).toBe(MAILBOX);
   expect(mockWaitForSync).toHaveBeenCalledWith(7, expect.any(Number));
@@ -97,7 +99,7 @@ it('resyncs the mailbox when the cache cannot prove the row, then deletes it', a
 // Message-ID at that uid on the server before it deletes anything.
 it('proves a search hit the cache never held by its folder identity', async () => {
   mockGetEmailHeadersByUids.mockResolvedValue([]);
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(mockSyncNow).not.toHaveBeenCalled();
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(native.start.mock.calls[1][0].scope.targetHints[0]).toMatchObject({
@@ -109,7 +111,7 @@ it('proves a search hit the cache never held by its folder identity', async () =
 
 it('never retries a row whose Message-ID changed under the uid', async () => {
   mockGetEmailHeadersByUids.mockResolvedValue([{ ...bare(1), messageId: 'stranger@mock' }]);
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
   // Counted as changed on the server: not a server failure, and no resync helps.
   expect(result).toEqual({ ...counts(0, 0, 0), changed: 1 });
@@ -123,7 +125,7 @@ it('files a uid the cache shows holding another message as changed', async () =>
   const hint = { accountId: ACCOUNT.id, mailbox: MAILBOX, uid: 1, nativeIdentity: null,
     messageIdPresent: true, messageId: 'm1@mock', graphId: null, jmapId: null };
   const operation = { result: counts(0, 1, 1), outcomes: [{ hint, target: refused(hint) }] };
-  const judged = await retryAfterResync(operation, { accountId: ACCOUNT.id, mailbox: MAILBOX, keys: [1], targetHints: [hint] });
+  const judged = await retryAfterResync(operation, { accountId: ACCOUNT.id, mailbox: MAILBOX, keys: [k(1)], targetHints: [hint] });
   expect(judged.outcomes[0].target.lastError).toBe('errors.bulkIdentityChanged');
   expect(mockSyncNow).not.toHaveBeenCalled();
   expect(native.start).not.toHaveBeenCalled();
@@ -134,7 +136,7 @@ it('files a uid the cache shows holding another message as changed', async () =>
 it('keeps the refusal queued when the resync fails', async () => {
   mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 1, nativeIdentity: null });
   mockWaitForSync.mockResolvedValue({ success: false });
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(result).toMatchObject({ queued: 1 });
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
@@ -148,7 +150,7 @@ const noMid = (uid, extra = {}) => ({ ...bare(uid), messageId: undefined, ...ext
 it('deletes a row with no Message-ID once the cache shows the same message at its uid', async () => {
   prime({ emails: [noMid(1), bare(2)] });
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
-  const result = await purgeEverywhereReporting([1]);
+  const result = await purgeEverywhereReporting([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(native.start.mock.calls[1][0].scope.targetHints[0]).toMatchObject({ uid: 1, nativeIdentity: { originHash: 'A' } });
   expect(result).toMatchObject(counts(1, 0, 0));
@@ -160,7 +162,7 @@ it('resyncs first when the cache cannot prove a row with no Message-ID', async (
   prime({ emails: [noMid(1), bare(2)] });
   mockGetEmailHeadersMeta.mockResolvedValueOnce({ uidValidity: 1, nativeIdentity: null });
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(mockSyncNow).toHaveBeenCalledTimes(1);
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(result).toMatchObject(counts(1, 0, 0));
@@ -171,7 +173,7 @@ it('proves a row that lost its Message-ID field by the cached row, dates spelled
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => ({
     ...bare(uid), date: Date.parse('2026-08-01T10:00:00Z'), from: { address: 'THEM@mock.test' },
   })));
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(native.start.mock.calls[1][0].scope.targetHints[0]).toMatchObject({ uid: 1, messageId: 'm1@mock', nativeIdentity: { originHash: 'A' } });
   expect(result).toMatchObject(counts(1, 0, 0));
@@ -183,7 +185,7 @@ it('proves a no-Message-ID message deleted from the reader', async () => {
   useMailStore.setState({ selectedEmail: open });
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid)));
   // What the reader (ThreadView) hands the purge: a scope captured from the open row.
-  const result = await purgeEverywhere([1], { scope: captureBulkScope([1], useMailStore.getState(), [open]) });
+  const result = await purgeEverywhere([k(1)], { scope: captureBulkScope([k(1)], useMailStore.getState(), [open]) });
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(result).toMatchObject(counts(1, 0, 0));
 });
@@ -191,7 +193,7 @@ it('proves a no-Message-ID message deleted from the reader', async () => {
 it('never proves a row with no Message-ID by another message at its uid', async () => {
   prime({ emails: [noMid(1), bare(2)] });
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map((uid) => noMid(uid, { subject: 'Other' })));
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(useMailStore.getState().emails.map((e) => e.uid).sort()).toEqual([1, 2]);
 });
@@ -199,13 +201,13 @@ it('never proves a row with no Message-ID by another message at its uid', async 
 it('never proves a row with no Message-ID by its folder identity alone', async () => {
   prime({ emails: [noMid(1), bare(2)] });
   mockGetEmailHeadersByUids.mockResolvedValue([]);
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
 });
 
 it('does not resync when the worker saw the identity change', async () => {
   worker('errors.bulkIdentityChanged');
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(mockSyncNow).not.toHaveBeenCalled();
   expect(native.start).toHaveBeenCalledTimes(1);
 });
@@ -213,7 +215,7 @@ it('does not resync when the worker saw the identity change', async () => {
 it('does not retry when the resynced cache still carries no identity', async () => {
   mockGetEmailHeadersByUids.mockImplementation(async (_a, _m, uids) => uids.map(bare));
   mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 1, nativeIdentity: null });
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(mockSyncNow).toHaveBeenCalledTimes(1);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(result).toMatchObject({ queued: 1 });

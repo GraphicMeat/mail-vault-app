@@ -80,7 +80,7 @@ describe('EmailViewer body-error retry, spanning vs. single-folder', () => {
     expect(mockSelectEmail.mock.calls[0][1]).toBe('server');
   });
 
-  it('keeps sending the bare uid in a single-folder view (unchanged today)', () => {
+  it('sends the same full selection key in a single-folder view', () => {
     const mockSelectEmail = vi.fn();
     useMailStore.setState({ activeMailbox: 'INBOX', mailboxScope: null });
     renderViewer(mockSelectEmail);
@@ -88,7 +88,7 @@ describe('EmailViewer body-error retry, spanning vs. single-folder', () => {
     fireEvent.click(screen.getByTestId('email-body-retry'));
 
     expect(mockSelectEmail).toHaveBeenCalledTimes(1);
-    expect(mockSelectEmail.mock.calls[0][0]).toBe(282);
+    expect(mockSelectEmail.mock.calls[0][0]).toBe('acct-1:Sent:282');
     expect(mockSelectEmail.mock.calls[0][1]).toBe('server');
   });
 });

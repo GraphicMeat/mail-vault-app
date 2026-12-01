@@ -154,6 +154,8 @@ const { toggleFlagged, markAnswered, markForwarded, applyFlagToTargets, applyFla
 const { whenUnreadIdle } = await import('../../unreadCountsClient');
 
 const ACCOUNT = { id: 'a1', email: 'a1@x' };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 
 const rowOf = (uid) => useMailStore.getState().emails.find(e => e.uid === uid);
 const flagsOf = (uid) => rowOf(uid)?.flags || [];
@@ -187,8 +189,7 @@ function primeStore({ emails, selected = [], activeMailbox = 'INBOX', account = 
   useMailStore.getState().updateSortedEmails();
 }
 
-// One account, INBOX, uid 7 read and uid 8 unread — the single-folder view, so
-// the selection key of a row is its bare uid.
+// One account, INBOX, uid 7 read and uid 8 unread — the single-folder view.
 function primeInbox(flags7 = ['\\Seen']) {
   primeStore({
     emails: [
@@ -197,7 +198,7 @@ function primeInbox(flags7 = ['\\Seen']) {
     ],
   });
   useMailStore.setState({
-    selectedEmailId: 7,
+    selectedEmailId: k(7),
     selectedEmail: { uid: 7, messageId: 'a@mock', subject: 'General', flags: flags7 },
     selectedEmailSource: 'server',
   });
@@ -218,7 +219,7 @@ describe('toggleFlagged', () => {
   it('star on a row lands on the row, the open copy, the vault and the server, through the journal', async () => {
     primeInbox();
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
     await flagTailsSettled();
 
     expect(flagsOf(7)).toContain('\\Flagged');
@@ -245,7 +246,7 @@ describe('toggleFlagged', () => {
   it('leaves every other row alone', async () => {
     primeInbox();
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
 
     expect(flagsOf(8)).not.toContain('\\Flagged');
   });
@@ -253,7 +254,7 @@ describe('toggleFlagged', () => {
   it('a second toggle removes the star', async () => {
     primeInbox(['\\Seen', '\\Flagged']);
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
     await flagTailsSettled();
 
     expect(flagsOf(7)).toEqual(['\\Seen']);
@@ -283,7 +284,7 @@ describe('toggleFlagged', () => {
       ],
     });
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
 
     expect(mockUpdateEmailFlags).toHaveBeenCalledWith(ACCOUNT, 7, ['\\Flagged'], 'remove', 'INBOX');
     expect(mockQueueOp).toHaveBeenCalledWith({
@@ -313,7 +314,7 @@ describe('toggleFlagged', () => {
       ],
     });
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
 
     await vi.waitFor(() => {
       expect(mockVaultApplyFlags).toHaveBeenCalledWith('a1', 'INBOX', 'a1@x', [{ uid: 7, flags: ['\\Flagged'], on: false }]);
@@ -338,7 +339,7 @@ describe('toggleFlagged', () => {
     primeInbox();
     netOnline = false;
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
 
     expect(flagsOf(7)).toContain('\\Flagged');
     expect(mockVaultApplyFlags).toHaveBeenCalled();
@@ -351,7 +352,7 @@ describe('toggleFlagged', () => {
     primeInbox();
     mockUpdateEmailFlags.mockRejectedValueOnce(new Error('boom'));
 
-    await expect(toggleFlagged(7)).resolves.toBeUndefined();
+    await expect(toggleFlagged(k(7))).resolves.toBeUndefined();
 
     expect(flagsOf(7)).toContain('\\Flagged');
     expect(mockQueueOp).toHaveBeenCalled();
@@ -368,7 +369,7 @@ describe('toggleFlagged', () => {
     useMailStore.setState({ localEmails: [local] });
     useMailStore.getState().updateSortedEmails();
 
-    await toggleFlagged(900001);
+    await toggleFlagged(k(900001));
 
     expect(useMailStore.getState().localEmails[0].flags).toContain('\\Flagged');
     expect(mockVaultApplyFlags).toHaveBeenCalledWith('a1', 'INBOX', 'a1@x', [{ uid: 900001, flags: ['\\Flagged'], on: true }]);
@@ -384,7 +385,7 @@ describe('toggleFlagged', () => {
     });
     graphId = 'gid';
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
     await flagTailsSettled();
 
     expect(mockGraphSetFlagged).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), 'gid', true);
@@ -477,7 +478,7 @@ describe('mark read, through the same core', () => {
   it('still adds \\Seen on the server and now journals it too', async () => {
     primeStore({
       emails: [{ uid: 7, messageId: 'a@mock', subject: 'General', flags: [], from: { address: 'them@x' }, date: '2026-08-01T10:00:00Z' }],
-      selected: [7],
+      selected: [k(7)],
     });
 
     await useMailStore.getState().markSelectedAsRead();
@@ -573,7 +574,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   const graphAccount = { id: 'a1', email: 'a1@x', oauth2Transport: 'graph', oauth2AccessToken: 'tok' };
 
   it('stars a folder\'s selection with one journal entry, one batch call and one clear', async () => {
-    primeStore({ emails: [plain(7), plain(8), plain(9)], selected: [7, 8, 9] });
+    primeStore({ emails: [plain(7), plain(8), plain(9)], selected: [k(7), k(8), k(9)] });
 
     await useMailStore.getState().setSelectedFlagged(true);
     await flagTailsSettled();
@@ -589,7 +590,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   });
 
   it('settles once the rows are painted and the journal written, before the server answers', async () => {
-    primeStore({ emails: [plain(7), plain(8)], selected: [7, 8] });
+    primeStore({ emails: [plain(7), plain(8)], selected: [k(7), k(8)] });
     let land;
     mockUpdateEmailFlagsBatch.mockImplementation((_a, uids) => new Promise(r => { land = () => r({ success: true, done: uids, skipped: [] }); }));
 
@@ -606,7 +607,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   });
 
   it('a refused batch keeps its journal entry and says so once, as a warning that MailVault keeps trying', async () => {
-    primeStore({ emails: [plain(7), plain(8)], selected: [7, 8] });
+    primeStore({ emails: [plain(7), plain(8)], selected: [k(7), k(8)] });
     mockUpdateEmailFlagsBatch.mockRejectedValue(new Error('NO server busy'));
 
     await useMailStore.getState().setSelectedFlagged(true);
@@ -635,7 +636,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   // folder after a Graph to IMAP switch: no server holds it, and Outlook
   // answers BAD for the whole set. Its vault copy still changes.
   it('leaves an import-range uid out of the journal and the server write, and still writes its vault copy', async () => {
-    primeStore({ emails: [plain(7), plain(IMPORT_UID)], selected: [7, IMPORT_UID] });
+    primeStore({ emails: [plain(7), plain(IMPORT_UID)], selected: [k(7), k(IMPORT_UID)] });
 
     await useMailStore.getState().setSelectedFlagged(true);
     await flagTailsSettled();
@@ -650,7 +651,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   });
 
   it('a selection of import-range uids only touches the vault', async () => {
-    primeStore({ emails: [plain(IMPORT_UID)], selected: [IMPORT_UID] });
+    primeStore({ emails: [plain(IMPORT_UID)], selected: [k(IMPORT_UID)] });
 
     await useMailStore.getState().setSelectedFlagged(true);
     await flagTailsSettled();
@@ -666,7 +667,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   it('writes the vault copy of a selected message whose row is not loaded', async () => {
     primeStore({ emails: [plain(7)] });
 
-    await applyFlagToKeys([7, 99], '\\Flagged', true);
+    await applyFlagToKeys([k(7), k(99)], '\\Flagged', true);
     await flagTailsSettled();
 
     expect(mockVaultApplyFlags).toHaveBeenCalledWith('a1', 'INBOX', 'a1@x', [
@@ -703,7 +704,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
   });
 
   it('Graph: a message that failed stays journalled and is said once', async () => {
-    primeStore({ emails: [plain(1), plain(2)], selected: [1, 2], account: graphAccount });
+    primeStore({ emails: [plain(1), plain(2)], selected: [k(1), k(2)], account: graphAccount });
     graphId = 'gid';
     let n = 0;
     mockGraphSetFlagged.mockImplementation(async () => { if (++n === 2) throw new Error('429 throttled'); });
@@ -721,7 +722,7 @@ describe('bulk flags: one journal entry and one batch per folder', () => {
     graphId = 'gid';
     netOnline = false;
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
     await flagTailsSettled();
 
     expect(mockQueueOp).toHaveBeenCalledWith(expect.objectContaining({ uids: [7], arg: { flags: ['\\Flagged'], action: 'add', graph: true } }));
@@ -741,7 +742,7 @@ describe('flag ordering', () => {
   // The change's journal write is slow; the undo is pressed before it returns.
   // The undo's journal entry, and its server write, must still come after.
   it('a fast undo lands after the change it reverses, in the journal and on the server', async () => {
-    primeStore({ emails: [plain(7), plain(8)], selected: [7, 8] });
+    primeStore({ emails: [plain(7), plain(8)], selected: [k(7), k(8)] });
     useMailStore.setState({ undo: null });
     let release;
     mockQueueOp.mockImplementationOnce(() => new Promise(r => { release = () => r(1); }));
@@ -766,8 +767,8 @@ describe('flag ordering', () => {
     let release;
     mockVaultApplyFlags.mockImplementationOnce(() => new Promise(r => { release = () => r({}); }));
 
-    await toggleFlagged(7);
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
+    await toggleFlagged(k(7));
     await tick();
     expect(mockVaultApplyFlags).toHaveBeenCalledTimes(1);
 
@@ -777,14 +778,14 @@ describe('flag ordering', () => {
   });
 
   it('a single toggle does not wait on a bulk change\'s server half, and still reaches the server after it', async () => {
-    primeStore({ emails: [plain(7), plain(8), plain(9)], selected: [7, 8] });
+    primeStore({ emails: [plain(7), plain(8), plain(9)], selected: [k(7), k(8)] });
     let land;
     mockUpdateEmailFlagsBatch.mockImplementationOnce((_a, uids) => new Promise(r => { land = () => r({ success: true, done: uids, skipped: [] }); }));
     await useMailStore.getState().setSelectedFlagged(true);
     await vi.waitFor(() => expect(land).toBeTypeOf('function'));
 
     const outcome = await Promise.race([
-      toggleFlagged(9).then(() => 'returned'),
+      toggleFlagged(k(9)).then(() => 'returned'),
       new Promise(r => setTimeout(() => r('waiting'), 200)),
     ]);
     expect(outcome).toBe('returned');
@@ -802,7 +803,7 @@ describe('flag ordering', () => {
     useMailStore.setState({ error: null });
     mockUpdateEmailFlags.mockRejectedValueOnce(new Error('NO busy'));
 
-    await toggleFlagged(7);
+    await toggleFlagged(k(7));
     await flagTailsSettled();
 
     expect(useMailStore.getState().error).toMatch(/busy/);
@@ -847,7 +848,7 @@ describe('flag ordering', () => {
   // `done` and `skipped` are answered; a uid in neither did not land. It stays
   // in the journal and the user hears it is not changed yet.
   it('a batch that answers only some uids clears those and warns about the rest', async () => {
-    primeStore({ emails: [plain(7), plain(8), plain(9)], selected: [7, 8, 9] });
+    primeStore({ emails: [plain(7), plain(8), plain(9)], selected: [k(7), k(8), k(9)] });
     useMailStore.setState({ error: null });
     mockUpdateEmailFlagsBatch.mockResolvedValueOnce({ success: true, done: [7], skipped: [] });
 

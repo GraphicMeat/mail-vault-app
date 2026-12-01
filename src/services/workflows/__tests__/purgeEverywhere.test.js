@@ -38,6 +38,8 @@ import {
 import { captureBulkScope } from '../../bulkSelection.js';
 import { captureSelectionSnapshot } from '../../headerIdentity.js';
 import '../bindStoreActions';
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX.Spam') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 const row = (uid) => ({
   ...serverMsg(uid),
   _nativeIdentity: {
@@ -98,7 +100,7 @@ beforeEach(() => {
   });
 });
 it('starts once with original hints and leaves all mail decisions native', async () => {
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(result.deleted).toBe(1);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(native.start.mock.calls[0][0].scope.targetHints[0]).toMatchObject({
@@ -114,7 +116,7 @@ it('starts once with original hints and leaves all mail decisions native', async
 });
 it('restores the exact refused optimistic row and lifts its tombstone', async () => {
   native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   // A refusal is the daemon's verdict, not a hiccup: no retry, and nothing
   // stays owed: the journal entry written before the run is cleared.
   expect(native.start).toHaveBeenCalledTimes(1);
@@ -140,7 +142,7 @@ it('keeps the row gone when the daemon found the message already deleted', async
       target: { ...refused(hint), refused: false, skipped: true, alreadyGone: true },
     })),
   }));
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(result).toEqual({ deleted: 1, failed: 0, queuedBackup: 0, needsResync: 0 });
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
   expect(useMailStore.getState().deleteTombstones.size).toBe(1);
@@ -156,7 +158,7 @@ it('says nothing about a delete of a message the server no longer held', async (
       target: { ...refused(hint), refused: false, skipped: true, alreadyGone: true },
     })),
   }));
-  await purgeEverywhereReporting([1]);
+  await purgeEverywhereReporting([k(1)]);
   expect(useMailStore.getState().error).toBeNull();
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
 });
@@ -168,7 +170,7 @@ it('reports a refused-as-changed target as changed on the server, not a server f
     result: { deleted: 0, failed: 1, queuedBackup: 0, needsResync: 1 },
     outcomes: scope.targetHints.map((hint) => ({ hint, target: { ...refused(hint), needsResync: true } })),
   }));
-  const result = await purgeEverywhereReporting([1]);
+  const result = await purgeEverywhereReporting([k(1)]);
   expect(result).toMatchObject({ deleted: 0, failed: 0, changed: 1, needsResync: 0 });
   const message = useMailStore.getState().error;
   expect(message).toContain('1 had changed on the server, so nothing was deleted');
@@ -181,7 +183,7 @@ it('refreshes and restores conservatively when A outcomes were replaced by B', a
     result: { deleted: 1, failed: 0, queuedBackup: 0, needsResync: 0 },
     outcomes: [],
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(useMailStore.getState().emails.some((e) => e.uid === 1)).toBe(true);
   expect(useMailStore.getState().loadEmails).toHaveBeenCalled();
 });
@@ -198,7 +200,7 @@ it('does not restore original A over a new original identity under the same key'
     });
     return outcome(scope, true);
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(useMailStore.getState().emails.map((e) => e.messageId)).toEqual(['B']);
   expect(useMailStore.getState().deleteTombstones.size).toBe(0);
 });
@@ -207,23 +209,23 @@ it('keeps a fresh tick made during the awaited operation', async () => {
     useMailStore.getState().toggleEmailSelection(2);
     return outcome(scope);
   });
-  await purgeEverywhere([1]);
-  expect([...useMailStore.getState().selectedEmailIds]).toEqual([2]);
+  await purgeEverywhere([k(1)]);
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(2)]);
 });
 it('preserves offscreen original companions without borrowing a later cache row', async () => {
   const hint = captureSelectionSnapshot(row(1), ACCOUNT.id, 'INBOX.Spam');
   useMailStore.setState({
     emails: [],
-    selectedEmailIds: new Set([1]),
-    selectedEmailSnapshots: new Map([[1, hint]]),
+    selectedEmailIds: new Set([k(1)]),
+    selectedEmailSnapshots: new Map([[k(1), hint]]),
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([hint]);
 });
 it('freezes clicked proof before any Undo or async preparation', async () => {
-  const scope = captureBulkScope([1], useMailStore.getState(), [row(1)]);
+  const scope = captureBulkScope([k(1)], useMailStore.getState(), [row(1)]);
   useMailStore.setState({ emails: [{ ...row(1), messageId: 'B' }] });
-  await purgeEverywhere([1], { scope });
+  await purgeEverywhere([k(1)], { scope });
   expect(native.start.mock.calls[0][0].scope.targetHints[0].messageId).toBe(
     'm1@mock'
   );
@@ -240,7 +242,7 @@ it('does not overwrite another view or cache after a switched account', async ()
     });
     return outcome(scope, true);
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(useMailStore.getState().emails).toMatchObject([
     { uid: 1, messageId: 'B' },
   ]);
@@ -250,18 +252,18 @@ it('does not overwrite another view or cache after a switched account', async ()
 it('closes the matching reader and prunes exact search scopes', async () => {
   useMailStore.setState({
     selectedEmail: row(1),
-    selectedEmailId: 1,
+    selectedEmailId: k(1),
     selectedThread: null,
   });
-  await purgeEverywhere([1]);
-  expect(useMailStore.getState().selectedEmailId).not.toBe(1);
+  await purgeEverywhere([k(1)]);
+  expect(useMailStore.getState().selectedEmailId).not.toBe(k(1));
   expect(mockRemoveSearchResults).toHaveBeenCalledWith([
     `${ACCOUNT.id}|INBOX.Spam|1`,
   ]);
 });
 it('clears Undo and reports four partial counters as warning, clean success silently', async () => {
   useMailStore.setState({ undo: { canUndo: true } });
-  await purgeEverywhereReporting([1]);
+  await purgeEverywhereReporting([k(1)]);
   expect(useMailStore.getState().undo).toBeNull();
   expect(useMailStore.getState().error).toBeNull();
   // A skipped target (not one refused as changed): the daemon's counters pass through.
@@ -270,7 +272,7 @@ it('clears Undo and reports four partial counters as warning, clean success sile
     outcomes: scope.targetHints.map((hint) => ({ hint, target: { ...refused(hint), refused: false, skipped: true, lastError: null } })),
     result: { deleted: 1, failed: 1, queuedBackup: 2, needsResync: 3 },
   }));
-  const result = await purgeEverywhereReporting([2]);
+  const result = await purgeEverywhereReporting([k(2)]);
   expect(result).toEqual({
     deleted: 1,
     failed: 1,
@@ -311,10 +313,10 @@ it('retains Sent and unified same-UID original identities separately', async () 
 });
 it('keeps an unproved selected target unresolved instead of sampling a visible replacement', async () => {
   useMailStore.setState({
-    selectedEmailIds: new Set([1]),
-    selectedEmailSnapshots: new Map([[1, null]]),
+    selectedEmailIds: new Set([k(1)]),
+    selectedEmailSnapshots: new Map([[k(1), null]]),
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([]);
   expect(useMailStore.getState().emails.some((e) => e.uid === 1)).toBe(true);
 });
@@ -343,14 +345,14 @@ it('waits for Undo rekey and refuses to transplant original proof to the new UID
   );
   const undo = useMailStore.getState().runUndo();
   for (let i = 0; i < 30; i++) await Promise.resolve();
-  const purge = purgeEverywhere([1], {
-    scope: captureBulkScope([1], useMailStore.getState(), [row(1)]),
+  const purge = purgeEverywhere([k(1)], {
+    scope: captureBulkScope([k(1)], useMailStore.getState(), [row(1)]),
   });
   expect(native.start).not.toHaveBeenCalled();
   release({ restored: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1, newUid: 171 }], failed: [] });
   await undo;
   await purge;
-  expect(native.start.mock.calls[0][0].scope.keys).toEqual([171]);
+  expect(native.start.mock.calls[0][0].scope.keys).toEqual([k(171)]);
   expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([]);
 });
 it('does not let a successful A tombstone hide a later B under the same tuple', async () => {
@@ -366,7 +368,7 @@ it('does not let a successful A tombstone hide a later B under the same tuple', 
     });
     return outcome(scope);
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(useMailStore.getState().emails[0].messageId).toBe('B');
   expect(useMailStore.getState().deleteTombstones.size).toBe(0);
 });
@@ -381,7 +383,7 @@ it('restores a refused exact search row without reviving another search run', as
     mockSearch.excludedSearchCopies = new Set([`${ACCOUNT.id}|INBOX.Spam|1`]);
   });
   native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(mockSearch.searchResults.map((row) => row.uid)).toEqual([1]);
   expect(mockSearch.excludedSearchCopies.size).toBe(0);
 });
@@ -410,8 +412,8 @@ it('never borrows an unrelated non-null B companion after Undo maps A onto its U
   );
   const undo = useMailStore.getState().runUndo();
   for (let i = 0; i < 30; i++) await Promise.resolve();
-  const original = captureBulkScope([1], useMailStore.getState(), [row(1)]);
-  const purge = purgeEverywhere([1], { scope: original });
+  const original = captureBulkScope([k(1)], useMailStore.getState(), [row(1)]);
+  const purge = purgeEverywhere([k(1)], { scope: original });
   const replacement = {
     ...row(171),
     messageId: 'B',
@@ -423,15 +425,15 @@ it('never borrows an unrelated non-null B companion after Undo maps A onto its U
   };
   useMailStore.setState({
     emails: [replacement],
-    selectedEmailIds: new Set([171]),
+    selectedEmailIds: new Set([k(171)]),
     selectedEmailSnapshots: new Map([
-      [171, captureSelectionSnapshot(replacement, ACCOUNT.id, 'INBOX.Spam')],
+      [k(171), captureSelectionSnapshot(replacement, ACCOUNT.id, 'INBOX.Spam')],
     ]),
   });
   release({ restored: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1, newUid: 171 }], failed: [] });
   await undo;
   await purge;
-  expect(native.start.mock.calls[0][0].scope.keys).toEqual([171]);
+  expect(native.start.mock.calls[0][0].scope.keys).toEqual([k(171)]);
   expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([]);
   expect(
     useMailStore.getState().emails.some((row) => row.messageId === 'B')
@@ -452,7 +454,7 @@ it('hides the matching bound original despite its sparse unbound archived duplic
     ).toBe(true);
     return outcome(scope);
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(
     native.start.mock.calls[0][0].scope.targetHints[0].nativeIdentity.originHash
@@ -460,11 +462,11 @@ it('hides the matching bound original despite its sparse unbound archived duplic
 });
 
 it('keeps known conflicting message identity visible without borrowing it into the request', async () => {
-  const original = captureBulkScope([1], useMailStore.getState(), [row(1)]);
+  const original = captureBulkScope([k(1)], useMailStore.getState(), [row(1)]);
   const replacement = { ...row(1), messageId: 'B', _nativeIdentity: undefined };
   useMailStore.setState({ emails: [replacement] });
   native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
-  await purgeEverywhere([1], { scope: original });
+  await purgeEverywhere([k(1)], { scope: original });
   expect(useMailStore.getState().emails[0].messageId).toBe('B');
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(native.start.mock.calls[0][0].scope.targetHints[0].messageId).toBe(
@@ -548,12 +550,12 @@ it('keeps a positive-ID B visible when the retained bound original explicitly ha
     sentEmails: [],
     localEmails: [],
     selectedEmail: original,
-    selectedEmailId: 1,
+    selectedEmailId: k(1),
     selectedThread: null,
   });
-  const scope = captureBulkScope([1], useMailStore.getState(), [original]);
+  const scope = captureBulkScope([k(1)], useMailStore.getState(), [original]);
   native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
-  await purgeEverywhere([1], { scope });
+  await purgeEverywhere([k(1)], { scope });
   expect(useMailStore.getState().emails.map((row) => row.messageId)).toEqual([
     'B',
   ]);
@@ -578,9 +580,9 @@ it('a delete clicked while another runs waits its turn and stays gone', async ()
     running--;
     return outcome(scope);
   });
-  const first = purgeEverywhere([1]);
+  const first = purgeEverywhere([k(1)]);
   await vi.waitFor(() => expect(native.start).toHaveBeenCalledTimes(1));
-  const second = purgeEverywhere([2]).then(
+  const second = purgeEverywhere([k(2)]).then(
     (value) => ({ value }),
     (error) => ({ error })
   );
@@ -627,10 +629,10 @@ it('retries only the unfinished target, keeps its row hidden, and settles once i
     tries++;
     return partly(scope, (hint) => hint.uid === 2 && tries < 3);
   });
-  const result = await purgeEverywhere([1, 2]);
+  const result = await purgeEverywhere([k(1), k(2)]);
   expect(native.start).toHaveBeenCalledTimes(3);
   expect(native.start.mock.calls[1][0].scope.targetHints.map((h) => h.uid)).toEqual([2]);
-  expect(native.start.mock.calls[1][0].scope.keys).toEqual([2]);
+  expect(native.start.mock.calls[1][0].scope.keys).toEqual([k(2)]);
   expect(result).toEqual({ deleted: 2, failed: 0, queuedBackup: 0, needsResync: 0 });
   expect(useMailStore.getState().emails).toEqual([]);
   expect(useMailStore.getState().deleteTombstones.size).toBe(2);
@@ -640,7 +642,7 @@ it('retries only the unfinished target, keeps its row hidden, and settles once i
 // entry stays queued with the reason, and nothing is said now.
 it('keeps a purge that never lands queued and hidden, and says nothing', async () => {
   native.start.mockImplementation(async ({ scope }) => partly(scope, () => true));
-  const result = await purgeEverywhereReporting([1]);
+  const result = await purgeEverywhereReporting([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(6);
   expect(result).toMatchObject({ failed: 0, queued: 1 });
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
@@ -659,13 +661,13 @@ it('journals the purge with its proof before asking the daemon, and clears it on
     });
     return outcome(scope);
   });
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(mockClearOps).toHaveBeenCalledWith(expect.objectContaining({ op: 'purge', uids: [1] }));
 });
 
 it('keeps every purge of a run that kept failing outright queued, without throwing', async () => {
   native.start.mockRejectedValue(new Error('daemon unavailable'));
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(6);
   expect(result.queued).toBe(1);
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
@@ -676,7 +678,7 @@ it('retries a run that failed outright and keeps the row gone when a later try l
   native.start
     .mockRejectedValueOnce(new Error('daemon unavailable'))
     .mockImplementation(async ({ scope }) => outcome(scope));
-  const result = await purgeEverywhere([1]);
+  const result = await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(2);
   expect(result.deleted).toBe(1);
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
@@ -686,7 +688,7 @@ it('retries a run that failed outright and keeps the row gone when a later try l
 // click, tombstones lifted and the view reloaded once the run ends, so what
 // the server kept comes back from the cache the daemon already pruned.
 it('bulk-tool delete journals the range, hides its rows for the run, then clears, lifts and reloads', async () => {
-  const scope = captureBulkScope([1], useMailStore.getState());
+  const scope = captureBulkScope([k(1)], useMailStore.getState());
   native.start.mockImplementation(async ({ type }) => {
     expect(type).toBe('delete');
     expect(mockQueueOp).toHaveBeenCalledWith(expect.objectContaining({ op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1] }));
@@ -709,7 +711,7 @@ it('bulk-tool delete journals the range, hides its rows for the run, then clears
 // generation: the replay is then sent as before, unchecked.
 it('bulk-tool delete records no generation for rows that disagree on it', async () => {
   prime({ emails: [row(1), { ...row(2), _nativeIdentity: { ...row(2)._nativeIdentity, uidValidity: 9 } }] });
-  const scope = captureBulkScope([1, 2], useMailStore.getState());
+  const scope = captureBulkScope([k(1), k(2)], useMailStore.getState());
   native.start.mockResolvedValue({ status: 'complete', errors: 0 });
   await bulkDeleteFromServer(scope);
   expect(mockQueueOp).toHaveBeenCalledTimes(1);
@@ -739,7 +741,7 @@ it('bulk-tool delete reads each hint a bounded number of times however many ther
 // A run with no record of what it removed cannot say which uid landed, so the
 // whole range stays owed and hidden; replayOps re-sends it.
 it('bulk-tool delete with errors and no per-message record keeps the range queued and its rows hidden', async () => {
-  const scope = captureBulkScope([1], useMailStore.getState());
+  const scope = captureBulkScope([k(1)], useMailStore.getState());
   native.start.mockResolvedValue({ status: 'complete', errors: 1, lastError: 'NO server busy' });
   await bulkDeleteFromServer(scope);
   expect(mockClearOps).not.toHaveBeenCalled();
@@ -756,7 +758,7 @@ it('keeps the whole list on a partly owed purge and marks a refused message as n
     result: { deleted: 0, failed: scope.targetHints.length, queuedBackup: 0, needsResync: 0 },
     outcomes: scope.targetHints.map((hint) => ({ hint, target: hint.uid === 1 ? refused(hint) : unfinished(hint) })),
   }));
-  await purgeEverywhere([1, 2]);
+  await purgeEverywhere([k(1), k(2)]);
   const queued = mockQueueOp.mock.calls[0][0];
   expect(queued.arg.total).toBe(2);
   expect(queued.arg.messages.map((m) => m.uid)).toEqual([1, 2]);
@@ -777,7 +779,7 @@ it('queues a refusal for uncertain identity instead of restoring the row', async
     outcomes: scope.targetHints.map((hint) => ({ hint,
       target: { ...refused(hint), needsResync: true, lastError: 'errors.bulkIdentityUncertain' } })),
   }));
-  const result = await purgeEverywhereReporting([1]);
+  const result = await purgeEverywhereReporting([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(result).toMatchObject({ failed: 0, needsResync: 0, queued: 1 });
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
@@ -796,13 +798,13 @@ it('still restores an uncertain refusal that has nothing to prove the message by
     result: { deleted: 0, failed: 1, queuedBackup: 0, needsResync: 0 },
     outcomes: s.targetHints.map((hint) => ({ hint, target: { ...refused(hint), lastError: 'errors.bulkIdentityUncertain' } })),
   }));
-  await purgeEverywhere([1]);
+  await purgeEverywhere([k(1)]);
   expect(mockClearOps).toHaveBeenCalled();
   expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)).toBe(false);
 });
 
 it('replay drops a purge the daemon now refuses for good and shows its row again', async () => {
-  const hints = captureBulkScope([1, 2], useMailStore.getState()).targetHints;
+  const hints = captureBulkScope([k(1), k(2)], useMailStore.getState()).targetHints;
   const entry = JSON.parse(JSON.stringify({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1, 2], arg: { hints } }));
   native.start.mockImplementation(async ({ scope }) => ({
     status: 'complete',
@@ -818,7 +820,7 @@ it('replay drops a purge the daemon now refuses for good and shows its row again
 // The entry keeps every message it was queued with (subject and sender), and
 // only the ones the run removed come off `uids`: Settings shows which went.
 it('bulk-tool delete with errors takes off only what the run removed and keeps the whole list', async () => {
-  const scope = captureBulkScope([1, 2], useMailStore.getState());
+  const scope = captureBulkScope([k(1), k(2)], useMailStore.getState());
   native.start.mockResolvedValue({ status: 'complete', errors: 1, lastError: 'NO server busy',
     deleted: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [2] }] });
   await bulkDeleteFromServer(scope);
@@ -853,7 +855,7 @@ it('hides every delete and purge the journal still owes, and shows them again wh
 });
 
 it('replays a queued purge with its stored proof and says which uids landed', async () => {
-  const hint = captureBulkScope([1, 2], useMailStore.getState()).targetHints;
+  const hint = captureBulkScope([k(1), k(2)], useMailStore.getState()).targetHints;
   const entry = JSON.parse(JSON.stringify({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1, 2, 3], arg: { hints: hint } }));
   native.start.mockImplementation(async ({ type, scope }) => {
     expect(type).toBe('delete_everywhere');
@@ -867,7 +869,7 @@ it('replays a queued purge with its stored proof and says which uids landed', as
 });
 
 it('keeps a replayed purge whole when the daemon run fails', async () => {
-  const hint = captureBulkScope([1], useMailStore.getState()).targetHints;
+  const hint = captureBulkScope([k(1)], useMailStore.getState()).targetHints;
   native.start.mockRejectedValue(new Error('An operation is already running'));
   const result = await replayPurge({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { hints: hint } });
   expect(result).toEqual({ landed: [], kept: [1], error: 'An operation is already running' });
@@ -878,7 +880,7 @@ it('keeps a replayed purge whole when the daemon run fails', async () => {
 // delete that is in fact running).
 it('leaves a replayed purge alone while another run holds the manager', async () => {
   const { bulkOperationManager } = await import('../../BulkOperationManager.js');
-  const hint = captureBulkScope([1], useMailStore.getState()).targetHints;
+  const hint = captureBulkScope([k(1)], useMailStore.getState()).targetHints;
   bulkOperationManager.isRunning = true;
   try {
     const result = await replayPurge({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { hints: hint } });
@@ -900,10 +902,10 @@ it('hides a view hit without native identity although its folder row has one', a
   mockSearch.searchResults = [hit];
   registerRows({ name: 'testViewHits', store: { getState: () => mockSearch }, fields: [], rank: 50, rows: (s) => s.searchResults, held: (s) => s.searchResults });
   try {
-    const scope = captureBulkScope([1], useMailStore.getState(), [hit]);
+    const scope = captureBulkScope([k(1)], useMailStore.getState(), [hit]);
     expect(scope.targetHints[0].nativeIdentity).toBeNull();
     expect(scope.targetHints[0].messageId).toBe('m1@mock');
-    await purgeEverywhere([1], { scope });
+    await purgeEverywhere([k(1)], { scope });
     expect(mockRemoveSearchResults).toHaveBeenCalledWith([`${ACCOUNT.id}|INBOX.Spam|1`]);
     expect(native.start).toHaveBeenCalledTimes(1);
   } finally {

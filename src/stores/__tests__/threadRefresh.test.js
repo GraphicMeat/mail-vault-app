@@ -40,8 +40,8 @@ const state = (selectedThread, over = {}) => ({ selectedThread, activeAccountId:
 
 describe('promoteOpenEmail', () => {
   const following = (over = {}) => state(null, {
-    selectedEmailId: 10,
-    followReply: { replyId: '<mine@example.test>', emailId: 10 },
+    selectedEmailId: 'acct-1:INBOX:10',
+    followReply: { replyId: '<mine@example.test>', emailId: 'acct-1:INBOX:10' },
     ...over,
   });
 
@@ -56,7 +56,7 @@ describe('promoteOpenEmail', () => {
   });
 
   it('drops the follow when the reader moved to another message', () => {
-    expect(promoteOpenEmail(following({ selectedEmailId: 99 }), buildThreads([parent, reply()])))
+    expect(promoteOpenEmail(following({ selectedEmailId: 'acct-1:INBOX:99' }), buildThreads([parent, reply()])))
       .toEqual({ followReply: null });
   });
 
@@ -91,8 +91,8 @@ describe('promoteOpenEmail', () => {
 describe('refreshSelectedThread', () => {
   it('keeps the promoted reply across the server-copy swap', () => {
     const promoted = promoteOpenEmail({
-      ...state(null), selectedEmailId: 10,
-      followReply: { replyId: '<mine@example.test>', emailId: 10 },
+      ...state(null), selectedEmailId: 'acct-1:INBOX:10',
+      followReply: { replyId: '<mine@example.test>', emailId: 'acct-1:INBOX:10' },
     }, buildThreads([parent, reply()]));
     const serverReply = reply({ uid: 4211, _optimistic: false });
 

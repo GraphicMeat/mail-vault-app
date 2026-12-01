@@ -227,8 +227,8 @@ describe('a due follow-up reminder and the inbox list', () => {
 
     const admissions = mockSend.mock.calls.filter(([method]) => method === 'bulk.start');
     expect(admissions).toHaveLength(1);
-    expect(admissions[0][1]).toMatchObject({ type: 'delete', scope: { accountId: ACCT_A.id, mailbox: 'INBOX', spans: false, keys: [1, 2], targetHints: [] } });
-    expect(admissions[0][1].scope).toEqual({ accountId: ACCT_A.id, mailbox: 'INBOX', spans: false, keys: [1, 2], targetHints: [] });
+    expect(admissions[0][1]).toMatchObject({ type: 'delete', scope: { accountId: ACCT_A.id, mailbox: 'INBOX', spans: false, keys: [`${ACCT_A.id}:INBOX:1`, `${ACCT_A.id}:INBOX:2`], targetHints: [] } });
+    expect(admissions[0][1].scope).toEqual({ accountId: ACCT_A.id, mailbox: 'INBOX', spans: false, keys: [`${ACCT_A.id}:INBOX:1`, `${ACCT_A.id}:INBOX:2`], targetHints: [] });
     expect(mockBulkDeleteEmails).not.toHaveBeenCalled();
     expect(bulkOperationManager.isRunning).toBe(false);
   });

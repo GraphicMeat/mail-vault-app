@@ -12,6 +12,8 @@ const { useMailStore } = await import('../../stores/mailStore');
 const { useRowSelection } = await import('../emailList/useRowSelection');
 
 const rows = [1, 2, 3, 4, 5].map(uid => ({ type: 'email', email: { uid } }));
+// The selection key of a row of the open folder: account, folder and uid.
+const k = uid => `a1:INBOX:${uid}`;
 const uids = call => call[0].map(e => e.uid);
 
 const setup = (selectedEmailIds = new Set()) => {
@@ -44,7 +46,7 @@ describe('useRowSelection', () => {
   });
 
   it('a plain tick passes the toggled state of the row, read from the store', () => {
-    useMailStore.setState({ selectedEmailIds: new Set([3]) });
+    useMailStore.setState({ selectedEmailIds: new Set([k(3)]) });
     const { result, setEmailsSelected } = setup();
     act(() => result.current.checkEmailRow(3, undefined, undefined, false));
     expect(uids(setEmailsSelected.mock.calls[0])).toEqual([3]);
@@ -52,7 +54,7 @@ describe('useRowSelection', () => {
   });
 
   it('with no box ticked yet, Shift measures from the open message', () => {
-    useMailStore.setState({ selectedEmailId: 1 });
+    useMailStore.setState({ selectedEmailId: k(1) });
     const { result, setEmailsSelected } = setup();
     act(() => result.current.checkEmailRow(3, undefined, undefined, true));
     expect(uids(setEmailsSelected.mock.calls[0])).toEqual([1, 2, 3]);
@@ -61,9 +63,9 @@ describe('useRowSelection', () => {
   it('forgets the anchor when the selection empties', () => {
     const { result, rerender, setEmailsSelected } = setup();
     act(() => result.current.checkEmailRow(2, undefined, undefined, false));
-    rerender({ selectedEmailIds: new Set([2]) });
+    rerender({ selectedEmailIds: new Set([k(2)]) });
     rerender({ selectedEmailIds: new Set() });
-    useMailStore.setState({ selectedEmailId: 1 });
+    useMailStore.setState({ selectedEmailId: k(1) });
     act(() => result.current.checkEmailRow(5, undefined, undefined, true));
     // The anchor fell back to the open message (1), not the stale box (2).
     expect(uids(setEmailsSelected.mock.calls[1])).toEqual([1, 2, 3, 4, 5]);
@@ -86,8 +88,8 @@ describe('useRowSelection', () => {
     expect(setEmailsSelected.mock.calls[1][0]).toEqual([twin]);
   });
 
-  it('selKey keys a row of the open folder by its bare uid', () => {
+  it('selKey keys a row of the open folder by account, folder and uid', () => {
     const { result } = setup();
-    expect(result.current.selKey({ uid: 4 })).toBe(4);
+    expect(result.current.selKey({ uid: 4 })).toBe(k(4));
   });
 });

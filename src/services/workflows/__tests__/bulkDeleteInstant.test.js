@@ -23,6 +23,8 @@ import {
 } from './purgeEverywhereHarness';
 import { captureBulkScope } from '../../bulkSelection.js';
 import '../bindStoreActions';
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid) => `${ACCOUNT.id}:INBOX.Spam:${uid}`;
 
 const row = (uid) => ({
   ...serverMsg(uid),
@@ -56,7 +58,7 @@ beforeEach(() => {
 });
 
 it('delete everywhere takes the rows and the view hits off the screen before the journal answers', async () => {
-  const run = purgeEverywhere([1, 2]);
+  const run = purgeEverywhere([k(1), k(2)]);
   await flush();
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([3]);
   expect(mockRemoveSearchResults).toHaveBeenCalled();
@@ -67,7 +69,7 @@ it('delete everywhere takes the rows and the view hits off the screen before the
 });
 
 it('delete from server takes the rows and the view hits off the screen before the journal answers', async () => {
-  const scope = captureBulkScope([1, 2], useMailStore.getState());
+  const scope = captureBulkScope([k(1), k(2)], useMailStore.getState());
   const run = bulkDeleteFromServer(scope);
   await flush();
   expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([3]);
@@ -78,15 +80,15 @@ it('delete from server takes the rows and the view hits off the screen before th
 
 it('a delete of several messages reports in the corner panel, one message does not', async () => {
   mockQueueOp.mockResolvedValue(1);
-  await purgeEverywhere([1, 2]);
+  await purgeEverywhere([k(1), k(2)]);
   expect(native.start.mock.calls[0][0].panel).toBe(true);
   native.start.mockClear();
-  await purgeEverywhere([3]);
+  await purgeEverywhere([k(3)]);
   expect(native.start.mock.calls[0][0].panel).toBeFalsy();
 });
 
 it('a bulk delete from server reports in the corner panel', async () => {
   mockQueueOp.mockResolvedValue(1);
-  await bulkDeleteFromServer(captureBulkScope([1, 2], useMailStore.getState()));
+  await bulkDeleteFromServer(captureBulkScope([k(1), k(2)], useMailStore.getState()));
   expect(native.start.mock.calls[0][0].panel).toBe(true);
 });

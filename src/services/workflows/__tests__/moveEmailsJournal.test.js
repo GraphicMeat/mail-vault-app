@@ -123,6 +123,8 @@ await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 
 const ACCOUNT = { id: 'a1', email: 'a1@x' };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 
 const row = (uid, extra = {}) => ({
   uid, messageId: `m${uid}@mock`, subject: `m${uid}`, flags: [],
@@ -176,9 +178,9 @@ describe('moveEmails', () => {
       callOrder.push('moveEmails');
       return { success: true, moved: 2, newUids: [41, 42] };
     });
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)] });
 
-    const result = await useMailStore.getState().moveEmails([7, 8], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7), k(8)], 'Archive');
 
     expect(mockQueueOp).toHaveBeenCalledWith({
       op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7, 8], arg: { target: 'Archive' },
@@ -206,12 +208,12 @@ describe('moveEmails', () => {
   // the moved copy by and, on Graph, the message id, and only the server's row
   // is the one the server knows (the vault copy's fields are a mirror of it).
   it('a key both the server row and the vault copy hold is moved as the server row', async () => {
-    primeStore({ emails: [row(7, { messageId: 'server@mock' })], selected: [7] });
+    primeStore({ emails: [row(7, { messageId: 'server@mock' })], selected: [k(7)] });
     useMailStore.setState({
       localEmails: [row(7, { messageId: 'vault@mock', _accountId: ACCOUNT.id, _mailbox: 'INBOX' })],
     });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(result.moved[0].messageIds).toEqual(['server@mock']);
   });
@@ -220,7 +222,7 @@ describe('moveEmails', () => {
     mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: null });
     primeStore({ emails: [row(7)] });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     // Never a guess: a made-up uid addresses a different message.
     expect(result.moved[0].dstUids).toBeNull();
@@ -230,7 +232,7 @@ describe('moveEmails', () => {
     netOnline = false;
     primeStore({ emails: [row(7), row(8)] });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(mockQueueOp).toHaveBeenCalledWith({
       op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: { target: 'Archive' },
@@ -270,12 +272,12 @@ describe('moveEmails', () => {
     // selectedEmailIds holds 9 from an unrelated bulk-select elsewhere in the
     // list; this move targets only row 7 (e.g. via that row's own menu). It
     // must clear 7 from the selection without touching 9.
-    primeStore({ emails: [row(7), row(9)], selected: [9] });
+    primeStore({ emails: [row(7), row(9)], selected: [k(9)] });
 
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([9]);
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([9]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(9)]);
   });
 
   describe('a Graph group', () => {
@@ -291,7 +293,7 @@ describe('moveEmails', () => {
       mockClearOps.mockImplementation(async () => { callOrder.push('clearOps'); });
       primeStore({ emails: [row(7)], account: graphAccount, mailboxes: ARCHIVE });
 
-      const result = await useMailStore.getState().moveEmails([7], 'Archive');
+      const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
       expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['gid'], 'gfolder');
       expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
@@ -309,7 +311,7 @@ describe('moveEmails', () => {
       });
       primeStore({ emails: [row(7, { _graphId: 'g7' }), row(8, { _graphId: 'g8' }), row(9, { _graphId: 'g9' })], account: graphAccount, mailboxes: ARCHIVE });
 
-      const result = await useMailStore.getState().moveEmails([7, 8, 9], 'Archive');
+      const result = await useMailStore.getState().moveEmails([k(7), k(8), k(9)], 'Archive');
 
       // One call for the whole folder.
       expect(mockGraphMoveEmails).toHaveBeenCalledTimes(1);
@@ -330,7 +332,7 @@ describe('moveEmails', () => {
       mockGraphMoveEmails.mockRejectedValue(new Error('Graph 503'));
       primeStore({ emails: [row(7)], account: graphAccount, mailboxes: ARCHIVE });
 
-      const result = await useMailStore.getState().moveEmails([7], 'Archive');
+      const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
       expect(mockClearOps).not.toHaveBeenCalled();
       expect(result.notMoved).toBe(1);
@@ -344,7 +346,7 @@ describe('moveEmails', () => {
       mockQueueOp.mockResolvedValue(9);
       primeStore({ emails: [row(7), row(8)], account: graphAccount, mailboxes: ARCHIVE });
 
-      const result = await useMailStore.getState().moveEmails([7], 'Archive');
+      const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
       expect(mockGraphMoveEmails).not.toHaveBeenCalled();
       expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
@@ -372,7 +374,7 @@ describe('moveEmails retires the uid it moved away from', () => {
     const sent = sentRow(5);
     useMailStore.setState({ sentEmails: [sent] });
 
-    await useMailStore.getState().moveEmails([7, _selKey(sent)], 'Archive');
+    await useMailStore.getState().moveEmails([k(7), _selKey(sent)], 'Archive');
 
     const ts = useMailStore.getState().deleteTombstones;
     expect(ts.has('a1|INBOX|7')).toBe(true);
@@ -397,7 +399,7 @@ describe('moveEmails retires the uid it moved away from', () => {
     mockQueueOp.mockResolvedValueOnce(null);
     primeStore({ emails: [row(7)] });
 
-    await expect(useMailStore.getState().moveEmails([7], 'Archive')).rejects.toThrow('server said no');
+    await expect(useMailStore.getState().moveEmails([k(7)], 'Archive')).rejects.toThrow('server said no');
 
     expect(useMailStore.getState().deleteTombstones.size).toBe(0);
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
@@ -406,7 +408,7 @@ describe('moveEmails retires the uid it moved away from', () => {
   it('undoing a move that was only journalled lifts its tombstone: the message never left', async () => {
     netOnline = false;
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
 
     await useMailStore.getState().runUndo();
@@ -419,7 +421,7 @@ describe('moveEmails retires the uid it moved away from', () => {
   it('undoing a JMAP move shows the message under its old uid again', async () => {
     const jmap = { id: 'a1', email: 'a1@x', jmapSessionUrl: 'https://jmap.mock.test/session' };
     primeStore({ emails: [row(7)], account: jmap });
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
 
     await useMailStore.getState().runUndo();
@@ -430,7 +432,7 @@ describe('moveEmails retires the uid it moved away from', () => {
   it('cancelling a journalled move shows its message again', async () => {
     netOnline = false;
     primeStore({ emails: [row(7)] });
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
 
     const { showQueuedRows } = await import('../messageMutations');
@@ -449,22 +451,22 @@ describe('moveEmails: import-range uids and partial failures', () => {
   // switch: no server holds it, and Outlook answers BAD for the whole set.
   it('leaves an import-range uid where it is and moves the rest', async () => {
     mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: [41] });
-    primeStore({ emails: [row(7), row(IMPORT)], selected: [7, IMPORT] });
+    primeStore({ emails: [row(7), row(IMPORT)], selected: [k(7), k(IMPORT)] });
 
-    const result = await useMailStore.getState().moveEmails([7, IMPORT], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7), k(IMPORT)], 'Archive');
 
     expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: { target: 'Archive' } });
     expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [7], 'INBOX', 'Archive');
     expect(result.moved[0]).toMatchObject({ srcUids: [7], messageIds: ['m7@mock'] });
     expect(result.skippedImport).toBe(1);
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([IMPORT]);
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([IMPORT]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(IMPORT)]);
   });
 
   it('a selection of import-range uids sends nothing and journals nothing', async () => {
-    primeStore({ emails: [row(IMPORT)], selected: [IMPORT] });
+    primeStore({ emails: [row(IMPORT)], selected: [k(IMPORT)] });
 
-    const result = await useMailStore.getState().moveEmails([IMPORT], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(IMPORT)], 'Archive');
 
     expect(mockQueueOp).not.toHaveBeenCalled();
     expect(mockMoveEmails).not.toHaveBeenCalled();
@@ -483,7 +485,7 @@ describe('moveEmails: import-range uids and partial failures', () => {
     const sent = sentRow(5);
     useMailStore.setState({ sentEmails: [sent] });
 
-    await expect(useMailStore.getState().moveEmails([7, _selKey(sent)], 'Archive')).rejects.toThrow('Sent refused');
+    await expect(useMailStore.getState().moveEmails([k(7), _selKey(sent)], 'Archive')).rejects.toThrow('Sent refused');
 
     expect(useMailStore.getState().emails).toEqual([]);
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
@@ -497,7 +499,7 @@ describe('moveEmails: import-range uids and partial failures', () => {
     mockMoveEmails.mockRejectedValue(new Error('NO server busy'));
     primeStore({ emails: [row(7)] });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(mockClearOps).not.toHaveBeenCalled();
     expect(result.moved).toEqual([]);

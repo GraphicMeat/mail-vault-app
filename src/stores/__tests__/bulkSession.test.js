@@ -26,8 +26,12 @@ const { useMailStore } = await import('../mailStore');
 await import('../../services/workflows/bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../slices/messageListSlice');
 
+// Selection keys of the open folder's rows: account, folder and uid.
+const k = (mailbox, ...uids) => uids.map(uid => `acct-1:${mailbox}:${uid}`);
+
 beforeEach(() => {
   useMailStore.setState({
+    activeAccountId: 'acct-1',
     activeMailbox: 'INBOX.Spam',
     selectedEmailIds: new Set(),
     sortedEmails: [],
@@ -92,7 +96,7 @@ describe('bulk session', () => {
 
   it('a hand-edited checkbox survives minimize — the bubble count follows it', () => {
     useMailStore.getState().openBulkModal();
-    useMailStore.getState().setSelection([1, 2, 3]);
+    useMailStore.getState().setSelection(k('INBOX.Spam', 1, 2, 3));
     useMailStore.getState().minimizeBulkModal();
 
     useMailStore.getState().toggleEmailSelection(2);
@@ -140,7 +144,7 @@ describe('bulk session', () => {
         { uid: 2, messageId: '<b@x>' },
       ],
     });
-    useMailStore.getState().setSelection([1, 2, 3, 4]);
+    useMailStore.getState().setSelection(k('INBOX', 1, 2, 3, 4));
 
     expect(useMailStore.getState().getSelectionSummary()).toEqual({ threads: 4, emails: 4 });
   });
@@ -153,7 +157,7 @@ describe('bulk session', () => {
         { uid: 2, messageId: '<b@x>', inReplyTo: '<a@x>' },
       ],
     });
-    useMailStore.getState().setSelection([1, 2]);
+    useMailStore.getState().setSelection(k('INBOX', 1, 2));
 
     expect(useMailStore.getState().getSelectionSummary()).toEqual({ threads: 1, emails: 2 });
   });
@@ -174,7 +178,7 @@ describe('bulk session', () => {
         { uid: 90, messageId: '<b@x>', inReplyTo: '<a@x>', _accountId: 'acct-1' },
       ],
     });
-    useMailStore.getState().setSelection([1, 3]);
+    useMailStore.getState().setSelection(k('INBOX', 1, 3));
 
     expect(useMailStore.getState().getSelectionSummary()).toEqual({ threads: 1, emails: 2 });
   });
@@ -188,18 +192,18 @@ describe('setEmailsSelected', () => {
 
   it('checks the whole row, then clears the whole row', () => {
     useMailStore.getState().setEmailsSelected(row, true);
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([1, 2, 3]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual(k('INBOX.Spam', 1, 2, 3));
 
     useMailStore.getState().setEmailsSelected(row, false);
     expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
   });
 
   it('follows the checkbox on a partly-selected row instead of inverting it', () => {
-    useMailStore.getState().setSelection([2]);
+    useMailStore.getState().setSelection(k('INBOX.Spam', 2));
 
     useMailStore.getState().setEmailsSelected(row, true);
 
-    expect([...useMailStore.getState().selectedEmailIds].sort()).toEqual([1, 2, 3]);
+    expect([...useMailStore.getState().selectedEmailIds].sort()).toEqual(k('INBOX.Spam', 1, 2, 3));
   });
 
   it('leaves the rest of the selection alone', () => {

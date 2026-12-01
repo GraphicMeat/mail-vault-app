@@ -206,7 +206,7 @@ describe('selectEmail with a composite selection key', () => {
 
     expect(mockFetchEmailLight).toHaveBeenCalledTimes(1);
     expect(mockFetchEmailLight.mock.calls[0][1]).toBe(7);
-    expect(useMailStore.getState().selectedEmailId).toBe(7);
+    expect(useMailStore.getState().selectedEmailId).toBe('a1:INBOX:7');
     expect(useMailStore.getState().error).toBe(null);
   });
 });

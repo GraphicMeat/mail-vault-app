@@ -107,9 +107,9 @@ for (const [name, renderRow] of variants) {
 
       fireEvent.click(screen.getByTestId('star-toggle'));
 
-      // The mocked store is a single-folder INBOX view, so the row's selection
-      // key is its bare uid.
-      expect(toggleFlagged).toHaveBeenCalledWith(42);
+      // The mocked store is a single-folder INBOX view: the row's selection
+      // key names its account, folder and uid.
+      expect(toggleFlagged).toHaveBeenCalledWith('acct-1:INBOX:42');
       expect(onSelect).not.toHaveBeenCalled();
     });
   });

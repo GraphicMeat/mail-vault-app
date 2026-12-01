@@ -182,7 +182,7 @@ describe('selectEmail — one quiet retry on a timed-out or dropped body fetch',
     expect(state.selectedEmail?._bodyError).toBeUndefined();
     expect(state.selectedEmailSource).toBe('server');
     // Still fenced on the same selection — the retry did not reopen anything.
-    expect(state.selectedEmailId).toBe(500);
+    expect(state.selectedEmailId).toBe(`${ACCOUNT.id}:INBOX:500`);
   });
 
   it('retries once on a dropped pooled session too', async () => {

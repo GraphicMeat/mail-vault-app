@@ -179,7 +179,7 @@ describe('selectEmail writes the key the rows compare against', () => {
     await useMailStore.getState().selectEmail(7, 'server');
 
     const s = useMailStore.getState();
-    expect(s.selectedEmailId).toBe(7);
+    expect(s.selectedEmailId).toBe('a1:INBOX:7');
     expect(s.selectedEmailId).toBe(selectionKey(INBOX_ROW, s));
     expect(s.error).toBe(null);
   });

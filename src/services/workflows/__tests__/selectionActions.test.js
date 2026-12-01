@@ -188,6 +188,8 @@ const { invalidateChatAndThreadCaches, _resetArchivedGroupsForTest, setArchivedG
 
 const ACCOUNT = { id: 'acct1', email: 'me@mock.test' };
 const OTHER_ACCOUNT = { id: 'acct2', email: 'other@mock.test' };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 
 // Two messages in one RFC thread, both unread.
 function seedThread(flags = { 1: [], 2: [] }) {
@@ -221,7 +223,8 @@ function primeStore(emails, selected) {
     serverUids: serverUids(emails.map(e => e.uid), { complete: false }),
     deleteTombstones: new Set(),
     totalEmails: emails.length,
-    selectedEmailIds: new Set(selected),
+    // A bare uid in a case's seed names a row of this folder.
+    selectedEmailIds: new Set(selected.map(key => (typeof key === 'number' ? k(key) : key))),
     selectedEmail: null,
     selectedEmailId: null,
     // The move toast is store state that outlives a case by design (it stays
@@ -951,15 +954,15 @@ describe('deleteEmailFromServer', () => {
       threadId: 'a@mock', subject: 'General', emails: rows,
       lastEmail: rows[1], messageCount: 2,
     };
-    useMailStore.setState({ selectedThread: thread, selectedEmailId: 2, selectedEmail: null });
+    useMailStore.setState({ selectedThread: thread, selectedEmailId: k(2), selectedEmail: null });
 
-    const pending = useMailStore.getState().deleteEmailFromServer(1);
+    const pending = useMailStore.getState().deleteEmailFromServer(k(1));
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
     release();
     await pending;
 
     expect(useMailStore.getState().selectedThread.emails.map(e => e.uid)).toEqual([2]);
-    expect(useMailStore.getState().selectedEmailId).toBe(2);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(2));
   });
 
   // The count is part of the same paint as the row. It used to drop only once
@@ -1175,11 +1178,11 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [open, below] = order();
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open } });
 
-    await useMailStore.getState().deleteEmailFromServer(open);
+    await useMailStore.getState().deleteEmailFromServer(k(open));
 
-    expect(useMailStore.getState().selectedEmailId).toBe(below);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(below));
   });
 
   // Nothing below the last row, and closing the reader there would punish the
@@ -1188,22 +1191,22 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [above, open] = order();
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open } });
 
-    await useMailStore.getState().deleteEmailFromServer(open);
+    await useMailStore.getState().deleteEmailFromServer(k(open));
 
-    expect(useMailStore.getState().selectedEmailId).toBe(above);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(above));
   });
 
   it('leaves the reader alone when the deleted row was not the open one', async () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [open, other] = order();
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open } });
 
-    await useMailStore.getState().deleteEmailFromServer(other);
+    await useMailStore.getState().deleteEmailFromServer(k(other));
 
-    expect(useMailStore.getState().selectedEmailId).toBe(open);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(open));
   });
 
   // The checkbox path clears the reader the same way, so it answers to the
@@ -1214,14 +1217,14 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     primeStore(seedThread(), []);
     const [open, below] = order();
     useMailStore.setState({
-      selectedEmailIds: new Set([open]),
-      selectedEmailId: open,
+      selectedEmailIds: new Set([k(open)]),
+      selectedEmailId: k(open),
       selectedEmail: { uid: open },
     });
 
     await useMailStore.getState().deleteSelectedFromServer();
 
-    expect(useMailStore.getState().selectedEmailId).toBe(below);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(below));
   });
 
   it('closes the reader when the batch takes every row', async () => {
@@ -1229,8 +1232,8 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     primeStore(seedThread(), []);
     const [open, other] = order();
     useMailStore.setState({
-      selectedEmailIds: new Set([open, other]),
-      selectedEmailId: open,
+      selectedEmailIds: new Set([k(open), k(other)]),
+      selectedEmailId: k(open),
       selectedEmail: { uid: open },
     });
 
@@ -1250,8 +1253,8 @@ describe('deleteEmailFromServer with the other "after deleting" choices', () => 
   ];
   const order = () => useMailStore.getState().sortedEmails.map(e => e.uid);
   const openAndDelete = async (uid) => {
-    useMailStore.setState({ selectedEmailId: uid, selectedEmail: { uid } });
-    await useMailStore.getState().deleteEmailFromServer(uid);
+    useMailStore.setState({ selectedEmailId: k(uid), selectedEmail: { uid } });
+    await useMailStore.getState().deleteEmailFromServer(k(uid));
     return useMailStore.getState().selectedEmailId;
   };
 
@@ -1259,7 +1262,7 @@ describe('deleteEmailFromServer with the other "after deleting" choices', () => 
     afterDeleteSelect = 'previous';
     primeStore(three(), []);
     const [above, open] = order();
-    expect(await openAndDelete(open)).toBe(above);
+    expect(await openAndDelete(open)).toBe(k(above));
   });
 
   it('"next unread" passes over a read row', async () => {
@@ -1267,13 +1270,13 @@ describe('deleteEmailFromServer with the other "after deleting" choices', () => 
     primeStore(three(), []);
     // Newest first: 3, 2 (read), 1.
     expect(order()).toEqual([3, 2, 1]);
-    expect(await openAndDelete(3)).toBe(1);
+    expect(await openAndDelete(3)).toBe(k(1));
   });
 
   it('"previous unread" passes over a read row', async () => {
     afterDeleteSelect = 'previousUnread';
     primeStore(three(), []);
-    expect(await openAndDelete(1)).toBe(3);
+    expect(await openAndDelete(1)).toBe(k(3));
   });
 });
 
@@ -1284,9 +1287,9 @@ describe('the place a delete leaves in the list', () => {
     primeStore(seedThread(), []);
     const [open] = useMailStore.getState().sortedEmails.map(e => e.uid);
     const opened = useMailStore.getState().sortedEmails.find(e => e.uid === open);
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: opened });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: opened });
 
-    await useMailStore.getState().deleteEmailFromServer(open);
+    await useMailStore.getState().deleteEmailFromServer(k(open));
 
     const { readerAnchor } = useMailStore.getState();
     expect(readerAnchor?.email?.uid).toBe(open);
@@ -1297,9 +1300,9 @@ describe('the place a delete leaves in the list', () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [open] = useMailStore.getState().sortedEmails.map(e => e.uid);
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open }, readerAnchor: { view: 'stale', email: {} } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open }, readerAnchor: { view: 'stale', email: {} } });
 
-    await useMailStore.getState().deleteEmailFromServer(open);
+    await useMailStore.getState().deleteEmailFromServer(k(open));
 
     expect(useMailStore.getState().readerAnchor).toBeNull();
   });
@@ -1309,7 +1312,7 @@ describe('moveEmails', () => {
   it('drops the moved rows from the rendered list without waiting for a reload', async () => {
     primeStore(seedThread(), [1]);
 
-    await useMailStore.getState().moveEmails([1], 'Archive');
+    await useMailStore.getState().moveEmails([k(1)], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
     expect(useMailStore.getState().sortedEmails.map(e => e.uid)).toEqual([2]);
@@ -1319,9 +1322,8 @@ describe('moveEmails', () => {
   });
 
   // The row menu, the bulk bar and the M shortcut hand this workflow SELECTION
-  // KEYS — what the checkbox writes (selectionKey). A single folder's list keys
-  // its own rows by bare uid, but a row it merged in from another folder gets
-  // the full `account:folder:uid`, and the single-folder branch passed the keys
+  // KEYS — what the checkbox writes (selectionKey): the full
+  // `account:folder:uid`. A merged-in row's key once went
   // straight through to `imap_move_emails`, whose `uids` is a Vec<u32>:
   //
   //   invalid args `uids` for command `imap_move_emails`: invalid type:
@@ -1350,10 +1352,10 @@ describe('moveEmails', () => {
       }],
     });
     const state = useMailStore.getState();
-    // What a thread row's menu hands over: the INBOX message by bare uid, the
-    // merged Sent copy by its full key.
+    // What a thread row's menu hands over: each message by its full key, the
+    // INBOX message under INBOX and the merged Sent copy under Sent.
     const keys = [state.emails[0], state.sentEmails[0]].map(e => selectionKey(e, state));
-    expect(keys).toEqual([1, `${ACCOUNT.id}:Sent:1`]);
+    expect(keys).toEqual([k(1), `${ACCOUNT.id}:Sent:1`]);
 
     await state.moveEmails(keys, 'Archive');
 
@@ -1593,7 +1595,7 @@ describe('moveEmails', () => {
     primeStore(seedThread(), []);
     const state = useMailStore.getState();
 
-    await state.moveEmails([1, 'no-such-account:INBOX:9'], 'Archive');
+    await state.moveEmails([k(1), 'no-such-account:INBOX:9'], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(1);
     expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
@@ -1632,7 +1634,7 @@ describe('moveEmails', () => {
     primeStore(seedThread(), []);
     mockMoveEmails.mockRejectedValueOnce(new Error('MOVE refused'));
 
-    await expect(useMailStore.getState().moveEmails([1], 'Archive')).rejects.toThrow('MOVE refused');
+    await expect(useMailStore.getState().moveEmails([k(1)], 'Archive')).rejects.toThrow('MOVE refused');
 
     expect(useMailStore.getState().moveProgress).toBe(null);
   });
@@ -1656,7 +1658,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     const lastEmail = emails[emails.length - 1];
     useMailStore.setState({
       selectedThread: { threadId: 'a@mock', subject: 'General', emails, lastEmail, messageCount: emails.length },
-      selectedEmailId: lastEmail.uid,
+      selectedEmailId: selectionKey(lastEmail, useMailStore.getState()),
     });
   };
 
@@ -1665,14 +1667,14 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread(emails);
 
-    await useMailStore.getState().deleteEmailFromServer(2);
+    await useMailStore.getState().deleteEmailFromServer(k(2));
 
     const thread = useMailStore.getState().selectedThread;
     expect(thread.emails.map(e => e.uid)).toEqual([1]);
     expect(thread.messageCount).toBe(1);
     expect(thread.lastEmail.uid).toBe(1);
     // The list row stays open: the key now names a surviving message.
-    expect(useMailStore.getState().selectedEmailId).toBe(1);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(1));
   });
 
   it('closes the reader only when the thread has no message left', async () => {
@@ -1680,7 +1682,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread([emails[0]]);
 
-    await useMailStore.getState().deleteEmailFromServer(1);
+    await useMailStore.getState().deleteEmailFromServer(k(1));
 
     expect(useMailStore.getState().selectedThread).toBeNull();
     expect(useMailStore.getState().selectedEmailId).toBeNull();
@@ -1692,7 +1694,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     openThread([emails[1]]);
     const before = useMailStore.getState().selectedThread;
 
-    await useMailStore.getState().deleteEmailFromServer(1);
+    await useMailStore.getState().deleteEmailFromServer(k(1));
 
     expect(useMailStore.getState().selectedThread).toBe(before);
   });
@@ -1713,9 +1715,9 @@ describe('deleteEmailFromServer with a thread open', () => {
       sentEmails: [sentCopy],
     });
     openThread([emails[0], sentCopy]);
-    useMailStore.setState({ selectedEmailId: 1 });
+    useMailStore.setState({ selectedEmailId: k(1) });
 
-    await useMailStore.getState().deleteEmailFromServer(1);
+    await useMailStore.getState().deleteEmailFromServer(k(1));
 
     const thread = useMailStore.getState().selectedThread;
     expect(thread.emails).toEqual([sentCopy]);
@@ -1730,7 +1732,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread(emails);
 
-    await useMailStore.getState().deleteEmailFromServer(2);
+    await useMailStore.getState().deleteEmailFromServer(k(2));
 
     expect(useMailStore.getState().selectedThread.emails.map(e => e.uid)).toEqual([1]);
     expect(mockClearOps).not.toHaveBeenCalled();
@@ -1746,7 +1748,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread(emails);
 
-    const pending = useMailStore.getState().deleteEmailFromServer(2);
+    const pending = useMailStore.getState().deleteEmailFromServer(k(2));
     await vi.waitFor(() => expect(reject).toBeTypeOf('function'));
     useMailStore.getState().closeEmail();
     reject(new Error('nope'));
@@ -1994,7 +1996,7 @@ describe('removeLocalEmails: one vault delete per (account, mailbox)', () => {
 // the operation ran was wiped and had to be ticked again.
 describe('a finished mutation does not clear a tick made while it ran', () => {
   const tickSecond = () => useMailStore.setState(s => ({
-    selectedEmailIds: new Set([...s.selectedEmailIds, 2]),
+    selectedEmailIds: new Set([...s.selectedEmailIds, k(2)]),
   }));
 
   it('the selection bar\'s delete keeps only what it did not delete', async () => {
@@ -2007,16 +2009,16 @@ describe('a finished mutation does not clear a tick made while it ran', () => {
 
     await useMailStore.getState().deleteSelectedFromServer();
 
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([2]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(2)]);
   });
 
   it('the move keeps only what it did not move', async () => {
     primeStore(seedThread(), [1]);
     mockMoveEmails.mockImplementationOnce(async () => { tickSecond(); });
 
-    await useMailStore.getState().moveEmails([1], 'Archive');
+    await useMailStore.getState().moveEmails([k(1)], 'Archive');
 
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([2]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(2)]);
   });
 });
 

@@ -316,7 +316,7 @@ describe('other ways an unread message leaves a partial INBOX list', () => {
   it('a move out shifts the badge by one', async () => {
     await prime({ emails: [row(1), row(2, { flags: ['\\Seen'] })], total: 500 });
 
-    await moveEmails([1, 2], 'Archive');
+    await moveEmails(['a1:INBOX:1', 'a1:INBOX:2'], 'Archive');
 
     // one unread of the two moved
     await whenUnreadIdle();

@@ -14,6 +14,8 @@ const STATE = {
   mailboxes: [{ path: 'INBOX' }, { name: 'Junk', specialUse: '\\Junk' }],
   localFolders: { 'acct-a': [{ name: 'Imported' }] },
 };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = uid => `acct-a:INBOX:${uid}`;
 const mail = (uid, overrides = {}) => ({
   uid, messageId: `<${uid}@x>`, date: `2026-01-0${uid}T00:00:00Z`, from: { address: `s${uid}@x.test`, name: `S${uid}` },
   flags: [], isArchived: false, source: 'server', _accountId: 'acct-a', _mailbox: 'INBOX', ...overrides,
@@ -76,10 +78,10 @@ describe('rowFacts', () => {
 describe('selectionFacts', () => {
   it('counts archived keys by uid and needs every key resolved', () => {
     const rows = [mail(1, { isArchived: true }), mail(2)];
-    const facts = selectionFacts(new Set([1, 2]), rows, rows, new Set([1]), STATE);
+    const facts = selectionFacts(new Set([k(1), k(2)]), rows, rows, new Set([1]), STATE);
     expect(facts).toMatchObject({ archivedCount: 1, totalCount: 2, fullyResolved: true, resolved: true, serverActions: true });
     expect(facts.has).toMatchObject({ archive: true, unarchive: true });
-    const partial = selectionFacts(new Set([1, 2, 9]), rows, rows, new Set(), STATE);
+    const partial = selectionFacts(new Set([k(1), k(2), k(9)]), rows, rows, new Set(), STATE);
     expect(partial).toMatchObject({ fullyResolved: false, resolved: false, serverActions: false, snooze: false, accountId: null });
   });
 
@@ -127,8 +129,8 @@ describe('selectionFacts', () => {
 describe('archivedSelectionKeys', () => {
   it('names the ticked keys the vault holds: a row by its own state, a key no row resolves by its own folder', () => {
     const rows = [mail(1), mail(3, { isArchived: true }), mail(12, { _accountId: 'acct-b', isArchived: true })];
-    const keys = new Set([1, 3, 9, 7, 'acct-b:INBOX:12', 'acct-b:INBOX:9']);
-    expect(archivedSelectionKeys(keys, rows, new Set(['acct-a:INBOX:9']), STATE)).toEqual([3, 9, 'acct-b:INBOX:12']);
+    const keys = new Set([k(1), k(3), k(9), k(7), 'acct-b:INBOX:12', 'acct-b:INBOX:9']);
+    expect(archivedSelectionKeys(keys, rows, new Set(['acct-a:INBOX:9']), STATE)).toEqual([k(3), k(9), 'acct-b:INBOX:12']);
   });
 
   // Server view writes isArchived false on every row it lists, while the vault's
@@ -142,7 +144,7 @@ describe('archivedSelectionKeys', () => {
   // server row shadows is never re-derived, so it must not win the key.
   it('reads the first loaded row a key names, as the selection bar resolves it', () => {
     const rows = [mail(4, { isArchived: true }), mail(4, { isArchived: undefined })];
-    expect(archivedSelectionKeys(new Set([4]), rows, new Set(), STATE)).toEqual([4]);
+    expect(archivedSelectionKeys(new Set([k(4)]), rows, new Set(), STATE)).toEqual([k(4)]);
   });
 });
 

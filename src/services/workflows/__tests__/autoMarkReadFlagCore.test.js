@@ -237,7 +237,7 @@ describe('opening a message marks it read through the one flag core', () => {
 
     await useMailStore.getState().selectEmail(42, 'server');
 
-    expect([...useMailStore.getState().unreadKeep]).toEqual([42]);
+    expect([...useMailStore.getState().unreadKeep]).toEqual([`${ACCOUNT.id}:INBOX:42`]);
   });
 
   it('a message the server no longer holds is read in the vault only: nothing is journalled or sent', async () => {

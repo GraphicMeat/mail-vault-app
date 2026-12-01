@@ -161,7 +161,7 @@ describe('activateAccount remembers the folder the user chose', () => {
 
     await useMailStore.getState().activateAccount(A.id, 'INBOX');
 
-    expect(useMailStore.getState().selectedEmailId).toBe(7);
+    expect(useMailStore.getState().selectedEmailId).toBe(`${A.id}:INBOX:7`);
     expect(useMailStore.getState().followReply).toBeNull();
   });
 

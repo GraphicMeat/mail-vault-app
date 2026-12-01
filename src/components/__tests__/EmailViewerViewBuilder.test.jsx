@@ -85,7 +85,7 @@ beforeEach(async () => {
     activeAccountId: 'acct-1', activeMailbox: 'INBOX', unifiedInbox: false, mailboxScope: null, viewMode: 'all',
     emails: [OPEN, OTHER], localEmails: [], sentEmails: [], serverUids: serverUids(new Set([5, 4]), { complete: true }),
     savedEmailIds: new Set(), archivedEmailIds: new Set(), deleteTombstones: new Set(), totalEmails: 2,
-    selectedEmail: OPEN, selectedEmailId: '5', selectedThread: null, threadFocusKey: null,
+    selectedEmail: OPEN, selectedEmailId: 'acct-1:INBOX:5', selectedThread: null, threadFocusKey: null,
     loadingEmail: false, selectedEmailSource: 'server', _sortedEmailsFingerprint: '',
   });
   invalidateChatAndThreadCaches();
@@ -96,7 +96,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it('shows a sent reply in the reader without reopening the email', async () => {
   const sent = message(6, { _mailbox: 'Sent', _fromSentFolder: true,
     inReplyTo: OPEN.messageId, references: [OPEN.messageId], subject: 'Re: Fondue night 5' });
-  useMailStore.setState({ selectedEmailId: 5, selectedEmail: OPEN });
+  useMailStore.setState({ selectedEmailId: 'acct-1:INBOX:5', selectedEmail: OPEN });
   const { container } = render(<EmailViewer />);
 
   act(() => {
@@ -159,7 +159,7 @@ describe('view builder in the single reader', () => {
     first.unmount();
     expect(useViewBuilderStore.getState().open).toBe(true);
 
-    act(() => useMailStore.setState({ selectedEmail: OTHER, selectedEmailId: '4' }));
+    act(() => useMailStore.setState({ selectedEmail: OTHER, selectedEmailId: 'acct-1:INBOX:4' }));
     render(<EmailViewer />);
     await flush();
     expect(panels()).toHaveLength(1);
@@ -174,7 +174,7 @@ describe('view builder in the single reader', () => {
     expect(panels()).toHaveLength(1);
 
     // What selectEmail publishes: the reader loads (no email), then the next one.
-    act(() => useMailStore.setState({ selectedEmail: null, selectedEmailId: '4', loadingEmail: true }));
+    act(() => useMailStore.setState({ selectedEmail: null, selectedEmailId: 'acct-1:INBOX:4', loadingEmail: true }));
     await flush();
     expect(screen.getByTestId('email-viewer-loading')).toBeTruthy();
     act(() => useMailStore.setState({ selectedEmail: OTHER, loadingEmail: false }));
@@ -191,7 +191,7 @@ describe('view builder in the thread reader', () => {
     expect(thread.emails).toHaveLength(2);
     act(() => useMailStore.setState({
       emails: [OPEN, REPLY], serverUids: serverUids(new Set([5, 6]), { complete: true }),
-      selectedThread: thread, selectedEmail: null, selectedEmailId: '6',
+      selectedThread: thread, selectedEmail: null, selectedEmailId: 'acct-1:INBOX:6',
     }));
     invalidateChatAndThreadCaches();
     useMailStore.getState().updateSortedEmails();

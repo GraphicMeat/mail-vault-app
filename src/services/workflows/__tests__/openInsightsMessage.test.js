@@ -277,7 +277,7 @@ it('restores the ordinary single-folder selection key', async () => {
   const header = { ...inbox, _insightsReadOnly: false };
   mockFetchEmailLight.mockResolvedValue({ ...inbox, html: '<p>ordinary body</p>' });
   await useMailStore.getState().selectEmail(7, 'server', 'INBOX', { accountId: 'a1', mailbox: 'INBOX', uid: 7, header });
-  expect(useMailStore.getState().selectedEmailId).toBe(7);
+  expect(useMailStore.getState().selectedEmailId).toBe('a1:INBOX:7');
 });
 
 it('an ordinary fetch started before entering Insights cannot publish after cancellation', async () => {

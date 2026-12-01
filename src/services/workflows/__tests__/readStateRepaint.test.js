@@ -220,7 +220,7 @@ describe('delay mode: a server write that landed always repaints the row', () =>
 
     await vi.waitFor(() => expect(listSeen(1)).toBe(true));
     // The reader belongs to message 2 now: its copy is not message 1's.
-    expect(useMailStore.getState().selectedEmailId).toBe(2);
+    expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:2`);
     expect(useMailStore.getState().selectedEmail?.flags || []).not.toContain('\\Seen');
     expect(listSeen(2)).toBe(false);
   });
@@ -369,13 +369,13 @@ describe('marking the open message from the reader', () => {
 
       await toggleFromReader(true);
       expect(listSeen(1)).toBe(true);
-      expect(useMailStore.getState().selectedEmailId).toBe(1);
+      expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:1`);
       expect(useMailStore.getState().selectedEmail?.uid).toBe(1);
       expect(visible()).toBe(true);
 
       await toggleFromReader(false);
       expect(listSeen(1)).toBe(false);
-      expect(useMailStore.getState().selectedEmailId).toBe(1);
+      expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:1`);
       expect(useMailStore.getState().selectedEmail?.flags).not.toContain('\\Seen');
       expect(visible()).toBe(true);
     });

@@ -12,24 +12,24 @@ row | single:unread | deleteServer
   confirm [{"title":"rowMenu.deleteServer2","description":"custody.deleteMovesToTrash","confirmLabel":"rowMenu.deleteServer"},{"confirmOptional":true}]
   actions.deleteEmailFromServer [1,{"accountId":"acct-a","mailboxOverride":"INBOX","originalSnapshot":{"accountId":"acct-a","mailbox":"INBOX","uid":1,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m1@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}}]
 row | single:unread | toggleRead
-  mail.setSelection [[1],["email:acct-a:INBOX:1"]]
+  mail.setSelection [["acct-a:INBOX:1"],["email:acct-a:INBOX:1"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:unread | markRead
-  mail.setSelection [[1],["email:acct-a:INBOX:1"]]
+  mail.setSelection [["acct-a:INBOX:1"],["email:acct-a:INBOX:1"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:unread | star
-  mail.setSelection [[1],["email:acct-a:INBOX:1"]]
+  mail.setSelection [["acct-a:INBOX:1"],["email:acct-a:INBOX:1"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:unread | move
-  picker:move [[1],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:1"],"acct-a","INBOX"]
 row | single:unread | spam
-  mail.moveEmails [[1],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Junk"]
   row.onClose []
 row | single:unread | reply
   row.onClose []
@@ -52,16 +52,16 @@ row | single:unread | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:1"]
 row | single:unread | snooze
-  picker:move [[1],"acct-a","INBOX"]
-  picker:snooze [[1]]
+  picker:move [["acct-a:INBOX:1"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:1"]]
 row | single:unread | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:1","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
 row | single:unread | move:existing
-  mail.moveEmails [[1],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Archive"]
   row.onClose []
 row | single:unread | move:ownAccount
-  mail.moveEmails [[1],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Archive"]
   row.onClose []
 row | single:unread | replyTemplate:existing
   row.onClose []
@@ -81,20 +81,20 @@ selection | single:unread | markRead
 selection | single:unread | star
   mail.setSelectedFlagged [true]
 selection | single:unread | move
-  picker:move [[1],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:1"],"acct-a","INBOX"]
 selection | single:unread | spam
-  mail.moveEmails [[1],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Junk"]
 selection | single:unread | export
   openExport [{"messages":["email:acct-a:INBOX:1"]}]
 selection | single:unread | snooze
-  picker:move [[1],"acct-a","INBOX"]
-  picker:snooze [[1]]
+  picker:move [["acct-a:INBOX:1"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:1"]]
 selection | single:unread | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:1","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | single:unread | move:existing
-  mail.moveEmails [[1],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Archive"]
 selection | single:unread | move:ownAccount
-  mail.moveEmails [[1],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Archive"]
 reader | single:unread | archive
   host.onArchive ["email:acct-a:INBOX:1"]
 reader | single:unread | delete
@@ -112,7 +112,7 @@ reader | single:unread | star
 reader | single:unread | move
   host.onMove ["email:acct-a:INBOX:1"]
 reader | single:unread | spam
-  mail.moveEmails [[1],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Junk"]
 reader | single:unread | reply
   host.onReply ["email:acct-a:INBOX:1"]
 reader | single:unread | replyAll
@@ -128,13 +128,13 @@ reader | single:unread | source
 reader | single:unread | theme
   host.onToggleEmailTheme ["email:acct-a:INBOX:1"]
 reader | single:unread | snooze
-  picker:snooze [[1]]
+  picker:snooze [["acct-a:INBOX:1"]]
 reader | single:unread | tag:existing
   tag.applyTag ["email:acct-a:INBOX:1",{"accountId":"acct-a","mailbox":"INBOX"},"tag-1"]
 reader | single:unread | move:existing
-  mail.moveEmails [[1],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Archive"]
 reader | single:unread | move:ownAccount
-  mail.moveEmails [[1],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1"],"Archive"]
 reader | single:unread | replyTemplate:existing
   openCompose [{"mode":"reply","replyTo":{"resolved":1},"templateBody":"<p>Thanks</p>"}]
 row | single:flagged | archive
@@ -151,24 +151,24 @@ row | single:flagged | deleteServer
   confirm [{"title":"rowMenu.deleteServer2","description":"custody.deleteMovesToTrash","confirmLabel":"rowMenu.deleteServer"},{"confirmOptional":true}]
   actions.deleteEmailFromServer [3,{"accountId":"acct-a","mailboxOverride":"INBOX","originalSnapshot":{"accountId":"acct-a","mailbox":"INBOX","uid":3,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m3@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}}]
 row | single:flagged | toggleRead
-  mail.setSelection [[3],["email:acct-a:INBOX:3"]]
+  mail.setSelection [["acct-a:INBOX:3"],["email:acct-a:INBOX:3"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:flagged | markRead
-  mail.setSelection [[3],["email:acct-a:INBOX:3"]]
+  mail.setSelection [["acct-a:INBOX:3"],["email:acct-a:INBOX:3"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:flagged | unstar
-  mail.setSelection [[3],["email:acct-a:INBOX:3"]]
+  mail.setSelection [["acct-a:INBOX:3"],["email:acct-a:INBOX:3"]]
   mail.setSelectedFlagged [false]
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:flagged | move
-  picker:move [[3],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:3"],"acct-a","INBOX"]
 row | single:flagged | spam
-  mail.moveEmails [[3],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Junk"]
   row.onClose []
 row | single:flagged | reply
   row.onClose []
@@ -191,16 +191,16 @@ row | single:flagged | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:3"]
 row | single:flagged | snooze
-  picker:move [[3],"acct-a","INBOX"]
-  picker:snooze [[3]]
+  picker:move [["acct-a:INBOX:3"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:3"]]
 row | single:flagged | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:3","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
 row | single:flagged | move:existing
-  mail.moveEmails [[3],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Archive"]
   row.onClose []
 row | single:flagged | move:ownAccount
-  mail.moveEmails [[3],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Archive"]
   row.onClose []
 row | single:flagged | replyTemplate:existing
   row.onClose []
@@ -220,20 +220,20 @@ selection | single:flagged | markRead
 selection | single:flagged | unstar
   mail.setSelectedFlagged [false]
 selection | single:flagged | move
-  picker:move [[3],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:3"],"acct-a","INBOX"]
 selection | single:flagged | spam
-  mail.moveEmails [[3],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Junk"]
 selection | single:flagged | export
   openExport [{"messages":["email:acct-a:INBOX:3"]}]
 selection | single:flagged | snooze
-  picker:move [[3],"acct-a","INBOX"]
-  picker:snooze [[3]]
+  picker:move [["acct-a:INBOX:3"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:3"]]
 selection | single:flagged | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:3","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | single:flagged | move:existing
-  mail.moveEmails [[3],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Archive"]
 selection | single:flagged | move:ownAccount
-  mail.moveEmails [[3],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Archive"]
 reader | single:flagged | archive
   host.onArchive ["email:acct-a:INBOX:3"]
 reader | single:flagged | delete
@@ -251,7 +251,7 @@ reader | single:flagged | unstar
 reader | single:flagged | move
   host.onMove ["email:acct-a:INBOX:3"]
 reader | single:flagged | spam
-  mail.moveEmails [[3],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Junk"]
 reader | single:flagged | reply
   host.onReply ["email:acct-a:INBOX:3"]
 reader | single:flagged | replyAll
@@ -267,13 +267,13 @@ reader | single:flagged | source
 reader | single:flagged | theme
   host.onToggleEmailTheme ["email:acct-a:INBOX:3"]
 reader | single:flagged | snooze
-  picker:snooze [[3]]
+  picker:snooze [["acct-a:INBOX:3"]]
 reader | single:flagged | tag:existing
   tag.applyTag ["email:acct-a:INBOX:3",{"accountId":"acct-a","mailbox":"INBOX"},"tag-1"]
 reader | single:flagged | move:existing
-  mail.moveEmails [[3],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Archive"]
 reader | single:flagged | move:ownAccount
-  mail.moveEmails [[3],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:3"],"Archive"]
 reader | single:flagged | replyTemplate:existing
   openCompose [{"mode":"reply","replyTo":{"resolved":3},"templateBody":"<p>Thanks</p>"}]
 row | single:archived | unarchive
@@ -295,26 +295,26 @@ row | single:archived | deleteEverywhere
   row.onClose []
   row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteServerVault"},null]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteServerVault"},{}]
-  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":[5],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}]}}]
+  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:5"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}]}}]
 row | single:archived | toggleRead
-  mail.setSelection [[5],["email:acct-a:INBOX:5"]]
+  mail.setSelection [["acct-a:INBOX:5"],["email:acct-a:INBOX:5"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:archived | markUnread
-  mail.setSelection [[5],["email:acct-a:INBOX:5"]]
+  mail.setSelection [["acct-a:INBOX:5"],["email:acct-a:INBOX:5"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:archived | star
-  mail.setSelection [[5],["email:acct-a:INBOX:5"]]
+  mail.setSelection [["acct-a:INBOX:5"],["email:acct-a:INBOX:5"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:archived | move
-  picker:move [[5],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:5"],"acct-a","INBOX"]
 row | single:archived | spam
-  mail.moveEmails [[5],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Junk"]
   row.onClose []
 row | single:archived | reply
   row.onClose []
@@ -337,16 +337,16 @@ row | single:archived | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:5"]
 row | single:archived | snooze
-  picker:move [[5],"acct-a","INBOX"]
-  picker:snooze [[5]]
+  picker:move [["acct-a:INBOX:5"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:5"]]
 row | single:archived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
 row | single:archived | move:existing
-  mail.moveEmails [[5],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Archive"]
   row.onClose []
 row | single:archived | move:ownAccount
-  mail.moveEmails [[5],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Archive"]
   row.onClose []
 row | single:archived | replyTemplate:existing
   row.onClose []
@@ -371,20 +371,20 @@ selection | single:archived | markUnread
 selection | single:archived | star
   mail.setSelectedFlagged [true]
 selection | single:archived | move
-  picker:move [[5],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:5"],"acct-a","INBOX"]
 selection | single:archived | spam
-  mail.moveEmails [[5],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Junk"]
 selection | single:archived | export
   openExport [{"messages":["email:acct-a:INBOX:5"]}]
 selection | single:archived | snooze
-  picker:move [[5],"acct-a","INBOX"]
-  picker:snooze [[5]]
+  picker:move [["acct-a:INBOX:5"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:5"]]
 selection | single:archived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | single:archived | move:existing
-  mail.moveEmails [[5],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Archive"]
 selection | single:archived | move:ownAccount
-  mail.moveEmails [[5],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Archive"]
 reader | single:archived | unarchive
   host.onArchive ["email:acct-a:INBOX:5"]
 reader | single:archived | delete
@@ -402,7 +402,7 @@ reader | single:archived | star
 reader | single:archived | move
   host.onMove ["email:acct-a:INBOX:5"]
 reader | single:archived | spam
-  mail.moveEmails [[5],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Junk"]
 reader | single:archived | reply
   host.onReply ["email:acct-a:INBOX:5"]
 reader | single:archived | replyAll
@@ -418,13 +418,13 @@ reader | single:archived | source
 reader | single:archived | theme
   host.onToggleEmailTheme ["email:acct-a:INBOX:5"]
 reader | single:archived | snooze
-  picker:snooze [[5]]
+  picker:snooze [["acct-a:INBOX:5"]]
 reader | single:archived | tag:existing
   tag.applyTag ["email:acct-a:INBOX:5",{"accountId":"acct-a","mailbox":"INBOX"},"tag-1"]
 reader | single:archived | move:existing
-  mail.moveEmails [[5],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Archive"]
 reader | single:archived | move:ownAccount
-  mail.moveEmails [[5],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5"],"Archive"]
 reader | single:archived | replyTemplate:existing
   openCompose [{"mode":"reply","replyTo":{"resolved":5},"templateBody":"<p>Thanks</p>"}]
 row | single:localOnly | unarchive
@@ -441,19 +441,19 @@ row | single:localOnly | deleteEverywhere
   row.onClose []
   row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteVault"},null]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteVault"},{}]
-  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":[7],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m7@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"local-only","staged":false}}]}}]
+  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:7"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m7@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"local-only","staged":false}}]}}]
 row | single:localOnly | toggleRead
-  mail.setSelection [[7],["email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:7"],["email:acct-a:INBOX:7"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:localOnly | markUnread
-  mail.setSelection [[7],["email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:7"],["email:acct-a:INBOX:7"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:localOnly | star
-  mail.setSelection [[7],["email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:7"],["email:acct-a:INBOX:7"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []
@@ -633,24 +633,24 @@ row | single:unsubscribe | deleteServer
   confirm [{"title":"rowMenu.deleteServer2","description":"custody.deleteMovesToTrash","confirmLabel":"rowMenu.deleteServer"},{"confirmOptional":true}]
   actions.deleteEmailFromServer [17,{"accountId":"acct-a","mailboxOverride":"INBOX","originalSnapshot":{"accountId":"acct-a","mailbox":"INBOX","uid":17,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m17@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}}]
 row | single:unsubscribe | toggleRead
-  mail.setSelection [[17],["email:acct-a:INBOX:17"]]
+  mail.setSelection [["acct-a:INBOX:17"],["email:acct-a:INBOX:17"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:unsubscribe | markUnread
-  mail.setSelection [[17],["email:acct-a:INBOX:17"]]
+  mail.setSelection [["acct-a:INBOX:17"],["email:acct-a:INBOX:17"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:unsubscribe | star
-  mail.setSelection [[17],["email:acct-a:INBOX:17"]]
+  mail.setSelection [["acct-a:INBOX:17"],["email:acct-a:INBOX:17"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []
 row | single:unsubscribe | move
-  picker:move [[17],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:17"],"acct-a","INBOX"]
 row | single:unsubscribe | spam
-  mail.moveEmails [[17],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Junk"]
   row.onClose []
 row | single:unsubscribe | reply
   row.onClose []
@@ -673,8 +673,8 @@ row | single:unsubscribe | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:17"]
 row | single:unsubscribe | snooze
-  picker:move [[17],"acct-a","INBOX"]
-  picker:snooze [[17]]
+  picker:move [["acct-a:INBOX:17"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:17"]]
 row | single:unsubscribe | unsubscribe
   row.onClose []
   unsubscribe.request [{"accountId":"acct-a","sender":"sender@x.test","name":"Sender","listUnsubscribe":"<mailto:u@x.test>","listUnsubscribePost":null,"authenticationResults":null}]
@@ -682,10 +682,10 @@ row | single:unsubscribe | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:17","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
 row | single:unsubscribe | move:existing
-  mail.moveEmails [[17],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Archive"]
   row.onClose []
 row | single:unsubscribe | move:ownAccount
-  mail.moveEmails [[17],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Archive"]
   row.onClose []
 row | single:unsubscribe | replyTemplate:existing
   row.onClose []
@@ -705,20 +705,20 @@ selection | single:unsubscribe | markUnread
 selection | single:unsubscribe | star
   mail.setSelectedFlagged [true]
 selection | single:unsubscribe | move
-  picker:move [[17],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:17"],"acct-a","INBOX"]
 selection | single:unsubscribe | spam
-  mail.moveEmails [[17],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Junk"]
 selection | single:unsubscribe | export
   openExport [{"messages":["email:acct-a:INBOX:17"]}]
 selection | single:unsubscribe | snooze
-  picker:move [[17],"acct-a","INBOX"]
-  picker:snooze [[17]]
+  picker:move [["acct-a:INBOX:17"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:17"]]
 selection | single:unsubscribe | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:17","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | single:unsubscribe | move:existing
-  mail.moveEmails [[17],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Archive"]
 selection | single:unsubscribe | move:ownAccount
-  mail.moveEmails [[17],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Archive"]
 reader | single:unsubscribe | archive
   host.onArchive ["email:acct-a:INBOX:17"]
 reader | single:unsubscribe | delete
@@ -736,7 +736,7 @@ reader | single:unsubscribe | star
 reader | single:unsubscribe | move
   host.onMove ["email:acct-a:INBOX:17"]
 reader | single:unsubscribe | spam
-  mail.moveEmails [[17],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Junk"]
 reader | single:unsubscribe | reply
   host.onReply ["email:acct-a:INBOX:17"]
 reader | single:unsubscribe | replyAll
@@ -752,15 +752,15 @@ reader | single:unsubscribe | source
 reader | single:unsubscribe | theme
   host.onToggleEmailTheme ["email:acct-a:INBOX:17"]
 reader | single:unsubscribe | snooze
-  picker:snooze [[17]]
+  picker:snooze [["acct-a:INBOX:17"]]
 reader | single:unsubscribe | unsubscribe
   unsubscribe.request [{"accountId":"acct-a","sender":"sender@x.test","name":"Sender","listUnsubscribe":"<mailto:u@x.test>","listUnsubscribePost":null,"authenticationResults":null}]
 reader | single:unsubscribe | tag:existing
   tag.applyTag ["email:acct-a:INBOX:17",{"accountId":"acct-a","mailbox":"INBOX"},"tag-1"]
 reader | single:unsubscribe | move:existing
-  mail.moveEmails [[17],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Archive"]
 reader | single:unsubscribe | move:ownAccount
-  mail.moveEmails [[17],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:17"],"Archive"]
 reader | single:unsubscribe | replyTemplate:existing
   openCompose [{"mode":"reply","replyTo":{"resolved":17},"templateBody":"<p>Thanks</p>"}]
 row | thread:unread+read | archive
@@ -783,34 +783,34 @@ row | thread:unread+read | deleteServer
   reloadListInView []
   setDeleteUndo [[]]
 row | thread:unread+read | toggleRead:markRead
-  mail.setSelection [[1,2],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:1","acct-a:INBOX:2"],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:unread+read | toggleRead:markUnread
-  mail.setSelection [[1,2],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:1","acct-a:INBOX:2"],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:unread+read | markRead
-  mail.setSelection [[1,2],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:1","acct-a:INBOX:2"],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:unread+read | markUnread
-  mail.setSelection [[1,2],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:1","acct-a:INBOX:2"],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:unread+read | star
-  mail.setSelection [[1,2],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:1","acct-a:INBOX:2"],["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:unread+read | move
-  picker:move [[1,2],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:1","acct-a:INBOX:2"],"acct-a","INBOX"]
 row | thread:unread+read | spam
-  mail.moveEmails [[1,2],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:1","acct-a:INBOX:2"],"Junk"]
   row.onClose []
 row | thread:unread+read | reply
   row.onClose []
@@ -833,16 +833,16 @@ row | thread:unread+read | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:2"]
 row | thread:unread+read | snooze
-  picker:move [[1,2],"acct-a","INBOX"]
-  picker:snooze [[1,2]]
+  picker:move [["acct-a:INBOX:1","acct-a:INBOX:2"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:1","acct-a:INBOX:2"]]
 row | thread:unread+read | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:1","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
 row | thread:unread+read | move:existing
-  mail.moveEmails [[1,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1","acct-a:INBOX:2"],"Archive"]
   row.onClose []
 row | thread:unread+read | move:ownAccount
-  mail.moveEmails [[1,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1","acct-a:INBOX:2"],"Archive"]
   row.onClose []
 row | thread:unread+read | replyTemplate:existing
   row.onClose []
@@ -864,20 +864,20 @@ selection | thread:unread+read | markUnread
 selection | thread:unread+read | star
   mail.setSelectedFlagged [true]
 selection | thread:unread+read | move
-  picker:move [[1,2],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:1","acct-a:INBOX:2"],"acct-a","INBOX"]
 selection | thread:unread+read | spam
-  mail.moveEmails [[1,2],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:1","acct-a:INBOX:2"],"Junk"]
 selection | thread:unread+read | export
   openExport [{"messages":["email:acct-a:INBOX:1","email:acct-a:INBOX:2"]}]
 selection | thread:unread+read | snooze
-  picker:move [[1,2],"acct-a","INBOX"]
-  picker:snooze [[1,2]]
+  picker:move [["acct-a:INBOX:1","acct-a:INBOX:2"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:1","acct-a:INBOX:2"]]
 selection | thread:unread+read | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:1","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | thread:unread+read | move:existing
-  mail.moveEmails [[1,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1","acct-a:INBOX:2"],"Archive"]
 selection | thread:unread+read | move:ownAccount
-  mail.moveEmails [[1,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:1","acct-a:INBOX:2"],"Archive"]
 row | thread:archived+unarchived | archive
   actions.saveEmailsLocally [["email:acct-a:INBOX:2"]]
   row.onClose []
@@ -906,31 +906,31 @@ row | thread:archived+unarchived | deleteEverywhere
   row.onClose []
   row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},null]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{}]
-  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":[5,2],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}},{"accountId":"acct-a","mailbox":"INBOX","uid":2,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m2@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}]}}]
+  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:5","acct-a:INBOX:2"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}},{"accountId":"acct-a","mailbox":"INBOX","uid":2,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m2@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}]}}]
 row | thread:archived+unarchived | toggleRead:markRead
-  mail.setSelection [[5,2],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:5","acct-a:INBOX:2"],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:archived+unarchived | toggleRead:markUnread
-  mail.setSelection [[5,2],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:5","acct-a:INBOX:2"],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:archived+unarchived | markUnread
-  mail.setSelection [[5,2],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:5","acct-a:INBOX:2"],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:archived+unarchived | star
-  mail.setSelection [[5,2],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
+  mail.setSelection [["acct-a:INBOX:5","acct-a:INBOX:2"],["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:archived+unarchived | move
-  picker:move [[5,2],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:5","acct-a:INBOX:2"],"acct-a","INBOX"]
 row | thread:archived+unarchived | spam
-  mail.moveEmails [[5,2],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:5","acct-a:INBOX:2"],"Junk"]
   row.onClose []
 row | thread:archived+unarchived | reply
   row.onClose []
@@ -953,16 +953,16 @@ row | thread:archived+unarchived | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:5"]
 row | thread:archived+unarchived | snooze
-  picker:move [[5,2],"acct-a","INBOX"]
-  picker:snooze [[5,2]]
+  picker:move [["acct-a:INBOX:5","acct-a:INBOX:2"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:5","acct-a:INBOX:2"]]
 row | thread:archived+unarchived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
 row | thread:archived+unarchived | move:existing
-  mail.moveEmails [[5,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5","acct-a:INBOX:2"],"Archive"]
   row.onClose []
 row | thread:archived+unarchived | move:ownAccount
-  mail.moveEmails [[5,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5","acct-a:INBOX:2"],"Archive"]
   row.onClose []
 row | thread:archived+unarchived | replyTemplate:existing
   row.onClose []
@@ -989,20 +989,20 @@ selection | thread:archived+unarchived | markUnread
 selection | thread:archived+unarchived | star
   mail.setSelectedFlagged [true]
 selection | thread:archived+unarchived | move
-  picker:move [[5,2],"acct-a","INBOX"]
+  picker:move [["acct-a:INBOX:5","acct-a:INBOX:2"],"acct-a","INBOX"]
 selection | thread:archived+unarchived | spam
-  mail.moveEmails [[5,2],"Junk"]
+  mail.moveEmails [["acct-a:INBOX:5","acct-a:INBOX:2"],"Junk"]
 selection | thread:archived+unarchived | export
   openExport [{"messages":["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]}]
 selection | thread:archived+unarchived | snooze
-  picker:move [[5,2],"acct-a","INBOX"]
-  picker:snooze [[5,2]]
+  picker:move [["acct-a:INBOX:5","acct-a:INBOX:2"],"acct-a","INBOX"]
+  picker:snooze [["acct-a:INBOX:5","acct-a:INBOX:2"]]
 selection | thread:archived+unarchived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | thread:archived+unarchived | move:existing
-  mail.moveEmails [[5,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5","acct-a:INBOX:2"],"Archive"]
 selection | thread:archived+unarchived | move:ownAccount
-  mail.moveEmails [[5,2],"Archive"]
+  mail.moveEmails [["acct-a:INBOX:5","acct-a:INBOX:2"],"Archive"]
 row | thread:server+localOnly | archive
   actions.saveEmailsLocally [["email:acct-a:INBOX:2"]]
   row.onClose []
@@ -1015,24 +1015,24 @@ row | thread:server+localOnly | deleteEverywhere
   row.onClose []
   row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},null]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{}]
-  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":[2,7],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":2,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m2@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}},{"accountId":"acct-a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m7@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"local-only","staged":false}}]}}]
+  mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:2","acct-a:INBOX:7"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":2,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m2@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}},{"accountId":"acct-a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m7@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"local-only","staged":false}}]}}]
 row | thread:server+localOnly | toggleRead:markRead
-  mail.setSelection [[2,7],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:2","acct-a:INBOX:7"],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
   mail.markSelectedAsRead []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:server+localOnly | toggleRead:markUnread
-  mail.setSelection [[2,7],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:2","acct-a:INBOX:7"],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:server+localOnly | markUnread
-  mail.setSelection [[2,7],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:2","acct-a:INBOX:7"],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
   mail.markSelectedAsUnread []
   mail.setSelection [[],[],null]
   row.onClose []
 row | thread:server+localOnly | star
-  mail.setSelection [[2,7],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
+  mail.setSelection [["acct-a:INBOX:2","acct-a:INBOX:7"],["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
   mail.setSelectedFlagged [true]
   mail.setSelection [[],[],null]
   row.onClose []

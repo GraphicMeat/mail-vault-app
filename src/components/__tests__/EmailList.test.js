@@ -1201,7 +1201,7 @@ describe('unread-only filter', () => {
   it('keeps the open message on screen after it turns read', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     // uid 2 is read — it only survives because it is the selected message.
-    useMailStore.setState({ sortedEmails: mixed(10), totalEmails: 10, unreadOnly: true, selectedEmailId: 2 });
+    useMailStore.setState({ sortedEmails: mixed(10), totalEmails: 10, unreadOnly: true, selectedEmailId: 'acc1:INBOX:2' });
 
     const { EmailList } = await import('../EmailList.jsx');
     render(React.createElement(EmailList));
@@ -1236,7 +1236,7 @@ describe('unread-only filter', () => {
     const { useMailStore } = await import('../../stores/mailStore');
     useMailStore.setState({
       sortedEmails: mixed(10), totalEmails: 10, unreadOnly: true,
-      selectedEmailId: 3, unreadKeep: new Set([2]),
+      selectedEmailId: 'acc1:INBOX:3', unreadKeep: new Set(['acc1:INBOX:2']),
     });
 
     const { EmailList } = await import('../EmailList.jsx');
@@ -1715,7 +1715,7 @@ describe('thread modes', () => {
     const { useMailStore } = await import('../../stores/mailStore');
     fireEvent.click(rows[2]);
     expect(useMailStore.getState().selectEmail).toHaveBeenLastCalledWith(
-      2, 'server', 'Sent', null, expect.objectContaining({ uid: 2, _mailbox: 'Sent', _fromSentFolder: true }),
+      'acc1:Sent:2', 'server', 'Sent', null, expect.objectContaining({ uid: 2, _mailbox: 'Sent', _fromSentFolder: true }),
     );
   });
 
@@ -1870,7 +1870,7 @@ describe('sender grouping keys topics per thread', () => {
       lastDate: emails[1].date,
       topics: [topic('t1', [emails[0]]), topic('t2', [emails[1]])],
     }]);
-    useMailStore.setState({ sortedEmails: emails, totalEmails: 2, getChatEmails: () => emails, selectedEmailId: 2 });
+    useMailStore.setState({ sortedEmails: emails, totalEmails: 2, getChatEmails: () => emails, selectedEmailId: 'acc1:INBOX:2' });
     useSettingsStore.setState({ emailListGrouping: 'sender' });
 
     try {
@@ -1885,7 +1885,7 @@ describe('sender grouping keys topics per thread', () => {
       expect(topics.length).toBe(2);
       for (const row of topics) expect(row.className).toMatch(/\bborder-b\b/);
 
-      // Second topic holds uid 2; a single-folder INBOX list keys by bare uid.
+      // Second topic holds uid 2, keyed by account, folder and uid.
       expect(topics[1].className).toContain('bg-mail-accent-tint');
       expect(topics[0].className).not.toContain('bg-mail-accent-tint');
       // Equal-specificity utilities race, so the marked row must not also ask
@@ -1936,7 +1936,7 @@ describe('the related set marks the open message’s thread', () => {
     const { useSettingsStore } = await import('../../stores/settingsStore');
     useMailStore.setState({
       sortedEmails: list, totalEmails: list.length,
-      getChatEmails: () => list, selectedEmailId: 1,
+      getChatEmails: () => list, selectedEmailId: 'acc1:INBOX:1',
     });
     // Flat, deliberately: it is the one view where every sibling is already a
     // separate row, and the one that used to skip threading entirely.
@@ -2708,7 +2708,7 @@ describe('shift-click range selection', () => {
   });
 
   it('with no box ticked yet, ranges from the open message', async () => {
-    const { boxes, setEmailsSelected } = await setup({ selectedEmailId: 1 });
+    const { boxes, setEmailsSelected } = await setup({ selectedEmailId: 'acc1:INBOX:1' });
     fireEvent.click(boxes[3], { shiftKey: true });
     expect(uids(setEmailsSelected.mock.calls[0])).toEqual([1, 2, 3, 4]);
   });
