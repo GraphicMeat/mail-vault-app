@@ -76,6 +76,7 @@ mod netgate;
 mod oauth_mock_tests;
 mod oauth_tokens;
 mod people_index;
+mod row_identity_job;
 mod people_snapshot;
 mod raw_message;
 mod restore;

@@ -135,6 +135,9 @@ pub(crate) fn steps() -> Vec<Step> {
             tokio::task::spawn_blocking(move || format_migration_job::resume_journaled(&state));
             Ok(())
         }),
+        // Stored rows gain the fields that name their message (`row_identity`):
+        // background QoS, one short unit at a time, after the socket answers.
+        now("row_identity_job", AfterSocket, |state| { crate::row_identity_job::start(Arc::clone(state)); Ok(()) }),
     ]
 }
 
@@ -267,6 +270,7 @@ mod tests {
                 ("contacts_flush", B),
                 ("transfer_stats_flush", B),
                 ("format_migration_resume", A),
+                ("row_identity_job", A),
             ]
         );
     }
