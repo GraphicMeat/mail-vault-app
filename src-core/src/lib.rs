@@ -49,6 +49,7 @@ pub mod vault_gap;
 pub mod vault_layout;
 pub mod vault_dir;
 pub mod recipient_split;
+pub mod row_identity;
 pub mod disk_listing;
 pub mod vault_ops;
 pub mod vault_registry;
