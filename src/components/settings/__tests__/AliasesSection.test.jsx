@@ -25,6 +25,7 @@ import { t } from '../../../i18n';
 
 const ACCOUNT = { id: 'studio', name: 'Studio', email: 'studio@example.test', imapHost: 'imap.example.test' };
 const GMAIL = { id: 'g', name: 'G', email: 'me@gmail.test', authType: 'oauth2', oauth2Provider: 'google' };
+const JMAP = { id: 'fm', name: 'FM', email: 'me@fastmail.test', authType: 'password', jmapSessionUrl: 'https://api.fastmail.test/jmap/session', jmapAuth: 'bearer' };
 const NOTHING = { added: [], suggestions: [], providerStatus: 'unsupported' };
 
 const rows = () => screen.getAllByTestId('alias-row');
@@ -318,6 +319,22 @@ describe('looking for aliases', () => {
     const line = screen.getByTestId('aliases-status');
     expect(line.getAttribute('data-status')).toBe(status);
     expect(line.textContent).toBe(t(`settings.accounts.aliases.status.${status}`));
+  });
+
+  // A JMAP server (Fastmail) is asked, never Google: the line names the mail
+  // server, and a refusal says what the token needs.
+  it.each([
+    ['ok', 'settings.accounts.aliases.statusJmap.ok'],
+    ['denied', 'settings.accounts.aliases.statusJmap.denied'],
+    ['error', 'settings.accounts.aliases.status.error'],
+  ])('explains a JMAP server answering %s without naming Google', async (status, catalogKey) => {
+    refreshAliases.mockResolvedValue({ ...NOTHING, providerStatus: status });
+    render(<AliasesSection account={JMAP} />);
+    await settle();
+    const line = screen.getByTestId('aliases-status');
+    expect(line.getAttribute('data-status')).toBe(status);
+    expect(line.textContent).toBe(t(catalogKey));
+    expect(line.textContent).not.toMatch(/Google/);
   });
 
   it('offers the addresses mail arrives at, and adds one in a click', async () => {

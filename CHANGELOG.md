@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on a JMAP account such as Fastmail, Look for aliases said "Google did not allow the lookup" when the server would not share its address list, which happens with an API token that lacks Submission access. It now names your mail server and says what the token needs, and suggests the addresses found in your mail instead of none.
 - Added: an account under Other / Custom can sign in with a user name, such as `ian`, instead of an email address, for a server like Dovecot that logs you in that way. Enter the server settings by hand, and optionally the address your mail is sent from; leave it empty to only keep mail.
 - Fixed: an email you sent could show twice in Sent and in its thread, though it went out once. When saving the copy to Sent on the server lost its connection, MailVault kept its own copy, and Gmail's copy of the same email was added next to it. Once the server's copy is synced, MailVault's copy is now removed. Copies already doubled are cleaned up on the next sync of Sent.
 - Changed: a compose window opened on its own now shows the message's subject as its title, in the Window menu and the title bar, so several drafts are easy to tell apart. It reads New Message, Reply or Forward until a subject is typed, and while privacy mode is on.

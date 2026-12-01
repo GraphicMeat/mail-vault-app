@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "Votre fournisseur ne partage pas sa liste d'alias : les suggestions viennent de vos e-mails.",
   "settings.accounts.aliases.status.denied": "Google a refusé la recherche. Ajoutez vos adresses à la main.",
   "settings.accounts.aliases.status.error": "Impossible de joindre votre fournisseur. Réessayez plus tard ou ajoutez les adresses à la main.",
+  "settings.accounts.aliases.statusJmap.ok": "Vérifié auprès de votre serveur de messagerie.",
+  "settings.accounts.aliases.statusJmap.denied": "Votre serveur de messagerie n’a pas partagé sa liste d’adresses : un jeton d’API doit avoir l’accès Submission. Les suggestions viennent de vos e-mails ; ajoutez le reste à la main.",
   "settings.accounts.aliases.defaultAddress": "Adresse d'envoi par défaut",
   "settings.accounts.aliases.defaultHint": "Les nouveaux messages partent de l'adresse choisie ici. Vous pouvez en choisir une autre dans la ligne De de chaque message.",
   "settings.accounts.aliases.useByDefaultFor": "Envoyer depuis {{address}} par défaut",

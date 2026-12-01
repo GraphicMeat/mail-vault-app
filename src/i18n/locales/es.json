@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "Tu proveedor no comparte su lista de alias, así que las sugerencias salen de tu correo.",
   "settings.accounts.aliases.status.denied": "Google no permitió la consulta. Añade tus direcciones a mano.",
   "settings.accounts.aliases.status.error": "No se pudo contactar con tu proveedor. Inténtalo más tarde o añade las direcciones a mano.",
+  "settings.accounts.aliases.statusJmap.ok": "Comprobado con tu servidor de correo.",
+  "settings.accounts.aliases.statusJmap.denied": "Tu servidor de correo no compartió su lista de direcciones: un token de API necesita acceso de Submission. Las sugerencias salen de tu correo; añade el resto a mano.",
   "settings.accounts.aliases.defaultAddress": "Dirección de envío predeterminada",
   "settings.accounts.aliases.defaultHint": "Los mensajes nuevos salen de la dirección elegida aquí. Puedes elegir otra en la fila De de cada mensaje.",
   "settings.accounts.aliases.useByDefaultFor": "Enviar desde {{address}} de forma predeterminada",

@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "Il tuo provider non condivide l'elenco degli alias, quindi i suggerimenti vengono dalla tua posta.",
   "settings.accounts.aliases.status.denied": "Google non ha consentito la ricerca. Aggiungi i tuoi indirizzi a mano.",
   "settings.accounts.aliases.status.error": "Impossibile raggiungere il tuo provider. Riprova più tardi o aggiungi gli indirizzi a mano.",
+  "settings.accounts.aliases.statusJmap.ok": "Verificato con il tuo server di posta.",
+  "settings.accounts.aliases.statusJmap.denied": "Il tuo server di posta non ha condiviso l’elenco degli indirizzi: un token API richiede l’accesso Submission. I suggerimenti vengono dalla tua posta; aggiungi il resto a mano.",
   "settings.accounts.aliases.defaultAddress": "Indirizzo di invio predefinito",
   "settings.accounts.aliases.defaultHint": "I nuovi messaggi partono dall'indirizzo scelto qui. Puoi sceglierne un altro nella riga Da di ogni messaggio.",
   "settings.accounts.aliases.useByDefaultFor": "Invia da {{address}} per impostazione predefinita",

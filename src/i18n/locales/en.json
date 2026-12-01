@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "Your provider does not share its alias list, so suggestions come from your mail.",
   "settings.accounts.aliases.status.denied": "Google did not allow the lookup. Add your addresses by hand.",
   "settings.accounts.aliases.status.error": "Could not reach your provider. Try again later, or add addresses by hand.",
+  "settings.accounts.aliases.statusJmap.ok": "Checked with your mail server.",
+  "settings.accounts.aliases.statusJmap.denied": "Your mail server did not share its address list: an API token needs Submission access. Suggestions come from your mail; add the rest by hand.",
   "settings.accounts.aliases.defaultAddress": "Default sending address",
   "settings.accounts.aliases.defaultHint": "New messages start from the address picked here. You can still choose another in each message's From row.",
   "settings.accounts.aliases.useByDefaultFor": "Send from {{address}} by default",

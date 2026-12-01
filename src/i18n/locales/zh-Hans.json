@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "你的服务商不提供别名列表，因此建议来自你的邮件。",
   "settings.accounts.aliases.status.denied": "Google 未允许此次查询。请手动添加你的地址。",
   "settings.accounts.aliases.status.error": "无法连接到你的服务商。请稍后重试，或手动添加地址。",
+  "settings.accounts.aliases.statusJmap.ok": "已与你的邮件服务器核对。",
+  "settings.accounts.aliases.statusJmap.denied": "你的邮件服务器没有提供地址列表：API 令牌需要 Submission 权限。建议来自你的邮件；其余地址请手动添加。",
   "settings.accounts.aliases.defaultAddress": "默认发件地址",
   "settings.accounts.aliases.defaultHint": "新邮件默认从此处选择的地址发出。你仍可在每封邮件的发件人一栏选择其他地址。",
   "settings.accounts.aliases.useByDefaultFor": "默认从 {{address}} 发送",

@@ -29,6 +29,12 @@ const STATUS_KEYS = {
   denied: 'settings.accounts.aliases.status.denied',
   error: 'settings.accounts.aliases.status.error',
 };
+// A JMAP server is asked, never Google (aliases.rs fetch_jmap_aliases).
+const JMAP_STATUS_KEYS = {
+  ...STATUS_KEYS,
+  ok: 'settings.accounts.aliases.statusJmap.ok',
+  denied: 'settings.accounts.aliases.statusJmap.denied',
+};
 const NAME_SAVE_DELAY_MS = 400;
 
 const key = address => (address || '').trim().toLowerCase();
@@ -113,7 +119,7 @@ export function AliasesSection({ account, displayName = '' }) {
   const suggestions = (lookup?.suggestions || []).filter(s => key(s?.address) && !listed.has(key(s.address)));
   const status = running ? 'running' : lookup ? lookup.providerStatus : 'idle';
   const statusText = running ? t('settings.accounts.aliases.looking')
-    : lookup ? t(STATUS_KEYS[lookup.providerStatus] || STATUS_KEYS.error) : '';
+    : lookup ? t((isJmapAccount(account) ? JMAP_STATUS_KEYS : STATUS_KEYS)[lookup.providerStatus] || STATUS_KEYS.error) : '';
 
   // The daemon keeps the list (aliases.add / aliases.remove). A JMAP server
   // lists its identities (aliases.refresh asks it, with the account's

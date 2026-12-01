@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "Seu provedor não compartilha a lista de apelidos, então as sugestões vêm dos seus e-mails.",
   "settings.accounts.aliases.status.denied": "O Google não permitiu a consulta. Adicione seus endereços manualmente.",
   "settings.accounts.aliases.status.error": "Não foi possível contatar seu provedor. Tente mais tarde ou adicione os endereços manualmente.",
+  "settings.accounts.aliases.statusJmap.ok": "Verificado com seu servidor de e-mail.",
+  "settings.accounts.aliases.statusJmap.denied": "Seu servidor de e-mail não compartilhou a lista de endereços: um token de API precisa de acesso Submission. As sugestões vêm dos seus e-mails; adicione o resto manualmente.",
   "settings.accounts.aliases.defaultAddress": "Endereço de envio padrão",
   "settings.accounts.aliases.defaultHint": "Novas mensagens começam com o endereço escolhido aqui. Você ainda pode escolher outro na linha De de cada mensagem.",
   "settings.accounts.aliases.useByDefaultFor": "Enviar de {{address}} por padrão",

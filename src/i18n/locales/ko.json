@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "제공업체가 별칭 목록을 공유하지 않으므로 메일에서 제안합니다.",
   "settings.accounts.aliases.status.denied": "Google이 조회를 허용하지 않았습니다. 주소를 직접 추가하세요.",
   "settings.accounts.aliases.status.error": "제공업체에 연결할 수 없습니다. 나중에 다시 시도하거나 주소를 직접 추가하세요.",
+  "settings.accounts.aliases.statusJmap.ok": "메일 서버에서 확인했습니다.",
+  "settings.accounts.aliases.statusJmap.denied": "메일 서버가 주소 목록을 공유하지 않았습니다. API 토큰에는 Submission 권한이 필요합니다. 제안은 메일에서 가져오며, 나머지는 직접 추가하세요.",
   "settings.accounts.aliases.defaultAddress": "기본 보내는 주소",
   "settings.accounts.aliases.defaultHint": "새 메시지는 여기서 고른 주소로 시작합니다. 각 메시지의 보낸 사람 줄에서 다른 주소를 고를 수도 있습니다.",
   "settings.accounts.aliases.useByDefaultFor": "기본으로 {{address}}에서 보내기",

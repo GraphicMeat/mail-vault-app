@@ -44,10 +44,16 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 pub(super) async fn discover(state: &Arc<DaemonState>, account: &Value, account_id: &str) -> Value {
     let login = account.get("email").and_then(Value::as_str).unwrap_or_default().to_string();
     // A JMAP server lists exactly what the account may send as: its
-    // identities are the answer, and its mail is not mined for more.
+    // identities are the answer, and its mail is not mined for more. A server
+    // that would not list them (an API token without Submission access) or
+    // could not be reached leaves the mail as the only source.
     if aliases::is_jmap(account) {
         let provider = jmap_provider(state, account).await;
-        let detected: Vec<DetectedAlias> = Vec::new();
+        let detected = if provider.status == ProviderStatus::Ok {
+            Vec::new()
+        } else {
+            detect(state, account_id.to_string(), login).await
+        };
         return json!({ "provider": provider, "detected": detected });
     }
     let (provider, detected) = tokio::join!(provider(state, account, &login), detect(state, account_id.to_string(), login.clone()));
@@ -313,13 +319,42 @@ mod tests {
         assert_eq!(m.count_calls("Identity/get"), 1);
     }
 
-    /// Credentials the server will not take are `denied`, not an RPC error.
+    /// Seed one Sent row and one Inbox delivery header for account "a".
+    fn seed_mail(t: &tempfile::TempDir, s: &Arc<DaemonState>) {
+        let sent = json!({"emails": [{"uid": 1, "from": {"name": "Shop", "address": "shop@example.test"}}]}).to_string();
+        daemon_custody::with_conn(s, |c| sql_cache::save_headers(c, "a", "Sent", &sent)).unwrap();
+        write_eml(t.path(), "INBOX", 1, "Delivered-To: in@example.test\r\n\r\n");
+    }
+
+    fn detected_addresses(result: &Value) -> Vec<String> {
+        result["detected"].as_array().unwrap().iter().map(|d| d["address"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// Credentials the server will not take are `denied`, not an RPC error,
+    /// and the account's own mail is mined instead.
     #[tokio::test]
-    async fn a_jmap_account_the_server_refuses_is_denied() {
-        let (_t, s) = st(true);
+    async fn a_jmap_account_the_server_refuses_is_denied_and_its_mail_is_mined() {
+        let (t, s) = st(true);
+        seed_mail(&t, &s);
         let m = jmap_mock(&[("me@example.test", "Me")]);
         let result = discover(&s, json!({"account": jmap_account(&m, "wrong"), "accountId": "a"})).await.result.unwrap();
-        assert_eq!(result, json!({"provider": {"status": "denied", "aliases": []}, "detected": []}));
+        assert_eq!(result["provider"], json!({"status": "denied", "aliases": []}));
+        assert_eq!(detected_addresses(&result), ["shop@example.test", "in@example.test"]);
+    }
+
+    /// A Fastmail API token without the Submission scope: the session has no
+    /// `urn:ietf:params:jmap:submission`, so no identities. Denied, and the
+    /// account's mail is mined so the user still gets suggestions.
+    #[tokio::test]
+    async fn a_jmap_token_without_submission_is_denied_and_its_mail_is_mined() {
+        let (t, s) = st(true);
+        seed_mail(&t, &s);
+        let m = jmap_mock(&[("me@example.test", "Me"), ("sales@example.test", "Sales")]);
+        m.mutate(|st| st.advertise_submission = false);
+        let result = discover(&s, json!({"account": jmap_account(&m, "pw"), "accountId": "a"})).await.result.unwrap();
+        assert_eq!(result["provider"], json!({"status": "denied", "aliases": []}));
+        assert_eq!(detected_addresses(&result), ["shop@example.test", "in@example.test"]);
+        assert_eq!(m.count_calls("Identity/get"), 0);
     }
 
     #[tokio::test]

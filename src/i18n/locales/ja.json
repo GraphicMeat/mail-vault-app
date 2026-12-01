@@ -1987,6 +1987,8 @@
   "settings.accounts.aliases.status.unsupported": "プロバイダーがエイリアス一覧を公開していないため、提案はメールから行います。",
   "settings.accounts.aliases.status.denied": "Google が照会を許可しませんでした。アドレスを手動で追加してください。",
   "settings.accounts.aliases.status.error": "プロバイダーに接続できませんでした。後でもう一度試すか、アドレスを手動で追加してください。",
+  "settings.accounts.aliases.statusJmap.ok": "メールサーバーで確認しました。",
+  "settings.accounts.aliases.statusJmap.denied": "メールサーバーがアドレス一覧を共有しませんでした。API トークンには Submission のアクセス権が必要です。候補はメールから表示されます。残りは手動で追加してください。",
   "settings.accounts.aliases.defaultAddress": "既定の送信アドレス",
   "settings.accounts.aliases.defaultHint": "新規メッセージはここで選んだアドレスから送信されます。各メッセージの差出人欄で別のアドレスも選べます。",
   "settings.accounts.aliases.useByDefaultFor": "既定で {{address}} から送信",
