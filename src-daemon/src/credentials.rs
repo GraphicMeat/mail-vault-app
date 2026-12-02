@@ -25,6 +25,14 @@ use crate::state::DaemonState;
 const KEYRING_SERVICE: &str = "com.mailvault.app";
 const CREDENTIALS_KEY: &str = "credentials";
 
+/// The one place a keychain entry is opened, so a debug build can stand in
+/// for the OS keychain (`MAILVAULT_TEST_KEYCHAIN`, `test_keychain`).
+fn open_entry(name: &str) -> keyring::Result<Entry> {
+    #[cfg(any(debug_assertions, test))]
+    crate::test_keychain::install();
+    Entry::new(KEYRING_SERVICE, name)
+}
+
 /// Same debug-only file bypass as the app's `test_credentials_path()`
 /// (src-tauri/src/main.rs) — `MAILVAULT_TEST_CREDENTIALS=<path>` reads the
 /// credential blob from that file instead of the OS keychain, so the mini's
@@ -216,7 +224,7 @@ fn load_credentials_blob(interactive: bool) -> Result<HashMap<String, String>, S
 
 /// The keychain's blob; `None` when nothing was ever stored.
 fn keychain_blob(interactive: bool) -> Result<Option<HashMap<String, String>>, String> {
-    let entry = Entry::new(KEYRING_SERVICE, CREDENTIALS_KEY)
+    let entry = open_entry(CREDENTIALS_KEY)
         .map_err(|e| format!("failed to create keyring entry: {}", e))?;
     let Some(json) = read_entry(&entry, CREDENTIALS_KEY, interactive)
         .map_err(|e| format!("failed to read keychain: {}", e))?
@@ -229,7 +237,7 @@ fn keychain_blob(interactive: bool) -> Result<Option<HashMap<String, String>>, S
         mailvault_core::keychain::join_secret(
             CREDENTIALS_KEY,
             &json,
-            &mut |name| match Entry::new(KEYRING_SERVICE, name).and_then(|e| e.get_password()) {
+            &mut |name| match open_entry(name).and_then(|e| e.get_password()) {
                 Ok(value) => Ok(Some(value)),
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(e.to_string()),
@@ -297,11 +305,11 @@ fn delete_host_secrets() -> Result<(), String> {
         return test_ai_key_path().map_or(Ok(()), |p| gone(std::fs::remove_file(p)));
     }
     let delete =
-        |name: &str| match Entry::new(KEYRING_SERVICE, name).and_then(|e| e.delete_credential()) {
+        |name: &str| match open_entry(name).and_then(|e| e.delete_credential()) {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(format!("could not remove {name} from the keychain: {e}")),
         };
-    let primary = Entry::new(KEYRING_SERVICE, CREDENTIALS_KEY)
+    let primary = open_entry(CREDENTIALS_KEY)
         .and_then(|e| e.get_password())
         .ok();
     let nothing = mailvault_core::keychain::SplitSecret {
@@ -313,7 +321,7 @@ fn delete_host_secrets() -> Result<(), String> {
         delete(&part)?;
     }
     delete(CREDENTIALS_KEY)?;
-    let pgp_primary = Entry::new(KEYRING_SERVICE, PGP_KEYS_ENTRY)
+    let pgp_primary = open_entry(PGP_KEYS_ENTRY)
         .and_then(|e| e.get_password())
         .ok();
     for part in
@@ -1488,7 +1496,7 @@ fn store_ai_endpoint_key(key: &str) -> Result<(), String> {
         return std::fs::write(&path, key)
             .map_err(|e| format!("failed to write test ai key file: {e}"));
     }
-    let entry = Entry::new(KEYRING_SERVICE, AI_ENDPOINT_KEY_ENTRY)
+    let entry = open_entry(AI_ENDPOINT_KEY_ENTRY)
         .map_err(|e| format!("failed to create keyring entry: {e}"))?;
     entry
         .set_password(key)
@@ -1508,7 +1516,7 @@ fn resolve_ai_endpoint_key(interactive: bool) -> Result<Option<String>, String> 
             Err(e) => Err(format!("failed to read test ai key file: {e}")),
         };
     }
-    let entry = Entry::new(KEYRING_SERVICE, AI_ENDPOINT_KEY_ENTRY)
+    let entry = open_entry(AI_ENDPOINT_KEY_ENTRY)
         .map_err(|e| format!("failed to create keyring entry: {e}"))?;
     read_entry(&entry, AI_ENDPOINT_KEY_ENTRY, interactive)
         .map_err(|e| format!("failed to read keychain: {e}"))
@@ -1575,7 +1583,7 @@ fn read_pgp_keys(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey
             Err(e) => return Err(format!("failed to read test pgp keys: {e}")),
         },
         None => {
-            let entry = Entry::new(KEYRING_SERVICE, PGP_KEYS_ENTRY)
+            let entry = open_entry(PGP_KEYS_ENTRY)
                 .map_err(|e| format!("failed to create keyring entry: {e}"))?;
             // A plain read, not `read_entry`: this item stays out of the gate.
             let primary = match with_interaction(interactive, || entry.get_password()) {
@@ -1584,7 +1592,7 @@ fn read_pgp_keys(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey
                 Err(e) => return Err(format!("failed to read keychain: {e}")),
             };
             mailvault_core::keychain::join_secret(PGP_KEYS_ENTRY, &primary, &mut |name| {
-                match Entry::new(KEYRING_SERVICE, name).and_then(|e| e.get_password()) {
+                match open_entry(name).and_then(|e| e.get_password()) {
                     Ok(value) => Ok(Some(value)),
                     Err(keyring::Error::NoEntry) => Ok(None),
                     Err(e) => Err(e.to_string()),
@@ -1609,7 +1617,7 @@ fn write_pgp_keys(keys: &[mailvault_core::pgp::StoredKey]) -> Result<(), String>
             .map_err(|e| format!("failed to write test pgp keys: {e}"));
     }
     let entry = |name: &str| {
-        Entry::new(KEYRING_SERVICE, name)
+        open_entry(name)
             .map_err(|e| format!("failed to create keyring entry: {e}"))
     };
     let primary = entry(PGP_KEYS_ENTRY)?;
@@ -2456,19 +2464,19 @@ fn write_keychain_blob(json: &str) -> Result<(), String> {
     struct Keyring;
     impl SecretStore for Keyring {
         fn get(&mut self, name: &str) -> Result<Option<String>, String> {
-            match Entry::new(KEYRING_SERVICE, name).and_then(|e| e.get_password()) {
+            match open_entry(name).and_then(|e| e.get_password()) {
                 Ok(v) => Ok(Some(v)),
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(e.to_string()),
             }
         }
         fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
-            Entry::new(KEYRING_SERVICE, name)
+            open_entry(name)
                 .and_then(|e| e.set_password(value))
                 .map_err(|e| e.to_string())
         }
         fn delete(&mut self, name: &str) -> Result<(), String> {
-            Entry::new(KEYRING_SERVICE, name)
+            open_entry(name)
                 .and_then(|e| e.delete_credential())
                 .map_err(|e| e.to_string())
         }
@@ -2659,6 +2667,14 @@ impl Drop for TestEnvRestore {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// `cargo test` must never raise a keychain prompt. Opening an entry reads
+    /// nothing, so this is safe to run even when it fails.
+    #[test]
+    fn a_unit_test_never_opens_the_os_keychain() {
+        let entry = open_entry(CREDENTIALS_KEY).unwrap();
+        assert!(entry.get_credential().is::<crate::test_keychain::TestCredential>());
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn quiet_credential_admission_is_immediate_busy_without_backend_io() {

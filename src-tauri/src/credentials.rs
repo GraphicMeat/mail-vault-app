@@ -42,6 +42,9 @@ pub(crate) fn with_snap_keyring_hint(err: String) -> String {
 }
 
 pub(crate) fn keyring_entry(name: &str) -> Result<Entry, String> {
+    // Debug builds only: `MAILVAULT_TEST_KEYCHAIN` stands in for the OS keychain.
+    #[cfg(any(debug_assertions, test))]
+    crate::test_keychain::install();
     Entry::new(KEYRING_SERVICE, name).map_err(|e| format!("Failed to create keyring entry: {}", e))
 }
 
@@ -161,8 +164,7 @@ pub(crate) async fn get_credentials(app_handle: tauri::AppHandle) -> Result<serd
     }
 
     let keychain_future = tokio::task::spawn_blocking(move || -> Result<(String, std::collections::HashMap<String, String>), String> {
-        let entry = Entry::new(KEYRING_SERVICE, CREDENTIALS_KEY)
-            .map_err(|e| format!("Failed to create keyring entry: {}", e))?;
+        let entry = keyring_entry(CREDENTIALS_KEY)?;
 
         match quiet_get_password(&entry) {
             Ok(json) => {
@@ -219,8 +221,7 @@ pub(crate) async fn get_credentials(app_handle: tauri::AppHandle) -> Result<serd
         Err(_) => {
             warn!("get_credentials: keychain timeout after 5s — retrying with 10s timeout");
             let retry_future = tokio::task::spawn_blocking(move || {
-                let entry = Entry::new(KEYRING_SERVICE, CREDENTIALS_KEY)
-                    .map_err(|e| format!("Failed to create keyring entry: {}", e))?;
+                let entry = keyring_entry(CREDENTIALS_KEY)?;
                 let json = quiet_get_password(&entry)
                     .map_err(|e| format!("Failed to retrieve credentials: {}", e))?;
                 let json = join_credentials_blob(&json)?;

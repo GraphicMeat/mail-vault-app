@@ -103,6 +103,9 @@ mod settings;
 #[allow(unused_imports)]
 pub(crate) use settings::*;
 mod credentials;
+#[cfg(any(debug_assertions, test))]
+#[path = "../../src-core/src/test_keychain.rs"]
+mod test_keychain;
 #[allow(unused_imports)]
 pub(crate) use credentials::*;
 mod os_integration;

@@ -96,6 +96,9 @@ mod refresh_worker;
 mod sync_jmap;
 mod transport_switch;
 mod complete_fill;
+#[cfg(any(debug_assertions, test))]
+#[path = "../../src-core/src/test_keychain.rs"]
+mod test_keychain;
 mod vault_gap;
 
 // Note: backup, external_location modules require tauri::AppHandle for data
