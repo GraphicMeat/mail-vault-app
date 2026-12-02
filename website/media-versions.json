@@ -26,9 +26,6 @@
         "/screenshots/insights-map",
         "/screenshots/insights-map-detail",
         "/screenshots/insights-timeline",
-        "/screenshots/link-safety",
-        "/screenshots/link-safety-modal",
-        "/screenshots/link-safety-modal-detail",
         "/screenshots/list-highlight-hover",
         "/screenshots/list-highlight-selection",
         "/screenshots/local-vault",
@@ -58,11 +55,6 @@
         "/screenshots/premium-time-capsule",
         "/screenshots/premium-tracker-blocking",
         "/screenshots/premium-tracker-blocking-detail",
-        "/screenshots/reply-to-mismatch",
-        "/screenshots/safety-reply-to-modal",
-        "/screenshots/safety-reply-to-modal-detail",
-        "/screenshots/safety-sender-impersonation",
-        "/screenshots/safety-sender-impersonation-detail",
         "/screenshots/search-results",
         "/screenshots/search-results-detail",
         "/screenshots/selection-dialog",
@@ -78,7 +70,6 @@
         "/screenshots/settings-backup-schedule-detail",
         "/screenshots/settings-layout",
         "/screenshots/settings-layout-detail",
-        "/screenshots/settings-security",
         "/screenshots/settings-storage",
         "/screenshots/settings-templates",
         "/screenshots/settings-templates-detail",
@@ -99,6 +90,22 @@
         "/screenshots/thread-view-detail-sender-verification.webp",
         "/screenshots/unified-inbox",
         "/screenshots/unified-inbox-detail"
+      ]
+    },
+    {
+      "version": "2.25.1",
+      "captureCommit": "92862a6e3a066dfba88dd1a8f3dfc47eb438a1d1",
+      "evidence": "Safety screens recaptured on 2026-12-02 in all nine languages from a debug build of this commit plus the localized demo phishing body; package.json is 2.25.1 and the sidebar in the captures reads v2.25.1.",
+      "assets": [
+        "/screenshots/link-safety",
+        "/screenshots/link-safety-modal",
+        "/screenshots/link-safety-modal-detail",
+        "/screenshots/reply-to-mismatch",
+        "/screenshots/safety-reply-to-modal",
+        "/screenshots/safety-reply-to-modal-detail",
+        "/screenshots/safety-sender-impersonation",
+        "/screenshots/safety-sender-impersonation-detail",
+        "/screenshots/settings-security"
       ]
     },
     {

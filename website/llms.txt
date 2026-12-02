@@ -84,6 +84,12 @@
 - [Cloud versus local email search](https://mailvaultapp.com/blog/cloud-vs-local-email-search.html): AI search availability, local index coverage, offline retrieval, and diagrams showing where processing happens
 - [Leaving an email provider safely](https://mailvaultapp.com/blog/leave-email-provider-safely.html): inventory, complete archives, attachment verification, independent backups, and testing before closing an account
 - [Phishing beyond suspicious links](https://mailvaultapp.com/blog/phishing-beyond-suspicious-links.html): calendar invitations, QR codes, attached emails, independent verification, and incident reporting
+- [How to Check an Email Link Before You Click It](https://mailvaultapp.com/blog/check-email-link-before-clicking.html): see where a link really goes, read a web address from the right end, and what the red and amber link warnings in MailVault mean
+- [Email Scams That Target Small Businesses](https://mailvaultapp.com/blog/email-scams-small-business.html): changed bank details, Reply-To on another domain, a call-back rule, and what to do after a payment
+- [Email Scams Explained for Older Adults](https://mailvaultapp.com/blog/email-scams-older-adults.html): three questions, what a warning looks like, and what to do after a click
+- [How to Protect Your Parents From Email Scams](https://mailvaultapp.com/blog/protect-parents-from-email-scams.html): a one-visit setup covering money, account security and MailVault warnings
+- [Email Scams Aimed at Freelancers and Job Seekers](https://mailvaultapp.com/blog/freelancer-email-scams.html): checking unknown clients and recruiters, and what SPF and DKIM do and do not prove
+- [Email Scams in Clubs and Charities](https://mailvaultapp.com/blog/email-scams-clubs-charities.html): the fake chair email, a payment rule for volunteers, and shared mailbox handovers
 - [Searching 50,000 emails in milliseconds](https://mailvaultapp.com/blog/search-50000-emails-in-milliseconds.html): measured search performance, SQLite FTS5, trigram indexing, and local search diagrams
 
 ## Optional

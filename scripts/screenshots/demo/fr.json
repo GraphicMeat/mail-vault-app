@@ -137,5 +137,9 @@
   "Your table is confirmed for the 4th": "Votre table est confirmée pour le 4",
   "Your workshop place is confirmed": "Votre place à l'atelier est confirmée",
   "Your card was declined — update payment to keep your order": "Votre carte a été refusée — mettez à jour le paiement pour conserver votre commande",
-  "We could not take payment for your most recent order.\n\nUpdate your card details today to stop the order being cancelled.\n\nMarbled Coffee Co. Billing": "Nous n'avons pas pu prélever le paiement de votre dernière commande.\n\nMettez à jour vos informations de carte dès aujourd'hui pour éviter l'annulation de la commande.\n\nMarbled Coffee Co. Facturation"
+  "We could not take payment for your most recent order.\n\nUpdate your card details today to stop the order being cancelled.\n\nMarbled Coffee Co. Billing": "Nous n'avons pas pu prélever le paiement de votre dernière commande.\n\nMettez à jour vos informations de carte dès aujourd'hui pour éviter l'annulation de la commande.\n\nMarbled Coffee Co. Facturation",
+  "We could not process your August payment": "Nous n'avons pas pu traiter votre paiement d'août",
+  "Your account will be limited within 24 hours unless the payment method is confirmed.": "Votre compte sera limité sous 24 heures si le moyen de paiement n’est pas confirmé.",
+  "Confirm here:": "Confirmez ici :",
+  "automated notice": "message automatique"
 }
