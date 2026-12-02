@@ -96,10 +96,10 @@
   },
   "overrides": {
     "@wdio/config": {
-      "glob": "14.0.2"
+      "glob": "14.0.7"
     },
     "archiver-utils": {
-      "glob": "14.0.2"
+      "glob": "14.0.7"
     },
     "serialize-javascript": "^7.1.3",
     "@puppeteer/browsers": "^3.2.1",
