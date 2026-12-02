@@ -2145,6 +2145,47 @@ mod tests {
         assert_eq!(shown["rows"][0]["uid"], 7, "{shown}");
     }
 
+    /// Mail deleted from the inbox and never downloaded is only a header in
+    /// Bin: it must not come back in the view it was deleted from. The same
+    /// for Spam. A downloaded message in Bin stays, and search still finds all.
+    #[tokio::test]
+    async fn a_view_leaves_out_server_only_mail_in_trash_and_spam() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let s = st();
+        let maildir = s.data_dir.join("Maildir");
+        for dir in ["INBOX", "Bin", "Spam"] {
+            std::fs::create_dir_all(maildir.join("a").join(dir).join("cur")).unwrap();
+        }
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        std::fs::write(maildir.join(format!("a/Bin/cur/4{p}S.eml")),
+            "From: info@aruodas.test\r\nSubject: Downloaded\r\nMessage-ID: <4@x.test>\r\nDate: Wed, 02 Dec 2026 07:00:00 +0000\r\n\r\nbody\r\n").unwrap();
+        *lock(&s.search_index.db) = Some(index_db::open(&s.data_dir).unwrap());
+        crate::custody::with_conn(&s, |conn| {
+            for (mailbox, uid) in [("INBOX", 1), ("Bin", 2), ("Spam", 3)] {
+                mailvault_core::custody::cache::save_headers(conn, "a", mailbox, &json!({ "emails": [
+                    { "uid": uid, "messageId": format!("<{uid}@x.test>"), "subject": "Nauji", "from": { "address": "info@aruodas.test" }, "flags": [], "date": "Wed, 02 Dec 2026 07:03:56 +0000" },
+                ] }).to_string())?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let config = mailvault_core::search_index::reconcile::IndexConfig { bodies: true, attachments: false, image_text: false };
+        assert!(crate::search_index::sweep(&s.search_index, &maildir, config, None, s.search_index.operation_generation.load(SeqCst)).success);
+
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Bin", "Spam"],
+            "specialUse": { "\\Trash": "Bin", "\\Junk": "Spam" } }]);
+        let def = json!({ "senders": ["aruodas.test"] });
+        let out = call(&s, "views.evaluate", json!({ "def": def, "accounts": accounts })).await;
+        let mut uids: Vec<u64> = out["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+        uids.sort_unstable();
+        assert_eq!(uids, vec![1, 4], "{out}");
+        let members = call(&s, "views.evaluate", json!({ "def": def, "accounts": accounts, "members": true })).await;
+        assert_eq!(members["total"], 2, "select-all takes the same mail: {members}");
+        let search = mailvault_core::search_index::query::SearchRequest { account_id: "a".into(), from_any: vec!["aruodas.test".into()], ..Default::default() };
+        let found = mailvault_core::search_index::query::member_keys(lock(&s.search_index.db).as_ref().unwrap(), &search).unwrap();
+        assert_eq!(found.len(), 4, "search still finds every one: {found:?}");
+    }
+
     #[tokio::test]
     async fn hidden_members_skips_local_only_folders() {
         let s = st();

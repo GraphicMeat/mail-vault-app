@@ -163,7 +163,7 @@ const REREAD: i64 = -1;
 /// `mtime_ns` of a row kept with no file (`Op::Keep`, a header-only row): its
 /// file, should one come back, is read like `REREAD`. Distinct from it, so a
 /// file evicted after a `forget_file` is still marked evicted.
-const EVICTED: i64 = -2;
+pub(super) const EVICTED: i64 = -2;
 
 /// `filename` without the archived flag letter, the rest untouched (the
 /// extension after the flags is lowercase).

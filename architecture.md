@@ -704,7 +704,10 @@ row could not be proved gone later, and the row goes once the server no longer
 lists the message; its tags and fields stay, because a move unlists it in one
 folder before the other lists it. Every list change nudges its folder
 (`SyncEngine::note_change_inner` for each provider, `save_email_cache` for
-mail the app fetched itself). A pass that changed rows emits
+mail the app fetched itself). A view leaves such a row out when it is in the
+account's Trash or Spam (`SearchRequest::header_only_excluded`, by declared
+role), or mail deleted from the inbox would come back in its view; downloaded
+mail there stays, and search finds both. A pass that changed rows emits
 `search-index-rows-changed`, on which the app asks for the view counts and the
 hidden members again: its own ask right after the sync can come before the
 pass. A folder with no vault directory at all gets no rows.

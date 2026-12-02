@@ -122,6 +122,10 @@ pub fn own_addresses(account: &ViewAccount) -> Vec<String> {
     out
 }
 
+/// The folders a view reads downloaded mail from only: server-only mail there
+/// is mail just deleted or spam, and would come back in the view it left.
+const TRASH_AND_SPAM: [&str; 2] = ["\\Trash", "\\Junk"];
+
 /// The index request for one account of a view at `now` (unix seconds). `keys`: [`filter_keys`].
 pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, Vec<String>>, now: i64) -> SearchRequest {
     let own = own_addresses(account);
@@ -136,6 +140,10 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
             .iter()
             .cloned()
             .chain(def.exclude_special.iter().filter_map(|use_| account.special_use.get(use_).cloned()))
+            .collect(),
+        header_only_excluded: TRASH_AND_SPAM
+            .iter()
+            .filter_map(|role| Some((account.account_id.clone(), account.special_use.get(*role)?.clone())))
             .collect(),
         sender: def.sender.clone(),
         // "The last N days" and "last month" are resolved now, not when the
@@ -174,15 +182,25 @@ pub fn in_scope<'a, 'd>(def: &'d ViewDef, accounts: &'a [ViewAccount]) -> impl I
 /// (its own address, its own bin, its own tags) gets its own.
 pub fn batches<'a>(def: &ViewDef, accounts: &'a [ViewAccount], keys: &HashMap<String, Vec<String>>, now: i64) -> Vec<(SearchRequest, Vec<&'a ViewAccount>)> {
     let mut batches: Vec<(SearchRequest, Vec<&ViewAccount>)> = Vec::new();
+    let mut excluded: Vec<(&str, Vec<(String, String)>)> = Vec::new();
     for account in in_scope(def, accounts) {
         let mut request = request_for(def, account, keys, now);
         request.account_id.clear();
-        match batches.iter_mut().find(|(alike, _)| *alike == request) {
-            Some((_, group)) => group.push(account),
+        // Named per account, so it never splits a group: a Trash called
+        // "Bin" elsewhere is no reason for another whole-index probe.
+        let header_only = std::mem::take(&mut request.header_only_excluded);
+        match batches.iter().position(|(alike, _)| *alike == request) {
+            Some(at) => batches[at].1.push(account),
             None => batches.push((request, vec![account])),
         }
+        excluded.push((account.account_id.as_str(), header_only));
     }
     for (request, group) in &mut batches {
+        for (id, folders) in &mut excluded {
+            if group.iter().any(|account| account.account_id == *id) {
+                request.header_only_excluded.append(folders);
+            }
+        }
         request.account_ids = group.iter().map(|account| account.account_id.clone()).collect();
     }
     batches
@@ -234,6 +252,19 @@ mod tests {
         let got = batches(&mine, &accounts, &HashMap::new(), 0);
         assert_eq!(got.iter().map(|(r, _)| r.account_ids.clone()).collect::<Vec<_>>(), vec![vec!["a".to_string()], vec!["c".to_string()]]);
         assert_eq!(in_scope(&mine, &accounts).count(), 2);
+    }
+
+    #[test]
+    fn a_trash_of_another_name_is_left_out_without_another_request() {
+        let trash = |id: &str, path: &str| {
+            let mut a = account(id, "");
+            a.special_use.insert("\\Trash".into(), path.into());
+            a
+        };
+        let accounts = vec![trash("a", "[Gmail]/Bin"), trash("b", "Trash"), account("c", "")];
+        let got = batches(&ViewDef::default(), &accounts, &HashMap::new(), 0);
+        assert_eq!(got.len(), 1, "one whole-index probe for all of them");
+        assert_eq!(got[0].0.header_only_excluded, vec![("a".to_string(), "[Gmail]/Bin".to_string()), ("b".to_string(), "Trash".to_string())]);
     }
 
     /// The app knows an account's folders only once it has shown them; the

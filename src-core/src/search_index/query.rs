@@ -38,6 +38,12 @@ pub struct SearchRequest {
     /// Server paths to leave out, whatever else matched — how a view says
     /// "not Trash, not Spam". Applied after `mailboxes`.
     pub mailboxes_excluded: Vec<String>,
+    /// `(account, server path)`: folders whose mail counts only when it was
+    /// downloaded. A header-only row there (`reconcile::add_listed_rows`) is
+    /// left out. How a view keeps mail just deleted from coming back out of
+    /// Trash. Daemon-side only: never read off an RPC's params.
+    #[serde(skip)]
+    pub header_only_excluded: Vec<(String, String)>,
     pub sender: Option<String>,
     /// Unix seconds, inclusive.
     pub date_from: Option<i64>,
@@ -502,6 +508,14 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
     if !req.mailboxes_excluded.is_empty() {
         clauses.push(format!("m.vault_dir NOT IN ({})", vec!["?"; req.mailboxes_excluded.len()].join(",")));
         args.extend(req.mailboxes_excluded.iter().map(|b| Value::Text(vault_dir_name(b))));
+    }
+    if !req.header_only_excluded.is_empty() {
+        let folders = vec!["(m.account_id = ? AND m.vault_dir = ?)"; req.header_only_excluded.len()].join(" OR ");
+        clauses.push(format!("NOT (m.size = 0 AND m.mtime_ns = {} AND ({folders}))", super::reconcile::EVICTED));
+        for (account, mailbox) in &req.header_only_excluded {
+            args.push(Value::Text(account.clone()));
+            args.push(Value::Text(vault_dir_name(mailbox)));
+        }
     }
     if let Some(sender) = req.sender.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
         // `a && b || c`, the notation the query words use: every name in a
