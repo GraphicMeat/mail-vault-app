@@ -4,14 +4,17 @@
 // host: editing a JMAP account as IMAP would corrupt it.
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AccountSettings } from '../AccountSettings';
 import { useMailStore } from '../../../stores/mailStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { t } from '../../../i18n';
 import '../../../services/workflows/bindStoreActions';
 
-vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], saveAccount: async () => {} }));
+const { patchAccount } = vi.hoisted(() => ({ patchAccount: vi.fn(async () => {}) }));
+vi.mock('../../../services/db', () => ({
+  getCachedMailboxes: async () => [], saveAccount: async () => {}, patchAccount, accountExpectedContext: () => ({}),
+}));
 vi.mock('../../../services/aliases', () => ({
   refreshAliases: vi.fn(async () => ({ added: [], suggestions: [], providerStatus: 'ok' })),
   addAlias: vi.fn(async () => ({ ok: true })),
@@ -48,6 +51,35 @@ it('shows the session and a replace-secret field, and no IMAP host', () => {
 
   fireEvent.click(screen.getByRole('button', { name: t('account.jmapReplaceSecret') }));
   expect(screen.getByLabelText(t('account.jmapReplaceSecret'))).toBeTruthy();
+});
+
+it('asks a token account for its API token, never a password', () => {
+  useMailStore.setState({ connectionStatus: 'error', connectionErrorType: 'passwordMissing' });
+  render(<AccountSettings accounts={[TOKEN, BASIC]} />);
+  expect(screen.getByText('Your API token needs attention')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Enter API token' }));
+
+  expect(screen.getByLabelText(t('account.jmapReplaceSecret')).placeholder).toBe('Enter API token');
+  expect(screen.getByRole('button', { name: 'Save token' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t('settings.accounts.savePassword') })).toBeNull();
+});
+
+it('still asks a JMAP account with a Basic login for its password', () => {
+  render(<AccountSettings accounts={[TOKEN, BASIC]} initialAccountId="sw" initialSection="connection" />);
+  fireEvent.click(screen.getByRole('button', { name: t('account.jmapReplaceSecret') }));
+  expect(screen.getByLabelText(t('account.jmapReplaceSecret')).placeholder).toBe(t('settings.accounts.enterEmailPassword'));
+  expect(screen.getByRole('button', { name: t('settings.accounts.savePassword') })).toBeTruthy();
+});
+
+it('names the token when saving it fails', async () => {
+  patchAccount.mockRejectedValueOnce(new Error('refused'));
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  render(<AccountSettings accounts={[TOKEN, BASIC]} initialSection="connection" />);
+  fireEvent.click(screen.getByRole('button', { name: t('account.jmapReplaceSecret') }));
+  fireEvent.change(screen.getByLabelText(t('account.jmapReplaceSecret')), { target: { value: 'fmu1-new' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Could not save the new API token.')));
+  alert.mockRestore();
 });
 
 it('names the Basic login of a password account', () => {

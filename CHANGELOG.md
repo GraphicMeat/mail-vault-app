@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Fixed: Delete everywhere could be refused for an email in a saved view, a search or any list, with "email(s) failed", because the row on screen did not say which email it was. Every row in every list now names its email, and mail you already have is updated in the background after the update.
+- Fixed: changing the API token of a JMAP account such as Fastmail asked for a password. The field, its Save button, the Change server dialog and the notice about a missing token now ask for the API token.
 - Fixed: in a saved view or a search, emails ticked one by one with their checkboxes and then deleted everywhere could fail with "2 email(s) failed" and stay on screen. Their ticks now carry what proves the email, so Delete everywhere removes them.
 - Fixed: an error or notice at the bottom of the window was see-through, so the emails behind it ran through its words. It now sits on a solid background in light and dark. A failed connection to the mail server no longer asks you to check the settings "above" when no settings are shown; it says to check the account's host, port and encryption.
 - Fixed: on a narrow iPhone, a tag that did not fit beside an email's subject in the list showed cut in half. The list now shows only the tags that fit whole.

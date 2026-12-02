@@ -108,7 +108,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   const needsPassword = needsSignIn && selectedAccount?.authType !== 'oauth2';
   const isHidden = !!hiddenAccounts[selectedAccountId];
   const statusLabel = isHidden ? t('settings.accounts.accountHidden')
-    : needsPassword ? t('settings.accounts.passwordRequired')
+    : needsPassword ? (jmapToken ? t('account.jmapTokenAttention') : t('settings.accounts.passwordRequired'))
     : needsSignIn ? t('settings.accounts.reconnectRequired')
     : hasConnectionError ? t(connectionErrorType === 'offline' ? 'sidebar.noInternet'
       : connectionErrorType === 'timeout' ? 'sidebar.timedOut'
@@ -448,7 +448,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       setTimeout(() => setSaved(false), 2000);
     } catch (error) {
       console.error('Failed to update password:', error);
-      alert(t('settings.accounts.couldSaveNewPasswordKeychain') + error);
+      alert((jmapToken ? t('account.jmapCouldNotSaveToken') : t('settings.accounts.couldSaveNewPasswordKeychain')) + error);
     }
   };
 
@@ -721,7 +721,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
               else if (needsSignIn) handleOAuth2Reconnect();
               else activateAccount(selectedAccountId, activeMailbox || 'INBOX');
             },
-            label: oauthReconnecting ? t('settings.accounts.reconnecting') : needsPassword ? t('settings.accounts.enterPassword')
+            label: oauthReconnecting ? t('settings.accounts.reconnecting') : needsPassword ? (jmapToken ? t('account.jmapEnterToken') : t('settings.accounts.enterPassword'))
               : needsSignIn ? t('settings.accounts.reconnect') : t('common.retry'),
           } : null,
         }}

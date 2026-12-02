@@ -45,6 +45,7 @@ import { usePortableStore } from '../stores/portableStore';
 import { PortableBadge } from './PortableIndicators';
 import { mailboxLabel } from '../utils/imapUtf7';
 import { connectionFailureStatus } from '../utils/connectionError';
+import { isJmapAccount } from '../services/providerKind';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { appLink } from '../services/appLink.js';
@@ -163,8 +164,9 @@ export const ConnectionErrorCard = memo(function ConnectionErrorCard({
   const isOAuth = account?.authType === 'oauth2';
   const needsPassword = connectionErrorType === 'passwordMissing' || (signInRejected && !isOAuth);
   const needsSignIn = connectionErrorType === 'oauthExpired' || (signInRejected && isOAuth);
+  const usesToken = isJmapAccount(account) && account.jmapAuth === 'bearer';
   const statusKey = failure ? failure.key
-    : connectionErrorType === 'passwordMissing' ? 'sidebar.passwordMissing'
+    : connectionErrorType === 'passwordMissing' ? (usesToken ? 'account.jmapTokenMissing' : 'sidebar.passwordMissing')
     : connectionErrorType === 'oauthExpired' ? 'sidebar.signInRequired'
     : connectionErrorType === 'offline' ? 'sidebar.noInternet'
     : connectionErrorType === 'outlookOAuth' ? 'sidebar.microsoftIssue'
@@ -179,7 +181,7 @@ export const ConnectionErrorCard = memo(function ConnectionErrorCard({
       <p role="status"><AlertCircle size={13} aria-hidden="true" /><span>{t(statusKey, failure?.params)}</span></p>
       <div className="sidebar-connection-actions">
         <Button variant="link" size="xs" onClick={repair}>
-          {t(needsPassword ? 'sidebar.enterPassword' : needsSignIn ? 'sidebar.reconnect' : 'common.retry')}
+          {t(needsPassword ? (usesToken ? 'account.jmapEnterToken' : 'sidebar.enterPassword') : needsSignIn ? 'sidebar.reconnect' : 'common.retry')}
         </Button>
         <Button variant="ghost" size="xs" onClick={() => setShowErrorModal(true)} title={t('sidebar.viewErrorDetails')}>
           {t('sidebar.details')}

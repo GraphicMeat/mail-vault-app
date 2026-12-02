@@ -54,6 +54,14 @@ describe('ConnectionErrorCard', () => {
     expect(screen.queryByTitle('Retry')).toBeNull();
   });
 
+  it('asks a JMAP token account for its API token', () => {
+    const token = { ...account, jmapSessionUrl: 'https://mail.example.com/jmap/session', jmapAuth: 'bearer' };
+    render(<ConnectionErrorCard {...baseProps({ account: token })} />);
+    expect(screen.getByText('API token missing')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enter API token' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('sidebar.enterPassword') })).toBeNull();
+  });
+
   it('keeps server configuration behind account connection details', () => {
     const props = baseProps();
     render(<ConnectionErrorCard {...props} />);

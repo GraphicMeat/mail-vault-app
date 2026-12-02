@@ -53,6 +53,13 @@ it('shows the session URL and the token, never the IMAP or SMTP host', async () 
   expect(changeServer).toHaveBeenCalledWith('jm', { jmapSessionUrl: JMAP.jmapSessionUrl, jmapUsername: '', password: 'new-tok' });
 });
 
+it('the token field asks for the API token, not a server password', async () => {
+  resolveEmailSettings.mockResolvedValue({ source: 'mx', imapHost: 'imap.example.org', smtpHost: 'smtp.example.org' });
+  render(<ChangeServerModal />);
+  await act(async () => {});
+  expect(screen.getByLabelText(t('account.jmapApiToken')).placeholder).toBe('Enter API token');
+});
+
 it('a rediscovered session off the address\'s domain waits for the tick', async () => {
   resolveEmailSettings.mockResolvedValue({
     source: 'jmap', jmapSessionUrl: 'https://jmap.hoster.net/jmap/session', jmapHost: 'jmap.hoster.net',

@@ -315,7 +315,7 @@ export default function ChangeServerModal() {
                 className={inputClass}
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder={t('changeServer.newServerPassword')}
+                placeholder={jmapAccount && jmap.auth === 'bearer' ? t('account.jmapEnterToken') : t('changeServer.newServerPassword')}
               />
             </div>
 

@@ -467,7 +467,7 @@ export function AccountConnectionView({
                 value={newPassword}
                 disabled={passwordBusy}
                 onChange={(e) => onNewPassword(e.target.value)}
-                placeholder={t('settings.accounts.enterEmailPassword')}
+                placeholder={auth.token ? t('account.jmapEnterToken') : t('settings.accounts.enterEmailPassword')}
                 className={`${FIELD}
                           text-mail-text placeholder-mail-text-muted
                           focus:border-mail-accent transition-all`}
@@ -482,7 +482,7 @@ export function AccountConnectionView({
                 className="px-4 py-2 bg-mail-accent-fill hover:bg-mail-accent-hover
                           text-white rounded-lg transition-colors disabled:opacity-50"
               >
-                {t('settings.accounts.savePassword')}
+                {auth.token ? t('account.jmapSaveToken') : t('settings.accounts.savePassword')}
               </button>
               <button
                 onClick={() => onEditPassword(false)}
