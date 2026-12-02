@@ -326,6 +326,18 @@ async fn purge_server_failure_and_local_conflict_never_reach_mirror() {
         assert_eq!((counts.deleted,counts.failed,counts.kept_local),(0,usize::from(!conflict),usize::from(conflict)),"conflict={conflict}");
     }
 }
+/// Every checkpoint is what the progress window shows. A delete that was sent
+/// and not answered yet is in progress, not failed: the window said "4 email(s)
+/// failed" in the middle of a run that removed all of them.
+#[tokio::test]
+async fn a_clean_purge_never_shows_a_failure_while_it_runs() {
+    let mut w=purge_work();
+    let mut f=Fake::default();
+    run(&mut w,&mut f).await.unwrap();
+    assert!(f.checkpoints.iter().any(|c|c.purge_targets[0].server==PurgeEffect::Attempted),"the run passed through an unanswered delete");
+    let shown:Vec<_>=f.checkpoints.iter().map(|c|(c.phase.clone(),c.errors,c.purge_result.as_ref().unwrap().failed)).collect();
+    assert!(shown.iter().all(|(_,errors,failed)|(*errors,*failed)==(0,0)),"{shown:?}");
+}
 /// The server no longer holds the message in that folder under the same
 /// generation (Gmail's Trash expiry, a delete in another client) and nothing
 /// local is left: done, counted deleted, never refused or "needs resync", and

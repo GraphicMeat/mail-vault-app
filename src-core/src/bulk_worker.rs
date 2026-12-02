@@ -473,12 +473,15 @@ fn exact(asked: &[u32], proof: &[u32]) -> Vec<u32> {
 fn purge_counts(w: &mut Workflow) {
     let mut result = PurgeCounts::default();
     let mut resync = HashSet::new();
+    // Sent and not answered yet: in progress while the server phase runs, and a
+    // failure only once that phase is over and no answer ever came (a resume).
+    let sending = w.phase == "delete";
     for t in &w.purge_targets {
         // Each target lands in one count: a server delete that left the local
         // copy is neither removed nor a server failure.
         if t.approved() && !t.local_only() && t.local == PurgeEffect::Conflict { result.kept_local += 1; }
         else if (t.approved() && t.local != PurgeEffect::Conflict) || t.already_gone { result.deleted += 1; }
-        else if t.refused || matches!(t.server,PurgeEffect::Failed|PurgeEffect::Attempted) || t.local == PurgeEffect::Conflict { result.failed += 1; }
+        else if t.refused || t.server == PurgeEffect::Failed || (t.server == PurgeEffect::Attempted && !sending) || t.local == PurgeEffect::Conflict { result.failed += 1; }
         if t.mirror == PurgeEffect::Queued { result.queued_backup += 1; }
         if t.needs_resync { resync.insert((&t.account_id,&t.mailbox)); }
     }
