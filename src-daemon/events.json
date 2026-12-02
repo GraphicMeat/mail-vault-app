@@ -46,6 +46,7 @@
     "restore-progress",
     "scheduled-send",
     "search-index-progress",
+    "search-index-rows-changed",
     "send-server-append-complete",
     "settings-changed",
     "signin-code-watch",

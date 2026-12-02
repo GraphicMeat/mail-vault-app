@@ -19,5 +19,7 @@ export const destroy = () => send('search_index_destroy', {});
 
 
 export const onProgress = (cb) => listenTo('search-index-progress', cb);
+/** A pass added, removed or re-flagged rows: what a view holds may have changed. */
+export const onRowsChanged = (cb) => listenTo('search-index-rows-changed', cb);
 /** A (re)started daemon holds no config and no status the UI has seen. */
 export const onDaemonReconnected = (cb) => listenTo('daemon-reconnected', cb);

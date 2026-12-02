@@ -1195,22 +1195,27 @@ fn listed_chunk(
     Ok(())
 }
 
-/// Every cached header of every mailbox behind vault folder `vault_dir`: what
-/// a fresh (rebuilt) index adds header-only rows from for mail no file holds.
-/// A folder the header cache has never seen has none; one whose cache is
-/// partial (`FolderListing::Partial`) is `Err`, so the fill waits for it
-/// rather than miss the old, evicted mail a refill reaches last.
+/// The cached headers of every mailbox behind vault folder `vault_dir` whose
+/// uid is not in `indexed`: what the search index adds header-only rows from
+/// for mail no file holds. A folder the header cache has never seen has none;
+/// one whose cache is partial (`FolderListing::Partial`) is `Err`, because a
+/// row added from it could not be proved gone later.
 ///
-/// ponytail: one read of the whole folder under the caller's lock, run once
-/// per fresh index; chunk it by uid if a huge folder's first pass shows.
-pub fn folder_headers(conn: &Connection, account: &str, vault_dir: &str) -> Result<Vec<Value>, String> {
+/// Every index pass over a folder asks, so only uids are read for the rows
+/// the index already has; a settled folder parses no header.
+/// ponytail: one hold of the caller's lock; chunk it by uid if a huge
+/// folder's first pass shows.
+pub fn folder_headers(conn: &Connection, account: &str, vault_dir: &str, indexed: &HashSet<u32>) -> Result<Vec<Value>, String> {
     let mailboxes = match folder_listing(conn, account, vault_dir)? {
         FolderListing::Unknown => return Ok(Vec::new()),
         listing => listing.readable(account, vault_dir)?,
     };
     let mut out = Vec::new();
     for mailbox in mailboxes {
-        out.extend(all_headers(conn, account, &mailbox)?);
+        let missing: Vec<u32> = uid_set(conn, account, &mailbox)?.into_iter().filter(|uid| !indexed.contains(uid)).collect();
+        if !missing.is_empty() {
+            out.extend(load_by_uids(conn, account, &mailbox, &missing)?);
+        }
     }
     Ok(out)
 }
@@ -2106,7 +2111,7 @@ mod tests {
     /// H3b fix 1: a refill lands newest first and evicted mail is old, so a
     /// cache holding fewer rows than the server's count the daemon recorded
     /// (`syncTotalEmails`) cannot say a uid is gone: unknown, until it is
-    /// complete. The fresh-index fill waits for it too. With no such count
+    /// complete. The index's header-only rows wait for it too. With no such count
     /// (a Graph folder, a cache the app wrote) the rows are the listing.
     #[test]
     fn a_partly_refilled_folder_is_unknown_until_its_cache_is_complete() {
@@ -2115,14 +2120,14 @@ mod tests {
         save_headers(&c, "a", "INBOX", &json!({"syncTotalEmails": 3, "emails": [row(3)]}).to_string()).unwrap();
         let partial = listed_message_ids(&c, "a", "INBOX", &[1, 3]).unwrap_err();
         assert!(partial.starts_with(FOLDER_NOT_LISTED), "{partial}");
-        assert!(folder_headers(&c, "a", "INBOX").unwrap_err().starts_with(FOLDER_NOT_LISTED), "the fill waits");
+        assert!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap_err().starts_with(FOLDER_NOT_LISTED), "the fill waits");
         let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
         assert!(listed_message_ids_shared(&shared, "a", "INBOX", &[1, 3]).unwrap_err().starts_with(FOLDER_NOT_LISTED));
         let c = crate::custody::lock(&shared).take().unwrap();
 
         save_headers(&c, "a", "INBOX", &json!({"emails": [row(2), row(1)]}).to_string()).unwrap();
         assert_eq!(listed_message_ids(&c, "a", "INBOX", &[1, 3, 4]).unwrap().len(), 2, "complete: 4 is not on the server");
-        assert_eq!(folder_headers(&c, "a", "INBOX").unwrap().len(), 3);
+        assert_eq!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap().len(), 3);
 
         put(&c, "a", "Archive", 1, 1, row(1));
         assert_eq!(listed_message_ids(&c, "a", "Archive", &[1, 2]).unwrap().len(), 1, "no recorded count: the rows decide");
@@ -2140,11 +2145,11 @@ mod tests {
         save_headers(&c, "a", "INBOX", &json!({"emails": rows(&[10, 11])}).to_string()).unwrap();
         let partial = listed_message_ids(&c, "a", "INBOX", &[1, 2]).unwrap_err();
         assert!(partial.starts_with(FOLDER_NOT_LISTED), "4 rows, but 2 of the 3 the daemon counted: {partial}");
-        assert!(folder_headers(&c, "a", "INBOX").unwrap_err().starts_with(FOLDER_NOT_LISTED));
+        assert!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap_err().starts_with(FOLDER_NOT_LISTED));
 
         save_headers(&c, "a", "INBOX", &json!({"emails": rows(&[1])}).to_string()).unwrap();
         assert_eq!(listed_message_ids(&c, "a", "INBOX", &[1, 2, 4]).unwrap().len(), 2, "complete: 4 is not on the server");
-        assert_eq!(folder_headers(&c, "a", "INBOX").unwrap().len(), 5, "arrivals are still read");
+        assert_eq!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap().len(), 5, "arrivals are still read");
     }
 
     /// H3b fix 2: a folder the server says is empty (the daemon recorded a
@@ -2156,7 +2161,7 @@ mod tests {
         save_headers(&c, "a", "Trash", &json!({"syncTotalEmails": 2, "emails": [{"uid": 1}, {"uid": 2}]}).to_string()).unwrap();
         save_headers(&c, "a", "Trash", &json!({"syncTotalEmails": 0, "removedUids": [1, 2]}).to_string()).unwrap();
         assert_eq!(listed_message_ids(&c, "a", "Trash", &[1, 2]).unwrap(), HashMap::new());
-        assert!(folder_headers(&c, "a", "Trash").unwrap().is_empty());
+        assert!(folder_headers(&c, "a", "Trash", &HashSet::new()).unwrap().is_empty());
         let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
         assert_eq!(listed_message_ids_shared(&shared, "a", "Trash", &[1]).unwrap(), HashMap::new());
     }
@@ -2289,7 +2294,7 @@ mod tests {
         assert!(listed_message_ids_shared(&shared, "a", "Projects_2026", &uids).is_err(), "closed: unknown, never empty");
     }
 
-    /// What a fresh index adds header-only rows from: every cached header of
+    /// What the index adds header-only rows from: every cached header of
     /// every mailbox behind the vault folder; an unknown folder has none.
     #[test]
     fn folder_headers_reads_every_mailbox_behind_a_vault_folder() {
@@ -2298,10 +2303,13 @@ mod tests {
         put(&c, "a", "Projects_2026", 2, 2, json!({"uid": 2, "subject": "Two"}));
         put(&c, "a", "INBOX", 3, 3, json!({"uid": 3}));
         put(&c, "b", "Projects/2026", 4, 4, json!({"uid": 4}));
-        let mut uids: Vec<u64> = folder_headers(&c, "a", "Projects_2026").unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
+        let mut uids: Vec<u64> = folder_headers(&c, "a", "Projects_2026", &HashSet::new()).unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
         uids.sort_unstable();
         assert_eq!(uids, vec![1, 2]);
-        assert!(folder_headers(&c, "a", "Archive").unwrap().is_empty());
+        let indexed: HashSet<u32> = uids.iter().skip(1).map(|uid| *uid as u32).collect();
+        let left: Vec<u64> = folder_headers(&c, "a", "Projects_2026", &indexed).unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
+        assert_eq!(left, uids[..1], "a uid the index holds is not read again");
+        assert!(folder_headers(&c, "a", "Archive", &HashSet::new()).unwrap().is_empty());
     }
 
     /// A star from a board card or a reader's delayed mark read moves only

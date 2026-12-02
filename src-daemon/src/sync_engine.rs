@@ -441,6 +441,11 @@ impl SyncEngine {
             self.changes.send_replace(gen);
             gen
         };
+        // The folder's list changed: mail a sync only listed has no file to
+        // announce it to the search index. A channel send, never a wait.
+        if let Some(state) = self.daemon_state().filter(|state| state.mail_dir_ok) {
+            crate::search_index::nudge(&state.search_index, account_id, mailbox);
+        }
         gen
     }
 

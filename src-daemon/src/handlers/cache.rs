@@ -387,6 +387,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                     // once, the first time it is cached, as the sync's does.
                     if !added.is_empty() {
                         state.contacts.observe_saved_rows_owned(&stamp, &permit, &mailbox, &rows_with_uids(&data, &added));
+                        // Listed, not downloaded: indexed from the header.
+                        crate::search_index::nudge(&state.search_index, &account_id, &mailbox);
                     }
                     // The search index keeps an evicted message's row while
                     // this list holds its uid: reconcile the folder once it does not.
@@ -747,17 +749,37 @@ mod tests {
     /// stops being true, so the folder is reconciled then, whichever of the
     /// file and the header went first.
     #[tokio::test]
-    async fn saving_headers_that_remove_uids_nudges_the_search_index_for_that_folder() {
+    async fn saving_headers_that_add_or_remove_uids_nudges_the_search_index_for_that_folder() {
         let (_t, s) = st(true);
         let (tx, rx) = std::sync::mpsc::channel();
         *s.search_index.signals.lock().unwrap() = Some(tx);
         let data = json!({"emails": [{"uid": 1}, {"uid": 2}]}).to_string();
+        call(&s, "save_email_cache", json!({"accountId": "a", "mailbox": "Projects/2026", "data": data.clone()})).await;
+        assert_eq!(
+            rx.try_recv().expect("new rows are indexed from their headers"),
+            mailvault_core::search_index::plan::Signal::Nudge { account_id: "a".into(), vault_dir: "Projects_2026".into() }
+        );
         call(&s, "save_email_cache", json!({"accountId": "a", "mailbox": "Projects/2026", "data": data})).await;
-        assert!(rx.try_recv().is_err(), "a save that removes nothing does not nudge");
+        assert!(rx.try_recv().is_err(), "a save that changes no uid does not nudge");
         let data = json!({"emails": [], "removedUids": [2]}).to_string();
         call(&s, "save_email_cache", json!({"accountId": "a", "mailbox": "Projects/2026", "data": data})).await;
         assert_eq!(
             rx.try_recv().unwrap(),
+            mailvault_core::search_index::plan::Signal::Nudge { account_id: "a".into(), vault_dir: "Projects_2026".into() }
+        );
+    }
+
+    /// Every provider's sync announces a changed folder through the engine:
+    /// the index reconciles that folder then, so mail the sync only listed
+    /// (no file written) is indexed without waiting for the periodic pass.
+    #[tokio::test]
+    async fn a_synced_change_nudges_the_search_index_for_that_folder() {
+        let (_t, s) = st(true);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *s.search_index.signals.lock().unwrap() = Some(tx);
+        s.sync_engine.note_change("a", "Projects/2026", 1, 0);
+        assert_eq!(
+            rx.try_recv().expect("nudged"),
             mailvault_core::search_index::plan::Signal::Nudge { account_id: "a".into(), vault_dir: "Projects_2026".into() }
         );
     }

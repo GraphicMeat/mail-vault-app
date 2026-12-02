@@ -241,8 +241,7 @@ fn migrate(conn: &Connection) -> Result<(), Fail> {
     }
     if version < 1 {
         conn.execute_batch(&format!(
-            "BEGIN; {SCHEMA_V1} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1');
-             INSERT OR REPLACE INTO meta(key, value) VALUES ('{LISTED_ROWS_PENDING}', '1'); COMMIT;"
+            "BEGIN; {SCHEMA_V1} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1'); COMMIT;"
         ))
         .map_err(schema_sql)?;
     }
@@ -301,7 +300,7 @@ fn validate_schema(conn: &Connection) -> Result<(), Fail> {
     // index. Validate their storage classes here so malformed derived metadata
     // is classified as rebuildable instead of trapping every retry in the
     // same health-read failure. Missing keys and arbitrary text values remain valid.
-    for key in [FIRST_PASS_DONE, "bodies_enabled", LISTED_ROWS_PENDING] {
+    for key in [FIRST_PASS_DONE, "bodies_enabled"] {
         let _: Option<String> = conn
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .optional()
@@ -316,39 +315,6 @@ pub use crate::sqlite_meta::{meta_get, meta_get_checked, meta_set};
 /// A fresh or rebuilt index misses mail the scan finds until then, so searches
 /// and status report it unavailable.
 pub const FIRST_PASS_DONE: &str = "first_pass_done";
-
-/// `"1"` from the moment a fresh index is created (first build, a rebuild,
-/// corruption recovery, building again after a destroy) until a full pass has
-/// added a header-only row for every message the header cache lists in a
-/// folder but no file holds: mail evicted from the working cache, which a
-/// re-derivation from `cur/` alone would drop from search. The daemon sets it
-/// to `"0"`; an index that predates it never has it.
-pub const LISTED_ROWS_PENDING: &str = "listed_rows_pending";
-
-/// The meta key recording that one folder got its header-only rows while
-/// `LISTED_ROWS_PENDING` is set, so a pass kept open by another folder whose
-/// header cache is still partial never reads this one's cache again.
-fn listed_rows_filled_key(account_id: &str, vault_dir: &str) -> String {
-    format!("{LISTED_ROWS_PENDING}:{account_id}\n{vault_dir}")
-}
-
-pub fn listed_rows_filled(conn: &Connection, account_id: &str, vault_dir: &str) -> bool {
-    meta_get(conn, &listed_rows_filled_key(account_id, vault_dir)).is_some()
-}
-
-pub fn mark_listed_rows_filled(conn: &Connection, account_id: &str, vault_dir: &str) -> Result<(), String> {
-    meta_set(conn, &listed_rows_filled_key(account_id, vault_dir), "1")
-}
-
-/// Every folder is filled: the mark goes to `"0"` and the per-folder records
-/// with it, in one transaction.
-pub fn finish_listed_rows(conn: &Connection) -> Result<(), String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1", [format!("{LISTED_ROWS_PENDING}:")])
-        .map_err(|e| e.to_string())?;
-    meta_set(&tx, LISTED_ROWS_PENDING, "0")?;
-    tx.commit().map_err(|e| e.to_string())
-}
 
 pub fn first_pass_done(conn: &Connection) -> bool {
     first_pass_done_checked(conn).unwrap_or(false)

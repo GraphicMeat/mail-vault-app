@@ -443,10 +443,13 @@ fn apply_ops(conn: &mut Connection, ops: &[(i64, Op)]) -> rusqlite::Result<Vec<S
         let id = *id;
         match op {
             Op::Remove => {
-                // Read the identity before the row carrying it is gone.
+                // Read the identity before the row carrying it is gone. Not of a
+                // row that never had a file (`add_listed_rows`: size 0): a move
+                // unlists it here before the other folder lists it, and tags
+                // that outlive their message beat tags lost on a move.
                 let key: Option<String> = tx
-                    .prepare_cached(&format!("SELECT {MSG_KEY_SQL} FROM messages m WHERE m.id = ?1"))?
-                    .query_row([id], |r| r.get(0))
+                    .prepare_cached(&format!("SELECT {MSG_KEY_SQL} FROM messages m WHERE m.id = ?1 AND NOT (m.size = 0 AND m.mtime_ns = ?2)"))?
+                    .query_row([id, EVICTED], |r| r.get(0))
                     .optional()?;
                 if let Some(key) = key {
                     removed_keys.push(key);
@@ -858,10 +861,10 @@ fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String, String
     (doc, filename, letters)
 }
 
-/// After a fresh index is built from `cur/` (a rebuild, corruption recovery,
-/// a first build): a header-only row for each message `listed` (the header
-/// cache's rows for this folder) names that no file holds, so mail evicted
-/// from the working cache stays findable by subject, sender and recipients.
+/// A header-only row for each message `listed` (the header cache's rows for
+/// this folder the index does not hold) names that no file holds: mail that is
+/// only on the server, never downloaded or evicted from the working cache, is
+/// findable by subject, sender and recipients, and views hold it.
 /// No body terms, no preview line, never archived; kept (`EVICTED`) while the
 /// server lists it, like any evicted row, and re-read into the same row if a
 /// file comes back. A uid already in the index or on disk is left alone.
@@ -878,8 +881,7 @@ pub fn add_listed_rows(
 ) -> Result<usize, String> {
     let mailbox_dir = message_store::mailbox_dir_at(maildir_root, account_id, vault_dir);
     // Unreadable or missing: nothing to compare against, and reconcile leaves
-    // such a folder alone too. Not an error, so it never pins the fresh-index
-    // mark (and a whole-cache re-read on every pass) for good.
+    // such a folder alone too. Not an error.
     let Some((files, unstatted)) = list_files(&mailbox_dir) else { return Ok(0) };
     let rows: Vec<(u32, IndexDoc, String, String)> = listed
         .iter()
@@ -921,8 +923,6 @@ pub fn add_listed_rows(
         })
         .collect();
     let mut added = 0;
-    // Stopped part way is an error, never a filled folder: the caller records
-    // a folder as filled on `Ok` only.
     let stopped = || "header-only rows interrupted".to_string();
     for batch in rows.chunks(BATCH) {
         if !keep_going() {
@@ -2348,20 +2348,6 @@ mod tests {
         add_listed_rows(&v.db, &v.root.join("Maildir"), "a1", "INBOX", &[one, many], &|| true).unwrap();
         assert_eq!(fts_hits(&v, "\"helpdesk@x.test\"").len(), 1);
         assert_eq!(fts_hits(&v, "\"orders@x.test\"").len(), 1);
-    }
-
-    /// Only a fresh index (created, rebuilt, recovered, re-enabled after a
-    /// destroy) asks for header-only rows; the daemon clears the mark.
-    #[test]
-    fn a_fresh_index_asks_for_listed_rows() {
-        let v = vault();
-        let g = crate::search_index::lock(&v.db);
-        assert_eq!(meta_get(g.as_ref().unwrap(), db::LISTED_ROWS_PENDING).as_deref(), Some("1"));
-        meta_set(g.as_ref().unwrap(), db::LISTED_ROWS_PENDING, "0").unwrap();
-        drop(g);
-        *crate::search_index::lock(&v.db) = None; // exclusive locking: one connection at a time
-        let reopened = db::open(&v.root).unwrap();
-        assert_eq!(meta_get(&reopened, db::LISTED_ROWS_PENDING).as_deref(), Some("0"), "an existing index is not asked again");
     }
 
     /// Task 7b: the index of a JMAP mailbox. Rows name the record, keep its

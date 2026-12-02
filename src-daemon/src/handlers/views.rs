@@ -2112,6 +2112,39 @@ mod tests {
 
     /// A folder only the vault holds is never hidden: the list it would be
     /// hidden from does not show it.
+    /// The reported case: a view's mail that arrived after the index was built
+    /// and is only on the server stayed in the inbox with the view picked.
+    #[tokio::test]
+    async fn hidden_members_holds_server_only_mail_that_arrived_later() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let s = st();
+        let maildir = s.data_dir.join("Maildir");
+        std::fs::create_dir_all(maildir.join("a/INBOX/cur")).unwrap();
+        *lock(&s.search_index.db) = Some(index_db::open(&s.data_dir).unwrap());
+        let sweep = |only| {
+            let config = mailvault_core::search_index::reconcile::IndexConfig { bodies: true, attachments: false, image_text: false };
+            let generation = s.search_index.operation_generation.load(SeqCst);
+            assert!(crate::search_index::sweep(&s.search_index, &maildir, config, only, generation).success);
+        };
+        sweep(None);
+        crate::custody::with_conn(&s, |conn| {
+            mailvault_core::custody::cache::save_headers(conn, "a", "INBOX", &json!({ "emails": [
+                { "uid": 7, "messageId": "<7@x.test>", "subject": "Nauji skelbimai", "from": { "address": "info@aruodas.test" }, "flags": [], "date": "Wed, 02 Dec 2026 07:03:56 +0000" },
+                { "uid": 8, "messageId": "<8@x.test>", "subject": "Other", "from": { "address": "ann@x.test" }, "flags": [], "date": "Wed, 02 Dec 2026 07:04:56 +0000" },
+            ] }).to_string())
+        })
+        .unwrap();
+        sweep(Some(vec![("a".to_string(), "INBOX".to_string())]));
+        call(&s, "views.save", json!({ "view": { "id": "v1", "name": "Aruodas", "icon": "star", "position": 0, "builtin": null,
+            "def": { "accounts": ["a"], "senders": ["info@aruodas.test", "aruodas.test"] } } })).await;
+
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts(), "viewIds": ["v1"] })).await;
+        assert_eq!(out["members"], json!({ "a": { "INBOX": { "uids": [7], "unread": 1 } } }), "{out}");
+        let shown = call(&s, "views.evaluate", json!({ "viewId": "v1", "accounts": accounts() })).await;
+        assert_eq!(shown["total"], 1, "what the inbox hides, the view shows: {shown}");
+        assert_eq!(shown["rows"][0]["uid"], 7, "{shown}");
+    }
+
     #[tokio::test]
     async fn hidden_members_skips_local_only_folders() {
         let s = st();

@@ -19,7 +19,10 @@ vi.mock('../../i18n/index.js', () => ({
 }));
 
 let progress = null;
+let rowsChanged = null;
+const scheduleViewCountsRefresh = vi.fn();
 vi.mock('../../services/searchIndex', () => ({
+  onRowsChanged: async (cb) => { rowsChanged = cb; return () => { rowsChanged = null; }; },
   onProgress: async (cb) => { progress = cb; return () => { progress = null; }; },
 }));
 
@@ -27,7 +30,7 @@ let useViewStoreMock;
 function useViewStore(selector) { return useViewStoreMock(selector); }
 useViewStore.getState = () => useViewStoreMock.getState();
 useViewStore.setState = (...args) => useViewStoreMock.setState(...args);
-vi.mock('../../stores/viewStore', () => ({ useViewStore }));
+vi.mock('../../stores/viewStore', () => ({ useViewStore, scheduleViewCountsRefresh }));
 
 const { ViewsReindexNotice } = await import('../ViewsReindexNotice');
 const { ViewUnavailableState } = await import('../ViewUnavailableState');
@@ -47,7 +50,7 @@ beforeEach(() => {
     openView: vi.fn(async () => true),
   }));
 });
-afterEach(() => { cleanup(); progress = null; });
+afterEach(() => { cleanup(); progress = null; rowsChanged = null; scheduleViewCountsRefresh.mockClear(); });
 
 describe('the views notice while the index is rebuilt', () => {
   it('stays shut while every view can answer', async () => {
@@ -64,6 +67,16 @@ describe('the views notice while the index is rebuilt', () => {
     expect(notice().textContent).toContain('views.reindexNotice.body');
     fireEvent.click(screen.getByTestId('views-reindex-notice-ok'));
     expect(notice()).toBeNull();
+  });
+
+  // The app asks what the views hold right after a sync, before the index has
+  // the new mail: the index says when its rows changed, and it is asked again.
+  it('asks again what the views hold when the index rows changed', async () => {
+    await mount();
+    expect(scheduleViewCountsRefresh).not.toHaveBeenCalled();
+    expect(rowsChanged).toBeTypeOf('function');
+    act(() => rowsChanged({}));
+    expect(scheduleViewCountsRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('closes on Escape', async () => {

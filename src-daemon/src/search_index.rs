@@ -1840,17 +1840,35 @@ fn server_listing(
     mailvault_core::custody::cache::listed_message_ids_shared(&custody, account_id, vault_dir, uids)
 }
 
-/// A fresh index's header-only rows for one folder (`reconcile::add_listed_rows`)
-/// from what the header cache lists for it. A custody store attached but not
-/// open is an error, so the fresh-index mark stays for a later pass; none
-/// attached (unit tests) has nothing to add.
+/// The header-only rows one folder lacks (`reconcile::add_listed_rows`), from
+/// what the header cache lists for it and the index does not hold: mail that
+/// is only on the server has no file for a pass to read. A custody store
+/// attached but not open is an error, and a later pass adds them; none
+/// attached (unit tests) has nothing to add. The index lock and the custody
+/// lock are never held together.
 fn add_listed_rows(st: &SearchIndexState, maildir: &Path, account_id: &str, vault_dir: &str, keep_going: &dyn Fn() -> bool) -> Result<usize, String> {
     let Some(custody) = g(&st.custody_db).clone() else { return Ok(0) };
+    let indexed: std::collections::HashSet<u32> = {
+        let guard = lock(&st.db);
+        let conn = guard.as_ref().ok_or("search index closed")?;
+        let mut stmt = conn
+            .prepare_cached("SELECT uid FROM messages WHERE account_id = ?1 AND vault_dir = ?2")
+            .map_err(|e| e.to_string())?;
+        let uids = stmt
+            .query_map([account_id, vault_dir], |r| r.get(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        uids
+    };
     let headers = {
         let guard = mailvault_core::custody::lock(&custody);
         let conn = guard.as_ref().ok_or("custody store is not open")?;
-        mailvault_core::custody::cache::folder_headers(conn, account_id, vault_dir)?
+        mailvault_core::custody::cache::folder_headers(conn, account_id, vault_dir, &indexed)?
     };
+    if headers.is_empty() {
+        return Ok(0);
+    }
     reconcile::add_listed_rows(&st.db, maildir, account_id, vault_dir, &headers, keep_going)
 }
 
@@ -1907,14 +1925,11 @@ pub(crate) fn sweep(
     }
     let mut completed = full && listed;
     let mut parsed = 0usize;
-    // A fresh index (rebuilt, recovered, first built): evicted mail is not in
-    // `cur/`, so each folder also gets header-only rows from the header cache.
-    let listed_rows_pending = lock(&st.db).as_ref().and_then(|c| db::meta_get(c, db::LISTED_ROWS_PENDING)).as_deref() == Some("1");
-    let mut listed_rows_failed = false;
+    let mut changed = 0usize;
     for (account, dir) in dirs {
         if !keep_going() {
             completed = false;
-            return SweepOutcome { parsed, completed, success: false, error: None };
+            break;
         }
         let mut on_batch = |done: usize| { emit(st); e2e_pause_after(done); yield_to_foreground(st); };
         // A vault-only folder (an MBOX import kept on this computer, told by
@@ -1943,34 +1958,19 @@ pub(crate) fn sweep(
             // configure/rebuild/close asked us to stop
             Ok(s) => {
                 parsed += s.parsed;
+                changed += s.parsed + s.removed + s.renamed;
                 if s.interrupted {
                     completed = false;
                     break;
                 }
-                // A folder filled once is not read again while another one's
-                // partial cache keeps the mark set.
-                if listed_rows_pending && !local && !lock(&st.db).as_ref().is_some_and(|c| db::listed_rows_filled(c, &account, &dir)) {
+                if !local {
                     match add_listed_rows(st, maildir, &account, &dir, &keep_going) {
+                        Ok(0) => {}
                         Ok(added) => {
-                            if added > 0 {
-                                info!("search index {account}/{dir}: {added} header-only rows for mail with no file");
-                            }
-                            // Recorded only into the index this pass filled: a
-                            // vault switch or a stop since then records nothing.
-                            let guard = lock(&st.db);
-                            let recorded = match guard.as_ref() {
-                                Some(conn) if keep_going() => db::mark_listed_rows_filled(conn, &account, &dir),
-                                _ => Err("search index closed or superseded".into()),
-                            };
-                            if let Err(e) = recorded {
-                                listed_rows_failed = true;
-                                debug!("search index {account}/{dir}: header-only rows not recorded as filled: {e}");
-                            }
+                            changed += added;
+                            info!("search index {account}/{dir}: {added} header-only rows for mail with no file");
                         }
-                        Err(e) => {
-                            listed_rows_failed = true;
-                            debug!("search index {account}/{dir}: header-only rows wait for a later pass: {e}");
-                        }
+                        Err(e) => debug!("search index {account}/{dir}: header-only rows wait for a later pass: {e}"),
                     }
                 }
                 if !s.removed_keys.is_empty() {
@@ -2003,6 +2003,11 @@ pub(crate) fn sweep(
             }
         }
     }
+    // The app asks what its views hold right after a sync, before this pass
+    // has the new mail: it asks again now. Once per pass, only when rows moved.
+    if changed > 0 {
+        st.bus.emit("search-index-rows-changed", serde_json::json!({}));
+    }
     if !keep_going() {
         return SweepOutcome { parsed, completed: false, success: false, error: None };
     }
@@ -2022,13 +2027,6 @@ pub(crate) fn sweep(
             Ok(true) => {}
             Err(e) => {
                 return SweepOutcome { parsed, completed: false, success: false, error: Some(format!("checking first pass completion failed: {e}")) };
-            }
-        }
-        // Every folder was visited and got its header-only rows: done for this
-        // index. Otherwise the mark stays and the next pass fills the rest.
-        if listed_rows_pending && !listed_rows_failed {
-            if let Err(e) = db::finish_listed_rows(conn) {
-                warn!("search index: could not record the header-only rows as done: {e}");
             }
         }
     }
@@ -2874,6 +2872,26 @@ mod tests {
         assert!(!is_tagged(root, &tag, "2@x.test"));
     }
 
+    /// A move takes mail off the source folder before the destination's header
+    /// cache lists it, so for a moment no row holds its identity. A message
+    /// that never had a file keeps its tags through that; only its row goes.
+    #[test]
+    fn a_never_downloaded_message_keeps_its_tags_when_it_leaves_a_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed(root, "acct", "INBOX", 1);
+        let (st, custody) = with_custody(root);
+        let folder = || Some(vec![("acct".to_string(), "INBOX".to_string())]);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"syncTotalEmails": 2, "emails": header_rows(&[1, 2])}));
+        sweep_now(&st, root, folder());
+        assert_eq!(indexed_uids(&st, "acct"), vec![1, 2]);
+        let tag = tag_messages(root, &["2@x.test"]);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"removedUids": [2]}));
+        sweep_now(&st, root, folder());
+        assert_eq!(indexed_uids(&st, "acct"), vec![1]);
+        assert!(is_tagged(root, &tag, "2@x.test"), "moved, not deleted: its tag waits for the other folder");
+    }
+
     /// H3b fix 2 + round 2 (N1): the app's delete and Empty Trash send only
     /// `removedUids` (no daemon sync follows). The daemon's recorded server
     /// count stays as it is, and the app's removals are tallied apart
@@ -2902,27 +2920,71 @@ mod tests {
         assert!(indexed_uids(&st, "acct").is_empty(), "Empty Trash: verified empty, nothing left to find");
     }
 
-    /// H3b fix 1 for the fresh-index fill: it waits while a folder's cache is
-    /// partial (the mark stays), fills once it is complete, and a folder the
-    /// header cache has never seen does not hold the mark.
+    /// H3b fix 1 for the header-only rows: none while a folder's cache is
+    /// partial, all once it is complete, and a folder the header cache has
+    /// never seen gets none.
     #[test]
-    fn the_fresh_index_fill_waits_for_a_complete_header_cache() {
+    fn header_only_rows_wait_for_a_complete_header_cache() {
         use mailvault_core::search_index::{db, lock};
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         seed(root, "acct", "Projects_2026", 2);
         seed(root, "acct", "Never_synced", 1);
         let (st, custody) = with_custody(root);
-        let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
         save_listing(&custody, "acct", "Projects/2026", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[3])}));
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 1, 2], "files only");
-        assert_eq!(pending().as_deref(), Some("1"), "partial cache: the fill waits");
 
         save_listing(&custody, "acct", "Projects/2026", serde_json::json!({"emails": header_rows(&[1, 2])}));
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 1, 2, 3]);
-        assert_eq!(pending().as_deref(), Some("0"), "every folder filled; the never-synced one had nothing to add");
+    }
+
+    /// Mail that arrives after the index was built and is never downloaded
+    /// (server only) has no file for a pass to read. Its header row makes the
+    /// index entry, so views, search and "hide mail from views" know it; the
+    /// entry goes when the server no longer lists the message. One event says
+    /// the rows changed, and a pass that changed none says nothing.
+    #[test]
+    fn server_only_mail_that_arrives_after_the_first_pass_is_indexed() {
+        use mailvault_core::search_index::{db, lock, query::{member_keys, SearchRequest}};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed(root, "acct", "INBOX", 2);
+        let (st, custody) = with_custody(root);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"syncTotalEmails": 2, "emails": header_rows(&[1, 2])}));
+        sweep_now(&st, root, None);
+        assert!(db::first_pass_done(lock(&st.db).as_ref().unwrap()));
+
+        let found = || -> Vec<u32> {
+            let req = SearchRequest { account_id: "acct".into(), from_any: vec!["aruodas.test".into()], ..Default::default() };
+            member_keys(lock(&st.db).as_ref().unwrap(), &req).unwrap().into_iter().map(|(_, _, uid)| uid).collect()
+        };
+        let mut events = st.bus.subscribe();
+        let mut rows_changed = || {
+            let mut seen = 0;
+            while let Ok(line) = events.try_recv() {
+                seen += usize::from(line.contains("\"search-index-rows-changed\""));
+            }
+            seen
+        };
+        let folder = || Some(vec![("acct".to_string(), "INBOX".to_string())]);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"syncTotalEmails": 3, "emails": [
+            {"uid": 3, "messageId": "<3@x.test>", "subject": "Nauji skelbimai", "from": {"address": "info@aruodas.test"},
+             "date": "Wed, 02 Dec 2026 07:03:56 +0000", "flags": []},
+        ]}));
+        sweep_now(&st, root, folder());
+        assert_eq!(found(), vec![3], "found by its sender, with no file");
+        assert_eq!(rows_changed(), 1, "said once");
+
+        sweep_now(&st, root, folder());
+        assert_eq!(found(), vec![3], "kept while the server lists it");
+        assert_eq!(rows_changed(), 0, "nothing changed, nothing said");
+
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"removedUids": [3]}));
+        sweep_now(&st, root, folder());
+        assert!(found().is_empty(), "gone with the server's copy");
+        assert_eq!(rows_changed(), 1);
     }
 
     /// A folder as an MBOX import "as a separate folder" leaves it: its
@@ -2968,13 +3030,11 @@ mod tests {
         assert_eq!(uids_in(&st, "Never_synced"), vec![1, 2], "the control: no marker, no listing, kept");
     }
 
-    /// A fresh index's header-only rows come from the header cache, which
-    /// never speaks for a local folder, so the fill leaves such a folder out
-    /// and the mark clears with one present. Twice: a plain local folder, and
-    /// one with a header cache left under its name (1 of 3 rows, a partial
-    /// cache that would otherwise hold the mark for good).
+    /// Header-only rows come from the header cache, which never speaks for a
+    /// local folder. Twice: a plain local folder, and one with a header cache
+    /// left under its name.
     #[test]
-    fn the_fresh_index_mark_clears_with_a_local_folder_present() {
+    fn a_local_folder_gets_no_header_only_rows() {
         use mailvault_core::search_index::{db, lock};
         for leftover in [false, true] {
             let tmp = tempfile::tempdir().unwrap();
@@ -2983,57 +3043,11 @@ mod tests {
             mark_local(root, "acct", "MBOX import 2026-09-29");
             let (st, custody) = with_custody(root);
             if leftover {
-                save_listing(&custody, "acct", "MBOX import 2026-09-29", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[9])}));
+                save_listing(&custody, "acct", "MBOX import 2026-09-29", serde_json::json!({"syncTotalEmails": 1, "emails": header_rows(&[9])}));
             }
-            let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
-            assert_eq!(pending().as_deref(), Some("1"), "a fresh index");
-
             sweep_now(&st, root, None);
-
-            assert_eq!(pending().as_deref(), Some("0"), "cleared (leftover cache: {leftover})");
             assert_eq!(uids_in(&st, "MBOX_import_2026-09-29"), vec![1, 2], "its files, no header-only rows");
         }
-    }
-
-    /// H3b round 2 (N2): while one folder's cache stays partial the fresh-index
-    /// mark stays, but a folder already filled is not read again on every
-    /// pass. Once the last folder fills, the mark and the per-folder records go.
-    #[test]
-    fn a_filled_folder_is_not_refilled_while_another_folder_waits() {
-        use mailvault_core::search_index::{db, lock};
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        seed(root, "acct", "Projects_2026", 2);
-        seed(root, "acct", "Other", 1);
-        let (st, custody) = with_custody(root);
-        let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
-        let in_dir = |dir: &str| -> Vec<u32> {
-            let g = lock(&st.db);
-            let mut stmt = g.as_ref().unwrap().prepare("SELECT uid FROM messages WHERE vault_dir = ?1 ORDER BY uid").unwrap();
-            stmt.query_map([dir], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
-        };
-        let records = || -> i64 {
-            lock(&st.db).as_ref().unwrap().query_row("SELECT count(*) FROM meta WHERE substr(key, 1, length(?1)) = ?1", [format!("{}:", db::LISTED_ROWS_PENDING)], |r| r.get(0)).unwrap()
-        };
-        save_listing(&custody, "acct", "Projects/2026", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[1, 2, 3])}));
-        save_listing(&custody, "acct", "Other", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[1])}));
-        sweep_now(&st, root, None);
-        assert_eq!(in_dir("Projects_2026"), vec![1, 2, 3], "complete: filled");
-        assert_eq!(in_dir("Other"), vec![1], "partial: waits");
-        assert_eq!(pending().as_deref(), Some("1"));
-        assert!(db::listed_rows_filled(lock(&st.db).as_ref().unwrap(), "acct", "Projects_2026"));
-
-        // Were the filled folder read again, its header-only row would come back.
-        lock(&st.db).as_ref().unwrap().execute("DELETE FROM messages WHERE vault_dir = 'Projects_2026' AND uid = 3", []).unwrap();
-        sweep_now(&st, root, None);
-        assert_eq!(in_dir("Projects_2026"), vec![1, 2], "filled once, not again");
-        assert_eq!(pending().as_deref(), Some("1"));
-
-        save_listing(&custody, "acct", "Other", serde_json::json!({"emails": header_rows(&[2, 3])}));
-        sweep_now(&st, root, None);
-        assert_eq!(in_dir("Other"), vec![1, 2, 3]);
-        assert_eq!(pending().as_deref(), Some("0"), "every folder filled");
-        assert_eq!(records(), 0, "the per-folder records go with the mark");
     }
 
     /// Removing an account deletes `Maildir/<account>/`: its rows go through
@@ -3058,7 +3072,7 @@ mod tests {
     /// holds evicted mail. The first passes add a header-only row for every
     /// uid the header cache lists for the folder with no file; while the
     /// custody store cannot answer (startup recovery runs before it opens)
-    /// the fresh-index mark stays so a later pass does it.
+    /// a later pass does it.
     #[test]
     fn a_rebuilt_index_finds_evicted_mail_by_its_headers_once_custody_answers() {
         use mailvault_core::search_index::{db, lock};
@@ -3067,12 +3081,9 @@ mod tests {
         seed(root, "acct", "Projects_2026", 2);
         let (st, custody) = with_custody(root);
         let conn = mailvault_core::custody::lock(&custody).take();
-        let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
-        assert_eq!(pending().as_deref(), Some("1"), "a fresh index, as a rebuild or recovery leaves it");
 
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 2]);
-        assert_eq!(pending().as_deref(), Some("1"), "custody closed: asked again next pass");
 
         *mailvault_core::custody::lock(&custody) = conn;
         save_listing(&custody, "acct", "Projects/2026", serde_json::json!({ "emails": [
@@ -3082,7 +3093,6 @@ mod tests {
         ]}));
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 2, 3]);
-        assert_eq!(pending().as_deref(), Some("0"), "done once every folder was filled");
         let hits = |q: &str| -> Vec<u32> {
             let g = lock(&st.db);
             let mut stmt = g.as_ref().unwrap().prepare("SELECT uid FROM messages WHERE id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?1) ORDER BY uid").unwrap();
