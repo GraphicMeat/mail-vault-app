@@ -1061,6 +1061,21 @@ describe('who a view takes mail from', () => {
     expect(saved()[0].def).toEqual({ query: 'invoice', senders: [], excludeSenders: [] });
   });
 
+  it('blocks a receiver and lets it back, every other rule kept', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    expect(await useViewStore.getState().setRecipientBlockedInView('bills', 'Tenant@X.test', true)).toEqual({ ok: true });
+    expect(saved()[0].def).toEqual({ ...BILLS.def, excludeRecipients: ['tenant@x.test'] });
+    const ruled = { ...BILLS, def: { ...BILLS.def, excludeRecipients: ['tenant@x.test', 'bob@x.test'] } };
+    useViewStore.setState({ views: [ruled] });
+    harness.daemonCall.mockClear();
+    daemon([ruled]);
+    await useViewStore.getState().setRecipientBlockedInView('bills', 'tenant@x.test', true);
+    expect(saved()).toEqual([]);
+    await useViewStore.getState().setRecipientBlockedInView('bills', 'tenant@x.test', false);
+    expect(saved()[0].def).toEqual({ ...BILLS.def, excludeRecipients: ['bob@x.test'] });
+  });
+
   it('saves nothing when a rule is already as asked', async () => {
     useViewStore.setState({ views: [BILLS] });
     daemon([BILLS]);

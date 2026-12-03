@@ -121,6 +121,7 @@ describe('privacy leak guard: views and settings', () => {
     });
     render(<ViewBuilderPanel email={MESSAGE} accountId="own" mailbox="INBOX" onClose={() => {}} />);
     await screen.findByTestId('view-builder-senders');
+    await screen.findByTestId('view-builder-recipients');
     await act(async () => { fireEvent.click(await screen.findByTestId('view-builder-show-senders')); });
     await screen.findByTestId('view-builder-who-0');
     expect(document.body.textContent).toContain(MASKED_JOANNA);

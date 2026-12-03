@@ -455,7 +455,7 @@ export const useViewStore = create((set, get) => ({
 
   /// Rewrite a view's sender rules and save it, or save nothing when the rules
   /// come out as they were. `change(def)` returns the new `{ senders,
-  /// excludeSenders, excludeMessages, notFromMe }`. A rule is one or the other: allowing a
+  /// excludeSenders, excludeRecipients, excludeMessages, notFromMe }`. A rule is one or the other: allowing a
   /// sender lifts its block and blocking it lifts its allowance.
   /// `{ ok: false, reason: 'missing' }` for a view that is gone.
   changeViewRules: async (viewId, change) => {
@@ -464,7 +464,7 @@ export const useViewStore = create((set, get) => ({
     if (!view) return { ok: false, reason: 'missing' };
     const def = view.def || {};
     const next = change(def);
-    const same = ['senders', 'excludeSenders', 'excludeMessages', 'notFromMe']
+    const same = ['senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages', 'notFromMe']
       .every(key => JSON.stringify(next[key] ?? def[key] ?? []) === JSON.stringify(def[key] ?? []));
     if (!same) await get().saveView({ ...view, def: { ...def, ...next } });
     return { ok: true };
@@ -495,6 +495,16 @@ export const useViewStore = create((set, get) => ({
       senders: normalizedSenders(def.senders).filter(sender => !drop.includes(sender)),
       excludeSenders: normalizedSenders(def.excludeSenders).filter(sender => !drop.includes(sender)),
     }));
+  },
+
+  /// Never mail sent to this address, or let it back.
+  setRecipientBlockedInView: (viewId, address, blocked) => {
+    const [name] = normalizedSenders([address]);
+    return get().changeViewRules(viewId, def => {
+      const others = normalizedSenders(def.excludeRecipients).filter(item => item !== name);
+      if (blocked && others.length !== (def.excludeRecipients || []).length) return {};
+      return { excludeRecipients: blocked && name ? [...others, name] : others };
+    });
   },
 
   /// None of the mail any of the person's accounts and aliases sent: the

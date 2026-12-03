@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Paperclip, X } from 'lucide-react';
-import { senderChoices, senderState } from '../../utils/senderRules';
+import { recipientChoices, senderChoices, senderState } from '../../utils/senderRules';
 import { useT } from '../../i18n/index.js';
 import { useViewStore, viewLabel, viewQueryIsEmpty, MAX_FREE_VIEWS } from '../../stores/viewStore';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
@@ -25,9 +25,10 @@ const KINDS = [
 
 const NOTICE_KEYS = {
   added: 'viewBuilder.added', created: 'viewBuilder.created', keptOut: 'viewBuilder.keptOut', blocked: 'viewBuilder.blocked',
+  recipientBlocked: 'viewBuilder.recipientBlocked',
   saveFailed: 'viewBuilder.saveFailed',
 };
-const GOOD_NOTICES = ['added', 'created', 'keptOut', 'blocked'];
+const GOOD_NOTICES = ['added', 'created', 'keptOut', 'blocked', 'recipientBlocked'];
 
 /**
  * One word to pick. Masked by privacy mode, its name is the filler on screen:
@@ -120,6 +121,7 @@ export function ViewBuilderPanel({ email, accountId, mailbox, onClose }) {
   const blockSendersInView = useViewStore(state => state.blockSendersInView);
   const removeSendersFromView = useViewStore(state => state.removeSendersFromView);
   const hideOwnMailInView = useViewStore(state => state.hideOwnMailInView);
+  const setRecipientBlockedInView = useViewStore(state => state.setRecipientBlockedInView);
   const keepMessageOutOfView = useViewStore(state => state.keepMessageOutOfView);
   const [targetId, setTargetId] = useState(null);
   const [mailboxOnly, setMailboxOnly] = useState(false);
@@ -218,6 +220,7 @@ export function ViewBuilderPanel({ email, accountId, mailbox, onClose }) {
   const choices = senderChoices(fromAddress);
   const sendersPicked = choices.filter(choice => pickedSenders.has(choice));
   const targetDef = target?.def;
+  const recipients = recipientChoices(email);
   const targetDefKey = JSON.stringify(targetDef || null);
 
   // Who sends what the chosen view finds, read when asked for and again when
@@ -446,6 +449,22 @@ export function ViewBuilderPanel({ email, accountId, mailbox, onClose }) {
                   onClick={() => setWhoOpen(open => !open)}>
                   {t(whoOpen ? 'viewBuilder.hideSenders' : 'viewBuilder.showSenders')}
                 </Button>
+              </div>
+            )}
+
+            {target && recipients.length > 0 && (
+              <div data-testid="view-builder-recipients" role="group" aria-label={t('viewBuilder.blockRecipients', { view: viewLabel(target, t) })} className="mt-2 flex flex-col gap-1">
+                <h4 className="text-xs text-mail-text-muted">{t('viewBuilder.blockRecipients', { view: viewLabel(target, t) })}</h4>
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {recipients.map((address, index) => {
+                    const blocked = (targetDef?.excludeRecipients || []).includes(address);
+                    return (
+                      <SenderChip key={address} value={address} address={address} data-testid={`view-builder-recipient-${index}`}
+                        checked={blocked} disabled={busy}
+                        onClick={() => ruleChange(blocked ? null : 'recipientBlocked', () => setRecipientBlockedInView(target.id, address, !blocked))} />
+                    );
+                  })}
+                </div>
               </div>
             )}
 

@@ -53,6 +53,8 @@ const CHANGE_LABELS = {
   hasAttachments: 'views.filter.attachments', toMe: 'views.filter.toMe', notFromMe: 'views.filter.notFromMe',
   accounts: 'views.filter.accounts', range: 'views.filter.within', withinDays: 'views.filter.within',
   dateFrom: 'views.filter.within', dateTo: 'views.filter.within', tags: 'views.filter.tags',
+  senders: 'views.senderRules.title', excludeSenders: 'views.senderRules.title',
+  excludeRecipients: 'views.senderRules.title', excludeMessages: 'views.senderRules.title',
   fields: 'views.filter.fields', group: 'views.filter.group', sort: 'views.filter.sort',
   direction: 'views.filter.direction', showTimeline: 'views.showTimeline',
 };
@@ -287,6 +289,7 @@ export function ViewEditorView({
   // person undo them, so a view that never had any keeps none of these keys.
   const [allowedSenders, setAllowedSenders] = useState(def.senders || []);
   const [blockedSenders, setBlockedSenders] = useState(def.excludeSenders || []);
+  const [blockedRecipients, setBlockedRecipients] = useState(def.excludeRecipients || []);
   const [keptOut, setKeptOut] = useState(def.excludeMessages || []);
   const [tagInput, setTagInput] = useState('');
   /// Field id → `{ op, value }`. The operator is part of what was saved: read
@@ -341,6 +344,7 @@ export function ViewEditorView({
     notFromMe,
     ...(def.senders ? { senders: allowedSenders } : {}),
     ...(def.excludeSenders ? { excludeSenders: blockedSenders } : {}),
+    ...(def.excludeRecipients ? { excludeRecipients: blockedRecipients } : {}),
     ...(def.excludeMessages ? { excludeMessages: keptOut } : {}),
     range: CALENDAR_RANGES.includes(within) ? within : null,
     withinDays: within && !CALENDAR_RANGES.includes(within) ? Number(within) : null,
@@ -480,10 +484,10 @@ export function ViewEditorView({
       hint={t('views.sender.hint')} groups={senderGroups} setGroups={setSenderGroups} input={senderInput} setInput={setSenderInput}
       suggest={sendersFor} people privateTag={privateTag} />
 
-    {(allowedSenders.length > 0 || blockedSenders.length > 0 || keptOut.length > 0) && <div className="view-choice-field" data-testid="view-sender-rules">
+    {(allowedSenders.length > 0 || blockedSenders.length > 0 || blockedRecipients.length > 0 || keptOut.length > 0) && <div className="view-choice-field" data-testid="view-sender-rules">
       <span>{t('views.senderRules.title')}</span>
       <div className="view-query-groups">
-        {[['allowed', allowedSenders, setAllowedSenders], ['blocked', blockedSenders, setBlockedSenders]].flatMap(([kind, list, setList]) => list.map((sender, i) =>
+        {[['allowed', allowedSenders, setAllowedSenders], ['blocked', blockedSenders, setBlockedSenders], ['blockedRecipient', blockedRecipients, setBlockedRecipients]].flatMap(([kind, list, setList]) => list.map((sender, i) =>
           <span key={`${kind}-${sender}`} className="view-query-key" style={{ cursor: 'default' }}>
             <span className="view-sender-rule-kind">{t(`views.senderRules.${kind}`)}</span>
             <Private kind="email">{sender}</Private>

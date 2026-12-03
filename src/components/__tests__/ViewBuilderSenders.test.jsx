@@ -43,6 +43,7 @@ const make = (overrides = {}) => {
     hideOwnMailInView: vi.fn(async () => ({ ok: true })),
     removeSendersFromView: vi.fn(async () => ({ ok: true })),
     keepMessageOutOfView: vi.fn(async () => ({ ok: true })),
+    setRecipientBlockedInView: vi.fn(async () => ({ ok: true })),
     createViewFromTerms: vi.fn(async () => ({ ok: true, view: { id: 'new' } })),
     ...overrides,
   }));
@@ -124,6 +125,44 @@ describe('keeping mail out of a view', () => {
     await renderPanel();
     expect(screen.queryByTestId('view-builder-keep-out')).toBeNull();
     expect(screen.queryByTestId('view-builder-block-sender')).toBeNull();
+  });
+});
+
+describe('keeping mail to a receiver out of a view', () => {
+  const SENT = { ...BILL, to: [{ name: 'Tenant', address: 'Tenant@x.test' }], cc: [{ address: 'bob@x.test' }, { address: 'tenant@x.test' }], bcc: 'Cy <cy@x.test>' };
+  const boxes = () => within(screen.getByTestId('view-builder-recipients')).getAllByRole('checkbox');
+
+  it('offers each To, Cc and Bcc address once, and blocks the one clicked', async () => {
+    await renderPanel({ email: SENT });
+    expect(boxes().map(box => box.textContent)).toEqual(['tenant@x.test', 'bob@x.test', 'cy@x.test']);
+    await click('view-builder-recipient-1');
+    expect(store.getState().setRecipientBlockedInView).toHaveBeenCalledWith('v-util', 'bob@x.test', true);
+    expect(screen.getByRole('status').textContent).toContain('viewBuilder.recipientBlocked');
+  });
+
+  it('shows a blocked receiver as ticked, and a click lets it back', async () => {
+    make({ views: [{ ...UTILITIES, def: { ...UTILITIES.def, excludeRecipients: ['tenant@x.test'] } }] });
+    await renderPanel({ email: SENT });
+    expect(boxes().map(box => box.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    await click('view-builder-recipient-0');
+    expect(store.getState().setRecipientBlockedInView).toHaveBeenCalledWith('v-util', 'tenant@x.test', false);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('says so when the save failed', async () => {
+    make({ setRecipientBlockedInView: vi.fn(async () => ({ ok: false, reason: 'missing' })) });
+    await renderPanel({ email: SENT });
+    await click('view-builder-recipient-0');
+    expect(screen.getByRole('status').textContent).toContain('viewBuilder.saveFailed');
+  });
+
+  it('offers none without a view or without a receiver', async () => {
+    await renderPanel();
+    expect(screen.queryByTestId('view-builder-recipients')).toBeNull();
+    cleanup();
+    make({ views: [] });
+    await renderPanel({ email: SENT });
+    expect(screen.queryByTestId('view-builder-recipients')).toBeNull();
   });
 });
 

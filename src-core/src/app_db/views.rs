@@ -39,6 +39,8 @@ pub struct ViewDef {
     /// Never mail from these, matched like `senders`. How a person says "not
     /// this kind of mail" without naming every message.
     pub exclude_senders: Vec<String>,
+    /// Never mail sent to these whole addresses, in To, Cc or Bcc.
+    pub exclude_recipients: Vec<String>,
     /// Messages kept out one by one (`app_db::identity::msg_key`): the single
     /// mail a view found that does not belong, from a sender that otherwise does.
     pub exclude_messages: Vec<String>,

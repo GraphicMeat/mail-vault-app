@@ -70,6 +70,9 @@ pub struct SearchRequest {
     pub from_any: Vec<String>,
     /// Drop a message from any of these senders, matched like `from_any`.
     pub from_not: Vec<String>,
+    /// Drop a message sent to any of these whole addresses (To, Cc, Bcc).
+    /// Exact, never a substring.
+    pub to_not: Vec<String>,
     /// Drop these messages, by `msg_key`: the ones a person said do not belong.
     pub exclude_keys: Vec<String>,
     /// Drop a message that holds any of these words or phrases anywhere the
@@ -387,6 +390,27 @@ fn sender_clause(names: &[String], args: &mut Vec<Value>) -> Option<String> {
     (!branches.is_empty()).then(|| format!("({})", branches.join(" OR ")))
 }
 
+/// The messages sent to any of `names`, whole addresses only. Receivers are
+/// stored one per line, `name <address>` or the bare address, so with the
+/// brackets read as line ends an address is a whole line. A row indexed before
+/// `to_lc` existed has them in `addrs_lc`, after the sender's own line.
+fn recipient_clause(names: &[String], args: &mut Vec<Value>) -> Option<String> {
+    let mut branches: Vec<&str> = Vec::new();
+    for name in names {
+        let name = name.trim().to_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        branches.push(
+            "instr(char(10) || replace(replace(CASE WHEN m.to_lc <> '' THEN m.to_lc \
+             ELSE substr(m.addrs_lc || char(10), instr(m.addrs_lc || char(10), char(10))) END, \
+             '<', char(10)), '>', char(10)) || char(10), ?) > 0",
+        );
+        args.push(Value::Text(format!("\n{name}\n")));
+    }
+    (!branches.is_empty()).then(|| format!("({})", branches.join(" OR ")))
+}
+
 fn like_pattern(s: &str) -> String {
     format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
 }
@@ -583,6 +607,9 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
         clauses.push(clause);
     }
     if let Some(clause) = sender_clause(&req.from_not, &mut args) {
+        clauses.push(format!("NOT {clause}"));
+    }
+    if let Some(clause) = recipient_clause(&req.to_not, &mut args) {
         clauses.push(format!("NOT {clause}"));
     }
     let excluded: Vec<&String> = req.exclude_keys.iter().filter(|key| !key.trim().is_empty()).collect();
@@ -1263,6 +1290,45 @@ mod tests {
         assert_eq!(kept(&["n@x.test"]).len(), 4, "a tail of an address drops nobody");
         let no_x = kept(&["x.test"]);
         assert_eq!(no_x, vec![("INBOX".to_string(), 2)], "only acme is left");
+    }
+
+    #[test]
+    fn to_not_drops_mail_to_the_whole_address_never_a_piece_of_it() {
+        let (_tmp, db) = addressed_fixture();
+        let set = |sql: &str| {
+            crate::search_index::lock(&db).as_ref().unwrap().execute_batch(sql).unwrap();
+        };
+        // Both shapes `addr_text` writes, as `commit_batch` joins them.
+        set("UPDATE messages SET to_lc = 'me@x.test' || char(10) || 'ann lee <ann_lee@x.test>' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 2");
+        set("UPDATE messages SET to_lc = 'bob <bob@x.test>' || char(10) || 'ann.lee@x.test' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 3");
+        let kept = |names: &[&str]| uids(&db, SearchRequest { to_not: names.iter().map(|n| n.to_string()).collect(), ..req("luke", "") });
+        let two = ("INBOX".to_string(), 2);
+        let three = ("INBOX".to_string(), 3);
+        let named = kept(&[" Ann_Lee@X.test "]);
+        assert!(!named.contains(&two), "a named second receiver counts, in any case");
+        assert_eq!(named.len(), 3, "an underscore is no wildcard: {named:?}");
+        let bare = kept(&["ann.lee@x.test"]);
+        assert!(!bare.contains(&three), "a bare receiver counts");
+        assert_eq!(bare.len(), 3);
+        assert_eq!(kept(&["lee@x.test"]).len(), 4, "a tail of an address drops nothing");
+        assert_eq!(kept(&["", " "]).len(), 4, "a blank is no rule");
+        assert_eq!(kept(&["zoe@x.test"]).len(), 4, "zoe sent uid 3, she did not receive it");
+    }
+
+    /// A row indexed before `to_lc` existed holds its receivers only in
+    /// `addrs_lc`, after the sender's own line.
+    #[test]
+    fn to_not_reads_an_old_rows_receivers_but_not_its_sender() {
+        let (_tmp, db) = addressed_fixture();
+        crate::search_index::lock(&db).as_ref().unwrap().execute_batch(
+            "UPDATE messages SET to_lc = '', addrs_lc = 'ann <ann@x.test>' || char(10) || 'bob <bob@x.test>' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 1;
+             UPDATE messages SET to_lc = '', addrs_lc = 'ann <ann@x.test>' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 2;",
+        ).unwrap();
+        let kept = |name: &str| uids(&db, SearchRequest { to_not: vec![name.into()], ..req("luke", "") });
+        let after_bob = kept("bob@x.test");
+        assert!(!after_bob.contains(&("INBOX".to_string(), 1)));
+        assert_eq!(after_bob.len(), 3);
+        assert_eq!(kept("ann@x.test").len(), 4, "ann only sent them");
     }
 
     #[test]

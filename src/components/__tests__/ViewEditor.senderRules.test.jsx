@@ -80,6 +80,17 @@ describe('the sender rules a view carries', () => {
     expect(saved().def).toMatchObject({ senders: ['bills@argus.lt'], excludeSenders: [], excludeMessages: ['a@x.test', 'b@x.test'] });
   });
 
+  it('shows a blocked receiver, saves it removed, and counts that as an unsaved change', () => {
+    const view = { ...VIEW, def: { query: 'x', excludeRecipients: ['tenant@x.test', 'bob@x.test'] } };
+    render(<ViewEditor view={view} onClose={() => {}} showPreview={false} />);
+    expect(screen.getByTestId('view-sender-rules').textContent).toContain('tenant@x.test');
+    expect(useUnsavedStore.getState().guard).toBeNull();
+    fireEvent.click(screen.getByTestId('view-blockedRecipient-sender-0-remove'));
+    expect(useUnsavedStore.getState().guard).not.toBeNull();
+    submit();
+    expect(saved().def.excludeRecipients).toEqual(['bob@x.test']);
+  });
+
   it('forgets the messages kept out', () => {
     render(<ViewEditor view={VIEW} onClose={() => {}} showPreview={false} />);
     fireEvent.click(screen.getByTestId('view-kept-out-clear'));
@@ -91,6 +102,6 @@ describe('the sender rules a view carries', () => {
   it('writes no rule keys into a view that never had any', () => {
     render(<ViewEditor view={{ ...VIEW, def: { query: 'x' } }} onClose={() => {}} showPreview={false} />);
     submit();
-    for (const key of ['senders', 'excludeSenders', 'excludeMessages']) expect(saved().def).not.toHaveProperty(key);
+    for (const key of ['senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages']) expect(saved().def).not.toHaveProperty(key);
   });
 });

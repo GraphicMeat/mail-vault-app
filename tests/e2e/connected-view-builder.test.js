@@ -178,6 +178,28 @@ describe('View builder', function () {
       throw new Error(`the view "${term}" never found "${SENDER_AUTH_SUBJECT}": ${JSON.stringify(evaluated?.value?.total ?? evaluated)}`);
     });
 
+    // The receiver: one tick keeps mail to Luke out of the chosen view, the
+    // next lets it back.
+    const tick = () => browser.execute((luke) => {
+      const chip = [...document.querySelectorAll('[data-testid="view-builder-recipients"] [role="checkbox"]')]
+        .find((el) => el.textContent.trim() === luke);
+      if (!chip || chip.disabled) return false;
+      chip.click();
+      return true;
+    }, LUKE);
+    const blockedIn = async () => (await listViews()).filter((v) => (v.def.excludeRecipients || []).includes(LUKE));
+    await browser.waitUntil(tick, { timeout: 10_000, timeoutMsg: 'the panel never offered Luke as a receiver' });
+    await browser.waitUntil(async () => (await blockedIn()).length === 1,
+      { timeout: 15_000, interval: 300, timeoutMsg: 'the blocked receiver was never stored' });
+    const without = await rpc('views.evaluate', {
+      def: { ...made.def, excludeRecipients: (await blockedIn())[0].def.excludeRecipients }, accounts: [{ accountId: lukeId, address: LUKE }],
+    });
+    expect(without.value?.available).toBe(true);
+    expect((without.value.rows || []).some((row) => row.subject === SENDER_AUTH_SUBJECT)).toBe(false);
+    await browser.waitUntil(tick, { timeout: 10_000, timeoutMsg: 'the receiver could not be unticked' });
+    await browser.waitUntil(async () => (await blockedIn()).length === 0,
+      { timeout: 15_000, interval: 300, timeoutMsg: 'the receiver was never let back' });
+
     // One click: clicking the open view's row again closes it.
     await browser.execute((sel) => document.querySelector(sel).click(), rowSelector);
     await browser.waitUntil(async () => browser.execute((sel) =>

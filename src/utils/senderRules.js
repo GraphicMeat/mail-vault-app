@@ -41,3 +41,11 @@ export function senderChoices(address) {
   const domain = from.slice(from.indexOf('@') + 1);
   return MAIL_PROVIDERS.has(domain) ? [from] : [from, domain];
 }
+
+/// Every address one email was sent to (To, Cc, Bcc), once each. A row holds
+/// them as `{ name, address }` entries or as header text.
+export function recipientChoices(email) {
+  const text = [email?.to, email?.cc, email?.bcc].flat()
+    .map(entry => (typeof entry === 'string' ? entry : entry?.address || ''));
+  return [...new Set(text.flatMap(part => part.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) || []).map(normalizeSender))];
+}

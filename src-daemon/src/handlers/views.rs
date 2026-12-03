@@ -1546,6 +1546,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mail_to_a_blocked_receiver_leaves_the_view() {
+        let s = st();
+        bills_index(&s);
+        lock(&s.search_index.db)
+            .as_ref()
+            .unwrap()
+            .execute("UPDATE messages SET to_lc = 'tenant <tenant@x.test>' WHERE uid = 3", [])
+            .unwrap();
+        let out = evaluate(&s, json!({ "excludeRecipients": ["tenant@x.test"] })).await;
+        assert_eq!(uids_of(&out), vec![1, 2, 4]);
+        assert_eq!(out["total"], 3, "the count leaves it out too");
+    }
+
+    #[tokio::test]
     async fn a_views_senders_are_who_would_fill_it_most_first_and_mine_are_marked() {
         let s = st();
         bills_index(&s);
