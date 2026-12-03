@@ -12,6 +12,8 @@
 .email-action-button:disabled { opacity: .5; }
 .email-action-primary { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
 .email-action-danger:hover:not(:disabled) { color: var(--mail-danger); }
+/* Two columns only where each holds a name beside its four buttons (21.5rem), else one. Never three. */
+.attachment-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(21.5rem, 50% - 4px)), 1fr)); }
 .email-plain-body { padding: 24px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .email-plain-body > :first-child { max-width: 80ch; }
 @container (max-width: 480px) {

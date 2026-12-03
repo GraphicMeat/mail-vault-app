@@ -619,7 +619,7 @@ function ThreadEmailItem({ email, threadEmails = [], bodiesMapRef, registerListe
                   />
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="attachment-grid">
                 {realAttachments.map((attachment, index) => (
                   <AttachmentItem
                     key={index}

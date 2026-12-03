@@ -443,7 +443,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
     <>
       <div
         ref={rowRef}
-        className={`flex items-center gap-${compact ? '2' : '3'} ${compact ? 'px-2.5 py-1.5' : 'p-3'} bg-mail-bg rounded-lg border transition-all group
+        className={`flex items-center gap-${compact ? '2' : '3'} ${compact ? 'px-2.5 py-1.5' : 'p-3 flex-wrap'} bg-mail-bg rounded-lg border transition-all group
                    ${locked ? 'opacity-60 cursor-default' : 'cursor-pointer'}
                    ${error ? 'border-mail-danger' : justDownloaded ? 'border-mail-success/50' : 'border-mail-border hover:border-mail-accent/50'}`}
         draggable={isTauri && !locked}
@@ -480,7 +480,9 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
             <KindIcon size={iconSize} className="text-mail-accent-text" />
           )}
         </div>
-        <div className="flex-1 min-w-0">
+        {/* The name asks for 8rem; where that does not fit beside the buttons,
+            they wrap under it. `compact` rows have fewer and stay on one line. */}
+        <div className={`min-w-0 ${compact ? 'flex-1' : 'grow shrink basis-32'}`}>
           <div className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-mail-text truncate`}>
             {displayText(attachment.filename) ? <Private kind="filename">{displayText(attachment.filename)}</Private> : t('email.attachments.unnamed')}
           </div>
@@ -496,7 +498,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
             )}
           </div>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0 ml-auto">
           {kind && (
             <button
               type="button"

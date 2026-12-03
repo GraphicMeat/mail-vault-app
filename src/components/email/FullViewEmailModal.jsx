@@ -423,7 +423,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
                   />
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="attachment-grid">
                 {modalAttachments.map((att, i) => (
                   <AttachmentItem
                     key={att._originalIndex}

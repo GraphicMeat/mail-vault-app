@@ -24,6 +24,8 @@
  *      a folder inside it holding both files
  *   9. Dragging a row cancels the browser drag and starts a native one on
  *      the real path (WebDriver cannot perform the OS drag itself)
+ *  10. Every button stays inside its row, and the name stays readable, at
+ *      every reader width
  */
 
 import { isAbsolute } from 'node:path';
@@ -247,6 +249,48 @@ describe('Connected Attachments', function () {
     } finally {
       expect(await removeInvokeProbe()).toBe(true);
     }
+  });
+
+  // Two fixed columns left a row narrower than its own four buttons, so in a
+  // narrow reader they ran out of the row and over the file's size.
+  it('keeps every button inside its row at any reader width', async function () {
+    const measured = await browser.execute(() => {
+      const section = document.querySelector('[data-testid="attachment-item"]').parentElement.parentElement;
+      const before = section.getAttribute('style');
+      try {
+        return [240, 320, 480, 640, 900].map((width) => {
+          section.style.cssText = `width:${width}px;max-width:none;box-sizing:border-box`;
+          const items = [...section.querySelectorAll('[data-testid="attachment-item"]')];
+          const edge = section.getBoundingClientRect();
+          return {
+            width,
+            columns: new Set(items.map((el) => Math.round(el.getBoundingClientRect().left))).size,
+            items: items.map((item) => {
+              const box = item.getBoundingClientRect();
+              const text = item.querySelector('.truncate').getBoundingClientRect();
+              const buttons = [...item.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+              return {
+                buttons: buttons.length,
+                spills: box.right > edge.right + 1
+                  || buttons.some((b) => b.right > box.right || b.left < box.left || b.bottom > box.bottom),
+                overlaps: buttons.some((b) => b.left < text.right && b.right > text.left
+                  && b.top < text.bottom && b.bottom > text.top),
+                nameWidth: Math.round(text.width),
+              };
+            }),
+          };
+        });
+      } finally {
+        if (before === null) section.removeAttribute('style');
+        else section.setAttribute('style', before);
+      }
+    });
+    console.log('[attachment-layout]', JSON.stringify(measured));
+    const bad = measured.filter(({ items }) => items.length !== 2
+      || items.some((i) => i.buttons < 3 || i.spills || i.overlaps || i.nameWidth < 100));
+    expect(bad).toEqual([]);
+    // A wide reader still shows two columns.
+    expect(measured.at(-1).columns).toBe(2);
   });
 
   it('caches every attachment on its own once the setting is on', async function () {

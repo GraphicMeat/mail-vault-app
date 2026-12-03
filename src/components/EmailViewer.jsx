@@ -991,7 +991,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                   <DownloadAllButton attachments={realAttachments} emailUid={selectedEmail.uid} accountId={selectedEmail._accountId || activeAccountId} mailbox={selectedEmail._mailbox} subject={selectedEmail.subject} />
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="attachment-grid">
                 {realAttachments.map((attachment, index) => (
                   <AttachmentItem key={index} listIndex={index} attachment={attachment} attachmentIndex={attachment._originalIndex} emailUid={selectedEmail.uid} accountId={selectedEmail._accountId || activeAccountId} mailbox={selectedEmail._mailbox} />
                 ))}
