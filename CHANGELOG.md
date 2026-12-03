@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.26.0] - 2026-12-03
+
 - Fixed: in a narrow reader, the buttons of an attachment ran out of its box and squeezed out the file name. The attachments now go one under another when two do not fit side by side, and the buttons move under the name when there is no room beside it.
 - Added: Build a view from this email can now keep out mail by its receiver. Tick any To, Cc or Bcc address of the open email and the chosen view no longer shows or counts mail sent to it; untick it to let that mail back. The view's editor lists these receivers with its sender rules, where each can be removed. Leaving the editor after removing any of these rules now asks to save.
 - Changed: the example pictures of link and sender warnings in Settings > Privacy & security > Security now show the current app, and the link warning is fully in your language.
@@ -32,7 +34,7 @@
 - Changed: an open account group in the sidebar no longer shows an unread count on its row, since each account below shows its own. A closed group shows the unread count of all its accounts together.
 - Changed: Insights now sits right below Scheduled at the top of the sidebar, in every layout and in the collapsed sidebar, instead of among the accounts.
 - Fixed: a saved view left open when MailVault quit could come back after a relaunch saying "This view cannot be shown right now", and stay that way after the search index opened and the view's numbers came back. The view now loads its emails as soon as the index can answer.
-- Fixed: signing in to Premium with the mailed code did not always fill the code in by itself. MailVault now checks Inbox and Spam on the server every few seconds for 10 minutes, or until the code arrives, also with Settings closed or in its own window, and a spam tag on the subject no longer hides the mail. Signing out of Premium or cancelling stops the check. Open in new window now moves Settings to the new window, with a sign-in in progress carried over, instead of leaving it open in the main window too.
+- Changed: Open in new window now moves Settings to the new window, with a sign-in in progress carried over, instead of leaving it open in the main window too.
 - Fixed: with a saved view open, picking Inbox, Sent, Drafts, Trash or Archive under All Inboxes did nothing, and the folder last opened still looked selected. It now leaves the view and opens that folder. In the Folders under account layout, opening a view also closes the folders under the selected account; picking an inbox opens them again with the All mail, Server or Vault choice you had.
 - Fixed: deleting many emails in a saved view left them on screen until the server answered. They now leave the list at the click, a view's included, while the delete runs in the background, shown in the same bottom right progress panel as other bulk actions. An email waiting for its mailbox to resync is no longer also counted as failed.
 - Fixed: in the setup tour's Make it yours, the highlight around a focused menu or choice was still cut off at its left edge. It now shows whole. The new email sound has a Preview sound button beside it, to hear the chosen sound again.
@@ -47,7 +49,6 @@
 - Fixed: on Gmail, Delete everywhere left the All Mail copy of every email on the server, so the emails came back. A copy in a folder MailVault does not sync is now deleted when the server holds the same email at that place.
 - Fixed: on Gmail, deleting an email for good from the Inbox or any label (Delete everywhere, the bulk server delete, or a permanent delete) only removed the label, so the email stayed in All Mail and came back at the next launch. It now goes through Bin and is deleted there, and its other copies kept on this computer go too.
 - Fixed: after moving an Outlook account from Microsoft Graph to IMAP, deleting an email kept only on this computer failed with "The specified message set is invalid" and was retried forever. Such an email has no server copy, so the delete now goes through at once.
-- Fixed: in the Folders under account sidebar layout, picking an account below the open one made it jump up as the folders above it closed. The picked account now stays where you clicked it, with its folders opening right below.
 - Added: a fourth sidebar layout, Folders under account. The selected account (or All Inboxes, or a group) opens in place with All mail, Server and Vault, folder search and its folders right below it, and New folder moves onto the account's row. Pick it in Settings > Appearance > Layout or during setup.
 
 - Fixed: a mailbox could show "1,713 / 2,259 emails downloaded" for good and fetch its mail again on every launch, when the server listed messages it never handed over. MailVault now remembers those messages, stops asking for them (it tries again after a day), counts the mailbox as fully downloaded, and no longer re-downloads pages of mail it already has. One message the server answers with nothing no longer stops the download of all older mail either.
@@ -84,9 +85,6 @@
 - Changed: on the phone, syncing and server problems no longer cover the mail list. One quiet line says what is happening, and a problem shows once as a row you can open or dismiss.
 - Changed: on the phone, Billing sits where it does on the computer, at the bottom of Settings, with the same plan, devices and features. Buy in the App Store, or sign in with the email you used to buy Premium on the website. Settings sections have coloured icons, on the computer too.
 - Changed: on the phone, a new email lets you pick the From account or alias, and the bottom bar names every tool. Follow up explains that MailVault reminds you if nobody replies.
-
-## [2.25.1] - 2026-11-26
-
 - Added: the Premium sign-in code fills itself in. After Sign In to Premium, MailVault looks for the code mail in that account's Inbox and Spam folder and signs in as soon as it arrives.
 - Changed: the Premium sign-in code email has a new design that reads well on a phone, a tablet or a computer, in light and dark mode, with the MailVault icon. It no longer says to enter the code on your phone.
 - Fixed: asking for a new sign-in code within 10 minutes could leave you with no working code: the new code was not always emailed, and the first one stopped working. Every code sent in the last 10 minutes now works, until one of them is used.
