@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: the example pictures of link and sender warnings in Settings > Privacy & security > Security now show the current app, and the link warning is fully in your language.
 - Fixed: the progress window of Delete everywhere could say "4 email(s) failed" while the server was still answering, although every email was then removed. An email now counts as failed only when its delete really failed.
 - Fixed: with Hide mail from views on, new mail a picked view holds could still show in All Inboxes and other folders when it was only on the server and not yet downloaded. Such mail is now hidden as soon as it is synced, and the view itself lists and counts it too, as search does. In Trash and Spam a view holds only downloaded mail, so an email you just deleted does not come back in its view.
 - Fixed: Delete everywhere could be refused for an email in a saved view, a search or any list, with "email(s) failed", because the row on screen did not say which email it was. Every row in every list now names its email, and mail you already have is updated in the background after the update.
