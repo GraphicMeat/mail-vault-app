@@ -757,6 +757,7 @@
   "emailActionBar.source": "Code source",
   "emailActionBar.star": "Suivre",
   "emailActionBar.unstar": "Ne plus suivre",
+  "errors.backupFolderUnreadable": "Le serveur n’a pas ouvert le dossier {{folder}}, aucun taux de couverture ne peut donc être donné. Réessayez.",
   "errors.backupUnsafePath": "Le nom du compte ou du dossier est dangereux pour cet emplacement de sauvegarde. Aucun fichier de sauvegarde n’a été consulté.",
   "errors.E_CONN_LOST": "La connexion au serveur de messagerie a été perdue",
   "errors.E_OAUTH_KEYCHAIN_UNAVAILABLE": "Le trousseau n'a pas pu être lu pour la connexion de ce compte. Déverrouillez-le, puis réessayez.",

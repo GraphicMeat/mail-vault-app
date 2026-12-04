@@ -757,6 +757,7 @@
   "emailActionBar.source": "Quelltext",
   "emailActionBar.star": "Markieren",
   "emailActionBar.unstar": "Markierung entfernen",
+  "errors.backupFolderUnreadable": "Der Server hat den Ordner {{folder}} nicht geöffnet, daher kann kein Abdeckungswert angegeben werden. Versuchen Sie es erneut.",
   "errors.backupUnsafePath": "Der Konto- oder Ordnername ist für den Sicherungsort unsicher. Auf Sicherungsdateien wurde nicht zugegriffen.",
   "errors.E_CONN_LOST": "Die Verbindung zum Mailserver wurde unterbrochen",
   "errors.E_OAUTH_KEYCHAIN_UNAVAILABLE": "Der Schlüsselbund konnte für die Anmeldung dieses Kontos nicht gelesen werden. Entsperre ihn und versuche es erneut.",

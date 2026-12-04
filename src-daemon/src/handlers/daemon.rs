@@ -16,6 +16,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             "online": state.net.is_online(),
             "buildId": mailvault_core::BUILD_ID,
             "pid": std::process::id(),
+            "parentPid": parent_pid(),
         })),
         "daemon.status" => RpcResponse::success(id, json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -42,6 +43,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         },
         _ => return None,
     })
+}
+
+/// Who spawned this daemon, asked each time: launchd adopts it when that app is
+/// gone. `None` where the app does not need to know (`must_replace_adopted`).
+fn parent_pid() -> Option<u32> {
+    #[cfg(unix)]
+    return Some(std::os::unix::process::parent_id());
+    #[cfg(not(unix))]
+    None
 }
 
 #[cfg(test)]

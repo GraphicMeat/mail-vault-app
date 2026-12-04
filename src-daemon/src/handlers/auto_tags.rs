@@ -185,15 +185,16 @@ pub(crate) struct HeaderCandidate {
 /// actually means: a fixed-size, predictable read no matter how selective the
 /// rule's constraints turn out to be.
 pub(crate) fn load_candidates(state: &DaemonState, account_id: &str, limit: usize) -> Vec<HeaderCandidate> {
-    let read = crate::custody::with_conn(state, |conn| {
-        let mut out = Vec::new();
-        for (_, mailbox) in cache::mailboxes_with_headers(conn, Some(account_id))? {
-            for header in cache::all_headers(conn, account_id, &mailbox)? {
-                out.push(header_candidate(&header, &mailbox, account_id));
+    let read = crate::custody::with_conn(state, |conn| cache::mailboxes_with_headers(conn, Some(account_id)))
+        .and_then(|mailboxes| {
+            let mut out = Vec::new();
+            for (_, mailbox) in mailboxes {
+                for header in crate::custody::read_headers(state, account_id, &mailbox)? {
+                    out.push(header_candidate(&header, &mailbox, account_id));
+                }
             }
-        }
-        Ok(out)
-    });
+            Ok(out)
+        });
     let mut out: Vec<HeaderCandidate> = read.unwrap_or_default();
     out.sort_by(|a, b| b.candidate.date.cmp(&a.candidate.date));
     out.truncate(limit);

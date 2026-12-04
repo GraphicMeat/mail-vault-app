@@ -26,6 +26,7 @@
 //! the custody lock one mailbox at a time.
 
 use crate::state::DaemonState;
+use mailvault_core::custody::cache;
 use mailvault_core::custody::{db, import, lock, Connection, SharedConn};
 use mailvault_core::search_index::slot::{install_if_current, SwitchGuard};
 use serde_json::{json, Value};
@@ -367,6 +368,63 @@ pub fn with_conn<T>(state: &DaemonState, f: impl FnOnce(&Connection) -> Result<T
     result
 }
 
+/// Rows read per hold. A log from a vault on an external drive showed 1,000
+/// header rows costing 6 s, so a page is about half a second there at worst.
+const HEADER_PAGE: usize = 100;
+/// Between two pages. The mutex is not fair: taken again at once, the reader
+/// that just released it would keep winning over the ones waiting.
+const HEADER_PAGE_GAP: Duration = Duration::from_millis(2);
+
+/// Every cached header of one folder, newest first (`cache::all_headers`'
+/// order), without holding the lock for the folder: a page per hold, parsed
+/// after it is released. Not a snapshot: a row written meanwhile may or may not
+/// be in it. A caller that moves or deletes mail on the answer must check the
+/// folder did not change under it (`read_headers_unchanged`).
+pub fn read_headers(state: &DaemonState, account: &str, mailbox: &str) -> Result<Vec<Value>, String> {
+    read_headers_between(state, account, mailbox, -1, i64::MAX)
+}
+
+/// `read_headers` for the rows with a uid above `after` and below `before`.
+pub fn read_headers_between(state: &DaemonState, account: &str, mailbox: &str, after: i64, before: i64) -> Result<Vec<Value>, String> {
+    read_headers_paged(state, account, mailbox, (after, before), HEADER_PAGE, || std::thread::sleep(HEADER_PAGE_GAP))
+}
+
+fn read_headers_paged(
+    state: &DaemonState,
+    account: &str,
+    mailbox: &str,
+    (above, before): (i64, i64),
+    page: usize,
+    mut between: impl FnMut(),
+) -> Result<Vec<Value>, String> {
+    let mut rows: Vec<(i64, i64, Value)> = Vec::new();
+    let mut after = above;
+    loop {
+        let raw = with_conn(state, |c| cache::header_page(c, account, mailbox, after, before, page))?;
+        let full = raw.len() == page;
+        if let Some(last) = raw.last() {
+            after = last.1;
+        }
+        rows.extend(raw.into_iter().filter_map(|(sort, uid, json)| Some((sort, uid, serde_json::from_str(&json).ok()?))));
+        if !full {
+            break;
+        }
+        between();
+    }
+    rows.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    Ok(rows.into_iter().map(|(_, _, header)| header).collect())
+}
+
+/// `read_headers`, or `None` when the folder's generation, server total or row
+/// count changed while it was read. For the callers that rename or set aside
+/// vault files on what they read: a half-replaced cache must not decide that.
+pub fn read_headers_unchanged(state: &DaemonState, account: &str, mailbox: &str) -> Result<Option<Vec<Value>>, String> {
+    let stamp = || with_conn(state, |c| Ok((cache::sync_meta(c, account, mailbox)?, cache::count(c, account, mailbox)?)));
+    let before = stamp()?;
+    let headers = read_headers(state, account, mailbox)?;
+    Ok((stamp()? == before).then_some(headers))
+}
+
 /// The slow-lock log line, shared with the two holders that lock the same
 /// connection directly instead of through `with_conn` (sync's `CacheCtx`,
 /// the contacts index). Call after the guard is dropped.
@@ -582,6 +640,31 @@ mod tests {
         }
         assert!(state.account_lifecycle.is_ready());
         assert!(with_conn(&state, |c| entries::read(c, "a", "INBOX")).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_folder_is_read_a_page_per_hold_and_in_the_whole_read_order() {
+        let (_vault, _app, s) = state(true);
+        open_into(&s).unwrap();
+        // Dates against uid order, so the answer's order is not the page walk's.
+        let emails: Vec<_> = (1..=5)
+            .map(|uid| serde_json::json!({"uid": uid, "subject": format!("m{uid}"), "date": format!("2026-01-0{}T00:00:00Z", 6 - uid)}))
+            .collect();
+        with_conn(&s, |c| cache::save_headers(c, "a", "INBOX", &serde_json::json!({"emails": emails}).to_string())).unwrap();
+        let whole = with_conn(&s, |c| cache::all_headers(c, "a", "INBOX")).unwrap();
+
+        let mut gaps = 0;
+        let paged = read_headers_paged(&s, "a", "INBOX", (-1, i64::MAX), 2, || {
+            gaps += 1;
+            // Between pages the lock is free for whoever is waiting.
+            assert!(s.custody.db.try_lock().is_ok(), "the lock is held across pages");
+        })
+        .unwrap();
+
+        assert_eq!(gaps, 2, "five rows by pages of two");
+        assert_eq!(paged, whole);
+        assert_eq!(read_headers(&s, "a", "INBOX").unwrap(), whole);
+        assert_eq!(read_headers_unchanged(&s, "a", "INBOX").unwrap(), Some(whole));
     }
 
     #[test]

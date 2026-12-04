@@ -334,6 +334,20 @@ pub struct ClassificationState {
     /// parsed rules for a pass and drops them when this moves, so a rule
     /// saved or deleted mid-pass applies to the next message.
     pub rules_generation: std::sync::atomic::AtomicU64,
+    /// What the after-sync enqueue has already looked at, per (account,
+    /// folder). In memory: the first pass of a daemon run reads everything.
+    pub seen: std::sync::Mutex<HashMap<(String, String), SeenFolder>>,
+}
+
+/// A folder as an after-sync enqueue left it: the server uids it saw, from
+/// `lowest` to `highest`, how many, and how many imported ones.
+#[derive(Clone)]
+pub struct SeenFolder {
+    pub owner: Option<crate::imap::NativeHeaderIdentity>,
+    pub lowest: i64,
+    pub highest: i64,
+    pub rows: i64,
+    pub imports: i64,
 }
 
 impl ClassificationState {
@@ -367,6 +381,7 @@ impl ClassificationState {
             notify: Notify::new(),
             data_dir,
             rules_generation: std::sync::atomic::AtomicU64::new(0),
+            seen: Default::default(),
         }
     }
 
@@ -401,13 +416,15 @@ impl ClassificationState {
     pub(crate) async fn enqueue_with_source(&self, state: std::sync::Arc<crate::state::DaemonState>,
         origin: crate::sync_observation::Origin,
         owners: Vec<(String, Option<crate::imap::NativeHeaderIdentity>)>,
-        emails: Vec<EmailForClassification>, tier: QueueTier) -> usize {
+        emails: Vec<EmailForClassification>, tier: QueueTier) -> Option<usize> {
         let account_id = origin.original.id().to_owned();
         let gate_id = account_id.clone();
-        self.enqueue_inner(&account_id, emails, tier, false, move |commit| {
-            let Ok(_lease) = crate::sync_observation::source_lease(&state,
-                &origin.original, &origin.hash) else { return false };
-            crate::custody::with_conn(&state, |conn| {
+        // `None`: the gate refused, so nothing here counts as looked at.
+        let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate_refused = refused.clone();
+        let count = self.enqueue_inner(&account_id, emails, tier, false, move |commit| {
+            let passed = crate::sync_observation::source_lease(&state,
+                &origin.original, &origin.hash).is_ok_and(|_lease| crate::custody::with_conn(&state, |conn| {
                 for (mailbox, expected) in &owners {
                     let current = mailvault_core::custody::cache::native_identity(conn,
                         &gate_id, mailbox)?;
@@ -418,8 +435,11 @@ impl ClassificationState {
                 }
                 commit();
                 Ok(())
-            }).is_ok()
-        }).await
+            }).is_ok());
+            gate_refused.store(!passed, std::sync::atomic::Ordering::SeqCst);
+            passed
+        }).await;
+        (!refused.load(std::sync::atomic::Ordering::SeqCst)).then_some(count)
     }
 
     async fn enqueue_inner<G>(

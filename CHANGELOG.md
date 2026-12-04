@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Fixed: on a large mailbox, above all with the vault on an external drive, the app could stop answering for minutes after a sync, because sorting new mail into categories read every cached message of the account while everything else waited. It now reads only what the sync added, and the first read after a start no longer holds up everything else.
+- Fixed: one folder the server would not open, such as a Gmail label called Outbox, ended the whole backup, and the folders after it were never fetched. The backup now goes on to the next folder and says which one it left out.
+- Fixed: Verify backup coverage could count a very large folder, such as Gmail's All Mail, as empty when reading it took too long. It now asks the server for each folder's count, and says so instead of showing a figure when a folder cannot be read.
+- Fixed: on macOS, when the app's helper from an earlier start was still running, the backup folder could be out of reach: copies failed with "Operation not permitted" and Verify backup coverage failed. The app now restarts a helper it did not start.
+- Fixed: Verify backup coverage showed an internal error code instead of its message.
+
 ## [2.26.0] - 2026-12-03
 
 - Fixed: in a narrow reader, the buttons of an attachment ran out of its box and squeezed out the file name. The attachments now go one under another when two do not fit side by side, and the buttons move under the name when there is no room beside it.

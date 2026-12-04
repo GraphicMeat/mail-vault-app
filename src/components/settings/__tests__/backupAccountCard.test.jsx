@@ -246,3 +246,35 @@ describe('BackupAccountCard exact execution projection', () => {
     expect(screen.getByText(/Backup drive is slow/)).toBeTruthy();expect(progress().textContent).toContain('CURRENT');
   });
 });
+
+// The daemon answers a coverage check with a catalog key. The card printed the
+// key itself: "errors.E_ABD_NO_BACKUP_DRIVE".
+describe('BackupAccountCard - a coverage check that fails', () => {
+  it.each([
+    ['an Error', new Error('errors.E_ABD_NO_BACKUP_DRIVE')],
+    ['the bare string Tauri rejects with', 'errors.E_ABD_NO_BACKUP_DRIVE'],
+  ])('words the catalog key it was given as %s', async (_, rejection) => {
+    const api = await import('../../../services/api');
+    const auth = await import('../../../services/authUtils');
+    auth.resolveServerAccount.mockResolvedValue({ ok: true, account: ACCOUNT });
+    api.backupStatus.mockRejectedValue(rejection);
+    renderCard();
+
+    await act(async () => { screen.getByText('Verify backup coverage').click(); });
+
+    await waitFor(() => expect(screen.getByText('The backup drive is not available.')).toBeTruthy());
+    expect(screen.queryByText(/errors\.E_ABD/)).toBe(null);
+  });
+
+  it('names the folder a catalog key carries', async () => {
+    const api = await import('../../../services/api');
+    const auth = await import('../../../services/authUtils');
+    auth.resolveServerAccount.mockResolvedValue({ ok: true, account: ACCOUNT });
+    api.backupStatus.mockRejectedValue('errors.backupFolderUnreadable: Outbox');
+    renderCard();
+
+    await act(async () => { screen.getByText('Verify backup coverage').click(); });
+
+    await waitFor(() => expect(screen.getByText('The server did not open the folder Outbox, so no coverage figure can be given. Try again.')).toBeTruthy());
+  });
+});

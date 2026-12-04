@@ -486,6 +486,8 @@ pub fn shutdown_daemon_child() {
 pub(crate) static VERIFIED_SOCKET_INO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// One restart per app run for a build mismatch; a stale staged sidecar must not loop.
 pub(crate) static RESTARTED_FOR_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set once this run replaced a daemon it had not spawned.
+static REPLACED_ADOPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Auth token cached from the last slow-path `ensure_daemon_running` run, for
 /// `daemon_rpc`'s fast path (C7) to reuse without a file read. Trusted only
@@ -540,7 +542,7 @@ pub(crate) fn ensure_daemon_running(app_handle: &tauri::AppHandle, socket_path: 
 /// proof of that (not used by the body), enforced by every caller going
 /// through `ensure_daemon_running` above.
 pub(crate) fn verify_daemon_build(app_handle: &tauri::AppHandle, socket_path: &Path, lifecycle: &MutexGuard<'_, ()>) -> Result<(), String> {
-    use mailvault_core::daemon_ipc::{call, check_build, BuildCheck};
+    use mailvault_core::daemon_ipc::{call, check_build, must_replace_adopted, BuildCheck};
     use std::sync::atomic::Ordering::SeqCst;
     let ino = socket_ino(socket_path);
     if ino != 0 && VERIFIED_SOCKET_INO.load(SeqCst) == ino {
@@ -566,6 +568,16 @@ pub(crate) fn verify_daemon_build(app_handle: &tauri::AppHandle, socket_path: &P
             // lose. If it somehow did, don't cache a mismatched build as verified.
             return Err("daemon build verification raced with another restart".to_string());
         }
+    }
+    let parent = beat.get("parentPid").and_then(|v| v.as_u64());
+    // Only the sandboxed macOS app has grants a daemon can be missing.
+    let sandboxed = cfg!(target_os = "macos") && std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
+    if must_replace_adopted(parent, std::process::id(), sandboxed, REPLACED_ADOPTED.load(SeqCst)) {
+        REPLACED_ADOPTED.store(true, SeqCst);
+        warn!("daemon was not started by this app (parent {parent:?}), so it cannot reach granted folders; restarting it");
+        stop_daemon_locked(lifecycle);
+        ensure_daemon_socket(app_handle, socket_path)?;
+        return verify_daemon_build(app_handle, socket_path, lifecycle);
     }
     VERIFIED_SOCKET_INO.store(socket_ino(socket_path), SeqCst);
     Ok(())

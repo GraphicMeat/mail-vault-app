@@ -1238,6 +1238,53 @@ pub fn all_headers(conn: &Connection, account: &str, mailbox: &str) -> Result<Ve
     Ok(rows.into_iter().filter_map(|s| serde_json::from_str(&s).ok()).collect())
 }
 
+/// How the folder's uids lie: `(lowest, highest, rows)` of the server's own
+/// range, `(rows, rows of the import range)` between and above what a caller
+/// saw last (`low..=high`). Index-only: no row is read.
+pub fn uid_spread(conn: &Connection, account: &str, mailbox: &str, low: i64, high: i64) -> Result<UidSpread, String> {
+    conn.query_row(
+        "SELECT coalesce(min(CASE WHEN uid<?3 THEN uid END), -1),
+                coalesce(max(CASE WHEN uid<?3 THEN uid END), -1),
+                count(CASE WHEN uid<?3 THEN 1 END),
+                count(CASE WHEN uid<?3 AND uid BETWEEN ?4 AND ?5 THEN 1 END),
+                count(CASE WHEN uid>=?3 THEN 1 END)
+         FROM header_cache WHERE account_id=?1 AND mailbox_path=?2",
+        params![account, mailbox, i64::from(crate::message_store::import_uid_floor()), low, high],
+        |r| Ok(UidSpread { lowest: r.get(0)?, highest: r.get(1)?, rows: r.get(2)?, between: r.get(3)?, imports: r.get(4)? }),
+    )
+    .map_err(err)
+}
+
+/// `uid_spread`'s answer. A uid of -1 is a range with no row.
+pub struct UidSpread {
+    pub lowest: i64,
+    pub highest: i64,
+    pub rows: i64,
+    pub between: i64,
+    pub imports: i64,
+}
+
+/// One header row as stored: `(sort_ms, uid, header_json)`, unparsed.
+pub type RawHeader = (i64, i64, String);
+
+/// Up to `limit` header rows of the folder with a uid above `after_uid` and
+/// below `before_uid`, in uid order. For a caller that must not hold the connection for a whole folder:
+/// one page per hold, parsed after it is released.
+pub fn header_page(conn: &Connection, account: &str, mailbox: &str, after_uid: i64, before_uid: i64, limit: usize) -> Result<Vec<RawHeader>, String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT sort_ms, uid, header_json FROM header_cache
+             WHERE account_id=?1 AND mailbox_path=?2 AND uid>?3 AND uid<?4 ORDER BY uid LIMIT ?5",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map(params![account, mailbox, after_uid, before_uid, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+
 /// Every (account, mailbox) the header cache holds rows for — the listing a
 /// consumer that used to walk `email_cache/` for `<account>_<mailbox>` dirs
 /// needs. `account` narrows it when the caller only wants one.
@@ -1262,9 +1309,14 @@ pub fn mailboxes_with_headers(conn: &Connection, account: Option<&str>) -> Resul
 /// headers it was built from. The generation repair's input; it read the
 /// sidecar files before the headers moved in here.
 pub fn message_id_map(conn: &Connection, account: &str, mailbox: &str) -> Result<(HashMap<String, u32>, u64), String> {
+    Ok(message_id_map_of(&all_headers(conn, account, mailbox)?))
+}
+
+/// `message_id_map` over headers already read, in `all_headers`' order.
+pub fn message_id_map_of(headers: &[Value]) -> (HashMap<String, u32>, u64) {
     let mut map = HashMap::new();
     let mut seen = 0u64;
-    for header in all_headers(conn, account, mailbox)? {
+    for header in headers {
         seen += 1;
         // Rows written by the frontend carry `messageId`; ones serialized from
         // `EmailHeader` carry `message_id`.
@@ -1279,7 +1331,7 @@ pub fn message_id_map(conn: &Connection, account: &str, mailbox: &str) -> Result
             map.insert(id, uid);
         }
     }
-    Ok((map, seen))
+    (map, seen)
 }
 
 /// What the sync engine last recorded for this mailbox: the UIDVALIDITY its

@@ -344,9 +344,11 @@ pub(crate) fn repair_generation_for(state: &Arc<DaemonState>, stamp: &AccountSta
         if maildir::read_generation(&mailbox_dir) == Some(uid_validity) {
             return Ok(maildir::GenerationRepair { generation: uid_validity, ..Default::default() });
         }
-        let (id_to_uid, cached) =
-            daemon_custody::with_conn(state, |c| cache::message_id_map(c, account_id, mailbox))
-                .unwrap_or_default();
+        let Some(headers) = daemon_custody::read_headers_unchanged(state, account_id, mailbox).unwrap_or_default() else {
+            info!("maildir_repair_generation: {}/{} — the folder changed while it was read, waiting", account_id, mailbox);
+            return Ok(maildir::GenerationRepair::default());
+        };
+        let (id_to_uid, cached) = cache::message_id_map_of(&headers);
         let total = cached_total.unwrap_or(0);
         if total == 0 || cached < total {
             info!(
@@ -530,7 +532,8 @@ fn rehome_pass(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str, op
     if total == 0 || cached < total {
         return Ok(None);
     }
-    let rows = daemon_custody::with_conn(state, |c| cache::all_headers(c, account_id, mailbox))?;
+    // A folder that changed while it was read is left for the next open.
+    let Some(rows) = daemon_custody::read_headers_unchanged(state, account_id, mailbox)? else { return Ok(None) };
     let protected = daemon_custody::with_conn(state, |c| entries::local_uids(c, account_id, mailbox))?;
     // The daemon holds no account list, and resolving the account's
     // credentials could raise the keychain prompt on a folder open: a Graph

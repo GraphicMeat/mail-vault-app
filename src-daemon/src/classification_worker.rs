@@ -200,30 +200,123 @@ pub(crate) async fn enqueue_for_classification_with_origin(
         let account = account_id.clone();
         tokio::task::spawn_blocking(move || load_emails_with_owners(&state, &account)).await
     };
-    let Ok(Ok((emails, owners))) = read else { return };
-    if emails.is_empty() { return; }
+    let Ok(Ok((emails, owners, marks))) = read else { return };
+    if emails.is_empty() {
+        mark_seen(&state, marks);
+        return;
+    }
     #[cfg(test)]
     enqueue_test_pause::before_enqueue(&state).await;
-    state.classification.enqueue_with_source(state.clone(), origin, owners, emails, tier).await;
+    if state.classification.enqueue_with_source(state.clone(), origin, owners, emails, tier).await.is_some() {
+        mark_seen(&state, marks);
+    }
 }
 
+/// The after-sync enqueue: what this account's folders gained since the last
+/// one. `enqueue_for_classification` reads everything, for the person asking.
+pub(crate) async fn enqueue_new_for_classification(
+    state: Arc<DaemonState>,
+    account_id: &str,
+    tier: classification::QueueTier,
+) {
+    let read = {
+        let state = Arc::clone(&state);
+        let account = account_id.to_string();
+        tokio::task::spawn_blocking(move || load_emails_with_owners(&state, &account)).await
+    };
+    let Ok(Ok((emails, _, marks))) = read else {
+        warn!("[classification] cached-header read failed for {account_id}");
+        return;
+    };
+    if !emails.is_empty() {
+        let count = state.classification.enqueue(account_id, emails, tier).await;
+        info!("[classification] Enqueued {} emails for {} (tier: {:?})", count, account_id, tier);
+    }
+    mark_seen(&state, marks);
+}
+
+type Owners = Vec<(String, Option<crate::imap::NativeHeaderIdentity>)>;
+type Marks = Vec<((String, String), classification::SeenFolder)>;
+
 fn load_emails_with_owners(state: &Arc<DaemonState>, account_id: &str)
-    -> Result<(Vec<classification::EmailForClassification>,
-        Vec<(String, Option<crate::imap::NativeHeaderIdentity>)>), String> {
-    crate::custody::with_conn(state, |conn| {
-        let mut emails = Vec::new();
-        let mut owners = Vec::new();
-        for (_, mailbox) in cache::mailboxes_with_headers(conn, Some(account_id))? {
-            let owner = cache::native_identity(conn, account_id, &mailbox)?;
-            for header in cache::all_headers(conn, account_id, &mailbox)? {
-                let mut email = email_from_header(&header);
-                email.mailbox = mailbox.clone();
-                emails.push(email);
+    -> Result<(Vec<classification::EmailForClassification>, Owners, Marks), String> {
+    let mailboxes: Vec<String> = crate::custody::with_conn(state, |conn| cache::mailboxes_with_headers(conn, Some(account_id)))?
+        .into_iter()
+        .map(|(_, mailbox)| mailbox)
+        .collect();
+    // The owners are sampled before the rows; the enqueue gate compares them
+    // again, so a folder that changed hands while it was read is refused.
+    let mut owners = Vec::new();
+    for mailbox in &mailboxes {
+        let owner = crate::custody::with_conn(state, |conn| cache::native_identity(conn, account_id, mailbox))?;
+        owners.push((mailbox.clone(), owner));
+    }
+    let (emails, marks) = unseen_emails(state, account_id, &mailboxes)?;
+    Ok((emails, owners, marks))
+}
+
+/// The headers no after-sync enqueue has looked at, and the marks to record
+/// with `mark_seen` once they are queued. New mail lands above the highest uid
+/// seen and a backfill below the lowest, so only those are read. Rows that
+/// appear between the two have the folder read again; rows that only went away
+/// need no read at all.
+/// ponytail: one row gone and one filled in between two syncs keeps that
+/// number; it is picked up by the next daemon run.
+fn unseen_emails(state: &Arc<DaemonState>, account_id: &str, mailboxes: &[String])
+    -> Result<(Vec<classification::EmailForClassification>, Marks), String> {
+    let floor = i64::from(mailvault_core::message_store::import_uid_floor());
+    let mut emails = Vec::new();
+    let mut marks = Vec::new();
+    for mailbox in mailboxes {
+        let key = (account_id.to_string(), mailbox.clone());
+        let seen = state.classification.seen.lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned();
+        let (low, high) = seen.as_ref().map_or((-1, -1), |s| (s.lowest, s.highest));
+        let (owner, now) = crate::custody::with_conn(state, |conn| {
+            Ok((cache::native_identity(conn, account_id, mailbox)?, cache::uid_spread(conn, account_id, mailbox, low, high)?))
+        })?;
+        let seen = seen.filter(|s| s.owner == owner && s.highest >= 0 && now.between <= s.rows);
+        // The uid ranges to read, both ends excluded.
+        let mut ranges = Vec::new();
+        match &seen {
+            None => ranges.push((-1, i64::MAX)),
+            Some(s) => {
+                if now.lowest >= 0 && now.lowest < s.lowest {
+                    ranges.push((-1, s.lowest));
+                }
+                if now.highest > s.highest {
+                    ranges.push((s.highest, floor));
+                }
+                if now.imports > s.imports {
+                    ranges.push((floor - 1, i64::MAX));
+                }
             }
-            owners.push((mailbox, owner));
         }
-        Ok((emails, owners))
-    })
+        for (after, before) in ranges {
+            emails.extend(mailbox_emails(state, account_id, mailbox, after, before)?);
+        }
+        marks.push((key, classification::SeenFolder {
+            owner, lowest: now.lowest, highest: now.highest, rows: now.rows, imports: now.imports,
+        }));
+    }
+    Ok((emails, marks))
+}
+
+fn mark_seen(state: &DaemonState, marks: Marks) {
+    state.classification.seen.lock().unwrap_or_else(|p| p.into_inner()).extend(marks);
+}
+
+/// One folder's cached headers as classification input, tagged with the folder
+/// so the snapshot records the right one.
+fn mailbox_emails(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, after: i64, before: i64)
+    -> Result<Vec<classification::EmailForClassification>, String> {
+    Ok(crate::custody::read_headers_between(state, account_id, mailbox, after, before)?
+        .iter()
+        .map(|header| {
+            let mut email = email_from_header(header);
+            email.mailbox = mailbox.to_string();
+            email
+        })
+        .collect())
 }
 
 /// Every cached header this account has, across every mailbox, as
@@ -234,19 +327,14 @@ fn load_emails_all_mailboxes(
     state: &Arc<DaemonState>,
     account_id: &str,
 ) -> Vec<classification::EmailForClassification> {
-    let read = crate::custody::with_conn(state, |conn| {
-        let mut out = Vec::new();
-        for (_, mailbox) in cache::mailboxes_with_headers(conn, Some(account_id))? {
-            for header in cache::all_headers(conn, account_id, &mailbox)? {
-                let mut email = email_from_header(&header);
-                // Tag each email with its mailbox so the snapshot records the
-                // correct folder.
-                email.mailbox = mailbox.clone();
-                out.push(email);
+    let read = crate::custody::with_conn(state, |conn| cache::mailboxes_with_headers(conn, Some(account_id)))
+        .and_then(|mailboxes| {
+            let mut out = Vec::new();
+            for (_, mailbox) in mailboxes {
+                out.extend(mailbox_emails(state, account_id, &mailbox, -1, i64::MAX)?);
             }
-        }
-        Ok(out)
-    });
+            Ok(out)
+        });
     match read {
         Ok(emails) => emails,
         Err(e) => {
@@ -415,6 +503,8 @@ async fn run_classification_worker(
                     state.classification.queued_ids.lock().await.clear();
                     queue.clear();
                     state.classification.persist_queue_locked(&queue);
+                    // The dropped mail is queued again by the next sync, as before.
+                    state.classification.seen.lock().unwrap_or_else(|p| p.into_inner()).clear();
                     0
                 };
                 let mut progress = state.classification.progress.lock().await;
@@ -1012,6 +1102,64 @@ mod tests {
         assert_eq!((after.source.clone(), after.category.as_str()), (classification::ClassificationSource::LocalRule, "promotional"));
 
         worker.abort();
+        let _ = std::fs::remove_dir_all(&mail_dir);
+        let _ = std::fs::remove_dir_all(&app_dir);
+    }
+
+    /// After a sync only the rows it added are read: reading the account again
+    /// every time kept the custody lock busy without end on a large mailbox.
+    #[test]
+    fn a_refresh_reads_only_what_the_last_one_has_not_seen() {
+        let mail_dir = scratch("unseen-mail");
+        let app_dir = scratch("unseen-app");
+        let state = DaemonState::for_test(mail_dir.clone(), app_dir.clone(), true);
+        let save = |uids: &[u32]| {
+            let emails: Vec<_> = uids.iter().map(|uid| json!({"uid": uid, "messageId": format!("<m{uid}@t>"), "date": "2026-08-01T00:00:00Z"})).collect();
+            crate::custody::with_conn(&state, |c| {
+                mailvault_core::custody::cache::save_headers(c, "acc1", "INBOX", &json!({"emails": emails}).to_string())
+            })
+            .unwrap();
+        };
+        let read = || {
+            let (emails, marks) = unseen_emails(&state, "acc1", &["INBOX".to_string()]).unwrap();
+            let mut uids: Vec<u64> = emails.iter().map(|e| e.uid).collect();
+            uids.sort();
+            (uids, marks)
+        };
+
+        save(&[5, 6]);
+        let (uids, marks) = read();
+        assert_eq!(uids, [5, 6]);
+        assert_eq!(read().0, [5, 6], "nothing is marked until the enqueue went through");
+        mark_seen(&state, marks);
+
+        assert_eq!(read().0, [0u64; 0], "a sync that brought nothing reads nothing");
+        save(&[7]);
+        let (uids, marks) = read();
+        assert_eq!(uids, [7], "new mail only");
+        mark_seen(&state, marks);
+        // Older mail a backfill adds below the oldest seen: only that.
+        save(&[2]);
+        let (uids, marks) = read();
+        assert_eq!(uids, [2]);
+        mark_seen(&state, marks);
+
+        // An imported message sits in its own uid range, far above the
+        // server's: it must not hide the server mail that arrives after it.
+        let imported = mailvault_core::message_store::import_uid_floor() + 1;
+        save(&[imported]);
+        let (uids, marks) = read();
+        assert_eq!(uids, [u64::from(imported)]);
+        mark_seen(&state, marks);
+        save(&[8]);
+        let (uids, marks) = read();
+        assert_eq!(uids, [8]);
+        mark_seen(&state, marks);
+
+        // A row filled in between two seen ones: the folder is read again.
+        save(&[4]);
+        assert_eq!(read().0, [2, 4, 5, 6, 7, 8, u64::from(imported)]);
+
         let _ = std::fs::remove_dir_all(&mail_dir);
         let _ = std::fs::remove_dir_all(&app_dir);
     }

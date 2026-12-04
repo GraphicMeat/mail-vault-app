@@ -453,6 +453,9 @@ async fn run_imap_backup_inner(
     // The server's words for the last message that could not be fetched. A
     // count alone leaves the user with "something failed" and nowhere to look.
     let mut last_message_error: Option<String> = None;
+    // Folders that could not be listed: nothing of theirs was fetched.
+    let mut unlisted = 0usize;
+    let mut first_unlisted: Option<String> = None;
 
     info!(
         "backup: starting for {} ({} selectable folders)",
@@ -490,12 +493,16 @@ async fn run_imap_backup_inner(
             total_errors += outcome.errors;
             total_ext_failures += outcome.external_failures;
             bandwidth_limited |= outcome.bandwidth_limited;
+            if let Some(why) = outcome.unlisted {
+                unlisted += 1;
+                first_unlisted.get_or_insert(why);
+            }
             if outcome.last_error.is_some() {
                 last_message_error = outcome.last_error;
             }
             completed_folders =
                 contiguous_completed_checkpoint(ctx.skip_folders, &done).min(total_folders);
-            let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+            let counters = RunCounters { backed_up: total_backed_up, errors: total_errors + unlisted, ext_failures: total_ext_failures };
             (ctx.on_progress)(counters.folder_progress(account_id, outcome.mailbox, total_folders, completed_folders));
         })
         .await?;
@@ -505,14 +512,24 @@ async fn run_imap_backup_inner(
         }
     }
 
+    // Not one folder could be read: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == done.len() {
+        return Err(first_unlisted.unwrap_or_default());
+    }
+
     // Built here rather than inline in the `BackupResult` below, so the
     // terminal frame and the return value carry the same words — the frame
     // is the only one of the two JS ever sees (Task 7a/7b).
     let error_message = if bandwidth_limited {
         Some("Daily download limit reached for this provider. Backup stopped — it will pick up where it left off after the limit resets (usually within 1 hour, up to 24 hours).".to_string())
     } else {
-        partial_error_message(total_errors, total_backed_up, last_message_error.as_deref())
+        let messages = partial_error_message(total_errors, total_backed_up, last_message_error.as_deref());
+        match (first_unlisted, messages) {
+            (Some(folder), Some(messages)) => Some(format!("{folder}. {messages}")),
+            (folder, messages) => folder.or(messages),
+        }
     };
+    let total_errors = total_errors + unlisted;
 
     // Emit final completion/cancelled event (single event per account). Now
     // carries the same completion data (`cancelled`, `external_copy_*`,
@@ -586,6 +603,8 @@ struct ImapFolderOutcome {
     external_failures: usize,
     bandwidth_limited: bool,
     last_error: Option<String>,
+    /// Why this folder could not be listed. The run goes on without it.
+    unlisted: Option<String>,
 }
 
 async fn backup_imap_folder(
@@ -605,6 +624,7 @@ async fn backup_imap_folder(
             external_failures: 0,
             bandwidth_limited: false,
             last_error: None,
+            unlisted: None,
         });
     }
     // The daily limit, before this folder's listing (a 100k-message All Mail
@@ -625,22 +645,43 @@ async fn backup_imap_folder(
                 external_failures: 0,
                 bandwidth_limited: false,
                 last_error: None,
+                unlisted: None,
             });
         }
     }
-    let server_flags = {
-        let mut guard = pool.get_background(account).await?;
-        let result = imap::bounded(
-            &format!("UID FETCH 1:* {mailbox}"),
-            600,
-            imap::search_all_uid_flags(&mut guard.session, &mailbox),
-        )
+    // Read-only, so a socket that died is asked again on a new one.
+    let listed = pool
+        .run_read(account, false, |mut session| {
+            let path = mailbox.clone();
+            async move {
+                let flags = imap::bounded(
+                    &format!("UID FETCH 1:* {path}"),
+                    600,
+                    imap::search_all_uid_flags(&mut session, &path),
+                )
+                .await?;
+                Ok((flags, session, Some(path)))
+            }
+        })
         .await;
-        match &result {
-            Ok(_) => pool.return_background(account, guard).await,
-            Err(_) => pool.discard(account, guard).await,
+    let server_flags = match listed {
+        Ok(flags) => flags,
+        // One folder the server will not give up must not cost the folders
+        // listed after it.
+        Err(e) => {
+            warn!("backup: {}: not listed, going on with the next folder: {}", mailbox, e);
+            return Ok(ImapFolderOutcome {
+                index,
+                unlisted: Some(format!("{mailbox} was not backed up: {e}")),
+                mailbox,
+                completed: false,
+                backed_up: 0,
+                errors: 0,
+                external_failures: 0,
+                bandwidth_limited: false,
+                last_error: None,
+            });
         }
-        result?
     };
     let server_uids = server_flags.iter().map(|(uid, _)| *uid).collect::<Vec<_>>();
     let local_uids = {
@@ -694,6 +735,7 @@ async fn backup_imap_folder(
         external_failures: 0,
         bandwidth_limited: false,
         last_error: None,
+        unlisted: None,
     };
     if !missing.is_empty() {
         let archived = archive::run_with_backup_config(
@@ -1787,22 +1829,26 @@ async fn get_imap_backup_status(
                 continue;
             }
 
-            let server_uids = {
-                let mut guard = pool.get_background(account).await?;
-                let r = imap::bounded(
-                    &format!("UID SEARCH {}", mbox.path),
-                    60,
-                    imap::search_all_uids(&mut guard.session, &mbox.path, false),
-                )
-                .await;
-                // A failed command can leave unread bytes on the session — never re-pool it.
-                match &r {
-                    Ok(_) => pool.return_background(account, guard).await,
-                    Err(_) => pool.discard(account, guard).await,
-                }
-                r.unwrap_or_default()
-            };
-            let sc = server_uids.len();
+            // The count the SELECT answers with: listing every message to count
+            // them took longer than its bound on a 100k-message All Mail.
+            let sc = pool
+                .run_read(account, false, |mut session| {
+                    let path = mbox.path.clone();
+                    async move {
+                        let what = format!("SELECT {path}");
+                        match imap::bounded(&what, 60, imap::check_mailbox_status(&mut session, &path, false)).await {
+                            Ok((exists, ..)) => Ok((exists as usize, session, Some(path))),
+                            // The server's own answer: nothing there to back up.
+                            Err(e) if imap::select_refused(&e, &path) => Ok((0, session, None)),
+                            Err(e) => Err(e),
+                        }
+                    }
+                })
+                .await
+                .map_err(|e| {
+                    warn!("backup status: {}: {}", mbox.path, e);
+                    format!("errors.backupFolderUnreadable: {}", mbox.path)
+                })?;
 
             let status = build_folder_status(
                 &mbox.path, &mbox.name, sc,

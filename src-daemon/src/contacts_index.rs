@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tracing::{info, warn};
 
+/// Header rows the cold build reads per hold of the custody lock.
+const COLD_BUILD_PAGE: usize = 200;
+
 /// A single contact record persisted per account.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ContactEntry {
@@ -346,21 +349,33 @@ impl ContactsState {
         }
 
         let mut total = 0usize;
-        let read = self.with_db(|conn| -> Result<Vec<(String, Vec<CachedHeader>)>, String> {
-            let mailboxes = mailvault_core::custody::cache::mailboxes_with_headers(conn, Some(account_id))?;
-            let mut by_mailbox: Vec<(String, Vec<CachedHeader>)> = Vec::new();
-            for (_, mailbox) in mailboxes {
-                if is_excluded_mailbox(&mailbox) {
-                    continue;
+        // A page per hold, parsed outside it: this runs when the People page is
+        // first asked, and an account's whole cache in one hold stalled every
+        // other request for as long as the read took.
+        let read = self
+            .with_db(|conn| mailvault_core::custody::cache::mailboxes_with_headers(conn, Some(account_id)))
+            .map(|mailboxes| -> Result<Vec<(String, Vec<CachedHeader>)>, String> {
+                let mut by_mailbox: Vec<(String, Vec<CachedHeader>)> = Vec::new();
+                for (_, mailbox) in mailboxes? {
+                    if is_excluded_mailbox(&mailbox) {
+                        continue;
+                    }
+                    let mut headers = Vec::new();
+                    let mut after = -1i64;
+                    loop {
+                        let page = self
+                            .with_db(|conn| mailvault_core::custody::cache::header_page(conn, account_id, &mailbox, after, i64::MAX, COLD_BUILD_PAGE))
+                            .ok_or("custody store closed")??;
+                        // Let a waiting request in: the mutex is not fair.
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                        let Some(last) = page.last() else { break };
+                        after = last.1;
+                        headers.extend(page.iter().filter_map(|(_, _, json)| serde_json::from_str::<CachedHeader>(json).ok()));
+                    }
+                    by_mailbox.push((mailbox, headers));
                 }
-                let headers = mailvault_core::custody::cache::all_headers(conn, account_id, &mailbox)?
-                    .into_iter()
-                    .filter_map(|v| serde_json::from_value::<CachedHeader>(v).ok())
-                    .collect::<Vec<_>>();
-                by_mailbox.push((mailbox, headers));
-            }
-            Ok(by_mailbox)
-        });
+                Ok(by_mailbox)
+            });
         // Ingesting takes `inner`, which `with_db` must not be holding when it
         // does — the read above finishes first for that reason.
         match read {

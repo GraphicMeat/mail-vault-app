@@ -1,7 +1,7 @@
 //! `sync.*` RPCs answered by `server::route_inline`: start a sync and wait on
 //! or read its ticket, the IDLE watchers, and the change feed they push into.
 use crate::classification;
-use crate::classification_worker::enqueue_for_classification;
+use crate::classification_worker::enqueue_new_for_classification;
 use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
 use crate::sync_engine;
@@ -76,7 +76,7 @@ pub(crate) async fn handle_sync_now(state: Arc<DaemonState>, params: Value, id: 
             // Auto-trigger heuristic classification after successful sync (if enabled)
             if auto_classify {
                 info!("[sync] Enqueuing post-sync classification for {}", account_id);
-                enqueue_for_classification(Arc::clone(&state), &account_id, classification::QueueTier::New).await;
+                enqueue_new_for_classification(Arc::clone(&state), &account_id, classification::QueueTier::New).await;
             }
         }
 

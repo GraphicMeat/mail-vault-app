@@ -216,7 +216,11 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                 }
               } catch (e) {
                 console.error('Backup status check failed:', e);
-                setBackupStatusError(e?.message || 'Could not verify backup coverage for this account.');
+                // The daemon answers with a catalog key, with the folder it is about
+                // after a colon; Tauri rejects with the bare string.
+                const why = String(e?.message || e || '');
+                const [, key, folder] = why.match(/^(errors\.[\w.]+)(?:: (.*))?$/) || [];
+                setBackupStatusError(key ? tr(key, { folder: decodeImapUtf7(folder || '') }) : why || 'Could not verify backup coverage for this account.');
               } finally {
                 setLoadingStatus(false);
               }

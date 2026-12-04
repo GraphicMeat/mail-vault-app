@@ -955,6 +955,17 @@ fn guessed_special_use(path: &str) -> Option<String> {
     None
 }
 
+/// Whether `error` is the server refusing to SELECT `mailbox` (a tagged NO or
+/// BAD): the folder is not there to read. A SELECT on a connection that died is
+/// not this.
+pub fn select_refused(error: &str, mailbox: &str) -> bool {
+    let head = format!("SELECT {mailbox} failed: ");
+    error.find(&head).is_some_and(|at| {
+        let rest = &error[at + head.len()..];
+        rest.starts_with("no response") || rest.starts_with("bad response")
+    })
+}
+
 /// Select a mailbox and return its status
 pub async fn select_mailbox(session: &mut ImapSession, mailbox: &str) -> Result<Mailbox, String> {
     let mbox = session

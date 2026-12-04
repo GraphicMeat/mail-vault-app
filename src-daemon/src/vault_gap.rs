@@ -452,18 +452,6 @@ impl Tally {
     }
 }
 
-/// Whether `error` is the server refusing to SELECT `mailbox` (a tagged NO
-/// or BAD): the folder is not there to fetch from, so trying its other uids
-/// would only log in again for each. A SELECT on a connection that died is
-/// not this.
-fn select_refused(error: &str, mailbox: &str) -> bool {
-    let head = format!("SELECT {mailbox} failed: ");
-    error.find(&head).is_some_and(|at| {
-        let rest = &error[at + head.len()..];
-        rest.starts_with("no response") || rest.starts_with("bad response")
-    })
-}
-
 /// Everything one save needs for its fetches.
 struct Save {
     state: Arc<DaemonState>,
@@ -498,7 +486,7 @@ impl Save {
         let mut rest = rest.to_vec();
         let probe = self.fetch(mailbox, vec![first]).await?;
         if probe.errors > 0 && !probe.bandwidth_limited {
-            if probe.last_error.as_deref().is_some_and(|e| select_refused(e, mailbox)) {
+            if probe.last_error.as_deref().is_some_and(|e| mailvault_core::imap::select_refused(e, mailbox)) {
                 warn!("[vault_gap] {}: {mailbox} refused, {} messages left for a later save", self.account_id, missing.len());
                 tally.errors += missing.len();
                 tally.last_error = probe.last_error;

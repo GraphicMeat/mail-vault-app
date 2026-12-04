@@ -146,6 +146,15 @@ pub fn check_build(ours: &str, theirs: Option<&str>, already_restarted: bool) ->
     }
 }
 
+/// Whether the running daemon must be replaced by one this app spawns. A
+/// sandboxed app's grants for a folder outside its container (the backup
+/// folder, a moved vault) reach its own child only: a daemon left running by an
+/// earlier app instance answers "Operation not permitted" for them. Once per
+/// app run, as the build check is.
+pub fn must_replace_adopted(parent_pid: Option<u64>, app_pid: u32, sandboxed: bool, already_replaced: bool) -> bool {
+    sandboxed && !already_replaced && parent_pid != Some(u64::from(app_pid))
+}
+
 pub fn parse_event(line: &str) -> Option<(String, Value)> {
     let v: Value = serde_json::from_str(line).ok()?;
     if v.get("method")?.as_str()? != "event" {
@@ -253,6 +262,19 @@ mod tests {
         assert_eq!(check_build("abc", Some("old"), false), BuildCheck::Restart);
         assert_eq!(check_build("abc", None, false), BuildCheck::Restart, "a daemon too old to report a build id");
         assert_eq!(check_build("abc", Some("old"), true), BuildCheck::Accept);
+    }
+
+    /// A sandboxed app's folder grants reach the daemon it spawns, not one it
+    /// finds already running: that one was refused the backup folder with
+    /// "Operation not permitted" after the app that started it was gone.
+    #[test]
+    fn a_sandboxed_app_replaces_a_daemon_it_did_not_spawn_once() {
+        assert!(must_replace_adopted(Some(1), 500, true, false), "an orphan, adopted by launchd");
+        assert!(must_replace_adopted(Some(499), 500, true, false), "another app instance's child");
+        assert!(must_replace_adopted(None, 500, true, false), "a daemon that cannot say who spawned it");
+        assert!(!must_replace_adopted(Some(500), 500, true, false), "our own child");
+        assert!(!must_replace_adopted(Some(1), 500, false, false), "no sandbox, no grant to miss");
+        assert!(!must_replace_adopted(Some(1), 500, true, true), "never a restart loop");
     }
 
     #[test]
