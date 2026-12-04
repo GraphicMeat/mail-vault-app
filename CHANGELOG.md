@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.26.1] - 2026-12-04
+
 - Fixed: on a large mailbox, above all with the vault on an external drive, the app could stop answering for minutes after a sync, because sorting new mail into categories read every cached message of the account while everything else waited. It now reads only what the sync added, and the first read after a start no longer holds up everything else.
 - Fixed: one folder the server would not open, such as a Gmail label called Outbox, ended the whole backup, and the folders after it were never fetched. The backup now goes on to the next folder and says which one it left out.
 - Fixed: Verify backup coverage could count a very large folder, such as Gmail's All Mail, as empty when reading it took too long. It now asks the server for each folder's count, and says so instead of showing a figure when a folder cannot be read.
