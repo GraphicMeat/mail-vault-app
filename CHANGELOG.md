@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: on macOS the main window no longer has a separate title bar strip: the window buttons sit in the sidebar's top row next to the sidebar button. On Windows the app draws its own title bar in the app's colours, with minimize, maximize and close on the right.
+
 ## [2.26.1] - 2026-12-04
 
 - Fixed: on a large mailbox, above all with the vault on an external drive, the app could stop answering for minutes after a sync, because sorting new mail into categories read every cached message of the account while everything else waited. It now reads only what the sync added, and the first read after a start no longer holds up everything else.

@@ -14,6 +14,7 @@ import { watchTextAppearance } from './utils/appFont';
 import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
 import './styles/index.css';
 import './features/blitz';
+import { WindowCaption } from './components/WindowCaption';
 
 const isComposeWindow = new URLSearchParams(window.location.search).has('compose');
 const isOriginalWindow = new URLSearchParams(window.location.search).has('original');
@@ -148,6 +149,13 @@ if (import.meta.env.VITE_E2E === '1') {
 if (navigator.platform?.startsWith('Mac') || navigator.userAgent?.includes('Mac')) {
   document.documentElement.classList.add('platform-mac');
 }
+// The main window draws into its title bar: on macOS the traffic lights float
+// over the sidebar's top row (titleBarStyle Overlay), on Windows the app draws
+// its own caption strip (decorations:false). Pop-out windows keep the native frame.
+const isFramelessMain = !isAuxiliaryWindow && !!window.__TAURI_INTERNALS__;
+const isWindowsMain = isFramelessMain && navigator.userAgent?.includes('Windows');
+if (isFramelessMain) document.documentElement.classList.add('main-window');
+if (isWindowsMain) document.documentElement.classList.add('platform-win');
 
 // tauri.conf.json sets dragDropEnabled:false so Finder drops reach the page as HTML5
 // drag events — Tauri's native handler otherwise swallows them (tauri-runtime-wry
@@ -255,6 +263,8 @@ function SplashDismisser({ children }) {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    {/* Outside the error boundary: a crashed page must still be movable and closable. */}
+    {isWindowsMain && <WindowCaption />}
     <ErrorBoundary>
       {/* reducedMotion="user" makes every framer-motion animation in the app
           honour the OS "Reduce motion" setting — transforms and scales are

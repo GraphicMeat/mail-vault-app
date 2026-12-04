@@ -1,0 +1,33 @@
+/* The main window draws into its own title bar (see main.jsx).
+   macOS: titleBarStyle Overlay, trafficLightPosition x 16 / y 30 (tauri.conf.json).
+   AppKit keeps the buttons 9px above that y, so they span x 16-76, y 21-35:
+   centred on the sidebar's 56px top row.
+   Windows: decorations off, WindowCaption draws a 32px strip with the buttons. */
+
+html.platform-mac.main-window .sidebar-header,
+html.platform-mac.main-window [data-sidebar-density="compact"] .sidebar-header { min-height: 56px; padding-left: 88px; }
+html.platform-mac.main-window .sidebar-brand { display: none; }
+html.platform-mac.main-window .sidebar-header-tools { flex: 1; }
+html.platform-mac.main-window .sidebar-collapse-toggle { order: -1; margin-right: auto; }
+/* The collapsed rail widens to hold the lights, which sit above its first button. */
+html.platform-mac.main-window .sidebar-collapsed-rail { width: 92px; }
+html.platform-mac.main-window .sidebar-rail-header { padding-top: 40px; }
+html.platform-mac.main-window .app-banners > :first-child { padding-left: 92px; }
+html.platform-mac.main-window .onboarding-content { padding-top: 40px; }
+
+:root { --window-caption-h: 32px; }
+.window-caption {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2147483000;
+  height: var(--window-caption-h); display: flex; justify-content: flex-end;
+  background: var(--mail-surface); border-bottom: 1px solid var(--mail-border);
+  user-select: none;
+}
+.window-caption-btn {
+  width: 46px; height: 100%; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--mail-text); background: transparent; border: 0; border-radius: 0;
+}
+.window-caption-btn:hover { background: var(--mail-surface-hover); }
+.window-caption-close:hover { background: #c42b1c; color: #fff; }
+html.platform-win #root { padding-top: var(--window-caption-h); }
+html.platform-win .h-screen { height: calc(100vh - var(--window-caption-h)); }
+html.platform-win .onboarding-page { height: calc(100dvh - var(--window-caption-h)); }

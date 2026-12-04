@@ -23,7 +23,8 @@
         "title": "MailVault",
         "center": true,
         "decorations": true,
-        "titleBarStyle": "Transparent",
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 16, "y": 30 },
         "hiddenTitle": true,
         "dragDropEnabled": true
       }

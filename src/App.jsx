@@ -690,6 +690,9 @@ function App() {
     <>
     <div className="h-screen bg-mail-bg flex flex-col overflow-clip">
       {/* Storage folder unreachable — blocks sync, so it sits above everything */}
+      {/* On macOS the traffic lights float over this window's top-left corner;
+          app-banners keeps a banner's text clear of them. */}
+      <div className="app-banners">
       <VaultAlertBanner />
       <PortableDriveBanner />
       {/* No internet. Below the vault banner: an unplugged drive is the worse
@@ -697,6 +700,7 @@ function App() {
       <OfflineBanner />
       {/* Outlook accounts still on Graph: IMAP works now and is the better way. */}
       <GraphImapBanner onSwitch={(accountId) => openSettings({ tab: 'accounts', accountId, section: 'connection' })} />
+      </div>
       {/* overflow-CLIP, not hidden: an overflow-hidden box is still a scroll
           container, and WebKit scrolls one sideways to reveal a text selection.
           With no scrollbar the offset sticks and the sidebar and list end up

@@ -730,7 +730,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     return (
       <div className="sidebar-collapsed-rail w-14 h-full bg-mail-surface border-r border-mail-border flex flex-col items-center relative">
         {/* Expand button */}
-        <div data-tauri-drag-region className="w-full py-3 flex justify-center border-b border-mail-border flex-shrink-0">
+        <div data-tauri-drag-region className="sidebar-rail-header w-full py-3 flex justify-center border-b border-mail-border flex-shrink-0">
           <Button variant="ghost" icon size="md"
             onClick={toggleSidebarCollapsed}
             title={t('sidebar.expandSidebar')}
@@ -1042,7 +1042,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           <Button variant="ghost" icon size="sm" onClick={onOpenSettings} title={t('sidebar.settings')} aria-label={t('sidebar.settings')} data-testid="open-settings">
             <Settings size={16} />
           </Button>
-          <Button variant="ghost" icon size="sm" onClick={toggleSidebarCollapsed} title={t('sidebar.collapseSidebar')}>
+          <Button variant="ghost" icon size="sm" className="sidebar-collapse-toggle" onClick={toggleSidebarCollapsed} title={t('sidebar.collapseSidebar')}>
             <PanelLeftClose size={16} />
           </Button>
         </div>
