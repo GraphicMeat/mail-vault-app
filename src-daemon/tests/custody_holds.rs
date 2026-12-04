@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-const WHOLE_FOLDER_READS: [&str; 15] = [
+const WHOLE_FOLDER_READS: [&str; 19] = [
     "cache::all_headers(",
     "cache::message_id_map(",
     // Every entry of an account; `crate::custody::read_account_entries` pages it.
@@ -36,6 +36,16 @@ const WHOLE_FOLDER_READS: [&str; 15] = [
     // Every uid of a folder in one hold, for a sync; read a page per hold.
     "require_db(|conn| mailvault_core::custody::cache::uid_set(",
     "with_db(|conn| mailvault_core::custody::cache::uid_set(",
+    // A sync's coverage read and walk end took the folder's uids in the hold
+    // that checked its owner; `held_uids` pages them, the owner checked in each.
+    "cache::uid_set(conn, &self.account, &self.mailbox)",
+    // A folder's uids in one hold for an import's or upload's row reader, a
+    // refresh's before/after compare, and a Graph walk's baseline;
+    // `crate::custody::cached_uid_set` pages them.
+    "with_conn(state, |c| cache::uid_set(c, account, mailbox))",
+    "cache::uid_set(conn, &account_id, &mailbox)",
+    // Whether a folder's cache is empty needs one row, not all of them.
+    "cache::uid_set(conn, &id, &mailbox)",
 ];
 
 fn offenders(dir: &Path, found: &mut Vec<String>) {

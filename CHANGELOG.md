@@ -10,6 +10,10 @@
 - Fixed: in a reply or a new message, selecting text and saving a link in the link box sent the email instead of linking the text. Save now only adds the link, and Enter in the link's address field saves it too.
 - Changed: Settings > Accounts has a Devices tab for setting up the mobile app and moving to another computer, instead of both sitting under the account list. The Order tab is gone: drag accounts in the Accounts tab's list to reorder them.
 - Fixed: in Settings > Accounts, an account's Profile, Aliases, Connection and Advanced tabs had no padding, so their content ran against the pane's left edge.
+- Fixed: search and the message list no longer freeze while the search index is being compacted.
+- Fixed: removing cached copies, syncing a large JMAP folder, deleting a large message, saving and adopting drafts, and importing or uploading into a big folder no longer hold other mail actions up while they read or write files.
+- Fixed: saving two drafts at the same moment no longer fails one of them.
+- Fixed: a JMAP backup goes on past a folder whose messages cannot be read and names it, and an Outlook backup the server turns away as busy is retried as a whole run.
 
 ## [2.27.0] - 2026-12-09
 

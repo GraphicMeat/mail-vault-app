@@ -389,8 +389,8 @@ pub(crate) async fn cached_uids(state: &Arc<DaemonState>, account_id: &str, mail
     let state = Arc::clone(state);
     let account_id = account_id.to_owned();
     let mailbox = mailbox.to_owned();
-    blocking(move || crate::custody::with_conn(&state, |conn|
-        mailvault_core::custody::cache::uid_set(conn, &account_id, &mailbox))).await?
+    // A before/after compare that only decides a repaint: a page per hold.
+    blocking(move || crate::custody::cached_uid_set(&state, &account_id, &mailbox)).await?
 }
 
 pub(crate) async fn source(state: &Arc<DaemonState>, origin: &Origin, mailbox: &str)

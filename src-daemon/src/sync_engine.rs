@@ -1787,6 +1787,9 @@ pub(crate) struct WalkPrune {
     pub baseline: HashSet<u32>,
     /// Uids the op journal owes a delete or move: not this walk's to remove.
     pub protect: HashSet<u32>,
+    /// When `baseline` was read (ms): a row written since is newer than the
+    /// walk that judges it gone, and stays.
+    pub asked_at: i64,
 }
 
 #[derive(Clone)]
@@ -1886,17 +1889,29 @@ impl CacheCtx {
     /// Coverage and its owner are one custody read, including before zero-work exits.
     /// An empty provider listing needs only metadata, never a UID-set scan.
     fn listed_cache_uids(&self, seed: &NativeBatchSeed, listed: &imap::NativeHeaderIdentity, read_uids: bool) -> Result<HashSet<u32>, String> {
-        self.with_db(|conn| {
+        self.listed_cache_uids_in(seed, listed, read_uids, crate::custody::UID_PAGE, crate::custody::pause)
+    }
+
+    fn listed_cache_uids_in(&self, seed: &NativeBatchSeed, listed: &imap::NativeHeaderIdentity, read_uids: bool, page: usize, between: impl FnMut(std::time::Duration)) -> Result<HashSet<u32>, String> {
+        let owned_by_listed = self.with_db(|conn| {
             let current = mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox)?;
             if serde_json::json!(current) != seed.expected && current.as_ref() != Some(listed) {
                 return Err("errors.bulkIdentityChanged".into());
             }
-            if read_uids && current.as_ref() == Some(listed) {
-                mailvault_core::custody::cache::uid_set(conn, &self.account, &self.mailbox)
-            } else {
-                Ok(HashSet::new())
+            Ok(current.as_ref() == Some(listed))
+        })?.ok_or("errors.bulkIdentityUncertain")?;
+        if !read_uids || !owned_by_listed {
+            return Ok(HashSet::new());
+        }
+        // A page per hold, the owner checked in each: a page read under another
+        // owner says nothing about this listing.
+        self.held_uids(page, between, |f| self.with_db(|conn| {
+            let current = mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox)?;
+            if current.as_ref() != Some(listed) {
+                return Err("errors.bulkIdentityChanged".into());
             }
-        })?.ok_or_else(|| "errors.bulkIdentityUncertain".into())
+            f(conn)
+        }))?.ok_or_else(|| "errors.bulkIdentityUncertain".into())
     }
 
     pub(crate) fn write_bound_headers(&self, headers: &[ImapEmailHeader], seed: &NativeBatchSeed, validity: Option<u32>) -> Result<(), String> {
@@ -1922,30 +1937,44 @@ impl CacheCtx {
     /// no vault copy, no custody stamp. Returns the uids removed.
     pub(crate) fn finish_native_walk(&self, seed: &NativeBatchSeed, listed: &HashSet<u32>,
         unwritten: &HashSet<u32>, prune: Option<&WalkPrune>) -> Result<Vec<u32>, String> {
+        self.finish_native_walk_in(seed, listed, unwritten, prune, (crate::custody::UID_PAGE, PRUNE_CHUNK), crate::custody::pause)
+    }
+
+    /// `finish_native_walk` in units: the folder's uids a page per hold, then
+    /// the prune a chunk per hold, the owner checked in every hold. Not a
+    /// snapshot and need not be: a row written since the baseline was read is
+    /// spared by the delete itself (`remove_headers_written_by`).
+    fn finish_native_walk_in(&self, seed: &NativeBatchSeed, listed: &HashSet<u32>,
+        unwritten: &HashSet<u32>, prune: Option<&WalkPrune>, (page, chunk): (usize, usize), mut between: impl FnMut(std::time::Duration)) -> Result<Vec<u32>, String> {
         let _permit = self.commit()?;
         if prune.is_some() { self.vault_open()?; }
-        let gone = self.require_db(|conn| {
+        let owned = |f: &dyn Fn(&mailvault_core::custody::Connection) -> Result<Vec<u32>, String>| self.require_db(|conn| {
             let current = mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox)?;
             if current.as_ref() != Some(&seed.identity) {
                 return Err("errors.bulkIdentityChanged".into());
             }
-            let held = mailvault_core::custody::cache::uid_set(conn, &self.account, &self.mailbox)?;
-            if !listed.iter().filter(|uid| !unwritten.contains(uid)).all(|uid| held.contains(uid)) {
-                return Err("errors.syncHeadersIncomplete".into());
-            }
-            let Some(prune) = prune else { return Ok(Vec::new()) };
-            let gone: Vec<u32> = prune.baseline.iter().copied()
-                .filter(|uid| held.contains(uid) && !listed.contains(uid) && !prune.protect.contains(uid))
-                .collect();
-            if !gone.is_empty() {
-                mailvault_core::custody::cache::remove_headers(conn, &self.account, &self.mailbox, &gone)?;
-            }
-            Ok(gone)
-        })?;
-        if !gone.is_empty() {
-            crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &gone);
+            f(conn)
+        });
+        let held = self.held_uids(page, &mut between, |f| owned(f).map(Some))?.unwrap_or_default();
+        if !listed.iter().filter(|uid| !unwritten.contains(uid)).all(|uid| held.contains(uid)) {
+            return Err("errors.syncHeadersIncomplete".into());
         }
-        Ok(gone)
+        let Some(prune) = prune else { return Ok(Vec::new()) };
+        let mut gone: Vec<u32> = prune.baseline.iter().copied()
+            .filter(|uid| held.contains(uid) && !listed.contains(uid) && !prune.protect.contains(uid))
+            .collect();
+        gone.sort_unstable();
+        let mut removed = Vec::new();
+        for (i, uids) in gone.chunks(chunk).enumerate() {
+            if i > 0 {
+                between(std::time::Duration::from_millis(2));
+            }
+            let taken = owned(&|conn| mailvault_core::custody::cache::remove_headers_written_by(conn, &self.account, &self.mailbox, uids, prune.asked_at))?;
+            // Per chunk: a later chunk that fails must not keep these in Cleanup.
+            crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &taken);
+            removed.extend(taken);
+        }
+        Ok(removed)
     }
 
     /// Everything a sync step needs to know about what is already cached.
@@ -2540,6 +2569,98 @@ mod tests {
         assert_eq!(gaps, 3, "five uids read by pages of two, four deleted by chunks of two");
         assert_eq!(c.cached_uids().into_iter().collect::<Vec<_>>(), vec![2]);
         drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A walk's end reads the folder a page per hold and deletes a chunk per
+    /// hold, checking the owner in each: one hold for a big folder's every
+    /// uid kept every custody reader waiting.
+    #[test]
+    fn a_walk_end_reads_and_prunes_a_unit_per_hold() {
+        let dir = scratch_dir("walk-end-pages");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+        let engine = engine_for(&dir);
+        let config = account_for(&server).imap_config;
+        let io = engine.cache_ctx("acc1", "INBOX").for_source(&config, Some(1));
+        let seed = io.native_seed(&config).unwrap();
+        io.write_bound_headers(&(1..=5).map(test_header).collect::<Vec<_>>(), &seed, Some(1)).unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+        let prune = WalkPrune { baseline: (1..=5).collect(), protect: HashSet::from([5]), asked_at: now_ms() as i64 };
+        let db = Arc::clone(io.db.as_ref().unwrap());
+        let mut gaps = 0;
+        let mut gone = io.finish_native_walk_in(&seed, &HashSet::from([2]), &HashSet::new(), Some(&prune), (2, 2), |_| {
+            gaps += 1;
+            assert!(db.try_lock().is_ok(), "the lock is held across pages and chunks");
+        }).unwrap();
+        gone.sort_unstable();
+        assert_eq!(gone, vec![1, 3, 4]);
+        assert_eq!(gaps, 3, "five uids read by pages of two, three deleted by chunks of two");
+        let mut left: Vec<u32> = io.cached_uids().into_iter().collect();
+        left.sort_unstable();
+        assert_eq!(left, vec![2, 5]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Between two holds of a walk's end, another owner's write (or a newer
+    /// row) must not be taken: what it removes stays a subset of what one
+    /// hold removed.
+    #[test]
+    fn a_walk_end_takes_no_row_written_since_and_stops_on_a_new_owner() {
+        let dir = scratch_dir("walk-end-race");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+        let engine = engine_for(&dir);
+        let config = account_for(&server).imap_config;
+        let io = engine.cache_ctx("acc1", "INBOX").for_source(&config, Some(1));
+        let seed = io.native_seed(&config).unwrap();
+        io.write_bound_headers(&(1..=5).map(test_header).collect::<Vec<_>>(), &seed, Some(1)).unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+        let prune = WalkPrune { baseline: (1..=5).collect(), protect: HashSet::new(), asked_at: now_ms() as i64 };
+        let mut wrote = false;
+        let gone = io.finish_native_walk_in(&seed, &HashSet::from([2]), &HashSet::new(), Some(&prune), (2, 10), |_| {
+            if !std::mem::replace(&mut wrote, true) {
+                std::thread::sleep(Duration::from_millis(3));
+                io.write_bound_headers(&[test_header(4)], &seed, Some(1)).unwrap();
+            }
+        }).unwrap();
+        assert_eq!(gone.iter().copied().collect::<HashSet<_>>(), HashSet::from([1, 3, 5]), "4 was written after the baseline");
+
+        io.write_bound_headers(&[test_header(1), test_header(3)], &seed, Some(1)).unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+        let prune = WalkPrune { baseline: HashSet::from([1, 3]), protect: HashSet::new(), asked_at: now_ms() as i64 };
+        let mut other = config.clone();
+        other.port = Some(server.port() + 1);
+        let mut moved = false;
+        let refused = io.finish_native_walk_in(&seed, &HashSet::from([2]), &HashSet::new(), Some(&prune), (2, 10), |_| {
+            if !std::mem::replace(&mut moved, true) {
+                let plain = engine.cache_ctx("acc1", "INBOX");
+                let next = plain.native_seed(&other).unwrap();
+                plain.write_bound_headers(&[test_header(9)], &next, Some(1)).unwrap();
+            }
+        });
+        assert_eq!(refused.unwrap_err(), "errors.bulkIdentityChanged");
+        let left = engine.cache_ctx("acc1", "INBOX").cached_uids();
+        assert_eq!(left, HashSet::from([9]), "the new owner's folder is left as it wrote it");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_listed_coverage_read_takes_a_page_per_hold() {
+        let dir = scratch_dir("listed-pages");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+        let engine = engine_for(&dir);
+        let io = engine.cache_ctx("acc1", "INBOX");
+        let config = account_for(&server).imap_config;
+        let seed = io.native_seed(&config).unwrap();
+        io.write_bound_headers(&(1..=5).map(test_header).collect::<Vec<_>>(), &seed, Some(1)).unwrap();
+        let listed = imap::NativeHeaderIdentity::new(&config, "acc1", "INBOX", Some(1));
+        let db = Arc::clone(io.db.as_ref().unwrap());
+        let mut gaps = 0;
+        let have = io.listed_cache_uids_in(&seed, &listed, true, 2, |_| {
+            gaps += 1;
+            assert!(db.try_lock().is_ok());
+        }).unwrap();
+        assert_eq!(have, (1..=5).collect());
+        assert_eq!(gaps, 2, "five uids by pages of two");
         let _ = fs::remove_dir_all(&dir);
     }
 

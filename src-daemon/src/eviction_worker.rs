@@ -47,6 +47,8 @@ static P2_EVICT_GATES: crate::test_gates::Gates<std::path::PathBuf> = crate::tes
 fn p2_before_evict(path: &std::path::Path) {
     P2_EVICT_GATES.pause(path);
 }
+#[cfg(test)]
+static JUDGED_GATES: crate::test_gates::Gates<std::path::PathBuf> = crate::test_gates::Gates::new();
 
 /// The first pass waits out the launch (sync, backfill, the user's first
 /// clicks); a mode change wakes it at once.
@@ -238,19 +240,22 @@ async fn evict_mailbox_inner(
 ) -> Outcome {
     let skip = |kept: usize, reason: String| Outcome { evicted: 0, kept, skipped: Some(reason) };
 
-    // Cheap first look (names only): no cache copy, no network. No mailbox
-    // lock (opening the folder waits on it): each chunk reads its copies
-    // again under it before anything goes.
+    // One listing, with no mailbox lock (opening the folder waits on it):
+    // each chunk checks its files against a fresh one under the lock before
+    // anything goes.
     let (st, acct, mb) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-    let listed = blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct, &mb, None))).await;
-    let cache_uids: Vec<u32> = match listed {
-        Ok(Ok(rows)) => rows
-            .into_iter()
-            .filter(|r| !r.flags.iter().any(|f| f == "archived" || f == "draft"))
-            .map(|r| r.uid)
-            .collect(),
+    let listed = blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::cache_entries(&root, &acct, &mb))).await;
+    let entries = match listed {
+        Ok(Ok(entries)) => entries,
         Ok(Err(e)) | Err(e) => return skip(0, format!("vault_unreadable: {e}")),
     };
+    let mut cache_uids: Vec<u32> = entries
+        .iter()
+        .filter(|e| !e.kept())
+        .map(|e| e.uid)
+        .collect();
+    cache_uids.sort_unstable();
+    cache_uids.dedup();
     if cache_uids.is_empty() {
         return skip(0, "no_cache_copies".into());
     }
@@ -299,26 +304,54 @@ async fn evict_mailbox_inner(
     #[cfg(test)] p2_before_evict(&state.app_dir);
 
     let on_server: Vec<u32> = cache_uids.into_iter().filter(|uid| server.contains(uid)).collect();
+    // Read and judged here, with no lock: a chunk's hold is a listing and
+    // the deletes, not a header read per file.
+    let wanted: HashSet<u32> = on_server.iter().copied().collect();
+    let judged = match blocking(move || vault_files::judge_copies(&entries, &wanted)).await {
+        Ok(judged) => judged,
+        Err(e) => return skip(total, format!("vault_unreadable: {e}")),
+    };
+    #[cfg(test)] JUDGED_GATES.pause(&state.app_dir);
+    let mut judged_by_uid: HashMap<u32, Vec<(vault_files::CacheEntry, mailvault_core::fetch_mode::CachedCopy)>> = HashMap::new();
+    for (entry, copy) in judged {
+        judged_by_uid.entry(entry.uid).or_default().push((entry, copy));
+    }
+    let judged_by_uid = Arc::new(judged_by_uid);
     let mut evicted = 0usize;
     let server = Arc::new(server);
     let indexed = Arc::new(indexed);
     for chunk in on_server.chunks(CHUNK) {
         let chunk: Vec<u32> = chunk.to_vec();
         let (st, acct, mb) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-        let (server, indexed, policy) = (Arc::clone(&server), Arc::clone(&indexed), policy.clone());
+        let (server, indexed, policy, judged) = (Arc::clone(&server), Arc::clone(&indexed), policy.clone(), Arc::clone(&judged_by_uid));
         let original = stamp.clone();
         let pass = blocking(move || {
             let _permit = st.account_lifecycle.try_commit(&[original]).map_err(|_| "errors.keychainBusy".to_owned())?;
             with_mailbox_write(&st, &acct, &mb, |root| {
-                let uids: HashSet<u32> = chunk.iter().copied().collect();
-                let copies = vault_files::cache_copies(root, &acct, &mb, &uids)?;
+                let now = vault_files::cache_entries(root, &acct, &mb)?;
+                // A uid is judged only while its files are exactly the ones read
+                // (same paths, same flags): one archived, renamed, removed or
+                // joined by another file since stays.
+                let mut files_now: HashMap<u32, HashSet<(&std::path::Path, &str)>> = HashMap::new();
+                for e in &now {
+                    files_now.entry(e.uid).or_default().insert((e.path.as_path(), e.name.as_str()));
+                }
+                let unchanged: Vec<u32> = chunk
+                    .iter()
+                    .copied()
+                    .filter(|uid| {
+                        let read: HashSet<(&std::path::Path, &str)> = judged.get(uid).into_iter().flatten().map(|(e, _)| (e.path.as_path(), e.name.as_str())).collect();
+                        !read.is_empty() && files_now.get(uid) == Some(&read)
+                    })
+                    .collect();
+                let copies: Vec<_> = unchanged.iter().flat_map(|uid| judged[uid].iter().map(|(_, copy)| copy.clone())).collect();
                 let vault_dir = vault_dir_name(&mb);
-                let listed = crate::custody::with_conn(&st, |c| cache::listed_message_ids(c, &acct, &vault_dir, &chunk))?;
+                let listed = crate::custody::with_conn(&st, |c| cache::listed_message_ids(c, &acct, &vault_dir, &unchanged))?;
                 let plan: HashSet<u32> = eviction_plan(&copies, &policy, now_ms, &server, &listed, &indexed).into_iter().collect();
                 if plan.is_empty() {
                     return Ok(0);
                 }
-                vault_files::evict_files(&st.vault_registry, root, &acct, &mb, &plan).map(|gone| gone.len())
+                vault_files::evict_listed(&st.vault_registry, root, &acct, &mb, &plan, now).map(|gone| gone.len())
             })
         })
         .await;
@@ -470,6 +503,33 @@ mod tests {
         let out = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::OnDemand, 3), now()).await;
         assert_eq!(out, Outcome { evicted: 2, kept: 0, skipped: None });
         assert_eq!(on_disk(&dir), vec![3], "the A copy stays");
+    }
+
+    /// The copies are read and judged with the mailbox lock free (opening the
+    /// folder waits on it), then each is checked again under it: a copy
+    /// archived since, or a uid with a file added since, stays.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn copies_are_judged_without_the_mailbox_lock_and_rechecked_under_it() {
+        let mock = MockImap::start(server(&[1, 2, 3], 1));
+        let (dir, s) = state(&[1, 2, 3]);
+        let (entered_rx, release_tx) = JUDGED_GATES.hold(dir.clone());
+        let run = tokio::spawn({
+            let (s, config) = (Arc::clone(&s), config(&mock));
+            async move { evict_mailbox(&s, &config, ACCT, "INBOX", &policy(FetchMode::OnDemand, 3), now()).await }
+        });
+        tokio::task::spawn_blocking(move || entered_rx.recv_timeout(Duration::from_secs(5))).await.unwrap().expect("judged");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = Arc::clone(&s);
+        std::thread::spawn(move || other.vault_registry.serialized(ACCT, "INBOX", || tx.send(()).unwrap()));
+        let free = rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        // Changed after the judgement: uid 1 archived, uid 2 given a second file.
+        std::fs::rename(cur(&dir).join(format!("1{INFO_PREFIX}S.eml")), cur(&dir).join(format!("1{INFO_PREFIX}AS.eml"))).unwrap();
+        std::fs::write(cur(&dir).join(format!("2{INFO_PREFIX}FS.eml")), raw(2)).unwrap();
+        release_tx.send(()).unwrap();
+        let out = run.await.unwrap();
+        assert!(free, "the mailbox lock is held while copies are read");
+        assert_eq!(out.evicted, 0, "{out:?}");
+        assert_eq!(on_disk(&dir), vec![1, 2, 2, 3]);
     }
 
     /// The last-copy guard: uid 2 is gone from the server but the header

@@ -218,3 +218,21 @@ async fn backup_jmap_skips_a_mailbox_that_will_not_list_and_backs_up_the_rest() 
     let err = backup::run_jmap_account(Run::new().ctx(account(&m))).await.err().expect("nothing could be listed");
     assert!(err.contains("was not backed up"), "{err}");
 }
+
+/// A mailbox whose messages will not be read (`Email/get` fails) is skipped
+/// and reported as one that will not list: the folders after it are still
+/// backed up, and the checkpoint stops at it.
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_jmap_skips_a_mailbox_whose_messages_will_not_read() {
+    let m = MockJmap::start(common_jmap::scenario());
+    m.mutate(|s| s.faults.push(mock_jmap::Fault::ServerFailIf { method: "Email/get".into(), needle: "\"e3\"".into() }));
+    let run = Run::new();
+
+    let result = backup::run_jmap_account(run.ctx(account(&m))).await.expect("the other folders are backed up");
+
+    let why = result.error_message.clone().unwrap_or_default();
+    assert!(why.starts_with("Work/Sub was not backed up: "), "{why}");
+    assert_eq!((result.emails_backed_up, result.errors), (3, 1), "Inbox and Work, not Work/Sub");
+    assert!(names(&run.mirror_cur("Work/Sub")).is_empty());
+    assert_eq!(result.completed_folders, 2, "the checkpoint stops at the folder that was not read");
+}

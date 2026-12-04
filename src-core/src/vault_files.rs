@@ -870,49 +870,82 @@ fn attachment_cache_files(cache_dir: &Path, cur: &Path, account_id: &str, mailbo
         .collect()
 }
 
-/// One mailbox's cache copies of `uids`, as the eviction worker judges them:
-/// archived (`A`) and draft (`D`) copies come back `archived: true` without
-/// being read; every other copy with the Message-ID and `Date:` of its own
-/// header (`None` when unreadable, which keeps it). Reads `cur/` only, so
+/// One file of a mailbox's working cache, as one listing saw it: its path,
+/// the name its flags read off (a record's flags are inside it), its uid and
+/// where its bytes are (the file itself, or a record's blob; `None` for a
+/// record that will not read, which is never judged or removed but still
+/// holds its uid).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub uid: u32,
+    bytes: Option<PathBuf>,
+}
+
+impl CacheEntry {
+    /// An archived (`A`) or draft (`D`) copy: never a cache copy to evict.
+    pub fn kept(&self) -> bool {
+        parse_flags_from_filename(&self.name).iter().any(|f| f == "archived" || f == "draft")
+    }
+}
+
+/// One listing of a mailbox's `cur/` and JMAP records. Reads `cur/` only, so
 /// `orphaned/` and `.decrypted/` are never listed. A missing `cur/` is an
 /// empty folder; any other listing error is `Err` (an unlistable directory
-/// is not an empty one). The caller holds the mailbox's write lock.
-pub fn cache_copies(root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<Vec<crate::fetch_mode::CachedCopy>, String> {
-    use crate::fetch_mode::{CacheFile, CachedCopy};
+/// is not an empty one).
+pub fn cache_entries(root: &Path, account_id: &str, mailbox: &str) -> Result<Vec<CacheEntry>, String> {
     let cur_dir = cur_path(root, account_id, mailbox);
     // No `cur/` is no Maildir copy; the JMAP records below may still hold some.
-    let entries = match fs::read_dir(&cur_dir) {
+    let listing = match fs::read_dir(&cur_dir) {
         Ok(e) => Some(e),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("Failed to list {:?}: {}", cur_dir, e)),
     };
     let mut out = Vec::new();
-    for entry in entries.into_iter().flatten() {
+    for entry in listing.into_iter().flatten() {
         let entry = entry.map_err(|e| format!("Failed to list {:?}: {}", cur_dir, e))?;
         let name = entry.file_name().to_string_lossy().to_string();
         let Some(uid) = vault_filename_uid(&name) else { continue };
-        if !uids.contains(&uid) {
-            continue;
-        }
-        let flags = parse_flags_from_filename(&name);
-        let archived = flags.iter().any(|f| f == "archived" || f == "draft");
-        let (message_id, date_ms) = if archived { (None, None) } else { maildir::read_message_id_and_date(&entry.path()) };
-        out.push(CachedCopy { file: CacheFile { uid, archived, date_ms }, message_id });
+        out.push(CacheEntry { path: entry.path(), name, uid, bytes: Some(entry.path()) });
     }
-    // The mailbox's JMAP records, judged the same way: flags from the record,
-    // the header read from its blob. One that will not read is not listed.
+    // The mailbox's JMAP records, each under the name its flags read off.
     let records = cur_dir.parent().map(|m| m.join(crate::message_store::JMAP_DIR)).unwrap_or_default();
     for entry in fs::read_dir(&records).into_iter().flatten().flatten() {
-        let Some((uid, blob, flags_name)) = crate::message_store::listed_message(&entry.path()) else { continue };
-        if !uids.contains(&uid) {
-            continue;
+        match crate::message_store::listed_message(&entry.path()) {
+            Some((uid, blob, name)) => out.push(CacheEntry { path: entry.path(), name, uid, bytes: Some(blob) }),
+            None => {
+                let Some(uid) = crate::message_store::record_uid(&entry.file_name().to_string_lossy()) else { continue };
+                out.push(CacheEntry { path: entry.path(), name: String::new(), uid, bytes: None });
+            }
         }
-        let flags = parse_flags_from_filename(&flags_name);
-        let archived = flags.iter().any(|f| f == "archived" || f == "draft");
-        let (message_id, date_ms) = if archived { (None, None) } else { maildir::read_message_id_and_date(&blob) };
-        out.push(CachedCopy { file: CacheFile { uid, archived, date_ms }, message_id });
     }
     Ok(out)
+}
+
+/// The cache copies of `uids` in `entries`, as the eviction worker judges
+/// them: archived (`A`) and draft (`D`) copies come back `archived: true`
+/// without being read; every other copy with the Message-ID and `Date:` of
+/// its own header (`None` when unreadable, which keeps it). Reads files, so
+/// the eviction worker calls it with no lock held.
+pub fn judge_copies(entries: &[CacheEntry], uids: &HashSet<u32>) -> Vec<(CacheEntry, crate::fetch_mode::CachedCopy)> {
+    use crate::fetch_mode::{CacheFile, CachedCopy};
+    entries
+        .iter()
+        .filter(|e| uids.contains(&e.uid))
+        .filter_map(|e| {
+            let bytes = e.bytes.as_ref()?;
+            let archived = e.kept();
+            let (message_id, date_ms) = if archived { (None, None) } else { maildir::read_message_id_and_date(bytes) };
+            Some((e.clone(), CachedCopy { file: CacheFile { uid: e.uid, archived, date_ms }, message_id }))
+        })
+        .collect()
+}
+
+/// `cache_entries` and `judge_copies` in one: the copies as they are now.
+pub fn cache_copies(root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<Vec<crate::fetch_mode::CachedCopy>, String> {
+    let entries = cache_entries(root, account_id, mailbox)?;
+    Ok(judge_copies(&entries, uids).into_iter().map(|(_, copy)| copy).collect())
 }
 
 /// Delete the working-cache copies of `uids` in one mailbox: the eviction
@@ -928,13 +961,15 @@ pub fn cache_copies(root: &Path, account_id: &str, mailbox: &str, uids: &HashSet
 /// removed) when `cur/` cannot be listed. The caller holds the mailbox's
 /// write lock.
 pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<Vec<u32>, String> {
+    let entries = cache_entries(root, account_id, mailbox)?;
+    evict_listed(reg, root, account_id, mailbox, uids, entries)
+}
+
+/// `evict_files` over `entries`, a listing the caller took under the same
+/// hold of the mailbox's write lock: no writer changed the folder since, so
+/// the files left after the removals are that listing less what went.
+pub fn evict_listed(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>, entries: Vec<CacheEntry>) -> Result<Vec<u32>, String> {
     let cur_dir = cur_path(root, account_id, mailbox);
-    // No `cur/` is no Maildir copy; the JMAP records below may still hold some.
-    let entries = match fs::read_dir(&cur_dir) {
-        Ok(e) => Some(e),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("Failed to list {:?}: {}", cur_dir, e)),
-    };
     // This mailbox's extracted attachments, listed once: a message is parsed
     // for its part names only when something of its uid is cached.
     let cache_dir = root.join("attachment_cache");
@@ -944,32 +979,17 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
         .unwrap_or_default();
 
     let mut removed: Vec<(u32, Vec<PathBuf>)> = Vec::new();
+    let mut gone_paths: HashSet<PathBuf> = HashSet::new();
     let mut failed = false;
-    // How many files each uid has in `cur/`, from this one listing, less
-    // those removed below: what `remove_cache_copy` needs to know whether it
-    // removes a uid's last file.
-    let mut entries: Vec<(PathBuf, String, u32)> = entries
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().to_string();
-            let uid = vault_filename_uid(&name)?;
-            Some((e.path(), name, uid))
-        })
-        .collect();
-    // The mailbox's JMAP records, each under the name its flags read off.
-    let records = cur_dir.parent().map(|m| m.join(crate::message_store::JMAP_DIR)).unwrap_or_default();
-    entries.extend(fs::read_dir(&records).into_iter().flatten().flatten().filter_map(|e| {
-        let (uid, _, flags_name) = crate::message_store::listed_message(&e.path())?;
-        Some((e.path(), flags_name, uid))
-    }));
+    // How many files each uid has, from this one listing, less those removed
+    // below: what `remove_cache_copy` needs to know whether it removes a
+    // uid's last file.
     let mut files_of: HashMap<u32, usize> = HashMap::new();
-    for (_, _, uid) in &entries {
-        *files_of.entry(*uid).or_default() += 1;
+    for e in &entries {
+        *files_of.entry(e.uid).or_default() += 1;
     }
-    for (entry, name, uid) in entries {
-        if !uids.contains(&uid) {
+    for CacheEntry { path: entry, name, uid, bytes } in entries.iter().cloned() {
+        if !uids.contains(&uid) || bytes.is_none() {
             continue;
         }
         let uid_prefix = format!("{mailbox_prefix}{uid}_");
@@ -982,6 +1002,7 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
         match remove_cache_copy(&entry, &name, Some((reg, account_id, mailbox, *files > 1))) {
             Ok(true) => {
                 *files -= 1;
+                gone_paths.insert(entry.clone());
                 removed.push((uid, attachments));
             }
             Ok(false) => {}
@@ -993,28 +1014,12 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
     }
     let mut evicted: Vec<u32> = Vec::new();
     let mut duplicate_left = false;
-    // The uids with a file left, from one listing: a listing per uid would
-    // hold the mailbox lock for removed x files. Unlistable: every uid counts
-    // as left (relist, keep its attachments), never as gone.
-    let left: Option<HashSet<u32>> = if removed.is_empty() {
-        None
-    } else {
-        // No `cur/` (a mailbox of records) holds no Maildir file.
-        let in_cur = match fs::read_dir(&cur_dir) {
-            Ok(rd) => Some(rd.flatten().filter_map(|e| vault_filename_uid(&e.file_name().to_string_lossy())).collect::<HashSet<u32>>()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(HashSet::new()),
-            Err(_) => None,
-        };
-        in_cur.map(|mut left| {
-            left.extend(fs::read_dir(&records).into_iter().flatten().flatten().filter_map(|e| {
-                crate::message_store::record_uid(&e.file_name().to_string_lossy())
-            }));
-            left
-        })
-    };
+    // The uids with a file left: the listing less what went (a listing per
+    // uid would hold the mailbox lock for removed x files).
+    let left: HashSet<u32> = entries.iter().filter(|e| !gone_paths.contains(&e.path)).map(|e| e.uid).collect();
     for (uid, attachments) in removed {
         evicted.push(uid);
-        if left.as_ref().map_or(true, |l| l.contains(&uid)) {
+        if left.contains(&uid) {
             duplicate_left = true;
             continue;
         }

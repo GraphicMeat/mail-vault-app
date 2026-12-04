@@ -362,11 +362,50 @@ pub(crate) async fn capture_stamped(
             row: &row,
             deleted_at: now_ms(),
         };
-        app_db::with(&state.app_dir, |conn| {
-            let kept = bin::capture(conn, &state.app_dir, &c, raw.as_deref())?;
+        // The file is written with app.db released (file first, row second,
+        // so no row names a file that was never written); the row's hold
+        // checks again that no other capture of this message ran meanwhile.
+        let app_dir = &state.app_dir;
+        let kept = (|| -> Result<(String, bool), String> {
+            for _ in 0..3 {
+                let plan = app_db::with(app_dir, |conn| bin::capture_plan(conn, app_dir, &c, raw.is_some()))?;
+                let id = match &plan {
+                    bin::CapturePlan::Kept(id) => return Ok((id.clone(), false)),
+                    bin::CapturePlan::Upgrade(id) => id.clone(),
+                    bin::CapturePlan::New => bin::new_id(),
+                };
+                if let Some(raw) = raw.as_deref() {
+                    #[cfg(test)] tests::bin_write_probe(&state);
+                    bin::write_eml_durable(app_dir, &id, raw)?;
+                }
+                let committed = app_db::with(app_dir, |conn| bin::capture_commit(conn, app_dir, &c, &plan, &id, raw.is_some()));
+                if !matches!(committed, Ok(Some(_))) {
+                    match &plan {
+                        bin::CapturePlan::New => bin::remove_eml(app_dir, &id),
+                        // The row's file unless another capture gave it these
+                        // bytes meanwhile; decided and removed in one hold so
+                        // no commit lands between the look and the unlink.
+                        bin::CapturePlan::Upgrade(_) => {
+                            app_db::with(app_dir, |conn| {
+                                if bin::capture_plan(conn, app_dir, &c, true)? != bin::CapturePlan::Kept(id.clone()) {
+                                    bin::remove_eml(app_dir, &id);
+                                }
+                                Ok::<_, String>(())
+                            })?;
+                        }
+                        bin::CapturePlan::Kept(_) => {}
+                    }
+                }
+                if let Some(kept) = committed? {
+                    return Ok(kept);
+                }
+            }
+            Err("deleted bin changed during capture; retry".into())
+        })();
+        kept.and_then(|kept| {
             if bound && !kept.1 {
                 if let Some(raw) = raw.as_deref() {
-                    if bin::read_eml(&state.app_dir, &kept.0)?.as_slice() != raw {
+                    if bin::read_eml(app_dir, &kept.0)?.as_slice() != raw {
                         return Err("errors.bulkCopyChanged".into());
                     }
                 }
@@ -1584,6 +1623,58 @@ mod tests {
     }
     pub(super) fn jmap_ledger_pause(s: &DaemonState) -> Option<crate::credentials::TestTaskDone> {
         JMAP_LEDGER_GATES.pause_done(&s.app_dir)
+    }
+    static BIN_WRITES: std::sync::Mutex<Vec<(std::path::PathBuf, bool)>> = std::sync::Mutex::new(Vec::new());
+    /// Whether app.db was free when a capture wrote its file.
+    pub(super) fn bin_write_probe(s: &DaemonState) {
+        let free = app_db::handle(&s.app_dir).map(|h| h.try_lock().is_ok()).unwrap_or(false);
+        BIN_WRITES.lock().unwrap().push((s.app_dir.clone(), free));
+        let hook = BIN_WRITE_HOOKS.lock().unwrap().remove(&s.app_dir);
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+    type BinWriteHook = Box<dyn FnOnce() + Send>;
+    /// Runs once, between a capture's plan and its file write.
+    static BIN_WRITE_HOOKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, BinWriteHook>>> =
+        std::sync::LazyLock::new(Default::default);
+    /// A capture planned to give a byte-less row its bytes; the row went
+    /// before the commit (bin emptied meanwhile). The file written for it
+    /// names no row: it goes, and only the new row's file stays.
+    #[tokio::test]
+    async fn an_upgrade_whose_row_went_leaves_no_orphan_file() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        with_mailbox_write(&s, "acc1", "INBOX", |root| vault_files::store(&s.vault_registry, root, "acc1", "INBOX", 1, RAW.as_bytes(), &[], false)).unwrap();
+        let row = json!({"uid": 1, "messageId": "<keep1@example.com>"});
+        let c = bin::Capture { account_id: "acc1", mailbox: "INBOX", uid: 1, message_id: Some("<keep1@example.com>"), flags: &[], row: &row, deleted_at: 1 };
+        app_db::with(&s.app_dir, |conn| bin::capture(conn, &s.app_dir, &c, None)).unwrap();
+        let app_dir = s.app_dir.clone();
+        BIN_WRITE_HOOKS.lock().unwrap().insert(s.app_dir.clone(), Box::new(move || {
+            app_db::with(&app_dir, |conn| conn.execute("DELETE FROM deleted_messages", []).map_err(|e| e.to_string())).unwrap();
+        }));
+        delete(&s, &server, false).await.result.expect("deleted");
+        let rows = binned(&s);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].has_eml);
+        let mut files: Vec<String> = std::fs::read_dir(bin::bin_dir(&s.app_dir)).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".eml")).collect();
+        files.sort();
+        assert_eq!(files, vec![format!("{}.eml", rows[0].id)], "no file without its row");
+    }
+    /// A capture's `.eml` is written with app.db free: every app.db read
+    /// waited for a whole message written to a slow drive.
+    #[tokio::test]
+    async fn a_capture_writes_its_file_with_app_db_free() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        with_mailbox_write(&s, "acc1", "INBOX", |root| vault_files::store(&s.vault_registry, root, "acc1", "INBOX", 1, RAW.as_bytes(), &[], false)).unwrap();
+        delete(&s, &server, false).await.result.expect("deleted");
+        let rows = binned(&s);
+        assert!(rows[0].has_eml);
+        assert_eq!(std::fs::read(bin::bin_dir(&s.app_dir).join(format!("{}.eml", rows[0].id))).unwrap(), RAW.as_bytes());
+        let writes: Vec<bool> = BIN_WRITES.lock().unwrap().iter().filter(|(dir, _)| dir == &s.app_dir).map(|(_, free)| *free).collect();
+        assert_eq!(writes, vec![true], "app.db held while the file was written");
     }
     pub(super) fn capture_pause(s: &DaemonState) -> Option<crate::credentials::TestTaskDone> {
         CAPTURE_GATES.pause_done(&s.app_dir)

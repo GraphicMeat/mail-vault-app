@@ -2394,6 +2394,131 @@ async fn drafts_pick_a_uid_without_listing_the_folder_under_a_lock() {
     assert_eq!(written.len(), 3);
     assert!(!written.contains(&uid), "uid {uid} is a copy written after the listing: {written:?}");
 }
+/// A draft copy's bytes are read with the custody lock free: install, the
+/// read-back and the old copy's retirement each read the file, and every
+/// custody reader waited on a slow drive for all of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_read_copies_with_custody_free() {
+    let h = Harness::new();
+    let reads: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (s, seen) = (h.s.clone(), reads.clone());
+    h.hook(move |point| {
+        if point == "copy_read" {
+            seen.lock().unwrap().push(s.custody.db.try_lock().is_ok());
+        }
+        Ok(())
+    });
+    assert_eq!(saved(&h.s, req("free", 1, "first")).await["disposition"], "saved");
+    let second = saved(&h.s, req("free", 2, "second")).await;
+    h.clear();
+    assert_eq!(second["cleanup"], "complete", "the first copy retired");
+    let reads = reads.lock().unwrap().clone();
+    assert!(reads.len() >= 3, "install, read-back and retire each read: {reads:?}");
+    assert!(reads.iter().all(|free| *free), "custody held during a read: {reads:?}");
+}
+/// Adopting a legacy draft reads its file with custody free.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_adopt_reads_the_legacy_copy_with_custody_free() {
+    let h = Harness::new();
+    let v = saved(&h.s, req("legacy-free", 1, "legacy")).await;
+    app_db::with(&h.s.app_dir, |c| {
+        c.execute("DELETE FROM local_draft_locations", []).unwrap();
+        c.execute("DELETE FROM local_drafts", []).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let reads: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (s, seen) = (h.s.clone(), reads.clone());
+    h.hook(move |point| {
+        if point == "copy_read" {
+            seen.lock().unwrap().push(s.custody.db.try_lock().is_ok());
+        }
+        Ok(())
+    });
+    rpc(&h.s, "drafts.list", json!({"identity":loc(&v),"includeContent":true})).await.unwrap();
+    h.clear();
+    assert_eq!(app_db::with(&h.s.app_dir, db::all).unwrap().len(), 1, "adopted");
+    let reads = reads.lock().unwrap().clone();
+    assert!(!reads.is_empty());
+    assert!(reads.iter().all(|free| *free), "custody held during a read: {reads:?}");
+}
+/// Aborting an attempt that never installed reads its stage and destination
+/// with custody free.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_abort_reads_both_copies_with_custody_free() {
+    let h = Harness::new();
+    h.hook(|point| if point == "before_prepared_store" { Err("stage absent".into()) } else { Ok(()) });
+    assert!(rpc(&h.s, "drafts.save", req("abort-free", 1, "words")).await.is_err());
+    let attempt = row(&h.s, "abort-free").pending.unwrap().attempt_id;
+    let reads: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (s, seen) = (h.s.clone(), reads.clone());
+    h.hook(move |point| {
+        if point == "copy_read" {
+            seen.lock().unwrap().push(s.custody.db.try_lock().is_ok());
+        }
+        Ok(())
+    });
+    assert!(rpc(&h.s, "drafts.save", req("abort-free", 1, "words")).await.is_err(), "the abort answers retry");
+    h.clear();
+    let record = row(&h.s, "abort-free");
+    assert!(record.pending.is_none(), "the attempt {attempt} was aborted");
+    let reads = reads.lock().unwrap().clone();
+    assert!(reads.len() >= 2, "stage and destination: {reads:?}");
+    assert!(reads.iter().all(|free| *free), "custody held during a read: {reads:?}");
+}
+/// A folder the registry has not verified is verified before the mailbox
+/// lock is taken, so the uid's confirmation under it is a registry read: an
+/// unverified folder was scanned whole under the lock by each probe.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_verify_the_folder_before_the_mailbox_lock() {
+    let h = Harness::new();
+    let root = common::vault_root(&h.s).unwrap();
+    with_mailbox_write(&h.s, "one", "Drafts", |root| vault_files::store(&h.s.vault_registry, root, "one", "Drafts", 7, b"Subject: old\r\n\r\nold", &[], false)).unwrap();
+    h.s.vault_registry.invalidate("one", "Drafts");
+    let listings_at_lock: Arc<Mutex<Option<usize>>> = Arc::default();
+    let (s, seen) = (h.s.clone(), listings_at_lock.clone());
+    let before = h.s.vault_registry.listing_count();
+    h.hook(move |point| {
+        if point == "allocate_listed" {
+            *seen.lock().unwrap() = Some(s.vault_registry.listing_count());
+        }
+        Ok(())
+    });
+    allocate(&h.s, "one", "Drafts").expect("a uid");
+    h.clear();
+    let at_lock = listings_at_lock.lock().unwrap().expect("the probe ran");
+    assert_eq!(at_lock, before + 1, "the folder was verified before the lock");
+    assert_eq!(h.s.vault_registry.listing_count(), at_lock, "no listing after it");
+    assert!(h.s.vault_registry.uid_sets(&root, "one", "Drafts").is_some());
+}
+/// Two drafts saving into one folder can pick the same uid; the one whose
+/// claim lands second takes the next free uid instead of failing the save.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_a_uid_claimed_by_another_draft_meanwhile_moves_to_the_next() {
+    let h = Harness::new();
+    let now = mailvault_core::clock::now_secs_u64() as u32;
+    let claimed = (now.saturating_sub(5), now + 60);
+    let (s, once) = (h.s.clone(), Arc::new(AtomicBool::new(false)));
+    h.hook(move |point| {
+        if point == "before_intent" && !once.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            app_db::with(&s.app_dir, |c| {
+                for mailbox in ["Drafts", PREPARED] {
+                    for uid in claimed.0..claimed.1 {
+                        c.execute("INSERT INTO local_draft_locations(account_id,mailbox,uid,draft_id) VALUES ('one',?1,?2,'other')", rusqlite::params![mailbox, uid]).map_err(|e| e.to_string())?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    });
+    let v = saved(&h.s, req("second", 1, "words")).await;
+    h.clear();
+    assert_eq!(v["disposition"], "saved", "{v}");
+    let uid = v["uid"].as_u64().unwrap() as u32;
+    assert!(uid >= claimed.1, "uid {uid} is one the other draft holds");
+    assert_eq!(app_db::with(&h.s.app_dir, |c| db::owner(c, &Location { account_id: "one".into(), mailbox: "Drafts".into(), uid: claimed.0 })).unwrap().as_deref(), Some("other"));
+}
 /// A save that finds the draft's lock held answers the retry the autosave
 /// already takes, instead of queueing behind it: a lock held for minutes
 /// stacked one more waiting save per timed-out retry.

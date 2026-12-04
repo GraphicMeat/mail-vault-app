@@ -48,23 +48,41 @@ fn graph_uid_digest(uids: &HashSet<u32>) -> String {
     format!("{:x}", digest.finalize())
 }
 
-/// Read the owner, marker and live row set under one custody connection before
-/// any provider request. A marker only proves a baseline while its rows match.
+/// Read the owner, marker and live row set before any provider request. A
+/// marker only proves a baseline while its rows match. The rows come a page
+/// per hold, each hold checking owner and marker are still the first hold's:
+/// every uid read was cached before the walk, all `graph_finish` needs of a
+/// prune baseline, and a marker rewritten meanwhile fails the read.
 pub(crate) async fn graph_baseline(state: &Arc<DaemonState>, account_id: &str,
     mailbox: &str) -> Result<GraphBaseline, String> {
     let (state, account_id, mailbox) = (Arc::clone(state), account_id.to_owned(), mailbox.to_owned());
-    blocking(move || daemon_custody::with_conn(&state, |conn| {
-        let owner = sql_cache::native_identity(conn, &account_id, &mailbox)?;
-        let meta = sql_cache::load_meta(conn, &account_id, &mailbox)?
-            .map(|raw| serde_json::from_str::<Value>(&raw).map_err(|_| "errors.bulkIdentityUncertain".to_owned()))
-            .transpose()?.unwrap_or(Value::Null);
-        let uids = sql_cache::uid_set(conn, &account_id, &mailbox)?;
+    blocking(move || {
+        // The owner and the marker, which only `graph_finish` writes; other
+        // meta (a page's total) may move while the rows are read.
+        let held = |conn: &mailvault_core::custody::Connection| -> Result<_, String> {
+            let marker = sql_cache::stored_meta(conn, &account_id, &mailbox)?
+                .map(|m| (m["graphComplete"].clone(), m["graphCompleteTotal"].clone(), m["graphCompleteUidDigest"].clone()));
+            Ok((sql_cache::native_identity(conn, &account_id, &mailbox)?, marker))
+        };
+        let (first, meta) = daemon_custody::with_conn(&state, |conn| {
+            let meta = sql_cache::load_meta(conn, &account_id, &mailbox)?
+                .map(|raw| serde_json::from_str::<Value>(&raw).map_err(|_| "errors.bulkIdentityUncertain".to_owned()))
+                .transpose()?.unwrap_or(Value::Null);
+            Ok((held(conn)?, meta))
+        })?;
+        let uids = daemon_custody::cached_uid_set_checked(&state, &account_id, &mailbox, |conn| {
+            if held(conn)? != first {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+            Ok(())
+        })?;
+        let owner = first.0;
         let digest = graph_uid_digest(&uids);
         let complete = owner.is_some() && meta["graphComplete"] == true
             && meta["graphCompleteTotal"].as_u64() == Some(uids.len() as u64)
             && meta["graphCompleteUidDigest"].as_str() == Some(digest.as_str());
         Ok(GraphBaseline { owner, uids, complete })
-    })).await?
+    }).await?
 }
 
 fn original_graph_permit(state: &DaemonState, original: &crate::sync_observation::Origin)
@@ -173,6 +191,9 @@ pub(crate) async fn graph_finish_with_original(state: &Arc<DaemonState>, origina
             if sql_cache::native_identity(conn, account_id, &mailbox)? != Some(identity.clone()) {
                 return Err("errors.bulkIdentityChanged".into());
             }
+            // One hold on purpose: the prune and the marker's count and digest
+            // must be of the rows as they are when the marker is written; a
+            // paged set could publish a completeness the folder does not have.
             let mut held_uids = sql_cache::uid_set(conn, account_id, &mailbox)?;
             let mut pruned: Vec<u32> = Vec::new();
             let exact = provider_exhausted && usize::try_from(provider_total).ok() == Some(listed_uids.len());

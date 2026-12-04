@@ -1121,21 +1121,38 @@ fn enable_chunk(tx: &Connection, after: i64, chunk: usize) -> rusqlite::Result<(
 
 /// When bodies were turned off: purge the deleted body tokens from the FTS
 /// segments, rewrite the file and truncate the WAL so no body page stays on
-/// disk. Holds the lock throughout, so the worker calls it only when idle.
+/// disk. VACUUM cannot be done in parts, so the connection leaves the slot
+/// for it: a search, `vault_rows` or suggestion meanwhile finds the index not
+/// open and takes the path it takes while the index opens, instead of waiting
+/// on the rewrite. A vault switch waits (`SwitchGuard::hold_rewrite`).
 /// `Ok(false)` when nothing was pending.
-pub fn compact_if_pending(db: &SharedConn) -> Result<bool, String> {
-    let guard = lock(db);
-    let conn = guard.as_ref().ok_or_else(closed)?;
-    if meta_get(conn, "vacuum_pending").as_deref() != Some("1") {
-        return Ok(false);
-    }
-    conn.execute_batch("INSERT INTO msg_fts(msg_fts) VALUES('optimize'); INSERT INTO msg_cjk(msg_cjk) VALUES('optimize'); VACUUM;")
-        .map_err(db_err)?;
-    // Cleared before the checkpoint so this write is truncated away with the rest.
-    // ponytail: a failed checkpoint after this leaves the flag clear; the exclusive connection has no reader to make it busy.
-    meta_set(conn, "vacuum_pending", "0")?;
-    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(db_err)?;
-    Ok(true)
+pub fn compact_if_pending(db: &SharedConn, switch: &super::slot::SwitchGuard) -> Result<bool, String> {
+    compact_if_pending_with(db, switch, || {})
+}
+
+fn compact_if_pending_with(db: &SharedConn, switch: &super::slot::SwitchGuard, before_rewrite: impl FnOnce()) -> Result<bool, String> {
+    let _no_switch = switch.hold_rewrite();
+    let gen = switch.current();
+    let conn = {
+        let mut guard = lock(db);
+        let conn = guard.as_ref().ok_or_else(closed)?;
+        if meta_get(conn, "vacuum_pending").as_deref() != Some("1") {
+            return Ok(false);
+        }
+        guard.take().ok_or_else(closed)?
+    };
+    before_rewrite();
+    let rewritten = (|| {
+        conn.execute_batch("INSERT INTO msg_fts(msg_fts) VALUES('optimize'); INSERT INTO msg_cjk(msg_cjk) VALUES('optimize'); VACUUM;")
+            .map_err(db_err)?;
+        // Cleared before the checkpoint so this write is truncated away with the rest.
+        // ponytail: a failed checkpoint after this leaves the flag clear; the exclusive connection has no reader to make it busy.
+        meta_set(&conn, "vacuum_pending", "0")?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(db_err)
+    })();
+    // Back even on failure: the worker reports the error with the index open.
+    super::slot::install_if_current(db, switch, gen, conn);
+    rewritten.map(|()| true)
 }
 
 /// The indexed or pending rows of the `chunk` rows after id `after` disabled,
@@ -1926,10 +1943,56 @@ mod tests {
         let wal_len = || std::fs::metadata(v.root.join("search_index/index.db-wal")).map_or(0, |m| m.len());
         assert!(wal_len() > 0, "precondition: the toggle's pages sit in the WAL");
 
-        assert_eq!(compact_if_pending(&v.db), Ok(true));
+        let switch = crate::search_index::slot::SwitchGuard::default();
+        assert_eq!(compact_if_pending(&v.db, &switch), Ok(true));
         assert_eq!(meta("vacuum_pending").as_deref(), Some("0"));
         assert_eq!(wal_len(), 0, "the checkpoint truncates the WAL, so no body pages linger in it");
-        assert_eq!(compact_if_pending(&v.db), Ok(false));
+        assert_eq!(compact_if_pending(&v.db, &switch), Ok(false));
+    }
+
+    /// VACUUM rewrites the whole file and cannot be cut short. A search,
+    /// `vault_rows` or a suggestion must not wait on it: they find the index
+    /// not open, the path they already take while it opens. A vault switch
+    /// still waits, so the file is never moved mid-rewrite.
+    #[test]
+    fn compaction_leaves_the_index_lock_free_and_a_switch_waits_for_it() {
+        let v = vault();
+        put(&v, "a1", "INBOX", &format!("1{INFO_PREFIX}.eml"), &eml_utf8("Weekly report", "confidential numbers"));
+        let n = AtomicUsize::new(0);
+        run(&v, "a1", "INBOX", ON, &n);
+        set_bodies_enabled(&v.db, false).unwrap();
+        let switch = crate::search_index::slot::SwitchGuard::default();
+        let (switched_tx, switched_rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let compacted = compact_if_pending_with(&v.db, &switch, || {
+                let slot = v.db.try_lock().expect("the index lock is free while VACUUM runs");
+                assert!(slot.is_none(), "a reader sees the index not open, never a half-written one");
+                drop(slot);
+                s.spawn(|| {
+                    switch.begin_switch(&v.db);
+                    switched_tx.send(()).unwrap();
+                });
+                assert!(
+                    switched_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(),
+                    "a vault switch must wait for the rewrite to end"
+                );
+            });
+            assert_eq!(compacted, Ok(true));
+        });
+        switched_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the switch runs once compaction ends");
+        assert!(crate::search_index::lock(&v.db).is_none(), "the switch dropped the connection");
+    }
+
+    #[test]
+    fn a_compacted_index_is_back_in_its_slot() {
+        let v = vault();
+        put(&v, "a1", "INBOX", &format!("1{INFO_PREFIX}.eml"), &eml_utf8("Weekly report", "confidential numbers"));
+        let n = AtomicUsize::new(0);
+        run(&v, "a1", "INBOX", ON, &n);
+        set_bodies_enabled(&v.db, false).unwrap();
+        let switch = crate::search_index::slot::SwitchGuard::default();
+        assert_eq!(compact_if_pending(&v.db, &switch), Ok(true));
+        assert_eq!(fts_hits(&v, "\"weekly\"").len(), 1, "the same connection answers again");
     }
 
     /// cargo test -p mailvault-core --release --lib bench_index_50k -- --ignored --nocapture

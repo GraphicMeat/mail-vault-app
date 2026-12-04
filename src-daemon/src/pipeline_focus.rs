@@ -451,7 +451,7 @@ async fn cache_is_empty(state: &Arc<DaemonState>, id: &str, mailbox: &str) -> bo
     let state = Arc::clone(state);
     let (id, mailbox) = (id.to_owned(), mailbox.to_owned());
     crate::handlers::common::blocking(move || {
-        crate::custody::with_conn(&state, |conn| mailvault_core::custody::cache::uid_set(conn, &id, &mailbox))
+        crate::custody::with_conn(&state, |conn| mailvault_core::custody::cache::held_uid_page(conn, &id, &mailbox, -1, 1))
             .map_or(false, |uids| uids.is_empty())
     }).await.unwrap_or(false)
 }

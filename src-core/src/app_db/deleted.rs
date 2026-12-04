@@ -122,6 +122,61 @@ pub fn capture(conn: &Connection, app_dir: &Path, c: &Capture, raw: Option<&[u8]
     Ok((id, true))
 }
 
+/// What a capture will do, read under the lock: answer with the row there
+/// is, give a byte-less one its bytes, or make a new row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CapturePlan {
+    Kept(String),
+    Upgrade(String),
+    New,
+}
+
+/// `capture`'s first look, with no write: the daemon writes the file between
+/// this and `capture_commit`, with the lock released.
+pub fn capture_plan(conn: &Connection, app_dir: &Path, c: &Capture, has_raw: bool) -> Result<CapturePlan, String> {
+    let existing: Option<(String, bool)> = conn
+        .query_row(
+            "SELECT id, has_eml FROM deleted_messages WHERE account_id = ?1 AND mailbox = ?2 AND uid = ?3 AND message_id IS ?4",
+            params![c.account_id, c.mailbox, c.uid, c.message_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    Ok(match existing {
+        Some((id, has_eml)) if live(app_dir, &id, has_eml) && (has_eml || !has_raw) => CapturePlan::Kept(id),
+        Some((id, false)) => CapturePlan::Upgrade(id),
+        _ => CapturePlan::New,
+    })
+}
+
+/// The row of a capture whose file (when `has_raw`) is already written, as
+/// `id`'s for `New`, or the upgraded row's. `Ok(None)` when the lock now
+/// shows another plan than `planned` (another capture of the same message
+/// ran meanwhile): the caller drops a `New` file and plans again.
+pub fn capture_commit(conn: &Connection, app_dir: &Path, c: &Capture, planned: &CapturePlan, id: &str, has_raw: bool) -> Result<Option<(String, bool)>, String> {
+    let now = capture_plan(conn, app_dir, c, has_raw)?;
+    if &now != planned {
+        return Ok(None);
+    }
+    match now {
+        CapturePlan::Kept(id) => Ok(Some((id, false))),
+        CapturePlan::Upgrade(id) => {
+            conn.execute("UPDATE deleted_messages SET has_eml = 1 WHERE id = ?1", [&id]).map_err(|e| e.to_string())?;
+            Ok(Some((id, false)))
+        }
+        CapturePlan::New => {
+            let flags = serde_json::to_string(c.flags).map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT INTO deleted_messages(id, account_id, mailbox, uid, message_id, flags, row_json, deleted_at, has_eml)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![id, c.account_id, c.mailbox, c.uid, c.message_id, flags, c.row.to_string(), c.deleted_at, has_raw],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(Some((id.to_string(), true)))
+        }
+    }
+}
+
 // ── The phone's capture, in steps ──────────────────────────────────────────
 //
 // [`capture`] writes the file and the row under one connection: the daemon's way. The phone keeps

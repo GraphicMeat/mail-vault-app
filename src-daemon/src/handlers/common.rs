@@ -116,12 +116,13 @@ pub(crate) fn with_mailbox_write<T>(
 /// Every uid the mailbox holds or held (`message_store::uids`), listed before
 /// any lock: a listing of a big folder on a slow drive takes seconds, and a
 /// local uid is picked from it, then confirmed under the mailbox's lock. Empty
-/// when it will not list: the confirmation still holds.
+/// when it will not list: the confirmation still holds. The registry verifies
+/// the folder here too, so that confirmation (`held`, a no-clobber `store`)
+/// reads its rows instead of scanning the folder under the lock.
 pub(crate) fn listed_uids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str) -> std::collections::BTreeSet<u32> {
-    vault_root(state)
-        .ok()
-        .and_then(|root| mailvault_core::message_store::uids(&root, account_id, mailbox).ok())
-        .unwrap_or_default()
+    let Ok(root) = vault_root(state) else { return Default::default() };
+    state.vault_registry.verify(&root, account_id, mailbox);
+    mailvault_core::message_store::uids(&root, account_id, mailbox).unwrap_or_default()
 }
 
 /// A finite publication from an earlier account observation. The caller

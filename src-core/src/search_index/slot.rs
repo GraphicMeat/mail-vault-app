@@ -6,21 +6,31 @@
 use super::{lock, SharedConn};
 use rusqlite::Connection;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::{Mutex, MutexGuard};
 
 #[derive(Default)]
 pub struct SwitchGuard {
     switching: AtomicBool,
     generation: AtomicU64,
+    /// Held while a compaction rewrites the file with its connection out of
+    /// the slot, so a switch cannot move the file under it.
+    rewriting: Mutex<()>,
 }
 
 impl SwitchGuard {
     /// A vault operation starts: every open begun before this is stale, and the
     /// current connection goes (drop = checkpoint).
     pub fn begin_switch(&self, db: &SharedConn) {
+        let _rewrite_done = self.hold_rewrite();
         let mut slot = lock(db);
         self.switching.store(true, SeqCst);
         self.generation.fetch_add(1, SeqCst);
         *slot = None;
+    }
+
+    /// Taken before the db lock, as `begin_switch` does.
+    pub fn hold_rewrite(&self) -> MutexGuard<'_, ()> {
+        self.rewriting.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn end_switch(&self) {

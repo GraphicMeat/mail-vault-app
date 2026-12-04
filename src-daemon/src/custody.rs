@@ -483,13 +483,24 @@ pub fn list_cached_uids(state: &DaemonState, account: &str, mailbox: &str, since
 
 /// `cache::uid_set`, a page of uids per hold.
 pub fn cached_uid_set(state: &DaemonState, account: &str, mailbox: &str) -> Result<std::collections::HashSet<u32>, String> {
-    uid_set_paged(state, account, mailbox, UID_PAGE, pause)
+    cached_uid_set_checked(state, account, mailbox, |_| Ok(()))
 }
 
-fn uid_set_paged(state: &DaemonState, account: &str, mailbox: &str, page: usize, mut between: impl FnMut(Duration)) -> Result<std::collections::HashSet<u32>, String> {
+/// `cached_uid_set` with `check` run in every hold before its page: a caller
+/// that needs the folder's owner unchanged across the read fails it there.
+pub fn cached_uid_set_checked(state: &DaemonState, account: &str, mailbox: &str,
+    check: impl Fn(&Connection) -> Result<(), String>) -> Result<std::collections::HashSet<u32>, String> {
+    uid_set_paged(state, account, mailbox, UID_PAGE, pause, check)
+}
+
+fn uid_set_paged(state: &DaemonState, account: &str, mailbox: &str, page: usize, mut between: impl FnMut(Duration),
+    check: impl Fn(&Connection) -> Result<(), String>) -> Result<std::collections::HashSet<u32>, String> {
     let (mut out, mut after) = (std::collections::HashSet::new(), -1);
     loop {
-        let (raw, held) = timed_page(state, |c| cache::held_uid_page(c, account, mailbox, after, page))?;
+        let (raw, held) = timed_page(state, |c| {
+            check(c)?;
+            cache::held_uid_page(c, account, mailbox, after, page)
+        })?;
         let full = raw.len() == page;
         after = raw.last().map_or(after, |uid| i64::from(*uid));
         out.extend(raw);
@@ -914,14 +925,24 @@ mod tests {
         let whole = with_conn(&s, |c| cache::uid_set(c, "a", "INBOX")).unwrap();
 
         let mut gaps = 0;
+        let checks = std::cell::Cell::new(0);
         let paged = uid_set_paged(&s, "a", "INBOX", 2, |_| {
             gaps += 1;
             assert!(s.custody.db.try_lock().is_ok(), "the lock is held across pages");
+        }, |_| {
+            checks.set(checks.get() + 1);
+            Ok(())
         })
         .unwrap();
 
         assert_eq!(gaps, 2, "five uids by pages of two");
+        assert_eq!(checks.get(), 3, "the caller's check runs in every hold");
         assert_eq!(paged, whole);
+        let refused = uid_set_paged(&s, "a", "INBOX", 2, |_| {}, |_| {
+            checks.set(checks.get() + 1);
+            if checks.get() > 4 { Err("errors.bulkIdentityChanged".into()) } else { Ok(()) }
+        });
+        assert_eq!(refused, Err("errors.bulkIdentityChanged".into()), "a check failing mid-read fails the read, never part of it");
         assert_eq!(cached_uid_set(&s, "a", "INBOX").unwrap(), whole);
         assert_eq!(UID_PAGE, 2000, "index-only pages are larger");
     }

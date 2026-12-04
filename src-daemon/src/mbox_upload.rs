@@ -787,7 +787,7 @@ impl MboxUpload {
 /// time, each chunk read in its own custody unit: the store's lock is never
 /// held for a whole folder (All Mail, the Gmail fallback, is the largest).
 fn cached_rows(state: &DaemonState, account: &str, mailbox: &str, chunk: usize, mut f: impl FnMut(Vec<Value>)) -> Result<(), String> {
-    let mut uids: Vec<u32> = crate::custody::with_conn(state, |c| cache::uid_set(c, account, mailbox))?.into_iter().collect();
+    let mut uids: Vec<u32> = crate::custody::cached_uid_set(state, account, mailbox)?.into_iter().collect();
     uids.sort_unstable();
     for part in uids.chunks(chunk.max(1)) {
         f(crate::custody::with_conn(state, |c| cache::load_by_uids(c, account, mailbox, part))?);

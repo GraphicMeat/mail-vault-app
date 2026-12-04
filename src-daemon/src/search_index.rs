@@ -1065,7 +1065,9 @@ pub fn holds_account(st: &SearchIndexState, account_id: &str) -> Result<bool, St
 
 /// Remove only this retired account's indexed messages and scan markers.
 /// An unopened persisted index is an unknown residual for explicit retry.
+/// Waits out a compaction (`forget_uids` says why); callers are on blocking threads.
 pub fn forget_account(st: &SearchIndexState, account_id: &str) -> Result<(), String> {
+    let _rewrite_done = st.switch.hold_rewrite();
     let mut guard = lock(&st.db);
     let Some(conn) = guard.as_mut() else {
         let file = st.vault_root.join(db::DB_DIR).join(db::DB_FILE);
@@ -1355,8 +1357,11 @@ pub fn nudge(st: &SearchIndexState, account_id: &str, mailbox: &str) {
 /// the row of a gone file while the header cache cannot vouch for the whole
 /// folder (Gmail's All Mail, partly cached): that is an evicted copy to it, so
 /// a deleted message would stay in every view. The deleter knows better. A
-/// closed index is a no-op; its next pass decides.
+/// closed index is a no-op; its next pass decides. A compaction has the
+/// connection out of the slot without the index being closed, so this waits
+/// for it (rewrite lock first, as `begin_switch`); callers are on blocking threads.
 pub fn forget_uids(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: &[u32]) {
+    let _rewrite_done = st.switch.hold_rewrite();
     let guard = lock(&st.db);
     let Some(conn) = guard.as_ref() else { return };
     for uid in uids {
@@ -1762,7 +1767,7 @@ fn run_pass(st: &SearchIndexState, reopen: bool, rebuild: bool, recover: bool, o
     }
     // Deferred optimize + VACUUM + WAL truncate after bodies-off, only when nothing is pending.
     if !st.interrupt.load(SeqCst) && st.operation_generation.load(SeqCst) == operation_gen {
-        match reconcile::compact_if_pending(&st.db) {
+        match reconcile::compact_if_pending(&st.db, &st.switch) {
             Ok(true) => emit(st),
             Ok(false) => {}
             Err(e) => {
@@ -1896,7 +1901,9 @@ fn server_listing(
     uids: &[u32],
 ) -> Result<std::collections::HashMap<u32, Option<String>>, String> {
     let Some(custody) = g(&st.custody_db).clone() else { return Ok(Default::default()) };
-    mailvault_core::custody::cache::listed_message_ids_shared(&custody, account_id, vault_dir, uids)
+    let here = std::panic::Location::caller();
+    mailvault_core::custody::cache::listed_message_ids_timed(&custody, account_id, vault_dir, uids,
+        |asked, acquired| crate::custody::note_lock_timing(here, asked, acquired))
 }
 
 /// The header-only rows one folder lacks (`reconcile::add_listed_rows`), from
@@ -1921,13 +1928,15 @@ fn add_listed_rows(st: &SearchIndexState, maildir: &Path, account_id: &str, vaul
         uids
     };
     // A page per hold: a first index of a big folder read it all in one.
-    let headers = mailvault_core::custody::cache::folder_headers_shared(
+    let here = std::panic::Location::caller();
+    let headers = mailvault_core::custody::cache::folder_headers_timed(
         &custody, account_id, vault_dir, &indexed,
         (crate::custody::UID_PAGE, crate::custody::HEADER_PAGE),
         |held| {
             crate::custody::pause(held);
             keep_going()
         },
+        |asked, acquired| crate::custody::note_lock_timing(here, asked, acquired),
     )?;
     if headers.is_empty() {
         return Ok(0);
@@ -2418,6 +2427,49 @@ mod tests {
         assert_eq!(nested.len(), 1);
         assert_eq!(nested[0]["isArchived"], false);
         assert_eq!(nested[0]["flags"], serde_json::json!([]));
+    }
+
+    /// Compaction takes the connection out of its slot for VACUUM. A delete's
+    /// `forget_uids` or an account removal's `forget_account` meanwhile must
+    /// wait for it, not read the empty slot as "closed": a dropped forget
+    /// leaves a deleted message searchable, a failed one fails the removal.
+    #[test]
+    fn a_forget_during_compaction_waits_for_the_connection_and_lands() {
+        use mailvault_core::search_index::{db, lock};
+        let tmp = tempfile::tempdir().unwrap();
+        let st = crate::search_index::SearchIndexState::new(tmp.path().to_path_buf(), tmp.path().to_path_buf(), true, crate::events::EventBus::new(16));
+        *lock(&st.db) = Some(db::open(tmp.path()).unwrap());
+        {
+            let guard = lock(&st.db);
+            let conn = guard.as_ref().unwrap();
+            for (account, uid) in [("acct", 3), ("gone", 4)] {
+                conn.execute(
+                    "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, body_state, row_json) \
+                     VALUES (?1, 'INBOX', ?2, 'x.eml', 1, 1, 1, 1, '{}')",
+                    rusqlite::params![account, uid],
+                ).unwrap();
+            }
+        }
+        let count = |account: &str| -> i64 {
+            lock(&st.db).as_ref().unwrap()
+                .query_row("SELECT COUNT(*) FROM messages WHERE account_id = ?1", [account], |r| r.get(0)).unwrap()
+        };
+        // What `compact_if_pending` does around VACUUM.
+        let rewriting = st.switch.hold_rewrite();
+        let conn = lock(&st.db).take().unwrap();
+        let removed = std::thread::scope(|s| {
+            let forgets = s.spawn(|| {
+                crate::search_index::forget_uids(&st, "acct", "INBOX", &[3]);
+                crate::search_index::forget_account(&st, "gone")
+            });
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            *lock(&st.db) = Some(conn);
+            drop(rewriting);
+            forgets.join().unwrap()
+        });
+        assert_eq!(count("acct"), 0, "the deleted message is no longer searchable");
+        assert_eq!(removed, Ok(()), "the removal waited for the index instead of failing");
+        assert_eq!(count("gone"), 0);
     }
 
     /// Eviction (Track H2): the sweep asks the custody header cache, found by

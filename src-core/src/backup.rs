@@ -1394,11 +1394,16 @@ fn unlisted_folder(mailbox: &str, error: String, fatal: bool) -> Result<String, 
     Ok(format!("{mailbox} was not backed up: {error}"))
 }
 
-/// Graph: a refused token, throttling (429) and a request that got no answer
-/// stay fatal: the run is retried whole, as before folders were skipped.
+/// Graph: a refused token, throttling (429, and 503 as the JMAP client reads
+/// it) and a request that got no answer stay fatal: the run is retried whole,
+/// as before folders were skipped. A 403 stays a skip: Graph refuses single
+/// folders that way.
 fn graph_unlisted(mailbox: &str, error: String) -> Result<String, String> {
     use crate::graph::GraphClient;
-    let fatal = GraphClient::is_token_expired(&error) || GraphClient::is_rate_limited(&error) || error.contains(" request failed: ");
+    let fatal = GraphClient::is_token_expired(&error)
+        || GraphClient::is_rate_limited(&error)
+        || error.contains("(503)")
+        || error.contains(" request failed: ");
     unlisted_folder(mailbox, error, fatal)
 }
 
@@ -1671,7 +1676,19 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
                 Ok(mut plan) => {
                     newest_first_plan(&mut plan);
                     let wanted: Vec<String> = plan.iter().map(|(idx, _)| listed[*idx].clone()).collect();
-                    let got = client.get_emails(&wanted, &["id", "blobId", "keywords", "threadId"]).await.map_err(|e| e.to_string())?;
+                    // Not read: skipped and reported as a folder that will
+                    // not list is; sign-in, throttling and transport end the run.
+                    let got = match client.get_emails(&wanted, &["id", "blobId", "keywords", "threadId"]).await {
+                        Ok(got) => got,
+                        Err(e) => {
+                            let why = jmap_unlisted(&mailbox_path, e)?;
+                            total_errors += 1;
+                            unlisted += 1;
+                            refused.get_or_insert((folder_idx, why.clone()));
+                            first_unlisted.get_or_insert((folder_idx, why));
+                            Default::default()
+                        }
+                    };
                     let by_id: std::collections::HashMap<String, serde_json::Value> =
                         got.list.into_iter().filter_map(|e| e["id"].as_str().map(str::to_string).map(|id| (id, e))).collect();
                     for (idx, uid) in plan {
@@ -4369,7 +4386,10 @@ mod tests {
         assert_eq!(graph_unlisted("Archive", "Graph list_messages failed (401) expired".into()), Err("Graph list_messages failed (401) expired".into()));
         // Throttling and a request that never got an answer end the run too:
         // it is retried, as before folders were skipped.
-        for fatal in ["Graph list_messages failed (429:retry_after=30) slow down", "Graph list_messages request failed: connection reset"] {
+        // 503 is throttling too, as the JMAP client reads it; 403 stays a
+        // skip (Graph refuses single folders that way).
+        assert_eq!(graph_unlisted("Archive", "Graph list_messages failed (403) denied".into()), Ok("Archive was not backed up: Graph list_messages failed (403) denied".into()));
+        for fatal in ["Graph list_messages failed (429:retry_after=30) slow down", "Graph list_messages failed (503) busy", "Graph list_messages request failed: connection reset"] {
             assert_eq!(graph_unlisted("Archive", fatal.into()), Err(fatal.into()));
         }
         use crate::jmap::types::JmapError;

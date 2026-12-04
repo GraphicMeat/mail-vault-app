@@ -216,6 +216,7 @@ pub(crate) async fn complete_headers_with_stamp(state: &Arc<DaemonState>, accoun
         return Err("errors.bulkIdentityChanged".into());
     }
     // What a prune may take: the rows there were before the first provider call.
+    let asked_at = mailvault_core::people::model::now_ms();
     let baseline = if prune {
         cache_step(state, &io, cfg, true, |io| Ok(io.cached_uids())).await?
     } else { HashSet::new() };
@@ -304,7 +305,7 @@ pub(crate) async fn complete_headers_with_stamp(state: &Arc<DaemonState>, accoun
     }
     if listed.len() != total { return Err("errors.syncHeadersIncomplete".into()); }
     if prune { protect.extend(engine.owed_uids(&account.id, mailbox).await?); }
-    let walk = prune.then(|| crate::sync_engine::WalkPrune { baseline, protect });
+    let walk = prune.then(|| crate::sync_engine::WalkPrune { baseline, protect, asked_at });
     let gone = cache_step(state, &io, cfg, true,
         move |io| io.finish_native_walk(&seed, &listed, &unwritten, walk.as_ref())).await?;
     if !gone.is_empty() {

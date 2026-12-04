@@ -994,20 +994,44 @@ pub fn listed_message_ids_shared(
     vault_dir: &str,
     uids: &[u32],
 ) -> Result<HashMap<u32, Option<String>>, String> {
+    listed_message_ids_timed(db, account, vault_dir, uids, |_, _| {})
+}
+
+/// `listed_message_ids_shared`, telling `note` when each hold asked for the
+/// lock and got it, once the lock is released: the daemon's slow-lock log line.
+pub fn listed_message_ids_timed(
+    db: &crate::custody::SharedConn,
+    account: &str,
+    vault_dir: &str,
+    uids: &[u32],
+    note: impl Fn(std::time::Instant, std::time::Instant),
+) -> Result<HashMap<u32, Option<String>>, String> {
     let mut out = HashMap::new();
     if uids.is_empty() {
         return Ok(out);
     }
-    let closed = || "custody store is not open".to_string();
-    let first = folder_listing(crate::custody::lock(db).as_ref().ok_or_else(closed)?, account, vault_dir)?;
+    let hold = |f: &mut dyn FnMut(&Connection) -> Result<(), String>| -> Result<(), String> {
+        let asked = std::time::Instant::now();
+        let guard = crate::custody::lock(db);
+        let acquired = std::time::Instant::now();
+        let result = guard.as_ref().ok_or_else(|| "custody store is not open".to_string()).and_then(|c| f(c));
+        drop(guard);
+        note(asked, acquired);
+        result
+    };
+    let mut first = FolderListing::Unknown;
+    hold(&mut |c| {
+        first = folder_listing(c, account, vault_dir)?;
+        Ok(())
+    })?;
     let mailboxes = first.clone().readable(account, vault_dir)?;
     for chunk in uids.chunks(UID_CHUNK) {
-        let guard = crate::custody::lock(db);
-        let conn = guard.as_ref().ok_or_else(closed)?;
-        if folder_listing(conn, account, vault_dir)? != first {
-            return Err(format!("{FOLDER_NOT_LISTED}: {account}/{vault_dir} changed during the lookup"));
-        }
-        listed_chunk(conn, account, &mailboxes, chunk, &mut out)?;
+        hold(&mut |conn| {
+            if folder_listing(conn, account, vault_dir)? != first {
+                return Err(format!("{FOLDER_NOT_LISTED}: {account}/{vault_dir} changed during the lookup"));
+            }
+            listed_chunk(conn, account, &mailboxes, chunk, &mut out)
+        })?;
     }
     Ok(out)
 }
@@ -1241,15 +1265,32 @@ pub fn folder_headers_shared(
     account: &str,
     vault_dir: &str,
     indexed: &HashSet<u32>,
+    pages: (usize, usize),
+    between: impl FnMut(std::time::Duration) -> bool,
+) -> Result<Vec<Value>, String> {
+    folder_headers_timed(db, account, vault_dir, indexed, pages, between, |_, _| {})
+}
+
+/// `folder_headers_shared`, telling `note` when each hold asked for the lock
+/// and got it, once the lock is released: the daemon's slow-lock log line.
+pub fn folder_headers_timed(
+    db: &crate::custody::SharedConn,
+    account: &str,
+    vault_dir: &str,
+    indexed: &HashSet<u32>,
     (uid_page, row_page): (usize, usize),
     mut between: impl FnMut(std::time::Duration) -> bool,
+    note: impl Fn(std::time::Instant, std::time::Instant),
 ) -> Result<Vec<Value>, String> {
     let changed = || format!("{FOLDER_NOT_LISTED}: {account}/{vault_dir} changed during the lookup");
     let hold = |f: &mut dyn FnMut(&Connection) -> Result<(), String>| -> Result<std::time::Duration, String> {
+        let asked = std::time::Instant::now();
         let guard = crate::custody::lock(db);
         let started = std::time::Instant::now();
-        f(guard.as_ref().ok_or("custody store is not open")?)?;
-        Ok(started.elapsed())
+        let result = f(guard.as_ref().ok_or("custody store is not open")?);
+        drop(guard);
+        note(asked, started);
+        result.map(|()| started.elapsed())
     };
     let (mut first, mut generations) = (FolderListing::Unknown, Vec::new());
     hold(&mut |c| {
@@ -2510,6 +2551,24 @@ mod tests {
         assert!(listed_message_ids_shared(&shared, "a", "Projects_2026", &uids).is_err(), "closed: unknown, never empty");
     }
 
+    /// Every hold of the lookup is timed, once its lock is released: the
+    /// daemon's slow-lock log line.
+    #[test]
+    fn the_shared_lookup_times_every_hold() {
+        let (_t, c) = store();
+        let rows: Vec<Value> = (1..=3).map(|uid| json!({"uid": uid, "messageId": format!("<{uid}@x>")})).collect();
+        save_headers(&c, "a", "INBOX", &json!({"uidValidity": 1, "emails": rows}).to_string()).unwrap();
+        let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
+        let uids: Vec<u32> = (1..=(UID_CHUNK as u32 + 1)).collect();
+        let notes = std::cell::Cell::new(0);
+        let found = listed_message_ids_timed(&shared, "a", "INBOX", &uids, |asked, acquired| {
+            assert!(asked <= acquired && shared.try_lock().is_ok());
+            notes.set(notes.get() + 1);
+        }).unwrap();
+        assert_eq!(found.len(), 3);
+        assert_eq!(notes.get(), 1 + 2, "the listing, then two chunks");
+    }
+
     /// A page per hold with the lock free between; a folder whose generation
     /// changes mid-read fails the read rather than answering with part of it.
     #[test]
@@ -2552,6 +2611,21 @@ mod tests {
             true
         }).unwrap_err();
         assert!(err.starts_with(FOLDER_NOT_LISTED), "{err}");
+    }
+
+    /// Every hold of the read is timed, once its lock is released.
+    #[test]
+    fn folder_headers_time_every_hold() {
+        let (_t, c) = store();
+        let rows: Vec<Value> = (1..=5).map(|uid| json!({"uid": uid})).collect();
+        save_headers(&c, "a", "INBOX", &json!({"uidValidity": 1, "emails": rows}).to_string()).unwrap();
+        let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
+        let notes = std::cell::Cell::new(0);
+        folder_headers_timed(&shared, "a", "INBOX", &HashSet::from([2]), (2, 2), |_| true, |asked, acquired| {
+            assert!(asked <= acquired && shared.try_lock().is_ok());
+            notes.set(notes.get() + 1);
+        }).unwrap();
+        assert_eq!(notes.get(), 1 + 3 + 2 + 1, "the listing, three uid pages, two row chunks, the listing again");
     }
 
     /// What the index adds header-only rows from: every cached header of

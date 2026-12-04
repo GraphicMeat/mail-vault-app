@@ -92,7 +92,7 @@ pub(crate) struct Listing {
     files: HashMap<u32, DiskFile>,
     unstatted: HashSet<u32>,
     s0: i64,
-    e0: (u64, u64),
+    e0: (u64, u64, u64),
 }
 /// Read-only native writer fence for an off-lock candidate inventory. A
 /// missing row and a tombstone are distinct; no listing or verification runs.
@@ -102,7 +102,7 @@ pub struct TargetFence {
     key:Key,
     uid:u32,
     row:Option<(i64,Option<String>)>,
-    epoch:(u64,u64),
+    epoch:(u64,u64,u64),
 }
 
 /// The verified mailboxes and the generations that fence them, under one
@@ -113,11 +113,14 @@ struct Verified {
     set: HashSet<Key>,
     all: u64,
     gens: HashMap<Key, u64>,
+    /// Bumped by `forget_account`, never cleared: a listing of the account
+    /// begun before it writes nothing after it and never verifies.
+    forgotten: HashMap<String, u64>,
 }
 
 impl Verified {
-    fn epoch(&self, key: &Key) -> (u64, u64) {
-        (self.all, self.gens.get(key).copied().unwrap_or(0))
+    fn epoch(&self, key: &Key) -> (u64, u64, u64) {
+        (self.all, self.gens.get(key).copied().unwrap_or(0), self.forgotten.get(&key.0).copied().unwrap_or(0))
     }
 }
 
@@ -260,6 +263,15 @@ impl VaultRegistry {
         let lock = self.mailbox_lock(&key(account, mailbox));
         let _held = guard(&lock);
         f()
+    }
+
+    /// Verifies the mailbox (a listing under its lock) unless it is already:
+    /// a writer calls it before taking the lock, so its no-clobber checks
+    /// under it are row reads (`known`) instead of a directory scan each.
+    /// `false` when it cannot be verified; the writer's checks then scan.
+    pub fn verify(&self, root: &Path, account: &str, mailbox: &str) -> bool {
+        let (account, dir) = key(account, mailbox);
+        self.ensure_verified(root, &account, &dir).is_some()
     }
 
     /// `(saved, archived)` uids, ascending. `None` when the mailbox cannot be
@@ -529,8 +541,11 @@ impl VaultRegistry {
     /// A missing registry connection is unknown, never confirmed empty.
     pub fn forget_account(&self, account: &str) -> Result<(), String> {
         {
-            let guard = guard(&self.conn);
-            let conn = guard.as_ref().ok_or("vault registry unavailable")?;
+            let conn_guard = guard(&self.conn);
+            let conn = conn_guard.as_ref().ok_or("vault registry unavailable")?;
+            // Under the connection, before the delete: an apply's next chunk
+            // (which checks it under the same hold) cannot write a row back.
+            *guard(&self.verified).forgotten.entry(account.to_string()).or_default() += 1;
             conn.execute("DELETE FROM files WHERE account_id = ?1", [account])
                 .map_err(|e| e.to_string())?;
             let remains: i64 = conn.query_row(
@@ -538,9 +553,7 @@ impl VaultRegistry {
                 .map_err(|e| e.to_string())?;
             if remains != 0 { return Err("vault registry rows remain".into()); }
         }
-        let mut verified = guard(&self.verified);
-        verified.set.retain(|(id, _)| id != account);
-        verified.gens.retain(|(id, _), _| id != account);
+        guard(&self.verified).set.retain(|(id, _)| id != account);
         Ok(())
     }
 
@@ -779,6 +792,10 @@ impl VaultRegistry {
                 {
                     let mut conn_guard = guard(&self.conn);
                     let Some(conn) = conn_guard.as_mut() else { return Ok(None) };
+                    // The account was forgotten since the listing began: its rows stay gone.
+                    if guard(&self.verified).epoch(&(account.to_string(), dir.to_string())).2 != e0.2 {
+                        return Ok(None);
+                    }
                     let seq = self.next_seq();
                     let tx = conn.transaction()?;
                     {
@@ -1187,6 +1204,40 @@ mod tests {
         }));
         assert!(put_back);
         assert_eq!(saved(&reg, &f, MB), vec![1, 2, 4]);
+    }
+
+    /// An account retired while one of its folders' listings is being
+    /// applied: no row of it comes back, and the folder is not verified (a
+    /// verified empty answer for a forgotten account would read as "no mail").
+    #[test]
+    fn a_listing_applied_across_forget_account_writes_nothing_back() {
+        let name = |uid: u32| format!("{uid}{}.eml", crate::maildir::INFO_PREFIX);
+        let f = fixture();
+        for uid in 1..=4 {
+            put(&f, MB, &name(uid));
+        }
+        let reg = VaultRegistry::open(&f.app, &f.root);
+        let (account, dir) = key(ACCT, MB);
+        let rows = |reg: &VaultRegistry| -> i64 {
+            guard(&reg.conn).as_ref().unwrap().query_row("SELECT COUNT(*) FROM files WHERE account_id = ?1", [ACCT], |r| r.get(0)).unwrap()
+        };
+        // Mid-apply.
+        let listing = reg.list_mailbox(&f.root, &account, &dir).unwrap();
+        let mut forgot = false;
+        let applied = reg.apply_listing_in(&account, &dir, listing, 1, |_| {
+            if !std::mem::replace(&mut forgot, true) {
+                reg.forget_account(ACCT).unwrap();
+            }
+        });
+        assert!(forgot);
+        assert!(!applied, "a forgotten account's folder is not verified");
+        assert_eq!(rows(&reg), 0, "no row written back after the forget");
+        // Between the listing and its apply.
+        let listing = reg.list_mailbox(&f.root, &account, &dir).unwrap();
+        reg.forget_account(ACCT).unwrap();
+        assert!(!reg.apply_listing(&account, &dir, listing));
+        assert!(!reg.is_verified(&account, &dir));
+        assert_eq!(rows(&reg), 0);
     }
 
     #[test]

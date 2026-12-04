@@ -159,6 +159,7 @@ fn checked_bytes(
     {
         return Err("draft storage changed".into());
     }
+    probe(s, "copy_read")?;
     let raw =
         message_store::read_uid_candidates(root, &l.account_id, &l.mailbox, l.uid, &i.candidates)
             .map_err(|e| e.to_string())?;
@@ -201,8 +202,9 @@ fn read_copy(
     let l = copy.location();
     let i = inventory(s, &l)?;
     with_mailbox_write(s, &l.account_id, &l.mailbox, |root| {
+        // Read with custody free: the mailbox lock keeps the file as it is.
+        let raw = checked_bytes(s, root, &l, &i)?;
         custody::with_conn(s, |c| {
-            let raw = checked_bytes(s, root, &l, &i)?;
             if require_owner || entries::get(c, &l.account_id, &l.mailbox, l.uid)?.is_some() {
                 draft_owner(c, &l, copy)?;
             }
@@ -225,13 +227,16 @@ fn adopt(s: &Arc<DaemonState>, r: &mut Record, l: &Location) -> Result<(), Strin
     }
     let i = inventory(s, l)?;
     with_mailbox_write(s, &l.account_id, &l.mailbox, |root| {
+        // Read with custody free (the mailbox lock keeps the file as it is);
+        // its outcome is judged after the custody checks, in their old order.
+        let read = checked_bytes(s, root, l, &i);
         custody::with_conn(s, |c| {
             let row =
                 entries::get(c, &l.account_id, &l.mailbox, l.uid)?.ok_or("legacy draft missing")?;
             if !drafts::editable(&row) {
                 return Err("not an editable local draft".into());
             }
-            let raw = checked_bytes(s, root, l, &i)?.ok_or("draft body missing")?;
+            let raw = read?.ok_or("draft body missing")?;
             let mid = row["message_id"]
                 .as_str()
                 .ok_or("legacy draft Message-ID missing")?;
@@ -310,27 +315,34 @@ fn install(
         },
     )?;
     let i = inventory(s, &l)?;
+    let custody_owned = |c: &rusqlite::Connection| -> Result<(), String> {
+        if entries::get(c, &l.account_id, &l.mailbox, l.uid)?.is_some() {
+            if copy.entry.is_null() {
+                return Err("draft preparation custody conflict".into());
+            }
+            draft_owner(c, &l, copy)?;
+        }
+        Ok(())
+    };
     with_mailbox_write(s, &l.account_id, &l.mailbox, |root| {
+        if root != prepared.root()
+            || message_store::vault_format(root) != prepared.format()
+            || prepared.uid() != l.uid
+            || !copy.identity.matches_bytes(prepared.raw())
+        {
+            return Err("draft prepared identity changed".into());
+        }
+        if scheduled(s, &l)? {
+            return Err("scheduled ownership cannot install draft bytes".into());
+        }
+        custody::with_conn(s, custody_owned)?;
+        // The destination is read with custody free (the mailbox lock keeps
+        // the file as it is); custody is asked again in the hold that stores.
+        let held = checked_bytes(s, root, &l, &i)?;
         // Publication uses the same mailbox -> vault -> custody unit as exact
         // retirement. A physical absence does not override custody or purpose.
         custody::with_conn(s, |c| {
-            if root != prepared.root()
-                || message_store::vault_format(root) != prepared.format()
-                || prepared.uid() != l.uid
-                || !copy.identity.matches_bytes(prepared.raw())
-            {
-                return Err("draft prepared identity changed".into());
-            }
-            if scheduled(s, &l)? {
-                return Err("scheduled ownership cannot install draft bytes".into());
-            }
-            if entries::get(c, &l.account_id, &l.mailbox, l.uid)?.is_some() {
-                if copy.entry.is_null() {
-                    return Err("draft preparation custody conflict".into());
-                }
-                draft_owner(c, &l, copy)?;
-            }
-            let held = checked_bytes(s, root, &l, &i)?;
+            custody_owned(c)?;
             app_db::with(&s.app_dir, |c| {
                 let record = db::load(c, id)?.ok_or("draft intent missing")?;
                 if db::owner(c, &l)?.as_deref() != Some(id)
@@ -379,8 +391,9 @@ fn retire(s: &Arc<DaemonState>, copy: &Copy, prepared: bool) -> Result<(), Strin
     }
     let i = inventory(s, &l)?;
     with_mailbox_write(s, &l.account_id, &l.mailbox, |root| {
+        // Read with custody free: the mailbox lock keeps the file as it is.
+        let raw = checked_bytes(s, root, &l, &i)?;
         custody::with_conn(s, |c| {
-            let raw = checked_bytes(s, root, &l, &i)?;
             if let Some(row) = entries::get(c, &l.account_id, &l.mailbox, l.uid)? {
                 if !drafts::editable(&row)
                     || row["message_id"]
@@ -480,8 +493,8 @@ fn finish(
     let l = p.copy.location();
     let i = inventory(s, &l)?;
     with_mailbox_write(s, &l.account_id, &l.mailbox, |root| {
+        let bytes = checked_bytes(s, root, &l, &i)?.ok_or("draft destination missing")?;
         custody::with_conn(s, |c| {
-            let bytes = checked_bytes(s, root, &l, &i)?.ok_or("draft destination missing")?;
             if !p.copy.identity.matches_bytes(&bytes) {
                 return Err("draft destination readback failed".into());
             }
@@ -503,8 +516,8 @@ fn finish(
     // Keep destination custody from final proof through the metadata switch.
     let i = inventory(s, &l)?;
     with_mailbox_write(s, &l.account_id, &l.mailbox, |root| {
+        let raw = checked_bytes(s, root, &l, &i)?.ok_or("draft destination missing")?;
         custody::with_conn(s, |c| {
-            let raw = checked_bytes(s, root, &l, &i)?.ok_or("draft destination missing")?;
             draft_owner(c, &l, &p.copy)?;
             if !p.copy.identity.matches_bytes(&raw) {
                 return Err("draft destination changed before acceptance".into());
@@ -590,11 +603,12 @@ fn abort_uninstalled(s: &Arc<DaemonState>, id: &str, pending: &Intent) -> Result
     let lock = draft_lock(s, id);
     let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
     with_mailbox_write(s, &stage.account_id, &stage.mailbox, |root| {
+        // The file is read before the custody hold; the mailbox lock keeps it.
+        if root != pending.root || checked_bytes(s, root, &stage, &stage_inventory)?.is_some() {
+            return Err("draft stage absence unresolved".into());
+        }
         custody::with_conn(s, |c| {
-            if root != pending.root
-                || checked_bytes(s, root, &stage, &stage_inventory)?.is_some()
-                || entries::get(c, &stage.account_id, &stage.mailbox, stage.uid)?.is_some()
-            {
+            if entries::get(c, &stage.account_id, &stage.mailbox, stage.uid)?.is_some() {
                 return Err("draft stage absence unresolved".into());
             }
             let expected = load(s, id)?;
@@ -609,14 +623,21 @@ fn abort_uninstalled(s: &Arc<DaemonState>, id: &str, pending: &Intent) -> Result
     })?;
     probe(s, "abort_stage_checked")?;
     with_mailbox_write(s, &destination.account_id, &destination.mailbox, |root| {
+        let unresolved = || Err("draft destination absence unresolved".into());
+        if root != pending.root
+            || s.vault_registry
+                .target_fence(root, &stage.account_id, &stage.mailbox, stage.uid)
+                .as_ref()
+                != Some(&stage_inventory.fence)
+        {
+            return unresolved();
+        }
+        // Read with custody free; its outcome is judged in the hold, in the
+        // checks' old order (after the stage's custody row).
+        let read = checked_bytes(s, root, &destination, &destination_inventory);
         custody::with_conn(s, |c| {
-            if root != pending.root
-                || s.vault_registry
-                    .target_fence(root, &stage.account_id, &stage.mailbox, stage.uid)
-                    .as_ref()
-                    != Some(&stage_inventory.fence)
-                || entries::get(c, &stage.account_id, &stage.mailbox, stage.uid)?.is_some()
-                || checked_bytes(s, root, &destination, &destination_inventory)?.is_some()
+            if entries::get(c, &stage.account_id, &stage.mailbox, stage.uid)?.is_some()
+                || read?.is_some()
                 || entries::get(
                     c,
                     &destination.account_id,
@@ -625,7 +646,7 @@ fn abort_uninstalled(s: &Arc<DaemonState>, id: &str, pending: &Intent) -> Result
                 )?
                 .is_some()
             {
-                return Err("draft destination absence unresolved".into());
+                return unresolved();
             }
             let expected = load(s, id)?;
             if !same_attempt(&expected, pending) {
@@ -1012,8 +1033,6 @@ fn save(s: &Arc<DaemonState>, mut request: Save, fetched: Fetched) -> Result<Val
     if target_mailbox != prepared_mailbox {
         return Err("draft mailbox changed during preparation".into());
     }
-    let uid = allocate(s, &request.account_id, &target_mailbox)?;
-    let stage_uid = allocate(s, &request.account_id, PREPARED)?;
     let mid = mailvault_core::maildir::message_id_in(&raw)
         .and_then(|mid| mailvault_core::compose::normalize_message_id(&mid))
         .ok_or("draft Message-ID missing")?;
@@ -1024,26 +1043,42 @@ fn save(s: &Arc<DaemonState>, mut request: Save, fetched: Fetched) -> Result<Val
         )
         .unwrap()
     };
-    let entry = request.row(uid, &mid, &mailvault_core::compose::now_iso());
-    let prepared = Copy {
-        identity: proof(PREPARED, stage_uid),
-        entry: Value::Null,
+    // Another draft saving into the same folder can claim the uids picked
+    // here before this intent's claim lands; the claim is refused whole
+    // (nothing written), and the next free uids are taken instead.
+    let mut claims = 0;
+    let (uid, stage_uid, intent, prepared) = loop {
+        let uid = allocate(s, &request.account_id, &target_mailbox)?;
+        let stage_uid = allocate(s, &request.account_id, PREPARED)?;
+        let entry = request.row(uid, &mid, &mailvault_core::compose::now_iso());
+        let prepared = Copy {
+            identity: proof(PREPARED, stage_uid),
+            entry: Value::Null,
+        };
+        let intent = Intent {
+            attempt_id: uuid::Uuid::new_v4().to_string(),
+            epoch: r.epoch,
+            revision: request.revision,
+            request_hash: request_hash.clone(),
+            fingerprint: fingerprint.clone(),
+            copy: Copy {
+                identity: proof(&target_mailbox, uid),
+                entry,
+            },
+            prepared: prepared.clone(),
+            root: common::vault_root(s)?,
+        };
+        let before = std::mem::replace(&mut r.pending, Some(intent.clone()));
+        probe(s, "before_intent")?;
+        match persist(s, &r) {
+            Ok(()) => break (uid, stage_uid, intent, prepared),
+            Err(e) if e == "draft location already owned" && claims < 2 => {
+                claims += 1;
+                r.pending = before;
+            }
+            Err(e) => return Err(e),
+        }
     };
-    let intent = Intent {
-        attempt_id: uuid::Uuid::new_v4().to_string(),
-        epoch: r.epoch,
-        revision: request.revision,
-        request_hash,
-        fingerprint,
-        copy: Copy {
-            identity: proof(&target_mailbox, uid),
-            entry,
-        },
-        prepared: prepared.clone(),
-        root: common::vault_root(s)?,
-    };
-    r.pending = Some(intent.clone());
-    persist(s, &r)?;
     let stage_ready = stage_ready.with_local_uid(stage_uid)?;
     let destination_ready = destination_ready.with_local_uid(uid)?;
     probe(s, "before_prepared_store")?;
