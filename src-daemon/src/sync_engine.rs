@@ -1196,6 +1196,8 @@ impl SyncEngine {
         // with it the app's tally, so the next sync asks again.
         let listing_needed = counts_disagree || holes_suspected;
         if (counts_disagree && !explained) || reconcile_due || holes_suspected {
+            // A row written from here on may be newer than the listing.
+            let searched_at = now_ms();
             match imap::search_all_uid_flags(session, mailbox).await {
                 Ok(listed) if listed.is_empty() && total > 0 => {
                     warn!("[sync] UID SEARCH returned 0 but EXISTS={} — skipping prune", total);
@@ -1206,7 +1208,7 @@ impl SyncEngine {
                 Ok(listed) => {
                     let server_uid_count = listed.len();
                     let uids: Vec<u32> = listed.iter().map(|(uid, _)| *uid).collect();
-                    let pruned = cache_io(&io, move |io| io.prune(&uids)).await?;
+                    let pruned = cache_io(&io, move |io| io.prune(&uids, searched_at)).await?;
                     reconciled_at = Some(now_ms());
                     let healed = match self.heal_holes(session, account, &io, mailbox, &listed, cached_uid_next).await {
                         Ok(n) => n,
@@ -1949,18 +1951,41 @@ impl CacheCtx {
     /// Everything a sync step needs to know about what is already cached.
     fn meta_and_count(&self) -> (Option<CachedMeta>, usize) {
         let read = self.with_db(|conn| {
-            let meta = mailvault_core::custody::cache::load_meta(conn, &self.account, &self.mailbox)?;
+            let meta = mailvault_core::custody::cache::stored_meta(conn, &self.account, &self.mailbox)?;
             let count = mailvault_core::custody::cache::count(conn, &self.account, &self.mailbox)?;
-            Ok((meta.as_deref().and_then(cached_meta_from_json), count))
+            Ok((meta.as_ref().map(cached_meta_from_json), count))
         });
         read.ok().flatten().unwrap_or((None, 0))
     }
 
+    /// Not a snapshot (`held_uids`); a failed page reads as empty, as a
+    /// failed read did, never as part of the folder.
     pub(crate) fn cached_uids(&self) -> HashSet<u32> {
-        self.with_db(|conn| mailvault_core::custody::cache::uid_set(conn, &self.account, &self.mailbox))
+        self.held_uids(crate::custody::UID_PAGE, crate::custody::pause, |f| self.with_db(f))
             .ok()
             .flatten()
             .unwrap_or_default()
+    }
+
+    /// The folder's cached uids, a page of the key index per hold of the
+    /// custody lock through `hold` (`with_db` or `require_db`): one hold for a
+    /// big folder's every uid took seconds. A row written meanwhile may or may
+    /// not be in it.
+    fn held_uids(&self, page: usize, mut between: impl FnMut(std::time::Duration),
+        hold: impl Fn(&dyn Fn(&mailvault_core::custody::Connection) -> Result<Vec<u32>, String>) -> Result<Option<Vec<u32>>, String>) -> Result<Option<HashSet<u32>>, String> {
+        let (mut out, mut after) = (HashSet::new(), -1i64);
+        loop {
+            let started = std::time::Instant::now();
+            let Some(raw) = hold(&|conn| mailvault_core::custody::cache::held_uid_page(conn, &self.account, &self.mailbox, after, page))? else { return Ok(None) };
+            let held = started.elapsed();
+            let full = raw.len() == page;
+            after = raw.last().map_or(after, |uid| i64::from(*uid));
+            out.extend(raw);
+            if !full {
+                return Ok(Some(out));
+            }
+            between(held);
+        }
     }
 
     /// The UIDs the server lists but never served, as `cache::unfetchable`.
@@ -2005,8 +2030,8 @@ impl CacheCtx {
     ) -> Result<T, String> {
         self.with_db(|conn| {
             if let Some(source) = &self.source_identity {
-                let meta = mailvault_core::custody::cache::load_meta(conn, &self.account, &self.mailbox)?;
-                let meta = meta.map(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string())).transpose()?;
+                // The meta row only: this runs before every write of a sync.
+                let meta = mailvault_core::custody::cache::stored_meta(conn, &self.account, &self.mailbox)?;
                 if let Some(current) = meta.as_ref().and_then(|v| v.get("nativeIdentity")).filter(|v| !v.is_null()) {
                     let current: imap::NativeHeaderIdentity = serde_json::from_value(current.clone()).map_err(|e| e.to_string())?;
                     if &current != source { return Err("errors.bulkIdentityChanged".into()); }
@@ -2107,15 +2132,34 @@ impl CacheCtx {
         Ok(removed)
     }
 
-    fn prune(&self, live: &[u32]) -> Result<usize, String> {
+    /// Drops the cached rows `live` (a UID SEARCH asked at `searched_at`) does
+    /// not list.
+    fn prune(&self, live: &[u32], searched_at: u64) -> Result<usize, String> {
+        self.prune_in(live, searched_at, (crate::custody::UID_PAGE, PRUNE_CHUNK), || std::thread::sleep(std::time::Duration::from_millis(2)))
+    }
+
+    /// `prune`: the uids are read a page per hold, then deleted a chunk per
+    /// hold of the custody lock (a big folder's prune held it for all of
+    /// them). The read is no snapshot and need not be: a row written since the
+    /// SEARCH is spared by the delete itself.
+    fn prune_in(&self, live: &[u32], searched_at: u64, (page, chunk): (usize, usize), mut between: impl FnMut()) -> Result<usize, String> {
         let _permit = self.commit()?;
         self.vault_open()?;
         let live_set: HashSet<u32> = live.iter().copied().collect();
-        let gone: Vec<u32> = self.cached_uids().into_iter().filter(|u| !live_set.contains(u)).collect();
-        let pruned = self.require_db(|conn| {
-            mailvault_core::custody::cache::prune_headers(conn, &self.account, &self.mailbox, live)
-        })?;
-        crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &gone);
+        let cached = self.held_uids(page, |_| between(), |f| self.require_db(f).map(Some))?.unwrap_or_default();
+        let mut gone: Vec<u32> = cached.into_iter().filter(|u| !live_set.contains(u)).collect();
+        gone.sort_unstable();
+        let searched_at = i64::try_from(searched_at).unwrap_or(i64::MAX);
+        let mut pruned = 0;
+        for (i, uids) in gone.chunks(chunk).enumerate() {
+            if i > 0 {
+                between();
+            }
+            let removed = self.require_db(|conn| mailvault_core::custody::cache::remove_headers_written_by(conn, &self.account, &self.mailbox, uids, searched_at))?;
+            // Per chunk: a later chunk that fails must not keep these in Cleanup.
+            crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &removed);
+            pruned += removed.len();
+        }
         Ok(pruned)
     }
 
@@ -2148,10 +2192,9 @@ impl CacheCtx {
     }
 }
 
-/// `CachedMeta` from the stored metadata blob (`load_meta`'s JSON).
-fn cached_meta_from_json(text: &str) -> Option<CachedMeta> {
-    let meta: serde_json::Value = serde_json::from_str(text).ok()?;
-    Some(CachedMeta {
+/// `CachedMeta` from the stored metadata (`cache::stored_meta`).
+fn cached_meta_from_json(meta: &serde_json::Value) -> CachedMeta {
+    CachedMeta {
         uid_validity: meta.get("uidValidity").and_then(|v| v.as_u64()).map(|v| v as u32),
         uid_next: meta.get("uidNext").and_then(|v| v.as_u64()).map(|v| v as u32),
         highest_modseq: meta.get("highestModseq").and_then(|v| v.as_u64()),
@@ -2163,7 +2206,7 @@ fn cached_meta_from_json(text: &str) -> Option<CachedMeta> {
         app_removed_since_sync: meta
             .get(mailvault_core::custody::cache::APP_REMOVED_SINCE_SYNC)
             .and_then(|v| v.as_u64()),
-    })
+    }
 }
 
 /// Run one cache step on a blocking thread. Never call the `CacheCtx` methods
@@ -2245,6 +2288,9 @@ struct SyncDelta {
     arrival_uids: Vec<u32>,
     announced: bool,
 }
+
+/// Header rows a prune deletes per hold of the custody lock.
+const PRUNE_CHUNK: usize = 500;
 
 /// A UIDNEXT jump larger than this is cheaper to resolve with a page fetch
 /// than with a sparse UID range fetch.
@@ -2468,7 +2514,7 @@ mod tests {
         assert_eq!(missing, vec![9, 12]);
 
         // Prune: uid 11 was expunged server-side, the metadata must survive.
-        assert_eq!(c.prune(&[10]).unwrap(), 1);
+        assert_eq!(c.prune(&[10], now_ms()).unwrap(), 1);
         assert_eq!(c.cached_uids().into_iter().collect::<Vec<_>>(), vec![10]);
         assert_eq!(c.meta_and_count().0.unwrap().total_emails, Some(42));
 
@@ -2476,6 +2522,75 @@ mod tests {
         c.wipe().unwrap();
         assert_eq!(c.sidecar_count(), 0);
 
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_prune_deletes_a_chunk_per_hold() {
+        let dir = scratch_dir("prune-chunks");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1), test_header(2), test_header(3), test_header(4), test_header(5)]).unwrap();
+        let mut gaps = 0;
+        let db = Arc::clone(c.db.as_ref().unwrap());
+        assert_eq!(c.prune_in(&[2], now_ms(), (2, 2), || {
+            gaps += 1;
+            assert!(db.try_lock().is_ok(), "the lock is held across pages and chunks");
+        }).unwrap(), 4);
+        assert_eq!(gaps, 3, "five uids read by pages of two, four deleted by chunks of two");
+        assert_eq!(c.cached_uids().into_iter().collect::<Vec<_>>(), vec![2]);
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The prune's read is not a snapshot: a row written since the SEARCH
+    /// was asked stays, wherever its uid falls.
+    #[test]
+    fn a_row_written_while_a_prune_reads_stays() {
+        let dir = scratch_dir("prune-mid-read");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1), test_header(2), test_header(3), test_header(5)]).unwrap();
+        let searched_at = now_ms();
+        let mut wrote = false;
+        let pruned = c.prune_in(&[2], searched_at, (2, 10), || {
+            if !std::mem::replace(&mut wrote, true) {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+                c.write_headers(&[test_header(4), test_header(9)]).unwrap();
+            }
+        }).unwrap();
+        assert!(wrote, "the read took more than one page");
+        assert_eq!(pruned, 3, "1, 3 and 5: cached before the SEARCH and not listed");
+        let mut left: Vec<u32> = c.cached_uids().into_iter().collect();
+        left.sort_unstable();
+        assert_eq!(left, vec![2, 4, 9]);
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A row cached before the SEARCH that the SEARCH does not list goes,
+    /// whatever its uid: not only the server writes this cache.
+    #[test]
+    fn a_prune_drops_an_unlisted_row_cached_before_the_search_whatever_its_uid() {
+        let dir = scratch_dir("prune-above-uidnext");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1), test_header(2), test_header(9)]).unwrap();
+        assert_eq!(c.prune(&[1, 2], now_ms()).unwrap(), 1);
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A row of the import uid range is never on the server: a reconcile drops
+    /// it, as it did before the read was bounded by UIDNEXT.
+    #[test]
+    fn a_prune_still_drops_an_unlisted_row_of_the_import_range() {
+        let dir = scratch_dir("prune-import-range");
+        let c = ctx(&dir, false);
+        let imported = mailvault_core::message_store::import_uid_floor() + 1;
+        c.write_headers(&[test_header(1), test_header(2), test_header(imported)]).unwrap();
+        assert_eq!(c.prune(&[1, 2], now_ms()).unwrap(), 1);
+        let mut left: Vec<u32> = c.cached_uids().into_iter().collect();
+        left.sort_unstable();
+        assert_eq!(left, vec![1, 2]);
         drop(c);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2496,7 +2611,7 @@ mod tests {
 
         c.remove(&[1]).unwrap();
         assert_eq!(keys(), vec!["<2>", "<3>", "<9>", "<x1>"], "an expunge forgets that uid");
-        c.prune(&[3]).unwrap();
+        c.prune(&[3], now_ms()).unwrap();
         assert_eq!(keys(), vec!["<3>", "<9>", "<x1>"], "a reconcile forgets what the server no longer lists");
         c.wipe().unwrap();
         assert_eq!(keys(), vec!["<x1>"], "a new UIDVALIDITY forgets the whole folder, not another");
@@ -2517,7 +2632,7 @@ mod tests {
             c.write_meta(1, None, None, None, None, Some(1)).unwrap_err(),
             c.write_headers(&[test_header(1)]).unwrap_err(),
             c.patch_flags(&[(1, vec!["\\Seen".to_string()])]).unwrap_err(),
-            c.prune(&[]).unwrap_err(),
+            c.prune(&[], now_ms()).unwrap_err(),
             c.wipe().unwrap_err(),
         ] {
             assert!(err.starts_with("E_VAULT_UNAVAILABLE:"), "{err}");
@@ -2892,10 +3007,10 @@ mod tests {
     /// The sync metadata one mailbox has stored.
     fn cached_meta(engine: &SyncEngine, mailbox: &str) -> CachedMeta {
         with_store(engine, |c| {
-            let blob = mailvault_core::custody::cache::load_meta(c, "acc1", mailbox)
+            let meta = mailvault_core::custody::cache::stored_meta(c, "acc1", mailbox)
                 .unwrap()
                 .expect("meta written");
-            cached_meta_from_json(&blob).expect("meta parses")
+            cached_meta_from_json(&meta)
         })
     }
 

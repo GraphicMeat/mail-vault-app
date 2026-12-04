@@ -850,6 +850,8 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
     // resumed run skips folders by position, so its checkpoint must not pass
     // this one, and these are the words the user needs to read.
     let mut refused: Option<(usize, String)> = None;
+    // Folders that could not be listed: nothing of theirs was fetched.
+    let (mut unlisted, mut first_unlisted) = (0usize, None);
 
     info!(
         "backup(graph): starting for {} ({} folders, skipping first {})",
@@ -888,17 +890,32 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         let mut listed: Vec<crate::graph::GraphMessage> = Vec::new();
         let mut skip = 0u32;
         let page_size = 100u32;
-        loop {
-            if ctx.cancel.load(Ordering::Relaxed) {
-                break;
+        let listing: Result<(), String> = async {
+            loop {
+                if ctx.cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let (messages, next_link) = client.list_messages(&folder.id, page_size, skip).await?;
+                let page_len = messages.len();
+                listed.extend(messages);
+                if page_len == 0 || next_link.is_none() || page_len < page_size as usize {
+                    break;
+                }
+                skip += page_size;
             }
-            let (messages, next_link) = client.list_messages(&folder.id, page_size, skip).await?;
-            let page_len = messages.len();
-            listed.extend(messages);
-            if page_len == 0 || next_link.is_none() || page_len < page_size as usize {
-                break;
-            }
-            skip += page_size;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = listing {
+            let why = graph_unlisted(&mailbox_path, e)?;
+            total_errors += 1;
+            unlisted += 1;
+            refused.get_or_insert((folder_idx, why.clone()));
+            first_unlisted.get_or_insert((folder_idx, why));
+            completed_folders += 1;
+            let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+            (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
+            continue;
         }
 
         // Get local UIDs, after the pre-sync with the mirror, as the IMAP
@@ -1079,6 +1096,11 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
     }
 
+    // Not one folder could be listed: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == total_folders.saturating_sub(ctx.skip_folders) {
+        return Err(first_unlisted.map(|(_, why)| why).unwrap_or_default());
+    }
+
     // Emit final completion/cancelled event (single event per account),
     // unconditionally — on every path that ends this loop (normal
     // completion, a cancel-`break` above, or a zero-folder account that
@@ -1095,7 +1117,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
     // refused — which stored nothing. Task 7a emitted the raw count here;
     // inert then because nothing read the frame, load-bearing the moment
     // Task 7b made it the source of truth.
-    let checkpoint = graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled);
+    let checkpoint = unlisted_checkpoint(graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled), first_unlisted.as_ref());
     let error_message = refused
         .as_ref()
         .map(|(_, why)| why.clone())
@@ -1139,6 +1161,8 @@ struct GraphFolderOutcome {
     external_failures: usize,
     last_error: Option<String>,
     refused: Option<String>,
+    /// Why this folder could not be listed (also in `refused`).
+    unlisted: Option<String>,
 }
 
 async fn run_graph_backup_parallel(
@@ -1157,6 +1181,7 @@ async fn run_graph_backup_parallel(
     let (mut backed, mut errors, mut external_failures) = (0, 0, 0);
     let mut last_error = None;
     let mut refused: Option<(usize, String)> = None;
+    let (mut unlisted, mut first_unlisted) = (0usize, None);
     for batch in work.chunks(ctx.mailbox_concurrency.clamp(1, 5)) {
         if ctx.cancel.load(Ordering::Relaxed) {
             break;
@@ -1180,6 +1205,10 @@ async fn run_graph_backup_parallel(
             if let Some(why) = out.refused.clone() {
                 refused.get_or_insert((out.index, why));
             }
+            if let Some(why) = out.unlisted.clone() {
+                unlisted += 1;
+                first_unlisted.get_or_insert(why);
+            }
             let slot = out.index.saturating_sub(skip);
             if slot < done.len() {
                 done[slot] = out.completed;
@@ -1195,6 +1224,10 @@ async fn run_graph_backup_parallel(
             (ctx.on_progress)(counters.folder_progress(&ctx.account_id, out.mailbox, total_folders, completed));
         })
         .await?;
+    }
+    // Not one folder could be listed: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == done.len() {
+        return Err(first_unlisted.unwrap_or_default());
     }
     let cancelled = ctx.cancel.load(Ordering::Relaxed);
     let completed = contiguous_completed_checkpoint(skip, &done).min(total_folders);
@@ -1232,7 +1265,15 @@ async fn backup_graph_folder(
     let mut offset = 0;
     loop {
         if ctx.cancel.load(Ordering::Relaxed) { break; }
-        let (messages, next) = client.list_messages(&folder.id, 100, offset).await?;
+        let (messages, next) = match client.list_messages(&folder.id, 100, offset).await {
+            Ok(page) => page,
+            Err(e) => {
+                let why = graph_unlisted(&mailbox, e)?;
+                let refused = Some(why.clone());
+                // Not backed up: the checkpoint stops here, as an unlisted IMAP folder's does.
+                return Ok(GraphFolderOutcome { index, mailbox, completed: false, backed_up: 0, errors: 1, external_failures: 0, last_error: None, refused, unlisted: Some(why) });
+            }
+        };
         let len = messages.len();
         listed.extend(messages);
         if len == 0 || next.is_none() || len < 100 { break; }
@@ -1253,7 +1294,7 @@ async fn backup_graph_folder(
             (crate::message_store::raw_paths_at(&mailbox_dir).into_keys().collect::<HashSet<_>>(), mirror.map(|d| mirror_file_map(&d).into_keys().collect::<HashSet<_>>()))
         }).await.map_err(|e| format!("folder listing panicked: {e}"))?
     };
-    let mut out = GraphFolderOutcome { index, mailbox: mailbox.clone(), completed: false, backed_up: 0, errors: 0, external_failures: 0, last_error: None, refused: None };
+    let mut out = GraphFolderOutcome { index, mailbox: mailbox.clone(), completed: false, backed_up: 0, errors: 0, external_failures: 0, last_error: None, refused: None, unlisted: None };
     if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
         let entries = listed.iter().map(|m| (m.id.clone(), m.internet_message_id.clone())).collect::<Vec<_>>();
         // Graph-only: the Outlook backup listing; a JMAP mailbox's ledger is `JMAP_LEDGER_FILE`.
@@ -1322,6 +1363,40 @@ async fn backup_graph_folder(
     }
     out.completed = !ctx.cancel.load(Ordering::Relaxed);
     Ok(out)
+}
+
+/// A folder whose listing failed: skipped and reported with the words the user
+/// reads, as `backup_imap_folder` does, so one folder the server will not list
+/// does not cost the folders after it. A failed sign-in, throttling or a
+/// dropped connection fails every folder after it too: that ends the run
+/// (`Err`).
+fn unlisted_folder(mailbox: &str, error: String, fatal: bool) -> Result<String, String> {
+    if fatal {
+        return Err(error);
+    }
+    warn!("backup: {mailbox}: not listed, going on with the next folder: {error}");
+    Ok(format!("{mailbox} was not backed up: {error}"))
+}
+
+/// Graph: a refused token, throttling (429) and a request that got no answer
+/// stay fatal: the run is retried whole, as before folders were skipped.
+fn graph_unlisted(mailbox: &str, error: String) -> Result<String, String> {
+    use crate::graph::GraphClient;
+    let fatal = GraphClient::is_token_expired(&error) || GraphClient::is_rate_limited(&error) || error.contains(" request failed: ");
+    unlisted_folder(mailbox, error, fatal)
+}
+
+/// JMAP: the same three, as its client names them.
+fn jmap_unlisted(mailbox: &str, error: crate::jmap::types::JmapError) -> Result<String, String> {
+    use crate::jmap::types::JmapError;
+    let fatal = matches!(error, JmapError::Unauthorized | JmapError::RateLimited { .. } | JmapError::Transport(_));
+    unlisted_folder(mailbox, error.to_string(), fatal)
+}
+
+/// A serial runner's checkpoint, stopped at the first folder that could not
+/// be listed: nothing of it was backed up, so a resumed run starts there.
+fn unlisted_checkpoint(checkpoint: usize, first_unlisted: Option<&(usize, String)>) -> usize {
+    first_unlisted.map_or(checkpoint, |(idx, _)| checkpoint.min(*idx))
 }
 
 /// The resume checkpoint a Graph run reports: `completed_folders`, clamped to
@@ -1480,6 +1555,8 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
     // so a resumed run's checkpoint must not pass it (Graph's rule).
     let mut refused: Option<(usize, String)> = None;
     let mut cancelled = false;
+    // Folders that could not be listed: nothing of theirs was fetched.
+    let (mut unlisted, mut first_unlisted) = (0usize, None);
 
     info!(
         "backup(jmap): starting for {} ({} folders, skipping first {})",
@@ -1508,7 +1585,20 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
             .map(|root| crate::maildir::mirror_cur(Path::new(root), &account.email, &mailbox_path)).transpose()?;
 
         // Oldest first: the order the ledger takes a listing in.
-        let mut listed = client.all_email_ids(&mailbox_id).await.map_err(|e| e.to_string())?;
+        let mut listed = match client.all_email_ids(&mailbox_id).await {
+            Ok(listed) => listed,
+            Err(e) => {
+                let why = jmap_unlisted(&mailbox_path, e)?;
+                total_errors += 1;
+                unlisted += 1;
+                refused.get_or_insert((folder_idx, why.clone()));
+                first_unlisted.get_or_insert((folder_idx, why));
+                completed_folders += 1;
+                let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+                (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
+                continue;
+            }
+        };
         listed.reverse();
 
         // Local uids after the pre-sync with the mirror, off the runtime
@@ -1630,9 +1720,14 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
         (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
     }
 
+    // Not one folder could be listed: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == total_folders.saturating_sub(ctx.skip_folders) {
+        return Err(first_unlisted.map(|(_, why)| why).unwrap_or_default());
+    }
+
     // One terminal frame on every path out of the loop, sharing its values
     // with the result (the Graph runner's rule, checkpoint clamped alike).
-    let checkpoint = graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled);
+    let checkpoint = unlisted_checkpoint(graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled), first_unlisted.as_ref());
     let error_message = refused
         .as_ref()
         .map(|(_, why)| why.clone())
@@ -4229,6 +4324,33 @@ mod tests {
     // the brief's real intent: a folder the ledger refused must not be
     // skipped by a resumed run, matching `backup.rs:1394-1397`'s behavior
     // today.
+
+    /// Graph has no seam for a whole run: the mapping its runners apply to a
+    /// folder whose listing failed. A refused token ends the run; anything
+    /// else skips the folder with the words the user reads.
+    #[test]
+    fn a_folder_that_will_not_list_is_skipped_unless_the_sign_in_failed() {
+        assert_eq!(
+            graph_unlisted("Archive", "Graph list_messages failed (500) busy".into()),
+            Ok("Archive was not backed up: Graph list_messages failed (500) busy".into())
+        );
+        assert_eq!(graph_unlisted("Archive", "Graph list_messages failed (401) expired".into()), Err("Graph list_messages failed (401) expired".into()));
+        // Throttling and a request that never got an answer end the run too:
+        // it is retried, as before folders were skipped.
+        for fatal in ["Graph list_messages failed (429:retry_after=30) slow down", "Graph list_messages request failed: connection reset"] {
+            assert_eq!(graph_unlisted("Archive", fatal.into()), Err(fatal.into()));
+        }
+        use crate::jmap::types::JmapError;
+        assert_eq!(jmap_unlisted("Work", JmapError::Unauthorized), Err("E_JMAP_AUTH: authentication failed".into()));
+        for fatal in [JmapError::RateLimited { retry_after: Some(5) }, JmapError::Transport("reset".into())] {
+            assert_eq!(jmap_unlisted("Work", fatal.clone()), Err(fatal.to_string()));
+        }
+        let busy = JmapError::Method { kind: "serverFail".into(), description: None };
+        assert_eq!(jmap_unlisted("Work", busy.clone()), Ok(format!("Work was not backed up: {busy}")));
+        // The checkpoint stops at the first folder that did not list.
+        let unlisted = (2usize, "Archive was not backed up: busy".to_string());
+        assert_eq!((unlisted_checkpoint(5, Some(&unlisted)), unlisted_checkpoint(1, Some(&unlisted)), unlisted_checkpoint(5, None)), (2, 1, 5));
+    }
 
     #[test]
     fn graph_completed_folders_checkpoint_stops_at_the_refused_folder_when_cancelled() {

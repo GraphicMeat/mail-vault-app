@@ -548,9 +548,7 @@ async fn run_local_lane(
                 return Err("cancelled".into());
             }
             let root = vault_root(&snapshot_state)?;
-            let custody = crate::custody::with_conn(&snapshot_state, |conn| {
-                mailvault_core::custody::entries::entries_for_account(conn, &snapshot_account_id)
-            })
+            let custody = crate::custody::read_account_entries(&snapshot_state, &snapshot_account_id)
             .map(custody_by_vault_uid)
             .unwrap_or_default();
             let (mut selected_dirs, on_disk_error) = if needs_disk_dirs {

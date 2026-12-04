@@ -147,23 +147,19 @@ pub fn local_uids(conn: &Connection, account_id: &str, mailbox: &str) -> Result<
     Ok(uids)
 }
 
-/// The mailbox's sent copies compose kept (`local_sent`, never a
-/// `local_draft`), as (uid, Message-ID), in uid order. A row with no
-/// Message-ID is left out: nothing on the server can be matched to it.
-pub fn local_sent_rows(conn: &Connection, account_id: &str, mailbox: &str) -> Result<Vec<(u32, String)>, String> {
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT uid, json_extract(entry_json, '$.message_id') FROM vault_entries \
-             WHERE account_id = ?1 AND mailbox_path = ?2 \
-             AND json_extract(entry_json, '$.source') = 'local_sent' ORDER BY uid",
-        )
-        .map_err(err)?;
-    let rows = stmt
-        .query_map(params![account_id, mailbox], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, Option<String>>(1).ok().flatten())))
-        .map_err(err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(err)?;
-    Ok(rows.into_iter().filter_map(|(uid, mid)| mid.filter(|m| !m.trim().is_empty()).map(|m| (uid, m))).collect())
+/// The sent copies compose kept (`local_sent`, never a `local_draft`) among
+/// one mailbox's entries `(uid, entry)`, as (uid, Message-ID), in their order.
+/// A row with no Message-ID is left out: nothing on the server can be matched
+/// to it. Over entries read already, so no lock is held while each is looked at.
+pub fn local_sent_rows(entries: impl IntoIterator<Item = (i64, Value)>) -> Vec<(u32, String)> {
+    entries
+        .into_iter()
+        .filter(|(_, entry)| entry["source"].as_str() == Some("local_sent"))
+        .filter_map(|(uid, entry)| {
+            let mid = entry["message_id"].as_str().filter(|m| !m.trim().is_empty())?.to_string();
+            Some((u32::try_from(uid).ok()?, mid))
+        })
+        .collect()
 }
 
 /// Follow a generation repair: orphaned uids' entries go, rebound ones move
@@ -240,6 +236,24 @@ pub fn entries_for_account(conn: &Connection, account_id: &str) -> Result<Vec<(S
         .into_iter()
         .filter_map(|(m, json)| serde_json::from_str::<Value>(&json).ok().map(|v| (m, v)))
         .collect())
+}
+
+/// Up to `limit` entries of the account after `(mailbox, uid)` in
+/// `entries_for_account`'s order, unparsed: `(mailbox, uid, entry_json)`. For
+/// a caller that reads an account a page per hold and parses after it.
+pub fn entry_page(conn: &Connection, account_id: &str, after: (&str, i64), limit: usize) -> Result<Vec<(String, i64, String)>, String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT mailbox_path, uid, entry_json FROM vault_entries
+             WHERE account_id = ?1 AND (mailbox_path, uid) > (?2, ?3) ORDER BY mailbox_path, uid LIMIT ?4",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map(params![account_id, after.0, after.1, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -414,8 +428,16 @@ mod tests {
             json!({"uid": 5, "source": "local_sent", "message_id": 42}),
         ]).unwrap();
         upsert(&c, "a", "INBOX", &[json!({"uid": 6, "source": "local_sent", "message_id": "<six@x>"})]).unwrap();
-        assert_eq!(local_sent_rows(&c, "a", "Sent").unwrap(), vec![(1, "<one@x>".to_string())]);
-        assert!(local_sent_rows(&c, "b", "Sent").unwrap().is_empty());
+        let folder = |account: &str, mailbox: &str| {
+            entry_page(&c, account, (mailbox, i64::MIN), usize::MAX)
+                .unwrap()
+                .into_iter()
+                .filter(|(m, _, _)| m == mailbox)
+                .map(|(_, uid, json)| (uid, serde_json::from_str(&json).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(local_sent_rows(folder("a", "Sent")), vec![(1, "<one@x>".to_string())]);
+        assert!(local_sent_rows(folder("b", "Sent")).is_empty());
     }
 
     #[test]

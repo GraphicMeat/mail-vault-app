@@ -253,26 +253,29 @@ fn adopt(s: &Arc<DaemonState>, r: &mut Record, l: &Location) -> Result<(), Strin
         })
     })
 }
+/// The folder is listed before any lock and the candidate confirmed under the
+/// mailbox lock with point reads. `install`'s no-clobber store is the exact
+/// check: a uid taken since then refuses the save, never overwrites.
 fn allocate(s: &Arc<DaemonState>, account: &str, mailbox: &str) -> Result<u32, String> {
+    let taken = common::listed_uids(s, account, mailbox);
+    probe(s, "allocate_listed")?;
     with_mailbox_write(s, account, mailbox, |root| {
-        custody::with_conn(s, |c| {
-            let mut uid = vault_files::free_local_uid(root, account, mailbox);
-            loop {
-                let loc = Location {
-                    account_id: account.into(),
-                    mailbox: mailbox.into(),
-                    uid,
-                };
-                if app_db::with(&s.app_dir, |c| db::owner(c, &loc))?.is_none()
-                    && entries::get(c, account, mailbox, uid)?.is_none()
-                    && !vault_files::exists(root, account, mailbox, uid)
-                    && !scheduled(s, &loc)?
-                {
-                    return Ok(uid);
-                }
-                uid = uid.checked_add(1).ok_or("draft uid exhausted")?;
+        let mut uid = vault_files::free_local_uid(&taken, 0);
+        loop {
+            let loc = Location {
+                account_id: account.into(),
+                mailbox: mailbox.into(),
+                uid,
+            };
+            if !vault_files::held(&s.vault_registry, root, account, mailbox, uid)
+                && app_db::with(&s.app_dir, |c| db::owner(c, &loc))?.is_none()
+                && custody::with_conn(s, |c| entries::get(c, account, mailbox, uid))?.is_none()
+                && !scheduled(s, &loc)?
+            {
+                return Ok(uid);
             }
-        })
+            uid = vault_files::free_local_uid(&taken, uid.checked_add(1).ok_or("draft uid exhausted")?);
+        }
     })
 }
 fn prepare_copy(
@@ -838,6 +841,11 @@ fn abandon_older_pending(s: &Arc<DaemonState>, id: &str, revision: u64, stamps: 
     persist(s, &r)
 }
 fn save(s: &Arc<DaemonState>, mut request: Save, fetched: Fetched) -> Result<Value, String> {
+    // A save of this draft is still running: the autosave retries, rather than
+    // queue one more waiting save per timed-out request.
+    if matches!(draft_lock(s, &request.draft_id).try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+        return Err("draft pending retry".into());
+    }
     let request_hash = request.request_hash();
     let original_record = load(s, &request.draft_id)?;
     let previous = if original_record.current.is_none() { request.previous_identity.as_ref() } else { None };
@@ -1175,7 +1183,7 @@ fn list(s: &Arc<DaemonState>, params: &Value) -> Result<Value, String> {
     };
     let mut legacy = vec![];
     for account in accounts {
-        let rows = custody::with_conn(s, |c| entries::entries_for_account(c, &account))?;
+        let rows = custody::read_account_entries(s, &account)?;
         for (mailbox, row) in rows {
             if !drafts::editable(&row) {
                 continue;

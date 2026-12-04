@@ -194,3 +194,27 @@ async fn backup_jmap_account_without_credentials_fails_before_any_request() {
     assert!(err.starts_with("E_JMAP_AUTH"), "{err}");
     assert!(m.requests().is_empty(), "nothing leaves the machine without credentials");
 }
+
+/// A mailbox the server will not list is skipped and reported, as the IMAP
+/// runner does: one bad folder must not cost the folders after it. A run where
+/// no folder lists still fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_jmap_skips_a_mailbox_that_will_not_list_and_backs_up_the_rest() {
+    let m = MockJmap::start(common_jmap::scenario());
+    m.mutate(|s| s.faults.push(mock_jmap::Fault::ServerFailIf { method: "Email/query".into(), needle: "mb-work".into() }));
+    let run = Run::new();
+
+    let result = backup::run_jmap_account(run.ctx(account(&m))).await.expect("the other folders are backed up");
+
+    assert_eq!((result.emails_backed_up, result.errors), (3, 1), "Inbox and Work/Sub, not Work");
+    let why = result.error_message.unwrap_or_default();
+    assert!(why.starts_with("Work was not backed up: "), "{why}");
+    assert!(names(&run.mirror_cur("Work")).is_empty());
+    assert_eq!(names(&run.mirror_cur("Work/Sub")), [file(run.uid("Work/Sub", "e3"), "A")]);
+    // Work (folder 1) was never backed up: a resumed run starts there.
+    assert_eq!(result.completed_folders, 1, "the checkpoint stops at the folder that did not list");
+
+    m.mutate(|s| s.faults = vec![mock_jmap::Fault::ServerFail { method: "Email/query".into() }]);
+    let err = backup::run_jmap_account(Run::new().ctx(account(&m))).await.err().expect("nothing could be listed");
+    assert!(err.contains("was not backed up"), "{err}");
+}

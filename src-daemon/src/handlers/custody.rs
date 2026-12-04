@@ -281,46 +281,70 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 pub(crate) fn drop_stale_cache_copies(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str) -> Result<usize, String> {
     let account_id = stamp.id();
     let _permit = commit(state, &Ok(stamp.clone()))?;
-    with_mailbox_write(state, account_id, mailbox, |root| -> Result<usize, String> {
-        let (validity, total, held) = daemon_custody::with_conn(state, |c| {
-            let (validity, total) = cache::sync_meta(c, account_id, mailbox)?;
-            Ok((validity, total, cache::uid_set(c, account_id, mailbox)?))
-        })?;
-        let (Some(validity), Some(total)) = (validity, total) else { return Ok(0) };
-        if (held.len() as u64) < total
-            || maildir::read_generation(&message_store::mailbox_dir(root, account_id, mailbox)) != Some(validity) {
-            return Ok(0);
+    // Read with no mailbox lock: a big folder's uids and files take seconds on
+    // a slow drive, and opening the folder waits on that lock. Each chunk is
+    // checked again under it before a file goes.
+    let root = vault_root(state)?;
+    let (validity, total) = daemon_custody::with_conn(state, |c| cache::sync_meta(c, account_id, mailbox))?;
+    let (Some(validity), Some(total)) = (validity, total) else { return Ok(0) };
+    let held = daemon_custody::cached_uid_set(state, account_id, mailbox)?;
+    if (held.len() as u64) < total
+        || maildir::read_generation(&message_store::mailbox_dir(&root, account_id, mailbox)) != Some(validity) {
+        return Ok(0);
+    }
+    let Some(newest) = held.iter().copied().max() else { return Ok(0) };
+    let (mut plain, mut kept) = (Vec::new(), HashSet::new());
+    let Ok(listed) = message_store::list_maildir(&root, account_id, mailbox) else { return Ok(0) };
+    for entry in listed {
+        let uid = entry.uid;
+        if held.contains(&uid) || uid >= newest { continue; }
+        if entry.flags.iter().any(|f| f == "archived" || f == "draft") { kept.insert(uid); } else { plain.push((uid, entry.name)); }
+    }
+    plain.retain(|(uid, _)| !kept.contains(uid));
+    #[cfg(test)] p2_pause(&state.app_dir, "drop_stale_listed");
+    let mut removed = 0;
+    for chunk in plain.chunks(STALE_CHUNK) {
+        let Some(gone) = with_mailbox_write(state, account_id, mailbox, |root| drop_stale_chunk(state, root, account_id, mailbox, validity, chunk))? else { break };
+        removed += gone;
+    }
+    Ok(removed)
+}
+
+/// Files `drop_stale_cache_copies` removes per hold of the mailbox lock.
+const STALE_CHUNK: usize = 100;
+
+/// One chunk of `drop_stale_cache_copies`, under the mailbox lock. A file goes
+/// only under the name it was listed by (a flag change, archiving included,
+/// renames it), its uid still has no header row and custody still holds no
+/// local copy of it. `None`: the folder's generation changed, stop.
+fn drop_stale_chunk(state: &Arc<DaemonState>, root: &std::path::Path, account_id: &str, mailbox: &str, validity: u32, chunk: &[(u32, String)]) -> Result<Option<usize>, String> {
+    if maildir::read_generation(&message_store::mailbox_dir(root, account_id, mailbox)) != Some(validity) {
+        return Ok(None);
+    }
+    let uids: Vec<u32> = chunk.iter().map(|(uid, _)| *uid).collect();
+    let stale: HashSet<u32> = daemon_custody::with_conn(state, |c| {
+        if cache::sync_meta(c, account_id, mailbox)?.0 != Some(validity) {
+            return Ok(HashSet::new());
         }
-        let newest = held.iter().copied().max();
-        // Listed from disk, not the registry: a registry read verifies under
-        // the per-mailbox lock this closure already holds, and would deadlock.
-        let Some(newest) = newest else { return Ok(0) };
-        let (mut plain, mut kept) = (HashSet::new(), HashSet::new());
-        let Ok(entries) = message_store::list_maildir(root, account_id, mailbox) else { return Ok(0) };
-        for entry in entries {
-            let uid = entry.uid;
-            if held.contains(&uid) || uid >= newest { continue; }
-            if entry.flags.iter().any(|f| f == "archived" || f == "draft") { kept.insert(uid); } else { plain.insert(uid); }
+        let listed: HashSet<u32> = cache::listed_before(c, account_id, mailbox, &uids, i64::MAX)?.into_iter().collect();
+        let mut stale = HashSet::new();
+        for (uid, _) in chunk {
+            if listed.contains(uid) { continue; }
+            let entry = entries::get(c, account_id, mailbox, *uid)?;
+            let source = entry.as_ref().and_then(|e| e.get("source")).and_then(Value::as_str);
+            if source.is_none_or(|source| source == "server") { stale.insert(*uid); }
         }
-        let candidates: Vec<u32> = plain.difference(&kept).copied().collect();
-        if candidates.is_empty() { return Ok(0); }
-        let stale: HashSet<u32> = daemon_custody::with_conn(state, |c| {
-            let mut stale = HashSet::new();
-            for uid in candidates {
-                let entry = entries::get(c, account_id, mailbox, uid)?;
-                let source = entry.as_ref().and_then(|e| e.get("source")).and_then(Value::as_str);
-                if source.is_none_or(|source| source == "server") { stale.insert(uid); }
-            }
-            Ok(stale)
-        })?;
-        if stale.is_empty() { return Ok(0); }
-        let removed = vault_files::delete_maildir_files(&state.vault_registry, root, account_id, mailbox, &stale);
-        let uids: Vec<u32> = stale.into_iter().collect();
-        if let Err(e) = daemon_custody::with_conn(state, |c| entries::remove(c, account_id, mailbox, &uids)) {
-            warn!("drop_stale_cache_copies: custody prune failed: {}", e);
-        }
-        Ok(removed)
-    })
+        Ok(stale)
+    })?;
+    if stale.is_empty() { return Ok(Some(0)); }
+    let files: Vec<(u32, String)> = chunk.iter().filter(|(uid, _)| stale.contains(uid)).cloned().collect();
+    // Only the uids whose files went lose their custody entry.
+    let gone = vault_files::delete_listed_files(&state.vault_registry, root, account_id, mailbox, &files);
+    if gone.is_empty() { return Ok(Some(0)); }
+    if let Err(e) = daemon_custody::with_conn(state, |c| entries::remove(c, account_id, mailbox, &gone)) {
+        warn!("drop_stale_cache_copies: custody prune failed: {}", e);
+    }
+    Ok(Some(gone.len()))
 }
 
 /// Re-keys the mailbox's vault files onto the server's current UIDVALIDITY
@@ -333,28 +357,38 @@ pub(crate) fn drop_stale_cache_copies(state: &Arc<DaemonState>, stamp: &AccountS
 /// invalidates the mailbox, so the next read relists it.
 pub(crate) fn repair_generation_for(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str) -> Result<maildir::GenerationRepair, String> {
     let account_id = stamp.id();
+    // The headers are read before the mailbox lock (opening the folder waits
+    // on it), and the folder's stamp is checked again under it before any
+    // file is renamed.
+    let seen = daemon_custody::folder_stamp(state, account_id, mailbox).unwrap_or_default();
+    let ((cached_uv, cached_total), _) = seen;
+    let Some(uid_validity) = cached_uv else {
+        return Ok(maildir::GenerationRepair::default());
+    };
+    if maildir::read_generation(&message_store::mailbox_dir(&vault_root(state)?, account_id, mailbox)) == Some(uid_validity) {
+        return Ok(maildir::GenerationRepair { generation: uid_validity, ..Default::default() });
+    }
+    let Some(headers) = daemon_custody::read_headers_unchanged(state, account_id, mailbox).unwrap_or_default() else {
+        info!("maildir_repair_generation: {}/{}: the folder changed while it was read, waiting", account_id, mailbox);
+        return Ok(maildir::GenerationRepair::default());
+    };
+    let (id_to_uid, cached) = cache::message_id_map_of(&headers);
+    #[cfg(test)] p2_pause(&state.app_dir, "repair_generation_read");
+    let total = cached_total.unwrap_or(0);
+    if total == 0 || cached < total {
+        info!(
+            "maildir_repair_generation: {}/{}: cache covers {}/{}, waiting for a fuller sync",
+            account_id, mailbox, cached, total,
+        );
+        return Ok(maildir::GenerationRepair::default());
+    }
     with_mailbox_write(state, account_id, mailbox, |root| -> Result<maildir::GenerationRepair, String> {
-        let (cached_uv, cached_total) =
-            daemon_custody::with_conn(state, |c| cache::sync_meta(c, account_id, mailbox))
-                .unwrap_or((None, None));
-        let Some(uid_validity) = cached_uv else {
-            return Ok(maildir::GenerationRepair::default());
-        };
         let mailbox_dir = message_store::mailbox_dir(root, account_id, mailbox);
         if maildir::read_generation(&mailbox_dir) == Some(uid_validity) {
             return Ok(maildir::GenerationRepair { generation: uid_validity, ..Default::default() });
         }
-        let Some(headers) = daemon_custody::read_headers_unchanged(state, account_id, mailbox).unwrap_or_default() else {
-            info!("maildir_repair_generation: {}/{} — the folder changed while it was read, waiting", account_id, mailbox);
-            return Ok(maildir::GenerationRepair::default());
-        };
-        let (id_to_uid, cached) = cache::message_id_map_of(&headers);
-        let total = cached_total.unwrap_or(0);
-        if total == 0 || cached < total {
-            info!(
-                "maildir_repair_generation: {}/{} — cache covers {}/{}, waiting for a fuller sync",
-                account_id, mailbox, cached, total,
-            );
+        if daemon_custody::folder_stamp(state, account_id, mailbox).ok() != Some(seen) {
+            info!("maildir_repair_generation: {}/{}: the folder changed since it was read, waiting", account_id, mailbox);
             return Ok(maildir::GenerationRepair::default());
         }
         let protected = match daemon_custody::with_conn(state, |c| entries::local_uids(c, account_id, mailbox)) {
@@ -759,6 +793,91 @@ mod tests {
             assert_eq!(left, expect, "total={total} generation={generation}");
             assert_eq!(removed, 7 - expect.len(), "total={total} generation={generation}");
         }
+    }
+
+    /// A stale uid whose file stays (a JMAP record holds it too) keeps its
+    /// custody entry: only the uids whose files went lose theirs.
+    #[test]
+    fn a_stale_copy_that_is_not_removed_keeps_its_custody_entry() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        let headers = json!({"uidValidity":1,"totalEmails":1,"emails":[{"uid":8}]});
+        daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &headers.to_string())).unwrap();
+        for uid in [1, 2] { seed_file(v.path(), "acc", "INBOX", uid); }
+        let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
+        fs::create_dir_all(cur.parent().unwrap().join("jmap")).unwrap();
+        fs::write(cur.parent().unwrap().join("jmap").join("1.json"), b"{}").unwrap();
+        daemon_custody::with_conn(&s, |c| entries::upsert(c, "acc", "INBOX", &[json!({"uid": 1, "source": "server"}), json!({"uid": 2, "source": "server"})])).unwrap();
+        maildir::write_generation(cur.parent().unwrap(), 1).unwrap();
+        let stamp = s.account_lifecycle.capture("acc").unwrap();
+
+        assert_eq!(drop_stale_cache_copies(&s, &stamp, "INBOX").unwrap(), 1, "only 2 went");
+        let kept = daemon_custody::with_conn(&s, |c| Ok((entries::get(c, "acc", "INBOX", 1)?, entries::get(c, "acc", "INBOX", 2)?))).unwrap();
+        assert!(kept.0.is_some(), "1 still has a file, so it keeps its entry");
+        assert!(kept.1.is_none(), "2 went, and so did its entry");
+    }
+
+    /// The folder is read with no lock a folder open waits on, and a copy that
+    /// changed since (archived, listed again) is not taken for a stale one.
+    #[test]
+    fn stale_cache_copies_are_listed_without_the_locks_and_checked_again_before_they_go() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        let headers = json!({"uidValidity":1,"totalEmails":1,"emails":[{"uid":8}]});
+        daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &headers.to_string())).unwrap();
+        for uid in [1, 2, 3] { seed_file(v.path(), "acc", "INBOX", uid); }
+        let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
+        maildir::write_generation(cur.parent().unwrap(), 1).unwrap();
+        let (arrived, release) = P2_GATES.hold((s.app_dir.clone(), "drop_stale_listed"));
+        let stamp = s.account_lifecycle.capture("acc").unwrap();
+        let worker = { let s = s.clone(); std::thread::spawn(move || drop_stale_cache_copies(&s, &stamp, "INBOX")) };
+        arrived.recv_timeout(std::time::Duration::from_secs(5)).expect("the pass listed the folder");
+
+        assert!(s.custody.db.try_lock().is_ok(), "custody is held while the folder is listed");
+        let (tx, rx) = std::sync::mpsc::channel();
+        { let s = s.clone(); std::thread::spawn(move || s.vault_registry.serialized("acc", "INBOX", || tx.send(()).unwrap())); }
+        rx.recv_timeout(std::time::Duration::from_secs(2)).expect("the mailbox lock is held while the folder is listed");
+        // Meanwhile 1 is archived and 2 is listed again.
+        fs::rename(cur.join(vault_files::build_maildir_filename(1, &[])), cur.join(vault_files::build_maildir_filename(1, &["archived".to_string()]))).unwrap();
+        daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &json!({"emails":[{"uid":2}]}).to_string())).unwrap();
+        release.send(()).unwrap();
+
+        assert_eq!(worker.join().unwrap().unwrap(), 1, "only 3 went");
+        let mut left: Vec<u32> = fs::read_dir(&cur).unwrap().flatten().filter_map(|e| maildir::vault_filename_uid(&e.file_name().to_string_lossy())).collect();
+        left.sort();
+        assert_eq!(left, vec![1, 2]);
+    }
+
+    /// The cached headers a repair re-keys by are read with no lock a folder
+    /// open waits on; a cache that changed since stops the repair before any
+    /// file is renamed.
+    #[test]
+    fn a_generation_repair_reads_headers_before_the_mailbox_lock_and_checks_them_under_it() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
+        fs::create_dir_all(&cur).unwrap();
+        let name = format!("1{}.eml", maildir::INFO_PREFIX);
+        fs::write(cur.join(&name), b"From: a@b.test\r\nMessage-ID: <m@x.test>\r\n\r\nbody").unwrap();
+        maildir::write_generation(cur.parent().unwrap(), 1).unwrap();
+        let headers = json!({"uidValidity":2,"totalEmails":1,"emails":[{"uid":5,"messageId":"<m@x.test>"}]});
+        daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &headers.to_string())).unwrap();
+        let (arrived, release) = P2_GATES.hold((s.app_dir.clone(), "repair_generation_read"));
+        let stamp = s.account_lifecycle.capture("acc").unwrap();
+        let worker = { let s = s.clone(); std::thread::spawn(move || repair_generation_for(&s, &stamp, "INBOX")) };
+        arrived.recv_timeout(std::time::Duration::from_secs(5)).expect("the repair read the headers");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        { let s = s.clone(); std::thread::spawn(move || s.vault_registry.serialized("acc", "INBOX", || tx.send(()).unwrap())); }
+        rx.recv_timeout(std::time::Duration::from_secs(2)).expect("the mailbox lock is held while the headers are read");
+        // The cache moves on before the repair takes the lock.
+        daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &json!({"emails":[{"uid":6,"messageId":"<n@x.test>"}]}).to_string())).unwrap();
+        release.send(()).unwrap();
+
+        let report = worker.join().unwrap().unwrap();
+        assert!(report.rebound.is_empty(), "{report:?}");
+        assert!(cur.join(&name).exists(), "nothing renamed on a cache that changed");
+        assert_eq!(maildir::read_generation(cur.parent().unwrap()), Some(1));
     }
 
     #[tokio::test]

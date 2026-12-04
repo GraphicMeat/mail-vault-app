@@ -37,6 +37,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -69,6 +70,9 @@ CREATE TABLE files (
 /// Stored in `light_row` for a file that does not parse as mail, so it is
 /// parsed once like any other and then skipped by `light_rows`.
 const UNPARSEABLE: &str = "";
+
+/// Rows per hold of the connection when a listing is applied.
+const APPLY_CHUNK: usize = 2000;
 
 /// What changed, for the daemon's search-index nudge.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -700,59 +704,105 @@ impl VaultRegistry {
     /// rename and keeps the light row (a record keeps its name, size and a
     /// coarse mtime through a flag change); any other change clears it.
     pub(crate) fn apply_listing(&self, account: &str, dir: &str, listing: Listing) -> bool {
+        // Between two holds: as long as the last, at most 2 ms. The mutex is
+        // not fair, and a fast disk should not pay a fixed sleep per chunk.
+        self.apply_listing_in(account, dir, listing, APPLY_CHUNK, |held| std::thread::sleep(held.min(Duration::from_millis(2))))
+    }
+
+    /// `apply_listing`, `chunk` rows per hold of the connection: a big folder
+    /// held it, and every vault read with it, for the whole listing. The rows
+    /// are read first, a page per hold; each write then checks again under its
+    /// own hold that the row was not written since the listing began, so a
+    /// write between two chunks is fenced as before. The mailbox is verified
+    /// only after the last chunk.
+    pub(crate) fn apply_listing_in(&self, account: &str, dir: &str, listing: Listing, chunk: usize, mut between: impl FnMut(Duration)) -> bool {
         let Listing { files, unstatted, s0, e0 } = listing;
-        let mut conn_guard = guard(&self.conn);
-        let Some(conn) = conn_guard.as_mut() else { return false };
-        let seq = self.next_seq();
-        let result = (|| -> rusqlite::Result<bool> {
-            let tx = conn.transaction()?;
-            let rows: HashMap<u32, (Option<String>, i64, i64, i64, String)> = {
-                let mut st = tx.prepare_cached(
-                    "SELECT uid, filename, size, mtime_ns, seq, flags FROM files WHERE account_id = ?1 AND vault_dir = ?2",
-                )?;
-                let rows = st.query_map(params![account, dir], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))))?;
-                rows.collect::<rusqlite::Result<_>>()?
-            };
-            {
-                let mut upsert = tx.prepare_cached(
-                    "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row, flags) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
-                     ON CONFLICT (account_id, vault_dir, uid) DO UPDATE SET filename = excluded.filename, size = excluded.size,
-                       mtime_ns = excluded.mtime_ns, seq = excluded.seq, light_row = NULL, flags = excluded.flags",
-                )?;
-                let mut rename = tx.prepare_cached(
-                    "UPDATE files SET filename = ?4, seq = ?5, flags = ?6 WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3",
-                )?;
-                let mut delete = tx.prepare_cached("DELETE FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3")?;
-                for (uid, file) in &files {
-                    match rows.get(uid) {
-                        Some((_, _, _, row_seq, _)) if *row_seq > s0 => {}
-                        Some((Some(name), size, mtime, _, row_flags)) if *size == file.size && *mtime == file.mtime_ns => {
-                            // A record keeps its name and size through a flag
-                            // change and its mtime is coarse on a network volume,
-                            // so the flags are compared too.
-                            if *name != file.filename || *row_flags != file.flags {
-                                rename.execute(params![account, dir, uid, file.filename, seq, file.flags])?;
-                            }
-                        }
-                        _ => {
-                            upsert.execute(params![account, dir, uid, file.filename, file.size, file.mtime_ns, seq, file.flags])?;
-                        }
-                    }
+        let chunk = chunk.max(1);
+        let result = (|| -> rusqlite::Result<Option<bool>> {
+            let mut rows: HashMap<u32, (Option<String>, i64, i64, i64, String)> = HashMap::new();
+            let mut after = -1i64;
+            loop {
+                let start = Instant::now();
+                let page: Vec<(u32, (Option<String>, i64, i64, i64, String))> = {
+                    let conn_guard = guard(&self.conn);
+                    let Some(conn) = conn_guard.as_ref() else { return Ok(None) };
+                    let mut st = conn.prepare_cached(
+                        "SELECT uid, filename, size, mtime_ns, seq, flags FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid > ?3 ORDER BY uid LIMIT ?4",
+                    )?;
+                    let page = st.query_map(params![account, dir, after, chunk as i64], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))))?;
+                    page.collect::<rusqlite::Result<_>>()?
+                };
+                let full = page.len() == chunk;
+                after = page.last().map_or(after, |(uid, _)| i64::from(*uid));
+                rows.extend(page);
+                if !full {
+                    break;
                 }
-                for (uid, (_, _, _, row_seq, _)) in &rows {
-                    if *row_seq <= s0 && !files.contains_key(uid) && !unstatted.contains(uid) {
-                        delete.execute(params![account, dir, uid])?;
+                between(start.elapsed());
+            }
+            // Writes first, removals last, each in uid order.
+            let mut steps: Vec<(u32, Option<&DiskFile>, bool)> = files
+                .iter()
+                .filter_map(|(uid, file)| match rows.get(uid) {
+                    Some((_, _, _, row_seq, _)) if *row_seq > s0 => None,
+                    // A record keeps its name and size through a flag change
+                    // and its mtime is coarse on a network volume, so the
+                    // flags are compared too.
+                    Some((Some(name), size, mtime, _, row_flags)) if *size == file.size && *mtime == file.mtime_ns => {
+                        (*name != file.filename || *row_flags != file.flags).then_some((*uid, Some(file), true))
                     }
+                    _ => Some((*uid, Some(file), false)),
+                })
+                .collect();
+            steps.sort_unstable_by_key(|(uid, ..)| *uid);
+            let mut gone: Vec<u32> = rows
+                .iter()
+                .filter(|(uid, (_, _, _, row_seq, _))| *row_seq <= s0 && !files.contains_key(uid) && !unstatted.contains(uid))
+                .map(|(uid, _)| *uid)
+                .collect();
+            gone.sort_unstable();
+            steps.extend(gone.into_iter().map(|uid| (uid, None, false)));
+            for (at, part) in steps.chunks(chunk).enumerate() {
+                let start = Instant::now();
+                {
+                    let mut conn_guard = guard(&self.conn);
+                    let Some(conn) = conn_guard.as_mut() else { return Ok(None) };
+                    let seq = self.next_seq();
+                    let tx = conn.transaction()?;
+                    {
+                        // `seq <= s0` again under this hold: a row written since the listing began stays.
+                        let mut upsert = tx.prepare_cached(
+                            "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row, flags) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
+                             ON CONFLICT (account_id, vault_dir, uid) DO UPDATE SET filename = excluded.filename, size = excluded.size,
+                               mtime_ns = excluded.mtime_ns, seq = excluded.seq, light_row = NULL, flags = excluded.flags WHERE files.seq <= ?9",
+                        )?;
+                        let mut rename = tx.prepare_cached(
+                            "UPDATE files SET filename = ?4, seq = ?5, flags = ?6 WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND seq <= ?7",
+                        )?;
+                        let mut delete = tx.prepare_cached("DELETE FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND seq <= ?4")?;
+                        for (uid, file, renamed) in part {
+                            match (file, renamed) {
+                                (Some(file), true) => rename.execute(params![account, dir, uid, file.filename, seq, file.flags, s0])?,
+                                (Some(file), false) => {
+                                    upsert.execute(params![account, dir, uid, file.filename, file.size, file.mtime_ns, seq, file.flags, s0])?
+                                }
+                                (None, _) => delete.execute(params![account, dir, uid, s0])?,
+                            };
+                        }
+                    }
+                    tx.commit()?;
+                }
+                if at + 1 < steps.len().div_ceil(chunk) {
+                    between(start.elapsed());
                 }
             }
-            tx.commit()?;
             // A uid whose stat failed mid-listing is still there under another
             // name. With no live row for it, a verified answer would call it absent.
-            Ok(unstatted.iter().all(|uid| matches!(rows.get(uid), Some((Some(_), ..)))))
+            Ok(Some(unstatted.iter().all(|uid| matches!(rows.get(uid), Some((Some(_), ..))))))
         })();
-        drop(conn_guard);
         let complete = match result {
-            Ok(complete) => complete,
+            Ok(Some(complete)) => complete,
+            Ok(None) => return false,
             Err(e) => {
                 warn!("vault_registry: apply {account}/{dir}: {e}");
                 return false;
@@ -1046,6 +1096,49 @@ mod tests {
         reg.upsert(ACCT, MB, 9, &nine);
         assert!(reg.apply_listing(&account, &dir, listing));
         assert_eq!(saved(&reg, &f, MB), vec![1, 9]);
+    }
+
+    /// A 100k folder's listing was applied in one transaction under the
+    /// registry lock every vault read waits on. A chunk per hold: the mailbox
+    /// is verified only after the last, and a write between chunks is still
+    /// fenced by its seq.
+    #[test]
+    fn a_listing_is_applied_a_chunk_per_hold_and_a_write_between_chunks_survives() {
+        let name = |uid: u32| format!("{uid}{}.eml", crate::maildir::INFO_PREFIX);
+        let f = fixture();
+        let files: Vec<PathBuf> = (1..=5).map(|uid| put(&f, MB, &name(uid))).collect();
+        let reg = VaultRegistry::open(&f.app, &f.root);
+        let (account, dir) = key(ACCT, MB);
+        let listing = reg.list_mailbox(&f.root, &account, &dir).unwrap();
+        let mut gaps = 0;
+        let applied = reg.apply_listing_in(&account, &dir, listing, 2, |_| {
+            gaps += 1;
+            assert!(reg.conn.try_lock().is_ok(), "the lock is held across chunks");
+            assert!(!reg.is_verified(&account, &dir), "a half-applied listing is never verified");
+            if gaps == 1 {
+                fs::remove_file(&files[4]).unwrap();
+                reg.remove(ACCT, MB, &[5]);
+            }
+        });
+        assert!(applied);
+        assert_eq!(gaps, 2, "five files by chunks of two");
+        assert_eq!(saved(&reg, &f, MB), vec![1, 2, 3, 4], "a remove between chunks stays removed");
+
+        // Removals: a file put back between chunks is kept.
+        fs::remove_file(&files[2]).unwrap();
+        fs::remove_file(&files[3]).unwrap();
+        reg.invalidate(ACCT, MB);
+        let listing = reg.list_mailbox(&f.root, &account, &dir).unwrap();
+        let mut put_back = false;
+        assert!(reg.apply_listing_in(&account, &dir, listing, 1, |_| {
+            if !put_back && row_count(&reg, 3) == 0 {
+                put_back = true;
+                let four = put(&f, MB, &name(4));
+                reg.upsert(ACCT, MB, 4, &four);
+            }
+        }));
+        assert!(put_back);
+        assert_eq!(saved(&reg, &f, MB), vec![1, 2, 4]);
     }
 
     #[test]

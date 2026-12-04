@@ -27,7 +27,7 @@
 //! a success carries `mayHaveSent: false`.
 use crate::custody as daemon_custody;
 use crate::account_lifecycle::{AccountStamp, OperationPermit};
-use crate::handlers::common::{blocking, opt_str_arg, str_arg, u32_arg, with_mailbox_write};
+use crate::handlers::common::{self, blocking, opt_str_arg, str_arg, u32_arg, with_mailbox_write};
 use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
 use mailvault_core::compose::{self, RowHints};
@@ -333,9 +333,13 @@ fn stage(
 
     let _permit = state.account_lifecycle.try_commit(&[original]).map_err(|_| "errors.keychainBusy".to_owned())?;
     let flags = compose::STAGED_FLAGS.map(String::from);
+    let taken = common::listed_uids(state, account_id, mailbox);
     with_mailbox_write(state, account_id, mailbox, |root| {
-        let uid = vault_files::free_local_uid(root, account_id, mailbox);
-        vault_files::store(&state.vault_registry, root, account_id, mailbox, uid, &raw, &flags, true)?;
+        // No-clobber: a copy written since the listing keeps its uid.
+        let mut uid = vault_files::free_local_uid(&taken, 0);
+        while !vault_files::store(&state.vault_registry, root, account_id, mailbox, uid, &raw, &flags, false)? {
+            uid = vault_files::free_local_uid(&taken, uid + 1);
+        }
         #[cfg(test)]
         let _stage_done = tests::stage_pause(&state.app_dir);
         info!("[send:stage_local] account={} mailbox={} uid={}", account.email, mailbox, uid);
@@ -435,6 +439,8 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
         let _archive_owner = archive_owner;
         let _local = st.account_lifecycle.try_commit(&[archive_stamp]).map_err(|_| "errors.keychainBusy".to_owned())?;
         let flags = compose::SENT_FLAGS.map(String::from);
+        let mut taken = common::listed_uids(&st, &id, &mb);
+        taken.insert(staged_uid);
         with_mailbox_write(&st, &id, &mb, |root| {
             let scope = Scope::new(&id, &mb, staged_uid, &local_message_id).ok_or("invalid compose scope")?;
             let current = local_bytes(root, &scope)?;
@@ -445,7 +451,7 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
                     .is_some_and(|proof| proof.state == State::Present && proof.identity == *original),
                 None => false,
             };
-            let (uid, kept_raw) = if can_reuse {
+            let (mut uid, kept_raw) = if can_reuse {
                 (staged_uid, current.expect("present proof has bytes"))
             } else {
                 if current.is_none() {
@@ -458,11 +464,13 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
                         }
                     }
                 }
-                let mut uid = vault_files::free_local_uid(root, &id, &mb);
-                while uid == staged_uid || vault_files::exists(root, &id, &mb, uid) { uid += 1; }
-                (uid, sent_raw)
+                (vault_files::free_local_uid(&taken, 0), sent_raw)
             };
-            vault_files::store(&st.vault_registry, root, &id, &mb, uid, &kept_raw, &flags, true)?;
+            // The staged copy is rewritten in place; a new uid is no-clobber, so
+            // a copy written since the listing keeps its uid.
+            while !vault_files::store(&st.vault_registry, root, &id, &mb, uid, &kept_raw, &flags, can_reuse)? {
+                uid = vault_files::free_local_uid(&taken, uid + 1);
+            }
             let mut sent_entry = row_template;
             sent_entry["uid"] = json!(uid);
             let identity = persist_present(&st, &id, &mb, uid, &kept_raw).ok_or("invalid local compose identity")?;
@@ -533,7 +541,7 @@ pub(crate) async fn retire_orphan_sent_copies(
         return Ok(0);
     }
     let (st, id, mb) = (Arc::clone(state), account_id.to_owned(), mailbox.to_owned());
-    let rows = blocking(move || daemon_custody::with_conn(&st, |c| entries::local_sent_rows(c, &id, &mb))).await.and_then(|r| r)?;
+    let rows = blocking(move || daemon_custody::read_folder_entries(&st, &id, &mb).map(entries::local_sent_rows)).await.and_then(|r| r)?;
     if rows.is_empty() {
         return Ok(0);
     }

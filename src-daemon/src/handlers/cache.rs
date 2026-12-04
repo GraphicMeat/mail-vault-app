@@ -409,8 +409,9 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 id,
                 blocking(move || -> Result<Value, String> {
                     let order = header_order(&vault_root(&state)?, &account_id, &mailbox);
-                    daemon_custody::with_conn(&state, |c| sql_cache::load_headers(c, &account_id, &mailbox, None, order))
-                        .map(|v| v.map_or(Value::Null, |t| Value::String(mailvault_core::row_identity::stamp_envelope_text(t, &account_id, &mailbox))))
+                    let Some(value) = daemon_custody::load_headers(&state, &account_id, &mailbox, order)? else { return Ok(Value::Null) };
+                    let text = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+                    Ok(Value::String(mailvault_core::row_identity::stamp_envelope_text(text, &account_id, &mailbox)))
                 })
                 .await
                 .and_then(|r| r),
@@ -501,7 +502,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 id,
                 blocking(move || -> Result<Value, String> {
                     vault_root(&state)?;
-                    daemon_custody::with_conn(&state, |c| sql_cache::list_uids(c, &account_id, &mailbox, since_ms))
+                    daemon_custody::list_cached_uids(&state, &account_id, &mailbox, since_ms)
                 })
                 .await
                 .and_then(|r| r),

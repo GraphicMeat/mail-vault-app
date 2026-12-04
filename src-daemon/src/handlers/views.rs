@@ -666,9 +666,7 @@ fn members_of(
             };
             if custody.is_none() && !page.hits.is_empty() {
                 custody = Some(
-                    crate::custody::with_conn(state, |conn| {
-                        mailvault_core::custody::entries::entries_for_account(conn, &account.account_id)
-                    })
+                    crate::custody::read_account_entries(state, &account.account_id)
                     .map(crate::handlers::mail_search::custody_by_vault_uid)
                     .unwrap_or_default(),
                 );
@@ -1128,9 +1126,7 @@ fn evaluate(
             // The same custody proof search reads: an archived copy the
             // server no longer holds is "local only" here too, not a row
             // that still offers to delete itself from the server.
-            let custody = crate::custody::with_conn(state, |conn| {
-                mailvault_core::custody::entries::entries_for_account(conn, &account.account_id)
-            })
+            let custody = crate::custody::read_account_entries(state, &account.account_id)
             .map(crate::handlers::mail_search::custody_by_vault_uid)
             .unwrap_or_default();
             for row in &mut page {

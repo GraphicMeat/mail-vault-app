@@ -102,6 +102,9 @@ fn to_row(entry: &ContactEntry) -> contacts_db::Row {
 struct InnerState {
     per_account: HashMap<String, HashMap<String, ContactEntry>>,
     dirty: HashMap<String, AccountStamp>,
+    /// The addresses changed since the account's last flush, which writes
+    /// only those. `None`, or no entry: the whole account (a seed rebuilt it).
+    changed: HashMap<String, Option<HashSet<String>>>,
     loaded_accounts: HashSet<String>,
     cold_built_accounts: HashSet<String>,
     /// Accounts whose map covers their whole header cache: the store held
@@ -135,6 +138,7 @@ impl ContactsState {
             inner: Mutex::new(InnerState {
                 per_account: HashMap::new(),
                 dirty: HashMap::new(),
+                changed: HashMap::new(),
                 loaded_accounts: HashSet::new(),
                 cold_built_accounts: HashSet::new(),
                 seeded: HashSet::new(),
@@ -225,23 +229,15 @@ impl ContactsState {
         self.load_account_owned(account_id, permit);
 
         let mut g = self.inner.lock().unwrap();
+        let g = &mut *g;
         let map = g.per_account.entry(account_id.to_string()).or_default();
+        let mut touched = Vec::new();
         for h in headers {
             let date_ms = parse_date_ms(h.date.as_deref().or(h.internal_date.as_deref()));
-            ingest_address(map, &h.from, date_ms, mailbox);
-            for a in &h.to {
-                ingest_address(map, a, date_ms, mailbox);
-            }
-            for a in &h.cc {
-                ingest_address(map, a, date_ms, mailbox);
-            }
-            for a in &h.bcc {
-                ingest_address(map, a, date_ms, mailbox);
-            }
-            if let Some(rt) = &h.reply_to {
-                ingest_address(map, rt, date_ms, mailbox);
-            }
+            let addresses = std::iter::once(&h.from).chain(&h.to).chain(&h.cc).chain(&h.bcc).chain(&h.reply_to);
+            touched.extend(addresses.filter_map(|a| ingest_address(map, a, date_ms, mailbox)));
         }
+        mark_changed(g, account_id, touched);
         g.dirty.insert(account_id.to_string(), stamp.clone());
     }
 
@@ -288,7 +284,7 @@ impl ContactsState {
     /// Write every dirty account's index to disk. Called periodically by a
     /// background task.
     pub fn flush_dirty(&self) {
-        let to_write: Vec<(String, AccountStamp, Vec<ContactEntry>)> = {
+        let to_write: Vec<(String, AccountStamp, bool, Vec<ContactEntry>)> = {
             let mut guard = self.inner.lock().unwrap();
             let g = &mut *guard;
             if g.dirty.is_empty() {
@@ -301,9 +297,11 @@ impl ContactsState {
             accounts
                 .into_iter()
                 .filter_map(|(aid, stamp)| {
-                    g.per_account
-                        .get(&aid)
-                        .map(|m| (aid, stamp, m.values().cloned().collect()))
+                    let m = g.per_account.get(&aid)?;
+                    Some(match g.changed.remove(&aid).flatten() {
+                        Some(changed) => (aid, stamp, false, changed.iter().filter_map(|a| m.get(a).cloned()).collect()),
+                        None => (aid, stamp, true, m.values().cloned().collect()),
+                    })
                 })
                 .collect()
         };
@@ -314,16 +312,23 @@ impl ContactsState {
         #[cfg(test)]
         flush_pause(&self.data_dir);
         let mut had_store = false;
-        for (account_id, stamp, entries) in &to_write {
+        for (account_id, stamp, whole, entries) in &to_write {
             let Ok(_permit) = self.lifecycle.try_commit(std::slice::from_ref(stamp)) else { continue };
             let wrote = self.with_db(|conn| {
                 let rows: Vec<contacts_db::Row> = entries.iter().map(to_row).collect();
-                if let Err(e) = contacts_db::replace_account(conn, account_id, &rows) {
-                    warn!("[contacts_index] write {}: {}", account_id, e);
+                let written = if *whole { contacts_db::replace_account(conn, account_id, &rows) } else { contacts_db::upsert_rows(conn, account_id, &rows) };
+                written.map_err(|e| warn!("[contacts_index] write {}: {}", account_id, e)).is_ok()
+            });
+            had_store |= wrote.is_some();
+            // Not written: the next write is the whole account, and a failed
+            // one is tried again at the next flush.
+            if wrote != Some(true) {
+                let mut g = self.inner.lock().unwrap();
+                g.changed.insert(account_id.clone(), None);
+                if wrote == Some(false) {
+                    g.dirty.entry(account_id.clone()).or_insert_with(|| stamp.clone());
                 }
             }
-            );
-            had_store |= wrote.is_some();
         }
         if !had_store {
             warn!("[contacts_index] no custody store attached — {} account(s) stay in memory", to_write.len());
@@ -345,6 +350,7 @@ impl ContactsState {
                 if let Some(m) = g.per_account.get_mut(account_id) {
                     m.clear();
                 }
+                g.changed.insert(account_id.to_string(), None);
             }
         }
 
@@ -403,25 +409,15 @@ impl ContactsState {
         }
         self.load_account_owned(account_id, permit);
         let mut g = self.inner.lock().unwrap();
+        let g = &mut *g;
         let map = g.per_account.entry(account_id.to_string()).or_default();
+        let mut touched = Vec::new();
         for h in headers {
             let date_ms = parse_date_ms(h.date.as_deref().or(h.internal_date.as_deref()));
-            if let Some(f) = &h.from {
-                ingest_address(map, &EmailAddress::from(f), date_ms, mailbox);
-            }
-            for a in &h.to {
-                ingest_address(map, &EmailAddress::from(a), date_ms, mailbox);
-            }
-            for a in &h.cc {
-                ingest_address(map, &EmailAddress::from(a), date_ms, mailbox);
-            }
-            for a in &h.bcc {
-                ingest_address(map, &EmailAddress::from(a), date_ms, mailbox);
-            }
-            if let Some(rt) = &h.reply_to {
-                ingest_address(map, &EmailAddress::from(rt), date_ms, mailbox);
-            }
+            let addresses = h.from.iter().chain(&h.to).chain(&h.cc).chain(&h.bcc).chain(&h.reply_to);
+            touched.extend(addresses.filter_map(|a| ingest_address(map, &EmailAddress::from(a), date_ms, mailbox)));
         }
+        mark_changed(g, account_id, touched);
         g.dirty.insert(account_id.to_string(), stamp.clone());
     }
 }
@@ -472,15 +468,24 @@ fn is_excluded_mailbox(mailbox: &str) -> bool {
         || lower.starts_with("[gmail]/all mail")
 }
 
+/// `touched` into the account's changed addresses; an account already due a
+/// whole write stays so.
+fn mark_changed(g: &mut InnerState, account_id: &str, touched: Vec<String>) {
+    if let Some(changed) = g.changed.entry(account_id.to_string()).or_insert_with(|| Some(HashSet::new())) {
+        changed.extend(touched);
+    }
+}
+
+/// The address `addr` was counted under, if it is one.
 fn ingest_address(
     map: &mut HashMap<String, ContactEntry>,
     addr: &EmailAddress,
     date_ms: i64,
     mailbox: &str,
-) {
+) -> Option<String> {
     let address = addr.address.trim().to_lowercase();
     if address.is_empty() || !address.contains('@') {
-        return;
+        return None;
     }
     let name = addr.name.as_deref().unwrap_or("").trim().to_string();
     let entry = map.entry(address.clone()).or_insert_with(|| ContactEntry {
@@ -497,6 +502,7 @@ fn ingest_address(
     if !entry.folders.iter().any(|m| m == mailbox) {
         entry.folders.push(mailbox.to_string());
     }
+    Some(address)
 }
 
 fn parse_date_ms(date: Option<&str>) -> i64 {
@@ -714,6 +720,32 @@ mod tests {
         let snap = state2.get_snapshot(&["acc1".to_string()]);
         assert_eq!(snap["acc1"].len(), 1);
         assert_eq!(snap["acc1"][0].address, "alice@ex.com");
+    }
+
+    /// A flush rewrote every contact of the account under the custody lock,
+    /// tens of thousands on a big mailbox, for each one that changed.
+    #[test]
+    fn a_flush_writes_only_the_contacts_that_changed() {
+        let tmp = tempdir();
+        let db: Arc<mailvault_core::custody::SharedConn> = Arc::new(std::sync::Mutex::new(Some(
+            mailvault_core::custody::db::open(&tmp).unwrap(),
+        )));
+        let changes = || db.lock().unwrap().as_ref().unwrap().total_changes();
+        let state = test_state(tmp.clone());
+        state.attach_db(Arc::clone(&db));
+        state.get_snapshot(&["acc1".to_string()]);
+        state.observe_headers("acc1", "INBOX", &[header(1, addr("Alice", "alice@ex.com"), vec![addr("", "bob@ex.com"), addr("", "carol@ex.com")])]);
+        state.flush_dirty();
+        let before = changes();
+        state.observe_headers("acc1", "INBOX", &[header(2, addr("Alice", "alice@ex.com"), vec![])]);
+        state.flush_dirty();
+        assert_eq!(changes() - before, 1, "only alice was written");
+
+        let reloaded = test_state(tmp.clone());
+        reloaded.attach_db(db);
+        let mut snap: Vec<(String, u64)> = reloaded.get_snapshot(&["acc1".to_string()])["acc1"].iter().map(|e| (e.address.clone(), e.count)).collect();
+        snap.sort();
+        assert_eq!(snap, vec![("alice@ex.com".into(), 2), ("bob@ex.com".into(), 1), ("carol@ex.com".into(), 1)]);
     }
 
     /// The seed from the header cache runs for every account the store holds

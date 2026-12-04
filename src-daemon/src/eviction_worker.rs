@@ -238,9 +238,11 @@ async fn evict_mailbox_inner(
 ) -> Outcome {
     let skip = |kept: usize, reason: String| Outcome { evicted: 0, kept, skipped: Some(reason) };
 
-    // Cheap first look (names only): no cache copy, no network.
+    // Cheap first look (names only): no cache copy, no network. No mailbox
+    // lock (opening the folder waits on it): each chunk reads its copies
+    // again under it before anything goes.
     let (st, acct, mb) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-    let listed = blocking(move || with_mailbox_write(&st, &acct, &mb, |root| vault_files::list_on_disk(root, &acct, &mb, None))).await;
+    let listed = blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct, &mb, None))).await;
     let cache_uids: Vec<u32> = match listed {
         Ok(Ok(rows)) => rows
             .into_iter()

@@ -113,6 +113,17 @@ pub(crate) fn with_mailbox_write<T>(
     state.vault_registry.serialized(account_id, mailbox, || with_vault_write(state, f))
 }
 
+/// Every uid the mailbox holds or held (`message_store::uids`), listed before
+/// any lock: a listing of a big folder on a slow drive takes seconds, and a
+/// local uid is picked from it, then confirmed under the mailbox's lock. Empty
+/// when it will not list: the confirmation still holds.
+pub(crate) fn listed_uids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str) -> std::collections::BTreeSet<u32> {
+    vault_root(state)
+        .ok()
+        .and_then(|root| mailvault_core::message_store::uids(&root, account_id, mailbox).ok())
+        .unwrap_or_default()
+}
+
 /// A finite publication from an earlier account observation. The caller
 /// supplies its original stamp; a completed old fetch never captures anew.
 pub(crate) fn with_stamped_mailbox_write<T>(

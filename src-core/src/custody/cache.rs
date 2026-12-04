@@ -666,12 +666,38 @@ pub fn read_states_of(conn: &Connection, account: &str, mailboxes: &[String], ui
 }
 
 pub fn list_uids(conn: &Connection, account: &str, mailbox: &str, since_ms: Option<f64>) -> Result<Value, String> {
-    let mut stmt = conn.prepare("SELECT uid,updated_ms FROM header_cache WHERE account_id=?1 AND mailbox_path=?2 ORDER BY uid").map_err(err)?;
-    let rows = stmt.query_map(params![account, mailbox], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, i64>(1)?))).map_err(err)?
+    Ok(uids_reply(&uid_page(conn, account, mailbox, -1, usize::MAX)?, since_ms))
+}
+
+/// Up to `limit` `(uid, updated_ms)` of the folder above `after_uid`, in uid
+/// order: `list_uids` a page per hold.
+pub fn uid_page(conn: &Connection, account: &str, mailbox: &str, after_uid: i64, limit: usize) -> Result<Vec<(u32, i64)>, String> {
+    let mut stmt = conn
+        .prepare_cached("SELECT uid,updated_ms FROM header_cache WHERE account_id=?1 AND mailbox_path=?2 AND uid>?3 ORDER BY uid LIMIT ?4")
+        .map_err(err)?;
+    let limit = i64::try_from(limit).unwrap_or(-1);
+    let rows = stmt.query_map(params![account, mailbox, after_uid, limit], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, i64>(1)?))).map_err(err)?
         .collect::<Result<Vec<_>, _>>().map_err(err)?;
+    Ok(rows)
+}
+
+const HELD_UID_PAGE: &str = "SELECT uid FROM header_cache WHERE account_id=?1 AND mailbox_path=?2 AND uid>?3 ORDER BY uid LIMIT ?4";
+
+/// Up to `limit` uids of the folder above `after_uid`, in uid order: `uid_set`
+/// a page per hold. Read from the key index alone.
+pub fn held_uid_page(conn: &Connection, account: &str, mailbox: &str, after_uid: i64, limit: usize) -> Result<Vec<u32>, String> {
+    let mut stmt = conn.prepare_cached(HELD_UID_PAGE).map_err(err)?;
+    let limit = i64::try_from(limit).unwrap_or(-1);
+    let rows = stmt.query_map(params![account, mailbox, after_uid, limit], |r| r.get::<_, u32>(0)).map_err(err)?
+        .collect::<Result<Vec<_>, _>>().map_err(err)?;
+    Ok(rows)
+}
+
+/// `list_uids`' answer from its rows, in uid order.
+pub fn uids_reply(rows: &[(u32, i64)], since_ms: Option<f64>) -> Value {
     let uids = rows.iter().map(|(uid, _)| *uid).collect::<Vec<_>>();
     let changed: Vec<u32> = since_ms.map(|since| rows.iter().filter(|(_, at)| *at as f64 > since).map(|(uid, _)| *uid).collect()).unwrap_or_default();
-    Ok(json!({"uids":uids,"changed":changed}))
+    json!({"uids":uids,"changed":changed})
 }
 
 /// Whole-mailbox month histogram for the list date scrubber
@@ -1203,20 +1229,75 @@ fn listed_chunk(
 ///
 /// Every index pass over a folder asks, so only uids are read for the rows
 /// the index already has; a settled folder parses no header.
-/// ponytail: one hold of the caller's lock; chunk it by uid if a huge
-/// folder's first pass shows.
-pub fn folder_headers(conn: &Connection, account: &str, vault_dir: &str, indexed: &HashSet<u32>) -> Result<Vec<Value>, String> {
-    let mailboxes = match folder_listing(conn, account, vault_dir)? {
-        FolderListing::Unknown => return Ok(Vec::new()),
-        listing => listing.readable(account, vault_dir)?,
+///
+/// A page of uids (`uid_page`), then a chunk of rows (`row_page`), per hold
+/// of the custody lock: a first index of a big folder read every one in one
+/// hold. `between` runs after each hold with how long it took; `false` stops
+/// the read with no rows. Every hold checks each mailbox's generation, and
+/// the last one the folder's listing, against what the first saw: a folder
+/// that changed fails the whole read, never answers with part of it.
+pub fn folder_headers_shared(
+    db: &crate::custody::SharedConn,
+    account: &str,
+    vault_dir: &str,
+    indexed: &HashSet<u32>,
+    (uid_page, row_page): (usize, usize),
+    mut between: impl FnMut(std::time::Duration) -> bool,
+) -> Result<Vec<Value>, String> {
+    let changed = || format!("{FOLDER_NOT_LISTED}: {account}/{vault_dir} changed during the lookup");
+    let hold = |f: &mut dyn FnMut(&Connection) -> Result<(), String>| -> Result<std::time::Duration, String> {
+        let guard = crate::custody::lock(db);
+        let started = std::time::Instant::now();
+        f(guard.as_ref().ok_or("custody store is not open")?)?;
+        Ok(started.elapsed())
+    };
+    let (mut first, mut generations) = (FolderListing::Unknown, Vec::new());
+    hold(&mut |c| {
+        first = folder_listing(c, account, vault_dir)?;
+        if let FolderListing::Complete(mailboxes) = &first {
+            generations = mailboxes.iter().map(|m| Ok((m.clone(), sync_meta(c, account, m)?.0))).collect::<Result<_, String>>()?;
+        }
+        Ok(())
+    })?;
+    if first == FolderListing::Unknown {
+        return Ok(Vec::new());
+    }
+    first.clone().readable(account, vault_dir)?;
+    let same = |c: &Connection, mailbox: &str, generation: Option<u32>| -> Result<(), String> {
+        if sync_meta(c, account, mailbox)?.0 == generation { Ok(()) } else { Err(changed()) }
     };
     let mut out = Vec::new();
-    for mailbox in mailboxes {
-        let missing: Vec<u32> = uid_set(conn, account, &mailbox)?.into_iter().filter(|uid| !indexed.contains(uid)).collect();
-        if !missing.is_empty() {
-            out.extend(load_by_uids(conn, account, &mailbox, &missing)?);
+    for (mailbox, generation) in &generations {
+        let (mut missing, mut after) = (Vec::new(), -1i64);
+        loop {
+            let mut page = Vec::new();
+            let held = hold(&mut |c| {
+                same(c, mailbox, *generation)?;
+                page = held_uid_page(c, account, mailbox, after, uid_page)?;
+                Ok(())
+            })?;
+            let full = page.len() == uid_page;
+            after = page.last().map_or(after, |uid| i64::from(*uid));
+            missing.extend(page.into_iter().filter(|uid| !indexed.contains(uid)));
+            if !between(held) {
+                return Ok(Vec::new());
+            }
+            if !full {
+                break;
+            }
+        }
+        for chunk in missing.chunks(row_page.max(1)) {
+            let held = hold(&mut |c| {
+                same(c, mailbox, *generation)?;
+                out.extend(load_by_uids(c, account, mailbox, chunk)?);
+                Ok(())
+            })?;
+            if !between(held) {
+                return Ok(Vec::new());
+            }
         }
     }
+    hold(&mut |c| if folder_listing(c, account, vault_dir)? == first { Ok(()) } else { Err(changed()) })?;
     Ok(out)
 }
 
@@ -1334,11 +1415,26 @@ pub fn message_id_map_of(headers: &[Value]) -> (HashMap<String, u32>, u64) {
     (map, seen)
 }
 
+/// The folder's stored meta as written, with no header row read: no
+/// `totalCached`, and the unfetchable uids as stored. For a caller that wants
+/// only fields the sync wrote (`load_meta` counts the folder's rows).
+pub fn stored_meta(conn: &Connection, account: &str, mailbox: &str) -> Result<Option<Value>, String> {
+    let text: Option<String> = conn
+        .query_row("SELECT meta_json FROM header_cache_meta WHERE account_id=?1 AND mailbox_path=?2", params![account, mailbox], |r| r.get(0))
+        .optional()
+        .map_err(err)?;
+    let Some(text) = text else { return Ok(None) };
+    let meta: Value = serde_json::from_str(&text).map_err(|e| format!("stored cache metadata: {e}"))?;
+    if !meta.is_object() {
+        return Err("stored cache metadata is not an object".into());
+    }
+    Ok(Some(meta))
+}
+
 /// What the sync engine last recorded for this mailbox: the UIDVALIDITY its
 /// uids belong to, and how many messages the server said it holds.
 pub fn sync_meta(conn: &Connection, account: &str, mailbox: &str) -> Result<(Option<u32>, Option<u64>), String> {
-    let Some(text) = load_meta(conn, account, mailbox)? else { return Ok((None, None)) };
-    let meta: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let Some(meta) = stored_meta(conn, account, mailbox)? else { return Ok((None, None)) };
     Ok((
         meta.get("uidValidity").and_then(Value::as_u64).map(|v| v as u32),
         meta.get("totalEmails").and_then(Value::as_u64),
@@ -1432,6 +1528,27 @@ pub fn remove_headers(conn: &Connection, account: &str, mailbox: &str, uids: &[u
     Ok(removed)
 }
 
+/// `remove_headers` for the rows last written at or before `written_by_ms`: a
+/// row written since is newer than whatever judged it gone. Checked in the
+/// delete itself, so no write can slip between. Returns the uids removed.
+pub fn remove_headers_written_by(conn: &Connection, account: &str, mailbox: &str, uids: &[u32], written_by_ms: i64) -> Result<Vec<u32>, String> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let mut removed = Vec::new();
+    {
+        let mut delete = tx
+            .prepare_cached("DELETE FROM header_cache WHERE account_id=?1 AND mailbox_path=?2 AND uid=?3 AND updated_ms<=?4")
+            .map_err(err)?;
+        for uid in uids {
+            if delete.execute(params![account, mailbox, uid, written_by_ms]).map_err(err)? > 0 {
+                crate::people::message_addr::forget_row(&tx, account, mailbox, *uid)?;
+                removed.push(*uid);
+            }
+        }
+    }
+    tx.commit().map_err(err)?;
+    Ok(removed)
+}
+
 /// Put back rows the cache lost while the server still lists their uids (the
 /// sync's hole heal). Writes only a uid that has no row: one the app or a sync
 /// wrote since this fetch is newer and stays. The meta is not touched, so the
@@ -1519,8 +1636,55 @@ mod tests {
         (tmp, conn)
     }
 
+    /// `folder_headers_shared` over a test's own connection, two uids or rows
+    /// per hold.
+    fn folder_headers(c: &mut Connection, account: &str, vault_dir: &str, indexed: &HashSet<u32>) -> Result<Vec<Value>, String> {
+        let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(std::mem::replace(c, Connection::open_in_memory().unwrap())));
+        let out = folder_headers_shared(&shared, account, vault_dir, indexed, (2, 2), |_| true);
+        *c = crate::custody::lock(&shared).take().unwrap();
+        out
+    }
+
     fn ms(y: i32, m: u32, d: u32) -> i64 {
         Utc.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap().timestamp_millis()
+    }
+
+    /// A page of uids alone is read from the primary key index, never from the
+    /// rows, so a page can be twenty times larger for the same hold.
+    #[test]
+    fn a_uid_page_reads_only_the_key_index() {
+        let (_tmp, conn) = store();
+        let emails: Vec<_> = [9, 2, 5, 1, 7].iter().map(|uid| json!({"uid": uid})).collect();
+        save_headers(&conn, "a", "INBOX", &json!({"emails": emails}).to_string()).unwrap();
+        save_headers(&conn, "a", "Sent", &json!({"emails": [{"uid": 3}]}).to_string()).unwrap();
+        assert_eq!(held_uid_page(&conn, "a", "INBOX", -1, 3).unwrap(), vec![1, 2, 5]);
+        assert_eq!(held_uid_page(&conn, "a", "INBOX", 5, 3).unwrap(), vec![7, 9]);
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {HELD_UID_PAGE}"))
+            .unwrap()
+            .query_map(params!["a", "INBOX", -1, 3], |r| r.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(plan.iter().any(|step| step.contains("COVERING INDEX")), "{plan:?}");
+    }
+
+    /// The sync engine asks this before every write. Through `load_meta` it
+    /// counted the folder's rows, and listed every uid while a retry of
+    /// unfetchable mail was pending: seconds on a big folder on a slow drive.
+    #[test]
+    fn sync_meta_reads_the_meta_row_and_no_header_row() {
+        let (_tmp, conn) = store();
+        let meta = json!({"uidValidity": 7, "totalEmails": 3, "nativeIdentity": null, UNFETCHABLE_UIDS: [9], UNFETCHABLE_AT: now_ms(), "emails": [{"uid": 1}]});
+        save_headers(&conn, "a", "INBOX", &meta.to_string()).unwrap();
+        assert_eq!(sync_meta(&conn, "a", "INBOX").unwrap(), (Some(7), Some(3)));
+        // No header row can be read now: only the meta row is.
+        conn.execute_batch("ALTER TABLE header_cache RENAME TO header_cache_gone").unwrap();
+        assert_eq!(sync_meta(&conn, "a", "INBOX").unwrap(), (Some(7), Some(3)));
+        assert_eq!(sync_meta(&conn, "a", "Other").unwrap(), (None, None));
+        assert_eq!(stored_meta(&conn, "a", "INBOX").unwrap().unwrap()["uidValidity"], 7);
+        conn.execute("UPDATE header_cache_meta SET meta_json='[]'", []).unwrap();
+        assert!(stored_meta(&conn, "a", "INBOX").is_err(), "a meta that is not an object is not read as none");
     }
 
     fn insert(conn: &Connection, account: &str, mailbox: &str, uid: i64, sort_ms: i64) {
@@ -2167,19 +2331,19 @@ mod tests {
     /// (a Graph folder, a cache the app wrote) the rows are the listing.
     #[test]
     fn a_partly_refilled_folder_is_unknown_until_its_cache_is_complete() {
-        let (_t, c) = store();
+        let (_t, mut c) = store();
         let row = |uid: u32| json!({"uid": uid, "messageId": format!("<{uid}@x.test>")});
         save_headers(&c, "a", "INBOX", &json!({"syncTotalEmails": 3, "emails": [row(3)]}).to_string()).unwrap();
         let partial = listed_message_ids(&c, "a", "INBOX", &[1, 3]).unwrap_err();
         assert!(partial.starts_with(FOLDER_NOT_LISTED), "{partial}");
-        assert!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap_err().starts_with(FOLDER_NOT_LISTED), "the fill waits");
+        assert!(folder_headers(&mut c, "a", "INBOX", &HashSet::new()).unwrap_err().starts_with(FOLDER_NOT_LISTED), "the fill waits");
         let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
         assert!(listed_message_ids_shared(&shared, "a", "INBOX", &[1, 3]).unwrap_err().starts_with(FOLDER_NOT_LISTED));
-        let c = crate::custody::lock(&shared).take().unwrap();
+        let mut c = crate::custody::lock(&shared).take().unwrap();
 
         save_headers(&c, "a", "INBOX", &json!({"emails": [row(2), row(1)]}).to_string()).unwrap();
         assert_eq!(listed_message_ids(&c, "a", "INBOX", &[1, 3, 4]).unwrap().len(), 2, "complete: 4 is not on the server");
-        assert_eq!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap().len(), 3);
+        assert_eq!(folder_headers(&mut c, "a", "INBOX", &HashSet::new()).unwrap().len(), 3);
 
         put(&c, "a", "Archive", 1, 1, row(1));
         assert_eq!(listed_message_ids(&c, "a", "Archive", &[1, 2]).unwrap().len(), 1, "no recorded count: the rows decide");
@@ -2191,17 +2355,17 @@ mod tests {
     /// judged against the count, as the app's own tally does.
     #[test]
     fn app_fetched_arrivals_do_not_complete_a_partial_backfill() {
-        let (_t, c) = store();
+        let (_t, mut c) = store();
         let rows = |uids: &[u32]| json!(uids.iter().map(|u| json!({"uid": u, "messageId": format!("<{u}@x.test>")})).collect::<Vec<_>>());
         save_headers(&c, "a", "INBOX", &json!({"syncTotalEmails": 3, "syncUidNext": 10, "emails": rows(&[2, 3])}).to_string()).unwrap();
         save_headers(&c, "a", "INBOX", &json!({"emails": rows(&[10, 11])}).to_string()).unwrap();
         let partial = listed_message_ids(&c, "a", "INBOX", &[1, 2]).unwrap_err();
         assert!(partial.starts_with(FOLDER_NOT_LISTED), "4 rows, but 2 of the 3 the daemon counted: {partial}");
-        assert!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap_err().starts_with(FOLDER_NOT_LISTED));
+        assert!(folder_headers(&mut c, "a", "INBOX", &HashSet::new()).unwrap_err().starts_with(FOLDER_NOT_LISTED));
 
         save_headers(&c, "a", "INBOX", &json!({"emails": rows(&[1])}).to_string()).unwrap();
         assert_eq!(listed_message_ids(&c, "a", "INBOX", &[1, 2, 4]).unwrap().len(), 2, "complete: 4 is not on the server");
-        assert_eq!(folder_headers(&c, "a", "INBOX", &HashSet::new()).unwrap().len(), 5, "arrivals are still read");
+        assert_eq!(folder_headers(&mut c, "a", "INBOX", &HashSet::new()).unwrap().len(), 5, "arrivals are still read");
     }
 
     /// H3b fix 2: a folder the server says is empty (the daemon recorded a
@@ -2209,11 +2373,11 @@ mod tests {
     /// is a verified empty listing, so the index drops its fileless rows.
     #[test]
     fn a_folder_the_server_counts_empty_is_a_verified_empty_listing() {
-        let (_t, c) = store();
+        let (_t, mut c) = store();
         save_headers(&c, "a", "Trash", &json!({"syncTotalEmails": 2, "emails": [{"uid": 1}, {"uid": 2}]}).to_string()).unwrap();
         save_headers(&c, "a", "Trash", &json!({"syncTotalEmails": 0, "removedUids": [1, 2]}).to_string()).unwrap();
         assert_eq!(listed_message_ids(&c, "a", "Trash", &[1, 2]).unwrap(), HashMap::new());
-        assert!(folder_headers(&c, "a", "Trash", &HashSet::new()).unwrap().is_empty());
+        assert!(folder_headers(&mut c, "a", "Trash", &HashSet::new()).unwrap().is_empty());
         let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
         assert_eq!(listed_message_ids_shared(&shared, "a", "Trash", &[1]).unwrap(), HashMap::new());
     }
@@ -2346,22 +2510,66 @@ mod tests {
         assert!(listed_message_ids_shared(&shared, "a", "Projects_2026", &uids).is_err(), "closed: unknown, never empty");
     }
 
+    /// A page per hold with the lock free between; a folder whose generation
+    /// changes mid-read fails the read rather than answering with part of it.
+    #[test]
+    fn folder_headers_are_read_a_page_per_hold_and_a_changed_folder_fails_the_read() {
+        let (_t, c) = store();
+        let rows: Vec<Value> = (1..=5).map(|uid| json!({"uid": uid})).collect();
+        save_headers(&c, "a", "INBOX", &json!({"uidValidity": 1, "emails": rows}).to_string()).unwrap();
+        let shared: crate::custody::SharedConn = std::sync::Mutex::new(Some(c));
+        let mut holds = 0;
+        let read = folder_headers_shared(&shared, "a", "INBOX", &HashSet::from([2]), (2, 2), |_| {
+            holds += 1;
+            assert!(shared.try_lock().is_ok(), "the lock is held between pages");
+            true
+        }).unwrap();
+        assert_eq!(read.len(), 4);
+        assert_eq!(holds, 3 + 2, "five uids by pages of two, four rows by chunks of two");
+
+        assert!(folder_headers_shared(&shared, "a", "INBOX", &HashSet::new(), (2, 2), |_| false).unwrap().is_empty(), "stopped: no rows");
+        let mut changed = false;
+        let err = folder_headers_shared(&shared, "a", "INBOX", &HashSet::new(), (2, 2), |_| {
+            if !std::mem::replace(&mut changed, true) {
+                save_headers(crate::custody::lock(&shared).as_ref().unwrap(), "a", "INBOX", &json!({"uidValidity": 2}).to_string()).unwrap();
+            }
+            true
+        }).unwrap_err();
+        assert!(err.starts_with(FOLDER_NOT_LISTED), "{err}");
+
+        // A wipe and refill mid-read: the refill's rows must not mix with the
+        // old generation's.
+        let rows: Vec<Value> = (1..=5).map(|uid| json!({"uid": uid})).collect();
+        save_headers(crate::custody::lock(&shared).as_ref().unwrap(), "a", "INBOX", &json!({"uidValidity": 1, "syncTotalEmails": 5, "emails": rows}).to_string()).unwrap();
+        let mut wiped = false;
+        let err = folder_headers_shared(&shared, "a", "INBOX", &HashSet::new(), (2, 2), |_| {
+            if !std::mem::replace(&mut wiped, true) {
+                let guard = crate::custody::lock(&shared);
+                let c = guard.as_ref().unwrap();
+                clear_headers(c, Some("a"), Some("INBOX")).unwrap();
+                save_headers(c, "a", "INBOX", &json!({"emails": [{"uid": 1}, {"uid": 2}]}).to_string()).unwrap();
+            }
+            true
+        }).unwrap_err();
+        assert!(err.starts_with(FOLDER_NOT_LISTED), "{err}");
+    }
+
     /// What the index adds header-only rows from: every cached header of
     /// every mailbox behind the vault folder; an unknown folder has none.
     #[test]
     fn folder_headers_reads_every_mailbox_behind_a_vault_folder() {
-        let (_t, c) = store();
+        let (_t, mut c) = store();
         put(&c, "a", "Projects/2026", 1, 1, json!({"uid": 1, "subject": "One"}));
         put(&c, "a", "Projects_2026", 2, 2, json!({"uid": 2, "subject": "Two"}));
         put(&c, "a", "INBOX", 3, 3, json!({"uid": 3}));
         put(&c, "b", "Projects/2026", 4, 4, json!({"uid": 4}));
-        let mut uids: Vec<u64> = folder_headers(&c, "a", "Projects_2026", &HashSet::new()).unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
+        let mut uids: Vec<u64> = folder_headers(&mut c, "a", "Projects_2026", &HashSet::new()).unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
         uids.sort_unstable();
         assert_eq!(uids, vec![1, 2]);
         let indexed: HashSet<u32> = uids.iter().skip(1).map(|uid| *uid as u32).collect();
-        let left: Vec<u64> = folder_headers(&c, "a", "Projects_2026", &indexed).unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
+        let left: Vec<u64> = folder_headers(&mut c, "a", "Projects_2026", &indexed).unwrap().iter().map(|h| h["uid"].as_u64().unwrap()).collect();
         assert_eq!(left, uids[..1], "a uid the index holds is not read again");
-        assert!(folder_headers(&c, "a", "Archive", &HashSet::new()).unwrap().is_empty());
+        assert!(folder_headers(&mut c, "a", "Archive", &HashSet::new()).unwrap().is_empty());
     }
 
     /// A star from a board card or a reader's delayed mark read moves only

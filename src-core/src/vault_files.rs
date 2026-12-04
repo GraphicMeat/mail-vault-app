@@ -86,7 +86,20 @@ pub fn delete_maildir_files(reg: &VaultRegistry, root: &Path, account_id: &str, 
     let in_records = fs::read_dir(&records).into_iter().flatten().flatten().filter(|e| crate::message_store::is_record_path(&e.path())).filter_map(|e| {
         Some((crate::message_store::record_uid(&e.file_name().to_string_lossy())?, e.path()))
     });
-    delete_candidate_paths(reg,root,account_id,mailbox,in_cur.chain(in_records).filter(|(uid,_)|uids.contains(uid)),None).removed
+    delete_candidate_paths(reg,root,account_id,mailbox,in_cur.chain(in_records).filter(|(uid,_)|uids.contains(uid)),None).0.removed
+}
+
+/// Delete exactly the Maildir files `files` names, `(uid, Entry.name)` from a
+/// `list_maildir` the caller checked again under the mailbox lock: no
+/// directory pass. A name no longer there (a flag change renamed it) is left,
+/// and so is a uid that also holds a JMAP record, the record may be another
+/// copy. Returns the uids whose listed files all went.
+pub fn delete_listed_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, files: &[(u32, String)]) -> Vec<u32> {
+    let cur_dir = cur_path(root, account_id, mailbox);
+    let files = files.iter().map(|(uid, name)| (*uid, cur_dir.join(name))).filter(|(uid, path)| {
+        path.is_file() && !crate::message_store::holds_record(root, account_id, mailbox, *uid)
+    });
+    delete_candidate_paths(reg, root, account_id, mailbox, files, None).1
 }
 
 #[derive(Debug,Clone,Copy)]
@@ -102,11 +115,12 @@ pub fn delete_uid_candidates(reg:&VaultRegistry,root:&Path,account:&str,mailbox:
         if candidate.uid()!=uid {return Err("wrong UID deletion candidate".into());}
         candidate.path(root,account,mailbox).map(|path|(uid,path)).map_err(|e|e.to_string())
     }).collect::<Result<Vec<_>,String>>()?;
-    Ok(delete_candidate_paths(reg,root,account,mailbox,paths.into_iter(),Some(uid)))
+    Ok(delete_candidate_paths(reg,root,account,mailbox,paths.into_iter(),Some(uid)).0)
 }
-fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:&str,paths:impl Iterator<Item=(u32,PathBuf)>,absent:Option<u32>)->DeleteCandidates {
+/// Also returns the uids with a file removed and none that failed to go.
+fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:&str,paths:impl Iterator<Item=(u32,PathBuf)>,absent:Option<u32>)->(DeleteCandidates,Vec<u32>) {
     let cur_dir=cur_path(root,account_id,mailbox);
-    let (mut removed,mut gone,mut failed)=(0,Vec::new(),false);
+    let (mut removed,mut gone,mut failed,mut kept)=(0,Vec::new(),false,HashSet::new());
     for (uid,path) in paths {
         match fs::remove_file(&path) {
             Ok(()) => {
@@ -116,10 +130,14 @@ fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:
             }
             Err(e) => {
                 failed = true;
+                kept.insert(uid);
                 warn!("maildir purge: failed to remove {:?}: {}", path, e);
             }
         }
     }
+    let mut whole: Vec<u32> = gone.iter().copied().filter(|uid| !kept.contains(uid)).collect();
+    whole.sort_unstable();
+    whole.dedup();
     if !failed {if let Some(uid)=absent {gone.push(uid);}}
     gone.sort_unstable();
     gone.dedup();
@@ -127,7 +145,7 @@ fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:
     if failed {
         reg.invalidate(account_id, mailbox);
     }
-    DeleteCandidates{removed,failed}
+    (DeleteCandidates{removed,failed},whole)
 }
 
 // ── Store / read / list / delete / set_flags ─────────────────────────────────
@@ -245,11 +263,7 @@ pub fn store_prepared(
         return Ok(stored);
     }
     if !overwrite {
-        let held = match reg.known(account_id, mailbox, uid) {
-            Some(row) => row.is_some(),
-            None => crate::message_store::find(root, account_id, mailbox, uid).is_some(),
-        };
-        if held {
+        if held(reg, root, account_id, mailbox, uid) {
             keep_server_ids(reg, root, account_id, mailbox, prepared);
             return Ok(false);
         }
@@ -304,14 +318,8 @@ fn store_record(
     flags: &[String],
     overwrite: bool,
 ) -> Result<bool, String> {
-    if !overwrite {
-        let held = match reg.known(account_id, mailbox, uid) {
-            Some(row) => row.is_some(),
-            None => crate::message_store::find(root, account_id, mailbox, uid).is_some(),
-        };
-        if held {
-            return Ok(false);
-        }
+    if !overwrite && held(reg, root, account_id, mailbox, uid) {
+        return Ok(false);
     }
     let entry = crate::message_store::write_replacing(root, account_id, mailbox, uid, raw, flags)?;
     let record = crate::message_store::listed_path(&crate::message_store::mailbox_dir(root, account_id, mailbox), &entry.name);
@@ -520,20 +528,29 @@ pub fn read_raw_source(reg: &VaultRegistry, root: &Path, account_id: &str, mailb
     Ok(base64::engine::general_purpose::STANDARD.encode(&raw))
 }
 
-/// One directory scan. Only for a writer already holding the mailbox's lock
-/// (`scheduled`'s uid allocation), which may not verify; routes ask the
-/// registry.
+/// One directory scan. Routes ask the registry.
 pub fn exists(root: &Path, account_id: &str, mailbox: &str, uid: u32) -> bool {
     crate::message_store::find(root, account_id, mailbox, uid).is_some()
 }
 
-/// The first uid from "now" in seconds that this mailbox holds no message
-/// under: the uid of a copy the app writes itself (a staged send, a frozen
-/// schedule). Seconds sit far above any server's uids, and the probe keeps
-/// two writes in one second apart. The caller holds the mailbox's write lock.
-pub fn free_local_uid(root: &Path, account_id: &str, mailbox: &str) -> u32 {
-    let mut uid = crate::clock::now_secs_u64() as u32;
-    while exists(root, account_id, mailbox, uid) {
+/// Whether the mailbox holds `uid`: the registry's verified rows, no directory
+/// read, else the disk. A no-clobber store's own check. Safe under the
+/// mailbox's lock (`known` takes none).
+pub fn held(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> bool {
+    match reg.known(account_id, mailbox, uid) {
+        Some(row) => row.is_some(),
+        None => exists(root, account_id, mailbox, uid),
+    }
+}
+
+/// The first uid from "now" in seconds, and from `from`, that `taken` does
+/// not hold: the uid of a copy the app writes itself (a staged send, a frozen
+/// schedule, a draft). Seconds sit far above any server's uids. `taken` is
+/// `message_store::uids`, listed before the caller takes the mailbox's lock;
+/// the caller confirms the uid under it (`held`, a no-clobber store).
+pub fn free_local_uid(taken: &std::collections::BTreeSet<u32>, from: u32) -> u32 {
+    let mut uid = from.max(crate::clock::now_secs_u64() as u32);
+    while taken.contains(&uid) {
         uid += 1;
     }
     uid

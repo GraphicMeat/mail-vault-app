@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 - Changed: on macOS the main window no longer has a separate title bar strip: the window buttons sit in the sidebar's top row next to the sidebar button. On Windows the app draws its own title bar in the app's colours, with minimize, maximize and close on the right.
+- Fixed: saving a draft, sending and scheduling no longer stall the rest of the app while a large Drafts or Sent folder is read.
+- Fixed: on a large mailbox, opening a folder, search, views, notes, insights and the draft list no longer hold up other requests while they read the local records.
+- Fixed: background cleanup, caching, repair, syncing, scheduled sends and contact updates now work in short steps, so opening and changing mail does not wait for them to finish.
+- Fixed: search stays responsive while big messages are indexed, while a removed folder is cleared from the index, and while indexing of message bodies is turned on or off.
+- Fixed: an Outlook or JMAP backup no longer stops at one folder that cannot be listed. It backs up the others, names the one it left out, and starts again at it if resumed. A throttled or dropped connection still retries the whole run.
 
 ## [2.26.1] - 2026-12-04
 

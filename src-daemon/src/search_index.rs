@@ -1861,11 +1861,15 @@ fn add_listed_rows(st: &SearchIndexState, maildir: &Path, account_id: &str, vaul
             .map_err(|e| e.to_string())?;
         uids
     };
-    let headers = {
-        let guard = mailvault_core::custody::lock(&custody);
-        let conn = guard.as_ref().ok_or("custody store is not open")?;
-        mailvault_core::custody::cache::folder_headers(conn, account_id, vault_dir, &indexed)?
-    };
+    // A page per hold: a first index of a big folder read it all in one.
+    let headers = mailvault_core::custody::cache::folder_headers_shared(
+        &custody, account_id, vault_dir, &indexed,
+        (crate::custody::UID_PAGE, crate::custody::HEADER_PAGE),
+        |held| {
+            crate::custody::pause(held);
+            keep_going()
+        },
+    )?;
     if headers.is_empty() {
         return Ok(0);
     }

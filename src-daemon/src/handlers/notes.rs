@@ -145,7 +145,7 @@ fn list(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String> {
     let mut custody: HashMap<String, HashMap<(String, u32), Value>> = HashMap::new();
     let mut server_gone = |account_id: &str, vault_dir: &str, uid: u32| {
         let entries = custody.entry(account_id.to_string()).or_insert_with(|| {
-            crate::custody::with_conn(state, |conn| mailvault_core::custody::entries::entries_for_account(conn, account_id))
+            crate::custody::read_account_entries(state, account_id)
                 .map(crate::handlers::mail_search::custody_by_vault_uid)
                 .unwrap_or_default()
         });

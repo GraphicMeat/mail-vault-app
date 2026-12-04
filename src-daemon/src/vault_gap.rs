@@ -82,9 +82,11 @@ pub(crate) const E_VAULT_UNAVAILABLE: &str = "E_VAULT_UNAVAILABLE";
 pub(crate) const E_HEADER_CACHE_UNAVAILABLE: &str = "E_HEADER_CACHE_UNAVAILABLE";
 pub(crate) const E_VAULT_GAP_GRAPH: &str = "E_VAULT_GAP_GRAPH";
 
-/// Header-cache uids per custody unit. A Keep Recent page parses each row's
-/// JSON for its dates inside SQLite, so a page stays small.
+/// Header-cache uids per custody unit.
 const CACHE_CHUNK: usize = 1000;
+/// A Keep Recent page parses each row's JSON for its dates inside SQLite:
+/// header rows, which cost about 6 ms each on an external drive.
+const DATED_PAGE: usize = 100;
 
 /// How often a running save checks that it still owns the account's run.
 const WATCH_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(1) };
@@ -234,7 +236,12 @@ fn folder_gap(state: &DaemonState, account_id: &str, mailbox: &str, policy: &Fet
     let mut walk = Gap::new(&held);
     let (mut rows, mut below_next) = (0i64, 0i64);
     let mut after = None;
+    let chunk = if dated { chunk.min(DATED_PAGE) } else { chunk };
     loop {
+        if dated && after.is_some() {
+            // Let a waiting request in: the mutex is not fair.
+            std::thread::sleep(Duration::from_millis(2));
+        }
         let page: Vec<(u32, Option<i64>)> = if dated {
             crate::custody::with_conn(state, |c| core_gap::dated_page(c, account_id, mailbox, after, chunk))
                 .map_err(Unknown::Cache)?
@@ -866,6 +873,17 @@ mod tests {
         );
         let got = count_of(&r.s).await;
         assert_eq!(got["count"], json!(2), "uids 2 and 3 only: {got}");
+    }
+
+    /// Keep Recent reads its dates in smaller pages than the uid walk; a
+    /// folder of several such pages still counts every row.
+    #[tokio::test]
+    async fn keep_recent_counts_a_folder_of_many_dated_pages() {
+        let r = rig();
+        mode(&r.s, json!({"fetchMode": "keepRecent", "localCacheDurationMonths": 3}));
+        let recent = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc2822();
+        rows(&r.s, "INBOX", (1..=(DATED_PAGE as u32 * 2 + 1)).map(|uid| json!({"uid": uid, "date": recent})).collect());
+        assert_eq!(count_of(&r.s).await["count"], json!(DATED_PAGE * 2 + 1));
     }
 
     /// A folder the account's cached folder list no longer has (deleted or

@@ -18,6 +18,9 @@ use std::path::Path;
 
 pub const BATCH: usize = 500;
 pub const MAX_BODY_CHARS: usize = 1_000_000;
+/// Body bytes per commit, with at most `BATCH` docs: 500 megabyte bodies in
+/// one transaction held the index lock, which every search waits on, for seconds.
+pub const COMMIT_BODY_BYTES: usize = 2 << 20;
 
 #[derive(Debug, Clone, Default)]
 pub struct IndexDoc {
@@ -340,13 +343,15 @@ pub fn reconcile_mailbox_guarded(
 
     // Highest uids first: the newest mail becomes searchable soonest.
     to_parse.sort_unstable_by(|a, b| b.uid.cmp(&a.uid));
-    for batch in to_parse.chunks(BATCH) {
+    'batches: for batch in to_parse.chunks(BATCH) {
         if !keep_going() {
             stats.interrupted = true;
             break;
         }
+        // Each doc with the progress count once it is committed.
+        let base = stats.parsed + stats.failed;
         let mut docs = Vec::with_capacity(batch.len());
-        for &file in batch {
+        for (at, &file) in batch.iter().enumerate() {
             // An encrypted message is indexed from its decrypted copy, so it is searchable.
             let raw = match message_store::read_listed(&mailbox_dir, file.uid, &file.filename) {
                 Ok(raw) => raw,
@@ -366,7 +371,7 @@ pub fn reconcile_mailbox_guarded(
                 // recorded as unparseable-and-not-retried).
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) => {
                     stats.failed += 1;
-                    docs.push((file, None));
+                    docs.push((base + at + 1, file, None));
                     continue;
                 }
                 // Anything else may pass (permissions fixed, a flaky drive, too many open
@@ -383,28 +388,45 @@ pub fn reconcile_mailbox_guarded(
                 d
             });
             if doc.is_some() { stats.parsed += 1 } else { stats.failed += 1 }
-            docs.push((file, doc));
+            docs.push((base + at + 1, file, doc));
         }
-        // Parsing can take long enough for a disable/rebuild/vault switch to
-        // arrive. Do not commit the batch that was read before that request.
-        if !keep_going() {
-            stats.interrupted = true;
-            break;
-        }
-        if !commit_allowed() {
-            stats.interrupted = true;
-            break;
-        }
-        {
-            let mut guard = lock(db);
-            if !commit_allowed() {
+        let mut docs = docs.into_iter().peekable();
+        loop {
+            // A group of up to `COMMIT_BODY_BYTES` of bodies (at least one doc),
+            // its CJK units worked out before the lock is taken.
+            let (mut group, mut bytes) = (Vec::new(), 0);
+            while let Some((_, _, doc)) = docs.peek() {
+                let size = doc.as_ref().map_or(0, |d| d.body_text.len());
+                if !group.is_empty() && bytes + size > COMMIT_BODY_BYTES {
+                    break;
+                }
+                bytes += size;
+                let Some((done, file, doc)) = docs.next() else { break };
+                let cjk = doc.as_ref().map(Cjk::of_doc).unwrap_or_default();
+                group.push((done, file, doc, cjk));
+            }
+            let last = docs.peek().is_none();
+            let done = if last { stats.parsed + stats.failed } else { group.last().map_or(base, |(done, ..)| *done) };
+            // Parsing can take long enough for a disable/rebuild/vault switch to
+            // arrive. Do not commit what was read before that request.
+            if !keep_going() || !commit_allowed() {
                 stats.interrupted = true;
+                break 'batches;
+            }
+            {
+                let mut guard = lock(db);
+                if !commit_allowed() {
+                    stats.interrupted = true;
+                    break 'batches;
+                }
+                let conn = same_conn(&mut guard, &db_path)?;
+                commit_batch(conn, account_id, vault_dir, config, group.into_iter().map(|(_, file, doc, cjk)| (file, doc, cjk)).collect()).map_err(db_err)?;
+            } // guard dropped before progress: the callback locks the same mutex, and yields to the app
+            progress(done);
+            if last {
                 break;
             }
-            let conn = same_conn(&mut guard, &db_path)?;
-            commit_batch(conn, account_id, vault_dir, config, docs).map_err(db_err)?;
-        } // guard dropped before progress: the callback locks the same mutex
-        progress(stats.parsed + stats.failed);
+        }
     }
     Ok(stats)
 }
@@ -507,7 +529,7 @@ fn commit_batch(
     account_id: &str,
     vault_dir: &str,
     config: IndexConfig,
-    docs: Vec<(&DiskFile, Option<IndexDoc>)>,
+    docs: Vec<(&DiskFile, Option<IndexDoc>, Cjk)>,
 ) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     {
@@ -516,7 +538,7 @@ fn commit_batch(
         let mut insert_attachment = tx.prepare_cached(
             "INSERT INTO attachments (message_row, part_index, filename, mime, size, state) VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
         )?;
-        for (file, doc) in docs {
+        for (file, doc, cjk) in docs {
             let body_state = match (&doc, config.bodies) {
                 (None, _) => BODY_UNPARSEABLE,
                 (Some(_), true) => BODY_INDEXED,
@@ -532,7 +554,7 @@ fn commit_batch(
             let d = doc.unwrap_or_else(|| IndexDoc { row_json: "{}".into(), ..IndexDoc::default() });
             let place = RowPlace { account_id, vault_dir, uid: file.uid, filename: &file.filename, size: file.size, mtime_ns: file.mtime_ns, flags: &file.flags };
             let date_utc = d.date_utc.unwrap_or(file.mtime_ns / 1_000_000_000);
-            let id = write_row(&tx, &mut upsert, &place, &d, date_utc, body_state, snippet)?;
+            let id = write_row(&tx, &mut upsert, &place, &d, &cjk, date_utc, body_state, snippet)?;
             clear_attachments.execute([id])?;
             if config.attachments {
                 for (i, part) in candidates.iter().enumerate() {
@@ -566,6 +588,7 @@ pub(crate) fn write_row(
     upsert: &mut rusqlite::CachedStatement<'_>,
     place: &RowPlace,
     d: &IndexDoc,
+    cjk: &Cjk,
     date_utc: i64,
     body_state: i64,
     snippet: Option<String>,
@@ -596,7 +619,7 @@ pub(crate) fn write_row(
     )?;
     delete_fts(tx, id)?;
     if body_state != BODY_UNPARSEABLE {
-        insert_fts(tx, id, &d.subject, &addrs, &d.body_text, "")?;
+        insert_fts_units(tx, id, [&d.subject, &addrs, &d.body_text, ""], cjk)?;
     }
     Ok(id)
 }
@@ -608,9 +631,30 @@ pub(crate) fn delete_fts(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 }
 
 pub(crate) fn insert_fts(conn: &Connection, id: i64, subject: &str, addrs: &str, body: &str, attach: &str) -> rusqlite::Result<()> {
+    insert_fts_units(conn, id, [subject, addrs, body, attach], &Cjk::of(subject, addrs, body, attach))
+}
+
+/// The CJK units of one FTS row's columns (subject, addrs, body, attach).
+/// Worked out before the index lock is taken where the text is big: a
+/// megabyte body is a lot of work to do while every search waits.
+#[derive(Default)]
+pub(crate) struct Cjk(pub(crate) [String; 4]);
+
+impl Cjk {
+    pub(crate) fn of(subject: &str, addrs: &str, body: &str, attach: &str) -> Self {
+        Self([cjk_units(subject), cjk_units(addrs), cjk_units(body), cjk_units(attach)])
+    }
+
+    pub(crate) fn of_doc(d: &IndexDoc) -> Self {
+        Self::of(&d.subject, &d.addrs.join("\n"), &d.body_text, "")
+    }
+}
+
+/// `insert_fts` with the CJK units already worked out.
+pub(crate) fn insert_fts_units(conn: &Connection, id: i64, [subject, addrs, body, attach]: [&str; 4], cjk: &Cjk) -> rusqlite::Result<()> {
     conn.prepare_cached("INSERT INTO msg_fts(rowid, subject, addrs, body, attach) VALUES (?1, ?2, ?3, ?4, ?5)")?
         .execute(params![id, subject, addrs, body, attach])?;
-    let (s, a, b, x) = (cjk_units(subject), cjk_units(addrs), cjk_units(body), cjk_units(attach));
+    let [s, a, b, x] = &cjk.0;
     if !(s.is_empty() && a.is_empty() && b.is_empty() && x.is_empty()) {
         conn.prepare_cached("INSERT INTO msg_cjk(rowid, subject, addrs, body, attach) VALUES (?1, ?2, ?3, ?4, ?5)")?
             .execute(params![id, s, a, b, x])?;
@@ -691,6 +735,13 @@ pub fn run_pending_extractions(
         if !keep_going() {
             break;
         }
+        let addrs = doc.addrs.join("\n");
+        // Same bodies-toggle normalization commit_batch applies: an
+        // extraction sweep must not smuggle the raw, uncapped body back into
+        // the FTS row when the user has bodies indexing turned off.
+        let body_text = if bodies { cap_chars(doc.body_text.clone(), MAX_BODY_CHARS) } else { String::new() };
+        // The attachment column's units need the stored text: worked out under the lock.
+        let mut cjk = Cjk::of(&doc.subject, &addrs, &body_text, "");
         let mut guard = lock(db);
         // The generation may have changed between the pre-lock check and
         // acquiring the connection. Daemon callbacks only inspect operation
@@ -725,14 +776,10 @@ pub fn run_pending_extractions(
             )
             .map_err(db_err)?
             .unwrap_or_default();
-        let addrs = doc.addrs.join("\n");
-        // Same bodies-toggle normalization commit_batch applies: an
-        // extraction sweep must not smuggle the raw, uncapped body back into
-        // the FTS row when the user has bodies indexing turned off.
-        let body_text = if bodies { cap_chars(doc.body_text.clone(), MAX_BODY_CHARS) } else { String::new() };
         delete_fts(&tx, message_row).map_err(db_err)?;
         if !doc.subject.is_empty() || !addrs.is_empty() || !body_text.is_empty() || !attach_text.is_empty() {
-            insert_fts(&tx, message_row, &doc.subject, &addrs, &body_text, &attach_text).map_err(db_err)?;
+            cjk.0[3] = cjk_units(&attach_text);
+            insert_fts_units(&tx, message_row, [&doc.subject, &addrs, &body_text, &attach_text], &cjk).map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
         changed += 1;
@@ -746,49 +793,71 @@ pub fn prune_missing_dirs(db: &SharedConn, present: &[(String, String)]) -> Resu
     prune_missing_dirs_guarded(db, present, &|| true)?.ok_or_else(|| "search index closed".to_string())
 }
 
-/// Same as `prune_missing_dirs`, but rolls its transaction back if `keep_going`
-/// turns false before the commit. The callback runs while the DB guard is held
-/// and must inspect only atomic/independent operation state.
+/// Same as `prune_missing_dirs`, but stops (`Ok(None)`) when `keep_going`
+/// turns false. Rows go `BATCH` per transaction, so a gone folder of 100k
+/// never holds the lock for all of them; what a stop leaves, the next pass
+/// finds again (the folder's scan row goes last). The callback also runs
+/// while the DB guard is held and must inspect only atomic/independent
+/// operation state.
 pub fn prune_missing_dirs_guarded(
     db: &SharedConn,
     present: &[(String, String)],
     keep_going: &dyn Fn() -> bool,
 ) -> Result<Option<usize>, String> {
-    let mut guard = lock(db);
-    let conn = guard.as_mut().ok_or_else(closed)?;
-    prune(conn, present, keep_going).map_err(db_err)
+    prune_in(db, present, keep_going, BATCH)
 }
 
-fn prune(conn: &mut Connection, present: &[(String, String)], keep_going: &dyn Fn() -> bool) -> rusqlite::Result<Option<usize>> {
-    let tx = conn.transaction()?;
-    // Scan rows too: a folder listed but never indexed still adds to `counts().total`.
-    let indexed: Vec<(String, String)> = tx
-        .prepare("SELECT account_id, vault_dir FROM messages UNION SELECT account_id, vault_dir FROM mailbox_scan")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+fn prune_in(db: &SharedConn, present: &[(String, String)], keep_going: &dyn Fn() -> bool, chunk: usize) -> Result<Option<usize>, String> {
+    let (indexed, db_path) = {
+        let guard = lock(db);
+        let conn = guard.as_ref().ok_or_else(closed)?;
+        // Scan rows too: a folder listed but never indexed still adds to `counts().total`.
+        let indexed: Vec<(String, String)> = conn
+            .prepare("SELECT account_id, vault_dir FROM messages UNION SELECT account_id, vault_dir FROM mailbox_scan")
+            .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(db_err)?;
+        (indexed, conn.path().map(str::to_owned))
+    };
     // ponytail: O(folders²) membership test; fine for hundreds of folders, HashSet if vaults reach thousands.
     let missing: Vec<(String, String)> = indexed.into_iter().filter(|pair| !present.contains(pair)).collect();
     for (account_id, vault_dir) in &missing {
-        if !keep_going() {
-            return Ok(None); // dropping the transaction rolls back all deletes
+        loop {
+            if !keep_going() {
+                return Ok(None);
+            }
+            let mut guard = lock(db);
+            if !keep_going() {
+                return Ok(None);
+            }
+            let conn = same_conn(&mut guard, &db_path)?;
+            if prune_chunk(conn, account_id, vault_dir, chunk).map_err(db_err)? {
+                break;
+            }
         }
-        let scope = params![account_id, vault_dir];
-        tx.execute("DELETE FROM msg_fts WHERE rowid IN (SELECT id FROM messages WHERE account_id = ?1 AND vault_dir = ?2)", scope)?;
-        tx.execute("DELETE FROM msg_cjk WHERE rowid IN (SELECT id FROM messages WHERE account_id = ?1 AND vault_dir = ?2)", scope)?;
-        tx.execute("DELETE FROM messages WHERE account_id = ?1 AND vault_dir = ?2", scope)?;
-        tx.execute("DELETE FROM mailbox_scan WHERE account_id = ?1 AND vault_dir = ?2", scope)?;
     }
-    if !keep_going() {
-        return Ok(None);
-    }
-    tx.commit()?;
     Ok(Some(missing.len()))
 }
 
-/// Off: every indexed row's FTS entry is rewritten without its body (subject
-/// and addresses from `messages`) and `vacuum_pending` is set, all in one
-/// transaction; the file is compacted later by `compact_if_pending`. On:
-/// disabled rows become pending and the next sweep re-parses them.
+/// Delete up to `chunk` of the folder's rows, and its scan row once none is
+/// left. `true` when the folder is gone.
+fn prune_chunk(conn: &mut Connection, account_id: &str, vault_dir: &str, chunk: usize) -> rusqlite::Result<bool> {
+    let tx = conn.transaction()?;
+    let ids: Vec<i64> = tx
+        .prepare_cached("SELECT id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 LIMIT ?3")?
+        .query_map(params![account_id, vault_dir, chunk as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for &id in &ids {
+        delete_fts(&tx, id)?;
+        tx.prepare_cached("DELETE FROM messages WHERE id = ?1")?.execute([id])?;
+    }
+    let done = ids.len() < chunk;
+    if done {
+        tx.execute("DELETE FROM mailbox_scan WHERE account_id = ?1 AND vault_dir = ?2", params![account_id, vault_dir])?;
+    }
+    tx.commit()?;
+    Ok(done)
+}
+
 /// Make the next sweep of the folder re-read `uid`'s file although its size
 /// and mtime did not change: its decrypted copy was just written beside it.
 /// A closed index is a no-op; the next full sweep indexes the copy anyway.
@@ -982,21 +1051,72 @@ pub fn add_listed_rows(
     Ok(added)
 }
 
+/// Rows per transaction of a bodies toggle.
+const TOGGLE_CHUNK: usize = 100;
+
+/// `bodies_enabled` while a toggle is part way: neither "0" nor "1", so
+/// `plan::bodies_action` asks for a toggle again toward whatever the setting
+/// is then, and a stopped strip turned back on re-reads the rows it stripped.
+const BODIES_TOGGLING: &str = "toggling";
+
+/// Off: every indexed row's FTS entry is rewritten without its body (subject
+/// and addresses from `messages`) and `vacuum_pending` is set; the file is
+/// compacted later by `compact_if_pending`. On: disabled rows become pending
+/// and the next sweep re-parses them. `TOGGLE_CHUNK` rows per transaction;
+/// the flags are written with the last one.
 pub fn set_bodies_enabled(db: &SharedConn, enabled: bool) -> Result<(), String> {
-    let mut guard = lock(db);
-    let conn = guard.as_mut().ok_or_else(closed)?;
-    let tx = conn.transaction().map_err(db_err)?;
-    // Flags in the same transaction as the rows: the worker compares bodies_enabled to decide whether to toggle.
-    if enabled {
-        tx.execute("UPDATE messages SET body_state = ?1 WHERE body_state = ?2", [BODY_PENDING, BODY_DISABLED])
-            .map_err(db_err)?;
-        meta_set(&tx, "bodies_enabled", "1")?;
-    } else {
-        strip_bodies(&tx).map_err(db_err)?;
-        meta_set(&tx, "bodies_enabled", "0")?;
-        meta_set(&tx, "vacuum_pending", "1")?;
+    set_bodies_in(db, enabled, &|| true, TOGGLE_CHUNK).map(|_| ())
+}
+
+/// `Ok(false)` when `keep_going` stopped it part way. `keep_going` also runs
+/// under the guard.
+fn set_bodies_in(db: &SharedConn, enabled: bool, keep_going: &dyn Fn() -> bool, chunk: usize) -> Result<bool, String> {
+    let db_path = lock(db).as_ref().ok_or_else(closed)?.path().map(str::to_owned);
+    // By id, not by state: `body_state` has no index, so a state filter would
+    // scan past every row already converted, on every chunk.
+    let mut after = -1;
+    loop {
+        if !keep_going() {
+            return Ok(false);
+        }
+        let mut guard = lock(db);
+        if !keep_going() {
+            return Ok(false);
+        }
+        let tx = same_conn(&mut guard, &db_path)?.transaction().map_err(db_err)?;
+        let (last, done) = if enabled { enable_chunk(&tx, after, chunk) } else { strip_chunk(&tx, after, chunk) }.map_err(db_err)?;
+        after = last.unwrap_or(after);
+        // The flags in the same transaction as the last rows: the worker
+        // compares bodies_enabled to decide whether to toggle.
+        match (done, enabled) {
+            (false, _) => meta_set(&tx, "bodies_enabled", BODIES_TOGGLING)?,
+            (true, true) => meta_set(&tx, "bodies_enabled", "1")?,
+            (true, false) => {
+                meta_set(&tx, "bodies_enabled", "0")?;
+                meta_set(&tx, "vacuum_pending", "1")?;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        if done {
+            return Ok(true);
+        }
     }
-    tx.commit().map_err(db_err)
+}
+
+/// The disabled rows of the `chunk` rows after id `after` made pending. The
+/// last id read, and `true` when no row is left.
+fn enable_chunk(tx: &Connection, after: i64, chunk: usize) -> rusqlite::Result<(Option<i64>, bool)> {
+    let ids: Vec<i64> = tx
+        .prepare_cached("SELECT id FROM messages WHERE id > ?1 ORDER BY id LIMIT ?2")?
+        .query_map(params![after, chunk as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if let (Some(first), Some(last)) = (ids.first(), ids.last()) {
+        tx.execute(
+            "UPDATE messages SET body_state = ?1 WHERE id BETWEEN ?3 AND ?4 AND body_state = ?2",
+            params![BODY_PENDING, BODY_DISABLED, first, last],
+        )?;
+    }
+    Ok((ids.last().copied(), ids.len() < chunk))
 }
 
 /// When bodies were turned off: purge the deleted body tokens from the FTS
@@ -1018,20 +1138,24 @@ pub fn compact_if_pending(db: &SharedConn) -> Result<bool, String> {
     Ok(true)
 }
 
-fn strip_bodies(conn: &Connection) -> rusqlite::Result<()> {
-    let rows: Vec<(i64, String, String)> = conn
-        .prepare("SELECT id, subject_lc, addrs_lc FROM messages WHERE body_state = ?1")?
-        .query_map([BODY_INDEXED], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+/// The indexed or pending rows of the `chunk` rows after id `after` disabled,
+/// an indexed one's terms rewritten without its body. The last id read, and
+/// `true` when no row is left.
+fn strip_chunk(conn: &Connection, after: i64, chunk: usize) -> rusqlite::Result<(Option<i64>, bool)> {
+    let rows: Vec<(i64, i64, String, String)> = conn
+        .prepare_cached("SELECT id, body_state, subject_lc, addrs_lc FROM messages WHERE id > ?1 ORDER BY id LIMIT ?2")?
+        .query_map(params![after, chunk as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, subject, addrs) in rows {
-        delete_fts(conn, id)?;
-        insert_fts(conn, id, &subject, &addrs, "", "")?;
+    for (id, state, subject, addrs) in &rows {
+        if *state == BODY_INDEXED {
+            delete_fts(conn, *id)?;
+            insert_fts(conn, *id, subject, addrs, "", "")?;
+        }
+        if matches!(*state, BODY_INDEXED | BODY_PENDING) {
+            conn.prepare_cached("UPDATE messages SET body_state = ?1, snippet = NULL WHERE id = ?2")?.execute(params![BODY_DISABLED, id])?;
+        }
     }
-    conn.execute(
-        "UPDATE messages SET body_state = ?1, snippet = NULL WHERE body_state IN (?2, ?3)",
-        [BODY_DISABLED, BODY_PENDING, BODY_INDEXED],
-    )?;
-    Ok(())
+    Ok((rows.last().map(|r| r.0), rows.len() < chunk))
 }
 
 #[cfg(test)]
@@ -1117,6 +1241,11 @@ mod tests {
         for uid in 1..=n {
             put(v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}.eml"), &eml(&format!("m{uid}"), "x"));
         }
+    }
+
+    fn doc_with_cjk(file: &DiskFile, doc: IndexDoc) -> (&DiskFile, Option<IndexDoc>, Cjk) {
+        let cjk = Cjk::of_doc(&doc);
+        (file, Some(doc), cjk)
     }
 
     const ON: IndexConfig = IndexConfig { bodies: true, attachments: false, image_text: false };
@@ -1432,6 +1561,51 @@ mod tests {
         assert_eq!(fts_hits(&v, "\"weekly\"").len(), 1, "headers stay searchable");
     }
 
+    /// The toggle ran over every row in one transaction under the lock every
+    /// search waits on. Chunked, a toggle stopped part way and then reversed
+    /// must leave no row without its body for good.
+    #[test]
+    fn a_bodies_toggle_goes_a_chunk_per_hold_and_a_reversed_stop_loses_no_body() {
+        let v = vault();
+        for uid in 1..=5 {
+            put(&v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}.eml"), &eml(&format!("report {uid}"), "confidential"));
+        }
+        run(&v, "a1", "INBOX", ON, &AtomicUsize::new(0));
+        let states = || -> Vec<i64> {
+            let g = crate::search_index::lock(&v.db);
+            let mut st = g.as_ref().unwrap().prepare("SELECT body_state FROM messages ORDER BY uid").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        let stored = || crate::search_index::plan::bodies_action(db::meta_get(crate::search_index::lock(&v.db).as_ref().unwrap(), "bodies_enabled").as_deref(), true);
+
+        let holds = AtomicUsize::new(0);
+        let stop_after_one = || v.db.try_lock().is_ok() || holds.fetch_add(1, Ordering::SeqCst) == 0;
+        assert_eq!(set_bodies_in(&v.db, false, &stop_after_one, 2), Ok(false));
+        assert_eq!(states().iter().filter(|s| **s == BODY_DISABLED).count(), 2, "the first chunk is committed on its own");
+        assert_eq!(fts_hits(&v, "\"confidential\"").len(), 3);
+        assert_eq!(stored(), crate::search_index::plan::BodiesAction::Toggle, "a stopped toggle is asked again, whichever way the setting is now");
+
+        // Turned back on: the stripped rows are read again, the rest keep their bodies.
+        assert_eq!(set_bodies_in(&v.db, true, &|| true, 2), Ok(true));
+        assert!(!states().contains(&BODY_DISABLED), "{:?}", states());
+        assert_eq!(stored(), crate::search_index::plan::BodiesAction::None);
+        run(&v, "a1", "INBOX", ON, &AtomicUsize::new(0));
+        assert_eq!(fts_hits(&v, "\"confidential\"").len(), 5);
+
+        let holds = AtomicUsize::new(0);
+        let count = || {
+            if v.db.try_lock().is_err() {
+                holds.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        };
+        assert_eq!(set_bodies_in(&v.db, false, &count, 2), Ok(true));
+        assert_eq!(holds.load(Ordering::SeqCst), 3, "five rows by chunks of two");
+        assert_eq!(states(), vec![BODY_DISABLED; 5]);
+        assert!(fts_hits(&v, "\"confidential\"").is_empty());
+        assert_eq!(fts_hits(&v, "\"report\"").len(), 5, "headers stay searchable");
+    }
+
     #[test]
     fn accounts_and_dirs_are_isolated_and_missing_dirs_pruned() {
         let v = vault();
@@ -1471,6 +1645,35 @@ mod tests {
         let mut dirs = list_vault_dirs(&maildir).unwrap();
         dirs.sort();
         assert_eq!(dirs, vec![("a1".into(), "INBOX".into()), ("a2".into(), "INBOX".into())]);
+    }
+
+    /// A batch of big bodies is committed in several short holds, each capped
+    /// by body bytes, and progress (the daemon's yield to the app) runs between
+    /// them: one 500-doc commit of megabyte bodies held the index for seconds.
+    #[test]
+    fn big_bodies_are_committed_a_capped_group_per_hold() {
+        let v = vault();
+        let body = "word ".repeat(160_000); // 800 kB: two fit under the cap, three do not
+        for uid in 1..=5 {
+            put(&v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}.eml"), &eml(&format!("m{uid}"), &body));
+        }
+        let commits = AtomicUsize::new(0);
+        // Called again under the guard before each commit.
+        let commit_allowed = || {
+            if v.db.try_lock().is_err() {
+                commits.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        };
+        let mut seen = Vec::new();
+        let s = reconcile_mailbox_guarded(&v.db, &v.root.join("Maildir"), "a1", "INBOX", ON, &fake_parse, &nothing_listed, &|| true, &commit_allowed, &mut |n| {
+            seen.push((n, row_count(&v.db)))
+        })
+        .unwrap();
+        assert_eq!(s.parsed, 5);
+        assert_eq!(commits.load(Ordering::SeqCst), 3, "five 800 kB bodies by groups of at most {COMMIT_BODY_BYTES} bytes");
+        assert_eq!(seen, vec![(2, 2), (4, 4), (5, 5)], "progress after each committed group");
+        assert_eq!(fts_hits(&v, "\"word\"").len(), 5);
     }
 
     #[test]
@@ -1583,6 +1786,41 @@ mod tests {
         let s = reconcile(&v, &|| true);
         assert_eq!((s.removed, s.interrupted), (10, false));
         assert_eq!(row_count(&v.db), 0);
+    }
+
+    /// A gone folder of 100k rows was deleted in one transaction under the
+    /// lock every search waits on. Chunked, a stop keeps what was committed,
+    /// and the folder's scan row goes last, so the next pass finds the rest.
+    #[test]
+    fn a_gone_folder_is_pruned_a_chunk_per_hold_and_an_interrupt_leaves_the_rest() {
+        let v = vault();
+        put_many(&v, 5);
+        run(&v, "a1", "INBOX", ON, &AtomicUsize::new(0));
+        let scan_rows = || -> i64 { crate::search_index::lock(&v.db).as_ref().unwrap().query_row("SELECT count(*) FROM mailbox_scan", [], |r| r.get(0)).unwrap() };
+        let fts_rows = || -> i64 { crate::search_index::lock(&v.db).as_ref().unwrap().query_row("SELECT count(*) FROM msg_fts", [], |r| r.get(0)).unwrap() };
+        std::fs::remove_dir_all(v.root.join("Maildir/a1/INBOX")).unwrap();
+
+        let holds = AtomicUsize::new(0);
+        let stop_after_one = || {
+            // Called under the guard before each chunk, and once without it.
+            if v.db.try_lock().is_err() {
+                return holds.fetch_add(1, Ordering::SeqCst) == 0;
+            }
+            true
+        };
+        assert_eq!(prune_in(&v.db, &[], &stop_after_one, 2), Ok(None));
+        assert_eq!((row_count(&v.db), fts_rows(), scan_rows()), (3, 3, 1), "the first chunk is committed on its own");
+
+        let holds = AtomicUsize::new(0);
+        let count = || {
+            if v.db.try_lock().is_err() {
+                holds.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        };
+        assert_eq!(prune_in(&v.db, &[], &count, 2), Ok(Some(1)));
+        assert_eq!(holds.load(Ordering::SeqCst), 2, "three rows by chunks of two");
+        assert_eq!((row_count(&v.db), fts_rows(), scan_rows()), (0, 0, 0));
     }
 
     #[test]
@@ -1744,7 +1982,7 @@ mod tests {
             ],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let message_id: i64 = conn.query_row("SELECT id FROM messages", [], |r| r.get(0)).unwrap();
         let mut stmt = conn.prepare("SELECT part_index, filename, mime, size, state FROM attachments WHERE message_row = ?1 ORDER BY part_index").unwrap();
         let rows: Vec<(i64, String, String, i64, String)> = stmt
@@ -1766,7 +2004,7 @@ mod tests {
             attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 1 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: false, image_text: false }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: false, image_text: false }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let n: i64 = conn.query_row("SELECT count(*) FROM attachments", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0, "no candidate rows are written while the attachments toggle is off");
     }
@@ -1777,9 +2015,9 @@ mod tests {
         let mut conn = db::open(tmp.path()).unwrap();
         let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc1 = IndexDoc { attachment_candidates: vec![AttachmentMeta { filename: "old.pdf".into(), mime: "application/pdf".into(), size: 1 }], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc1))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc1)]).unwrap();
         let doc2 = IndexDoc { attachment_candidates: vec![AttachmentMeta { filename: "new.pdf".into(), mime: "application/pdf".into(), size: 2 }], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc2))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc2)]).unwrap();
         let names: Vec<String> = conn.prepare("SELECT filename FROM attachments").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
         assert_eq!(names, vec!["new.pdf".to_string()], "the old part's row must not linger once the message is reparsed with a different attachment set");
     }
@@ -1794,7 +2032,7 @@ mod tests {
             attachment_candidates: vec![AttachmentMeta { filename: "notes.txt".into(), mime: "text/plain".into(), size: 11 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
 
         let changed = super::run_pending_extractions(&shared, true, true, true, &crate::search_index::attachments::NoOcrExtractor, |_acct, _dir, _uid, _filename, _part_index| {
@@ -1826,7 +2064,7 @@ mod tests {
             attachment_candidates: vec![AttachmentMeta { filename: "notes.txt".into(), mime: "text/plain".into(), size: 11 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
 
         // bodies: false — the extraction rewrite must not smuggle the raw
@@ -1858,7 +2096,7 @@ mod tests {
             attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 5000 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
 
         struct AlwaysTransient;
@@ -1898,7 +2136,7 @@ mod tests {
         let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let image = |name: &str| AttachmentMeta { filename: name.into(), mime: "image/png".into(), size: 20_000 };
         let doc = IndexDoc { attachment_candidates: vec![image("a.png"), image("b.png")], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = std::sync::Arc::new(Mutex::new(Some(conn)));
 
         let calls = std::sync::Arc::new(AtomicUsize::new(0));
@@ -1938,7 +2176,7 @@ mod tests {
             attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 5000 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
         let changed = super::run_pending_extractions(&shared, true, true, true, &crate::search_index::attachments::NoOcrExtractor, |_a, _d, _u, _f, _p| None, &|| true);
         assert_eq!(changed.unwrap(), 0);
@@ -2150,7 +2388,7 @@ mod tests {
         let mut conn = db::open(tmp.path()).unwrap();
         let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc { attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 5000 }], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
         let observed_unlocked = std::sync::atomic::AtomicBool::new(false);
         let _ = super::run_pending_extractions(&shared, true, false, true, &crate::search_index::attachments::NoOcrExtractor, |_a, _d, _u, _f, _p| {

@@ -161,8 +161,18 @@ async fn run(state: Arc<DaemonState>) {
 
 use mailvault_core::clock::now_ms;
 
+/// `app_db::with` on a blocking thread: app.db waits seconds on a writer
+/// (the app shares the file), and an async worker thread must not.
+async fn db<T: Send + 'static>(
+    app_dir: &std::path::Path,
+    f: impl FnOnce(&rusqlite::Connection) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let app_dir = app_dir.to_path_buf();
+    crate::handlers::common::blocking(move || app_db::with(&app_dir, f)).await.and_then(|r| r)
+}
+
 async fn next_wait(state: &Arc<DaemonState>) -> Duration {
-    let next = app_db::with(&state.app_dir, |c| scheduled::next_fire_at(c)).ok().flatten();
+    let next = db(&state.app_dir, scheduled::next_fire_at).await.ok().flatten();
     match next {
         Some(fire_at) => {
             let now = now_ms();
@@ -180,7 +190,7 @@ async fn next_wait(state: &Arc<DaemonState>) -> Duration {
 /// sleep instead of spinning if one of them didn't actually move off `due()`.
 pub(crate) async fn process_due(state: &Arc<DaemonState>) -> usize {
     let now = now_ms();
-    let due = match app_db::with(&state.app_dir, |c| scheduled::due(c, now)) {
+    let due = match db(&state.app_dir, move |c| scheduled::due(c, now)).await {
         Ok(v) => v,
         Err(e) => {
             warn!("[scheduled-send] could not read due rows: {e}");
@@ -255,7 +265,8 @@ async fn attempt_row_with(state: &Arc<DaemonState>, snapshot: &scheduled::Schedu
     // `due()` batch read before the rows ahead of it spent seconds each on
     // SMTP; a cancel, an edit or a reschedule that landed meanwhile has to
     // win, not be overwritten by `sending` and sent from a stale envelope.
-    let row = match app_db::with(&app_dir, |c| scheduled::get(c, &id)) {
+    let read_id = id.clone();
+    let row = match db(&app_dir, move |c| scheduled::get(c, &read_id)).await {
         Ok(Some(row)) => row,
         Ok(None) => return Ok(()),
         Err(e) => {
@@ -296,10 +307,12 @@ async fn attempt_row_with(state: &Arc<DaemonState>, snapshot: &scheduled::Schedu
             app_db::with(&reset_app, |c| scheduled::reset_failed_attempts(c, &reset_id))
         }).await.and_then(|r| r)?;
     }
-    let gate = app_db::with(&app_dir, |c| {
-        scheduled::set_status(c, &id, "sending", "")?;
-        scheduled::attempt_before_send(c, &id)
-    });
+    let gate_id = id.clone();
+    let gate = db(&app_dir, move |c| {
+        scheduled::set_status(c, &gate_id, "sending", "")?;
+        scheduled::attempt_before_send(c, &gate_id)
+    })
+    .await;
     let attempt = match gate {
         Ok(scheduled::AttemptOutcome::Send { attempt }) => attempt,
         Ok(scheduled::AttemptOutcome::CeilingExceeded) => {
@@ -310,7 +323,8 @@ async fn attempt_row_with(state: &Arc<DaemonState>, snapshot: &scheduled::Schedu
             warn!("[scheduled-send] could not gate {id}: {e}");
             // Nothing was sent: never leave it `sending`, which reads as
             // "may have gone out" after a restart.
-            let _ = app_db::with(&app_dir, |c| scheduled::set_status(c, &id, &row.status, &row.last_error));
+            let (back_id, status, last_error) = (id.clone(), row.status.clone(), row.last_error.clone());
+            let _ = db(&app_dir, move |c| scheduled::set_status(c, &back_id, &status, &last_error)).await;
             return Ok(());
         }
     };
@@ -346,7 +360,8 @@ async fn attempt_row_with(state: &Arc<DaemonState>, snapshot: &scheduled::Schedu
         // here — otherwise three offline firings would burn the ladder and
         // the fourth would mark a message that was never sent `failed`.
         Outcome::Offline(msg) => {
-            if let Err(e) = app_db::with(&app_dir, |c| scheduled::release_attempt(c, &id)) {
+            let release_id = id.clone();
+            if let Err(e) = db(&app_dir, move |c| scheduled::release_attempt(c, &release_id)).await {
                 warn!("[scheduled-send] could not release the attempt for {id} after an offline outcome: {e}");
             }
             ("queued", msg)
@@ -354,14 +369,15 @@ async fn attempt_row_with(state: &Arc<DaemonState>, snapshot: &scheduled::Schedu
         // Core's one state machine: a may-have-sent attempt is `uncertain`
         // whatever the count (never requeued), a final one `failed`, a
         // transient one `queued` after its wait until the tries run out.
-        Outcome::Transient(msg) => settle(&app_dir, &id, SendVerdict::Transient, attempt, msg),
-        Outcome::Terminal(msg) => settle(&app_dir, &id, SendVerdict::Terminal, attempt, msg),
+        Outcome::Transient(msg) => settle(&app_dir, &id, SendVerdict::Transient, attempt, msg).await,
+        Outcome::Terminal(msg) => settle(&app_dir, &id, SendVerdict::Terminal, attempt, msg).await,
         Outcome::Uncertain(msg) => {
             warn!("[scheduled-send] {id} may have gone out: marked uncertain, not sent again on its own");
-            settle(&app_dir, &id, SendVerdict::MayHaveSent, attempt, msg)
+            settle(&app_dir, &id, SendVerdict::MayHaveSent, attempt, msg).await
         }
     };
-    if let Err(e) = app_db::with(&app_dir, |c| scheduled::set_status(c, &id, status, &error)) {
+    let status_id = id.clone();
+    if let Err(e) = db(&app_dir, move |c| scheduled::set_status(c, &status_id, status, &error)).await {
         warn!("[scheduled-send] could not record '{status}' for {id}: {e}");
     }
     emit(state, &id, status);
@@ -405,12 +421,13 @@ impl Drop for TerminalPause {
 /// Where a failed attempt leaves its row (core `next_state`). A requeue's
 /// `fire_at` moves past its wait so the very next tick does not re-fire the
 /// row into the same failure.
-fn settle(app_dir: &std::path::Path, id: &str, verdict: SendVerdict, attempt: i64, msg: String) -> (&'static str, String) {
+async fn settle(app_dir: &std::path::Path, id: &str, verdict: SendVerdict, attempt: i64, msg: String) -> (&'static str, String) {
     let attempt = u32::try_from(attempt.max(1)).unwrap_or(u32::MAX);
     let (to, wait) = next_state(verdict, attempt, &RETRY);
     if let (OutboxState::Queued, Some(wait)) = (to, wait) {
         let requeue_at = now_ms().saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
-        if let Err(e) = app_db::with(app_dir, |c| scheduled::push_fire_at(c, id, requeue_at)) {
+        let push_id = id.to_owned();
+        if let Err(e) = db(app_dir, move |c| scheduled::push_fire_at(c, &push_id, requeue_at)).await {
             warn!("[scheduled-send] could not back off {id}: {e}");
         }
     }
@@ -683,6 +700,32 @@ mod tests {
         let s = DaemonState::for_test(dir.clone(), dir, true);
         s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
         s
+    }
+
+    /// app.db waits seconds on another writer (the app shares the file). The
+    /// worker waited there on an async thread, and every task on it stood still.
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_worker_waits_on_app_db_off_the_async_runtime() {
+        let s = st();
+        app_db::with(&s.app_dir, |_| Ok(())).unwrap();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let dir = s.app_dir.clone();
+        let holder = std::thread::spawn(move || app_db::with(&dir, |_| {
+            held_tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+            Ok(())
+        }));
+        held_rx.recv().unwrap();
+        let start = std::time::Instant::now();
+        let ticked = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            start.elapsed()
+        });
+        process_due(&s).await;
+        let _ = next_wait(&s).await;
+        let ticked = ticked.await.unwrap();
+        holder.join().unwrap().unwrap();
+        assert!(ticked < Duration::from_millis(300), "the runtime stood still for {ticked:?}");
     }
 
     #[tokio::test]

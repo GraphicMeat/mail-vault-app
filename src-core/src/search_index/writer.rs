@@ -8,7 +8,7 @@
 //! scoped to `[folder]` finds what `index_doc(.., folder, ..)` wrote.
 //! `SearchHit.vault_dir` comes back in that sanitized form.
 
-use super::reconcile::{delete_fts, insert_fts, write_row, IndexDoc, RowPlace, BODY_INDEXED, BODY_PENDING, UPSERT};
+use super::reconcile::{delete_fts, insert_fts, write_row, Cjk, IndexDoc, RowPlace, BODY_INDEXED, BODY_PENDING, UPSERT};
 use super::text::vault_dir_name;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -34,9 +34,10 @@ pub fn index_doc(conn: &Connection, account_id: &str, folder_key: &str, uid: u32
     let date_utc = doc.date_utc.unwrap_or_else(|| crate::clock::now_secs());
     let mut doc = doc.clone();
     doc.body_text = super::text::cap_chars(doc.body_text, super::reconcile::MAX_BODY_CHARS);
+    let cjk = Cjk::of_doc(&doc);
     in_savepoint(conn, |conn| {
         let mut upsert = conn.prepare_cached(UPSERT)?;
-        let id = write_row(conn, &mut upsert, &place, &doc, date_utc, body_state, snippet)?;
+        let id = write_row(conn, &mut upsert, &place, &doc, &cjk, date_utc, body_state, snippet)?;
         // The row keeps its id on a rewrite, so its recorded attachments stay: their text goes
         // back into the terms (`record_attachment`).
         let attach: String = conn

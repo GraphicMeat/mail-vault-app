@@ -2360,3 +2360,50 @@ async fn drafts_conditional_cleanup_fences_higher_preparation_and_is_idempotent(
     assert!(higher.await.unwrap().is_err());
     assert_eq!(rpc(&h.s, "drafts.discard", json!({"draftId":"conditional-race","throughRevision":1})).await.unwrap()["cleanup"], "complete");
 }
+/// A save's uid was picked by listing the folder twice while it held the
+/// mailbox and custody locks: seconds each on a big folder on a slow drive, and
+/// every request waited. The listing is now taken before either lock, and a
+/// copy written after it still keeps its uid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_pick_a_uid_without_listing_the_folder_under_a_lock() {
+    let h = Harness::new();
+    let written: Arc<Mutex<Vec<u32>>> = Arc::default();
+    let (s, seen) = (h.s.clone(), written.clone());
+    h.hook(move |point| {
+        if point != "allocate_listed" {
+            return Ok(());
+        }
+        if s.custody.db.try_lock().is_err() {
+            return Err("custody is held while the folder is listed".into());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = s.clone();
+        std::thread::spawn(move || other.vault_registry.serialized("one", "Drafts", || tx.send(()).unwrap()));
+        rx.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "the mailbox lock is held while the folder is listed".to_string())?;
+        // Copies that land between the listing and the lock.
+        let now = mailvault_core::clock::now_secs_u64() as u32;
+        for uid in now..now + 3 {
+            with_mailbox_write(&s, "one", "Drafts", |root| vault_files::store(&s.vault_registry, root, "one", "Drafts", uid, b"Subject: other\r\n\r\nother", &[], false))?;
+            seen.lock().unwrap().push(uid);
+        }
+        Ok(())
+    });
+    let uid = allocate(&h.s, "one", "Drafts").expect("a uid");
+    h.clear();
+    let written = written.lock().unwrap().clone();
+    assert_eq!(written.len(), 3);
+    assert!(!written.contains(&uid), "uid {uid} is a copy written after the listing: {written:?}");
+}
+/// A save that finds the draft's lock held answers the retry the autosave
+/// already takes, instead of queueing behind it: a lock held for minutes
+/// stacked one more waiting save per timed-out retry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drafts_a_save_behind_a_held_draft_answers_retry_at_once() {
+    let h = Harness::new();
+    let lock = draft_lock(&h.s, "held");
+    let held = lock.lock().unwrap();
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), rpc(&h.s, "drafts.save", req("held", 1, "words"))).await;
+    drop(held);
+    assert_eq!(answer.expect("answered while the lock is held"), Err("draft pending retry".to_string()));
+    saved(&h.s, req("held", 1, "words")).await;
+}

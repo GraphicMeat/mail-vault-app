@@ -31,7 +31,7 @@
 //! lists no ids and spends no listing bytes.
 
 use crate::credentials;
-use crate::handlers::common::{blocking, with_mailbox_write};
+use crate::handlers::common::blocking;
 use crate::handlers::imap::{auto_cache, auto_cache_with_ids, email_date_ms, fetch_policy, now_ms, BODY_FETCH_TIMEOUT};
 use crate::imap::{self, has_attr, ImapConfig, MailboxInfo};
 use crate::jmap_sessions::{in_mailbox, AccountJmap};
@@ -622,8 +622,10 @@ async fn hoard_mailbox(
     }
 
     // Any copy counts, cache or archived: never fetch what the vault holds.
+    // Listed with no mailbox lock (opening the folder waits on it): a copy
+    // stored since is kept by the no-clobber store, never replaced.
     let (st, acct, mbx) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-    let local: HashSet<u32> = match blocking(move || with_mailbox_write(&st, &acct, &mbx, |root| vault_files::list_on_disk(root, &acct, &mbx, None))).await {
+    let local: HashSet<u32> = match blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct, &mbx, None))).await {
         Ok(Ok(rows)) => rows.into_iter().map(|r| r.uid).collect(),
         Ok(Err(e)) | Err(e) => {
             warn!("[hoard] {account_id} {mailbox}: skipped_reason=vault_unreadable: {e}");
@@ -799,8 +801,9 @@ async fn hoard_mailbox_jmap(
     };
 
     // Any copy counts, cache or archived: never fetch what the vault holds.
+    // Listed with no mailbox lock, as above.
     let (st, acct_id, mbx) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-    let local: HashSet<u32> = match blocking(move || with_mailbox_write(&st, &acct_id, &mbx, |root| vault_files::list_on_disk(root, &acct_id, &mbx, None))).await {
+    let local: HashSet<u32> = match blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct_id, &mbx, None))).await {
         Ok(Ok(rows)) => rows.into_iter().map(|r| r.uid).collect(),
         Ok(Err(e)) | Err(e) => {
             warn!("[hoard] {account_id} {mailbox}: skipped_reason=vault_unreadable: {e}");

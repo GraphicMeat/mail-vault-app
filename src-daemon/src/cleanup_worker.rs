@@ -284,18 +284,15 @@ pub(crate) fn pick(state: &Arc<DaemonState>, settings: &Value, now_ms: i64) -> R
         |account, folder| {
             let read = common::vault_root(state).and_then(|root| {
                 let order = crate::handlers::cache::header_order(&root, account, folder);
-                crate::custody::with_conn(state, |c| {
-                    mailvault_core::custody::cache::load_headers(c, account, folder, None, order)
-                })
+                crate::custody::load_headers(state, account, folder, order)
             });
-            let text = match read {
-                Ok(t) => t,
+            let parsed = match read {
+                Ok(v) => v.unwrap_or(Value::Null),
                 Err(_) => {
                     failed.set(true);
                     return Vec::new();
                 }
             };
-            let parsed: Value = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
             let v = parsed.get("uidValidity").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
             validity.insert((account.to_string(), folder.to_string()), v);
             parsed.get("emails").and_then(Value::as_array).cloned().unwrap_or_default()

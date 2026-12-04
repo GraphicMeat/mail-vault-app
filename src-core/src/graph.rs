@@ -2744,23 +2744,30 @@ mod tests {
     }
 
     /// A loopback port whose accept queue is full: nothing accepts, so the
-    /// kernel drops the next SYN and a connect to it hangs. `None` where the
-    /// system refuses instead (Windows answers a full queue with a reset).
+    /// kernel drops the next SYN and a connect to it hangs (Linux). Where the
+    /// system resets a full queue instead (macOS 27, Windows), a loopback
+    /// address the host does not hold: macOS routes 127.0.0.2 to lo0 and
+    /// drops it there, so that connect hangs too, with no network involved.
+    /// `None` where neither hangs (Windows).
     /// The listener and the connections that fill it must outlive the test.
     async fn hanging_port() -> Option<(std::net::SocketAddr, tokio::net::TcpListener, Vec<std::net::TcpStream>)> {
         let socket = tokio::net::TcpSocket::new_v4().unwrap();
         socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let listener = socket.listen(1).unwrap();
         let addr = listener.local_addr().unwrap();
+        let hangs = |addr| matches!(std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)), Err(e) if e.kind() == std::io::ErrorKind::TimedOut);
         let mut held = Vec::new();
         for _ in 0..64 {
             match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)) {
                 Ok(stream) => held.push(stream),
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Some((addr, listener, held)),
-                Err(_) => return None,
+                Err(_) => break,
             }
         }
-        None
+        // Windows reports a refused loopback connect only after its retries,
+        // which a short probe would take for a hang.
+        let unheld = std::net::SocketAddr::from(([127, 0, 0, 2], addr.port()));
+        (cfg!(target_os = "macos") && hangs(unheld)).then_some((unheld, listener, held))
     }
 
     /// A captive portal or a firewall that drops the packets: the connect to
@@ -2769,15 +2776,15 @@ mod tests {
     /// fires first and says so. Without one (the control, the client sends
     /// used before) the request's own timeout fired first, and reqwest called
     /// that a timeout, not a connect: "may have gone out", the end of a
-    /// scheduled send. The timeouts are shortened here because macOS gives up
-    /// a dropped loopback SYN by itself after about 8 seconds and Windows
-    /// after about 3 (it then refuses, which is not a hang); the real ones
-    /// are 20 seconds for the connect and a minute or more for the send.
+    /// scheduled send. The timeouts are shortened here because a system may
+    /// give up a dropped loopback SYN by itself after some seconds (Windows
+    /// after about 3, then refuses, which is not a hang); the real ones are 20
+    /// seconds for the connect and a minute or more for the send.
     #[tokio::test]
     async fn a_send_whose_connection_never_opens_was_not_sent() {
         let Some((addr, _listener, _held)) = hanging_port().await else {
-            assert!(!cfg!(target_os = "macos"), "a connect to a full accept queue must hang on macOS");
-            eprintln!("skipped: this system refuses a connect to a full accept queue instead of leaving it hanging");
+            assert!(!cfg!(target_os = "macos"), "a connect to an address lo0 does not hold must hang on macOS");
+            eprintln!("skipped: this system refuses every loopback connect instead of leaving one hanging");
             return;
         };
         let url = format!("http://{addr}/me/sendMail");

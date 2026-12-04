@@ -9,7 +9,34 @@
 
 use std::path::Path;
 
-const WHOLE_FOLDER_READS: [&str; 2] = ["cache::all_headers(", "cache::message_id_map("];
+const WHOLE_FOLDER_READS: [&str; 15] = [
+    "cache::all_headers(",
+    "cache::message_id_map(",
+    // Every entry of an account; `crate::custody::read_account_entries` pages it.
+    "entries::entries_for_account(",
+    // A folder's whole cache read in one hold; `crate::custody::load_headers` pages it.
+    "load_headers(c, &account_id, &mailbox, None",
+    "load_headers(c, account, &mailbox, None",
+    "load_headers(c, account, folder, None",
+    // Every uid of a folder; `crate::custody::list_cached_uids` pages it.
+    "cache::list_uids(",
+    // A folder's files listed under its mailbox lock, which opening it waits on.
+    "|root| vault_files::list_on_disk(root,",
+    // A folder's entries parsed in SQLite in one hold.
+    "entries::local_sent_rows(c,",
+    // Every row of a prune in one transaction; a sync deletes a chunk per hold.
+    "cache::prune_headers(conn,",
+    // The meta read through `load_meta` counts the folder's rows.
+    "load_meta(conn, &self.account, &self.mailbox)",
+    // A uid probe that listed the folder under the mailbox and custody locks.
+    "free_local_uid(root",
+    // A folder's uids and missing headers for the index in one hold;
+    // `cache::folder_headers_shared` reads a page per hold.
+    "cache::folder_headers(conn,",
+    // Every uid of a folder in one hold, for a sync; read a page per hold.
+    "require_db(|conn| mailvault_core::custody::cache::uid_set(",
+    "with_db(|conn| mailvault_core::custody::cache::uid_set(",
+];
 
 fn offenders(dir: &Path, found: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).expect("read the source tree").flatten() {

@@ -6,7 +6,7 @@
 //! `scheduled_send_worker` on anything that changes what it should do next.
 use crate::custody as daemon_custody;
 use crate::account_lifecycle::AccountStamp;
-use crate::handlers::common::{blocking, done, opt_str_arg, str_arg, u64_arg, vault_root, with_mailbox_write};
+use crate::handlers::common::{self, blocking, done, opt_str_arg, str_arg, u64_arg, vault_root, with_mailbox_write};
 use crate::ipc::{self, RpcResponse};
 use crate::scheduled_send_worker;
 use crate::state::DaemonState;
@@ -56,14 +56,6 @@ fn email_arg(id: &Value, params: &Value) -> Result<OutgoingEmail, RpcResponse> {
 
 fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
-}
-
-/// The next uid free in this mailbox, second-resolution like
-/// `localDrafts.js`'s `newDraftUid` — this mailbox is written only by this
-/// app, one row at a time under `with_mailbox_write`, so a linear probe from
-/// "now" is cheap and never races another writer.
-fn allocate_uid(root: &std::path::Path, account_id: &str) -> u32 {
-    vault_files::free_local_uid(root, account_id, MAILBOX)
 }
 
 /// What `insert`/the envelope-replace branch of `update` store in the
@@ -191,9 +183,13 @@ fn create(
     // plan): an orphan .eml is just a stale draft, a row over a uid that was
     // never written is a permanent failure the user cannot repair.
     // The write nudges the index through the registry's change hook.
+    let taken = common::listed_uids(state, account_id, MAILBOX);
     let uid = with_mailbox_write(state, account_id, MAILBOX, |root| {
-        let uid = allocate_uid(root, account_id);
-        vault_files::store(&state.vault_registry, root, account_id, MAILBOX, uid, &built.raw_rfc2822, &DRAFT_FLAGS.map(String::from), true)?;
+        // No-clobber: a copy written since the listing keeps its uid.
+        let mut uid = vault_files::free_local_uid(&taken, 0);
+        while !vault_files::store(&state.vault_registry, root, account_id, MAILBOX, uid, &built.raw_rfc2822, &DRAFT_FLAGS.map(String::from), false)? {
+            uid = vault_files::free_local_uid(&taken, uid + 1);
+        }
         Ok(uid)
     })?;
     #[cfg(test)]
