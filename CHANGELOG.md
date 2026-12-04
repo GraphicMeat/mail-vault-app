@@ -8,6 +8,7 @@
 - Fixed: background cleanup, caching, repair, syncing, scheduled sends and contact updates now work in short steps, so opening and changing mail does not wait for them to finish.
 - Fixed: search stays responsive while big messages are indexed, while a removed folder is cleared from the index, and while indexing of message bodies is turned on or off.
 - Fixed: an Outlook or JMAP backup no longer stops at one folder that cannot be listed. It backs up the others, names the one it left out, and starts again at it if resumed. A throttled or dropped connection still retries the whole run.
+- Fixed: an email sent to many people showed its full To and Cc list above the message, which could push the message itself off the screen. The list now takes one line, and Show all opens the rest.
 
 ## [2.26.1] - 2026-12-04
 

@@ -701,6 +701,8 @@
   "email.header.replyTo": "返信先: {{replyTo}}",
   "email.header.senderDetails": "送信者の詳細",
   "email.header.senderInsights": "送信者の分析",
+  "email.header.showAllRecipients": "すべて表示",
+  "email.header.showFewerRecipients": "一部を表示",
   "email.header.spf": "SPF",
   "email.header.to": "宛先: {{to}}",
   "email.original.attachments": "添付ファイル",

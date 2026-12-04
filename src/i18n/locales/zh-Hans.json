@@ -701,6 +701,8 @@
   "email.header.replyTo": "回复至：{{replyTo}}",
   "email.header.senderDetails": "发件人详情",
   "email.header.senderInsights": "发件人洞察",
+  "email.header.showAllRecipients": "显示全部",
+  "email.header.showFewerRecipients": "收起",
   "email.header.spf": "SPF",
   "email.header.to": "收件人：{{to}}",
   "email.original.attachments": "附件",

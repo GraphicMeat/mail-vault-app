@@ -232,3 +232,59 @@ describe('EmailSenderInfo BIMI logo', () => {
     expect(screen.queryByTestId('bimi-logo')).toBeNull();
   });
 });
+
+// A message sent to sixty people must not push its body off the screen: the
+// To/CC lines fold to one line with an ellipsis, and a toggle opens them.
+// jsdom has no layout, so the overflow is stubbed on the element widths.
+describe('EmailSenderInfo recipient fold', () => {
+  const MANY = { ...EMAIL, to: Array.from({ length: 60 }, (_, i) => ({ address: `r${i}@mock.test` })) };
+  let restore = [];
+  const stubWidths = (scroll, client) => {
+    for (const [prop, value] of [['scrollWidth', scroll], ['clientWidth', client]]) {
+      const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => value });
+      restore.push(() => (before
+        ? Object.defineProperty(HTMLElement.prototype, prop, before)
+        : delete HTMLElement.prototype[prop]));
+    }
+  };
+  afterEach(() => { restore.forEach(fn => fn()); restore = []; });
+
+  it('folds a list wider than one line and offers to show it all', () => {
+    stubWidths(4000, 400);
+    render(<EmailSenderInfo email={MANY} variant="single" expanded={false} onToggle={vi.fn()} />);
+    const line = screen.getByTestId('recipient-lines');
+    expect(line.className).toContain('truncate');
+    const toggle = screen.getByTestId('recipients-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toBe('Show all');
+  });
+
+  it('unfolds on the toggle without folding the message, and folds back', () => {
+    stubWidths(4000, 400);
+    const onToggle = vi.fn();
+    render(<EmailSenderInfo email={MANY} variant="thread" expanded onToggle={onToggle} />);
+    fireEvent.click(screen.getByTestId('recipients-toggle'));
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(screen.getByTestId('recipient-lines').className).not.toContain('truncate');
+    expect(screen.getByTestId('recipients-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('recipients-toggle').textContent).toBe('Show less');
+    fireEvent.click(screen.getByTestId('recipients-toggle'));
+    expect(screen.getByTestId('recipient-lines').className).toContain('truncate');
+  });
+
+  it('shows no toggle when the recipients fit on one line', () => {
+    stubWidths(200, 400);
+    render(<EmailSenderInfo email={EMAIL} variant="single" expanded={false} onToggle={vi.fn()} />);
+    expect(screen.queryByTestId('recipients-toggle')).toBeNull();
+  });
+
+  it('folds again when the next message opens', () => {
+    stubWidths(4000, 400);
+    const { rerender } = render(<EmailSenderInfo email={MANY} variant="single" expanded={false} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('recipients-toggle'));
+    expect(screen.getByTestId('recipient-lines').className).not.toContain('truncate');
+    rerender(<EmailSenderInfo email={{ ...MANY, uid: 2 }} variant="single" expanded={false} onToggle={vi.fn()} />);
+    expect(screen.getByTestId('recipient-lines').className).toContain('truncate');
+  });
+});

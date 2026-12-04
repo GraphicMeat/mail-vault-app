@@ -701,6 +701,8 @@
   "email.header.replyTo": "Antwort an: {{replyTo}}",
   "email.header.senderDetails": "Absenderdetails",
   "email.header.senderInsights": "Absender-Einblicke",
+  "email.header.showAllRecipients": "Alle anzeigen",
+  "email.header.showFewerRecipients": "Weniger anzeigen",
   "email.header.spf": "SPF",
   "email.header.to": "An: {{to}}",
   "email.original.attachments": "Anhänge",

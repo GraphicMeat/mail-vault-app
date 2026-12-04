@@ -701,6 +701,8 @@
   "email.header.replyTo": "회신 주소: {{replyTo}}",
   "email.header.senderDetails": "발신자 정보",
   "email.header.senderInsights": "발신자 분석",
+  "email.header.showAllRecipients": "모두 보기",
+  "email.header.showFewerRecipients": "간략히 보기",
   "email.header.spf": "SPF",
   "email.header.to": "받는 사람: {{to}}",
   "email.original.attachments": "첨부파일",
