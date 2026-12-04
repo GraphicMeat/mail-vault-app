@@ -7,10 +7,18 @@
   if (!forms.length) return;
   const query = new URLSearchParams(location.search);
   const tags = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+  // The ad this browser first arrived from (english-site.js keeps it for 90 days) wins over
+  // tags in the address: first touch is what gets credited, and the app's own upgrade link
+  // carries tags too. With no ad remembered, the address counts as before.
+  let remembered = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem('mv-ad-source') || 'null');
+    if (saved && saved.utm_source && Date.now() - saved.at < 90 * 864e5) remembered = saved;
+  } catch { /* no storage: only the address counts */ }
   const landing = location.pathname.replace(/^\/(?:de|fr|es|it|ja|ko|zh|pt-br)(?=\/)/, '').replace(/^\/|\.html$/g, '') || 'home';
   forms.forEach(form => {
-    tags.forEach(tag => {
-      const value = query.get(tag);
+    (remembered ? [...tags, 'first_landing', 'first_touch'] : tags).forEach(tag => {
+      const value = remembered ? remembered[tag] : query.get(tag);
       if (!value) return;
       const input = document.createElement('input');
       input.type = 'hidden';

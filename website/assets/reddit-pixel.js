@@ -14,7 +14,7 @@
   // Reddit reads the page URL, so it never loads while a credential sits in it (the Stripe
   // session id on the signup page). The page strips it itself; if that does not happen within a
   // few seconds, there is no pixel on that page.
-  const leaky = () => /[?&](session_id|token)=/.test(location.search);
+  const leaky = () => /[?&](session_id|cs|token)=/.test(location.search);
   function loadPixel(waited = 0) {
     if (window.rdt) return;
     if (leaky()) { if (waited < 3000) setTimeout(() => loadPixel(waited + 100), 100); return; }

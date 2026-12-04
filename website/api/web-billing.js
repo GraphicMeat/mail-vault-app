@@ -14,7 +14,8 @@ const SESSION_ID = /^cs_(test|live)_[A-Za-z0-9]{8,}$/;
 const TOKEN_TTL_MS = 15 * 60_000;       // long enough to click through to the app, short enough to be worthless later
 const SESSION_MAX_AGE_MS = 24 * 3600_000; // a Stripe session id is a bearer credential: stop minting after a day
 const SWEEP_AFTER_MS = 24 * 3600_000;
-const ATTRIBUTION_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'landing'];
+const ATTRIBUTION_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'landing', 'first_landing', 'first_touch'];
+const ATTRIBUTION_COLUMN_MAX = 255;
 const METADATA_VALUE_MAX = 500;         // Stripe's limit per metadata value
 
 class ActivationError extends Error {
@@ -184,7 +185,59 @@ async function applyCheckoutCompleted({ db, stripe, session, log = console }) {
     log.warn(`[billing] web checkout ${session.id}: ${customer.email} already had a subscription, trial ended`);
   }
   await upsertSubscription(db, session.customer, sub);
+  // Tags that rode in on the pricing form. Never worth failing a paid checkout over.
+  try { await recordAttribution({ db, stripe, session, attribution: session.metadata, log }); }
+  catch (err) { log.warn(`[billing] attribution for ${session.id} not recorded: ${err.message}`); }
   return { customer, sub, trialEnded };
+}
+
+/**
+ * Files which ad a subscription came from: one row per subscription, first writer
+ * wins, and the same tags on the Stripe subscription so the dashboard shows them.
+ * Returns true only for the call that wrote the row. A subscription with no
+ * utm_source is not attributed at all, so organic buyers leave no row.
+ */
+async function recordAttribution({ db, stripe, session, attribution, log = console }) {
+  const tags = attributionMetadata(attribution);
+  if (!tags.utm_source || !session.subscription) return false;
+  const column = (key) => (tags[key] || '').slice(0, ATTRIBUTION_COLUMN_MAX) || null;
+  const [result] = await db.execute(
+    `INSERT IGNORE INTO billing_attribution
+       (stripe_subscription_id, stripe_session_id, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing, first_landing, first_touch)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [session.subscription, session.id, column('utm_source'), column('utm_medium'), column('utm_campaign'),
+      column('utm_content'), column('utm_term'), column('landing'), column('first_landing'), column('first_touch')]
+  );
+  if (!result || result.affectedRows !== 1) return false;
+  try { await stripe.subscriptions.update(session.subscription, { metadata: tags }); }
+  catch (err) { log.warn(`[billing] attribution metadata for ${session.subscription} not set: ${err.message}`); }
+  return true;
+}
+
+/**
+ * The page Stripe returns to hands over the ad tags this browser remembered,
+ * with the checkout session id as its authority. Same bounds as the activation
+ * mint: a completed subscription checkout under a day old. It can only add a
+ * source to a subscription that has none, so a replayed or forged call changes nothing.
+ */
+async function attributeCheckout({ db, stripe, sessionId, attribution, now = Date.now, log = console }) {
+  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
+    throw new ActivationError('invalid_session', 400, 'Not a checkout session id.');
+  }
+  let session;
+  try {
+    session = await stripe.checkout.sessions.retrieve(sessionId);
+  } catch (err) {
+    if (err.code === 'resource_missing') throw new ActivationError('session_not_found', 404, 'No such checkout session.');
+    throw err;
+  }
+  if (session.mode !== 'subscription' || session.status !== 'complete' || !session.subscription) {
+    throw new ActivationError('session_incomplete', 409, 'Checkout is not complete.');
+  }
+  if (now() - session.created * 1000 > SESSION_MAX_AGE_MS) {
+    throw new ActivationError('session_expired', 410, 'This checkout is too old to attribute.');
+  }
+  return recordAttribution({ db, stripe, session, attribution, log });
 }
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -272,4 +325,6 @@ module.exports = {
   hashToken,
   mintActivationToken,
   redeemActivationToken,
+  recordAttribution,
+  attributeCheckout,
 };

@@ -160,6 +160,25 @@ async function initDatabase() {
     )
   `);
 
+  // Which ad a subscription came from, when its buyer first arrived through one.
+  // One row per subscription, written once (INSERT IGNORE); organic buyers have none.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS billing_attribution (
+      stripe_subscription_id VARCHAR(255) PRIMARY KEY,
+      stripe_session_id VARCHAR(255) NOT NULL,
+      utm_source VARCHAR(255) NOT NULL,
+      utm_medium VARCHAR(255) NULL,
+      utm_campaign VARCHAR(255) NULL,
+      utm_content VARCHAR(255) NULL,
+      utm_term VARCHAR(255) NULL,
+      landing VARCHAR(255) NULL,
+      first_landing VARCHAR(255) NULL,
+      first_touch VARCHAR(255) NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_campaign (utm_source, utm_campaign)
+    )
+  `);
+
   // One-time tokens that turn a paid web checkout into an activated install.
   // Only the SHA-256 of the token is stored; used_at is the single-use lock.
   await db.execute(`

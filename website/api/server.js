@@ -37,7 +37,7 @@ const {
 } = require('./billing-identity');
 const {
   ActivationError, computePremiumAccess, webSessionParams, ensureBillingCustomer, upsertSubscription,
-  applyCheckoutCompleted, mintActivationToken, redeemActivationToken,
+  applyCheckoutCompleted, mintActivationToken, redeemActivationToken, attributeCheckout,
 } = require('./web-billing');
 
 const app = express();
@@ -1007,11 +1007,15 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
       }
     } catch { applyTrial = false; }
 
+    // `cs` hands the welcome page this session's id so it can file the ad source the
+    // browser remembered. Not `session_id`: that name switches the page to the web-first
+    // activation flow, which this checkout (email entered in the app) must not get.
+    const appSuccessUrl = process.env.BILLING_SUCCESS_URL || 'https://mailvaultapp.com/billing-success.html';
     const sessionParams = {
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: process.env.BILLING_SUCCESS_URL || 'https://mailvaultapp.com/billing-success.html',
+      success_url: `${appSuccessUrl}${appSuccessUrl.includes('?') ? '&' : '?'}cs={CHECKOUT_SESSION_ID}`,
       cancel_url: process.env.BILLING_CANCEL_URL || 'https://mailvaultapp.com/billing-cancel.html',
       // Monthly only. A repeating coupon discounts whole invoices, and the yearly invoice
       // covers 12 months — so "100% off for 3 months" redeemed on the yearly plan is a
@@ -1066,6 +1070,21 @@ app.post('/api/billing/activation-token', mutationLimiter, requireBilling, async
     if (error instanceof ActivationError) return res.status(error.status).json({ error: error.code, message: error.message });
     console.error('[billing/activation-token]', error.message);
     res.status(500).json({ error: 'activation_failed', message: 'Could not prepare activation. Please try again.' });
+  }
+});
+
+// POST /api/billing/attribution — the welcome page reports which ad this browser first
+// arrived from, so a trial can be traced to a campaign. Adds a source to a subscription
+// that has none; never changes one. Always 204 on a refusal the page cannot act on.
+app.post('/api/billing/attribution', mutationLimiter, requireBilling, async (req, res) => {
+  try {
+    const { sessionId, ...attribution } = req.body || {};
+    await attributeCheckout({ db: getPool(), stripe, sessionId, attribution });
+    res.status(204).end();
+  } catch (error) {
+    if (error instanceof ActivationError) return res.status(error.status).json({ error: error.code });
+    console.error('[billing/attribution]', error.message);
+    res.status(500).json({ error: 'attribution_failed' });
   }
 });
 
