@@ -101,6 +101,13 @@ describe('warnings', () => {
     expect(customWarnings(blue, 'light')).toEqual(expect.arrayContaining(['server', 'button']));
     expect(deltaE('#1d4ed8', '#1d4ed8')).toBe(0);
   });
+
+  it('measures custody closeness as the palette floor does (CIEDE2000), not by plain Lab distance', () => {
+    // A softened emerald: CIEDE2000 4.2 from Vault green, though plain Lab distance puts it at 11.
+    const near = '#30b088';
+    expect(deltaE(near, '#10b981')).toBeLessThan(5.5);
+    expect(customWarnings({ ...derivePalette(SEEDS[0]), accent: near }, 'dark')).toContain('vault');
+  });
 });
 
 describe('normalizeCustomPalette', () => {

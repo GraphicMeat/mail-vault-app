@@ -28,7 +28,7 @@ const CUSTODY = { dark: { vault: '#10b981', server: '#3b82f6' }, light: { vault:
 // The Four Roles floor (paletteSeparation.test.js): below it an accent reads as a custody colour.
 const CUSTODY_FLOOR = 5.5;
 
-// ── colour maths (WCAG contrast, CIE76 distance for the warning) ──
+// ── colour maths (WCAG contrast; CIEDE2000 for the custody warning) ──
 const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const toHex = rgb => `#${rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
 export const mix = (a, b, t) => { const A = channels(a); const B = channels(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
@@ -38,12 +38,46 @@ export const contrast = (a, b) => { const x = luminance(a); const y = luminance(
 function lab(hex) {
   const [r, g, b] = channels(hex).map(linear);
   const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
-  const x = f((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047);
-  const y = f(r * 0.2126 + g * 0.7152 + b * 0.0722);
-  const z = f((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
-  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  const fx = f((r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047);
+  const fy = f(r * 0.2126729 + g * 0.7151522 + b * 0.072175);
+  const fz = f((r * 0.0193339 + g * 0.119192 + b * 0.9503041) / 1.08883);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
-const distance = (a, b) => { const A = lab(a); const B = lab(b); return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
+const rad = d => (d * Math.PI) / 180;
+const deg = r => (r * 180) / Math.PI;
+/** CIEDE2000, the distance the custody floor is measured in (paletteSeparation.test.js). */
+export function deltaE2000(hexA, hexB) {
+  const [L1, a1, b1] = lab(hexA);
+  const [L2, a2, b2] = lab(hexB);
+  const meanC = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
+  const G = 0.5 * (1 - Math.sqrt(meanC ** 7 / (meanC ** 7 + 25 ** 7)));
+  const a1p = (1 + G) * a1;
+  const a2p = (1 + G) * a2;
+  const C1 = Math.hypot(a1p, b1);
+  const C2 = Math.hypot(a2p, b2);
+  const h1 = (deg(Math.atan2(b1, a1p)) + 360) % 360;
+  const h2 = (deg(Math.atan2(b2, a2p)) + 360) % 360;
+  const dL = L2 - L1;
+  const dC = C2 - C1;
+  let dh = 0;
+  if (C1 * C2) {
+    dh = h2 - h1;
+    if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+  }
+  const dH = 2 * Math.sqrt(C1 * C2) * Math.sin(rad(dh / 2));
+  const meanL = (L1 + L2) / 2;
+  const meanCp = (C1 + C2) / 2;
+  let meanH = h1 + h2;
+  if (C1 * C2) meanH = Math.abs(h1 - h2) <= 180 ? meanH / 2 : (meanH < 360 ? (meanH + 360) / 2 : (meanH - 360) / 2);
+  const T = 1 - 0.17 * Math.cos(rad(meanH - 30)) + 0.24 * Math.cos(rad(2 * meanH)) + 0.32 * Math.cos(rad(3 * meanH + 6)) - 0.2 * Math.cos(rad(4 * meanH - 63));
+  const theta = 30 * Math.exp(-(((meanH - 275) / 25) ** 2));
+  const Rc = 2 * Math.sqrt(meanCp ** 7 / (meanCp ** 7 + 25 ** 7));
+  const Sl = 1 + (0.015 * (meanL - 50) ** 2) / Math.sqrt(20 + (meanL - 50) ** 2);
+  const Sc = 1 + 0.045 * meanCp;
+  const Sh = 1 + 0.015 * meanCp * T;
+  const Rt = -Math.sin(rad(2 * theta)) * Rc;
+  return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh));
+}
 
 /** `#rrggbb` from three or six hex digits, with or without `#`; null for anything else. */
 export function normalizeHex(value) {
@@ -126,8 +160,8 @@ export function customWarnings(tokens, mode) {
   if (contrast(tokens.text, tokens.surface) < 4.5) out.push('text');
   if (contrast(tokens['text-muted'], tokens.surface) < 4.5) out.push('muted');
   if (contrast('#ffffff', tokens['accent-fill']) < 4.5) out.push('button');
-  if (distance(tokens.accent, custody.vault) < CUSTODY_FLOOR) out.push('vault');
-  if (distance(tokens.accent, custody.server) < CUSTODY_FLOOR) out.push('server');
+  if (deltaE2000(tokens.accent, custody.vault) < CUSTODY_FLOOR) out.push('vault');
+  if (deltaE2000(tokens.accent, custody.server) < CUSTODY_FLOOR) out.push('server');
   return out;
 }
 
