@@ -185,6 +185,14 @@ pub(crate) fn g<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// email in your browser") with the whole message only in the HTML.
 fn body_of(row: &serde_json::Value) -> String {
     let text = row.get("text").and_then(|v| v.as_str()).unwrap_or("");
+    // Some senders put the HTML source in the text/plain part.
+    let lead = text.trim_start().get(..9).unwrap_or("").to_ascii_lowercase();
+    let text = if lead.starts_with("<html") || lead.starts_with("<!doctype") || lead.starts_with("<head") {
+        core::text::html_to_text(text)
+    } else {
+        text.to_string()
+    };
+    let text = text.as_str();
     let html = row.get("html").and_then(|v| v.as_str()).map(core::text::html_to_text).unwrap_or_default();
     // Trimmed, so a whitespace-only text part never beats real HTML text.
     if html.trim().chars().count() > text.trim().chars().count() { html } else { text.to_string() }
@@ -2176,6 +2184,14 @@ mod tests {
     fn adapter_falls_back_to_html_when_the_text_part_is_whitespace() {
         let doc = crate::search_index::index_doc_from_light(&eml_alternative("  \r\n\t", "<p>From <b>html</b></p>"), 1, &format!("1{INFO_PREFIX}.eml")).expect("parses");
         assert_eq!(doc.body_text, "From html");
+    }
+
+    #[test]
+    fn adapter_strips_markup_from_a_text_part_that_holds_html_source() {
+        let src = "<html>\r\n<head>\r\n<style type=\"text/css\">html, body { background-color: #fbfbfb; } .bg-white {color:#fff}</style>\r\n</head>\r\n<body><p>Nauja saskaita nuo <b>UAB EMSI</b></p></body></html>";
+        let raw = format!("From: EMSI <e@x.test>\r\nTo: bob@x.test\r\nSubject: Sf\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{src}\r\n");
+        let doc = crate::search_index::index_doc_from_light(raw.as_bytes(), 1, &format!("1{INFO_PREFIX}.eml")).expect("parses");
+        assert_eq!(doc.body_text.trim(), "Nauja saskaita nuo UAB EMSI");
     }
 
     fn eml_with_one_attachment() -> Vec<u8> {
