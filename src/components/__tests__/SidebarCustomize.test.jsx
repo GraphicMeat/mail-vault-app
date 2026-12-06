@@ -155,6 +155,23 @@ describe('Sidebar customization', () => {
     expect(screen.getByRole('button', { name: t('sidebar.compose') })).toBeTruthy();
   });
 
+  it('keeps live state on screen while editing hides the bottom bar', () => {
+    useFocusStore.setState({ endsAt: Date.now() + 60_000 });
+    render(<Sidebar />);
+    expect(screen.queryByTestId('sidebar-status-chips')).toBeNull();
+    startEditing();
+    expect(screen.queryByTestId('focus-button')).toBeNull();
+    expect(within(screen.getByTestId('sidebar-status-chips')).getByTestId('sidebar-chip-focus')).toBeTruthy();
+  });
+
+  it('leaves an open view when Views is hidden, so a mail selection shows again', () => {
+    useViewStore.setState({ activeViewId: 'v1' });
+    const { rerender } = render(<Sidebar />);
+    hide('views');
+    rerender(<Sidebar />);
+    expect(useViewStore.getState().activeViewId).toBeNull();
+  });
+
   it('leaves edit mode on Escape', () => {
     render(<Sidebar />);
     startEditing();

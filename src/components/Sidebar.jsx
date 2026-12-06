@@ -387,6 +387,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const [editing, setEditing] = useState(false);
   const [moreMenu, setMoreMenu] = useState(null);
   const [focusSignal, setFocusSignal] = useState(0);
+  // Hiding Views while one is open would leave nothing marked in the sidebar: leave the view.
+  useEffect(() => {
+    if (hidden.views && useViewStore.getState().activeViewId) useViewStore.getState().closeView();
+  }, [hidden.views]);
 
   const storedExpanded = useSettingsStore(s => s.expandedFolders);
   const setStoredExpanded = useSettingsStore(s => s.setExpandedFolders);
@@ -1128,7 +1132,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </div>
       </div>
 
-      {!footerShown && <SidebarStatusChips items={[
+      {/* Edit mode hides the bottom bar too, so live state stays on screen then as well. */}
+      {(!footerShown || editing) && <SidebarStatusChips items={[
         focusRunning && <span key="focus" className="sidebar-status-chip" data-testid="sidebar-chip-focus">
           <Timer size={12} aria-hidden="true" />{t('sidebar.customize.focusRunning')}
         </span>,
