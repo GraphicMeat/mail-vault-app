@@ -6855,7 +6855,12 @@ mod tests {
                     row_focus(&state, 1, &[1, 2, 3, 4]).await;
                     pass_done(&state).await;
                     assert_eq!(stored_uids(dir.path()), vec![1, 2, 4], "recent and unknown-dated unsaved bodies are kept; the old one and the saved one are not fetched");
-                    assert_eq!(body_fetches(&server), vec![2, 4], "exactly the wanted bodies crossed the wire");
+                    // A body write that meets the concurrent header warm's account lease answers
+                    // `errors.keychainBusy` and the unit is retried, so a wanted body may cross the
+                    // wire twice. What must hold is which messages were fetched, not how often.
+                    let mut fetched = body_fetches(&server);
+                    fetched.dedup();
+                    assert_eq!(fetched, vec![2, 4], "exactly the wanted bodies crossed the wire");
                 }
 
                 #[tokio::test]
