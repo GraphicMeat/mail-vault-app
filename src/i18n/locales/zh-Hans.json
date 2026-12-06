@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "查找操作",
   "quickActions.noActionMatch": "没有与搜索匹配的操作。",
   "quickActions.sameLook": "行、选择栏和阅读器使用相同外观",
-  "settings.text.googleFontsTracking": "下载字体会连接到 Google，Google 能看到你的 IP 地址和下载时间，并可借此追踪你。内置字体从不连接 Google。"
+  "settings.text.googleFontsTracking": "下载字体会连接到 Google，Google 能看到你的 IP 地址和下载时间，并可借此追踪你。内置字体从不连接 Google。",
+  "sidebar.more": "更多",
+  "sidebar.customize.open": "自定义侧边栏…",
+  "sidebar.customize.hint": "拖动账户或使用箭头排序。眼睛图标可隐藏项目。",
+  "sidebar.customize.hide": "隐藏{{name}}",
+  "sidebar.customize.show": "显示{{name}}",
+  "sidebar.customize.moveUp": "上移{{name}}",
+  "sidebar.customize.moveDown": "下移{{name}}",
+  "sidebar.customize.position": "快捷方式位置",
+  "sidebar.customize.above": "账户上方",
+  "sidebar.customize.below": "账户下方",
+  "sidebar.customize.shortcuts": "快捷方式",
+  "sidebar.customize.bottomBarHeading": "底部栏",
+  "sidebar.customize.bottomBar": "专注时段和工具栏",
+  "sidebar.customize.focusRunning": "专注时段进行中",
+  "sidebar.menu.startFocus": "开始专注时段",
+  "workspace.sidebarItems": "侧边栏项目",
+  "workspace.sidebarItemsHint": "侧边栏显示的内容及位置。侧边栏的“更多”菜单中也有相同的选项。"
 }

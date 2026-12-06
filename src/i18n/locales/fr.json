@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "Rechercher une action",
   "quickActions.noActionMatch": "Aucune action ne correspond à votre recherche.",
   "quickActions.sameLook": "Même apparence pour les lignes, la barre de sélection et le lecteur",
-  "settings.text.googleFontsTracking": "Télécharger une police établit une connexion avec Google, qui voit votre adresse IP et l'heure du téléchargement. Google peut s'en servir pour vous pister. Les polices intégrées ne se connectent jamais à Google."
+  "settings.text.googleFontsTracking": "Télécharger une police établit une connexion avec Google, qui voit votre adresse IP et l'heure du téléchargement. Google peut s'en servir pour vous pister. Les polices intégrées ne se connectent jamais à Google.",
+  "sidebar.more": "Plus",
+  "sidebar.customize.open": "Personnaliser la barre latérale…",
+  "sidebar.customize.hint": "Faites glisser les comptes ou utilisez les flèches. L’œil masque un élément.",
+  "sidebar.customize.hide": "Masquer {{name}}",
+  "sidebar.customize.show": "Afficher {{name}}",
+  "sidebar.customize.moveUp": "Monter {{name}}",
+  "sidebar.customize.moveDown": "Descendre {{name}}",
+  "sidebar.customize.position": "Position des raccourcis",
+  "sidebar.customize.above": "Au-dessus des comptes",
+  "sidebar.customize.below": "Sous les comptes",
+  "sidebar.customize.shortcuts": "Raccourcis",
+  "sidebar.customize.bottomBarHeading": "Barre du bas",
+  "sidebar.customize.bottomBar": "Session de concentration et outils",
+  "sidebar.customize.focusRunning": "Session de concentration en cours",
+  "sidebar.menu.startFocus": "Démarrer une session de concentration",
+  "workspace.sidebarItems": "Éléments de la barre latérale",
+  "workspace.sidebarItemsHint": "Ce que la barre latérale affiche, et où. Le menu Plus de la barre latérale propose les mêmes choix."
 }

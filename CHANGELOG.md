@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Fixed: the list preview of a message whose plain-text part holds raw HTML no longer shows tags and style code; it shows the readable text.
+- Added: Customize Sidebar, in the sidebar's new More menu (also on a right click on the sidebar, and in Settings > Appearance > Layout). Hide Scheduled, Insights, Views, Notes to Self or Contacts, move them below the accounts, reorder accounts by dragging or with arrows, and hide the bottom bar with Focus session and the toolbar. Its links move into the More menu, and a running focus session, privacy mode or a download in progress still show under the header. Nothing changes until you choose.
+- Added: the app version in Settings > Help & Support.
 
 ## [2.26.2] - 2026-12-06
 

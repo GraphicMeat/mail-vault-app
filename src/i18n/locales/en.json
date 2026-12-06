@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "Find an action",
   "quickActions.noActionMatch": "No action matches your search.",
   "quickActions.sameLook": "Same look on rows, selection bar and reader",
-  "settings.text.googleFontsTracking": "Downloading a font connects to Google, which sees your IP address and when you download. Google can use that to track you. The bundled fonts never connect to Google."
+  "settings.text.googleFontsTracking": "Downloading a font connects to Google, which sees your IP address and when you download. Google can use that to track you. The bundled fonts never connect to Google.",
+  "sidebar.more": "More",
+  "sidebar.customize.open": "Customize Sidebar…",
+  "sidebar.customize.hint": "Drag accounts or use the arrows. Eye hides an item.",
+  "sidebar.customize.hide": "Hide {{name}}",
+  "sidebar.customize.show": "Show {{name}}",
+  "sidebar.customize.moveUp": "Move {{name}} up",
+  "sidebar.customize.moveDown": "Move {{name}} down",
+  "sidebar.customize.position": "Shortcuts position",
+  "sidebar.customize.above": "Above accounts",
+  "sidebar.customize.below": "Below accounts",
+  "sidebar.customize.shortcuts": "Shortcuts",
+  "sidebar.customize.bottomBarHeading": "Bottom bar",
+  "sidebar.customize.bottomBar": "Focus session & toolbar",
+  "sidebar.customize.focusRunning": "Focus session on",
+  "sidebar.menu.startFocus": "Start focus session",
+  "workspace.sidebarItems": "Sidebar items",
+  "workspace.sidebarItemsHint": "What the sidebar shows, and where. The sidebar’s More menu has the same choices."
 }

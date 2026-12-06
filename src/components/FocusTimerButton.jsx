@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Timer } from 'lucide-react';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
@@ -36,7 +36,11 @@ const INPUT_CLASS = 'w-20 px-2 py-1.5 bg-mail-bg border border-mail-border round
  * running when a subscription lapses still counts down, still holds
  * notifications and still unlocks early. Only this dialog gates.
  */
-export function FocusTimerButton({ collapsed, onUpgrade }) {
+/**
+ * `trigger={false}` draws no button: with the sidebar's bottom bar hidden its More menu opens the
+ * dialog instead, by raising `openSignal` (any new truthy value opens it once).
+ */
+export function FocusTimerButton({ collapsed, onUpgrade, trigger = true, openSignal = 0 }) {
   const t = useT();
   const durationMin = useFocusStore(s => s.durationMin);
   const start = useFocusStore(s => s.start);
@@ -68,6 +72,13 @@ export function FocusTimerButton({ collapsed, onUpgrade }) {
     setOpen(true);
   };
 
+  const seenSignal = useRef(openSignal);
+  useEffect(() => {
+    if (!openSignal || openSignal === seenSignal.current) return;
+    seenSignal.current = openSignal;
+    openDialog();
+  }, [openSignal]);
+
   /* Unlike the minutes, the scene has no field to type into, so the group
      roves on the arrow keys: Tab reaches the chosen chip, arrows move the choice. */
   const onSceneKey = (e) => {
@@ -82,7 +93,7 @@ export function FocusTimerButton({ collapsed, onUpgrade }) {
 
   return (
     <>
-      {collapsed ? (
+      {!trigger ? null : collapsed ? (
         <Button
           variant="ghost" icon size="sm"
           onClick={openDialog}

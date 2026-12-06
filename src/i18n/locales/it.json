@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "Cerca un'azione",
   "quickActions.noActionMatch": "Nessuna azione corrisponde alla ricerca.",
   "quickActions.sameLook": "Stesso aspetto per righe, barra di selezione e lettore",
-  "settings.text.googleFontsTracking": "Scaricare un font si collega a Google, che vede il tuo indirizzo IP e il momento del download e può usarli per tracciarti. I font inclusi non si collegano mai a Google."
+  "settings.text.googleFontsTracking": "Scaricare un font si collega a Google, che vede il tuo indirizzo IP e il momento del download e può usarli per tracciarti. I font inclusi non si collegano mai a Google.",
+  "sidebar.more": "Altro",
+  "sidebar.customize.open": "Personalizza barra laterale…",
+  "sidebar.customize.hint": "Trascina gli account o usa le frecce. L’occhio nasconde una voce.",
+  "sidebar.customize.hide": "Nascondi {{name}}",
+  "sidebar.customize.show": "Mostra {{name}}",
+  "sidebar.customize.moveUp": "Sposta su {{name}}",
+  "sidebar.customize.moveDown": "Sposta giù {{name}}",
+  "sidebar.customize.position": "Posizione delle scorciatoie",
+  "sidebar.customize.above": "Sopra gli account",
+  "sidebar.customize.below": "Sotto gli account",
+  "sidebar.customize.shortcuts": "Scorciatoie",
+  "sidebar.customize.bottomBarHeading": "Barra inferiore",
+  "sidebar.customize.bottomBar": "Sessione di concentrazione e strumenti",
+  "sidebar.customize.focusRunning": "Sessione di concentrazione attiva",
+  "sidebar.menu.startFocus": "Avvia sessione di concentrazione",
+  "workspace.sidebarItems": "Voci della barra laterale",
+  "workspace.sidebarItemsHint": "Cosa mostra la barra laterale e dove. Il menu Altro della barra laterale offre le stesse scelte."
 }

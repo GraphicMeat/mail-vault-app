@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "Buscar uma ação",
   "quickActions.noActionMatch": "Nenhuma ação corresponde à busca.",
   "quickActions.sameLook": "Mesma aparência nas linhas, na barra de seleção e no leitor",
-  "settings.text.googleFontsTracking": "Baixar uma fonte conecta ao Google, que vê seu endereço IP e o horário do download e pode usar isso para rastrear você. As fontes incluídas nunca se conectam ao Google."
+  "settings.text.googleFontsTracking": "Baixar uma fonte conecta ao Google, que vê seu endereço IP e o horário do download e pode usar isso para rastrear você. As fontes incluídas nunca se conectam ao Google.",
+  "sidebar.more": "Mais",
+  "sidebar.customize.open": "Personalizar barra lateral…",
+  "sidebar.customize.hint": "Arraste as contas ou use as setas. O olho oculta um item.",
+  "sidebar.customize.hide": "Ocultar {{name}}",
+  "sidebar.customize.show": "Mostrar {{name}}",
+  "sidebar.customize.moveUp": "Mover {{name}} para cima",
+  "sidebar.customize.moveDown": "Mover {{name}} para baixo",
+  "sidebar.customize.position": "Posição dos atalhos",
+  "sidebar.customize.above": "Acima das contas",
+  "sidebar.customize.below": "Abaixo das contas",
+  "sidebar.customize.shortcuts": "Atalhos",
+  "sidebar.customize.bottomBarHeading": "Barra inferior",
+  "sidebar.customize.bottomBar": "Sessão de foco e ferramentas",
+  "sidebar.customize.focusRunning": "Sessão de foco ativa",
+  "sidebar.menu.startFocus": "Iniciar sessão de foco",
+  "workspace.sidebarItems": "Itens da barra lateral",
+  "workspace.sidebarItemsHint": "O que a barra lateral mostra e onde. O menu Mais da barra lateral tem as mesmas opções."
 }

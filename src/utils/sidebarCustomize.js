@@ -1,0 +1,35 @@
+// What a person may change about the sidebar (Customize Sidebar…, Settings > Appearance > Layout):
+// which shortcuts it shows, whether they sit above or below the accounts, and whether the bottom
+// bar (Focus session and the toolbar) is there. Opt-in: the defaults are the sidebar as it was.
+
+/** The rows the sidebar can hide, in the order it draws them. */
+export const SIDEBAR_SHORTCUTS = ['scheduled', 'insights', 'views', 'notes', 'contacts'];
+
+/** The hidden map as stored: the five known keys, each a boolean; anything else dropped. */
+export function normalizeSidebarHidden(value) {
+  const saved = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return Object.fromEntries(SIDEBAR_SHORTCUTS.map(key => [key, saved[key] === true]));
+}
+
+/** Where the shortcuts sit: `bottom` (below the accounts) or `top`, the default. */
+export const normalizeShortcutsAt = value => (value === 'bottom' ? 'bottom' : 'top');
+
+/**
+ * `fullIds` (every account, in its saved order, hidden ones too) with the shown accounts put back
+ * into their own slots in the order `shownIds` gives. A hidden account keeps its place.
+ */
+export function reorderVisibleAccounts(fullIds, shownIds) {
+  const shown = new Set(shownIds);
+  const next = [...shownIds];
+  return fullIds.map(id => (shown.has(id) ? next.shift() : id));
+}
+
+/** `fullIds` with `id` moved one step (`delta` -1 or 1) among the shown accounts `shownIds`. */
+export function moveVisibleAccount(fullIds, shownIds, id, delta) {
+  const from = shownIds.indexOf(id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= shownIds.length) return [...fullIds];
+  const order = [...shownIds];
+  [order[from], order[to]] = [order[to], order[from]];
+  return reorderVisibleAccounts(fullIds, order);
+}

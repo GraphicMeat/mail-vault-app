@@ -24,7 +24,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',
   'emailRowHighlight', 'dateFormat', 'customDateFormat', 'timeFormat', 'language',
   'signatureDisplay', 'actionButtonDisplay', 'emailViewerTheme', 'appFont', 'textScale', 'showMenuBar', 'sidebarStyle',
-  'sidebarLayout', 'sidebarDensity', 'sidebarBackupStatusLocation', 'searchHistoryLimit',
+  'sidebarLayout', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'searchHistoryLimit',
   'emailTemplates', 'quickActions', 'keyboardShortcuts', 'keyboardShortcutsEnabled',
   'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',

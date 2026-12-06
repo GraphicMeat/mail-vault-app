@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "アクションを検索",
   "quickActions.noActionMatch": "検索に一致するアクションはありません。",
   "quickActions.sameLook": "行、選択バー、リーダーで同じ見た目にする",
-  "settings.text.googleFontsTracking": "フォントをダウンロードすると Google に接続します。Google はあなたの IP アドレスとダウンロードした時刻を把握でき、それを使ってあなたを追跡できます。同梱のフォントは Google に接続しません。"
+  "settings.text.googleFontsTracking": "フォントをダウンロードすると Google に接続します。Google はあなたの IP アドレスとダウンロードした時刻を把握でき、それを使ってあなたを追跡できます。同梱のフォントは Google に接続しません。",
+  "sidebar.more": "その他",
+  "sidebar.customize.open": "サイドバーをカスタマイズ…",
+  "sidebar.customize.hint": "アカウントをドラッグするか矢印で並べ替えます。目のアイコンで項目を隠せます。",
+  "sidebar.customize.hide": "{{name}}を非表示",
+  "sidebar.customize.show": "{{name}}を表示",
+  "sidebar.customize.moveUp": "{{name}}を上へ移動",
+  "sidebar.customize.moveDown": "{{name}}を下へ移動",
+  "sidebar.customize.position": "ショートカットの位置",
+  "sidebar.customize.above": "アカウントの上",
+  "sidebar.customize.below": "アカウントの下",
+  "sidebar.customize.shortcuts": "ショートカット",
+  "sidebar.customize.bottomBarHeading": "下部バー",
+  "sidebar.customize.bottomBar": "集中セッションとツールバー",
+  "sidebar.customize.focusRunning": "集中セッション中",
+  "sidebar.menu.startFocus": "集中セッションを開始",
+  "workspace.sidebarItems": "サイドバーの項目",
+  "workspace.sidebarItemsHint": "サイドバーに表示する項目とその位置。サイドバーの「その他」メニューでも同じ設定ができます。"
 }

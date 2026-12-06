@@ -6,7 +6,7 @@
 // accounts or mail stores; the one real component they may show is an app's own list row, handed
 // in drawn over sample messages (`listSample`), so the list sample cannot drift from the list.
 import React from 'react';
-import { AlertCircle, Archive, ArrowLeft, CheckCircle2, ChevronDown, Cloud, FileText, Folder, Inbox, MousePointer2, Reply, Send } from 'lucide-react';
+import { AlertCircle, Archive, ArrowLeft, CheckCircle2, ChevronDown, Clock, Cloud, FileText, Folder, Inbox, Layers, MousePointer2, Network, Reply, Send, StickyNote, Timer, Users } from 'lucide-react';
 import { listRowGround } from '../../../utils/listRowGround';
 import { folderIconColor } from '../../../utils/folderIconColor';
 import { AFTER_DELETE_SAMPLE, CONVERSATION_CONTACT, sampleConversation } from '../../../data/previewSamples.js';
@@ -200,6 +200,33 @@ export function SidebarLayoutPreview({ layout }) {
         </span>)}
       </span>}
     </span>
+  </span>;
+}
+
+/**
+ * Settings' sample of Customize Sidebar: the shortcuts left shown, above or below the accounts,
+ * and the bottom bar when it is on. `hidden`, `at`, `footer` as the settings store holds them.
+ */
+export function SidebarItemsPreview({ hidden = {}, at = 'top', footer = true }) {
+  const t = useT();
+  const shortcuts = [
+    ['scheduled', Clock, 'scheduled.sidebar.label'], ['insights', Network, 'insights.title'],
+    ['views', Layers, 'views.section'], ['notes', StickyNote, 'notes.title'], ['contacts', Users, 'contacts.title'],
+  ].filter(([key]) => !hidden[key]).map(([key, Icon, label]) => <span className="sidebar-layout-sample-row" key={key}>
+    <Icon size={13} /><span>{t(label)}</span>
+  </span>);
+  const accounts = <>
+    <span className="sidebar-layout-sample-heading">{t('workspace.accounts')}</span>
+    {['Prime Cut Studio', 'Rowan Marsh', 'Nell Okafor'].map((name, index) => <span className={`sidebar-layout-sample-row ${index === 0 ? 'sidebar-layout-sample-active' : ''}`} key={name}>
+      <span className="sidebar-layout-sample-avatar">{name[0]}</span><span>{name}</span>
+    </span>)}
+  </>;
+  return <span className="sidebar-layout-sample sidebar-layout-sample-items" data-sidebar-items-preview={at} aria-hidden="true">
+    <span className="sidebar-layout-sample-header">MailVault<span>···</span></span>
+    <span className="sidebar-layout-sample-body">
+      <span className="sidebar-layout-sample-scroll">{at === 'bottom' ? <>{accounts}{shortcuts}</> : <>{shortcuts}{accounts}</>}</span>
+    </span>
+    {footer && <span className="sidebar-layout-sample-footer"><Timer size={13} /><span>{t('focus.title')}</span></span>}
   </span>;
 }
 

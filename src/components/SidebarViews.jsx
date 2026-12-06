@@ -37,7 +37,9 @@ const folderNode = (folder) => {
   return { accountId, node: { path, specialUse: FOLDER_ROLES[folder.role]?.specialUse ?? null } };
 };
 
-export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, onOpenContacts, onOpenMail, notesOpen = false, contactsOpen = false, mailHidden = notesOpen || contactsOpen }) {
+/// `hidden`: the rows Customize Sidebar put away (`{ views, notes, contacts }`, settingsStore
+/// `sidebarHidden`). With Views hidden, Notes to Self and Contacts stay, without the section.
+export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, onOpenContacts, onOpenMail, notesOpen = false, contactsOpen = false, mailHidden = notesOpen || contactsOpen, hidden = null }) {
   const t = useT();
   const views = useViewStore(state => state.views);
   const counts = useViewStore(state => state.counts);
@@ -122,14 +124,21 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
     {!collapsed && <span className="sidebar-view-name">{t('contacts.title')}</span>}
   </button>;
 
+  const showNotes = !hidden?.notes;
+  const showContacts = !hidden?.contacts;
+  const showViews = !hidden?.views;
+  if (!showNotes && !showContacts && !showViews) return null;
+
   if (collapsed) {
     return <div className="sidebar-collapsed-views w-full py-2 border-b border-mail-border flex flex-col items-center gap-1"
       aria-label={t('views.section')}>
-      {notesEntry}
-      {contactsEntry}
-      {views?.map(row)}
+      {showNotes && notesEntry}
+      {showContacts && contactsEntry}
+      {showViews && views?.map(row)}
     </div>;
   }
+
+  if (!showViews) return <div className="sidebar-notes-entry flex flex-col pb-0.5">{showNotes && notesEntry}{showContacts && contactsEntry}</div>;
 
   return <section className="sidebar-views-section" aria-label={t('views.section')}>
     <div className="sidebar-section-heading">
@@ -150,7 +159,7 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
       </button>
     </div>
     {/* Not in .sidebar-view-list: every button there is a saved view. */}
-    <div className="sidebar-notes-entry flex flex-col pb-0.5">{notesEntry}{contactsEntry}</div>
+    {(showNotes || showContacts) && <div className="sidebar-notes-entry flex flex-col pb-0.5">{showNotes && notesEntry}{showContacts && contactsEntry}</div>}
     {!folded && <>
       <div className="sidebar-view-list">
         {views.map(row)}

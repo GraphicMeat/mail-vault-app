@@ -49,6 +49,10 @@ import { isJmapAccount } from '../services/providerKind';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { appLink } from '../services/appLink.js';
+import { usePrivacyStore } from '../stores/privacyStore';
+import { useFocusStore } from '../stores/focusStore';
+import { SidebarMoreMenu, SidebarEditBar, SidebarEditPanel, SidebarStatusChips } from './sidebar/SidebarCustomize';
+import { moveVisibleAccount, normalizeSidebarHidden, reorderVisibleAccounts } from '../utils/sidebarCustomize';
 import {
   Inbox,
   Network,
@@ -69,6 +73,8 @@ import {
   Gift,
   ChevronDown,
   Clock,
+  MoreHorizontal,
+  Timer,
 } from 'lucide-react';
 
 /* A nightly is `2.19.1-nightly.<stamp>.g<sha>`: far wider than the sidebar, and the
@@ -367,6 +373,20 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const sidebarLayout = useSettingsStore(s => s.sidebarLayout) || 'stacked';
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
   const accountOrder = useSettingsStore(s => s.accountOrder);
+  const setAccountOrder = useSettingsStore(s => s.setAccountOrder);
+  // Customize Sidebar (utils/sidebarCustomize.js). Read through the normalizer: a test or an old
+  // store may hold none of it, and that is the sidebar as it was.
+  const sidebarHiddenRaw = useSettingsStore(s => s.sidebarHidden);
+  const hidden = useMemo(() => normalizeSidebarHidden(sidebarHiddenRaw), [sidebarHiddenRaw]);
+  const shortcutsAt = useSettingsStore(s => s.sidebarShortcutsAt) === 'bottom' ? 'bottom' : 'top';
+  const footerShown = useSettingsStore(s => s.sidebarFooter) !== false;
+  const privacyOn = usePrivacyStore(s => s.enabled);
+  const focusRunning = useFocusStore(s => !!s.endsAt);
+  const portable = usePortableStore(s => !!s.status?.portable);
+  // Edit mode, the More menu's position, and a counter the menu raises to open the focus dialog.
+  const [editing, setEditing] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(null);
+  const [focusSignal, setFocusSignal] = useState(0);
 
   const storedExpanded = useSettingsStore(s => s.expandedFolders);
   const setStoredExpanded = useSettingsStore(s => s.setExpandedFolders);
@@ -725,6 +745,37 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     <span className="sidebar-unified-icon"><Network size={17} aria-hidden="true" /></span>{!collapsed && <span className="sidebar-account-name">{t('insights.title')}</span>}
   </button>;
 
+  // ── Customize Sidebar ──
+  // Moves write the whole saved order (hidden accounts too), with the shown ones re-slotted.
+  const fullOrder = () => getOrderedAccounts(accounts).map(a => a.id);
+  const shownIds = orderedAccounts.map(a => a.id);
+  const moveAccount = (id, delta) => setAccountOrder(moveVisibleAccount(fullOrder(), shownIds, id, delta));
+  const reorderAccounts = ids => setAccountOrder(reorderVisibleAccounts(fullOrder(), ids));
+  const openMoreMenu = event => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setMoreMenu(collapsed ? { top: Math.max(8, rect.top - 8), left: rect.right + 6 } : { top: rect.bottom + 4, left: rect.left });
+  };
+  // The rail has no room to edit in: Customize opens the wide sidebar first.
+  const startCustomizing = () => { if (collapsed) toggleSidebarCollapsed(); setEditing(true); };
+  const stopCustomizing = useCallback(() => setEditing(false), []);
+  const togglePrivacy = () => { if (usePrivacyStore.getState().setEnabled(!privacyOn) === 'premium') onOpenSettings?.('billing'); };
+  const moreMenuUi = <SidebarMoreMenu position={moreMenu} onClose={() => setMoreMenu(null)} footerShown={footerShown}
+    onCustomize={startCustomizing} onStartFocus={() => setFocusSignal(n => n + 1)} privacyOn={privacyOn} onTogglePrivacy={togglePrivacy}
+    theme={theme} onToggleTheme={toggleTheme} onReportBug={onReportBug} onReferFriend={onReferFriend}
+    onDiscord={() => openInBrowser(DISCORD_INVITE).catch(() => {})} onX={() => openInBrowser(X_PROFILE).catch(() => {})} />;
+  const moreButton = glyph => <Button variant="ghost" icon size="sm" onClick={openMoreMenu} title={t('sidebar.more')} aria-label={t('sidebar.more')}
+    aria-haspopup="menu" aria-expanded={!!moreMenu} data-testid="sidebar-more" className={editing ? 'is-active' : undefined}>
+    <MoreHorizontal size={glyph} className={collapsed ? 'text-mail-text-muted' : undefined} />
+  </Button>;
+  // With the bar hidden, the menu's Start focus session opens the same dialog, without its button.
+  const hiddenFocusDialog = !footerShown && <FocusTimerButton trigger={false} openSignal={focusSignal} onUpgrade={() => onOpenSettings?.('billing')} />;
+  // A right click on the sidebar's own background (not on a row) offers Customize too.
+  const onNavContextMenu = event => {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    setMoreMenu({ top: event.clientY, left: event.clientX });
+  };
+
   // --- COLLAPSED SIDEBAR ---
   if (collapsed) {
     return (
@@ -774,7 +825,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           </div>
         )}
 
-        <div className="w-full py-2 flex justify-center shrink-0">
+        {!hidden.scheduled && <div className="w-full py-2 flex justify-center shrink-0">
           <button
             type="button"
             data-testid="sidebar-scheduled-btn-collapsed"
@@ -790,12 +841,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
               </span>
             )}
           </button>
-        </div>
+        </div>}
 
-        <div className="w-full py-2 border-b border-mail-border flex justify-center shrink-0">{insightsEntry}</div>
+        {!hidden.insights && <div className="w-full py-2 border-b border-mail-border flex justify-center shrink-0">{insightsEntry}</div>}
 
         {/* Account icons */}
-        <SidebarViews collapsed onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
+        <SidebarViews collapsed hidden={hidden} onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
         <div className="sidebar-collapsed-accounts w-full py-2 border-b border-mail-border flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto">
           <AccountSections compact sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup} renderAccount={account => (
             <div
@@ -853,7 +904,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
 
         {/* Footer icons */}
         <div className="w-full py-2 border-t border-mail-border flex flex-col items-center gap-0.5 shrink-0">
-          <Button variant="ghost" icon size="sm"
+          {footerShown && <Button variant="ghost" icon size="sm"
             onClick={toggleTheme}
             title={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}
           >
@@ -862,7 +913,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             ) : (
               <Moon size={15} className="text-mail-text-muted" />
             )}
-          </Button>
+          </Button>}
           <Button variant="ghost" icon size="sm"
             onClick={refreshCurrentView}
             title={t('sidebar.refreshEmails')}
@@ -878,8 +929,13 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           >
             <Settings size={15} className="text-mail-text-muted" />
           </Button>
-          <FocusTimerButton collapsed onUpgrade={() => onOpenSettings('billing')} />
-          <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />
+          {moreButton(15)}
+          {footerShown && <FocusTimerButton collapsed onUpgrade={() => onOpenSettings('billing')} />}
+          {!footerShown && focusRunning && <span className="p-2" title={t('sidebar.customize.focusRunning')} data-testid="sidebar-chip-focus">
+            <Timer size={15} className="text-mail-accent-text" aria-label={t('sidebar.customize.focusRunning')} />
+          </span>}
+          {(footerShown || privacyOn) && <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />}
+          {footerShown && <>
           <Button variant="ghost" icon size="sm"
             onClick={onReportBug}
             title={t('sidebar.reportABug')}
@@ -904,7 +960,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           >
             <span className="text-mail-text-muted"><XLogo size={13} /></span>
           </Button>
-          {totalEmails > 0 && (
+          </>}
+          {totalEmails > 0 && (footerShown || loading || cacheFilling) && (
             <div
               className="p-2"
               title={cacheFilling
@@ -923,6 +980,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         {errorModal}
         {hoverBubble}
         {folderOpsUi}
+        {moreMenuUi}
+        {hiddenFocusDialog}
         {showScheduled && <ScheduledFolderModal onClose={() => setShowScheduled(false)} onOpenSettings={openSettingsFromScheduled} />}
       </div>
     );
@@ -1029,6 +1088,26 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const shownAccountLabel = (unifiedGroup || (!unifiedInbox && activeAccount)) ? pa(selectedAccountLabel, 'name') : selectedAccountLabel;
   const shownAccountEmail = pa(activeAccount?.email, 'email');
 
+  // Scheduled, Insights, then Views with Notes to Self and Contacts: above the accounts, or below
+  // everything else (a Fragment, so the default DOM and the split layout's flex children stay as they were).
+  const shortcutsBlock = <>
+    {!hidden.scheduled && <button
+      type="button"
+      data-testid="sidebar-scheduled-btn"
+      onClick={() => setShowScheduled(true)}
+      className="w-full flex items-center gap-2 px-3 py-2 mx-0 text-sm text-mail-text-muted
+                hover:text-mail-text hover:bg-mail-surface-hover transition-colors rounded-lg"
+    >
+      <Clock size={14} />
+      <span className="flex-1 text-left">{t('scheduled.sidebar.label')}</span>
+      {scheduledPending > 0 && (
+        <span className="text-xs text-mail-text-muted">{scheduledPending}</span>
+      )}
+    </button>}
+    {!hidden.insights && insightsEntry}
+    <SidebarViews hidden={hidden} onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
+  </>;
+
   return (
     <div className="mail-sidebar w-64 h-full bg-mail-surface border-r border-mail-border flex flex-col relative" data-sidebar-density={sidebarDensity}>
       <div data-tauri-drag-region data-testid="sidebar-header" className="sidebar-header">
@@ -1039,6 +1118,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           <Button variant="ghost" icon size="sm" onClick={refreshCurrentView} title={t('sidebar.refreshEmails')}>
             <RefreshCw size={16} className={loading || loadingMore || manualRefreshSpinning ? 'animate-spin' : ''} />
           </Button>
+          {moreButton(16)}
           <Button variant="ghost" icon size="sm" onClick={onOpenSettings} title={t('sidebar.settings')} aria-label={t('sidebar.settings')} data-testid="open-settings">
             <Settings size={16} />
           </Button>
@@ -1048,8 +1128,28 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </div>
       </div>
 
-      {/* Compose Button */}
-      <div className="sidebar-compose px-3 pt-3 pb-2">
+      {!footerShown && <SidebarStatusChips items={[
+        focusRunning && <span key="focus" className="sidebar-status-chip" data-testid="sidebar-chip-focus">
+          <Timer size={12} aria-hidden="true" />{t('sidebar.customize.focusRunning')}
+        </span>,
+        privacyOn && <span key="privacy" className="sidebar-status-chip sidebar-status-chip-button">
+          <PrivacyModeButton onUpgrade={() => onOpenSettings?.('billing')} />{t('privacy.title')}
+        </span>,
+        portable && <PortableBadge key="portable" onClick={() => onOpenSettings?.('portable')} />,
+        totalEmails > 0 && cacheFilling && <div key="fill" className="sidebar-status-fill">
+          <div className="sidebar-mail-count">
+            <HardDrive size={12} />
+            <span className="sidebar-mail-count-label">{t('sidebar.emailsDownloaded', { cachedCount: formatCount(cachedCount), totalEmails: formatCount(totalEmails) })}</span>
+            <RefreshCw size={10} className="sidebar-mail-count-spin animate-spin text-mail-accent-text" />
+          </div>
+          <div className="sidebar-fill-track" role="progressbar" aria-valuemin={0} aria-valuemax={totalEmails} aria-valuenow={Math.min(cachedCount, totalEmails)}>
+            <div className="sidebar-fill-bar" style={{ width: `${Math.min(100, (cachedCount / totalEmails) * 100)}%` }} />
+          </div>
+        </div>,
+      ]} />}
+
+      {/* Compose Button, or while customizing the bar that explains it and closes it */}
+      {editing ? <SidebarEditBar onDone={stopCustomizing} /> : <div className="sidebar-compose px-3 pt-3 pb-2">
         <button
           onClick={onCompose}
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5
@@ -1059,24 +1159,18 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           <PenSquare size={18} />
           {t('sidebar.compose')}
         </button>
-      </div>
+      </div>}
 
-      <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-layout={sidebarLayout}>
-        <button
-          type="button"
-          data-testid="sidebar-scheduled-btn"
-          onClick={() => setShowScheduled(true)}
-          className="w-full flex items-center gap-2 px-3 py-2 mx-0 text-sm text-mail-text-muted
-                    hover:text-mail-text hover:bg-mail-surface-hover transition-colors rounded-lg"
-        >
-          <Clock size={14} />
-          <span className="flex-1 text-left">{t('scheduled.sidebar.label')}</span>
-          {scheduledPending > 0 && (
-            <span className="text-xs text-mail-text-muted">{scheduledPending}</span>
-          )}
-        </button>
-        {insightsEntry}
-        <SidebarViews onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
+      {editing ? <div className="sidebar-navigation-scroll sidebar-edit-scroll">
+        <SidebarEditPanel accounts={orderedAccounts.map(account => ({
+          id: account.id, email: account.email, label: displayNames[account.id] || account.name || account.email,
+          color: getAccountColor(accountColors, account), initial: getAccountInitial(account, displayNames[account.id]),
+        }))} onMove={moveAccount} onReorder={reorderAccounts}
+          hidden={hidden} onToggleHidden={useSettingsStore.getState().setSidebarHidden}
+          shortcutsAt={shortcutsAt} onShortcutsAt={useSettingsStore.getState().setSidebarShortcutsAt}
+          footer={footerShown} onToggleFooter={useSettingsStore.getState().setSidebarFooter} />
+      </div> : <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-layout={sidebarLayout} onContextMenu={onNavContextMenu}>
+        {shortcutsAt === 'top' && shortcutsBlock}
         <section className={`sidebar-account-section ${useSwitcher ? 'sidebar-switcher-section' : ''}`} aria-label={t('workspace.accounts')}>
           {useSwitcher ? <>
             <div className="sidebar-section-heading"><h2>{t('workspace.accounts')}</h2>
@@ -1128,12 +1222,13 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </section>
 
         {!nested && renderFolderSelector(true)}
-      </div>
+        {shortcutsAt === 'bottom' && shortcutsBlock}
+      </div>}
       {chooserPosition && useSwitcher && <AccountChooser position={chooserPosition} onClose={closeChooser}
         sections={sections} displayNames={displayNames}
         renderAccount={renderAccount} unifiedRow={renderUnifiedRow(true)} onAddAccount={onAddAccount} groupNav={groupNav} />}
 
-      <div className="sidebar-footer">
+      {footerShown && !editing && <div className="sidebar-footer">
         <FocusTimerButton onUpgrade={() => onOpenSettings('billing')} />
         <div className="sidebar-footer-actions">
           <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />
@@ -1165,11 +1260,13 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           </div>
           <PortableBadge onClick={() => onOpenSettings?.('portable')} />
         </div>
-      </div>
+      </div>}
 
       {errorModal}
       {hoverBubble}
       {folderOpsUi}
+      {moreMenuUi}
+      {hiddenFocusDialog}
       {showScheduled && <ScheduledFolderModal onClose={() => setShowScheduled(false)} onOpenSettings={openSettingsFromScheduled} />}
     </div>
   );

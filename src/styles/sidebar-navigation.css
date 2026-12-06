@@ -205,3 +205,34 @@
 .sidebar-find-row { display: flex; flex-shrink: 0; align-items: flex-start; gap: 4px; }
 .sidebar-find-row .sidebar-find-field { flex: 1; }
 .sidebar-find-row > button { margin-top: 3px; flex-shrink: 0; }
+
+/* Customize Sidebar (sidebar/SidebarCustomize.jsx): the More menu's rules, edit mode, and the chip
+   row that keeps live state on screen once the bottom bar is hidden. */
+.sidebar-menu-separator { height: 1px; margin: 4px 0; background: var(--mail-border); }
+.sidebar-header-tools .is-active { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
+.sidebar-edit-bar { display: flex; align-items: center; gap: 8px; margin: 12px 12px 4px; padding: 8px 10px; border-radius: 8px; background: var(--mail-accent-tint); color: var(--mail-text-on-tint, var(--mail-text)); font-size: 12px; line-height: 1.4; }
+.sidebar-edit-bar > span { flex: 1; min-width: 0; }
+.sidebar-edit-panel { display: flex; flex-direction: column; gap: 4px; }
+.sidebar-edit-group { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.sidebar-edit-position.segmented-choice { display: flex; column-gap: 0; border: 1px solid var(--mail-border-strong); border-radius: 7px; overflow: hidden; margin: 0 4px; }
+.sidebar-edit-position.segmented-choice > button { flex: 1; min-height: 28px; padding: 4px 6px; font-size: 12px; border-bottom: 0; }
+.sidebar-edit-position.segmented-choice > button[aria-checked="true"] { background: var(--mail-accent-tint); color: var(--mail-text); }
+.sidebar-edit-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 7px; color: var(--mail-text-muted); font-size: 13px; }
+.sidebar-edit-row.is-hidden { opacity: 0.5; }
+.sidebar-edit-row.is-hidden .sidebar-edit-name { text-decoration: line-through; }
+.sidebar-edit-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sidebar-edit-eye { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 6px; color: var(--mail-text-muted); }
+.sidebar-edit-eye:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
+.sidebar-edit-eye:focus-visible, .sidebar-edit-arrows > button:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
+.sidebar-edit-account { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; min-height: 40px; padding-right: 2px; color: var(--mail-text); font-size: 13px; }
+.sidebar-edit-arrows { display: flex; flex-direction: column; flex-shrink: 0; }
+.sidebar-edit-arrows > button { display: grid; place-items: center; width: 24px; height: 18px; border-radius: 4px; color: var(--mail-text-muted); }
+.sidebar-edit-arrows > button:hover:not(:disabled) { color: var(--mail-text); background: var(--mail-surface-hover); }
+.sidebar-edit-arrows > button:disabled { opacity: 0.3; }
+.sidebar-status-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 4px; color: var(--mail-text-muted); font-size: 11px; line-height: 1.4; }
+.sidebar-status-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--mail-accent-tint); color: var(--mail-text-on-tint, var(--mail-text)); }
+.sidebar-status-chip-button { padding-left: 0; }
+.sidebar-status-chip-button > button { min-width: 22px; min-height: 22px; padding: 2px; }
+.sidebar-status-fill { flex-basis: 100%; }
+.sidebar-items-choices { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.sidebar-items-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--mail-text); }

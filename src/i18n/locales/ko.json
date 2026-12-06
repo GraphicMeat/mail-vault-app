@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "작업 찾기",
   "quickActions.noActionMatch": "검색과 일치하는 작업이 없습니다.",
   "quickActions.sameLook": "행, 선택 막대, 읽기 화면에 같은 모양 사용",
-  "settings.text.googleFontsTracking": "글꼴을 다운로드하면 Google에 연결됩니다. Google은 IP 주소와 다운로드 시각을 볼 수 있으며 이를 사용해 사용자를 추적할 수 있습니다. 기본 제공 글꼴은 Google에 연결하지 않습니다."
+  "settings.text.googleFontsTracking": "글꼴을 다운로드하면 Google에 연결됩니다. Google은 IP 주소와 다운로드 시각을 볼 수 있으며 이를 사용해 사용자를 추적할 수 있습니다. 기본 제공 글꼴은 Google에 연결하지 않습니다.",
+  "sidebar.more": "더 보기",
+  "sidebar.customize.open": "사이드바 맞춤 설정…",
+  "sidebar.customize.hint": "계정을 끌거나 화살표를 사용하세요. 눈 아이콘으로 항목을 숨깁니다.",
+  "sidebar.customize.hide": "{{name}} 숨기기",
+  "sidebar.customize.show": "{{name}} 표시",
+  "sidebar.customize.moveUp": "{{name}} 위로 이동",
+  "sidebar.customize.moveDown": "{{name}} 아래로 이동",
+  "sidebar.customize.position": "바로가기 위치",
+  "sidebar.customize.above": "계정 위",
+  "sidebar.customize.below": "계정 아래",
+  "sidebar.customize.shortcuts": "바로가기",
+  "sidebar.customize.bottomBarHeading": "하단 막대",
+  "sidebar.customize.bottomBar": "집중 세션 및 도구 모음",
+  "sidebar.customize.focusRunning": "집중 세션 진행 중",
+  "sidebar.menu.startFocus": "집중 세션 시작",
+  "workspace.sidebarItems": "사이드바 항목",
+  "workspace.sidebarItemsHint": "사이드바에 표시할 항목과 위치입니다. 사이드바의 더 보기 메뉴에서도 같은 설정을 할 수 있습니다."
 }

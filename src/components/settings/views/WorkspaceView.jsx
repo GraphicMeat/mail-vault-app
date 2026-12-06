@@ -9,8 +9,10 @@ import React, { useId } from 'react';
 import { Check, Columns, Rows } from 'lucide-react';
 import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
-import { SidebarLayoutPreview, WorkspacePreviewView } from './PreviewViews';
+import { SidebarItemsPreview, SidebarLayoutPreview, WorkspacePreviewView } from './PreviewViews';
 import { SIDEBAR_LAYOUTS } from '../../../utils/sidebarLayouts';
+import { SIDEBAR_SHORTCUTS, normalizeSidebarHidden } from '../../../utils/sidebarCustomize';
+import { SHORTCUT_LABELS } from '../../sidebar/sidebarShortcutLabels';
 import { useT } from './viewContext';
 
 const PREVIEW_LINE_CHOICES = [[0, 'listPreview.off'], [1, 'listPreview.one'], [2, 'listPreview.two'], [3, 'listPreview.three']];
@@ -21,6 +23,8 @@ const GROUPS = [
   { key: 'layoutMode', titleKey: 'workspace.readingPane', chatDisables: true,
     options: [['three-column', 'besideList', 'besideListHint', Columns], ['two-column', 'belowList', 'belowListHint', Rows]] },
   { key: 'sidebarLayout', titleKey: 'workspace.sidebarLayout' },
+  // Customize Sidebar's choices, reachable without its menu: each shortcut, where they sit, the bottom bar.
+  { key: 'sidebarItems', titleKey: 'workspace.sidebarItems' },
   { key: 'sidebarDensity', titleKey: 'workspace.sidebarDensity',
     options: [['comfortable', 'sidebarDensityComfortable', 'sidebarDensityComfortableHint'], ['compact', 'sidebarDensityCompact', 'sidebarDensityCompactHint']] },
   // The message list's rows, the same two choices beside the sidebar's, then their preview lines.
@@ -37,6 +41,34 @@ const GROUPS = [
     options: [['compact', 'twoLineRows', 'twoLineRowsHint'], ['default', 'singleLineRows', 'singleLineRowsHint']] },
 ];
 export const WORKSPACE_ROWS = [...GROUPS.map(group => group.key), 'showMenuBar'];
+
+/**
+ * Settings' side of Customize Sidebar: a switch per shortcut (on: shown), above or below the
+ * accounts, and the bottom bar. `values.sidebarHidden` etc. are the settings store's.
+ */
+function SidebarItemsRow({ values, onChange }) {
+  const t = useT();
+  const hidden = normalizeSidebarHidden(values.sidebarHidden);
+  const at = values.sidebarShortcutsAt === 'bottom' ? 'bottom' : 'top';
+  const footer = values.sidebarFooter !== false;
+  const item = (name, shown, toggle, testId) => <div key={testId} className="sidebar-items-choice">
+    <span>{name}</span>
+    <ToggleSwitch active={shown} label={t(shown ? 'sidebar.customize.hide' : 'sidebar.customize.show', { name })} testId={testId} onClick={toggle} />
+  </div>;
+  return <SettingRow label={t('workspace.sidebarItems')} description={t('workspace.sidebarItemsHint')} className="sidebar-items-setting"
+    preview={<SidebarItemsPreview hidden={hidden} at={at} footer={footer} />}>
+    <div className="sidebar-items-choices" data-testid="sidebar-items">
+      {SIDEBAR_SHORTCUTS.map(key => item(t(SHORTCUT_LABELS[key]), !hidden[key],
+        () => onChange('sidebarHidden', { ...hidden, [key]: !hidden[key] }), `sidebar-item-${key}`))}
+      <div role="group" className="settings-segments" aria-label={t('sidebar.customize.position')}>
+        {[['top', 'sidebar.customize.above'], ['bottom', 'sidebar.customize.below']].map(([value, label]) => (
+          <button type="button" key={value} aria-pressed={at === value} onClick={() => onChange('sidebarShortcutsAt', value)}>{t(label)}</button>
+        ))}
+      </div>
+      {item(t('sidebar.customize.bottomBar'), footer, () => onChange('sidebarFooter', !footer), 'sidebar-item-footer')}
+    </div>
+  </SettingRow>;
+}
 
 /** The hint of the current choice among all of them, stacked: as tall as the longest. */
 function StableHint({ hints, current }) {
@@ -74,6 +106,7 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
             ))}
           </div>
         </SettingRow>;
+        if (key === 'sidebarItems') return <SidebarItemsRow key={key} values={values} onChange={onChange} />;
         return key === 'sidebarLayout' ? (
           <SettingRow key={key} label={t('workspace.sidebarLayout')} className="sidebar-layout-setting">
             <div role="group" className="sidebar-layout-choices">

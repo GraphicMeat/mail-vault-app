@@ -164,3 +164,6 @@
 /* The folder icon choice's sample: a few folders in the chosen colours. */
 .preview-folder-sample { display: grid; gap: 2px; max-width: 220px; padding: 6px 8px; border-radius: 8px; background: var(--mail-surface); }
 .preview-folder-sample-row { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 0.8125rem; color: var(--mail-text); }
+/* Customize Sidebar's sample (SidebarItemsPreview): shortcuts, accounts, and the bottom bar. */
+.sidebar-layout-sample-items .sidebar-layout-sample-scroll { overflow: hidden; }
+.sidebar-layout-sample-footer { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-top: auto; padding: 6px 10px; border-top: 1px solid var(--mail-border); color: var(--mail-text-muted); }

@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "Aktion suchen",
   "quickActions.noActionMatch": "Keine Aktion passt zu deiner Suche.",
   "quickActions.sameLook": "Gleiches Aussehen für Zeilen, Auswahlleiste und Leseansicht",
-  "settings.text.googleFontsTracking": "Beim Herunterladen einer Schrift wird eine Verbindung zu Google hergestellt. Google sieht deine IP-Adresse und den Zeitpunkt des Downloads und kann dich damit verfolgen. Die mitgelieferten Schriften verbinden sich nie mit Google."
+  "settings.text.googleFontsTracking": "Beim Herunterladen einer Schrift wird eine Verbindung zu Google hergestellt. Google sieht deine IP-Adresse und den Zeitpunkt des Downloads und kann dich damit verfolgen. Die mitgelieferten Schriften verbinden sich nie mit Google.",
+  "sidebar.more": "Mehr",
+  "sidebar.customize.open": "Seitenleiste anpassen…",
+  "sidebar.customize.hint": "Konten ziehen oder die Pfeile nutzen. Das Auge blendet einen Eintrag aus.",
+  "sidebar.customize.hide": "{{name}} ausblenden",
+  "sidebar.customize.show": "{{name}} einblenden",
+  "sidebar.customize.moveUp": "{{name}} nach oben",
+  "sidebar.customize.moveDown": "{{name}} nach unten",
+  "sidebar.customize.position": "Position der Verknüpfungen",
+  "sidebar.customize.above": "Über den Konten",
+  "sidebar.customize.below": "Unter den Konten",
+  "sidebar.customize.shortcuts": "Verknüpfungen",
+  "sidebar.customize.bottomBarHeading": "Untere Leiste",
+  "sidebar.customize.bottomBar": "Fokussitzung & Werkzeugleiste",
+  "sidebar.customize.focusRunning": "Fokussitzung läuft",
+  "sidebar.menu.startFocus": "Fokussitzung starten",
+  "workspace.sidebarItems": "Einträge der Seitenleiste",
+  "workspace.sidebarItemsHint": "Was die Seitenleiste zeigt und wo. Das Menü „Mehr“ der Seitenleiste bietet dieselbe Auswahl."
 }

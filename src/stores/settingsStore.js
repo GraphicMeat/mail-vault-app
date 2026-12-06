@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { SIDEBAR_LAYOUTS } from '../utils/sidebarLayouts';
+import { SIDEBAR_SHORTCUTS, normalizeSidebarHidden, normalizeShortcutsAt } from '../utils/sidebarCustomize';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
 import { daemonCall } from '../services/daemonClient';
@@ -194,6 +195,9 @@ export const _mergePersistedSettings = (persisted, current) => ({
   },
   sidebarLayout: normalizeSidebarLayout(persisted?.sidebarLayout ?? current.sidebarLayout),
   sidebarDensity: normalizeSidebarDensity(persisted?.sidebarDensity ?? current.sidebarDensity),
+  sidebarHidden: normalizeSidebarHidden(persisted?.sidebarHidden ?? current.sidebarHidden),
+  sidebarShortcutsAt: normalizeShortcutsAt(persisted?.sidebarShortcutsAt ?? current.sidebarShortcutsAt),
+  sidebarFooter: (persisted?.sidebarFooter ?? current.sidebarFooter) !== false,
   listDensity: normalizeListDensity(persisted?.listDensity ?? current.listDensity),
   sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(persisted?.sidebarBackupStatusLocation ?? current.sidebarBackupStatusLocation),
   emailListView: normalizeEmailListView(persisted?.emailListView ?? current.emailListView),
@@ -632,6 +636,11 @@ export const useSettingsStore = create(
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
       sidebarLayout: 'stacked', // 'stacked' | 'split' | 'switcher' | 'nested' (folders under the selected account)
       sidebarDensity: 'comfortable', // 'comfortable' | 'compact' — independent of layout and folder style
+      // Customize Sidebar (utils/sidebarCustomize.js): shortcuts hidden, above or below the
+      // accounts, and the bottom bar. Defaults: the sidebar as it was.
+      sidebarHidden: normalizeSidebarHidden(null),
+      sidebarShortcutsAt: 'top', // 'top' | 'bottom'
+      sidebarFooter: true,
       folderIconStyle: 'colorful', // 'colorful' | 'theme' — a colour per folder role, or the one theme accent
       folderIconColors: {}, // `${accountId}|${path}` -> '#rrggbb', a colour picked for one folder
       sidebarBackupStatusLocation: 'avatar', // 'avatar' | 'row' | 'hidden' — display only; backups keep running
@@ -1430,6 +1439,14 @@ export const useSettingsStore = create(
       setSidebarAccountsRatio: (ratio) => set({ sidebarAccountsRatio: Math.max(0.1, Math.min(0.85, ratio)) }),
       setSidebarStyle: (style) => set({ sidebarStyle: style === 'tagcloud' ? 'tagcloud' : 'list' }),
       setSidebarLayout: (layout) => set({ sidebarLayout: normalizeSidebarLayout(layout) }),
+      // One shortcut (`key`, `hidden`), or the whole map (Settings > Appearance > Layout).
+      setSidebarHidden: (key, hidden) => {
+        if (key && typeof key === 'object') { set({ sidebarHidden: normalizeSidebarHidden(key) }); return; }
+        if (!SIDEBAR_SHORTCUTS.includes(key)) return;
+        set({ sidebarHidden: { ...normalizeSidebarHidden(get().sidebarHidden), [key]: hidden === true } });
+      },
+      setSidebarShortcutsAt: (at) => set({ sidebarShortcutsAt: normalizeShortcutsAt(at) }),
+      setSidebarFooter: (shown) => set({ sidebarFooter: shown !== false }),
       setSidebarDensity: (density) => set({ sidebarDensity: normalizeSidebarDensity(density) }),
       setFolderIconStyle: (style) => set({ folderIconStyle: normalizeFolderIconStyle(style) }),
       // null clears the pick; an invalid colour is ignored, not stored.
@@ -1723,6 +1740,9 @@ export const useSettingsStore = create(
           sidebarStyle: 'list',
           sidebarLayout: 'stacked',
           sidebarDensity: 'comfortable',
+          sidebarHidden: normalizeSidebarHidden(null),
+          sidebarShortcutsAt: 'top',
+          sidebarFooter: true,
           folderIconStyle: 'colorful',
           folderIconColors: {},
           sidebarBackupStatusLocation: 'avatar',

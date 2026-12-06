@@ -4871,5 +4871,22 @@
   "quickActions.findAction": "Buscar una acción",
   "quickActions.noActionMatch": "Ninguna acción coincide con tu búsqueda.",
   "quickActions.sameLook": "Mismo aspecto en filas, barra de selección y lector",
-  "settings.text.googleFontsTracking": "Descargar una fuente conecta con Google, que ve tu dirección IP y el momento de la descarga. Google puede usarlo para rastrearte. Las fuentes incluidas nunca se conectan a Google."
+  "settings.text.googleFontsTracking": "Descargar una fuente conecta con Google, que ve tu dirección IP y el momento de la descarga. Google puede usarlo para rastrearte. Las fuentes incluidas nunca se conectan a Google.",
+  "sidebar.more": "Más",
+  "sidebar.customize.open": "Personalizar barra lateral…",
+  "sidebar.customize.hint": "Arrastra las cuentas o usa las flechas. El ojo oculta un elemento.",
+  "sidebar.customize.hide": "Ocultar {{name}}",
+  "sidebar.customize.show": "Mostrar {{name}}",
+  "sidebar.customize.moveUp": "Subir {{name}}",
+  "sidebar.customize.moveDown": "Bajar {{name}}",
+  "sidebar.customize.position": "Posición de los accesos directos",
+  "sidebar.customize.above": "Encima de las cuentas",
+  "sidebar.customize.below": "Debajo de las cuentas",
+  "sidebar.customize.shortcuts": "Accesos directos",
+  "sidebar.customize.bottomBarHeading": "Barra inferior",
+  "sidebar.customize.bottomBar": "Sesión de concentración y herramientas",
+  "sidebar.customize.focusRunning": "Sesión de concentración activa",
+  "sidebar.menu.startFocus": "Iniciar sesión de concentración",
+  "workspace.sidebarItems": "Elementos de la barra lateral",
+  "workspace.sidebarItemsHint": "Qué muestra la barra lateral y dónde. El menú Más de la barra lateral tiene las mismas opciones."
 }

@@ -14,6 +14,7 @@ import { DesktopViewEnv } from './DesktopViewEnv';
 import { HelpView, OpenLinkButton } from './views/HelpView';
 import { DiscordLogo } from '../ui/BrandGlyphs';
 import { DISCORD_INVITE } from '../../utils/communityLinks';
+import { version } from '../../../package.json';
 
 // ponytail: the native Help menu's three links (src-tauri/src/main.rs), plus the
 // privacy policy. Kept here too because the menu bar is invisible on Windows/Linux
@@ -95,6 +96,10 @@ export function HelpSettings({ onClose, onReportBug }) {
           {t('common.open')}
         </Button>
       ),
+    },
+    {
+      // The sidebar's bottom bar shows the version too, and can be hidden (Customize Sidebar).
+      id: 'version', testid: 'settings-app-version', title: t('sidebar.mailvaultVersion', { version }), subtitle: null, action: null,
     },
     {
       id: 'reset', testid: 'settings-reset-onboarding', title: t('settings.help.resetOnboarding'), subtitle: t('settings.help.showWelcomeScreenAgainNext'),
