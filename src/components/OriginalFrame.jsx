@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Sun, Moon } from 'lucide-react';
 import { useSettingsStore, isTrackerBlockingActive } from '../stores/settingsStore';
-import { useThemeStore, selectTheme, selectCustomKey } from '../stores/themeStore';
+import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { buildEmailIframeHtml, attachEmailIframeAutoSize, emailScriptNonce } from '../utils/emailIframeTemplate';
 import { useBodyScan, refusalHead, remoteAllowed } from '../services/bodyScan';
 import { ExternalContentBar } from './email/ExternalContentBar';
@@ -63,7 +63,7 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   const frameRef = useRef(null);
   const palette = useThemeStore(s => s.palette);
   // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
-  const customKey = useThemeStore(selectCustomKey);
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   // Same gate the reading pane uses (EmailViewer/ChatBubbleView/
   // EmailPreviewFrame): a quoted or popped-out original must not phone home
   // any more than opening the same message in the reader would. Reading the

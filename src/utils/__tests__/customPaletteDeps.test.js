@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 // The Custom palette's email and chat colours are read by palette name (mailChrome.js), so a body
 // memoized on `palette` alone keeps the old colours after an edit while the palette stays `custom`.
 // Every hook dependency list that names the palette must also name the custom colours
-// (`customKey`, themeStore `selectCustomKey`).
+// (`customKey`: the store's `customPalette` while the palette is `custom`).
 const SRC = resolve(process.cwd(), 'src');
 const sources = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
   const path = join(dir, entry.name);

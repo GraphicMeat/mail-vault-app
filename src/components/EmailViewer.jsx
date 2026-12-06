@@ -55,7 +55,7 @@ import { viewportShift } from '../hooks/useViewportShift';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useSearchStore } from '../stores/searchStore';
 import { useAltBodyRenderer, useActiveBodyRenderer } from './email/bodyRendererRegistry';
-import { useThemeStore, selectTheme, selectCustomKey } from '../stores/themeStore';
+import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { buildEmailIframeHtml, getEmailBodyContent, getContextMenuColors, attachEmailIframeAutoSize, emailScriptNonce } from '../utils/emailIframeTemplate';
 import { getDarkReaderInlineScripts } from '../utils/darkReaderInject';
 import { inlineImageAt, canOpenImage, openImageFromMail, saveImageFromMail } from '../utils/emailImages';
@@ -124,7 +124,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
   // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
-  const customKey = useThemeStore(selectCustomKey);
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   // The social export's app shot can ask for a mail theme over the reader's own.
   const captureMailTheme = useThemeStore(s => s.captureMailTheme);
   // Default email theme: user preference ('light'|'dark') or follow app theme.

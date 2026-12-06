@@ -38,7 +38,7 @@ import { getQuoteFoldingScript, getSignatureFoldingScript } from '../utils/ifram
 import { splitQuotedContent } from '../utils/quoteFolding';
 import { splitSignature } from '../utils/signatureFolding';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useThemeStore, selectTheme, selectCustomKey } from '../stores/themeStore';
+import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { LINK_ALERT_STYLE, refusalHead } from '../services/bodyScan';
 import { ExternalContentBar } from './email/ExternalContentBar';
 import { linkifyHtml } from '../utils/linkify';
@@ -399,7 +399,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const theme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
   // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
-  const customKey = useThemeStore(selectCustomKey);
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
 

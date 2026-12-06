@@ -7,7 +7,7 @@ import { resolveEmailLocation, emailScopeKey, selectionKey, inLocalFolder } from
 import { isRowArchived } from '../../utils/quickActionFacts';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { useThemeStore, selectTheme, selectCustomKey } from '../../stores/themeStore';
+import { useThemeStore, selectTheme } from '../../stores/themeStore';
 import { getEmailColors } from '../../utils/mailChrome';
 import { getDarkReaderInlineScripts } from '../../utils/darkReaderInject';
 import { formatDateTime } from '../../utils/dateFormat';
@@ -86,7 +86,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
   // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
-  const customKey = useThemeStore(selectCustomKey);
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   const emailViewerTheme = useSettingsStore(s => s.emailViewerTheme);
   const [themeOverride, setThemeOverride] = useState(null);
   const theme = themeOverride ?? (emailViewerTheme === 'system' ? appTheme : emailViewerTheme);

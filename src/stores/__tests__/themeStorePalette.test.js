@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useThemeStore, PALETTES, selectCustomKey } from '../themeStore';
+import { useThemeStore, PALETTES } from '../themeStore';
 import { DEFAULT_CUSTOM_PALETTE } from '../../utils/customPalette';
 import { getEmailColors } from '../../utils/mailChrome';
 
@@ -62,8 +62,6 @@ describe('themeStore custom palette', () => {
     useThemeStore.getState().replaceCustomPalette({ dark: { seed: { bg: '#0c1d2e', text: '#eeeeee', accent: '#abcdef' }, over: {} } });
     stop();
     expect(seen).toBe('#0c1d2e');
-    expect(selectCustomKey({ palette: 'custom', customPalette: 'x' })).toBe('x');
-    expect(selectCustomKey({ palette: 'slate', customPalette: 'x' })).toBeNull();
   });
 
   it('normalizes a saved custom palette on rehydrate', () => {
