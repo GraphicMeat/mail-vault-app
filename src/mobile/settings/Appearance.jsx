@@ -68,15 +68,28 @@ function ColorScheme({ save }) {
   const palette = PALETTES.includes(prefs.palette) ? prefs.palette : 'indigo';
   // The editor draws from this at once; the engine gets it once the changes pause.
   const [custom, setCustom] = useState(() => normalizeCustomPalette(prefs.customPalette));
+  // The colours not written yet, and the latest writer: leaving the page writes them (as DateTime does).
+  const timer = useRef(null);
   const pending = useRef(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = null;
+    const value = pending.current;
+    if (!value) return;
+    pending.current = null;
+    saveRef.current({ customPalette: value });
+  }, []);
   useEffect(() => { if (!pending.current) setCustom(normalizeCustomPalette(prefs.customPalette)); }, [prefs.customPalette]);
-  useEffect(() => () => clearTimeout(pending.current), []);
+  useEffect(() => flush, [flush]);
   const changeCustom = (mode, entry) => {
     const next = normalizeCustomPalette({ ...custom, [mode]: entry });
     setCustom(next);
     applyCustomPalette(next);
-    clearTimeout(pending.current);
-    pending.current = setTimeout(() => { pending.current = null; save({ customPalette: next }); }, CUSTOM_SAVE_MS);
+    pending.current = next;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, CUSTOM_SAVE_MS);
   };
   return (
     <ColorSchemeView themes={THEMES} theme={prefs.theme} systemTheme={light ? 'light' : 'dark'} onTheme={(theme) => save({ theme })}

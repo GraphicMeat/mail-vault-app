@@ -148,3 +148,17 @@ describe('custom date pattern', () => {
     }
   });
 });
+
+describe('custom palette colours', () => {
+  it('a colour changed just before leaving the page is written', async () => {
+    useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, palette: 'custom' } });
+    const { unmount } = render(<Appearance section="colors" />);
+    const hex = screen.getByRole('textbox', { name: t('settings.colors.hexOf', { name: t('settings.colors.seedBg') }) });
+    fireEvent.change(hex, { target: { value: '#202830' } });
+    unmount();
+    await flush();
+    const writes = sets().filter(p => 'customPalette' in p);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].customPalette.dark.seed.bg).toBe('#202830');
+  });
+});
