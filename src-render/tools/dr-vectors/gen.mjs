@@ -66,7 +66,11 @@ globalThis.document = {
 };
 const m = await import(pathToFileURL(bundle).href);
 
-const PALETTES = { indigo: ['#0a0a12', '#e8e8ef'], graphite: ['#121313', '#edece7'], teal: ['#0a1517', '#e6f1f2'] };
+const PALETTES = {
+  indigo: ['#0a0a12', '#e8e8ef'], graphite: ['#121313', '#edece7'], teal: ['#0a1517', '#e6f1f2'],
+  mono: ['#111111', '#ececec'], slate: ['#101317', '#e6e9ee'], stone: ['#141311', '#ece8e2'],
+  sage: ['#121411', '#e7ebe4'], clay: ['#151312', '#eee7e4'],
+};
 const themes = {};
 for (const [name, [bg, fg]] of Object.entries(PALETTES)) {
   themes[name] = { ...m.DEFAULT_THEME, darkSchemeBackgroundColor: bg, darkSchemeTextColor: fg, brightness: 100, contrast: 100, sepia: 0 };
