@@ -21,7 +21,7 @@ import { useMailFonts } from '../../hooks/useMailFonts';
 import { splitQuotedContent } from '../../utils/quoteFolding';
 import { splitSignature, hashSignature } from '../../utils/signatureFolding';
 import { useSettingsStore, isTrackerBlockingActive } from '../../stores/settingsStore';
-import { useThemeStore, selectTheme } from '../../stores/themeStore';
+import { useThemeStore, selectTheme, selectCustomKey } from '../../stores/themeStore';
 import { buildEmailIframeHtml, getEmailBodyContent, attachEmailIframeAutoSize, emailScriptNonce } from '../../utils/emailIframeTemplate';
 import { attachImageGestures } from '../../utils/emailImageGestures';
 import { getDarkReaderInlineScripts } from '../../utils/darkReaderInject';
@@ -99,6 +99,8 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
   const [sigExpanded, setSigExpanded] = useState(false);
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(selectCustomKey);
   const theme = effectiveTheme ?? appTheme;
   const isDark = theme === 'dark';
   const emailColors = getEmailColors(theme, palette);
@@ -158,7 +160,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
       privacy: privacyOn,
     });
     return { iframeContent: html, altBody: renderedBody, altIndicator: indicatorStyle, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary };
-  }, [loadedEmail?.html, bodyScan, signatureDisplay, theme, palette, privacyOn]);
+  }, [loadedEmail?.html, bodyScan, signatureDisplay, theme, palette, customKey, privacyOn]);
 
   // Privacy masking first: it must run on `load` before the search highlight.
   // The loaded body may carry no headers: the row's parties go in too (as ChatBubbleView merges).

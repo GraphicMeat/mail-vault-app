@@ -7,6 +7,10 @@ import { applyCustomPalette, normalizeCustomPalette } from '../utils/customPalet
 // social export shooting the app in the other theme) or the real theme.
 export const selectTheme = (s) => s.captureTheme ?? s.theme;
 
+// What an email or chat body must rebuild on besides the palette name: the Custom palette's
+// colours while it is the one picked (mailChrome reads them by name), else nothing.
+export const selectCustomKey = (s) => (s.palette === 'custom' ? s.customPalette : null);
+
 // Every desk palette, in the order the pickers show them. Graphite stays the
 // default; Teal and the muted greys (Mono, Slate, Stone, Sage, Clay) are extra
 // sets, not replacements. Custom is the person's own colours (utils/customPalette.js).
@@ -61,15 +65,16 @@ export const useThemeStore = create(
       setCustomPalette: (mode, entry) => {
         if (mode !== 'dark' && mode !== 'light') return;
         const customPalette = normalizeCustomPalette({ ...get().customPalette, [mode]: entry });
-        set({ customPalette });
+        // Applied first: subscribers rebuild email bodies from the colours mailChrome holds.
         applyCustomPalette(customPalette);
+        set({ customPalette });
       },
 
       /** Both themes at once: another window's change, relayed. */
       replaceCustomPalette: (value) => {
         const customPalette = normalizeCustomPalette(value);
-        set({ customPalette });
         applyCustomPalette(customPalette);
+        set({ customPalette });
       },
       
       initTheme: () => {

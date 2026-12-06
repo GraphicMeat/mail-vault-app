@@ -295,7 +295,7 @@ function App() {
         accountMailboxes: Object.fromEntries((state.accounts || []).map(account => [account.id,
           getAccountCacheMailboxes(account.id) || (account.id === state.activeAccountId ? state.mailboxes : [])])),
         settings: Object.fromEntries(Object.entries(useSettingsStore.getState()).filter(([, value]) => typeof value !== 'function')),
-        theme: { theme: useThemeStore.getState().theme, palette: useThemeStore.getState().palette },
+        theme: { theme: useThemeStore.getState().theme, palette: useThemeStore.getState().palette, customPalette: useThemeStore.getState().customPalette },
         quickActionScope: currentQuickActionScopeSnapshot(),
         // Mail renders here: Network Activity's remote-images line reads this window's count.
         remoteImages: useNetActivityStore.getState().remoteImages,

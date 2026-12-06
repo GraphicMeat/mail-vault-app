@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { AnimatePresence } from 'framer-motion';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useThemeStore } from '../../stores/themeStore';
 import { AddressText } from '../../components/email/AddressText';
 import { maskString } from '../../utils/privacy/piiDetector';
 import { emailKey } from '../../stores/slices/unifiedHelpers';
@@ -45,6 +46,8 @@ const BlitzBody = forwardRef(function BlitzBody(props, ref) {
   const tilesRef = useRef(null);
   // The surface's theme: bubble and preview never draw dark. Feeds the pre-pass deps (theme?.dark / palette) and the tiles.
   const theme = ALWAYS_LIGHT.has(surface) && props.theme?.dark ? { ...props.theme, dark: false } : props.theme;
+  // The Custom palette's colours, which the pre-pass's dark poles come from like the palette's own.
+  const customKey = useThemeStore(s => (theme?.palette === 'custom' ? s.customPalette : null));
 
   // The gate: nothing is pre-passed or opened until this wrapper has a real width (a hidden pane, a bubble
   // mid-layout) and, on the lazy surfaces, is near the viewport. Boolean state, so a resize re-renders only at the threshold.
@@ -156,7 +159,7 @@ const BlitzBody = forwardRef(function BlitzBody(props, ref) {
       })
       .catch(err => { console.error('[blitz] pre-pass failed; the body stays hidden', err); if (live) setPrepassed(null); });
     return () => { live = false; };
-  }, [key, bodyHtml, documentHtml, indicatorCss, theme?.tableMode, theme?.dark, theme?.palette, props.signatureDisplay, props.foldQuotes, query, priv.active, priv.dict, priv.hold, gateOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, bodyHtml, documentHtml, indicatorCss, theme?.tableMode, theme?.dark, theme?.palette, customKey, props.signatureDisplay, props.foldQuotes, query, priv.active, priv.dict, priv.hold, gateOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useBlitzMailFonts({ families: pendingFonts?.key === key ? pendingFonts.list : [], messageKey: key });
 

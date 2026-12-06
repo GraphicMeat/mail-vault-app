@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useThemeStore, PALETTES } from '../themeStore';
+import { useThemeStore, PALETTES, selectCustomKey } from '../themeStore';
 import { DEFAULT_CUSTOM_PALETTE } from '../../utils/customPalette';
+import { getEmailColors } from '../../utils/mailChrome';
 
 const attr = () => document.documentElement.getAttribute('data-palette');
 
@@ -52,6 +53,17 @@ describe('themeStore custom palette', () => {
     useThemeStore.getState().setPalette('custom');
     expect(attr()).toBe('custom');
     expect(document.getElementById('mv-custom-palette').textContent).toContain('--mail-bg: #112233');
+  });
+
+  it('applies new custom colours before any subscriber hears of the change', () => {
+    let seen = null;
+    const stop = useThemeStore.subscribe(() => { seen = getEmailColors('dark', 'custom').background; });
+    useThemeStore.getState().setCustomPalette('dark', { seed: { bg: '#0a1b2c', text: '#eeeeee', accent: '#abcdef' }, over: {} });
+    useThemeStore.getState().replaceCustomPalette({ dark: { seed: { bg: '#0c1d2e', text: '#eeeeee', accent: '#abcdef' }, over: {} } });
+    stop();
+    expect(seen).toBe('#0c1d2e');
+    expect(selectCustomKey({ palette: 'custom', customPalette: 'x' })).toBe('x');
+    expect(selectCustomKey({ palette: 'slate', customPalette: 'x' })).toBeNull();
   });
 
   it('normalizes a saved custom palette on rehydrate', () => {

@@ -55,7 +55,7 @@ import { viewportShift } from '../hooks/useViewportShift';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useSearchStore } from '../stores/searchStore';
 import { useAltBodyRenderer, useActiveBodyRenderer } from './email/bodyRendererRegistry';
-import { useThemeStore, selectTheme } from '../stores/themeStore';
+import { useThemeStore, selectTheme, selectCustomKey } from '../stores/themeStore';
 import { buildEmailIframeHtml, getEmailBodyContent, getContextMenuColors, attachEmailIframeAutoSize, emailScriptNonce } from '../utils/emailIframeTemplate';
 import { getDarkReaderInlineScripts } from '../utils/darkReaderInject';
 import { inlineImageAt, canOpenImage, openImageFromMail, saveImageFromMail } from '../utils/emailImages';
@@ -123,6 +123,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const searchQueryForHighlight = useSearchStore(s => (s.searchActive ? s.searchQuery : ''));
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(selectCustomKey);
   // The social export's app shot can ask for a mail theme over the reader's own.
   const captureMailTheme = useThemeStore(s => s.captureMailTheme);
   // Default email theme: user preference ('light'|'dark') or follow app theme.
@@ -475,7 +477,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       privacy: privacyOn,
     });
     return { iframeContent: html, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary, altBodyHtml: renderedBody, indicatorCss: indicatorStyle };
-  }, [selectedEmail?.html, bodyScan, effectiveEmailTheme, palette, signatureDisplay, privacyOn]);
+  }, [selectedEmail?.html, bodyScan, effectiveEmailTheme, palette, customKey, signatureDisplay, privacyOn]);
 
   // Privacy masking first: it must run on `load` before the search highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: selectedEmail });

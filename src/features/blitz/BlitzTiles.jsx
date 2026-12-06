@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n/index.js';
+import { useThemeStore } from '../../stores/themeStore';
 import { tileUrl, hitRender, serializeRender, foldRender } from './service';
 import { useSurfaceDoc } from './surfaces/useSurfaceDoc';
 import { onDocGone } from './surfaces/docGone';
@@ -108,7 +109,9 @@ const BlitzTiles = forwardRef(function BlitzTiles({ html, theme, onLink, onOpenI
 
   const dark = !!theme?.dark;
   const palette = theme?.palette; // the dark poles come from it: a palette change must reopen the doc
-  const workerTheme = useMemo(() => surfaceWorkerTheme({ dark, palette }, surface), [dark, palette, surface]);
+  // The Custom palette's colours (mailChrome reads them by name): an edit reopens the doc too.
+  const customKey = useThemeStore(s => (palette === 'custom' ? s.customPalette : null));
+  const workerTheme = useMemo(() => surfaceWorkerTheme({ dark, palette }, surface), [dark, palette, customKey, surface]); // eslint-disable-line react-hooks/exhaustive-deps
   // The daemon rejects a width outside 1..4000 css px or a scale outside 0.5..4, which
   // would show the failure view on an ultrawide pane or a zoomed display. The layout
   // below uses the width the daemon answers with (meta.cssWidth), not this request.
@@ -259,7 +262,7 @@ const BlitzTiles = forwardRef(function BlitzTiles({ html, theme, onLink, onOpenI
   // A layout effect: done inside the commit that shows the doc. As a passive effect it could run a
   // task later (a render over the scheduler's slice), after a right-click on the new tiles, and
   // drop that click's menu as stale.
-  useLayoutEffect(() => { menuSeq.current++; setMenu(null); }, [html, doc?.docId, dark, palette]);
+  useLayoutEffect(() => { menuSeq.current++; setMenu(null); }, [html, doc?.docId, dark, palette, customKey]);
 
   const onContextMenu = useCallback((e) => {
     e.preventDefault();

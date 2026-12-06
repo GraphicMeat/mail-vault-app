@@ -7,7 +7,7 @@ import { resolveEmailLocation, emailScopeKey, selectionKey, inLocalFolder } from
 import { isRowArchived } from '../../utils/quickActionFacts';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { useThemeStore, selectTheme } from '../../stores/themeStore';
+import { useThemeStore, selectTheme, selectCustomKey } from '../../stores/themeStore';
 import { getEmailColors } from '../../utils/mailChrome';
 import { getDarkReaderInlineScripts } from '../../utils/darkReaderInject';
 import { formatDateTime } from '../../utils/dateFormat';
@@ -85,6 +85,8 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   const moveButtonRef = useRef(null);
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(selectCustomKey);
   const emailViewerTheme = useSettingsStore(s => s.emailViewerTheme);
   const [themeOverride, setThemeOverride] = useState(null);
   const theme = themeOverride ?? (emailViewerTheme === 'system' ? appTheme : emailViewerTheme);
@@ -253,7 +255,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
     });
   // `email` stays a dep: a new message object rebuilds the srcDoc (fresh nonce, reload), as before the split,
   // so the handler effect below never re-attaches to a document that did not reload.
-  }, [email, frameBodyHtml, fullScan, theme, palette, privacyOn, !!Alt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [email, frameBodyHtml, fullScan, theme, palette, customKey, privacyOn, !!Alt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intercept links and prevent native context menu in full-view iframe
   // The full-view window is a third reader of the same body — the highlight

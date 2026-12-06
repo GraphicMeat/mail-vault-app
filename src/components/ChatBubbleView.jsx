@@ -38,7 +38,7 @@ import { getQuoteFoldingScript, getSignatureFoldingScript } from '../utils/ifram
 import { splitQuotedContent } from '../utils/quoteFolding';
 import { splitSignature } from '../utils/signatureFolding';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useThemeStore, selectTheme } from '../stores/themeStore';
+import { useThemeStore, selectTheme, selectCustomKey } from '../stores/themeStore';
 import { LINK_ALERT_STYLE, refusalHead } from '../services/bodyScan';
 import { ExternalContentBar } from './email/ExternalContentBar';
 import { linkifyHtml } from '../utils/linkify';
@@ -398,6 +398,8 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const privacyOn = usePrivacyFrameGate();
   const theme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(selectCustomKey);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
 
@@ -594,7 +596,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     // Chat bubbles build their own document (transparent bg, per-bubble tint).
     const builtHtml = buildChatBubbleDocument({ bodyHtml: chatScan.html, fromUser, theme, palette, indicatorStyle, privacy: privacyOn, signatureDisplay, refusal: refusalHead(chatScan) });
     return { html: builtHtml, alertLevel: chatScan.maxAlertLevel, trackerSummary: chatScan.summary, scopeKey: chatScopeKey };
-  }, [mergedEmail.html, chatScan, chatScopeKey, fromUser, signatureDisplay, theme, palette, privacyOn]);
+  }, [mergedEmail.html, chatScan, chatScopeKey, fromUser, signatureDisplay, theme, palette, customKey, privacyOn]);
 
   // iframeContent useMemo now returns { html, alertLevel } — extract for srcDoc and alert
   const iframeHtmlContent = iframeContent?.html || '';

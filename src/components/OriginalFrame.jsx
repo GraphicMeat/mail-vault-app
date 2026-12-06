@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Sun, Moon } from 'lucide-react';
 import { useSettingsStore, isTrackerBlockingActive } from '../stores/settingsStore';
-import { useThemeStore, selectTheme } from '../stores/themeStore';
+import { useThemeStore, selectTheme, selectCustomKey } from '../stores/themeStore';
 import { buildEmailIframeHtml, attachEmailIframeAutoSize, emailScriptNonce } from '../utils/emailIframeTemplate';
 import { useBodyScan, refusalHead, remoteAllowed } from '../services/bodyScan';
 import { ExternalContentBar } from './email/ExternalContentBar';
@@ -62,6 +62,8 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   const Alt = useAltBodyRenderer(surface);
   const frameRef = useRef(null);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(selectCustomKey);
   // Same gate the reading pane uses (EmailViewer/ChatBubbleView/
   // EmailPreviewFrame): a quoted or popped-out original must not phone home
   // any more than opening the same message in the reader would. Reading the
@@ -80,7 +82,7 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   const scan = useBodyScan(html, { blocking: trackerBlocking });
   const srcDoc = useMemo(
     () => (scan ? buildOriginalFrameHtml({ html: scan.html, dark, palette, padding, privacy: privacyOn, refusal: refusalHead(scan) }) : ''),
-    [scan, dark, palette, padding, privacyOn],
+    [scan, dark, palette, customKey, padding, privacyOn],
   );
   useBodyPrivacy(frameRef, srcDoc, { message });
   if (Alt) {
