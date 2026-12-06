@@ -15,8 +15,7 @@ import { AccountReorderList } from '../settings/AccountReorderList';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n/index.js';
-import { SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize';
-import { SHORTCUT_LABELS } from './sidebarShortcutLabels';
+import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize';
 
 
 /**

@@ -11,8 +11,7 @@ import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { SidebarItemsPreview, SidebarLayoutPreview, WorkspacePreviewView } from './PreviewViews';
 import { SIDEBAR_LAYOUTS } from '../../../utils/sidebarLayouts';
-import { SIDEBAR_SHORTCUTS, normalizeSidebarHidden } from '../../../utils/sidebarCustomize';
-import { SHORTCUT_LABELS } from '../../sidebar/sidebarShortcutLabels';
+import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS, normalizeSidebarHidden } from '../../../utils/sidebarCustomize';
 import { useT } from './viewContext';
 
 const PREVIEW_LINE_CHOICES = [[0, 'listPreview.off'], [1, 'listPreview.one'], [2, 'listPreview.two'], [3, 'listPreview.three']];

@@ -5,6 +5,15 @@
 /** The rows the sidebar can hide, in the order it draws them. */
 export const SIDEBAR_SHORTCUTS = ['scheduled', 'insights', 'views', 'notes', 'contacts'];
 
+/** The catalog key that names each shortcut, as its own row does (edit mode, Settings > Layout). */
+export const SHORTCUT_LABELS = Object.freeze({
+  scheduled: 'scheduled.sidebar.label',
+  insights: 'insights.title',
+  views: 'views.section',
+  notes: 'notes.title',
+  contacts: 'contacts.title',
+});
+
 /** The hidden map as stored: the five known keys, each a boolean; anything else dropped. */
 export function normalizeSidebarHidden(value) {
   const saved = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
