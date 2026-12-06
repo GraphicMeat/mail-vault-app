@@ -7,7 +7,7 @@ import { render, screen, cleanup, fireEvent, waitFor, act, within } from '@testi
 import { t } from '../i18n.js';
 import { revealSide } from './fixtures/swipe.js';
 import {
-  PREF_DEFAULTS, readPrefs, visibleAccounts, markReadPlan, afterDeleteRow, swipeKind, htmlToText, signatureFor, withSignature, applyLook,
+  PREF_DEFAULTS, PALETTES, readPrefs, visibleAccounts, markReadPlan, afterDeleteRow, swipeKind, htmlToText, signatureFor, withSignature, applyLook,
 } from '../prefs.js';
 
 const engine = vi.hoisted(() => ({ calls: [], prefs: {}, account: null }));
@@ -121,6 +121,14 @@ describe('prefs.js', () => {
     // dark where the system says nothing.
     applyLook({ theme: 'system', palette: 'nope' }, root);
     expect([root.getAttribute('data-theme'), root.getAttribute('data-palette')]).toEqual([window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark', 'indigo']);
+  });
+
+  it('draws a custom palette from its own colours, and has none until one is set', () => {
+    expect(PALETTES.at(-1)).toBe('custom');
+    expect(PREF_DEFAULTS.customPalette).toEqual({});
+    applyLook({ theme: 'dark', palette: 'custom', customPalette: { dark: { seed: { bg: '#202830', text: '#dde3ea', accent: '#7fb3d5' }, over: {} } } });
+    expect(document.documentElement.getAttribute('data-palette')).toBe('custom');
+    expect(document.getElementById('mv-custom-palette').textContent).toContain('--mail-bg: #202830');
   });
 
   it('takes every desk palette desktop has, muted ones too', () => {

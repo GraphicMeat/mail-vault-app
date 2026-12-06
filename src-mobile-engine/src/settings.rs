@@ -50,6 +50,45 @@ pub(crate) enum Kind {
     Object(usize),
     /// One of these numbers (desktop's `textScale`).
     Num(&'static [f64]),
+    /// The Custom palette's colours (desktop's themeStore `customPalette`, src/utils/customPalette.js):
+    /// `{ dark?, light? }`, each `{ seed?: { bg?, text?, accent? }, over?: { <desk token>?: hex } }`,
+    /// every value `#` and 3 or 6 hex digits. Any other key or value is refused.
+    CustomPalette,
+}
+
+/// The desk tokens a custom palette may set (src/utils/customPalette.js `DESK_TOKENS`). Custody
+/// and status colours are not among them: they keep their meaning in every palette.
+pub(crate) const DESK_TOKENS: &[&str] = &[
+    "bg", "surface", "surface-hover", "border", "border-strong", "input-bg", "text", "text-muted",
+    "accent", "accent-text", "accent-fill", "accent-hover", "accent-tint", "text-on-tint", "row-selected", "row-related",
+];
+const SEEDS: &[&str] = &["bg", "text", "accent"];
+/// A custom palette holds at most 2 x 19 colours; this is far above that.
+const CUSTOM_PALETTE_MAX_BYTES: usize = 4096;
+
+fn is_hex_colour(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| {
+        let h = s.strip_prefix('#').unwrap_or("");
+        (h.len() == 3 || h.len() == 6) && h.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+/// Whether `v` is an object whose keys are all in `keys` and whose values all pass `ok`.
+fn object_of(v: &Value, keys: &[&str], ok: impl Fn(&Value) -> bool) -> bool {
+    v.as_object().is_some_and(|o| o.iter().all(|(k, v)| keys.contains(&k.as_str()) && ok(v)))
+}
+
+fn is_custom_palette(v: &Value) -> bool {
+    let mode = |m: &Value| {
+        m.as_object().is_some_and(|o| {
+            o.iter().all(|(k, v)| match k.as_str() {
+                "seed" => object_of(v, SEEDS, is_hex_colour),
+                "over" => object_of(v, DESK_TOKENS, is_hex_colour),
+                _ => false,
+            })
+        })
+    };
+    object_of(v, &["dark", "light"], mode)
 }
 
 /// The most JSON bytes of `folderIconColors` the phone stores (a desktop import cuts its picks to this).
@@ -71,7 +110,9 @@ pub(crate) const APP_FONTS: &[&str] =
 /// compose inserts them), `quickActionsReader` (the viewer's bar). Stored for later waves: the rest.
 pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("theme", Kind::OneOf(&["system", "light", "dark"]), "\"system\""),
-    ("palette", Kind::OneOf(&["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay"]), "\"indigo\""),
+    ("palette", Kind::OneOf(&["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay", "custom"]), "\"indigo\""),
+    // The Custom palette's own colours; `{}` draws the page's default custom colours.
+    ("customPalette", Kind::CustomPalette, "{}"),
     // Opening a message marks it read, as before.
     ("markAsReadMode", Kind::OneOf(&["auto", "delay", "manual"]), "\"auto\""),
     ("markAsReadDelay", Kind::Int(0, 60), "3"),
@@ -179,6 +220,7 @@ pub(crate) fn encode(kind: Kind, value: &Value) -> Option<String> {
         Kind::List(max) => value.is_array().then(|| value.to_string()).filter(|s| s.len() <= max),
         Kind::Object(max) => value.is_object().then(|| value.to_string()).filter(|s| s.len() <= max),
         Kind::Num(allowed) => value.as_f64().filter(|n| allowed.contains(n)).map(|n| json!(n).to_string()),
+        Kind::CustomPalette => is_custom_palette(value).then(|| value.to_string()).filter(|s| s.len() <= CUSTOM_PALETTE_MAX_BYTES),
     }
 }
 
@@ -194,7 +236,7 @@ pub(crate) fn decode(kind: Kind, stored: Option<String>, default: &str) -> Value
         },
         Kind::OneOf(_) | Kind::Text(_) => Some(json!(s)),
         Kind::Int(..) => s.parse::<i64>().ok().map(|n| json!(n)),
-        Kind::List(_) | Kind::Object(_) => serde_json::from_str::<Value>(&s).ok(),
+        Kind::List(_) | Kind::Object(_) | Kind::CustomPalette => serde_json::from_str::<Value>(&s).ok(),
         Kind::Num(_) => s.parse::<f64>().ok().map(|n| json!(n)),
     };
     v.filter(|v| encode(kind, v).is_some()).unwrap_or_else(fallback)

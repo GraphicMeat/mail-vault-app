@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage } from './safeStorage';
+import { applyCustomPalette, normalizeCustomPalette } from '../utils/customPalette';
 
 // What the reader surfaces render in: the transient capture override (the
 // social export shooting the app in the other theme) or the real theme.
@@ -8,14 +9,17 @@ export const selectTheme = (s) => s.captureTheme ?? s.theme;
 
 // Every desk palette, in the order the pickers show them. Graphite stays the
 // default; Teal and the muted greys (Mono, Slate, Stone, Sage, Clay) are extra
-// sets, not replacements.
-export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay'];
+// sets, not replacements. Custom is the person's own colours (utils/customPalette.js).
+export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'];
 
 export const useThemeStore = create(
   persist(
     (set, get) => ({
       theme: 'dark', // 'light' | 'dark'
       palette: 'graphite', // one of PALETTES; independent of light/dark
+      // The Custom palette's colours, per theme: { dark: { seed, over }, light: { seed, over } }.
+      // Kept while another palette is picked, so switching back finds them.
+      customPalette: normalizeCustomPalette(null),
       // Transient override for a capture ('light' | 'dark' | null); never
       // persisted and kept apart from `theme` so nothing that follows the real
       // theme (other windows, settings) sees it.
@@ -49,19 +53,44 @@ export const useThemeStore = create(
       setPalette: (palette) => {
         if (!PALETTES.includes(palette)) return;
         set({ palette });
+        if (palette === 'custom') applyCustomPalette(get().customPalette);
         document.documentElement.setAttribute('data-palette', palette);
+      },
+
+      /** One theme's custom colours (`{ seed, over }`), normalized, drawn at once. */
+      setCustomPalette: (mode, entry) => {
+        if (mode !== 'dark' && mode !== 'light') return;
+        const customPalette = normalizeCustomPalette({ ...get().customPalette, [mode]: entry });
+        set({ customPalette });
+        applyCustomPalette(customPalette);
+      },
+
+      /** Both themes at once: another window's change, relayed. */
+      replaceCustomPalette: (value) => {
+        const customPalette = normalizeCustomPalette(value);
+        set({ customPalette });
+        applyCustomPalette(customPalette);
       },
       
       initTheme: () => {
         const theme = get().captureTheme ?? get().theme;
         document.documentElement.setAttribute('data-theme', theme);
+        applyCustomPalette(get().customPalette);
         document.documentElement.setAttribute('data-palette', get().palette || 'graphite');
       }
     }),
     {
       name: 'mailvault-theme',
       storage: createJSONStorage(() => safeStorage),
-      partialize: (s) => ({ theme: s.theme, palette: s.palette }),
+      partialize: (s) => ({ theme: s.theme, palette: s.palette, customPalette: s.customPalette }),
+      // A palette this build does not know falls back to the current one; the custom colours
+      // are normalized (an older document has none).
+      merge: (persisted, current) => ({
+        ...current,
+        ...(persisted || {}),
+        palette: PALETTES.includes(persisted?.palette) ? persisted.palette : current.palette,
+        customPalette: normalizeCustomPalette(persisted?.customPalette),
+      }),
       onRehydrateStorage: () => (state) => state?.initTheme(),
     }
   )

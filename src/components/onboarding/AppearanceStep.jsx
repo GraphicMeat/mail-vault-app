@@ -3,6 +3,9 @@ import { ArrowRight, Moon, Sun, Volume2 } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SIDEBAR_LAYOUTS } from '../../utils/sidebarLayouts';
 import { useThemeStore, PALETTES } from '../../stores/themeStore';
+
+// Custom needs its editor (Settings > Appearance > Colors), so the first run offers the presets.
+const ONBOARDING_PALETTES = PALETTES.filter(palette => palette !== 'custom');
 import { useT } from '../../i18n/index.js';
 import { Button } from '../ui/Button';
 import { SettingsTabs } from '../ui/SettingsTabs';
@@ -142,7 +145,7 @@ export function AppearanceStep({ onContinue }) {
             <fieldset data-testid="appearance-control-palette">
               <legend>{t('settings.colors.palette')}</legend>
               <div className="onboarding-swatches">
-                {PALETTES.map(value => <Choice key={value} id={`appearance-palette-${value}`} active={palette} value={value} onPick={setPalette} className="onboarding-swatch">
+                {ONBOARDING_PALETTES.map(value => <Choice key={value} id={`appearance-palette-${value}`} active={palette} value={value} onPick={setPalette} className="onboarding-swatch">
                   <span className="onboarding-swatch-dot" data-palette={value} aria-hidden="true" />
                   <span className="onboarding-swatch-name">{t(`settings.colors.${value}`)}</span>
                 </Choice>)}

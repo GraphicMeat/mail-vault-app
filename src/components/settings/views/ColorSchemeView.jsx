@@ -4,6 +4,7 @@ import React from 'react';
 import { Check, Moon, Smartphone, Sun } from 'lucide-react';
 import { SettingRow } from '../../ui/SettingRow';
 import { ColorOptionPreview, EmailThemePreviewView } from './PreviewViews';
+import { CustomPaletteEditor } from './CustomPaletteEditor';
 import { useT } from './viewContext';
 
 const THEME_ICONS = { light: Sun, dark: Moon, system: Smartphone };
@@ -12,10 +13,12 @@ const THEME_ICONS = { light: Sun, dark: Moon, system: Smartphone };
  * `themes`: the theme choices (desktop light and dark; the phone adds `system`, drawn in
  * `systemTheme`, the one the system shows now). `palettes`: the palette ids. `appIcon`: the app
  * icon row, or nothing. `emailPreview`: `{ effectiveTheme, colors }` for the email theme example.
- * `afterEmailTheme`: rows other parts of the app add after the email theme row.
+ * `afterEmailTheme`: rows other parts of the app add after the email theme row. `custom`:
+ * `{ value, onChange(mode, entry) }`, the Custom palette's colours and their setter; with Custom
+ * picked its editor opens under the palettes, for the theme on screen.
  */
 export function ColorSchemeView({ themes = ['light', 'dark'], theme, systemTheme = 'dark', onTheme, palettes, palette, onPalette,
-  appIcon = null, emailViewerTheme, onEmailViewerTheme, emailPreview, afterEmailTheme = null }) {
+  appIcon = null, emailViewerTheme, onEmailViewerTheme, emailPreview, afterEmailTheme = null, custom = null }) {
   const t = useT();
   const current = palette || 'indigo';
   const drawn = value => (value === 'system' ? systemTheme : value);
@@ -47,6 +50,7 @@ export function ColorSchemeView({ themes = ['light', 'dark'], theme, systemTheme
           ))}
         </div>
       </SettingRow>
+      {current === 'custom' && custom && <CustomPaletteEditor value={custom.value} mode={drawn(theme) === 'light' ? 'light' : 'dark'} onChange={custom.onChange} />}
       {appIcon}
       <SettingRow label={t('settings.appearance.emailViewerTheme')} description={t('settings.colors.emailThemeHint')}
         preview={emailPreview && <EmailThemePreviewView {...emailPreview} />}>

@@ -75,7 +75,7 @@ it('offers Teal and the muted palettes after Indigo and Graphite, previews them,
   render(<AppearanceSettings />);
   const paletteGroup = screen.getByRole('group', { name: 'Color palette' });
   expect(within(paletteGroup).getAllByRole('button').map(button => button.getAttribute('aria-label')))
-    .toEqual(['Indigo', 'Graphite', 'Teal', 'Mono', 'Slate', 'Stone', 'Sage', 'Clay']);
+    .toEqual(['Indigo', 'Graphite', 'Teal', 'Mono', 'Slate', 'Stone', 'Sage', 'Clay', 'Custom']);
   const teal = within(paletteGroup).getByRole('button', { name: 'Teal' });
   expect(teal.querySelector('[data-palette="teal"]')).not.toBeNull();
   fireEvent.click(teal);

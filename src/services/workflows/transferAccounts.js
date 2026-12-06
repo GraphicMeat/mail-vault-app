@@ -91,7 +91,8 @@ const PHONE_GLOBAL_KEYS = [
 function phoneGlobalSettings(s, theme, accounts = []) {
   const out = Object.fromEntries(PHONE_GLOBAL_KEYS.filter(k => s[k] !== undefined && s[k] !== null).map(k => [k, s[k]]));
   if (theme?.theme) out.theme = theme.theme;
-  if (theme?.palette) out.palette = theme.palette;
+  // Custom's colours do not travel (PhoneSettings has no field for them): the phone keeps its own palette.
+  if (theme?.palette && theme.palette !== 'custom') out.palette = theme.palette;
   const n = s.notificationSettings || {};
   if (typeof n.showPreview === 'boolean') out.notificationPreview = n.showPreview;
   if (typeof n.sound === 'string') out.notificationSound = n.sound;

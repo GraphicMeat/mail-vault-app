@@ -30,6 +30,7 @@ import { FIRST_REPLY, SAMPLE_DATE, SampleConversationView } from '../../componen
 import { DateTimeView, ReadingView } from '../../components/settings/views/ReadingDateViews';
 import { LanguageView, TranslationIssueReportView } from '../../components/settings/views/LanguageView';
 import { getEmailColors } from '../../utils/mailChrome';
+import { applyCustomPalette, normalizeCustomPalette } from '../../utils/customPalette';
 import { translationReportUrl } from '../../utils/translationReport.js';
 import { useMobileStore } from '../store.js';
 import { getMobileLocale, loadMobileLocale, useT } from '../i18n.js';
@@ -57,17 +58,33 @@ function useSystemLight() {
   return useSyncExternalStore(subscribeSystem, systemLight, () => false);
 }
 
+/** How long the Custom palette waits after the last change (a colour well drags) before it is saved. */
+const CUSTOM_SAVE_MS = 300;
+
 function ColorScheme({ save }) {
   const prefs = useMobileStore((s) => s.prefs);
   const light = useSystemLight();
   const effectiveTheme = viewerTheme(light, prefs);
   const palette = PALETTES.includes(prefs.palette) ? prefs.palette : 'indigo';
+  // The editor draws from this at once; the engine gets it once the changes pause.
+  const [custom, setCustom] = useState(() => normalizeCustomPalette(prefs.customPalette));
+  const pending = useRef(null);
+  useEffect(() => { if (!pending.current) setCustom(normalizeCustomPalette(prefs.customPalette)); }, [prefs.customPalette]);
+  useEffect(() => () => clearTimeout(pending.current), []);
+  const changeCustom = (mode, entry) => {
+    const next = normalizeCustomPalette({ ...custom, [mode]: entry });
+    setCustom(next);
+    applyCustomPalette(next);
+    clearTimeout(pending.current);
+    pending.current = setTimeout(() => { pending.current = null; save({ customPalette: next }); }, CUSTOM_SAVE_MS);
+  };
   return (
     <ColorSchemeView themes={THEMES} theme={prefs.theme} systemTheme={light ? 'light' : 'dark'} onTheme={(theme) => save({ theme })}
       palettes={PALETTES} palette={palette} onPalette={(next) => save({ palette: next })}
       appIcon={<AppIcon />}
       emailViewerTheme={prefs.emailViewerTheme} onEmailViewerTheme={(emailViewerTheme) => save({ emailViewerTheme })}
-      emailPreview={{ effectiveTheme, colors: getEmailColors(effectiveTheme, palette) }} />
+      emailPreview={{ effectiveTheme, colors: getEmailColors(effectiveTheme, palette) }}
+      custom={{ value: custom, onChange: changeCustom }} />
   );
 }
 

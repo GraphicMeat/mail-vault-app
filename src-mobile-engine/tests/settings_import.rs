@@ -138,6 +138,34 @@ fn every_desk_palette_is_a_palette_the_phone_takes() {
 }
 
 #[test]
+fn a_custom_palette_takes_known_colours_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
+    assert_eq!(p["customPalette"], json!({}));
+    let good = json!({
+        "dark": { "seed": { "bg": "#161616", "text": "#e9e9e6", "accent": "#8c8c84" }, "over": { "surface": "#1d1d1d", "text-muted": "#abc" } },
+        "light": { "seed": { "bg": "#f2f2f0", "text": "#202020", "accent": "#6b6b66" }, "over": {} }
+    });
+    let after = e.rpc("mobile.prefs.set", json!({ "palette": "custom", "customPalette": good.clone() })).unwrap();
+    assert_eq!((after["palette"].clone(), after["customPalette"].clone()), (json!("custom"), good.clone()));
+    for bad in [
+        json!("#161616"),
+        json!(["#161616"]),
+        json!({ "sepia": {} }),
+        json!({ "dark": { "seed": { "bg": "red" } } }),
+        json!({ "dark": { "seed": { "bg": "#12345" } } }),
+        json!({ "dark": { "seed": { "glow": "#123456" } } }),
+        json!({ "dark": { "over": { "local": "#123456" } } }),
+        json!({ "dark": { "over": { "surface": 7 } } }),
+        json!({ "dark": { "seed": {}, "extra": {} } }),
+    ] {
+        assert_eq!(e.rpc("mobile.prefs.set", json!({ "customPalette": bad.clone() })).unwrap_err().code(), "INVALID", "{bad}");
+    }
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["customPalette"], good, "a refused set changes nothing");
+}
+
+#[test]
 fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());

@@ -54,7 +54,7 @@ export function useExportWindow({ onDock }) {
           messages: record.messages.map(({ uid, messageId, _accountId, _mailbox }) => (
             Object.fromEntries(Object.entries({ uid, messageId, _accountId, _mailbox }).filter(([, v]) => v !== undefined))
           )),
-          theme: { theme: theme.theme, palette: theme.palette },
+          theme: { theme: theme.theme, palette: theme.palette, customPalette: theme.customPalette },
           settings: { socialExport: useSettingsStore.getState().socialExport },
           // A Social tab opened from Image or HTML has no choices of its own to say it.
           socialDefaults: { revealSender: isSpamMessage(record.messages[0], useMailStore.getState()) },

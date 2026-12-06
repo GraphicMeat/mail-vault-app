@@ -430,6 +430,7 @@ function App() {
           if (event.payload.theme) {
             const theme = useThemeStore.getState();
             if (event.payload.theme.theme !== theme.theme) theme.setTheme(event.payload.theme.theme);
+            if (event.payload.theme.customPalette && event.payload.theme.customPalette !== theme.customPalette) theme.replaceCustomPalette(event.payload.theme.customPalette);
             if (event.payload.theme.palette !== theme.palette) theme.setPalette(event.payload.theme.palette);
           }
         } finally {
@@ -468,8 +469,8 @@ function App() {
       if (Object.keys(changed).length) forward({ settings: changed });
     });
     const stopTheme = useThemeStore.subscribe((state, previous) => {
-      if (state.theme !== previous.theme || state.palette !== previous.palette) {
-        forward({ theme: { theme: state.theme, palette: state.palette } });
+      if (state.theme !== previous.theme || state.palette !== previous.palette || state.customPalette !== previous.customPalette) {
+        forward({ theme: { theme: state.theme, palette: state.palette, customPalette: state.customPalette } });
       }
     });
     const stopMail = useMailStore.subscribe((state, previous) => {

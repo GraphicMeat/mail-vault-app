@@ -1,3 +1,5 @@
+import { customChatLinks, customEmailColors } from './customPalette';
+
 // Email mode is independent of app mode. Keep both dark palettes here because
 // a dark message inside a light app cannot read the app's current CSS values.
 // The palette contrast tests also compare these tokens with styles/index.css.
@@ -13,8 +15,11 @@ const DARK_EMAIL_COLORS = {
 };
 const LIGHT_EMAIL_COLORS = { background: '#ffffff', text: '#333333' };
 
+// Custom: the colours last applied (utils/customPalette.js applyCustomPalette).
 export function getEmailColors(theme = 'dark', palette = 'indigo') {
-  return theme === 'dark' ? (DARK_EMAIL_COLORS[palette] || DARK_EMAIL_COLORS.indigo) : LIGHT_EMAIL_COLORS;
+  if (theme !== 'dark') return LIGHT_EMAIL_COLORS;
+  if (palette === 'custom') return customEmailColors();
+  return DARK_EMAIL_COLORS[palette] || DARK_EMAIL_COLORS.indigo;
 }
 
 // Default fallbacks for the chat frame's live CSS tokens.
@@ -36,6 +41,7 @@ const PALETTE_CHAT_LINKS = {
   clay: { sent: '#efe2dc', dark: '#dfc4b8', light: '#764f42' },
 };
 export function getChatLinkColors(palette, theme = 'dark') {
+  if (palette === 'custom') return customChatLinks(theme);
   const links = PALETTE_CHAT_LINKS[palette];
   if (!links) return INDIGO_CHAT_LINKS;
   return { sent: links.sent, received: theme === 'dark' ? links.dark : links.light };

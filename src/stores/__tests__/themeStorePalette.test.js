@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useThemeStore, PALETTES } from '../themeStore';
+import { DEFAULT_CUSTOM_PALETTE } from '../../utils/customPalette';
 
 const attr = () => document.documentElement.getAttribute('data-palette');
 
@@ -11,7 +12,7 @@ beforeEach(() => {
 
 describe('themeStore palettes', () => {
   it('lists every palette, in the order the pickers show them', () => {
-    expect(PALETTES).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']);
+    expect(PALETTES).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom']);
   });
 
   it('accepts every listed palette and mirrors it on the root element', () => {
@@ -33,5 +34,30 @@ describe('themeStore palettes', () => {
     useThemeStore.setState({ palette: 'teal' });
     useThemeStore.getState().initTheme();
     expect(attr()).toBe('teal');
+  });
+});
+
+describe('themeStore custom palette', () => {
+  it('starts from the default custom colours, keeps graphite the default, and persists both', () => {
+    expect(useThemeStore.getState().customPalette).toEqual(DEFAULT_CUSTOM_PALETTE);
+    const saved = useThemeStore.persist.getOptions().partialize(useThemeStore.getState());
+    expect(saved).toHaveProperty('customPalette');
+    expect(saved).toHaveProperty('palette');
+  });
+
+  it('stores one mode\'s colours normalized and draws them for the custom palette', () => {
+    useThemeStore.getState().setCustomPalette('dark', { seed: { bg: '#123', text: '#eeeeee', accent: '#abcdef' }, over: { nope: '#000000' } });
+    expect(useThemeStore.getState().customPalette.dark).toEqual({ seed: { bg: '#112233', text: '#eeeeee', accent: '#abcdef' }, over: {} });
+    expect(useThemeStore.getState().customPalette.light).toEqual(DEFAULT_CUSTOM_PALETTE.light);
+    useThemeStore.getState().setPalette('custom');
+    expect(attr()).toBe('custom');
+    expect(document.getElementById('mv-custom-palette').textContent).toContain('--mail-bg: #112233');
+  });
+
+  it('normalizes a saved custom palette on rehydrate', () => {
+    const merge = useThemeStore.persist.getOptions().merge;
+    const merged = merge({ palette: 'custom', customPalette: { dark: 'junk' } }, useThemeStore.getState());
+    expect(merged.customPalette).toEqual(DEFAULT_CUSTOM_PALETTE);
+    expect(merge({ palette: 'neon' }, useThemeStore.getState()).palette).toBe('graphite');
   });
 });

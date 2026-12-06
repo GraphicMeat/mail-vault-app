@@ -145,7 +145,7 @@ export const settingsTileColor = id => SETTINGS_TILE_COLORS[id] || TILE.gray;
 export const settingSearchGroups = [
   { id: 'appearance', section: 'colors', sectionKey: 'settings.appearance.section.colors', settings: [
     ['settings.appearance.theme', 'theme light dark mode'],
-    ['settings.colors.palette', 'palette color colour indigo graphite teal mono slate stone sage clay gray grey muted neutral'],
+    ['settings.colors.palette', 'palette color colour indigo graphite teal mono slate stone sage clay gray grey muted neutral custom own colors hex code picker paste'],
     ['settings.icons.title', 'app icon dock taskbar purple teal launcher'],
     ['settings.appearance.emailViewerTheme', 'email message theme light dark background'],
   ] },

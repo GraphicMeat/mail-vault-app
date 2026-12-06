@@ -293,3 +293,28 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
   .mv-shared-ui .deleted-table td:nth-child(2) { max-width: 100%; }
   .mv-shared-ui .deleted-table td:last-child { flex: 1 1 100%; }
 }
+
+/* Custom palette editor (views/CustomPaletteEditor.jsx), under the palette choices on desktop and
+   the phone. Fields are code-styled; warnings take the warning colour and never block. */
+.custom-palette-editor { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 16px; padding: 14px; border: 1px solid var(--mail-border); border-radius: 10px; background: var(--mail-surface); }
+.custom-palette-editor h5 { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--mail-text); }
+.custom-palette-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.custom-palette-editor select, .custom-palette-editor textarea, .custom-palette-field input[type="text"] {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mail-text); background: var(--mail-input-bg);
+  border: 1px solid var(--mail-border-strong); border-radius: 6px; padding: 5px 8px;
+}
+.custom-palette-editor select { font-family: inherit; font-size: 13px; }
+.custom-palette-editor textarea { width: 100%; min-height: 84px; resize: vertical; }
+.custom-palette-field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.custom-palette-field-label { width: 96px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mail-text-muted); font-size: 12px; }
+.custom-palette-field input[type="color"] { width: 34px; height: 28px; flex-shrink: 0; padding: 0; border: 1px solid var(--mail-border-strong); border-radius: 6px; background: none; cursor: pointer; }
+.custom-palette-field input[type="text"] { width: 96px; min-width: 0; }
+.custom-palette-check { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0; font-size: 12px; line-height: 1.45; color: var(--mail-text-muted); }
+.custom-palette-check > svg { flex-shrink: 0; margin-top: 2px; }
+.custom-palette-check.is-warning { color: var(--mail-warning); }
+.custom-palette-subhead { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--mail-text); }
+.custom-palette-advanced summary { cursor: pointer; color: var(--mail-accent-text); font-size: 12px; }
+.custom-palette-advanced-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; margin-top: 8px; }
+.custom-palette-locked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0; font-size: 11px; color: var(--mail-text-muted); }
+.custom-palette-locked > span { display: inline-flex; align-items: center; gap: 4px; }
+.custom-palette-locked i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
