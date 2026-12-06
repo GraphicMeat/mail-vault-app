@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "Sessione di concentrazione attiva",
   "sidebar.menu.startFocus": "Avvia sessione di concentrazione",
   "workspace.sidebarItems": "Voci della barra laterale",
-  "workspace.sidebarItemsHint": "Cosa mostra la barra laterale e dove. Il menu Altro della barra laterale offre le stesse scelte."
+  "workspace.sidebarItemsHint": "Cosa mostra la barra laterale e dove. Il menu Altro della barra laterale offre le stesse scelte.",
+  "settings.colors.mono": "Monocromo",
+  "settings.colors.monoDescription": "Grigio neutro, senza dominanti di colore, con un accento antracite.",
+  "settings.colors.slate": "Ardesia",
+  "settings.colors.slateDescription": "Grigio bluastro freddo con un accento ardesia discreto.",
+  "settings.colors.stone": "Pietra",
+  "settings.colors.stoneDescription": "Grigio beige caldo con un morbido accento terra d’ombra.",
+  "settings.colors.sage": "Salvia",
+  "settings.colors.sageDescription": "Grigio con un tocco di verde e un accento oliva.",
+  "settings.colors.clay": "Argilla",
+  "settings.colors.clayDescription": "Grigio con un tocco di terracotta e un accento argilla tenue."
 }

@@ -92,7 +92,7 @@ export const rowUids = (row) => (Array.isArray(row?.threadUids) && row.threadUid
 /** What a swipe may do on the phone (the engine's SWIPES). */
 export const SWIPE_ACTIONS = ['toggleRead', 'delete', 'flag', 'move', 'none'];
 export const THEMES = ['system', 'light', 'dark'];
-export const PALETTES = ['indigo', 'graphite', 'teal'];
+export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay'];
 /** Desktop's `TEXT_SCALES` (src/utils/appFont.js; a test keeps them equal). */
 export const TEXT_SCALES = [0.9, 1, 1.1, 1.25, 1.5];
 /**

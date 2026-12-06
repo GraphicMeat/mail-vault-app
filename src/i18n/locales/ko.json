@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "집중 세션 진행 중",
   "sidebar.menu.startFocus": "집중 세션 시작",
   "workspace.sidebarItems": "사이드바 항목",
-  "workspace.sidebarItemsHint": "사이드바에 표시할 항목과 위치입니다. 사이드바의 더 보기 메뉴에서도 같은 설정을 할 수 있습니다."
+  "workspace.sidebarItemsHint": "사이드바에 표시할 항목과 위치입니다. 사이드바의 더 보기 메뉴에서도 같은 설정을 할 수 있습니다.",
+  "settings.colors.mono": "모노",
+  "settings.colors.monoDescription": "색조 없는 중성 회색에 차콜 포인트 색상.",
+  "settings.colors.slate": "슬레이트",
+  "settings.colors.slateDescription": "차분한 슬레이트 포인트 색상의 시원한 청회색.",
+  "settings.colors.stone": "스톤",
+  "settings.colors.stoneDescription": "부드러운 엄버 포인트 색상의 따뜻한 회베이지.",
+  "settings.colors.sage": "세이지",
+  "settings.colors.sageDescription": "은은한 녹색 기운의 회색에 올리브 포인트 색상.",
+  "settings.colors.clay": "클레이",
+  "settings.colors.clayDescription": "은은한 테라코타 기운의 회색에 차분한 클레이 포인트 색상."
 }

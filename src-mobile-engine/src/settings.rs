@@ -71,7 +71,7 @@ pub(crate) const APP_FONTS: &[&str] =
 /// compose inserts them), `quickActionsReader` (the viewer's bar). Stored for later waves: the rest.
 pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("theme", Kind::OneOf(&["system", "light", "dark"]), "\"system\""),
-    ("palette", Kind::OneOf(&["indigo", "graphite", "teal"]), "\"indigo\""),
+    ("palette", Kind::OneOf(&["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay"]), "\"indigo\""),
     // Opening a message marks it read, as before.
     ("markAsReadMode", Kind::OneOf(&["auto", "delay", "manual"]), "\"auto\""),
     ("markAsReadDelay", Kind::Int(0, 60), "3"),

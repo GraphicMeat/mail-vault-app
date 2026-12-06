@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "Sesión de concentración activa",
   "sidebar.menu.startFocus": "Iniciar sesión de concentración",
   "workspace.sidebarItems": "Elementos de la barra lateral",
-  "workspace.sidebarItemsHint": "Qué muestra la barra lateral y dónde. El menú Más de la barra lateral tiene las mismas opciones."
+  "workspace.sidebarItemsHint": "Qué muestra la barra lateral y dónde. El menú Más de la barra lateral tiene las mismas opciones.",
+  "settings.colors.mono": "Monocromo",
+  "settings.colors.monoDescription": "Gris neutro, sin matiz de color, con un acento carbón.",
+  "settings.colors.slate": "Pizarra",
+  "settings.colors.slateDescription": "Gris azulado frío con un acento pizarra discreto.",
+  "settings.colors.stone": "Piedra",
+  "settings.colors.stoneDescription": "Gris beige cálido con un suave acento sombra.",
+  "settings.colors.sage": "Salvia",
+  "settings.colors.sageDescription": "Gris con un toque verde y un acento oliva.",
+  "settings.colors.clay": "Arcilla",
+  "settings.colors.clayDescription": "Gris con un toque terracota y un acento arcilla apagado."
 }

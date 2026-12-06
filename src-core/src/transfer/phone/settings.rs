@@ -57,7 +57,7 @@ pub struct PhoneSettings {
     /// `light` | `dark`.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub theme: Option<String>,
-    /// `graphite` | `indigo` | `teal`.
+    /// `graphite` | `indigo` | `teal` | `mono` | `slate` | `stone` | `sage` | `clay`.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub palette: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]

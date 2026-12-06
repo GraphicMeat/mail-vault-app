@@ -122,6 +122,14 @@ describe('prefs.js', () => {
     applyLook({ theme: 'system', palette: 'nope' }, root);
     expect([root.getAttribute('data-theme'), root.getAttribute('data-palette')]).toEqual([window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark', 'indigo']);
   });
+
+  it('takes every desk palette desktop has, muted ones too', () => {
+    const root = document.createElement('html');
+    for (const palette of ['mono', 'slate', 'stone', 'sage', 'clay']) {
+      applyLook({ theme: 'dark', palette }, root);
+      expect(root.getAttribute('data-palette')).toBe(palette);
+    }
+  });
 });
 
 describe('row swipes follow the preferences', () => {

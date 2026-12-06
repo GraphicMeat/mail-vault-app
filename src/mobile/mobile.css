@@ -32,8 +32,18 @@
 /* The palettes' own swipe and toast colours (the accent itself comes from palettes.css). */
 :root[data-palette="graphite"] { --mv-swipe-read: #6351a8; }
 :root[data-palette="teal"] { --mv-swipe-read: #0b6f80; }
+:root[data-palette="mono"] { --mv-swipe-read: #4d4d4d; }
+:root[data-palette="slate"] { --mv-swipe-read: #4a5668; }
+:root[data-palette="stone"] { --mv-swipe-read: #635848; }
+:root[data-palette="sage"] { --mv-swipe-read: #555e48; }
+:root[data-palette="clay"] { --mv-swipe-read: #734f42; }
 :root[data-theme="light"][data-palette="graphite"] { --mv-toast-action: #cebefa; }
 :root[data-theme="light"][data-palette="teal"] { --mv-toast-action: #86dfe9; }
+:root[data-theme="light"][data-palette="mono"] { --mv-toast-action: #e2e2e2; }
+:root[data-theme="light"][data-palette="slate"] { --mv-toast-action: #c5cdd8; }
+:root[data-theme="light"][data-palette="stone"] { --mv-toast-action: #d6cbbb; }
+:root[data-theme="light"][data-palette="sage"] { --mv-toast-action: #cdd4bf; }
+:root[data-theme="light"][data-palette="clay"] { --mv-toast-action: #dfc4b8; }
 
 html, body, #root { height: 100%; margin: 0; }
 body {

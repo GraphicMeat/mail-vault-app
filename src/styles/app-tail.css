@@ -379,11 +379,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--mail-accent-fi
 .onboarding-pic[data-pic="compact"] > i:nth-child(odd) { background: var(--mail-accent); }
 .onboarding-pic[data-pic="default"] { grid-template-rows: repeat(4, 1fr); }
 .onboarding-pic[data-pic="default"] > i { background: var(--mail-accent); height: 4px; align-self: center; }
-.onboarding-swatches { display: flex; gap: 8px; }
+.onboarding-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
 .onboarding-swatch { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--mail-border); border-radius: 8px; color: var(--mail-text-muted); font-size: 12px; }
 .onboarding-swatch-dot { flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; background: #4f46e5; }
 .onboarding-swatch-dot[data-palette="graphite"] { background: #6351a8; }
 .onboarding-swatch-dot[data-palette="teal"] { background: #0b6f80; }
+.onboarding-swatch-dot[data-palette="mono"] { background: #4d4d4d; }
+.onboarding-swatch-dot[data-palette="slate"] { background: #4a5668; }
+.onboarding-swatch-dot[data-palette="stone"] { background: #635848; }
+.onboarding-swatch-dot[data-palette="sage"] { background: #555e48; }
+.onboarding-swatch-dot[data-palette="clay"] { background: #734f42; }
 .onboarding-swatch-name { min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .onboarding-appearance-example { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .onboarding-appearance-example > .onboarding-mail-sample { flex: 1; min-height: 0; display: flex; flex-direction: column; }

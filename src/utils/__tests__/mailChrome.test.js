@@ -9,7 +9,7 @@ function injectedOptions(palette) {
   return JSON.parse(script.match(/window\.DarkReader\.enable\((\{.*?\})\);/)[1]);
 }
 describe('email palette matches the app', () => {
-  for (const palette of ['indigo', 'graphite', 'teal']) {
+  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']) {
     it(`uses ${palette}'s actual dark background and text for both HTML and plain text`, () => {
       const selector = palette === 'indigo' ? '[data-theme="dark"] {' : `[data-theme="dark"][data-palette="${palette}"] {`;
       const tokens = css.slice(css.indexOf(selector)).split('}')[0];

@@ -10,8 +10,8 @@ beforeEach(() => {
 });
 
 describe('themeStore palettes', () => {
-  it('lists indigo, graphite and teal, in the order the pickers show them', () => {
-    expect(PALETTES).toEqual(['indigo', 'graphite', 'teal']);
+  it('lists every palette, in the order the pickers show them', () => {
+    expect(PALETTES).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']);
   });
 
   it('accepts every listed palette and mirrors it on the root element', () => {

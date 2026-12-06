@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "集中セッション中",
   "sidebar.menu.startFocus": "集中セッションを開始",
   "workspace.sidebarItems": "サイドバーの項目",
-  "workspace.sidebarItemsHint": "サイドバーに表示する項目とその位置。サイドバーの「その他」メニューでも同じ設定ができます。"
+  "workspace.sidebarItemsHint": "サイドバーに表示する項目とその位置。サイドバーの「その他」メニューでも同じ設定ができます。",
+  "settings.colors.mono": "モノ",
+  "settings.colors.monoDescription": "色味のないニュートラルなグレーに、チャコールのアクセント。",
+  "settings.colors.slate": "スレート",
+  "settings.colors.slateDescription": "落ち着いたスレートのアクセントを添えた、涼しげな青みのグレー。",
+  "settings.colors.stone": "ストーン",
+  "settings.colors.stoneDescription": "柔らかなアンバーのアクセントを添えた、温かみのあるグレーベージュ。",
+  "settings.colors.sage": "セージ",
+  "settings.colors.sageDescription": "ほのかに緑がかったグレーに、オリーブのアクセント。",
+  "settings.colors.clay": "クレイ",
+  "settings.colors.clayDescription": "ほのかにテラコッタがかったグレーに、落ち着いたクレイのアクセント。"
 }

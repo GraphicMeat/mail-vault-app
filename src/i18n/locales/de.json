@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "Fokussitzung läuft",
   "sidebar.menu.startFocus": "Fokussitzung starten",
   "workspace.sidebarItems": "Einträge der Seitenleiste",
-  "workspace.sidebarItemsHint": "Was die Seitenleiste zeigt und wo. Das Menü „Mehr“ der Seitenleiste bietet dieselbe Auswahl."
+  "workspace.sidebarItemsHint": "Was die Seitenleiste zeigt und wo. Das Menü „Mehr“ der Seitenleiste bietet dieselbe Auswahl.",
+  "settings.colors.mono": "Monochrom",
+  "settings.colors.monoDescription": "Neutrales Grau ohne Farbstich, mit anthrazitfarbenem Akzent.",
+  "settings.colors.slate": "Schiefer",
+  "settings.colors.slateDescription": "Kühles Blaugrau mit dezentem Schieferakzent.",
+  "settings.colors.stone": "Stein",
+  "settings.colors.stoneDescription": "Warmes Graubeige mit sanftem Umbra-Akzent.",
+  "settings.colors.sage": "Salbei",
+  "settings.colors.sageDescription": "Grau mit einem Hauch Grün und olivfarbenem Akzent.",
+  "settings.colors.clay": "Ton",
+  "settings.colors.clayDescription": "Grau mit einem Hauch Terrakotta und gedämpftem Tonakzent."
 }

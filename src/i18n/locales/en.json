@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "Focus session on",
   "sidebar.menu.startFocus": "Start focus session",
   "workspace.sidebarItems": "Sidebar items",
-  "workspace.sidebarItemsHint": "What the sidebar shows, and where. The sidebar’s More menu has the same choices."
+  "workspace.sidebarItemsHint": "What the sidebar shows, and where. The sidebar’s More menu has the same choices.",
+  "settings.colors.mono": "Mono",
+  "settings.colors.monoDescription": "Plain grey, no color cast, with a charcoal accent.",
+  "settings.colors.slate": "Slate",
+  "settings.colors.slateDescription": "Cool blue-grey with a quiet slate accent.",
+  "settings.colors.stone": "Stone",
+  "settings.colors.stoneDescription": "Warm grey-beige with a soft umber accent.",
+  "settings.colors.sage": "Sage",
+  "settings.colors.sageDescription": "Grey with a hint of green and an olive accent.",
+  "settings.colors.clay": "Clay",
+  "settings.colors.clayDescription": "Grey with a hint of terracotta and a muted clay accent."
 }

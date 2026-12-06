@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "Sessão de foco ativa",
   "sidebar.menu.startFocus": "Iniciar sessão de foco",
   "workspace.sidebarItems": "Itens da barra lateral",
-  "workspace.sidebarItemsHint": "O que a barra lateral mostra e onde. O menu Mais da barra lateral tem as mesmas opções."
+  "workspace.sidebarItemsHint": "O que a barra lateral mostra e onde. O menu Mais da barra lateral tem as mesmas opções.",
+  "settings.colors.mono": "Monocromático",
+  "settings.colors.monoDescription": "Cinza neutro, sem tom de cor, com destaque grafite.",
+  "settings.colors.slate": "Ardósia",
+  "settings.colors.slateDescription": "Cinza-azulado frio com um discreto destaque ardósia.",
+  "settings.colors.stone": "Pedra",
+  "settings.colors.stoneDescription": "Cinza-bege quente com um suave destaque terra de sombra.",
+  "settings.colors.sage": "Sálvia",
+  "settings.colors.sageDescription": "Cinza com um toque de verde e destaque oliva.",
+  "settings.colors.clay": "Argila",
+  "settings.colors.clayDescription": "Cinza com um toque de terracota e destaque argila suave."
 }

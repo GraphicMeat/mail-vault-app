@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "专注时段进行中",
   "sidebar.menu.startFocus": "开始专注时段",
   "workspace.sidebarItems": "侧边栏项目",
-  "workspace.sidebarItemsHint": "侧边栏显示的内容及位置。侧边栏的“更多”菜单中也有相同的选项。"
+  "workspace.sidebarItemsHint": "侧边栏显示的内容及位置。侧边栏的“更多”菜单中也有相同的选项。",
+  "settings.colors.mono": "单色",
+  "settings.colors.monoDescription": "不带色调的中性灰，配炭灰色点缀。",
+  "settings.colors.slate": "石板灰",
+  "settings.colors.slateDescription": "冷调蓝灰，配低调的石板色点缀。",
+  "settings.colors.stone": "岩石灰",
+  "settings.colors.stoneDescription": "暖调灰米色，配柔和的赭褐色点缀。",
+  "settings.colors.sage": "鼠尾草绿",
+  "settings.colors.sageDescription": "略带绿意的灰色，配橄榄色点缀。",
+  "settings.colors.clay": "陶土",
+  "settings.colors.clayDescription": "略带陶红的灰色，配柔和的陶土色点缀。"
 }

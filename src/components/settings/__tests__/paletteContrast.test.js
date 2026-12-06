@@ -14,7 +14,7 @@ function contrast(a, b) {
   return (light + .05) / (dark + .05);
 }
 for (const mode of ['dark', 'light']) {
-  for (const palette of ['indigo', 'graphite', 'teal']) {
+  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']) {
     describe(`${mode} ${palette}`, () => {
       const base = tokens(`[data-theme="${mode}"] {`);
       const theme = { ...base, ...(palette === 'indigo' ? {} : tokens(`[data-theme="${mode}"][data-palette="${palette}"] {`)) };

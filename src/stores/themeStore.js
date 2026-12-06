@@ -7,8 +7,9 @@ import { safeStorage } from './safeStorage';
 export const selectTheme = (s) => s.captureTheme ?? s.theme;
 
 // Every desk palette, in the order the pickers show them. Graphite stays the
-// default; Teal is an extra set, not a replacement.
-export const PALETTES = ['indigo', 'graphite', 'teal'];
+// default; Teal and the muted greys (Mono, Slate, Stone, Sage, Clay) are extra
+// sets, not replacements.
+export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay'];
 
 export const useThemeStore = create(
   persist(

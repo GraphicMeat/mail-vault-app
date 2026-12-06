@@ -4888,5 +4888,15 @@
   "sidebar.customize.focusRunning": "Session de concentration en cours",
   "sidebar.menu.startFocus": "Démarrer une session de concentration",
   "workspace.sidebarItems": "Éléments de la barre latérale",
-  "workspace.sidebarItemsHint": "Ce que la barre latérale affiche, et où. Le menu Plus de la barre latérale propose les mêmes choix."
+  "workspace.sidebarItemsHint": "Ce que la barre latérale affiche, et où. Le menu Plus de la barre latérale propose les mêmes choix.",
+  "settings.colors.mono": "Monochrome",
+  "settings.colors.monoDescription": "Gris neutre, sans nuance de couleur, avec un accent anthracite.",
+  "settings.colors.slate": "Ardoise",
+  "settings.colors.slateDescription": "Gris bleuté froid avec un accent ardoise discret.",
+  "settings.colors.stone": "Pierre",
+  "settings.colors.stoneDescription": "Gris beige chaud avec un doux accent terre d’ombre.",
+  "settings.colors.sage": "Sauge",
+  "settings.colors.sageDescription": "Gris légèrement vert avec un accent olive.",
+  "settings.colors.clay": "Argile",
+  "settings.colors.clayDescription": "Gris légèrement terre cuite avec un accent argile discret."
 }

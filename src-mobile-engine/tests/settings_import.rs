@@ -127,6 +127,17 @@ fn prefs_default_to_the_phone_as_it_was() {
 }
 
 #[test]
+fn every_desk_palette_is_a_palette_the_phone_takes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    for palette in ["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay"] {
+        let p = e.rpc("mobile.prefs.set", json!({ "palette": palette })).unwrap();
+        assert_eq!(p["palette"], palette);
+    }
+    assert_eq!(e.rpc("mobile.prefs.set", json!({ "palette": "neon" })).unwrap_err().code(), "INVALID");
+}
+
+#[test]
 fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
