@@ -133,10 +133,24 @@ pub(crate) async fn route(
                         params.get("expectEmail").and_then(Value::as_str),
                         result.email.as_deref(),
                     ) {
-                        reply["emailMatches"] = json!(
-                            mailvault_core::notes_to_self::normalize_identity(expected)
-                                == mailvault_core::notes_to_self::normalize_identity(signed_in)
-                        );
+                        use mailvault_core::notes_to_self::normalize_identity;
+                        let mut matches = normalize_identity(expected) == normalize_identity(signed_in);
+                        // After a Gmail address change Google keeps handing
+                        // apps the OLD address as the claim, while the new
+                        // one is a send-as of the same account. Ask Gmail
+                        // before calling that a wrong mailbox; a lookup that
+                        // gives no answer is left to the user (`emailMaybeAlias`).
+                        if !matches
+                            && mailvault_core::aliases::is_gmail_family(expected)
+                            && mailvault_core::aliases::is_gmail_family(signed_in)
+                        {
+                            let lookup = send_as_lookup(&result.access_token, signed_in).await;
+                            match mailvault_core::aliases::typed_is_listed(expected, &lookup) {
+                                Some(listed) => matches = listed,
+                                None => reply["emailMaybeAlias"] = json!(true),
+                            }
+                        }
+                        reply["emailMatches"] = json!(matches);
                     }
                     RpcResponse::success(id, reply)
                 }
@@ -244,6 +258,29 @@ pub(crate) fn test_token_posts() -> Vec<String> {
 pub(crate) fn test_token_endpoint_refused() -> tests::RefusedEndpoint {
     tests::refused_endpoint()
 }
+
+/// The signed-in account's Gmail send-as list. Tests never reach Google: a
+/// stub answers, and an unset stub is a failed lookup.
+async fn send_as_lookup(
+    access_token: &str,
+    account_email: &str,
+) -> mailvault_core::aliases::ProviderAliases {
+    #[cfg(test)]
+    {
+        let _ = (access_token, account_email);
+        return SEND_AS_STUB.lock().unwrap().clone().unwrap_or_else(|| {
+            mailvault_core::aliases::ProviderAliases::empty(
+                mailvault_core::aliases::ProviderStatus::Error,
+            )
+        });
+    }
+    #[cfg(not(test))]
+    mailvault_core::aliases::fetch_gmail_send_as(access_token, account_email).await
+}
+
+#[cfg(test)]
+static SEND_AS_STUB: std::sync::Mutex<Option<mailvault_core::aliases::ProviderAliases>> =
+    std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests {
@@ -883,6 +920,81 @@ mod tests {
                 result.get("emailMatches").and_then(Value::as_bool),
                 want,
                 "typed {typed:?}"
+            );
+        }
+    }
+
+    // Google keeps the old address as the id_token claim after a Gmail
+    // address change, so a typed new address differs from the claim. It is the
+    // same account when Gmail lists it as a send-as; a refused lookup cannot
+    // tell, and the app asks the user; a non-Gmail typed address is never
+    // an alias of a Gmail sign-in.
+    #[tokio::test]
+    async fn a_changed_gmail_address_is_judged_by_the_accounts_send_as_list() {
+        use base64::Engine;
+        use mailvault_core::aliases::{ProviderAlias, ProviderAliases, ProviderStatus};
+        let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let id_token = format!(
+            "{}.{}.sig",
+            enc.encode(b"{}"),
+            enc.encode(br#"{"email":"oldname@gmail.com"}"#)
+        );
+        let body = format!(
+            r#"{{"access_token":"at","refresh_token":"rt","expires_in":3600,"id_token":"{id_token}"}}"#
+        );
+        let alias = |a: &str| ProviderAlias {
+            address: a.into(),
+            name: String::new(),
+            is_primary: false,
+            verified: true,
+        };
+        let cases: [(&str, ProviderAliases, bool, Option<bool>); 4] = [
+            (
+                "newname@gmail.com",
+                ProviderAliases { status: ProviderStatus::Ok, aliases: vec![alias("oldname@gmail.com"), alias("newname@gmail.com")] },
+                true,
+                None,
+            ),
+            (
+                "newname@gmail.com",
+                ProviderAliases { status: ProviderStatus::Ok, aliases: vec![alias("oldname@gmail.com")] },
+                false,
+                None,
+            ),
+            (
+                "newname@gmail.com",
+                ProviderAliases::empty(ProviderStatus::Denied),
+                false,
+                Some(true),
+            ),
+            (
+                "someone@example.com",
+                ProviderAliases { status: ProviderStatus::Ok, aliases: vec![alias("someone@example.com")] },
+                false,
+                None,
+            ),
+        ];
+        for (typed, lookup, matches, maybe_alias) in cases {
+            let _g = mock_token_response(200, &body);
+            POSTED.lock().unwrap().clear();
+            *SEND_AS_STUB.lock().unwrap() = Some(lookup);
+            let s = st();
+            let auth = call(&s, "oauth2_auth_url", json!({"provider": "google"}))
+                .await
+                .result
+                .expect("success");
+            let issued_state = auth["state"].as_str().unwrap().to_string();
+            assert!(s.oauth2.deliver_code_for_tests(&issued_state, "the-code").await);
+            let result = call(&s, "oauth2_exchange", json!({"state": issued_state, "expectEmail": typed}))
+                .await
+                .result
+                .expect("success");
+            *SEND_AS_STUB.lock().unwrap() = None;
+            assert_eq!(result["emailMatches"], json!(matches), "typed {typed}");
+            assert_eq!(
+                result.get("emailMaybeAlias").and_then(Value::as_bool),
+                maybe_alias,
+                "typed {typed}"
             );
         }
     }

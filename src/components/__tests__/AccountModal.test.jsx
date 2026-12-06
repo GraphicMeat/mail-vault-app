@@ -154,6 +154,48 @@ describe('AccountModal — OAuth callback finishes the add', () => {
     expect(submitButton.disabled).toBe(true);
   });
 
+  // Google keeps the OLD address as the id_token claim after a Gmail address
+  // change. When the daemon cannot tell an alias from another account (the
+  // send-as lookup was refused), the user sees both addresses and decides.
+  it('asks before adding a changed Gmail address the daemon could not verify, then adds it as typed', async () => {
+    mockExchangeOAuth2Code.mockResolvedValue({
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      expiresAt: 1234567890,
+      email: 'oldname@gmail.com',
+      emailMatches: false,
+      emailMaybeAlias: true,
+      clientId: 'own.apps.googleusercontent.com',
+    });
+    mockAddAccount.mockResolvedValue({ id: 'acct-4', email: 'newname@gmail.com' });
+
+    await openGmailStep2('newname@gmail.com');
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with Google/i }));
+
+    const proceed = await screen.findByRole('button', { name: /Continue as newname@gmail\.com/ });
+    expect(screen.getByText(/oldname@gmail\.com/)).toBeTruthy();
+    expect(mockAddAccount).not.toHaveBeenCalled();
+
+    fireEvent.click(proceed);
+    await waitFor(() => expect(mockAddAccount).toHaveBeenCalledTimes(1));
+    const submitted = mockAddAccount.mock.calls[0][0];
+    expect(submitted.email).toBe('newname@gmail.com');
+    expect(submitted.oauth2RefreshToken).toBe('refresh-token');
+  });
+
+  it('offers no way past a mismatch the daemon calls definite', async () => {
+    mockExchangeOAuth2Code.mockResolvedValue({
+      accessToken: 'access-token',
+      email: 'oldname@gmail.com',
+      emailMatches: false,
+    });
+    await openGmailStep2('newname@gmail.com');
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with Google/i }));
+    await screen.findByText(/You typed newname@gmail\.com, but signed in as oldname@gmail\.com/);
+    expect(screen.queryByRole('button', { name: /Continue as/ })).toBeNull();
+    expect(mockAddAccount).not.toHaveBeenCalled();
+  });
+
   // Fix round 1 (task-B2-review.md, Important): Google's id_token claim is
   // always the canonical, dot-free address — a user who typed dots into a
   // real Gmail address must not be told it's the wrong account.

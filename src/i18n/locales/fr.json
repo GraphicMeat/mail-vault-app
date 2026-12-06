@@ -57,6 +57,8 @@
   "account.noSettingsFoundDomainProvider": "Aucun paramètre trouvé pour ce domaine. Les pages d'aide de votre fournisseur indiquent ses hôtes IMAP et SMTP : saisissez-les ci-dessous, une estimation est pré-remplie.",
   "account.none": "Aucune",
   "account.oauthEmailMismatch": "Vous avez saisi {{typed}}, mais vous êtes connecté en tant que {{signedIn}}. Vérifiez l'adresse et réessayez.",
+  "account.oauthEmailAlias": "Google vous a connecté en tant que {{signedIn}}, et non {{typed}}. Si {{typed}} est votre nouvelle adresse Gmail, continuez.",
+  "account.oauthEmailAliasContinue": "Continuer en tant que {{typed}}",
   "account.otherCustom": "Autre / Personnalisé",
   "account.outlookCom": "vous@outlook.com",
   "account.outlookMicrosoft365": "Outlook / Microsoft 365",

@@ -57,6 +57,8 @@
   "account.noSettingsFoundDomainProvider": "Keine Einstellungen für diese Domain gefunden. Die Hilfeseiten deines Anbieters nennen IMAP- und SMTP-Hostnamen: Trag sie unten ein; wir haben eine Vermutung vorausgefüllt.",
   "account.none": "Keine",
   "account.oauthEmailMismatch": "Sie haben {{typed}} eingegeben, aber sich als {{signedIn}} angemeldet. Bitte die Adresse prüfen und erneut versuchen.",
+  "account.oauthEmailAlias": "Google hat Sie als {{signedIn}} angemeldet, nicht als {{typed}}. Wenn {{typed}} Ihre neue Gmail-Adresse ist, fahren Sie fort.",
+  "account.oauthEmailAliasContinue": "Als {{typed}} fortfahren",
   "account.otherCustom": "Andere / Benutzerdefiniert",
   "account.outlookCom": "du@outlook.com",
   "account.outlookMicrosoft365": "Outlook / Microsoft 365",

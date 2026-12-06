@@ -255,6 +255,9 @@ export function AccountModal({ onClose, onSuccess }) {
     return () => { live = false; };
   }, [isGoogleProvider, googleClients]);
   const [oauthConnected, setOauthConnected] = useState(false);
+  // A Google sign-in whose address differs from the typed one in a way the
+  // daemon cannot judge (see `emailMaybeAlias`): held until the user decides.
+  const [aliasConfirm, setAliasConfirm] = useState(null);
   const oauthAbortRef = useRef(null);
 
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -534,6 +537,7 @@ export function AccountModal({ onClose, onSuccess }) {
   const handleOAuth2SignIn = async () => {
     setOauthLoading(true);
     setError(null);
+    setAliasConfirm(null);
 
     // Create an abort signal so the user can cancel the waiting state
     let cancelled = false;
@@ -586,10 +590,32 @@ export function AccountModal({ onClose, onSuccess }) {
       // dots, a `+tag`, or googlemail.com vs gmail.com all point at the same
       // Gmail inbox, and the claim is always the canonical dot-free address.
       if (tokenData.emailMatches === false) {
+        // Gmail's address change: Google keeps handing apps the OLD address,
+        // and the daemon could not look the typed one up as an alias. Show
+        // both and let the user continue as typed; any other mismatch is final.
+        if (tokenData.emailMaybeAlias) {
+          setAliasConfirm({ typed: userEnteredEmail, signedIn: tokenData.email, tokenData, currentProvider, isPersonalMs });
+          return;
+        }
         setError(t('account.oauthEmailMismatch', { typed: pa(userEnteredEmail, 'email'), signedIn: pa(tokenData.email, 'email') }));
         return;
       }
 
+      finishOAuthAdd(tokenData, userEnteredEmail, currentProvider, isPersonalMs);
+    } catch (err) {
+      if (cancelled) return; // User cancelled — don't show error
+      console.error('[AccountModal] OAuth2 sign-in failed:', err);
+      const providerLabel = { google: 'Google', microsoft: 'Microsoft', yahoo: 'Yahoo' }[currentProvider] || 'provider';
+      setError(googleClientErrorText(err, t, err.message || `${providerLabel} sign-in failed. Please try again.`));
+    } finally {
+      if (!cancelled) setOauthLoading(false);
+      oauthAbortRef.current = null;
+    }
+  };
+
+  // The tail of a finished sign-in: the exchange matched (or the user
+  // confirmed the address), so fill in the tokens and add the account.
+  const finishOAuthAdd = (tokenData, userEnteredEmail, currentProvider, isPersonalMs) => {
       // Step 4: Update form data with the OAuth2 tokens and finish the add
       // ourselves — no extra click needed. `next` is handed straight to
       // submitAccount instead of being read back out of `formData`, which
@@ -615,21 +641,13 @@ export function AccountModal({ onClose, onSuccess }) {
       // is true, using the same tokens via `formData`) stays as a manual
       // fallback if this fails.
       submitAccount(next);
-    } catch (err) {
-      if (cancelled) return; // User cancelled — don't show error
-      console.error('[AccountModal] OAuth2 sign-in failed:', err);
-      const providerLabel = { google: 'Google', microsoft: 'Microsoft', yahoo: 'Yahoo' }[currentProvider] || 'provider';
-      setError(googleClientErrorText(err, t, err.message || `${providerLabel} sign-in failed. Please try again.`));
-    } finally {
-      if (!cancelled) setOauthLoading(false);
-      oauthAbortRef.current = null;
-    }
   };
 
   const handleOAuth2Cancel = () => {
     if (oauthAbortRef.current) oauthAbortRef.current();
     setOauthLoading(false);
     setError(null);
+    setAliasConfirm(null);
   };
 
   // Split out of handleSubmit (Track B) so a completed OAuth sign-in can
@@ -1262,6 +1280,24 @@ export function AccountModal({ onClose, onSuccess }) {
                 </motion.div>
               )}
               {error?.outlookImap && <OutlookImapHelp />}
+
+              {aliasConfirm && (
+                <div className="p-3 bg-mail-warning/10 border border-mail-warning/20 rounded-lg text-sm text-mail-text">
+                  <p>{t('account.oauthEmailAlias', { typed: pa(aliasConfirm.typed, 'email'), signedIn: pa(aliasConfirm.signedIn, 'email') })}</p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => {
+                      const held = aliasConfirm;
+                      setAliasConfirm(null);
+                      finishOAuthAdd(held.tokenData, held.typed, held.currentProvider, held.isPersonalMs);
+                    }}
+                  >
+                    {t('account.oauthEmailAliasContinue', { typed: pa(aliasConfirm.typed, 'email') })}
+                  </Button>
+                </div>
+              )}
 
               {/* Success Message */}
               {success && (

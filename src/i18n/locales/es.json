@@ -57,6 +57,8 @@
   "account.noSettingsFoundDomainProvider": "No se encontraron ajustes para este dominio. Las páginas de ayuda de tu proveedor indican sus servidores IMAP y SMTP: escríbelos abajo; hemos rellenado una estimación inicial.",
   "account.none": "Ninguna",
   "account.oauthEmailMismatch": "Escribiste {{typed}}, pero iniciaste sesión como {{signedIn}}. Revisa la dirección e inténtalo de nuevo.",
+  "account.oauthEmailAlias": "Google te ha iniciado sesión como {{signedIn}}, no como {{typed}}. Si {{typed}} es tu nueva dirección de Gmail, continúa.",
+  "account.oauthEmailAliasContinue": "Continuar como {{typed}}",
   "account.otherCustom": "Otro / Personalizado",
   "account.outlookCom": "tu@outlook.com",
   "account.outlookMicrosoft365": "Outlook / Microsoft 365",

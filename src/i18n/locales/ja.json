@@ -57,6 +57,8 @@
   "account.noSettingsFoundDomainProvider": "このドメインの設定は見つかりませんでした。プロバイダーのヘルプページに IMAP と SMTP のホスト名が載っています。下に入力してください（推測値を入れてあります）。",
   "account.none": "なし",
   "account.oauthEmailMismatch": "{{typed}} と入力しましたが、{{signedIn}} でサインインしました。アドレスを確認してもう一度お試しください。",
+  "account.oauthEmailAlias": "Google は {{typed}} ではなく {{signedIn}} でサインインしました。{{typed}} が新しい Gmail アドレスの場合は、続行してください。",
+  "account.oauthEmailAliasContinue": "{{typed}} で続行",
   "account.otherCustom": "その他 / カスタム",
   "account.outlookCom": "you@outlook.com",
   "account.outlookMicrosoft365": "Outlook / Microsoft 365",

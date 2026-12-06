@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: a Gmail account whose address was changed in Google's new change-address option could not be added with the new address, because Google still signs the old one in. MailVault now checks that the new address belongs to the same Google account, or, when Google refuses that check, shows both addresses and lets you continue as the one you typed. A different Gmail account is still refused.
 - Changed: on macOS the main window no longer has a separate title bar strip: the window buttons sit in the sidebar's top row next to the sidebar button. On Windows the app draws its own title bar in the app's colours, with minimize, maximize and close on the right.
 - Fixed: saving a draft, sending and scheduling no longer stall the rest of the app while a large Drafts or Sent folder is read.
 - Fixed: on a large mailbox, opening a folder, search, views, notes, insights and the draft list no longer hold up other requests while they read the local records.

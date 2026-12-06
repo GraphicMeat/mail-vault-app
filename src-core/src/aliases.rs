@@ -239,6 +239,24 @@ async fn fetch_send_as_at(url: &str, access_token: &str, account_email: &str) ->
     }
 }
 
+/// Whether `addr` is a gmail.com or googlemail.com address.
+pub fn is_gmail_family(addr: &str) -> bool {
+    addr.trim().rsplit_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty() && matches!(domain.to_ascii_lowercase().as_str(), "gmail.com" | "googlemail.com")
+    })
+}
+
+/// Whether the account's send-as list names `typed`, by Gmail identity.
+/// `None` when the lookup gave no answer (refused, offline), so a caller never
+/// reads a failed lookup as "not listed".
+pub fn typed_is_listed(typed: &str, lookup: &ProviderAliases) -> Option<bool> {
+    if lookup.status != ProviderStatus::Ok {
+        return None;
+    }
+    let want = crate::notes_to_self::normalize_identity(typed);
+    Some(lookup.aliases.iter().any(|a| crate::notes_to_self::normalize_identity(&a.address) == want))
+}
+
 // ── Detection ───────────────────────────────────────────────────────────────
 
 /// A bare `local@domain.tld`, lowercased; `None` for anything else.
@@ -791,5 +809,39 @@ mod tests {
     fn a_missing_folder_scans_to_nothing() {
         let dir = tempfile::tempdir().unwrap();
         assert!(scan_delivery_addresses(&dir.path().join("nope"), SCAN_LIMIT, || {}).is_empty());
+    }
+
+    // A Gmail address change leaves the old address as the sign-in claim
+    // while the new one is a send-as of the same account.
+    fn listed(status: ProviderStatus, addrs: &[&str]) -> ProviderAliases {
+        ProviderAliases {
+            status,
+            aliases: addrs
+                .iter()
+                .map(|a| ProviderAlias { address: (*a).into(), name: String::new(), is_primary: false, verified: true })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_typed_address_is_judged_against_the_send_as_list_by_identity() {
+        let list = listed(ProviderStatus::Ok, &["old.name@gmail.com", "newname@gmail.com"]);
+        assert_eq!(typed_is_listed("NewName+x@googlemail.com", &list), Some(true));
+        assert_eq!(typed_is_listed("other@gmail.com", &list), Some(false));
+    }
+
+    #[test]
+    fn an_unanswered_send_as_lookup_judges_nothing() {
+        for status in [ProviderStatus::Denied, ProviderStatus::Error, ProviderStatus::Unsupported] {
+            assert_eq!(typed_is_listed("newname@gmail.com", &listed(status, &["newname@gmail.com"])), None);
+        }
+    }
+
+    #[test]
+    fn only_gmail_family_addresses_are_gmail() {
+        assert!(is_gmail_family("a.b@gmail.com"));
+        assert!(is_gmail_family("a@googlemail.com"));
+        assert!(!is_gmail_family("a@example.com"));
+        assert!(!is_gmail_family("not-an-address"));
     }
 }

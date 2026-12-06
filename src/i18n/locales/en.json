@@ -57,6 +57,8 @@
   "account.noSettingsFoundDomainProvider": "No settings found for this domain. Your provider’s help pages list its IMAP and SMTP hostnames: enter them below and we filled in a best guess to start from.",
   "account.none": "None",
   "account.oauthEmailMismatch": "You typed {{typed}}, but signed in as {{signedIn}}. Check the address and try again.",
+  "account.oauthEmailAlias": "Google signed you in as {{signedIn}}, not {{typed}}. If {{typed}} is your new Gmail address, continue.",
+  "account.oauthEmailAliasContinue": "Continue as {{typed}}",
   "account.otherCustom": "Other / Custom",
   "account.outlookCom": "you@outlook.com",
   "account.outlookMicrosoft365": "Outlook / Microsoft 365",
