@@ -44,10 +44,12 @@ async fn spawn_echo_server() -> u16 {
 }
 
 #[async_std::test]
-async fn loopback_accepts_self_signed() {
+async fn loopback_accepts_a_self_signed_cert_on_first_use() {
     let port = spawn_echo_server().await;
     let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let mut tls = tls::connect("127.0.0.1", tcp, true).await.expect("loopback handshake");
+    let store = mailvault_core::tls_pin::PinStore::in_memory();
+    let pin = tls::LoopbackPin { store: &store, endpoint: format!("127.0.0.1:{port}") };
+    let mut tls = tls::connect("127.0.0.1", tcp, Some(pin)).await.expect("loopback handshake");
     tls.write_all(b"x").await.unwrap();
     tls.flush().await.unwrap();
     let mut b = [0u8; 1];
@@ -59,6 +61,6 @@ async fn loopback_accepts_self_signed() {
 async fn non_loopback_rejects_self_signed() {
     let port = spawn_echo_server().await;
     let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let res = tls::connect("localhost", tcp, false).await;
+    let res = tls::connect("localhost", tcp, None).await;
     assert!(res.is_err(), "a self-signed cert must fail full validation");
 }

@@ -124,6 +124,46 @@ const PROBE_BYTES: u64 = 8 << 20;
 /// whether its first messages carry Takeout labels, and whether the account's
 /// folder list is known. Reads at most `PROBE_MESSAGES` messages within the
 /// first `PROBE_BYTES`, never the whole file.
+/// Error code for a picked file whose content is not an mbox; the app shows
+/// `errors.E_NOT_MBOX`.
+pub(crate) const E_NOT_MBOX: &str = "E_NOT_MBOX";
+
+/// Whether `head` (the first 64 KiB of a file) reads as an mbox: it holds an
+/// mbox `From ` envelope line, at the start or after a blank line, the same
+/// rule `for_each_mbox_span` splits on (so noise before the first envelope is
+/// tolerated as it always was). An empty or blank file passes (it imports
+/// nothing). The file extension is never trusted on its own: a renamed ZIP,
+/// PDF, executable or a single .eml is refused here, before any import or
+/// upload starts.
+pub(crate) fn looks_like_mbox(head: &[u8]) -> bool {
+    let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
+    if head.iter().all(|b| matches!(b, b'\r' | b'\n')) {
+        return true;
+    }
+    let mut prev_blank = true;
+    for line in head.split(|&b| b == b'\n') {
+        if prev_blank && line.starts_with(b"From ") {
+            return true;
+        }
+        prev_blank = line.is_empty() || line == b"\r";
+    }
+    false
+}
+
+/// Refuse `path` with `E_NOT_MBOX` when its content is not an mbox. A file
+/// that cannot be opened passes through, so the import reports the read
+/// error it always has.
+pub(crate) fn check_mbox_signature(path: &Path) -> Result<(), String> {
+    let Ok(file) = std::fs::File::open(path) else { return Ok(()) };
+    let mut head = Vec::with_capacity(4096);
+    let _ = file.take(64 * 1024).read_to_end(&mut head);
+    if looks_like_mbox(&head) {
+        Ok(())
+    } else {
+        Err(format!("{E_NOT_MBOX}: {} holds no mbox From envelope line", path.display()))
+    }
+}
+
 pub fn probe_mbox(state: &Arc<DaemonState>, source_path: &Path, account_id: &str) -> Result<MboxProbe, String> {
     let file = std::fs::File::open(source_path).map_err(|e| format!("Failed to read mbox file: {}", e))?;
     let bytes = file.metadata().map(|m| m.len()).unwrap_or(0);

@@ -353,8 +353,8 @@ export default function BackupRestore() {
       console.error('MBOX import error:', error);
       useMailStore.getState().dismissExportProgress();
       // Daemon text is English and internal ("custody store unavailable:
-      // closed"): never shown.
-      alert(t('settings.backup.restore.mboxImportFailed'));
+      // closed"): never shown; a known refusal code maps to its catalog word.
+      alert(t(mboxUpload.errorKey(error)));
     }
   };
 

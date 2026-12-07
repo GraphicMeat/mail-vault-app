@@ -10,11 +10,11 @@ import { invalidateRestoreDescriptors as _invalidateRestore, clearGraphIdMap as 
 
 // ── removeAccount workflow ──
 
-export async function removeAccount(accountId, { revokeGoogle = false } = {}) {
+export async function removeAccount(accountId) {
   const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
-  const removal = await db.deleteAccount(accountId, { revokeGoogle });
+  const removal = await db.deleteAccount(accountId);
   if (!removal || removal.outcome !== 'complete' || removal.accountId !== accountId
     || Object.keys(removal).length !== 2) {
     const error = new Error('errors.accountRemovalIncomplete');

@@ -507,8 +507,51 @@ fn a_lost_secret_parks_the_account() {
     assert_eq!(server.connection_count(), before, "a parked account is never dialled");
 }
 
-/// Settings offers to end the Google grant only for a grant of MailVault's own client: a password,
-/// a Thunderbird-client grant (shared with Thunderbird) or no secret at all answers false.
+/// Removal is sign-out. A plain removal (no flag) of a grant of MailVault's own Google client
+/// deletes the secret and sends the refresh token to Google's revoke; a revoke that fails
+/// (offline, Google error) leaves the account removed and its secret gone.
+#[test]
+fn removal_revokes_an_own_client_grant_by_default_and_a_failed_revoke_still_removes() {
+    let Some(own) = mailvault_core::oauth2::own_google_client_id() else {
+        eprintln!("OWN_CLIENT_SKIPPED: this build has no own Google client");
+        return;
+    };
+    for answer in [Ok(()), Err("Revoke request failed: offline".to_string())] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (e, secrets) = engine(tmp.path());
+        let (tx, sent) = std::sync::mpsc::channel();
+        e.set_google_revoke_for_tests(Some((tx, answer.clone())));
+        secrets.set("own", &format!(r#"{{"v":1,"refresh":"r-own","access":"a-own","clientId":"{own}"}}"#)).unwrap();
+        e.rpc("mobile.accounts.remove", json!({ "accountId": "own" })).unwrap();
+        assert!(secrets.is_empty(), "{answer:?}: the secret is deleted");
+        assert_eq!(sent.recv_timeout(Duration::from_secs(10)).unwrap(), "r-own", "{answer:?}");
+        e.set_google_revoke_for_tests(None);
+    }
+}
+
+/// A grant of Thunderbird's shared client is never revoked (it would sign the user out of
+/// Thunderbird too), and an explicit `revokeGoogle: false` opts an own-client grant out; both
+/// removals still delete the secret.
+#[test]
+fn removal_never_revokes_a_thunderbird_grant() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, secrets) = engine(tmp.path());
+    let (tx, sent) = std::sync::mpsc::channel();
+    e.set_google_revoke_for_tests(Some((tx, Ok(()))));
+    let tb = mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID;
+    secrets.set("tb", &format!(r#"{{"v":1,"refresh":"r","access":"a","clientId":"{tb}"}}"#)).unwrap();
+    e.rpc("mobile.accounts.remove", json!({ "accountId": "tb" })).unwrap();
+    if let Some(own) = mailvault_core::oauth2::own_google_client_id() {
+        secrets.set("own", &format!(r#"{{"v":1,"refresh":"r","access":"a","clientId":"{own}"}}"#)).unwrap();
+        e.rpc("mobile.accounts.remove", json!({ "accountId": "own", "revokeGoogle": false })).unwrap();
+    }
+    assert!(secrets.is_empty());
+    assert!(sent.recv_timeout(Duration::from_millis(300)).is_err(), "nothing was sent to Google");
+    e.set_google_revoke_for_tests(None);
+}
+
+/// Settings says removal ends the Google grant only for a grant of MailVault's own client: a
+/// password, a Thunderbird-client grant (shared with Thunderbird) or no secret at all answers false.
 #[test]
 fn revocable_is_true_only_for_a_grant_of_our_own_google_client() {
     let tmp = tempfile::tempdir().unwrap();

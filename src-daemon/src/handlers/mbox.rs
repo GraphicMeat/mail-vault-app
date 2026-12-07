@@ -83,6 +83,9 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Some(m @ ("local" | "folder" | "server")) => m,
                 _ => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, format!("Unknown mode {}", params["mode"]))),
             };
+            if let Err(e) = mbox::check_mbox_signature(std::path::Path::new(&source_path)) {
+                return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, e));
+            }
             let as_folder = mode == "folder";
             let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
             let use_labels = params.get("useLabels").and_then(Value::as_bool).unwrap_or(false);
@@ -124,6 +127,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             done(
                 id,
                 blocking(move || -> Result<Value, String> {
+                    mbox::check_mbox_signature(std::path::Path::new(&source_path))?;
                     let out = mbox::probe_mbox(&state, std::path::Path::new(&source_path), &account_id)?;
                     serde_json::to_value(out).map_err(|e| e.to_string())
                 })
@@ -160,6 +164,9 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             // Optional: the file as the app picked it again. Without it the
             // journal's own path is read.
             let source_path = opt_str_arg(params, "sourcePath").map(PathBuf::from);
+            if let Some(Err(e)) = source_path.as_deref().map(mbox::check_mbox_signature) {
+                return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, e));
+            }
             done(id, mbox_upload_job::resume(state, job_id, source_path).await)
         }
         _ => return None,
@@ -259,6 +266,54 @@ mod tests {
         let names: Vec<String> = std::fs::read_dir(&cur).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
         assert_eq!(names.len(), 1);
         assert!(names[0].contains(&format!("{}A", mailvault_core::maildir::INFO_PREFIX)), "{:?}", names);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_an_mbox_is_refused_by_content_in_every_mode() {
+        let (vault, _app, s) = st(true);
+        let listing = |p: &std::path::Path| -> Vec<_> { walkdir_names(p) };
+        let before = listing(vault.path());
+        let src = tempfile::tempdir().unwrap();
+        let fake = src.path().join("renamed.mbox");
+        std::fs::write(&fake, b"PK\x03\x04 not an mbox at all").unwrap();
+        for mode in ["local", "folder", "server"] {
+            let resp = call(&s, "import_mbox", json!({"sourcePath": fake.to_string_lossy(), "accountId": "acct1", "mailbox": "INBOX", "mode": mode})).await;
+            let err = resp.error.unwrap_or_else(|| panic!("{mode}: a non-mbox was accepted"));
+            assert!(err.message.starts_with("E_NOT_MBOX"), "{mode}: {}", err.message);
+        }
+        let probe = call(&s, "mbox_probe", json!({"sourcePath": fake.to_string_lossy(), "accountId": "acct1"})).await;
+        assert!(probe.error.expect("probe accepted a non-mbox").message.starts_with("E_NOT_MBOX"));
+        assert_eq!(listing(vault.path()), before, "nothing may be written for a refused file");
+    }
+
+    fn walkdir_names(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() { stack.push(p.clone()); }
+                out.push(p);
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn an_mbox_is_known_by_its_first_from_line_not_its_name() {
+        use crate::mbox::looks_like_mbox as ok;
+        assert!(ok(b"From x@y Mon Jan  1 00:00:00 2026\nSubject: a\n"));
+        assert!(ok(b"\xEF\xBB\xBF\r\n\nFrom - Mon Jan  1 00:00:00 2026\n"));
+        assert!(ok(b""));
+        assert!(ok(b"\n\r\n"));
+        assert!(!ok(b"PK\x03\x04"));
+        assert!(!ok(b"%PDF-1.7"));
+        assert!(!ok(b"\x7fELF"));
+        assert!(!ok(b"Subject: an .eml, not an mbox\r\n"));
+        assert!(!ok(b">From escaped\n"));
+        assert!(ok(b"junk before any envelope\n\nFrom x@y Mon Jan  1 00:00:00 2026\n"));
+        assert!(!ok(b"Subject: x\r\n\r\nbody\r\nnot From a line start\r\n"));
     }
 
     #[tokio::test]

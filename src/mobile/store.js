@@ -920,9 +920,9 @@ export function createMobileStore() {
         return { ok: true };
       },
 
-      // `revokeGoogle`: also end the account's grant with Google (only a grant of our own client
-      // is revoked; Settings offers it when `mobile.accounts.revocable` says so).
-      async removeAccount(id, { revokeGoogle = false } = {}) {
+      // Removal is sign-out: the engine deletes the account's tokens and always revokes a grant of
+      // MailVault's own Google client at Google (Settings says so when `mobile.accounts.revocable`).
+      async removeAccount(id) {
         // A waiting action's groups of the account being removed are dropped unsent: nothing can
         // apply them. The other accounts' groups stay in the same action, with its timer and its
         // undo toast (now counting what is left); it is cleared only when no group remains.
@@ -942,7 +942,7 @@ export function createMobileStore() {
           }
         }
         try {
-          await daemonCall('mobile.accounts.remove', revokeGoogle ? { accountId: id, revokeGoogle: true } : { accountId: id });
+          await daemonCall('mobile.accounts.remove', { accountId: id });
         } catch (err) {
           // The account stays: its dropped groups' rows come back, and the switcher keeps asking.
           for (const g of own) g.list?.unhide(keysIn(g.list, g.accountId, g.uids));

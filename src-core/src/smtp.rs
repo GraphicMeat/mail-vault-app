@@ -495,6 +495,53 @@ fn plaintext_requested() -> bool {
     std::env::var("MAILVAULT_SMTP_PLAINTEXT").as_deref() == Ok("1")
 }
 
+/// TLS for a loopback SMTP server (Proton Mail Bridge, self-signed): no chain
+/// check, since no CA vouches for it, but the handshake signature is still
+/// verified, and every caller must pass the connection to
+/// `check_loopback_pin` before it authenticates. Never used for another host.
+fn loopback_tls_params(host: &str) -> Result<TlsParameters, String> {
+    TlsParameters::builder(host.to_string())
+        .dangerous_accept_invalid_certs(true)
+        .build_rustls()
+        .map_err(|e| format!("TLS params error: {}", e))
+}
+
+/// The leaf certificate a loopback SMTP server presented on `conn` must be the
+/// one pinned for `host:port` (`tls_pin`; the first connection pins it).
+/// Runs after the TLS handshake and before AUTH, so a mismatch sends nothing.
+fn check_loopback_pin(
+    conn: &lettre::transport::smtp::client::AsyncSmtpConnection,
+    host: &str,
+    port: u16,
+) -> Result<(), String> {
+    let leaf = conn
+        .peer_certificate()
+        .map_err(|e| format!("The certificate of local server {}:{} could not be read: {}", host, port, e))?;
+    crate::tls_pin::PinStore::global().verify(&crate::tls_pin::endpoint(host, port), &leaf)
+}
+
+/// Login credentials and mechanisms: XOAUTH2 with the access token, else the
+/// password with lettre's defaults. Always the login address, never the
+/// send-as override.
+fn smtp_credentials(account: &ImapConfig) -> Result<(Credentials, Vec<Mechanism>), String> {
+    if account.is_oauth2() {
+        let token = account
+            .access_token
+            .as_deref()
+            .ok_or_else(|| "OAuth2 access token missing for SMTP".to_string())?;
+        Ok((Credentials::new(account.email.clone(), token.to_string()), vec![Mechanism::Xoauth2]))
+    } else {
+        let password = account
+            .password
+            .as_deref()
+            .ok_or_else(|| "Password missing for SMTP".to_string())?;
+        Ok((
+            Credentials::new(account.email.clone(), password.to_string()),
+            lettre::transport::smtp::authentication::DEFAULT_MECHANISMS.to_vec(),
+        ))
+    }
+}
+
 /// True when the server refused the *sender* identity rather than the login or
 /// the recipient. Providers word this differently (Postfix "Sender address
 /// rejected", Fastmail "not owned by", Microsoft "SendAsDenied", Gmail "not
@@ -1029,12 +1076,9 @@ fn build_transport(
         if plaintext_requested() {
             warn!("[smtp] MAILVAULT_SMTP_PLAINTEXT=1 ignored — {} is not loopback", smtp_host);
         }
-        let mut tls_builder = TlsParameters::builder(smtp_host.to_string());
-        if is_loopback_host(smtp_host) {
-            // ponytail: local bridges (Proton Mail Bridge) use self-signed certs; loopback-only.
-            tls_builder = tls_builder.dangerous_accept_invalid_certs(true);
-        }
-        let tls_params = tls_builder
+        // Full validation, loopback included: `test_connection` sends a loopback
+        // server through `loopback_test_connection`, which checks its pin.
+        let tls_params = TlsParameters::builder(smtp_host.to_string())
             .build_rustls()
             .map_err(|e| format!("TLS params error: {}", e))?;
 
@@ -1104,12 +1148,48 @@ pub async fn test_connection(account: &ImapConfig) -> Result<(), String> {
         .to_string();
     let smtp_port = account.smtp_port.unwrap_or(587);
 
+    if is_loopback_host(&smtp_host) && !plaintext_requested() {
+        let conn = smtp_event(account, &smtp_host, smtp_port, "account setup", 0);
+        let tested = loopback_test_connection(account, &smtp_host, smtp_port).await;
+        settle(conn, &tested);
+        return tested;
+    }
+
     let transport = build_transport(account, Duration::from_secs(15))?;
 
     let conn = smtp_event(account, &smtp_host, smtp_port, "account setup", 0);
     let tested = test_outcome(transport.test_connection().await, account, &smtp_host, smtp_port);
     settle(conn, &tested);
     tested
+}
+
+/// `test_connection` for a loopback server, step by step so its pinned
+/// certificate is checked between the TLS handshake and AUTH (lettre's pooled
+/// transport authenticates inside its connect, before a caller could look).
+async fn loopback_test_connection(account: &ImapConfig, host: &str, port: u16) -> Result<(), String> {
+    use lettre::transport::smtp::client::AsyncSmtpConnection;
+    use lettre::transport::smtp::extension::ClientId;
+
+    let io_timeout = Duration::from_secs(15);
+    let hello = ClientId::default();
+    let friendly = |e: lettre::transport::smtp::Error| friendly_smtp_error(host, port, account.from_address(), &e.to_string());
+    let (credentials, mechanisms) = smtp_credentials(account)?;
+    let tls = loopback_tls_params(host)?;
+    let mut conn = if use_implicit_tls(account.smtp_secure, port) {
+        AsyncSmtpConnection::connect_tokio1((host, port), Some(io_timeout), &hello, Some(tls), None)
+            .await
+            .map_err(friendly)?
+    } else {
+        let mut c = AsyncSmtpConnection::connect_tokio1((host, port), Some(io_timeout), &hello, None, None)
+            .await
+            .map_err(friendly)?;
+        c.starttls(tls, &hello).await.map_err(friendly)?;
+        c
+    };
+    check_loopback_pin(&conn, host, port)?;
+    conn.auth(&mechanisms, &credentials).await.map_err(friendly)?;
+    let _ = conn.quit().await;
+    Ok(())
 }
 
 /// lettre's `test_connection` answer as a result: `Ok(false)`, a server that
@@ -1317,22 +1397,7 @@ async fn smtp_phased(
     let smtp_port = account.smtp_port.unwrap_or(587);
     let from_addr = account.from_address().to_string();
     let friendly = |e: &lettre::transport::smtp::Error| friendly_smtp_error(smtp_host, smtp_port, &from_addr, &e.to_string());
-    let credentials = if account.is_oauth2() {
-        let token = account
-            .access_token
-            .as_deref()
-            .ok_or_else(|| PhasedSendError::not_sent("OAuth2 access token missing for SMTP".to_string()))?;
-        (Credentials::new(account.email.clone(), token.to_string()), vec![Mechanism::Xoauth2])
-    } else {
-        let password = account
-            .password
-            .as_deref()
-            .ok_or_else(|| PhasedSendError::not_sent("Password missing for SMTP".to_string()))?;
-        (
-            Credentials::new(account.email.clone(), password.to_string()),
-            lettre::transport::smtp::authentication::DEFAULT_MECHANISMS.to_vec(),
-        )
-    };
+    let credentials = smtp_credentials(account).map_err(PhasedSendError::not_sent)?;
     let hello = ClientId::default();
     if frozen {
         info!(
@@ -1366,12 +1431,15 @@ async fn smtp_phased(
             warn!("[smtp] MAILVAULT_SMTP_PLAINTEXT=1 — TLS DISABLED for loopback {}:{}", smtp_host, smtp_port);
             AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, None, None).await.map_err(before)?
         } else {
-            let mut tls_builder = TlsParameters::builder(smtp_host.to_string());
-            if is_loopback_host(smtp_host) {
-                tls_builder = tls_builder.dangerous_accept_invalid_certs(true);
-            }
-            let tls = tls_builder.build_rustls().map_err(|e| PhasedSendError::not_sent(format!("TLS params error: {}", e)))?;
-            if use_implicit_tls(account.smtp_secure, smtp_port) {
+            let loopback = is_loopback_host(smtp_host);
+            let tls = if loopback {
+                loopback_tls_params(smtp_host).map_err(PhasedSendError::not_sent)?
+            } else {
+                TlsParameters::builder(smtp_host.to_string())
+                    .build_rustls()
+                    .map_err(|e| PhasedSendError::not_sent(format!("TLS params error: {}", e)))?
+            };
+            let c = if use_implicit_tls(account.smtp_secure, smtp_port) {
                 AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, Some(tls), None)
                     .await
                     .map_err(before)?
@@ -1381,7 +1449,12 @@ async fn smtp_phased(
                     .map_err(before)?;
                 c.starttls(tls, &hello).await.map_err(before)?;
                 c
+            };
+            if loopback {
+                // Before AUTH: a server whose leaf is not the pinned one gets no credentials.
+                check_loopback_pin(&c, smtp_host, smtp_port).map_err(PhasedSendError::not_sent)?;
             }
+            c
         };
         conn.auth(&credentials.1, &credentials.0).await.map_err(before)?;
         let mut options = Vec::new();

@@ -194,10 +194,11 @@ describe('the account list goes through the daemon', () => {
     expect(JSON.parse(file)).toEqual([]);
   });
 
-  // Ending the Google grant is the user's explicit pick in the remove dialog, never a default.
-  it('deleteAccount asks the daemon to revoke Google access only when told to', async () => {
-    await accounts.deleteAccount('old', { revokeGoogle: true });
-    expect(sent('accounts.remove_local')[0][1]).toEqual({ accountId: 'old', revokeGoogle: true });
+  // Removal is sign-out: the daemon revokes an own-client Google grant by default, so the app
+  // never sends a flag, and none a caller passes can turn the revocation off.
+  it('deleteAccount sends a plain removal, which the daemon revokes on, and no opt-out', async () => {
+    await accounts.deleteAccount('old', { revokeGoogle: false });
+    expect(sent('accounts.remove_local')[0][1]).toEqual({ accountId: 'old' });
   });
 
   // Personal Outlook.com IMAP over OAuth works again, so IMAP on a personal

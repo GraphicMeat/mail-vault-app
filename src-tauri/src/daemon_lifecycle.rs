@@ -491,13 +491,13 @@ static REPLACED_ADOPTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 
 /// Auth token cached from the last slow-path `ensure_daemon_running` run, for
 /// `daemon_rpc`'s fast path (C7) to reuse without a file read. Trusted only
-/// while `VERIFIED_SOCKET_INO != 0` and the channel is connected. The token
-/// itself persists across daemon restarts (`src-daemon/src/auth.rs`
-/// `load_or_generate_token_at` reuses the existing `mv.token` whenever it is
-/// well-formed); the inode gate, not the token, keeps the fast path off an
-/// unverified daemon. Cleared at every site that resets the inode to 0 (a
-/// fresh spawn, `stop_daemon_locked`, or a fast-path retry) purely to keep
-/// the two in lockstep, not because the token itself goes stale.
+/// while `VERIFIED_SOCKET_INO != 0` and the channel is connected. The token is
+/// a per-run session credential: every daemon start writes a fresh one to
+/// `mv.token` (`src-daemon/src/auth.rs` `issue_session_token`), so a cached
+/// token goes stale the moment the daemon restarts. Cleared at every site
+/// that resets the inode to 0 (a fresh spawn, `stop_daemon_locked`, or a
+/// fast-path retry, which an auth refusal from a restarted daemon also takes);
+/// every slow path then reads the file again.
 pub(crate) static DAEMON_TOKEN: Mutex<Option<String>> = Mutex::new(None);
 
 pub(crate) fn cached_daemon_token() -> Option<String> {

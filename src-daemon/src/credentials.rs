@@ -825,6 +825,23 @@ fn blob_read(interactive: bool) -> BoxFuture<'static, Result<HashMap<String, Str
 /// keeps. Every other failure is an `Err`, never an empty blob, because the
 /// writers below start from what this answers.
 fn load_blob_raw(interactive: bool) -> Result<Option<HashMap<String, String>>, String> {
+    let blob = load_blob_source(interactive);
+    audit_blob_read(&blob);
+    blob
+}
+
+/// Access audit for the credential store (passwords and OAuth tokens): one
+/// line per real read of the store, never per cached answer. It names the
+/// outcome and how many entries came back, never an entry's key or value.
+fn audit_blob_read(blob: &Result<Option<HashMap<String, String>>, String>) {
+    match blob {
+        Ok(Some(entries)) => info!("[keychain] audit: credential store read by the daemon, {} entries", entries.len()),
+        Ok(None) => info!("[keychain] audit: credential store read by the daemon, empty"),
+        Err(_) => info!("[keychain] audit: credential store read by the daemon, refused"),
+    }
+}
+
+fn load_blob_source(interactive: bool) -> Result<Option<HashMap<String, String>>, String> {
     if let Some(store) = sealed() {
         return store.secrets().map(|s| Some(s.credentials));
     }

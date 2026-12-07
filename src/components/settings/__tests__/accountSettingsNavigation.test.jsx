@@ -198,10 +198,39 @@ it('keeps removal confirmation and selected account visible when native removal 
     fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.removeAccount2') }));
     fireEvent.click(screen.getByRole('button', { name: t('common.remove'), exact: true }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('settings.accounts.removeBusy')));
-    expect(removeAccount).toHaveBeenCalledWith('studio', { revokeGoogle: false });
+    expect(removeAccount).toHaveBeenCalledWith('studio');
     expect(screen.getByText(t('settings.accounts.sureRemoveAccount', { email: 'studio@example.test' }))).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Studio' })).toBeTruthy();
   } finally {
     useMailStore.setState({ removeAccount: original });
+  }
+});
+
+it('says removal ends the Google grant for an own-client grant only, with no checkbox to opt out', async () => {
+  const own = { id: 'own', name: 'Own', email: 'own@gmail.test', authType: 'oauth2', oauth2Provider: 'google',
+    oauth2ClientId: 'own-client.apps.googleusercontent.com', oauth2ExpiresAt: 1 };
+  const all = [...accounts, own];
+  const original = useMailStore.getState().removeAccount;
+  const removeAccount = vi.fn().mockResolvedValue({ billingLogoutWarning: null });
+  useMailStore.setState({ accounts: all, removeAccount });
+  const line = () => screen.queryByTestId('account-remove-revokes-google');
+  try {
+    // A Thunderbird-client grant (no stamp: Thunderbird's) gets no line: it is never revoked.
+    render(<AccountSettings accounts={all} initialAccountId="personal" initialSection="advanced" />);
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.removeAccount2') }));
+    expect(screen.getByTestId('account-remove-confirm')).toBeTruthy();
+    expect(line()).toBeNull();
+    await act(async () => {});
+    cleanup();
+
+    render(<AccountSettings accounts={all} initialAccountId="own" initialSection="advanced" />);
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.removeAccount2') }));
+    expect(line().textContent).toBe(t('settings.accounts.removeEndsGoogleAccess'));
+    expect(within(screen.getByTestId('account-remove-confirm')).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: t('common.remove'), exact: true }));
+    // The daemon revokes on a plain removal: nothing to ask for.
+    await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('own'));
+  } finally {
+    useMailStore.setState({ accounts, removeAccount: original });
   }
 });

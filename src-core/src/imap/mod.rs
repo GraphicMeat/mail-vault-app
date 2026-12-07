@@ -511,7 +511,13 @@ async fn secure_transport(
         ImapSecurity::Ssl => {
             // Boxed: inlined, the handshake future grew every session future past the
             // daemon's 2 MiB worker stack (tests/imap_future_size.rs).
-            let handshake = Box::pin(tls::connect(&config.host, stream, all_loopback));
+            // A loopback peer is checked against its pinned leaf (`tls_pin`), never accepted blindly.
+            // Built inline, not in a local: a local here would sit in the session future.
+            let handshake = Box::pin(tls::connect(
+                &config.host,
+                stream,
+                all_loopback.then(|| tls::LoopbackPin::global(&config.host, config.effective_port())),
+            ));
             let tls_stream = bounded_step(TLS_TIMEOUT, handshake)
                 .await
                 .map_err(|e| format!("TLS handshake with {} failed: {}", config.host, e))?;
@@ -583,7 +589,11 @@ async fn starttls_upgrade(
     }
 
     // Boxed for the same reason as in `secure_transport`.
-    let handshake = Box::pin(tls::connect(&config.host, reader.into_inner(), all_loopback));
+    let handshake = Box::pin(tls::connect(
+        &config.host,
+        reader.into_inner(),
+        all_loopback.then(|| tls::LoopbackPin::global(&config.host, config.effective_port())),
+    ));
     let tls_stream = bounded_step(TLS_TIMEOUT, handshake)
         .await
         .map_err(|e| format!("STARTTLS TLS handshake with {} failed: {}", config.host, e))?;

@@ -28,13 +28,19 @@ fn feedback_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("ai-feedback")
 }
 
-fn feedback_path(data_dir: &Path, account_id: &str) -> PathBuf {
-    feedback_dir(data_dir).join(format!("{}.json", account_id))
+/// `<data_dir>/ai-feedback/<account_id>.json`, or `None` for an id that is
+/// not one plain path component (`..`, `a/b`, `C:`): such an id has no
+/// feedback and can never be written, so it cannot reach outside the folder.
+fn feedback_path(data_dir: &Path, account_id: &str) -> Option<PathBuf> {
+    crate::vault_files::is_plain_account_id(account_id)
+        .then(|| feedback_dir(data_dir).join(format!("{}.json", account_id)))
 }
 
 /// Load feedback for an account.
 pub fn load_feedback(data_dir: &Path, account_id: &str) -> Feedback {
-    let path = feedback_path(data_dir, account_id);
+    let Some(path) = feedback_path(data_dir, account_id) else {
+        return Feedback::default();
+    };
     if !path.exists() {
         return Feedback::default();
     }
@@ -60,13 +66,13 @@ pub fn save_feedback(
     account_id: &str,
     feedback: &Feedback,
 ) -> Result<(), String> {
+    let path = feedback_path(data_dir, account_id).ok_or_else(|| format!("Invalid accountId: {account_id:?}"))?;
     let dir = feedback_dir(data_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create dir: {}", e))?;
 
     let json = serde_json::to_string_pretty(feedback)
         .map_err(|e| format!("Failed to serialize: {}", e))?;
 
-    let path = feedback_path(data_dir, account_id);
     crate::fsx::write_atomic(&path, json.as_bytes()).map_err(|e| format!("Failed to write: {}", e))?;
 
     info!(
@@ -755,6 +761,18 @@ mod fixture_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_crafted_account_id_never_reads_or_writes_outside_ai_feedback() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        for id in ["..", "../x", "a/b", "a\\b", ""] {
+            assert!(super::save_feedback(&data, id, &super::Feedback::default()).is_err(), "{id:?}");
+        }
+        assert!(!tmp.path().join("x.json").exists());
+        assert!(!data.join("ai-feedback").join("a").exists());
+        let _ = super::load_feedback(&data, "../x");
+    }
+
     use super::*;
 
     #[test]

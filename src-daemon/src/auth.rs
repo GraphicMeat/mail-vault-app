@@ -1,88 +1,89 @@
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
-use tracing::{info, warn};
+use std::io::{self, Write};
+use std::path::Path;
+use tracing::info;
 
 /// Length of the raw token in bytes (256-bit).
 const TOKEN_BYTES: usize = 32;
 
-/// Returns the path to the daemon token file.
-pub fn token_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("daemon.token")
-}
-
-/// Generate a fresh random token, write it to disk with restrictive permissions,
-/// and return the hex-encoded string.
-pub fn generate_token(data_dir: &Path) -> io::Result<String> {
-    fs::create_dir_all(data_dir)?;
-
+/// A fresh random 256-bit session token, hex-encoded.
+///
+/// The token is a per-run session credential: every daemon start makes a new
+/// one and holds it only in memory (`DaemonState::token`), so a token is never
+/// valid across a daemon restart. The app reads it from the file
+/// `write_token_file` leaves beside the socket.
+pub fn new_session_token() -> String {
     let mut bytes = [0u8; TOKEN_BYTES];
     rand::rng().fill(&mut bytes);
-    let token = hex::encode(&bytes);
+    hex::encode(&bytes)
+}
 
-    let path = token_path(data_dir);
-    fs::write(&path, token.as_bytes())?;
-
-    // chmod 0600 — owner read/write only
-    // Windows has no mode bits. The token sits in %USERPROFILE%, whose
-    // default ACL is the user alone, and the pipe's own default ACL grants
-    // the creating user — so the guarantee this chmod makes on unix is
-    // already the platform default there.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    }
-
-    // Also restrict the data directory itself
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700))?;
-    }
-
-    info!("Generated new daemon token at {:?}", path);
+/// Make a new session token and publish it at `path` (see `write_token_file`).
+/// Unix daemons call this once per start, after the singleton lock is held.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn issue_session_token(path: &Path) -> io::Result<String> {
+    let token = new_session_token();
+    write_token_file(path, &token)?;
     Ok(token)
 }
 
-/// Read the existing token from disk, or generate a new one if missing/unreadable.
-pub fn load_or_generate_token(data_dir: &Path) -> io::Result<String> {
-    load_or_generate_token_at(&token_path(data_dir))
-}
+/// Windows: the token file `server::run` publishes this run's token to, once
+/// `first_pipe_instance` has made this daemon the only one. Windows has no
+/// singleton before that point, and a second daemon that writes its token and
+/// then loses the pipe race would leave the file naming a token the live daemon
+/// does not hold. Unset in tests, so a test server never touches the real file.
+#[cfg(windows)]
+pub static TOKEN_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-/// Read the existing token from a specific path, or generate a new one.
-pub fn load_or_generate_token_at(path: &Path) -> io::Result<String> {
-    match fs::read_to_string(path) {
-        Ok(token) if token.len() == TOKEN_BYTES * 2 => {
-            info!("Loaded existing daemon token from {:?}", path);
-            Ok(token)
-        }
-        Ok(_) => {
-            warn!("Token file exists but has invalid length, regenerating at {:?}", path);
-            generate_token_at(path)
-        }
-        Err(_) => generate_token_at(path),
-    }
-}
-
-/// Generate a fresh random token at a specific path.
-fn generate_token_at(path: &Path) -> io::Result<String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut bytes = [0u8; TOKEN_BYTES];
-    rand::rng().fill(&mut bytes);
-    let token = hex::encode(&bytes);
-    fs::write(path, token.as_bytes())?;
+/// Replace `path` with `token`, atomically: the bytes go to a temp file in
+/// the same directory, created owner-only (0600) from the start, flushed, then
+/// renamed over `path`. A reader therefore sees either the previous run's
+/// whole token or this run's, never a partial one. The parent directory is
+/// restricted to the owner (0700).
+///
+/// Windows has no mode bits. The file sits in `%USERPROFILE%\.mailvault`,
+/// whose default ACL is the user alone, and the pipe's own default ACL grants
+/// the creating user, so the guarantee the modes make on unix is already the
+/// platform default there.
+pub fn write_token_file(path: &Path, token: &str) -> io::Result<()> {
+    let dir = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "token path has no parent"))?;
+    fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
-    info!("Generated new daemon token at {:?}", path);
-    Ok(token)
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("token");
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let _ = fs::remove_file(&tmp); // a leftover from a crashed run with a reused pid
+    let written = (|| {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
+        #[cfg(unix)]
+        {
+            // `mode` is filtered by the umask; pin it before the rename.
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(token.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    info!("Issued a new daemon session token at {:?}", path);
+    Ok(())
 }
 
 /// Constant-time comparison to prevent timing attacks on token validation.
@@ -107,16 +108,27 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("mailvault-test-auth-{tag}-{}", uuid::Uuid::new_v4()))
+    }
+
     #[test]
-    fn test_generate_and_load_token() {
-        let dir = std::env::temp_dir().join(format!("mailvault-test-auth-{}", uuid::Uuid::new_v4()));
-        let _ = fs::remove_dir_all(&dir);
+    fn every_start_issues_a_fresh_token_and_replaces_the_file() {
+        let dir = scratch("fresh");
+        let path = dir.join("mv.token");
 
-        let token1 = generate_token(&dir).unwrap();
-        assert_eq!(token1.len(), TOKEN_BYTES * 2);
+        let first = issue_session_token(&path).unwrap();
+        assert_eq!(first.len(), TOKEN_BYTES * 2);
+        assert_eq!(fs::read_to_string(&path).unwrap(), first);
 
-        let token2 = load_or_generate_token(&dir).unwrap();
-        assert_eq!(token1, token2);
+        let second = issue_session_token(&path).unwrap();
+        assert_eq!(second.len(), TOKEN_BYTES * 2);
+        assert_ne!(first, second, "a restart must never reuse the previous run's token");
+        assert_eq!(fs::read_to_string(&path).unwrap(), second, "the file holds only the current run's token");
+        assert!(!validate_token(&second, &first), "the previous run's token no longer authenticates");
+
+        let leftovers: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(leftovers, vec![std::ffi::OsString::from("mv.token")], "no temp file is left behind");
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -133,16 +145,18 @@ mod tests {
     fn test_token_file_permissions() {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("mailvault-test-auth-perms-{}", uuid::Uuid::new_v4()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = scratch("perms");
+        let path = dir.join("mv.token");
 
-        generate_token(&dir).unwrap();
+        for _ in 0..2 {
+            issue_session_token(&path).unwrap();
 
-        let meta = fs::metadata(token_path(&dir)).unwrap();
-        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+            let meta = fs::metadata(&path).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
 
-        let dir_meta = fs::metadata(&dir).unwrap();
-        assert_eq!(dir_meta.permissions().mode() & 0o777, 0o700);
+            let dir_meta = fs::metadata(&dir).unwrap();
+            assert_eq!(dir_meta.permissions().mode() & 0o777, 0o700);
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

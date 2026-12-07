@@ -153,31 +153,31 @@ describe('Settings', () => {
     expect(screen.getAllByText(A2.email).length).toBeGreaterThan(0);
   });
 
-  it('offers to end the Google grant only when the engine says it is ours, off by default', async () => {
+  it('says removal ends the Google grant only when the engine says it is ours, with no choice to make', async () => {
     const G = { id: 'g1', email: 'gee@gmail.test', displayName: 'Gee', needsAuth: false, oauth: true, provider: 'google' };
     const T = { id: 'g2', email: 'tee@gmail.test', displayName: 'Tee', needsAuth: false, oauth: true, provider: 'google' };
     engine.revocable = ['g1'];
     useMobileStore.setState({ accounts: [G, T, A1], activeAccountId: 'a1' });
     render(<Settings page="accounts" onClose={() => {}} />);
-    const box = () => screen.queryByRole('checkbox', { name: new RegExp(t('settings.accounts.revokeGoogle')) });
+    const line = () => screen.queryByText(t('settings.accounts.removeEndsGoogleAccess'));
 
-    // A password account never asks; a Thunderbird-client grant asks and gets no.
+    // A password account never asks; a Thunderbird-client grant asks and gets no line.
     await openRemove(A1);
     expect(engine.calls.some(([m]) => m === 'mobile.accounts.revocable')).toBe(false);
-    expect(box()).toBeNull();
+    expect(line()).toBeNull();
     fireEvent.click(within(screen.getByTestId('account-remove-confirm')).getByRole('button', { name: t('common.cancel') }));
     await openRemove(T);
     await waitFor(() => expect(engine.calls).toContainEqual(['mobile.accounts.revocable', { accountId: 'g2' }]));
-    expect(box()).toBeNull();
+    expect(line()).toBeNull();
     fireEvent.click(within(screen.getByTestId('account-remove-confirm')).getByRole('button', { name: t('common.cancel') }));
 
+    // Our own grant: a static line, no checkbox; the engine revokes on a plain removal.
     await openRemove(G);
-    await waitFor(() => expect(box()).toBeTruthy());
-    expect(box().checked).toBe(false);
-    fireEvent.click(box());
+    await waitFor(() => expect(line()).toBeTruthy());
+    expect(within(screen.getByTestId('account-remove-confirm')).queryByRole('checkbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: t('common.remove') }));
     await waitFor(() => expect(engine.calls.filter(([m]) => m === 'mobile.accounts.remove'))
-      .toEqual([['mobile.accounts.remove', { accountId: 'g1', revokeGoogle: true }]]));
+      .toEqual([['mobile.accounts.remove', { accountId: 'g1' }]]));
   });
 
   it('keeps the account and its question when the removal fails', async () => {

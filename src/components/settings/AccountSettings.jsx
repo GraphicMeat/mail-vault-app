@@ -87,7 +87,6 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   const [transportSwitching, setTransportSwitching] = useState(false);
   const [transportError, setTransportError] = useState(null);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(null);
-  const [revokeGoogle, setRevokeGoogle] = useState(false);
   const [removingAccount, setRemovingAccount] = useState(false);
   const [removeError, setRemoveError] = useState(null);
   const [billingWarning, setBillingWarning] = useState(null);
@@ -579,7 +578,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   };
 
   const lastPremiumAccount = accounts.length === 1 && hasPremiumAccess(useSettingsStore.getState().billingProfile);
-  // Only a grant of MailVault's own Google client can be revoked: Thunderbird's is shared.
+  // Removal always revokes a grant of MailVault's own Google client (the daemon decides);
+  // Thunderbird's is shared with the user's Thunderbird and is never revoked. This only says so.
   const canRevokeGoogle = isGoogleOAuth && googleClientFromStamp(selectedAccount?.oauth2ClientId, googleClients) === GOOGLE_CLIENT_MAILVAULT;
   const handleRemove = async () => {
     if (removingAccount) return;
@@ -587,7 +587,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
     setRemoveError(null);
     try {
       const isLast = accounts.length === 1;
-      const result = await removeAccount(selectedAccountId, { revokeGoogle: revokeGoogle && canRevokeGoogle });
+      const result = await removeAccount(selectedAccountId);
       setShowRemoveConfirm(false);
       if (!isLast) {
         const nextAccount = accounts.find(a => a.id !== selectedAccountId);
@@ -675,7 +675,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       hidden={isAccountHidden(selectedAccountId)} onHidden={handleHidden} onEyeClick={handleEyeClick}
       remove={{
         confirming: showRemoveConfirm === selectedAccountId,
-        onAsk: () => { setRemoveError(null); setRevokeGoogle(false); setShowRemoveConfirm(selectedAccountId); },
+        onAsk: () => { setRemoveError(null); setShowRemoveConfirm(selectedAccountId); },
         onCancel: () => setShowRemoveConfirm(false),
         onConfirm: handleRemove,
         removing: removingAccount,
@@ -683,7 +683,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
         question: t('settings.accounts.sureRemoveAccount', { email: pa(selectedAccount.email, 'email') }),
         warning: lastPremiumAccount ? t('settings.accounts.lastAccountRemovingWillAlso') : null,
         confirmLabel: lastPremiumAccount ? t('settings.accounts.removeSignOut') : t('common.remove'),
-        revoke: canRevokeGoogle ? { checked: revokeGoogle, onChange: setRevokeGoogle } : null,
+        revoke: canRevokeGoogle,
       }} />
   );
 

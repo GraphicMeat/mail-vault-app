@@ -38,6 +38,7 @@ const ERRORS = [
   ['E_MBOX_UPLOAD_SIGN_IN:', 'errors.E_MBOX_UPLOAD_SIGN_IN'],
   ['E_MBOX_UPLOAD_READ:', 'errors.E_MBOX_UPLOAD_READ'],
   ['E_MBOX_SERVER_GRAPH:', 'errors.E_MBOX_SERVER_GRAPH'],
+  ['E_NOT_MBOX:', 'errors.E_NOT_MBOX'],
   // The app's own: a file picked again to resume that is not the job's.
   [OTHER_FILE, 'mboxUpload.otherFile'],
 ];

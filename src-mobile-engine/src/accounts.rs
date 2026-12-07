@@ -571,10 +571,16 @@ pub(crate) fn is_unique_violation(db_error: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 struct RemoveParams {
     account_id: String,
-    /// The user also asked to end MailVault's grant with Google (never by default: a transfer
-    /// shares the refresh token with another device).
-    #[serde(default)]
+    /// End a grant of MailVault's own Google client at Google too. Defaults to true: removing an
+    /// account is signing out of it (CASA 2.2.1), and no MailVault caller sends it. Google ends
+    /// the grant per user and client, so MailVault on the user's other devices with that Google
+    /// account (the computer a transfer came from included) must sign in again; Settings says so.
+    #[serde(default = "revoke_by_default")]
     revoke_google: bool,
+}
+
+fn revoke_by_default() -> bool {
+    true
 }
 
 pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> {
@@ -620,7 +626,8 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     engine.live().stop_account(&p.account_id);
     // Rows first: a failure here leaves a secret for an account that is gone, and repeating the
     // call (which still reaches this line) removes it.
-    // Read before the delete: when asked, a grant of our own Google client is revoked after it.
+    // Read before the delete: a grant of our own Google client is revoked after it (unless the
+    // caller opted out); a Thunderbird-client grant never is.
     let revoke = if p.revoke_google {
         engine.secrets().get(&p.account_id).ok().flatten().and_then(|raw| revocation_token(&raw))
     } else {
@@ -628,14 +635,58 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     };
     engine.secrets().delete(&p.account_id).map_err(internal)?;
     if let Some(token) = revoke {
-        // Best effort, off the RPC thread: offline or already revoked must not fail a removal.
-        std::thread::spawn(move || {
-            if let Err(e) = crate::net::block_on(mailvault_core::oauth2::revoke_google_token(&token)) {
-                eprintln!("[accounts] google revoke failed: {e}");
-            }
-        });
+        spawn_google_revoke(engine, token);
     }
     Ok(json!({ "removed": existed }))
+}
+
+/// Ends the grant at Google (RFC 7009, `https://oauth2.googleapis.com/revoke`) on its own thread,
+/// after the secret was deleted. Best effort, off the RPC thread: offline, a Google error or an
+/// already revoked grant must not fail a removal. The log line carries the cause, never the token.
+fn spawn_google_revoke(engine: &Engine, token: String) {
+    #[cfg(debug_assertions)]
+    let hook = revoke_hooks().get(engine.cache_dir()).cloned();
+    #[cfg(not(debug_assertions))]
+    let _ = engine;
+    std::thread::spawn(move || {
+        #[cfg(debug_assertions)]
+        let result = match hook {
+            Some((tx, answer)) => {
+                let _ = tx.send(token);
+                answer
+            }
+            None => crate::net::block_on(mailvault_core::oauth2::revoke_google_token(&token)),
+        };
+        #[cfg(not(debug_assertions))]
+        let result = crate::net::block_on(mailvault_core::oauth2::revoke_google_token(&token));
+        if let Err(e) = result {
+            eprintln!("[accounts] google revoke failed; the account is removed and its secret deleted, the grant stays at Google: {e}");
+        }
+    });
+}
+
+#[cfg(debug_assertions)]
+type RevokeHook = (std::sync::mpsc::Sender<String>, Result<(), String>);
+
+#[cfg(debug_assertions)]
+fn revoke_hooks() -> std::sync::MutexGuard<'static, std::collections::HashMap<std::path::PathBuf, RevokeHook>> {
+    static HOOKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, RevokeHook>>> =
+        std::sync::OnceLock::new();
+    HOOKS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+#[cfg(debug_assertions)]
+impl Engine {
+    /// Tests: a Google revoke from this engine's removals sends its token to `sent` and answers
+    /// `answer` instead of calling Google (`None`: Google again).
+    #[doc(hidden)]
+    pub fn set_google_revoke_for_tests(&self, hook: Option<(std::sync::mpsc::Sender<String>, Result<(), String>)>) {
+        let dir = self.cache_dir().to_path_buf();
+        match hook {
+            Some(h) => revoke_hooks().insert(dir, h),
+            None => revoke_hooks().remove(&dir),
+        };
+    }
 }
 
 #[derive(Deserialize)]
@@ -644,9 +695,9 @@ struct RevocableParams {
     account_id: String,
 }
 
-/// `mobile.accounts.revocable {accountId}` -> `{revocable}`: whether removing the account can also
-/// end its grant with Google (a grant of MailVault's own Google client; Thunderbird's is shared).
-/// Settings asks before it offers the choice.
+/// `mobile.accounts.revocable {accountId}` -> `{revocable}`: whether removing the account also
+/// ends its grant with Google (a grant of MailVault's own Google client; Thunderbird's is shared
+/// and never revoked). Settings asks so the remove question can say so.
 pub(crate) fn revocable(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: RevocableParams = parse(params)?;
     let raw = engine.secrets().get(&p.account_id).map_err(internal)?;
@@ -671,6 +722,21 @@ mod tests {
         assert_eq!(revocation_token("bare-password"), None);
         let tb = format!(r#"{{"v":1,"refresh":"r","access":"a","clientId":"{}"}}"#, mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID);
         assert_eq!(revocation_token(&tb), None);
+        // Our own client's grant: the refresh token (needs MAILVAULT_GOOGLE_OAUTH_CLIENT_ID at build).
+        match mailvault_core::oauth2::own_google_client_id() {
+            Some(own) => assert_eq!(
+                revocation_token(&format!(r#"{{"v":1,"refresh":"r","access":"a","clientId":"{own}"}}"#)).as_deref(), Some("r")),
+            None => eprintln!("OWN_CLIENT_SKIPPED: this build has no own Google client"),
+        }
+    }
+
+    /// Removal is sign-out: a removal that says nothing revokes; only an explicit false opts out.
+    #[test]
+    fn removal_revokes_unless_told_not_to() {
+        let p: RemoveParams = serde_json::from_value(json!({ "accountId": "a" })).unwrap();
+        assert!(p.revoke_google);
+        let p: RemoveParams = serde_json::from_value(json!({ "accountId": "a", "revokeGoogle": false })).unwrap();
+        assert!(!p.revoke_google);
     }
 
     #[test]

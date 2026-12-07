@@ -523,14 +523,25 @@ async fn daemon_main() {
         );
     }
 
-    // Load or generate auth token — use the shared token path (same location as socket)
+    // Session token for this run only (same directory as the socket): a new
+    // random token every start, never reused, so a restart invalidates the
+    // previous one. Unix publishes it now, under the singleton lock and before
+    // the socket exists, so the app never finds the socket with an old token.
+    // Windows publishes it in `server::run` once the pipe is ours (see
+    // `auth::TOKEN_FILE`).
     let token_path = get_token_path();
-    let token = match auth::load_or_generate_token_at(&token_path) {
+    #[cfg(unix)]
+    let token = match auth::issue_session_token(&token_path) {
         Ok(t) => t,
         Err(e) => {
             error!("Failed to initialize auth token: {}", e);
             std::process::exit(1);
         }
+    };
+    #[cfg(windows)]
+    let token = {
+        let _ = auth::TOKEN_FILE.set(token_path);
+        auth::new_session_token()
     };
 
     let llm_state = Arc::new(llm::LlmState::new(data_dir.clone()));

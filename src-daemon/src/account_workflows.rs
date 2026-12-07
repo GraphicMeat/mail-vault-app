@@ -1451,6 +1451,21 @@ async fn run_account_workflow(
     if Instant::now() >= source_deadline {
         return Err(AccountSaveError::WriteFailed.into());
     }
+    // Adding an account, or saving its server settings, re-trusts whatever
+    // certificate its loopback servers present next (a reinstalled Proton Mail
+    // Bridge has a new self-signed one): forget their pins before the probe
+    // connects, so the probe pins afresh. Remote hosts have no pins.
+    let server_edit = match &request {
+        Request::Create { .. } => true,
+        Request::Patch { fields, .. } => {
+            ["imapHost", "imapPort", "imapSecure", "imapSecurity", "smtpHost", "smtpPort", "smtpSecure"]
+                .iter()
+                .any(|key| fields.contains_key(*key))
+        }
+    };
+    if server_edit && !config.uses_graph() && !config.uses_jmap() {
+        mailvault_core::tls_pin::forget_account_endpoints(&config);
+    }
     let probe_deadline =
         (Instant::now() + Duration::from_secs(120)).min(overall - Duration::from_secs(90));
     if Instant::now() >= probe_deadline {

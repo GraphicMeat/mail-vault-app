@@ -285,8 +285,9 @@ pub(crate) async fn daemon_rpc(
             } => {
                 // The daemon may have died or been replaced; drop the cached
                 // verification so the slow path re-checks the socket and
-                // build. (The token file persists across restarts, so auth
-                // alone does not detect a replacement.)
+                // build and re-reads the token file. A restarted daemon has a
+                // new session token, so the stale cached one ends up here as
+                // "daemon authentication failed".
                 warn!("daemon_rpc {method}: fast path failed ({message}); retrying once through the slow path");
                 set_cached_daemon_token(None);
                 VERIFIED_SOCKET_INO.store(0, Ordering::SeqCst);

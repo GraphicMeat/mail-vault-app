@@ -501,23 +501,30 @@ async fn an_empty_file_or_one_without_an_envelope_imports_nothing_in_every_mode(
     let bare = rig.files.path().join("bare.mbox");
     std::fs::write(&bare, msg("solo@x", "no envelope")).unwrap();
 
-    for (i, file) in [empty, bare].iter().enumerate() {
-        let (local, apart) = (format!("local{i}"), format!("apart{i}"));
-        let r2 = import_local(&rig, &local, file, "INBOX", false).await;
-        assert_eq!((r2["emailCount"].clone(), r2["skippedCount"].clone()), (json!(0), json!(0)), "{file:?}: {r2}");
-        assert!(cur_files(&account_dir(&rig, &local)).is_empty(), "{file:?}");
+    // An empty file is an mbox with nothing in it.
+    let (local, apart) = ("local0".to_string(), "apart0".to_string());
+    let r2 = import_local(&rig, &local, &empty, "INBOX", false).await;
+    assert_eq!((r2["emailCount"].clone(), r2["skippedCount"].clone()), (json!(0), json!(0)), "{r2}");
+    assert!(cur_files(&account_dir(&rig, &local)).is_empty());
+    let r3 = import_folder(&rig, &apart, &empty).await;
+    assert_eq!(r3["emailCount"], json!(0), "{r3}");
+    let dir = account_dir(&rig, &apart);
+    assert!(cur_files(&dir).is_empty());
+    let listed: BTreeSet<String> = local_folders(&rig, &apart).await.as_array().unwrap().iter().filter_map(|f| f["dir"].as_str().map(String::from)).collect();
+    let present: BTreeSet<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(present.is_subset(&listed), "every folder left behind lists: {present:?} against {listed:?}");
+    let last = upload(&mut rig, &empty, false).await;
+    assert_eq!(counts(&last), (json!(DONE), json!(0), json!(0), json!(0)), "{last}");
 
-        let r3 = import_folder(&rig, &apart, file).await;
-        assert_eq!(r3["emailCount"], json!(0), "{file:?}: {r3}");
-        let dir = account_dir(&rig, &apart);
-        assert!(cur_files(&dir).is_empty(), "{file:?}");
-        let listed: BTreeSet<String> = local_folders(&rig, &apart).await.as_array().unwrap().iter().filter_map(|f| f["dir"].as_str().map(String::from)).collect();
-        let present: BTreeSet<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        assert!(present.is_subset(&listed), "{file:?}: every folder left behind lists: {present:?} against {listed:?}");
-
-        let last = upload(&mut rig, file, false).await;
-        assert_eq!(counts(&last), (json!(DONE), json!(0), json!(0), json!(0)), "{file:?}: {last}");
+    // A file with no envelope at all is not an mbox: every mode refuses it
+    // by content before writing anything.
+    for mode in ["local", "folder", "server"] {
+        let resp = call(&rig.s, "import_mbox", json!({"sourcePath": bare.to_string_lossy(), "accountId": "local1", "mode": mode, "mailbox": "INBOX"})).await;
+        let err = resp.error.unwrap_or_else(|| panic!("{mode}: a file with no envelope was taken"));
+        assert!(err.message.starts_with("E_NOT_MBOX"), "{mode}: {}", err.message);
     }
+    assert!(cur_files(&account_dir(&rig, "local1")).is_empty());
+
     assert_eq!(rig.server.count_commands("APPEND"), 0);
     assert!(cur_files(&account_dir(&rig, "acct1")).is_empty());
     assert!(list_journals(&rig.s.app_dir).is_empty(), "nothing left to resume");

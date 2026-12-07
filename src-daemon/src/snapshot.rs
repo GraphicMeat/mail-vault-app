@@ -45,9 +45,26 @@ pub struct SnapshotInfo {
     pub mailbox_count: usize,
 }
 
-/// Returns the snapshot directory for an account.
-fn snapshot_dir(data_dir: &Path, account_id: &str) -> PathBuf {
-    data_dir.join("snapshots").join(account_id)
+/// Returns the snapshot directory for an account: always a direct child of
+/// `<data_dir>/snapshots`. An id that is not a single plain path component
+/// (`..`, `a/b`, `C:`) is refused, so a caller-supplied id cannot reach
+/// outside it.
+fn snapshot_dir(data_dir: &Path, account_id: &str) -> Result<PathBuf, String> {
+    if !mailvault_core::vault_files::is_plain_account_id(account_id) {
+        return Err(format!("Invalid accountId: {account_id:?}"));
+    }
+    Ok(data_dir.join("snapshots").join(account_id))
+}
+
+/// A snapshot file inside the account's snapshot directory. The filename must
+/// be one plain component ending in `.json.gz` (what `create_snapshot`
+/// writes), so `load`/`delete` can never read or remove any other file.
+fn snapshot_file(data_dir: &Path, account_id: &str, filename: &str) -> Result<PathBuf, String> {
+    let plain = mailvault_core::vault_files::is_plain_account_id(filename) && filename.ends_with(".json.gz");
+    if !plain {
+        return Err(format!("Invalid snapshot filename: {filename:?}"));
+    }
+    Ok(snapshot_dir(data_dir, account_id)?.join(filename))
 }
 
 /// Create a snapshot manifest and write it as gzipped JSON.
@@ -57,7 +74,7 @@ pub fn create_snapshot(
     account_email: &str,
     mailboxes: HashMap<String, SnapshotMailbox>,
 ) -> Result<SnapshotInfo, String> {
-    let dir = snapshot_dir(data_dir, account_id);
+    let dir = snapshot_dir(data_dir, account_id)?;
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create snapshot dir: {}", e))?;
 
     let timestamp = Utc::now().format("%Y-%m-%dT%H-%M-%S%.3fZ").to_string();
@@ -107,7 +124,7 @@ pub fn create_snapshot(
 
 /// List all snapshots for an account, sorted by timestamp descending (newest first).
 pub fn list_snapshots(data_dir: &Path, account_id: &str) -> Result<Vec<SnapshotInfo>, String> {
-    let dir = snapshot_dir(data_dir, account_id);
+    let dir = snapshot_dir(data_dir, account_id)?;
     if !dir.exists() {
         return Ok(vec![]);
     }
@@ -176,7 +193,7 @@ pub fn load_snapshot(
     account_id: &str,
     filename: &str,
 ) -> Result<SnapshotManifest, String> {
-    let path = snapshot_dir(data_dir, account_id).join(filename);
+    let path = snapshot_file(data_dir, account_id, filename)?;
     if !path.exists() {
         return Err(format!("Snapshot not found: {}", filename));
     }
@@ -208,7 +225,7 @@ pub fn delete_snapshot(
     account_id: &str,
     filename: &str,
 ) -> Result<(), String> {
-    let path = snapshot_dir(data_dir, account_id).join(filename);
+    let path = snapshot_file(data_dir, account_id, filename)?;
     if !path.exists() {
         return Err(format!("Snapshot not found: {}", filename));
     }
@@ -287,6 +304,22 @@ pub fn create_snapshot_from_maildir(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_crafted_account_id_or_filename_never_leaves_the_snapshot_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let victim = tmp.path().join("victim.json.gz");
+        std::fs::write(&victim, b"keep").unwrap();
+        for (acct, file) in [("..", "victim.json.gz"), ("a/../..", "victim.json.gz"), ("acct", "../../../victim.json.gz"), ("acct", "x.txt"), ("", "a.json.gz")] {
+            assert!(super::delete_snapshot(&data, acct, file).is_err(), "{acct:?} {file:?}");
+            assert!(super::load_snapshot(&data, acct, file).is_err(), "{acct:?} {file:?}");
+        }
+        assert!(super::list_snapshots(&data, "..").is_err());
+        assert!(super::create_snapshot(&data, "../x", "a@b", Default::default()).is_err());
+        assert!(victim.exists(), "a file outside the snapshot dir was removed");
+    }
+
     use super::*;
     use std::collections::HashMap;
 

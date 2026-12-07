@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Changed: removing a Google account that signed in with MailVault's own Google sign-in now always ends MailVault's access in that Google account, on desktop and the phone, instead of offering it as an option. The remove dialog says so. Accounts signed in through Thunderbird's sign-in are not affected.
+- Security: a mail server on this computer (such as Proton Mail Bridge) is now trusted only with the certificate it showed the first time; a different certificate is refused before your password is sent. Saving the account's server settings again accepts a new certificate.
+- Security: the connection between the app and its background service uses a new key every time the service starts.
+- Security: the Google sign-in return page refuses a request with repeated or conflicting values instead of taking the last one.
+- Fixed: picking a file that is not an MBOX mailbox for an MBOX import now says so instead of importing nothing.
+
 - Changed: the Settings, New Message, Original Message and Export windows lose their title bar strip too, like the main window. On macOS the window buttons sit in each window's own header, which also moves the window; on Windows the app draws the title bar in the app's colours.
 
 - Fixed: the list preview of a message whose plain-text part holds raw HTML no longer shows tags and style code; it shows the readable text.

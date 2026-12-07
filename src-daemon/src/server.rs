@@ -107,6 +107,11 @@ pub async fn run(state: Arc<DaemonState>, endpoint: &Path) -> std::io::Result<()
     let name = endpoint.to_string_lossy().to_string();
 
     let mut server = ServerOptions::new().first_pipe_instance(true).create(&name)?;
+    // Only the daemon that owns the pipe publishes its session token, so a
+    // second daemon that lost the race above can never overwrite it.
+    if let Some(path) = auth::TOKEN_FILE.get() {
+        auth::write_token_file(path, &state.token)?;
+    }
     info!("Daemon listening on {}", name);
 
     loop {

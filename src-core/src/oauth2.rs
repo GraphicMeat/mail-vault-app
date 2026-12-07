@@ -912,6 +912,60 @@ async fn serve_callbacks(listener: TcpListener, senders: SenderMap) -> Result<()
     }
 }
 
+/// The OAuth values the loopback callback accepts.
+#[derive(Debug, Default, PartialEq)]
+struct CallbackParams {
+    state: String,
+    code: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
+}
+
+/// The query string of a `GET /callback?...` request line, or `None` when the
+/// request is not for exactly the `/callback` path.
+fn callback_query(first_line: &str) -> Option<&str> {
+    let mut parts = first_line.split_whitespace();
+    if parts.next() != Some("GET") {
+        return None;
+    }
+    let target = parts.next()?;
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    (path == "/callback").then_some(query)
+}
+
+/// Parse the callback query deterministically (HTTP parameter pollution
+/// guard). Each OAuth parameter (`state`, `code`, `error`,
+/// `error_description`) may appear at most once; a repeated one, a missing or
+/// empty `state`, or a query carrying both `code` and `error` is rejected as a
+/// whole rather than resolved by first- or last-wins. Unknown parameters
+/// (Google adds `scope`, `authuser`, `prompt`) are ignored.
+fn parse_callback_params(query: &str) -> Result<CallbackParams, &'static str> {
+    let mut out = CallbackParams::default();
+    let mut state: Option<String> = None;
+    for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+        let slot = match k.as_ref() {
+            "state" => &mut state,
+            "code" => &mut out.code,
+            "error" => &mut out.error,
+            "error_description" => &mut out.error_description,
+            _ => continue,
+        };
+        if slot.is_some() {
+            return Err("duplicate parameter");
+        }
+        *slot = Some(v.into_owned());
+    }
+    out.state = match state {
+        Some(s) if !s.is_empty() => s,
+        _ => return Err("missing state"),
+    };
+    match (&out.code, &out.error) {
+        (Some(_), Some(_)) => Err("both code and error"),
+        (None, None) => Err("neither code nor error"),
+        _ => Ok(out),
+    }
+}
+
 /// Answer one loopback request, noting its bytes and result in `ev`.
 async fn handle_callback(stream: &mut tokio::net::TcpStream, senders: &SenderMap, ev: &mut NetEvent) {
     let mut buf = vec![0u8; 4096];
@@ -927,28 +981,35 @@ async fn handle_callback(stream: &mut tokio::net::TcpStream, senders: &SenderMap
     let request = String::from_utf8_lossy(&buf[..n]);
     let first_line = request.lines().next().unwrap_or("");
 
-    if !first_line.contains("/callback") {
-        let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
-        ev.bytes_up = resp.len() as u64;
-        ev.result = "HTTP 404".into();
-        let _ = stream.write_all(resp.as_bytes()).await;
-        return;
-    }
+    let query_str = match callback_query(first_line) {
+        Some(q) => q,
+        None => {
+            let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+            ev.bytes_up = resp.len() as u64;
+            ev.result = "HTTP 404".into();
+            let _ = stream.write_all(resp.as_bytes()).await;
+            return;
+        }
+    };
 
-    let path = first_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/callback");
-
-    let query_str = path.split('?').nth(1).unwrap_or("");
-    let params: HashMap<String, String> = url::form_urlencoded::parse(query_str.as_bytes())
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-
-    let state = params.get("state").cloned().unwrap_or_default();
-    let code = params.get("code").cloned();
-    let error_param = params.get("error").cloned();
-    let error_desc = params.get("error_description").cloned();
+    // A polluted or contradictory query is refused before any pending flow is
+    // looked up, so it can neither complete nor cancel a sign-in.
+    let CallbackParams { state, code, error: error_param, error_description: error_desc } =
+        match parse_callback_params(query_str) {
+            Ok(p) => p,
+            Err(reason) => {
+                let body = "<html><body>Invalid request</body></html>";
+                let resp = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                ev.bytes_up = resp.len() as u64;
+                ev.result = format!("HTTP 400 ({reason})");
+                let _ = stream.write_all(resp.as_bytes()).await;
+                return;
+            }
+        };
 
     let html = if let Some(err) = error_param {
         let desc = error_desc.as_deref().unwrap_or(&err);
@@ -1034,6 +1095,46 @@ async fn revoke_at(endpoint: &str, token: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn callback_accepts_one_of_each_and_ignores_unknown_parameters() {
+        let p = super::parse_callback_params("state=s1&code=c1&scope=a%20b&authuser=0").unwrap();
+        assert_eq!(p.state, "s1");
+        assert_eq!(p.code.as_deref(), Some("c1"));
+        assert_eq!(p.error, None);
+        let e = super::parse_callback_params("state=s1&error=access_denied&error_description=No").unwrap();
+        assert_eq!(e.error.as_deref(), Some("access_denied"));
+        assert_eq!(e.error_description.as_deref(), Some("No"));
+    }
+
+    #[test]
+    fn callback_rejects_polluted_or_contradictory_queries() {
+        use super::parse_callback_params as parse;
+        for q in [
+            "state=s1&state=s2&code=c",
+            "state=s1&code=c1&code=c2",
+            "state=s1&error=a&error=b",
+            "state=s1&error=a&error_description=x&error_description=y",
+            "state=s1&code=c&error=access_denied",
+            "code=c",
+            "state=&code=c",
+            "state=s1",
+            "",
+        ] {
+            assert!(parse(q).is_err(), "accepted polluted query {q:?}");
+        }
+    }
+
+    #[test]
+    fn callback_path_must_be_exactly_callback() {
+        use super::callback_query as q;
+        assert_eq!(q("GET /callback?state=s&code=c HTTP/1.1"), Some("state=s&code=c"));
+        assert_eq!(q("GET /callback HTTP/1.1"), Some(""));
+        assert_eq!(q("GET /x/callback?state=s HTTP/1.1"), None);
+        assert_eq!(q("GET /callbackx?state=s HTTP/1.1"), None);
+        assert_eq!(q("POST /callback?state=s HTTP/1.1"), None);
+        assert_eq!(q("GET /favicon.ico?/callback HTTP/1.1"), None);
+    }
+
     #[test]
     fn only_grants_of_our_own_google_client_are_revoked() {
         use super::revocation_token_for as pick;

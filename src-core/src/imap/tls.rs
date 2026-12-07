@@ -4,26 +4,44 @@
 
 use std::io;
 
-/// Handshake `stream` as a TLS client for `host`. `all_loopback` relaxes certificate and
-/// hostname validation, needed for Proton Mail Bridge's self-signed cert on 127.0.0.1;
-/// otherwise validation is always full.
+pub use crate::tls_pin::LoopbackPin;
+
+/// Handshake `stream` as a TLS client for `host`.
+///
+/// `loopback_pin` is `Some` only when every address of the peer is loopback
+/// (Proton Mail Bridge's self-signed cert on 127.0.0.1): chain and hostname
+/// validation are skipped, and instead the leaf certificate the peer presented
+/// must be the one pinned for that endpoint (`tls_pin`; the first connection
+/// pins it). A mismatch fails the connect before anything is sent over it.
+/// `None` is full validation against the OS trust store, hostname included.
 #[cfg(not(any(feature = "tls-rustls", target_os = "android")))]
-pub async fn connect<S>(host: &str, stream: S, all_loopback: bool) -> io::Result<TlsStream<S>>
+pub async fn connect<S>(host: &str, stream: S, loopback_pin: Option<LoopbackPin<'_>>) -> io::Result<TlsStream<S>>
 where
     S: futures::io::AsyncRead + futures::io::AsyncWrite + Unpin,
 {
     let connector = async_native_tls::TlsConnector::new();
-    let connector = if all_loopback {
+    let connector = if loopback_pin.is_some() {
         connector
             .danger_accept_invalid_certs(true)
             .danger_accept_invalid_hostnames(true)
     } else {
         connector
     };
-    connector
+    let tls = connector
         .connect(host, stream)
         .await
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    if let Some(pin) = loopback_pin {
+        let leaf = tls
+            .peer_certificate()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "the local server presented no certificate"))?
+            .to_der()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        // On a mismatch `tls` drops here, closing the socket unused.
+        pin.verify(&leaf).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    }
+    Ok(tls)
 }
 
 #[cfg(not(any(feature = "tls-rustls", target_os = "android")))]
@@ -47,7 +65,11 @@ mod rustls_backend {
 
     pub type TlsStream<S> = futures_rustls::client::TlsStream<S>;
 
-    /// Accepts any certificate. Only ever built for loopback peers (`all_loopback`).
+    use super::LoopbackPin;
+
+    /// Accepts any chain and name, still verifying the handshake signatures, so
+    /// the peer proves it holds the leaf's key. Only ever built for loopback
+    /// peers, whose leaf `connect` then checks against its pin.
     #[derive(Debug)]
     struct AcceptAny(Arc<CryptoProvider>);
 
@@ -110,15 +132,26 @@ mod rustls_backend {
         }
     }
 
-    pub async fn connect<S>(host: &str, stream: S, all_loopback: bool) -> io::Result<TlsStream<S>>
+    pub async fn connect<S>(host: &str, stream: S, loopback_pin: Option<LoopbackPin<'_>>) -> io::Result<TlsStream<S>>
     where
         S: futures::io::AsyncRead + futures::io::AsyncWrite + Unpin,
     {
-        let config = client_config(all_loopback).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let config = client_config(loopback_pin.is_some()).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
         let name = ServerName::try_from(host.to_string())
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        futures_rustls::TlsConnector::from(Arc::new(config))
+        let tls = futures_rustls::TlsConnector::from(Arc::new(config))
             .connect(name, stream)
-            .await
+            .await?;
+        if let Some(pin) = loopback_pin {
+            let leaf = tls
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|chain| chain.first())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "the local server presented no certificate"))?;
+            // On a mismatch `tls` drops here, closing the socket unused.
+            pin.verify(leaf.as_ref()).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        }
+        Ok(tls)
     }
 }

@@ -64,6 +64,15 @@ fn fail_after_tree() -> &'static Mutex<BTreeSet<PathBuf>> {
     static G: std::sync::OnceLock<Mutex<BTreeSet<PathBuf>>> = std::sync::OnceLock::new();
     G.get_or_init(Default::default)
 }
+/// Test seam for the Google revoke: an armed app dir gets the token over the channel and the
+/// answer it was armed with, and no request leaves the machine.
+#[cfg(test)]
+type RevokeHook = (std::sync::mpsc::Sender<String>, Result<(), String>);
+#[cfg(test)]
+fn revoke_hooks() -> &'static Mutex<HashMap<PathBuf, RevokeHook>> {
+    static G: std::sync::OnceLock<Mutex<HashMap<PathBuf, RevokeHook>>> = std::sync::OnceLock::new();
+    G.get_or_init(Default::default)
+}
 #[cfg(test)]
 fn pause_gate(gates: &Gates<PathBuf, DoneGate>, path: &Path) -> Option<credentials::TestTaskDone> {
     gates.pause_done(path)
@@ -569,9 +578,12 @@ impl PoolContext {
 }
 
 pub(crate) async fn route(state: &Arc<DaemonState>, params: &Value, id: Value) -> RpcResponse {
-    // `revokeGoogle` (optional, default false): the user also asked to end MailVault's grant
-    // with Google. Never by default: a transfer copies the same refresh token to the new
-    // device, and Google ends the grant for every MailVault install of that address.
+    // Removing an account is signing out of it (CASA 2.2.1): besides the local tokens, a grant of
+    // MailVault's own Google client is revoked at Google. `revokeGoogle` is optional and
+    // defaults to true; no MailVault caller sends it. Google ends the grant per user and client,
+    // so MailVault on the user's other devices with that Google account (a phone the account was
+    // transferred to included) must sign in again; the remove dialog says so. A grant of
+    // Thunderbird's shared client is never revoked (see `google_revocation`).
     let Some((account_id, revoke_google)) = removal_params(params) else {
         return RpcResponse::error(id, ipc::INVALID_PARAMS, "errors.accountsInvalid");
     };
@@ -595,10 +607,11 @@ pub(crate) async fn route(state: &Arc<DaemonState>, params: &Value, id: Value) -
     }
 }
 
-/// `{accountId, revokeGoogle?}`: anything else, or a non-bool `revokeGoogle`, is refused.
+/// `{accountId, revokeGoogle?}`: anything else, or a non-bool `revokeGoogle`, is refused. An
+/// absent `revokeGoogle` means revoke: removal signs out at Google unless the caller says not to.
 fn removal_params(params: &Value) -> Option<(&str, bool)> {
     let p = params.as_object().filter(|p| p.keys().all(|k| k == "accountId" || k == "revokeGoogle"))?;
-    let revoke = match p.get("revokeGoogle") { None => false, Some(v) => v.as_bool()? };
+    let revoke = match p.get("revokeGoogle") { None => true, Some(v) => v.as_bool()? };
     Some((p.get("accountId")?.as_str().filter(|id| valid_id(id))?, revoke))
 }
 
@@ -610,6 +623,30 @@ fn google_revocation(snapshot: &credentials::BlobSnapshot, id: &str) -> Option<S
     let text = |key: &str| row.get(key).and_then(Value::as_str);
     mailvault_core::oauth2::google_revocation_token(
         text("oauth2ClientId"), text("oauth2RefreshToken"), text("oauth2AccessToken"))
+}
+
+/// Ends the grant at Google (RFC 7009, `https://oauth2.googleapis.com/revoke`) on its own task,
+/// after the token was deleted locally. Never awaited by the removal: offline, a Google error or
+/// an already revoked grant leaves the removal complete, and the failure is logged without the
+/// token (core's error text holds only the cause or the HTTP status).
+fn spawn_google_revoke(app_dir: &Path, token: String) {
+    #[cfg(test)]
+    let hook = revoke_hooks().lock().unwrap_or_else(|e| e.into_inner()).get(app_dir).cloned();
+    #[cfg(not(test))]
+    let _ = app_dir;
+    tokio::spawn(async move {
+        #[cfg(test)]
+        let result = match hook {
+            Some((tx, answer)) => { let _ = tx.send(token); answer }
+            None => mailvault_core::oauth2::revoke_google_token(&token).await,
+        };
+        #[cfg(not(test))]
+        let result = mailvault_core::oauth2::revoke_google_token(&token).await;
+        // Success is logged by core (`[OAuth2] Google grant revoked`).
+        if let Err(e) = result {
+            tracing::warn!("[remove] Google revoke failed; the account is removed and its tokens deleted here, the grant stays at Google until it expires or the user removes it: {e}");
+        }
+    });
 }
 
 async fn remove_owned(state: Arc<DaemonState>, id: String, revoke_google: bool, deadline: Instant,
@@ -754,14 +791,10 @@ async fn remove_owned(state: Arc<DaemonState>, id: String, revoke_google: bool, 
             credentials::RemovalCredError::Failed => failed(&id, Stage::Credentials, residuals),
         });
     }
-    // The token is gone locally; the user asked Google to end the grant too. Best
-    // effort, off the removal path: offline or already revoked must not fail a removal.
+    // The token is gone locally; now end the grant at Google too. Best effort, off the
+    // removal path: offline or already revoked must not fail a removal.
     if let Some(token) = revoke {
-        tokio::spawn(async move {
-            if let Err(e) = mailvault_core::oauth2::revoke_google_token(&token).await {
-                tracing::warn!("[remove] Google revoke failed: {e}");
-            }
-        });
+        spawn_google_revoke(&state.app_dir, token);
     }
     if !advance(&progress, Stage::Local, deadline) {
         return Ok(failed(&id, Stage::Local, &["accountTree", "custody", "followUps"]));
@@ -991,17 +1024,28 @@ mod tests {
                 "oauth2RefreshToken":"r"}).to_string()),
             ("bad", "{".to_string()),
         ].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-        let snapshot = credentials::BlobSnapshot { records, generation: 0 };
+        let mut snapshot = credentials::BlobSnapshot { records, generation: 0 };
         for id in ["pw", "tb", "bad", "absent"] {
             assert_eq!(google_revocation(&snapshot, id), None, "{id}");
         }
+        // Our own client's grant: the refresh token is the one revoked. Only a build with
+        // MailVault's Google client compiled in has one (run with MAILVAULT_GOOGLE_OAUTH_CLIENT_ID).
+        match mailvault_core::oauth2::own_google_client_id() {
+            Some(own) => {
+                snapshot.records.insert("own".into(), json!({"id":"own","authType":"oauth2",
+                    "oauth2Provider":"google","oauth2ClientId": own,
+                    "oauth2RefreshToken":"r","oauth2AccessToken":"a"}).to_string());
+                assert_eq!(google_revocation(&snapshot, "own").as_deref(), Some("r"));
+            }
+            None => eprintln!("OWN_CLIENT_SKIPPED: this build has no own Google client"),
+        }
     }
 
-    /// Revocation is opt-in per removal: absent means no.
+    /// Removal is sign-out: revocation is the default, an explicit false is the only way out.
     #[test]
-    fn removal_params_take_an_optional_revoke_flag() {
+    fn removal_params_revoke_unless_told_not_to() {
         let id = "acct-1";
-        assert_eq!(removal_params(&json!({"accountId": id})), Some((id, false)));
+        assert_eq!(removal_params(&json!({"accountId": id})), Some((id, true)));
         assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": true})), Some((id, true)));
         assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": false})), Some((id, false)));
         assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": "yes"})), None);
@@ -1074,6 +1118,22 @@ mod tests {
             let reply = route(&self.state, &json!({"accountId":id}), json!(1)).await;
             if let Some(error) = reply.error { panic!("removal RPC error: {}", error.message); }
             reply.result.unwrap()
+        }
+        /// Makes `id` a Google OAuth account of `client` in the credential blob.
+        fn google_grant(&self, id: &str, client: &str) {
+            let mut blob = self.blob();
+            blob.insert(id.to_owned(), json!({"id":id,"email":format!("{id}@example.test"),
+                "imapHost":"h","authType":"oauth2","oauth2Provider":"google","oauth2ClientId":client,
+                "oauth2RefreshToken":format!("refresh-{id}"),"oauth2AccessToken":format!("access-{id}")}).to_string());
+            fs::write(self.app().join("credentials.json"), json!(blob).to_string()).unwrap();
+            credentials::blob_written_elsewhere();
+        }
+        /// Arms the revoke seam for this rig: what is sent arrives on the receiver, and the
+        /// revoke answers `answer`.
+        fn arm_revoke(&self, answer: Result<(), String>) -> std::sync::mpsc::Receiver<String> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            revoke_hooks().lock().unwrap().insert(self.app(), (tx, answer));
+            rx
         }
         fn receipt(&self, id: &str) -> receipts::Scope {
             let scope = receipts::Scope::new(id, "Sent", 42, "native@example.test").unwrap();
@@ -1501,6 +1561,50 @@ mod tests {
             "S24_MINOR_REMOVAL_WRITE: parked={parked} custody_before_release={custody_before_release} \
              late_write_settled={late_write_settled} result={result} tree_retained={} modes={modes:?}",
              tree.join("keep.eml").is_file());
+    }
+
+    /// A plain removal of an own-client Google account deletes its tokens locally and sends
+    /// the refresh token to Google's revoke, with no flag from the caller. A revoke that
+    /// fails (offline, Google error) leaves the removal complete and the tokens gone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn removal_revokes_an_own_client_grant_by_default_and_a_failed_revoke_still_removes() {
+        let Some(own) = mailvault_core::oauth2::own_google_client_id() else {
+            eprintln!("OWN_CLIENT_SKIPPED: this build has no own Google client");
+            return;
+        };
+        for answer in [Ok(()), Err("Revoke request failed: offline".to_owned())] {
+            let rig = Rig::new(&["g", "b"]);
+            rig.google_grant("g", own);
+            let sent = rig.arm_revoke(answer.clone());
+            let result = rig.remove("g").await;
+            assert_eq!(result, json!({"outcome":"complete","accountId":"g"}), "{answer:?}");
+            assert!(!rig.blob().contains_key("g") && rig.blob().contains_key("b"), "{answer:?}");
+            assert!(rig.rows().as_array().unwrap().iter().all(|row| row["id"] != "g"));
+            let token = tokio::task::spawn_blocking(move || sent.recv_timeout(Duration::from_secs(10)))
+                .await.unwrap().expect("revoke sent");
+            assert_eq!(token, "refresh-g", "{answer:?}");
+            revoke_hooks().lock().unwrap().remove(&rig.app());
+        }
+    }
+
+    /// A grant of Thunderbird's shared client is never revoked (it would sign the user out of
+    /// Thunderbird too), and neither is an own-client grant when the caller says not to;
+    /// both removals complete.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn removal_never_revokes_a_thunderbird_grant() {
+        let rig = Rig::new(&["tb", "b"]);
+        rig.google_grant("tb", mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID);
+        let sent = rig.arm_revoke(Ok(()));
+        assert_eq!(rig.remove("tb").await, json!({"outcome":"complete","accountId":"tb"}));
+        assert!(!rig.blob().contains_key("tb"));
+        if let Some(own) = mailvault_core::oauth2::own_google_client_id() {
+            rig.google_grant("b", own);
+            let reply = route(&rig.state, &json!({"accountId":"b","revokeGoogle":false}), json!(1)).await;
+            assert_eq!(reply.result.unwrap(), json!({"outcome":"complete","accountId":"b"}));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(sent.try_recv().is_err(), "nothing was sent to Google");
+        revoke_hooks().lock().unwrap().remove(&rig.app());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

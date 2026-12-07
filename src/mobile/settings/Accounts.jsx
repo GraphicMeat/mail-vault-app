@@ -292,10 +292,9 @@ function Advanced({ account, settings, write, onRemoved }) {
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState(null);
-  // Ending the Google grant is offered only for a grant of MailVault's own client (the engine
-  // reads the stored secret); off by default, since a transfer shares the grant with another device.
+  // Removal always ends a grant of MailVault's own Google client at Google (the engine reads the
+  // stored secret and decides); the question says so only for such a grant.
   const [revocable, setRevocable] = useState(false);
-  const [revokeGoogle, setRevokeGoogle] = useState(false);
   const google = account.oauth === true && account.provider === 'google';
   useEffect(() => {
     if (!confirming || !google) return undefined;
@@ -310,7 +309,7 @@ function Advanced({ account, settings, write, onRemoved }) {
     setRemoving(true);
     setError(null);
     try {
-      await useMobileStore.getState().removeAccount(account.id, { revokeGoogle: revocable && revokeGoogle });
+      await useMobileStore.getState().removeAccount(account.id);
       onRemoved();
     } catch {
       // Refused: the question stays for another try.
@@ -331,7 +330,7 @@ function Advanced({ account, settings, write, onRemoved }) {
         onConfirm: remove,
         question: t('settings.accounts.sureRemoveAccount', { email: account.email }),
         confirmLabel: t('common.remove'),
-        revoke: revocable ? { checked: revokeGoogle, onChange: setRevokeGoogle } : null,
+        revoke: revocable,
       }} />
   );
 }

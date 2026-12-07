@@ -97,6 +97,7 @@ pub mod lifecycle_mail;
 pub mod notify_policy;
 pub mod transfer_limits;
 pub mod transfer_stats;
+pub mod tls_pin;
 pub mod transfer;
 pub mod net;
 pub mod net_activity;
