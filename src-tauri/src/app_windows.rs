@@ -211,9 +211,12 @@ pub(crate) fn setup_main_window(app: &mut tauri::App) {
     // 1920x1080 screen at the 150% scaling Windows picks for most
     // 1080p panels. At higher scaling that is still taller than the
     // work area, so shrink it to fit above the taskbar and re-center.
+    // A size the user left the window at is theirs to keep.
     #[cfg(windows)]
-    if let Some(window) = app.get_webview_window("main") {
-        fit_main_window_to_work_area(&window);
+    if !crate::window_state::main_restored(&*app) {
+        if let Some(window) = app.get_webview_window("main") {
+            fit_main_window_to_work_area(&window);
+        }
     }
 
     // WebKitGTK's checker is off until it is switched on, and it needs a

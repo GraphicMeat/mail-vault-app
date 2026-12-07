@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: the main window opens at the size and place you left it, maximized or full screen too, instead of the default size every launch. If that screen is no longer connected it opens centered on the main screen. The list and reading pane widths were already kept.
 - Changed: removing a Google account that signed in with MailVault's own Google sign-in now always ends MailVault's access in that Google account, on desktop and the phone, instead of offering it as an option. The remove dialog says so. Accounts signed in through Thunderbird's sign-in are not affected.
 - Security: a mail server on this computer (such as Proton Mail Bridge) is now trusted only with the certificate it showed the first time; a different certificate is refused before your password is sent. Saving the account's server settings again accepts a new certificate.
 - Security: the connection between the app and its background service uses a new key every time the service starts.

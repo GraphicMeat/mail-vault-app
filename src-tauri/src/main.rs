@@ -112,6 +112,7 @@ mod os_integration;
 #[allow(unused_imports)]
 pub(crate) use os_integration::*;
 mod app_windows;
+mod window_state;
 #[allow(unused_imports)]
 pub(crate) use app_windows::*;
 mod vault_commands;
@@ -198,6 +199,10 @@ fn main() {
         // hands the Desktop a .webloc, not the file, so the page cancels it
         // and this starts a real AppKit/Win32/GTK drag session instead.
         .plugin(tauri_plugin_drag::init());
+    // The main window opens at the size and place it was left. Not under
+    // automation (specs expect the configured size) and not in a portable
+    // copy (the state file sits in the host's app config dir).
+    let builder = if automation || portable { builder } else { builder.plugin(window_state::plugin()) };
 
     #[cfg(feature = "webdriver")]
     let builder = builder.plugin(tauri_plugin_webdriver_automation::init());
