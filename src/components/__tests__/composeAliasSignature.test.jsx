@@ -8,9 +8,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
+import { pickEmail } from '../../test/pickEmail';
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 
+vi.mock('../../stores/safeStorage', async original => ({ ...(await original()), flushSafeStorage: vi.fn(async () => 0) }));
+vi.mock('../../services/transport', async original => (await import('../../test/composePrep')).preparationTransport(await original()));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a) => invoke(...a) }));
 vi.mock('lucide-react', () => {
@@ -39,19 +42,20 @@ vi.mock('framer-motion', () => {
   return { motion, AnimatePresence: ({ children }) => children };
 });
 vi.mock('../ContactsPicker', () => ({ ContactsPickerButton: () => null, ContactsAutocomplete: () => null }));
-vi.mock('../../services/localDrafts', () => ({
+vi.mock('../../services/localDrafts', async () => ({
   resolveDraftsMailbox: vi.fn().mockResolvedValue('Drafts'),
-  saveLocalDraft: vi.fn().mockResolvedValue(undefined),
+  saveLocalDraft: vi.fn((await import('../../test/draftReply')).savedDraftReply),
   deleteLocalDraft: vi.fn().mockResolvedValue(undefined),
   newDraftUid: () => 1,
+  newDraftId: () => "stable-draft",
 }));
 vi.mock('../../services/workflows/messageMutations', () => ({
   markAnswered: vi.fn().mockResolvedValue(undefined),
   markForwarded: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../services/api', () => ({
-  sendEmail: vi.fn(),
-  buildOutgoingMime: vi.fn(),
+  sendStaged: vi.fn(),
+  stageOutgoing: vi.fn(),
   appendLocalIndex: vi.fn().mockResolvedValue(undefined),
   ensureSentMailbox: vi.fn().mockResolvedValue('Sent'),
 }));
@@ -116,6 +120,11 @@ const forward = {
 
 beforeEach(() => {
   invoke.mockReset();
+  mail.accounts = [account];
+  mail.activeAccountId = account.id;
+  mail.lastSelectedAccountId = account.id;
+  mail.activeMailbox = 'INBOX';
+  settings.lastComposeIdentity = null;
   settings.getSignature = () => ACCOUNT_SIGNATURE;
   settings.aliases = { 'acct-1': [DESK, SHOP, QUIET] };
   settings.sendAsAddresses = {};
@@ -128,7 +137,8 @@ const bodyText = async () => {
   return (await within(body).findByRole('textbox')).textContent;
 };
 const pickFrom = async address => {
-  fireEvent.change(await screen.findByTestId('compose-from'), { target: { value: `acct-1 ${address}` } });
+  await screen.findByTestId('compose-from');
+  pickEmail('compose-from', `acct-1 ${address}`);
 };
 
 describe('the signature follows the address a message leaves from', () => {
@@ -201,5 +211,33 @@ describe('the signature follows the address a message leaves from', () => {
     const text = await bodyText();
     expect(text).not.toContain('Best, Me');
     expect(text).not.toContain('Original words');
+  });
+});
+
+// Row 13: actual component identity initialization is the source of truth.
+describe('current compose account precedence', () => {
+  const other = { id: 'acct-2', email: 'other@example.test', name: 'Other' };
+  it.each([
+    [{ _accountId: 'acct-2' }, 'acct-2 other@example.test'],
+    [{ _srcAccountId: 'acct-2' }, 'acct-2 other@example.test'],
+    [{ _accountId: 'gone' }, 'acct-1 me@example.test'],
+    [{}, 'acct-1 me@example.test'],
+  ])('replies honor configured provenance then active account: %j', async (provenance, expected) => {
+    mail.accounts = [account, other]; mail.lastSelectedAccountId = other.id;
+    settings.lastComposeIdentity = { accountId: other.id, address: 'old@example.test' };
+    render(<ComposeModal mode="reply" replyTo={{ ...forward, ...provenance }} {...baseProps} />);
+    await waitFor(() => expect(screen.getByTestId('compose-from').value).toBe(expected));
+  });
+  it('fresh compose follows reading account and remembers only its address', async () => {
+    mail.activeMailbox = 'UNIFIED';
+    mail.accounts = [account, other]; mail.lastSelectedAccountId = other.id;
+    settings.lastComposeIdentity = { accountId: other.id, address: 'removed@example.test' };
+    render(<ComposeModal mode="new" {...baseProps} />);
+    await waitFor(() => expect(screen.getByTestId('compose-from').value).toBe('acct-2 removed@example.test'));
+  });
+  it('restored compose retains its removed From alias and account', async () => {
+    mail.accounts = [account, other];
+    render(<ComposeModal mode="new" initialData={{ _accountId: other.id, _fromAddress: 'removed@example.test', to: 'someone@example.test' }} {...baseProps} />);
+    await waitFor(() => expect(screen.getByTestId('compose-from').value).toBe('acct-2 removed@example.test'));
   });
 });

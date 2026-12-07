@@ -43,6 +43,51 @@ pub fn is_personal_microsoft(email: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether Microsoft's realm answer for an address says it is a personal
+/// account under its own domain: `Unknown` is a domain no work tenant owns.
+/// `Managed` and `Federated` are tenants; anything unreadable is not a yes.
+pub fn realm_is_personal(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v["account_type"].as_str().map(|t| t.eq_ignore_ascii_case("Unknown")))
+        .unwrap_or(false)
+}
+
+/// Ask Microsoft whether `email` is a personal account under its own domain
+/// (an alias of an Outlook.com account), which the domain list cannot tell.
+/// Personal accounts need Graph transport: their token cannot log in over
+/// IMAP. Any failure to ask is `false`, the work-account path the add flow
+/// always took.
+pub async fn is_personal_microsoft_account(email: &str) -> bool {
+    let url = format!(
+        "https://login.microsoftonline.com/common/userrealm/{}?api-version=1.0",
+        percent_encode(email.trim())
+    );
+    let client = http_client("microsoft-realm", Some(std::time::Duration::from_secs(8)));
+    let Ok(resp) = client.send(client.get(&url)).await else { return false };
+    if !resp.status().is_success() {
+        return false;
+    }
+    resp.text().await.map(|body| realm_is_personal(&body)).unwrap_or(false)
+}
+
+/// URL of a newest-first message listing, optionally from a moment backwards.
+fn messages_list_url(base: &str, folder_id: &str, top: u32, skip: u32, before: Option<&str>) -> String {
+    let filter = before.map(|b| format!("&$filter=receivedDateTime le {b}")).unwrap_or_default();
+    format!(
+        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId&$orderby=receivedDateTime desc"
+    )
+}
+
+/// A `receivedDateTime` as Graph writes it (`2026-01-05T10:00:00Z`, maybe with
+/// fractional seconds). Nothing else goes into a `$filter`; `+` is left out as
+/// a query would read it as a space.
+pub fn is_graph_timestamp(text: &str) -> bool {
+    (10..=40).contains(&text.len())
+        && text.starts_with(|c: char| c.is_ascii_digit())
+        && text.chars().all(|c| c.is_ascii_digit() || matches!(c, 'T' | 'Z' | ':' | '.' | '-'))
+}
+
 // ---------------------------------------------------------------------------
 // Graph API data structures (serde deserialization from Graph JSON)
 // ---------------------------------------------------------------------------
@@ -185,6 +230,7 @@ impl GraphMessage {
         });
 
         EmailHeader {
+            jmap_id: None,
             uid,
             seq: uid,
             display_index: None,
@@ -210,6 +256,7 @@ impl GraphMessage {
             reply_to: None,
             return_path: None,
             authentication_results: self.get_header("Authentication-Results"),
+            dkim_signature: self.get_header("DKIM-Signature").and_then(|v| crate::dkim::signature_summary(&v)),
             list_unsubscribe: self.get_header("List-Unsubscribe"),
             list_unsubscribe_post: self.get_header("List-Unsubscribe-Post"),
             list_id: self.get_header("List-Id"),
@@ -243,6 +290,96 @@ pub struct GraphListed {
     pub internet_message_id: Option<String>,
     /// `PR_MESSAGE_SIZE`; `None` when the property did not come back.
     pub size: Option<u32>,
+}
+
+/// `GraphClient::get_body`: the body (HTML where the message has one) and Graph's
+/// plain-text preview.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphBodyOnly {
+    pub body: Option<GraphBody>,
+    pub body_preview: Option<String>,
+}
+
+/// One row of `GraphClient::list_attachments`: metadata, no bytes. `odata_type` is
+/// `#microsoft.graph.fileAttachment`, `…itemAttachment` (an attached message) or
+/// `…referenceAttachment` (a cloud link, no bytes).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphAttachmentInfo {
+    #[serde(rename = "@odata.type", default)]
+    pub odata_type: Option<String>,
+    pub id: String,
+    pub name: Option<String>,
+    pub content_type: Option<String>,
+    #[serde(default)]
+    pub size: i64,
+    #[serde(default)]
+    pub is_inline: bool,
+}
+
+/// An attachment's bytes as they arrive (`GraphClient::open_attachment`).
+pub struct AttachmentStream {
+    resp: reqwest::Response,
+}
+
+impl AttachmentStream {
+    /// The next chunk, `None` at the end.
+    pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>, String> {
+        self.resp
+            .chunk()
+            .await
+            .map(|c| c.map(|b| b.to_vec()))
+            .map_err(|e| format!("Graph open_attachment read error: {}", e))
+    }
+}
+
+/// One row of `GraphClient::list_since`: the message as the full-header
+/// listing reads it, whether Outlook's flag is set (`flag.flagStatus`), and
+/// its `replyTo` (where a reply goes; empty when the sender set none).
+#[derive(Debug)]
+pub struct GraphSynced {
+    pub message: GraphMessage,
+    pub flagged: bool,
+    pub reply_to: Vec<EmailAddress>,
+}
+
+#[derive(Deserialize)]
+struct RawSynced {
+    #[serde(flatten)]
+    message: GraphMessage,
+    #[serde(default)]
+    flag: Option<RawFlag>,
+    #[serde(default, rename = "replyTo")]
+    reply_to: Option<Vec<GraphEmailAddress>>,
+}
+
+#[derive(Deserialize)]
+struct RawFlag {
+    #[serde(rename = "flagStatus")]
+    flag_status: Option<String>,
+}
+
+/// The fields a [`GraphSynced`] row is read from.
+const SYNCED_SELECT: &str =
+    "id,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,flag,replyTo";
+
+impl RawSynced {
+    fn into_synced(self) -> GraphSynced {
+        GraphSynced {
+            flagged: self.flag.and_then(|f| f.flag_status).is_some_and(|s| s.eq_ignore_ascii_case("flagged")),
+            reply_to: self
+                .reply_to
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|a| {
+                    let address = a.email_address.address.filter(|x| !x.trim().is_empty())?;
+                    Some(EmailAddress { name: a.email_address.name, address })
+                })
+                .collect(),
+            message: self.message,
+        }
+    }
 }
 
 /// The MAPI property `PR_MESSAGE_SIZE` (Integer 0x0E08), read as an extended
@@ -290,6 +427,21 @@ fn is_size_property(id: &str) -> bool {
     id == "integer0x0e08" || id == "integer0xe08"
 }
 
+/// `error.code` of a Graph error body (`{"error":{"code":"ErrorItemNotFound",…}}`).
+fn error_code(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v.get("error")?.get("code")?.as_str().map(str::to_string)
+}
+
+/// What `GraphClient::move_message_outcome` found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveOutcome {
+    /// Moved; the message's new id in the destination.
+    Moved(String),
+    /// The source no longer holds the message (404 `ErrorItemNotFound`).
+    Gone,
+}
+
 /// RFC 3986 percent-encoding of one URL component (unreserved characters pass).
 fn percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -304,7 +456,11 @@ fn percent_encode(s: &str) -> String {
 
 /// Is `link` under the Graph base (so it is safe to send the token to it)?
 fn is_graph_link(link: &str) -> bool {
-    link.strip_prefix(graph_base()).is_some_and(|rest| rest.starts_with('/') || rest.starts_with('?'))
+    is_link_under(graph_base(), link)
+}
+
+fn is_link_under(base: &str, link: &str) -> bool {
+    link.strip_prefix(base).is_some_and(|rest| rest.starts_with('/') || rest.starts_with('?'))
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +661,15 @@ pub enum SendMailError {
     Refused { status: u16, code: Option<String>, message: Option<String>, retry_after: Option<u64> },
 }
 
+/// Graph's `emailAddress` object: the address, and the name when there is one.
+fn email_address(address: &str, name: Option<&str>) -> serde_json::Value {
+    let mut out = serde_json::json!({ "address": address });
+    if let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) {
+        out["name"] = serde_json::json!(name);
+    }
+    out
+}
+
 /// A reqwest error and its causes on one line, the URL left out.
 fn error_chain(e: reqwest::Error) -> String {
     crate::net_activity::error_chain(&e.without_url())
@@ -528,6 +693,26 @@ fn send_client(connect_timeout: std::time::Duration) -> Tracked {
 /// so anything else may have reached Graph (`SendMailError::Transport`).
 fn transport_error(e: reqwest::Error) -> SendMailError {
     SendMailError::Transport { timed_out: e.is_timeout(), maybe_sent: !e.is_connect(), detail: error_chain(e) }
+}
+
+/// A request before the send itself that got no answer. Nothing can have
+/// gone out yet (at most a draft was made), so it is never "maybe sent".
+fn before_send_error(e: reqwest::Error) -> SendMailError {
+    SendMailError::Transport { timed_out: e.is_timeout(), maybe_sent: false, detail: error_chain(e) }
+}
+
+/// What a non-2xx answer of a send request says (`SendMailError::Refused`).
+async fn refused(resp: reqwest::Response) -> SendMailError {
+    let status = resp.status();
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let body = resp.text().await.unwrap_or_default();
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    let field = |k: &str| error["error"][k].as_str().map(str::to_string).filter(|s| !s.is_empty());
+    SendMailError::Refused { status: status.as_u16(), code: field("code"), message: field("message"), retry_after }
 }
 
 /// `retry-after` in whole seconds, for the one `$batch` retry. Clamped to
@@ -568,6 +753,17 @@ impl GraphClient {
     /// failed connect, never one that may have gone out.
     pub fn for_send(access_token: &str) -> Self {
         Self { client: send_client(SEND_CONNECT_TIMEOUT), access_token: access_token.to_string() }
+    }
+
+    /// A client whose connection gives up after `connect` and whose every
+    /// read (headers, then each chunk of a body) gives up after `read` of
+    /// silence: a half-open socket fails instead of holding its caller, and a
+    /// long download that keeps moving is never cut. The mobile engine's.
+    pub fn with_stall_limits(access_token: &str, purpose: &str, connect: std::time::Duration, read: std::time::Duration) -> Self {
+        Self {
+            client: http_client_with(purpose, reqwest::Client::builder().connect_timeout(connect).read_timeout(read)),
+            access_token: access_token.to_string(),
+        }
     }
 
     /// Its requests shown as `email`'s (`Tracked::for_account`).
@@ -700,15 +896,40 @@ impl GraphClient {
         top: u32,
         skip: u32,
     ) -> Result<(Vec<GraphMessage>, Option<String>), String> {
-        let url = format!(
-            "{}/me/mailFolders/{}/messages?$top={}&$skip={}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId&$orderby=receivedDateTime desc",
-            graph_base(), folder_id, top, skip
-        );
+        self.list_messages_at(&messages_list_url(&graph_base(), folder_id, top, skip, None)).await
+    }
 
+    /// The same listing from a moment backwards: messages received at or
+    /// before `before` (a `receivedDateTime` Graph itself returned), then
+    /// `skip` of those. A position by moment survives mail deleted or arriving
+    /// elsewhere in the folder, which a bare `skip` does not.
+    pub async fn list_messages_before(
+        &self,
+        folder_id: &str,
+        top: u32,
+        skip: u32,
+        before: &str,
+    ) -> Result<(Vec<GraphMessage>, Option<String>), String> {
+        if !is_graph_timestamp(before) {
+            return Err("Graph list_messages refused a malformed receivedDateTime".into());
+        }
+        self.list_messages_at(&messages_list_url(&graph_base(), folder_id, top, skip, Some(before))).await
+    }
+
+    /// Continue a full-header listing using Graph's opaque link. The same
+    /// response parser and HTTP error handling as the first page apply.
+    pub async fn list_messages_next(&self, next: &str) -> Result<(Vec<GraphMessage>, Option<String>), String> {
+        if !is_graph_link(next) {
+            return Err("Graph list_messages refused a nextLink outside the Graph base".into());
+        }
+        self.list_messages_at(next).await
+    }
+
+    async fn list_messages_at(&self, url: &str) -> Result<(Vec<GraphMessage>, Option<String>), String> {
         let resp = self
             .client
             .send(self.client
-                .get(&url)
+                .get(url)
                 .bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph list_messages request failed: {}", e))?;
@@ -781,6 +1002,12 @@ impl GraphClient {
     }
 
     /// Mark a message as read or unread.
+    ///
+    /// A 404 `ErrorItemNotFound` is success, as for `delete_message`: the
+    /// message is no longer where the list saw it (deleted in Outlook, or moved,
+    /// which gives it a new id), so there is nothing left to mark and the vault
+    /// copy has already taken the flag. Marking many messages at once
+    /// otherwise raised one error per stale id.
     pub async fn set_read_status(
         &self,
         message_id: &str,
@@ -809,6 +1036,9 @@ impl GraphClient {
                 return Err(format!("Graph set_read_status failed (429:retry_after={}) {}", retry_after, body));
             }
             let body = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::NOT_FOUND && error_code(&body).as_deref() == Some("ErrorItemNotFound") {
+                return Ok(());
+            }
             return Err(format!(
                 "Graph set_read_status failed ({}) {}",
                 status.as_u16(),
@@ -823,6 +1053,7 @@ impl GraphClient {
     ///
     /// Graph has exactly two of our flags — `isRead` above and this one.
     /// \Answered and keywords have no equivalent and never reach here.
+    /// A 404 `ErrorItemNotFound` is success, for the reason `set_read_status` gives.
     pub async fn set_flag_status(&self, message_id: &str, flagged: bool) -> Result<(), String> {
         let url = format!("{}/me/messages/{}", graph_base(), message_id);
 
@@ -849,6 +1080,9 @@ impl GraphClient {
                 return Err(format!("Graph set_flag_status failed (429:retry_after={}) {}", retry_after, body));
             }
             let body = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::NOT_FOUND && error_code(&body).as_deref() == Some("ErrorItemNotFound") {
+                return Ok(());
+            }
             return Err(format!(
                 "Graph set_flag_status failed ({}) {}",
                 status.as_u16(),
@@ -860,8 +1094,14 @@ impl GraphClient {
     }
 
     /// Delete a message (moves to Deleted Items by default in Graph API).
+    ///
+    /// A 404 `ErrorItemNotFound` is success: the message is already not there
+    /// (deleted in Outlook, or an earlier try that landed), which is what the
+    /// delete asked for. A message moved away on the server answers the same
+    /// (Graph gives it a new id); the next list shows it where it went. Any
+    /// other 404 still fails.
     pub async fn delete_message(&self, message_id: &str) -> Result<(), String> {
-        let url = format!("{}/me/messages/{}", graph_base(), message_id);
+        let url = format!("{}/me/messages/{}", graph_base(), percent_encode(message_id));
 
         let resp = self
             .client
@@ -883,6 +1123,9 @@ impl GraphClient {
                 return Err(format!("Graph delete_message failed (429:retry_after={}) {}", retry_after, body));
             }
             let body = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::NOT_FOUND && error_code(&body).as_deref() == Some("ErrorItemNotFound") {
+                return Ok(());
+            }
             return Err(format!(
                 "Graph delete_message failed ({}) {}",
                 status.as_u16(),
@@ -894,12 +1137,29 @@ impl GraphClient {
     }
 
     /// Move a message to a different folder. Returns the new message ID.
+    /// A message the source no longer holds is an error carrying `(404)`, as
+    /// every other 404 (`abd::throttle::classify_graph` reads it as gone).
     pub async fn move_message(
         &self,
         message_id: &str,
         destination_folder_id: &str,
     ) -> Result<String, String> {
-        let url = format!("{}/me/messages/{}/move", graph_base(), message_id);
+        match self.move_message_outcome(message_id, destination_folder_id).await? {
+            MoveOutcome::Moved(new_id) => Ok(new_id),
+            MoveOutcome::Gone => Err("Graph move_message failed (404) ErrorItemNotFound".to_string()),
+        }
+    }
+
+    /// `move_message`, telling a message the source no longer holds (404
+    /// `ErrorItemNotFound`, read as `delete_message` reads it) apart from a
+    /// failure: an earlier move that landed with its reply lost answers so,
+    /// since Graph gives a moved message a new id.
+    pub async fn move_message_outcome(
+        &self,
+        message_id: &str,
+        destination_folder_id: &str,
+    ) -> Result<MoveOutcome, String> {
+        let url = format!("{}/me/messages/{}/move", graph_base(), percent_encode(message_id));
 
         let resp = self
             .client
@@ -922,6 +1182,9 @@ impl GraphClient {
                 return Err(format!("Graph move_message failed (429:retry_after={}) {}", retry_after, body));
             }
             let body = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::NOT_FOUND && error_code(&body).as_deref() == Some("ErrorItemNotFound") {
+                return Ok(MoveOutcome::Gone);
+            }
             return Err(format!(
                 "Graph move_message failed ({}) {}",
                 status.as_u16(),
@@ -934,7 +1197,7 @@ impl GraphClient {
             .await
             .map_err(|e| format!("Graph move_message parse error: {}", e))?;
 
-        Ok(moved.id)
+        Ok(MoveOutcome::Moved(moved.id))
     }
 
     /// Download the raw MIME (.eml) content of a message.
@@ -1045,23 +1308,182 @@ impl GraphClient {
             .await
             .map_err(transport_error)?;
 
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        Err(refused(resp).await)
+    }
+
+    /// Send a complete MIME message as `from`, an address of this mailbox
+    /// other than the login. `sendMail` sends as the mailbox whatever the
+    /// MIME's From says (an alias comes out as the login), so the message goes
+    /// through a draft instead: made from the MIME (`POST /me/messages`), its
+    /// `from` set (`PATCH`), read back to make sure Microsoft took it, then
+    /// sent (`POST .../send`, 202, Sent filed by Graph). When Microsoft will
+    /// not take the alias as sender (it keeps the login, or refuses the
+    /// PATCH), the message still goes, as the login, with the alias as
+    /// Reply-To so replies reach it: a refusal would make the alias unusable.
+    ///
+    /// A draft is deleted for good when nothing went out: a refusal before
+    /// the send, or a 4xx from it. It stays when the send may have gone
+    /// (no answer, or a 5xx, which a gateway can return for a message
+    /// Exchange took): it may already be the sent message. The send is never
+    /// retried here, for the reason `send_mime` gives.
+    pub async fn send_mime_as(
+        &self,
+        mime: &[u8],
+        from: &str,
+        name: Option<&str>,
+        timeout: std::time::Duration,
+    ) -> Result<(), SendMailError> {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(mime);
+        if encoded.len() > SEND_MAIL_LIMIT_BYTES {
+            return Err(SendMailError::TooLarge { encoded_bytes: encoded.len() });
+        }
+        let create_url = format!("{}/me/messages", graph_base());
+        let resp = self
+            .client
+            .send(self.client
+                .post(&create_url)
+                .bearer_auth(&self.access_token)
+                .header("Content-Type", "text/plain")
+                .timeout(timeout)
+                .body(encoded))
+            .await
+            .map_err(before_send_error)?;
+        if !resp.status().is_success() {
+            return Err(refused(resp).await);
+        }
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+        }
+        let id = resp
+            .json::<Created>()
+            .await
+            .map_err(|e| SendMailError::Transport { timed_out: false, maybe_sent: false, detail: format!("unreadable answer: {e}") })?
+            .id;
+
+        let url = format!("{}/me/messages/{}", graph_base(), percent_encode(&id));
+        match self.set_draft_from(&url, from, name, timeout).await {
+            Ok(true) => {}
+            Ok(false) => {
+                warn!("[send] Microsoft kept the login as sender instead of {from}; sending as the login with {from} as Reply-To");
+                if let Err(e) = self.set_draft_reply_to(&url, from, name, timeout).await {
+                    self.discard_draft(&id).await;
+                    return Err(e);
+                }
+            }
+            Err(e) => {
+                self.discard_draft(&id).await;
+                return Err(e);
+            }
+        }
+
+        let send_url = format!("{url}/send");
+        let resp = self
+            .client
+            .send(self.client.post(&send_url).bearer_auth(&self.access_token).timeout(timeout))
+            .await
+            .map_err(transport_error)?;
         let status = resp.status();
         if status.is_success() {
             return Ok(());
         }
-        let retry_after = resp
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse::<u64>().ok());
-        let body = resp.text().await.unwrap_or_default();
-        let error: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-        let field = |k: &str| error["error"][k].as_str().map(str::to_string).filter(|s| !s.is_empty());
-        Err(SendMailError::Refused { status: status.as_u16(), code: field("code"), message: field("message"), retry_after })
+        let refusal = refused(resp).await;
+        if status.is_client_error() && status != reqwest::StatusCode::REQUEST_TIMEOUT {
+            self.discard_draft(&id).await;
+        }
+        Err(refusal)
+    }
+
+    /// Set a draft's `from` and read it back: true when Microsoft took it,
+    /// false when it keeps another address or refuses the sender
+    /// (`ErrorSendAsDenied`). Nothing here can have sent the message.
+    async fn set_draft_from(
+        &self,
+        url: &str,
+        from: &str,
+        name: Option<&str>,
+        timeout: std::time::Duration,
+    ) -> Result<bool, SendMailError> {
+        let resp = self
+            .client
+            .send(self.client
+                .patch(url)
+                .bearer_auth(&self.access_token)
+                .timeout(timeout)
+                .json(&serde_json::json!({ "from": { "emailAddress": email_address(from, name) } })))
+            .await
+            .map_err(before_send_error)?;
+        if !resp.status().is_success() {
+            return match refused(resp).await {
+                SendMailError::Refused { code, message, .. }
+                    if format!("{} {}", code.as_deref().unwrap_or(""), message.as_deref().unwrap_or(""))
+                        .to_lowercase()
+                        .contains("sendasdenied") =>
+                {
+                    Ok(false)
+                }
+                other => Err(other),
+            };
+        }
+
+        let read_url = format!("{url}?$select=from");
+        let resp = self
+            .client
+            .send(self.client.get(&read_url).bearer_auth(&self.access_token).timeout(timeout))
+            .await
+            .map_err(before_send_error)?;
+        if !resp.status().is_success() {
+            return Err(refused(resp).await);
+        }
+        // An answer that cannot be read says nothing about the sender: a
+        // fault to try again, not a reason to fall back.
+        let held: serde_json::Value = resp.json().await.map_err(before_send_error)?;
+        let kept = held["from"]["emailAddress"]["address"].as_str();
+        Ok(kept.is_some_and(|k| k.eq_ignore_ascii_case(from)))
+    }
+
+    /// Point a draft's replies at `address`. Nothing here can have sent the message.
+    async fn set_draft_reply_to(
+        &self,
+        url: &str,
+        address: &str,
+        name: Option<&str>,
+        timeout: std::time::Duration,
+    ) -> Result<(), SendMailError> {
+        let resp = self
+            .client
+            .send(self.client
+                .patch(url)
+                .bearer_auth(&self.access_token)
+                .timeout(timeout)
+                .json(&serde_json::json!({ "replyTo": [{ "emailAddress": email_address(address, name) }] })))
+            .await
+            .map_err(before_send_error)?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(refused(resp).await)
+        }
+    }
+
+    /// Delete a draft for good, best effort and bounded: the send it belonged
+    /// to is already settled, and must not wait on this.
+    async fn discard_draft(&self, id: &str) {
+        let attempt = tokio::time::timeout(std::time::Duration::from_secs(15), self.permanent_delete(id)).await;
+        match attempt {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => warn!("[send] could not delete the draft an alias send left: {e}"),
+            Err(_) => warn!("[send] deleting the draft an alias send left timed out"),
+        }
     }
 
     /// Create a mail folder. If `parent_folder_id` is provided, creates a child folder.
-    /// Handles 409 Conflict (folder already exists) by listing folders and returning the match.
+    /// Handles 409 Conflict (folder already exists) by listing the folders it
+    /// would sit among (the parent's children, or the top level) and
+    /// returning the match: never a namesake elsewhere in the mailbox.
     pub async fn create_folder(
         &self,
         display_name: &str,
@@ -1088,7 +1510,10 @@ impl GraphClient {
 
         // 409 Conflict = folder already exists — find and return it
         if status.as_u16() == 409 {
-            let folders = self.list_folders().await?;
+            let folders = match parent_folder_id {
+                Some(parent_id) => self.list_child_folders(parent_id).await?,
+                None => self.list_folders().await?,
+            };
             return folders
                 .into_iter()
                 .find(|f| f.display_name.eq_ignore_ascii_case(display_name))
@@ -1121,6 +1546,32 @@ impl GraphClient {
         resp.json()
             .await
             .map_err(|e| format!("Graph create_folder parse error: {}", e))
+    }
+
+    /// The folders directly under `parent_id`, every page of them.
+    pub async fn list_child_folders(&self, parent_id: &str) -> Result<Vec<GraphMailFolder>, String> {
+        let mut url = format!("{}/me/mailFolders/{}/childFolders?$top=100", graph_base(), parent_id);
+        let mut out = Vec::new();
+        loop {
+            let resp = self
+                .client
+                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .await
+                .map_err(|e| format!("Graph list_child_folders request failed: {}", e))?;
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(format!("Graph list_child_folders failed ({}) {}", status.as_u16(), body));
+            }
+            let page: GraphListResponse<GraphMailFolder> =
+                resp.json().await.map_err(|e| format!("Graph list_child_folders parse error: {}", e))?;
+            out.extend(page.value);
+            match page.next_link {
+                Some(next) if is_graph_link(&next) => url = next,
+                Some(_) => return Err("Graph list_child_folders refused a nextLink outside the Graph base".into()),
+                None => return Ok(out),
+            }
+        }
     }
 
     /// Rename a folder. Graph names folders, it does not path them, so this is
@@ -1186,7 +1637,7 @@ impl GraphClient {
     /// The error text of a non-success answer: `Graph <what> failed (<status>)
     /// <body>`, and for a 429 `(429:retry_after=N)` (30 when the header is
     /// missing), which `abd::throttle::classify_graph` and
-    /// `retry_after_from_error` read back.
+    /// `sync_core::throttle::retry_after_from` read back.
     async fn failure_text(resp: reqwest::Response, what: &str) -> String {
         let status = resp.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -1253,6 +1704,231 @@ impl GraphClient {
         Ok((rows, list.next_link))
     }
 
+    // -----------------------------------------------------------------------
+    // Mobile engine: a header window, one folder, a body, attachments one by one
+    // -----------------------------------------------------------------------
+
+    /// One page of a folder's messages received at or after `since` (a Graph timestamp, see
+    /// `is_graph_timestamp`), newest first, with the list fields and Outlook's flag: the mobile
+    /// engine's header window. `next` is the previous page's link (`None` = first page), followed
+    /// only under the Graph base since every request carries the token. A failure is
+    /// `failure_text` (`(429:retry_after=N)` when throttled).
+    pub async fn list_since(
+        &self,
+        folder_id: &str,
+        since: &str,
+        next: Option<&str>,
+    ) -> Result<(Vec<GraphSynced>, Option<String>), String> {
+        self.list_since_ordered(folder_id, since, next, "desc").await
+    }
+
+    /// [`GraphClient::list_since`], oldest first: the mobile engine's background pass reads what
+    /// arrived in arrival order, so a pass that stops between pages has missed nothing older
+    /// than what it read.
+    pub async fn list_since_oldest_first(
+        &self,
+        folder_id: &str,
+        since: &str,
+        next: Option<&str>,
+    ) -> Result<(Vec<GraphSynced>, Option<String>), String> {
+        self.list_since_ordered(folder_id, since, next, "asc").await
+    }
+
+    async fn list_since_ordered(
+        &self,
+        folder_id: &str,
+        since: &str,
+        next: Option<&str>,
+        order: &str,
+    ) -> Result<(Vec<GraphSynced>, Option<String>), String> {
+        let url = match next {
+            Some(link) => {
+                if !is_graph_link(link) {
+                    return Err("Graph list_since refused a nextLink outside the Graph base".to_string());
+                }
+                link.to_string()
+            }
+            None => {
+                if !is_graph_timestamp(since) {
+                    return Err("Graph list_since refused a malformed receivedDateTime".to_string());
+                }
+                format!(
+                    "{}/me/mailFolders/{}/messages?$top=100&$filter=receivedDateTime ge {}&$orderby=receivedDateTime {}&$select={}",
+                    graph_base(),
+                    percent_encode(folder_id),
+                    since,
+                    order,
+                    SYNCED_SELECT
+                )
+            }
+        };
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .await
+            .map_err(|e| format!("Graph list_since request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "list_since").await);
+        }
+        let list: GraphListResponse<RawSynced> = resp
+            .json()
+            .await
+            .map_err(|e| format!("Graph list_since parse error: {}", e))?;
+        let rows = list.value.into_iter().map(RawSynced::into_synced).collect();
+        Ok((rows, list.next_link))
+    }
+
+    /// Up to `limit` (at most 100) messages of one folder that match `query` as Graph's own `$search`
+    /// reads it (subject, sender, recipients and body), with the same fields as
+    /// [`GraphClient::list_since`]: the mobile engine's server-side search. The query travels as
+    /// one quoted `$search` phrase, `"` and `\` escaped. No ordering is asked (Graph refuses
+    /// `$orderby` beside `$search`); the caller sorts. A failure is `failure_text`.
+    pub async fn search_folder(&self, folder_id: &str, query: &str, limit: usize) -> Result<Vec<GraphSynced>, String> {
+        let phrase = format!("\"{}\"", query.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""));
+        let url = format!(
+            "{}/me/mailFolders/{}/messages?$top={}&$search={}&$select={}",
+            graph_base(),
+            percent_encode(folder_id),
+            limit.clamp(1, 100),
+            percent_encode(&phrase),
+            SYNCED_SELECT
+        );
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .await
+            .map_err(|e| format!("Graph search request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "search").await);
+        }
+        let list: GraphListResponse<RawSynced> = resp.json().await.map_err(|e| format!("Graph search parse error: {}", e))?;
+        Ok(list.value.into_iter().map(RawSynced::into_synced).collect())
+    }
+
+    /// The newest message of a folder (by received time) as `(id, lastModifiedDateTime)`, `None`
+    /// for an empty folder: one small request, the mobile engine's live poll compares it with the
+    /// last one and syncs only on a difference. A failure is `failure_text`.
+    pub async fn newest_in(&self, folder_id: &str) -> Result<Option<(String, Option<String>)>, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Newest {
+            id: String,
+            last_modified_date_time: Option<String>,
+        }
+        let url = format!(
+            "{}/me/mailFolders/{}/messages?$top=1&$orderby=receivedDateTime desc&$select=id,lastModifiedDateTime",
+            graph_base(),
+            percent_encode(folder_id)
+        );
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .await
+            .map_err(|e| format!("Graph newest_in request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "newest_in").await);
+        }
+        let list: GraphListResponse<Newest> = resp
+            .json()
+            .await
+            .map_err(|e| format!("Graph newest_in parse error: {}", e))?;
+        Ok(list.value.into_iter().next().map(|m| (m.id, m.last_modified_date_time)))
+    }
+
+    /// One folder by its id or a well-known name (`inbox`): its name and counts.
+    /// `well_known_name` and `storage_key` are left empty (no `$batch` here).
+    pub async fn get_folder(&self, folder_id: &str) -> Result<GraphMailFolder, String> {
+        let url = format!(
+            "{}/me/mailFolders/{}?$select=id,displayName,totalItemCount,unreadItemCount,childFolderCount",
+            graph_base(),
+            percent_encode(folder_id)
+        );
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .await
+            .map_err(|e| format!("Graph get_folder request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "get_folder").await);
+        }
+        resp.json().await.map_err(|e| format!("Graph get_folder parse error: {}", e))
+    }
+
+    /// The message's body and preview only (`$select=body,bodyPreview`), the body as
+    /// HTML where the message has one (`Prefer: outlook.body-content-type="html"`): what a
+    /// reader shows, with no attachment bytes. A refused answer is `failure_text`
+    /// (`(404)` when the message is gone).
+    pub async fn get_body(&self, message_id: &str) -> Result<GraphBodyOnly, String> {
+        let url = format!("{}/me/messages/{}?$select=body,bodyPreview", graph_base(), percent_encode(message_id));
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token).header("Prefer", "outlook.body-content-type=\"html\""))
+            .await
+            .map_err(|e| format!("Graph get_body request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "get_body").await);
+        }
+        resp.json().await.map_err(|e| format!("Graph get_body parse error: {}", e))
+    }
+
+    /// The message's attachments, metadata only, every page of them. `$select` names only
+    /// properties of the base `attachment` type (`id,name,contentType,size,isInline`): Graph
+    /// answers 400 to one of a derived type's (`contentId`, `contentBytes`) on the collection,
+    /// and without a `$select` it would send every file's bytes. `@odata.type` comes back anyway
+    /// and tells a file from an item (an attached message) or a reference (a cloud link).
+    pub async fn list_attachments(&self, message_id: &str) -> Result<Vec<GraphAttachmentInfo>, String> {
+        let mut url = format!(
+            "{}/me/messages/{}/attachments?$select=id,name,contentType,size,isInline",
+            graph_base(),
+            percent_encode(message_id)
+        );
+        let mut out = Vec::new();
+        loop {
+            let resp = self
+                .client
+                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .await
+                .map_err(|e| format!("Graph list_attachments request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, "list_attachments").await);
+            }
+            let page: GraphListResponse<GraphAttachmentInfo> =
+                resp.json().await.map_err(|e| format!("Graph list_attachments parse error: {}", e))?;
+            out.extend(page.value);
+            match page.next_link {
+                Some(next) if is_graph_link(&next) => url = next,
+                Some(_) => return Err("Graph list_attachments refused a nextLink outside the Graph base".into()),
+                None => return Ok(out),
+            }
+        }
+    }
+
+    /// Opens one attachment's bytes (`/attachments/{id}/$value`) as a stream the caller reads
+    /// chunk by chunk ([`AttachmentStream::chunk`]), so a download shows progress and stops when
+    /// asked, and the bytes are never all in memory. An id made only of dots is refused before
+    /// any request: as a path segment it would climb to the message's own `$value`. A refused
+    /// answer is `failure_text` (`(404)` when gone).
+    pub async fn open_attachment(&self, message_id: &str, attachment_id: &str) -> Result<AttachmentStream, String> {
+        if attachment_id.is_empty() || attachment_id.bytes().all(|b| b == b'.') {
+            return Err("Graph open_attachment refused an attachment id made of dots".to_string());
+        }
+        let url = format!(
+            "{}/me/messages/{}/attachments/{}/$value",
+            graph_base(),
+            percent_encode(message_id),
+            percent_encode(attachment_id)
+        );
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .await
+            .map_err(|e| format!("Graph open_attachment request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "open_attachment").await);
+        }
+        Ok(AttachmentStream { resp })
+    }
+
     /// Does the message still exist (under this id)? A moved message gets a new
     /// id, so the old one answers 404.
     pub async fn message_exists(&self, id: &str) -> Result<bool, String> {
@@ -1267,6 +1943,29 @@ impl GraphClient {
         }
         Self::folder_op_status(resp, "message_exists").await?;
         Ok(true)
+    }
+
+    /// The signed-in user's address: `GET /me`'s `mail`, else its
+    /// `userPrincipalName`. Needs `User.Read` in the grant (the mobile
+    /// engine's sign-in asks for it). `Err` (`Graph me failed (<status>)`)
+    /// when Graph refuses, or when it names neither.
+    pub async fn me_address(&self) -> Result<String, String> {
+        let url = format!("{}/me?$select=mail,userPrincipalName", graph_base());
+        let resp = self
+            .client
+            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .await
+            .map_err(|e| format!("Graph me request failed: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(Self::failure_text(resp, "me").await);
+        }
+        let m: serde_json::Value = resp.json().await.map_err(|e| format!("Graph me parse error: {}", e))?;
+        ["mail", "userPrincipalName"]
+            .iter()
+            .filter_map(|k| m.get(*k).and_then(|v| v.as_str()).map(str::trim))
+            .find(|a| a.contains('@'))
+            .map(str::to_string)
+            .ok_or_else(|| "Graph me named no address".to_string())
     }
 
     /// The message's `internetMessageId` as Graph stores it (bracketed), or
@@ -1330,6 +2029,45 @@ impl GraphClient {
         Ok(list.value.into_iter().map(|m| m.id).collect())
     }
 
+    /// Every `internetMessageId` in the folder, as Graph stores them
+    /// (bracketed), paging by `@odata.nextLink`. A message without one is left
+    /// out; a failed page fails the listing, never shortens it.
+    pub async fn list_internet_message_ids(&self, folder_id: &str) -> Result<Vec<String>, String> {
+        self.internet_message_ids_from(graph_base(), folder_id).await
+    }
+
+    /// `list_internet_message_ids` against `base`: a nextLink is followed only
+    /// under it, since every request carries the bearer token.
+    async fn internet_message_ids_from(&self, base: &str, folder_id: &str) -> Result<Vec<String>, String> {
+        #[derive(Deserialize)]
+        struct Row {
+            #[serde(rename = "internetMessageId")]
+            internet_message_id: Option<String>,
+        }
+        let mut url = format!("{}/me/mailFolders/{}/messages?$select=internetMessageId&$top=1000", base, percent_encode(folder_id));
+        let mut ids = Vec::new();
+        loop {
+            let resp = self
+                .client
+                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .await
+                .map_err(|e| format!("Graph list_internet_message_ids request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, "list_internet_message_ids").await);
+            }
+            let list: GraphListResponse<Row> = resp
+                .json()
+                .await
+                .map_err(|e| format!("Graph list_internet_message_ids parse error: {}", e))?;
+            ids.extend(list.value.into_iter().filter_map(|r| r.internet_message_id));
+            match list.next_link {
+                Some(next) if is_link_under(base, &next) => url = next,
+                Some(_) => return Err("Graph list_internet_message_ids refused a nextLink outside the Graph base".to_string()),
+                None => return Ok(ids),
+            }
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Error classification helpers
     // -----------------------------------------------------------------------
@@ -1343,14 +2081,6 @@ impl GraphClient {
     pub fn is_rate_limited(error: &str) -> bool {
         error.contains("(429)") || error.contains("(429:")
     }
-
-    /// The `N` of a `(429:retry_after=N)` error, in seconds.
-    pub fn retry_after_from_error(error: &str) -> Option<u64> {
-        const MARKER: &str = "(429:retry_after=";
-        let rest = &error[error.find(MARKER)? + MARKER.len()..];
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        digits.parse().ok()
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1359,7 +2089,88 @@ impl GraphClient {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_attachment_id_of_dots_is_refused_before_any_request() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let c = super::GraphClient::new("t");
+        for id in ["", ".", "..", "..."] {
+            let e = rt.block_on(c.open_attachment("m=", id)).err().expect("refused");
+            assert!(e.contains("made of dots"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_body_and_attachment_metadata_read() {
+        let b: super::GraphBodyOnly = serde_json::from_value(serde_json::json!({
+            "body": { "contentType": "html", "content": "<p>x</p>" }, "bodyPreview": "x"
+        }))
+        .unwrap();
+        assert_eq!(b.body.unwrap().content.as_deref(), Some("<p>x</p>"));
+        assert_eq!(b.body_preview.as_deref(), Some("x"));
+        let page: super::GraphListResponse<super::GraphAttachmentInfo> = serde_json::from_value(serde_json::json!({
+            "value": [
+                { "@odata.type": "#microsoft.graph.fileAttachment", "id": "a=", "name": "doc.pdf", "contentType": "application/pdf", "size": 1234, "isInline": false },
+                { "@odata.type": "#microsoft.graph.referenceAttachment", "id": "b=", "isInline": true }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(page.value[0].size, 1234);
+        assert_eq!(page.value[0].name.as_deref(), Some("doc.pdf"));
+        assert!(page.value[1].is_inline && page.value[1].size == 0);
+        assert_eq!(page.value[1].odata_type.as_deref(), Some("#microsoft.graph.referenceAttachment"));
+    }
+
+    #[test]
+    fn a_window_row_reads_the_message_and_its_flag() {
+        let page: super::GraphListResponse<super::RawSynced> = serde_json::from_value(serde_json::json!({
+            "value": [
+                { "id": "a=", "subject": "One", "isRead": true, "receivedDateTime": "2026-01-05T10:00:00Z", "flag": { "flagStatus": "flagged" } },
+                { "id": "b=", "subject": "Two", "flag": { "flagStatus": "notFlagged" } },
+                { "id": "c=" }
+            ],
+            "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/x/messages?$skip=100"
+        }))
+        .unwrap();
+        let flags: Vec<(String, bool)> = page.value.iter().map(|r| (r.message.id.clone(), r.flag.as_ref().and_then(|f| f.flag_status.as_deref()) == Some("flagged"))).collect();
+        assert_eq!(flags, vec![("a=".into(), true), ("b=".into(), false), ("c=".into(), false)]);
+        assert_eq!(page.value[0].message.is_read, Some(true));
+        assert_eq!(page.value[0].message.subject.as_deref(), Some("One"));
+        assert!(page.next_link.is_some());
+    }
+
+    #[test]
+    fn list_url_without_a_moment_is_the_plain_newest_first_listing() {
+        let url = messages_list_url("https://g.test/v1.0", "fld", 200, 400, None);
+        assert!(url.starts_with("https://g.test/v1.0/me/mailFolders/fld/messages?$top=200&$skip=400&$select="));
+        assert!(url.ends_with("&$orderby=receivedDateTime desc"));
+        assert!(!url.contains("$filter"));
+    }
+
+    #[test]
+    fn list_url_from_a_moment_reads_at_or_before_it() {
+        let url = messages_list_url("https://g.test/v1.0", "fld", 200, 3, Some("2026-01-05T10:00:00Z"));
+        assert!(url.contains("&$skip=3&$filter=receivedDateTime le 2026-01-05T10:00:00Z&$select="));
+        assert!(url.ends_with("&$orderby=receivedDateTime desc"));
+    }
+
+    #[test]
+    fn only_a_graph_timestamp_goes_into_a_filter() {
+        for ok in ["2026-01-05T10:00:00Z", "2026-01-05T10:00:00.123Z"] {
+            assert!(is_graph_timestamp(ok), "{ok}");
+        }
+        for bad in ["", "yesterday", "2026-01-05 10:00:00", "2026-01-05T10:00:00+02:00", "2026-01-05T10:00:00Z or true", "x&$top=1", "'; drop"] {
+            assert!(!is_graph_timestamp(bad), "{bad}");
+        }
+    }
     use super::*;
+
+    #[tokio::test]
+    async fn full_header_next_link_refuses_foreign_origin_before_sending_token() {
+        let client = GraphClient::new("synthetic-token");
+        let result = client.list_messages_next("https://untrusted.example/messages?$skiptoken=x").await;
+        assert!(result.unwrap_err().contains("outside the Graph base"));
+    }
 
     // -- Domain detection ---------------------------------------------------
 
@@ -1377,6 +2188,28 @@ mod tests {
         assert_eq!(row["receivedAt"], "2026-09-09T00:30:00Z");
         assert_eq!(row["sentAt"], "2026-09-08T23:30:00Z");
         assert_eq!(row["messageDate"], "Tue, 08 Sep 2026 23:00:00 +0000");
+    }
+
+    #[test]
+    fn graph_header_row_carries_the_dkim_summary() {
+        let msg: GraphMessage = serde_json::from_value(serde_json::json!({
+            "id":"m1",
+            "internetMessageHeaders":[{"name":"DKIM-Signature","value":"v=1; a=rsa-sha256; d=brand.test; s=k1; b=abc="}]
+        })).unwrap();
+        let row = serde_json::to_value(msg.to_email_header(1)).unwrap();
+        assert_eq!(row["dkimSignature"], "a=rsa-sha256; d=brand.test; s=k1");
+    }
+
+    #[test]
+    fn microsoft_realm_answer_says_whether_a_domain_is_a_work_tenant() {
+        // A work tenant's domain is Managed or Federated; a domain Microsoft
+        // does not know as a tenant is a personal account's own domain.
+        assert!(realm_is_personal(r#"{"ver":"1.0","account_type":"Unknown","cloud_instance_name":"microsoftonline.com"}"#));
+        assert!(!realm_is_personal(r#"{"account_type":"Managed","domain_name":"contoso.com"}"#));
+        assert!(!realm_is_personal(r#"{"account_type":"Federated","domain_name":"contoso.com"}"#));
+        assert!(!realm_is_personal(r#"{"something":"else"}"#));
+        assert!(!realm_is_personal("<<not json>>"));
+        assert!(!realm_is_personal(""));
     }
 
     #[test]
@@ -1576,9 +2409,7 @@ mod tests {
         // Every call formats a 429 this way; matching "(429)" alone never fired.
         let e = "Graph move_message failed (429:retry_after=12) {\"error\":{}}";
         assert!(GraphClient::is_rate_limited(e));
-        assert_eq!(GraphClient::retry_after_from_error(e), Some(12));
-        assert_eq!(GraphClient::retry_after_from_error("Graph x failed (429) slow down"), None);
-        assert_eq!(GraphClient::retry_after_from_error("Graph x failed (500) (429:retry_after=oops)"), None);
+        assert_eq!(crate::sync_core::throttle::retry_after_from(e), Some(12));
         assert!(!GraphClient::is_rate_limited("Graph x failed (4290) nope"));
     }
 
@@ -1871,24 +2702,72 @@ mod tests {
 
     // -- A send whose connection never opens ---------------------------------
 
+    #[tokio::test]
+    async fn list_internet_message_ids_uses_graph_base_and_pages() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1.0", listener.local_addr().unwrap());
+        let pages = [
+            serde_json::json!({"value": [{"internetMessageId": "<a@x>"}, {"internetMessageId": null}], "@odata.nextLink": format!("{base}/me/mailFolders/f/messages?$skiptoken=2")}),
+            serde_json::json!({"value": [{"internetMessageId": "<b@x>"}]}),
+        ];
+        let server = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for page in pages {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = s.read(&mut chunk).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                seen.push(String::from_utf8_lossy(&buf).lines().next().unwrap_or_default().to_string());
+                let body = page.to_string();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                s.write_all(resp.as_bytes()).await.unwrap();
+            }
+            seen
+        });
+
+        let ids = GraphClient::new("tok").internet_message_ids_from(&base, "fold/er").await.unwrap();
+
+        assert_eq!(ids, ["<a@x>", "<b@x>"]);
+        let seen = server.await.unwrap();
+        assert_eq!(seen[0], "GET /v1.0/me/mailFolders/fold%2Fer/messages?$select=internetMessageId&$top=1000 HTTP/1.1");
+        assert_eq!(seen[1], "GET /v1.0/me/mailFolders/f/messages?$skiptoken=2 HTTP/1.1");
+        assert!(is_link_under(&base, &format!("{base}/me?x")));
+        assert!(!is_link_under(&base, &format!("{base}.evil/me")));
+        assert!(!is_link_under(&base, "https://evil.example/v1.0/me"));
+    }
+
     /// A loopback port whose accept queue is full: nothing accepts, so the
-    /// kernel drops the next SYN and a connect to it hangs. `None` where the
-    /// system refuses instead (Windows answers a full queue with a reset).
+    /// kernel drops the next SYN and a connect to it hangs (Linux). Where the
+    /// system resets a full queue instead (macOS 27, Windows), a loopback
+    /// address the host does not hold: macOS routes 127.0.0.2 to lo0 and
+    /// drops it there, so that connect hangs too, with no network involved.
+    /// `None` where neither hangs (Windows).
     /// The listener and the connections that fill it must outlive the test.
     async fn hanging_port() -> Option<(std::net::SocketAddr, tokio::net::TcpListener, Vec<std::net::TcpStream>)> {
         let socket = tokio::net::TcpSocket::new_v4().unwrap();
         socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let listener = socket.listen(1).unwrap();
         let addr = listener.local_addr().unwrap();
+        let hangs = |addr| matches!(std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)), Err(e) if e.kind() == std::io::ErrorKind::TimedOut);
         let mut held = Vec::new();
         for _ in 0..64 {
             match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)) {
                 Ok(stream) => held.push(stream),
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Some((addr, listener, held)),
-                Err(_) => return None,
+                Err(_) => break,
             }
         }
-        None
+        // Windows reports a refused loopback connect only after its retries,
+        // which a short probe would take for a hang.
+        let unheld = std::net::SocketAddr::from(([127, 0, 0, 2], addr.port()));
+        (cfg!(target_os = "macos") && hangs(unheld)).then_some((unheld, listener, held))
     }
 
     /// A captive portal or a firewall that drops the packets: the connect to
@@ -1897,15 +2776,15 @@ mod tests {
     /// fires first and says so. Without one (the control, the client sends
     /// used before) the request's own timeout fired first, and reqwest called
     /// that a timeout, not a connect: "may have gone out", the end of a
-    /// scheduled send. The timeouts are shortened here because macOS gives up
-    /// a dropped loopback SYN by itself after about 8 seconds and Windows
-    /// after about 3 (it then refuses, which is not a hang); the real ones
-    /// are 20 seconds for the connect and a minute or more for the send.
+    /// scheduled send. The timeouts are shortened here because a system may
+    /// give up a dropped loopback SYN by itself after some seconds (Windows
+    /// after about 3, then refuses, which is not a hang); the real ones are 20
+    /// seconds for the connect and a minute or more for the send.
     #[tokio::test]
     async fn a_send_whose_connection_never_opens_was_not_sent() {
         let Some((addr, _listener, _held)) = hanging_port().await else {
-            assert!(!cfg!(target_os = "macos"), "a connect to a full accept queue must hang on macOS");
-            eprintln!("skipped: this system refuses a connect to a full accept queue instead of leaving it hanging");
+            assert!(!cfg!(target_os = "macos"), "a connect to an address lo0 does not hold must hang on macOS");
+            eprintln!("skipped: this system refuses every loopback connect instead of leaving one hanging");
             return;
         };
         let url = format!("http://{addr}/me/sendMail");

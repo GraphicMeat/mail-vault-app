@@ -20,9 +20,9 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 
-// The card's own progress listener. Captured so a spec can fire Rust's events.
+// Captured listeners let stale native frames exercise any remaining card bypass.
 const eventHandlers = {};
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async (name, cb) => { eventHandlers[name] = cb; return () => {}; }),
@@ -142,17 +142,15 @@ describe('BackupAccountCard - the run the store knows about', () => {
   it('ignores a finished progress event while the store still says the run is live', async () => {
     useBackupStore.setState({ activeBackup: activeRun({ folder: 'Archive', totalFolders: 9, completedFolders: 3 }) });
     renderCard();
-    await waitFor(() => expect(typeof eventHandlers['backup-progress']).toBe('function'));
 
-    eventHandlers['backup-progress']({
+    eventHandlers['backup-progress']?.({
       payload: {
         account_id: ACCOUNT.id, folder: 'Complete', total_folders: 9,
         completed_folders: 9, completed_emails: 500, active: false,
       },
     });
 
-    // The card's own event is richer, but only while it is live. A stale
-    // `active: false` must not repaint the run the store is still reporting.
+    // A stale raw event must not repaint the facade's correlated live projection.
     await waitFor(() => expect(progress().textContent).toContain('Archive'));
     expect(progress().textContent).toContain('(3/9');
   });
@@ -173,10 +171,9 @@ describe('BackupAccountCard - the run the store knows about', () => {
       activeBackup: activeRun({ folder: 'INBOX', totalFolders: 5, completedFolders: 1 }),
     });
     renderCard();
-    await waitFor(() => expect(typeof eventHandlers['backup-progress']).toBe('function'));
     await waitFor(() => expect(typeof eventHandlers['archive-progress']).toBe('function'));
 
-    eventHandlers['backup-progress']({
+    eventHandlers['backup-progress']?.({
       payload: {
         account_id: ACCOUNT.id, active: true, folder: 'INBOX',
         total_folders: 5, completed_folders: 1, completed_emails: 10,
@@ -230,5 +227,54 @@ describe('BackupAccountCard - the not-in-vault row', () => {
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
     expect(stubs()).toHaveLength(1);
     expect(stubs()[0].dataset.accountId).toBe(ACCOUNT.id);
+  });
+});
+
+describe('BackupAccountCard exact execution projection', () => {
+  it('ignores an old nonterminal frame after another execution starts', async () => {
+    useBackupStore.setState({activeBackup:activeRun({runId:'run-b',executionId:'exec-b',folder:'CURRENT',totalFolders:10,completedFolders:4,completedEmails:40})});
+    renderCard(); await waitFor(()=>expect(typeof eventHandlers['archive-progress']).toBe('function'));
+    await act(async()=>{eventHandlers['backup-progress']?.({payload:{account_id:ACCOUNT.id,runId:'run-a',executionId:'exec-a',active:true,folder:'STALE',total_folders:10,completed_folders:1,completed_emails:1}});});
+    expect(progress().textContent).toContain('CURRENT');expect(progress().textContent).not.toContain('STALE');
+  });
+  it('ignores an old terminal frame without clearing the current execution display', async () => {
+    useBackupStore.setState({activeBackup:activeRun({runId:'run-b',executionId:'exec-b',folder:'CURRENT',totalFolders:10,completedFolders:4,completedEmails:40})});
+    renderCard();await waitFor(()=>expect(typeof eventHandlers['archive-progress']).toBe('function'));
+    await act(async()=>{eventHandlers['archive-progress']({payload:{operation:'backup',accountId:ACCOUNT.id,active:true,slowDriveMs:4500,total:10,completed:4}});});
+    expect(screen.getByText(/Backup drive is slow/)).toBeTruthy();
+    await act(async()=>{eventHandlers['backup-progress']?.({payload:{account_id:ACCOUNT.id,runId:'run-a',executionId:'exec-a',active:false}});});
+    expect(screen.getByText(/Backup drive is slow/)).toBeTruthy();expect(progress().textContent).toContain('CURRENT');
+  });
+});
+
+// The daemon answers a coverage check with a catalog key. The card printed the
+// key itself: "errors.E_ABD_NO_BACKUP_DRIVE".
+describe('BackupAccountCard - a coverage check that fails', () => {
+  it.each([
+    ['an Error', new Error('errors.E_ABD_NO_BACKUP_DRIVE')],
+    ['the bare string Tauri rejects with', 'errors.E_ABD_NO_BACKUP_DRIVE'],
+  ])('words the catalog key it was given as %s', async (_, rejection) => {
+    const api = await import('../../../services/api');
+    const auth = await import('../../../services/authUtils');
+    auth.resolveServerAccount.mockResolvedValue({ ok: true, account: ACCOUNT });
+    api.backupStatus.mockRejectedValue(rejection);
+    renderCard();
+
+    await act(async () => { screen.getByText('Verify backup coverage').click(); });
+
+    await waitFor(() => expect(screen.getByText('The backup drive is not available.')).toBeTruthy());
+    expect(screen.queryByText(/errors\.E_ABD/)).toBe(null);
+  });
+
+  it('names the folder a catalog key carries', async () => {
+    const api = await import('../../../services/api');
+    const auth = await import('../../../services/authUtils');
+    auth.resolveServerAccount.mockResolvedValue({ ok: true, account: ACCOUNT });
+    api.backupStatus.mockRejectedValue('errors.backupFolderUnreadable: Outbox');
+    renderCard();
+
+    await act(async () => { screen.getByText('Verify backup coverage').click(); });
+
+    await waitFor(() => expect(screen.getByText('The server did not open the folder Outbox, so no coverage figure can be given. Try again.')).toBeTruthy());
   });
 });

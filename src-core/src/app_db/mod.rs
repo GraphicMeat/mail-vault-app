@@ -11,6 +11,7 @@
 
 pub mod auto_tags;
 pub mod classify;
+pub mod compose_receipts;
 pub mod db;
 pub mod deleted;
 pub mod identity;
@@ -29,3 +30,5 @@ pub mod views;
 
 pub use db::{handle, with};
 pub use rusqlite::Connection;
+
+pub mod drafts;

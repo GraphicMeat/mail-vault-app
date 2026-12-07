@@ -22,6 +22,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pressKey } from './helpers.js';
 import { appDataDir } from './mockImap.js';
+import { isEmailSelector, pickEmail } from './emailSelectorHelpers.js';
 
 export const MODAL = '[data-testid="compose-modal"]';
 export const EDITOR = `${MODAL} .ProseMirror`;
@@ -283,6 +284,7 @@ export const toolbarState = (titlePrefix) => browser.execute((sel, prefix) => {
 
 /** Set a React-controlled input/select by data-testid (value setter + input/change). */
 export async function setField(testid, value) {
+  if (await isEmailSelector(`[data-testid="${testid}"]`)) return pickEmail(`[data-testid="${testid}"]`, value);
   const ok = await browser.execute((id, v) => {
     const el = document.querySelector(`[data-testid="${id}"]`);
     if (!el) return false;
@@ -296,8 +298,12 @@ export async function setField(testid, value) {
   return ok;
 }
 
-export const fieldValue = (testid) => browser.execute((id) =>
-  document.querySelector(`[data-testid="${id}"]`)?.value ?? null, testid);
+// A recipient field (chips) keeps its whole comma-joined string in data-value;
+// its input only holds the draft being typed.
+export const fieldValue = (testid) => browser.execute((id) => {
+  const el = document.querySelector(`[data-testid="${id}"]`);
+  return el?.dataset?.value ?? el?.value ?? null;
+}, testid);
 
 /** Press a key inside a field (keydown only — enough for the form's Enter/Shift+Enter handling). */
 export async function keyInField(testid, key, init = {}) {
@@ -338,6 +344,26 @@ export async function attachViaInput(files) {
   await browser.pause(400);
   return ok;
 }
+
+/**
+ * What sticks out of the compose window: the attachment chip's right edge
+ * against the modal's, and every element inside the modal that scrolls (or
+ * would show) sideways. An unbounded chip widens its strip and everything up
+ * to the nearest scroller, so the strip alone never shows it.
+ */
+export const composeOverflow = () => browser.execute((sel) => {
+  const modal = document.querySelector(sel);
+  const chip = modal?.querySelector('[data-testid="compose-attachment"]');
+  if (!chip) return { found: false };
+  const sideways = [...modal.querySelectorAll('*'), modal]
+    .filter((el) => el.scrollWidth > el.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX))
+    .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ').slice(0, 3).join('.')} ${el.scrollWidth}>${el.clientWidth}`);
+  return {
+    found: true,
+    chipPastModal: Math.round(chip.getBoundingClientRect().right - Math.min(modal.getBoundingClientRect().right, window.innerWidth)),
+    sideways,
+  };
+}, MODAL);
 
 export const modalCount = () => browser.execute((sel) => document.querySelectorAll(sel).length, MODAL);
 export const modalOpen = () => browser.execute((sel) => {
@@ -827,4 +853,23 @@ export async function waitForLocalDraft(accountId, subject, timeout = 15_000) {
     );
   }
   return raw;
+}
+
+
+/** Real daemon calls used to inspect native compose state and seed crash boundaries. */
+export async function nativeComposeRpc(method, params = {}) {
+  const result = await invoke('daemon_rpc', { method, params });
+  if (!result.ok) throw new Error(`${method}: ${result.error}`);
+  return result.value;
+}
+
+export async function persistedComposeData(subject) {
+  let data;
+  await browser.waitUntil(async () => {
+    const settings = await nativeComposeRpc('settings.get', { keys: ['mailvault-compose-session'] });
+    data = (settings.values['mailvault-compose-session'] || []).map(window => window.snapshot || window.initialData)
+      .find(snapshot => snapshot?.subject === subject);
+    return Boolean(data?._draftId && data._draftContent && data._draftRevision === data._draftAcceptedRevision);
+  }, { timeout: 15_000, interval: 200, timeoutMsg: `Complete compose session for ${subject} did not reach native settings` });
+  return data;
 }

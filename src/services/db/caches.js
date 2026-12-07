@@ -1,6 +1,7 @@
 // ── db/caches — mailbox cache, email header cache, Graph ID map persistence ──
 
 import { send as transportSend } from '../transport.js';
+import { bindNativeBatch, coherentNativeIdentity } from '../headerIdentity.js';
 
 // Transport-aware invoke: tries daemon socket first, falls back to Tauri invoke
 const invoke = (cmd, args) => transportSend(cmd, args);
@@ -83,12 +84,17 @@ export async function getCachedMailboxes(accountId) {
  * nothing is deleted unless `removedUids` names it explicitly.
  */
 export async function saveEmailHeaders(accountId, mailbox, emails, totalEmails, { uidValidity, uidNext, highestModseq, serverUids, removedUids } = {}) {
+  const nativeIdentity = coherentNativeIdentity(emails, accountId, mailbox);
   const cacheEntry = {
+    // Empty metadata/prune writes retain the existing native owner. Only
+    // nonempty unproved rows explicitly invalidate that ownership.
+    nativeIdentity: emails?.length ? nativeIdentity : undefined,
+    nativeExpectedIdentity: nativeIdentity ? emails[0]?._nativeExpectedIdentity : undefined,
     accountId,
     mailbox,
     emails,
     totalEmails,
-    uidValidity: uidValidity ?? null,
+    uidValidity: nativeIdentity?.uidValidity ?? uidValidity ?? null,
     uidNext: uidNext ?? null,
     highestModseq: highestModseq ?? null,
     serverUids: serverUids ? Array.from(serverUids) : undefined,
@@ -156,6 +162,11 @@ export async function clearMailboxCache(accountId, mailbox) {
   }
 }
 
+// Rows on disk plus the UIDs the daemon found the server lists but never
+// serves (`unfetchable`): every message the cache can ever hold. Compared
+// against `totalEmails`, a cache holding all of them reads as complete.
+const accountedFor = (entry) => (entry.totalCached ?? 0) + (entry.unfetchable ?? 0);
+
 export async function getEmailHeadersPartial(accountId, mailbox, limit = 200) {
   if (invoke) {
     try {
@@ -164,9 +175,10 @@ export async function getEmailHeadersPartial(accountId, mailbox, limit = 200) {
         const entry = safeParse(data);
         console.log('[db.js] Partial email headers loaded:', entry.emails?.length, 'of', entry.totalCached, 'emails');
         return {
-          emails: ownRows(entry.emails, accountId, mailbox),
+          nativeIdentity: entry.nativeIdentity ?? null,
+          emails: ownRows(bindNativeBatch(entry, accountId, mailbox).emails, accountId, mailbox),
           totalEmails: entry.totalEmails,
-          totalCached: entry.totalCached,
+          totalCached: accountedFor(entry),
           uidValidity: entry.uidValidity ?? null,
           uidNext: entry.uidNext ?? null,
           highestModseq: entry.highestModseq ?? null,
@@ -179,6 +191,31 @@ export async function getEmailHeadersPartial(accountId, mailbox, limit = 200) {
     }
   }
 
+  return null;
+}
+
+/**
+ * A mailbox's newest headers BY DATE back to `sinceMs`, never fewer than
+ * `minRows`: the window a list can use. The daemon reads it in date order
+ * whatever order the folder is otherwise kept in. Null when the read failed or
+ * nothing is cached.
+ */
+export async function getEmailHeadersWindow(accountId, mailbox, sinceMs, minRows = 200) {
+  if (invoke) {
+    try {
+      const data = await invoke('load_email_cache_window', { accountId, mailbox, sinceMs, minRows });
+      if (data) {
+        const entry = safeParse(data);
+        return {
+          emails: ownRows(bindNativeBatch(entry, accountId, mailbox).emails, accountId, mailbox),
+          totalEmails: entry.totalEmails,
+          totalCached: accountedFor(entry),
+        };
+      }
+    } catch (error) {
+      console.warn('[db.js] Failed to load cache window:', error);
+    }
+  }
   return null;
 }
 
@@ -221,8 +258,9 @@ export async function getMonthHistogram(accountId, mailbox) {
 export async function getEmailHeadersByUids(accountId, mailbox, uids) {
   if (invoke && uids?.length) {
     try {
-      const rows = await invoke('load_email_cache_by_uids', { accountId, mailbox, uids });
-      if (Array.isArray(rows)) return ownRows(rows, accountId, mailbox);
+      const result = safeParse(await invoke('load_email_cache_by_uids', { accountId, mailbox, uids, envelope: true }));
+      if (Array.isArray(result)) return ownRows(result, accountId, mailbox);
+      if (result?.emails) return ownRows(bindNativeBatch(result, accountId, mailbox).emails, accountId, mailbox);
     } catch (error) {
       console.warn('[db.js] Failed to load headers by UID:', error);
     }
@@ -238,7 +276,8 @@ export async function getEmailHeadersMeta(accountId, mailbox) {
         const entry = safeParse(data);
         return {
           totalEmails: entry.totalEmails,
-          totalCached: entry.totalCached ?? 0,
+          nativeIdentity: entry.nativeIdentity ?? null,
+          totalCached: accountedFor(entry),
           uidValidity: entry.uidValidity ?? null,
           uidNext: entry.uidNext ?? null,
           highestModseq: entry.highestModseq ?? null,
@@ -262,7 +301,8 @@ export async function getEmailHeaders(accountId, mailbox) {
         const entry = safeParse(data);
         console.log('[db.js] Email headers loaded from file cache:', entry.emails?.length, 'emails');
         return {
-          emails: ownRows(entry.emails, accountId, mailbox),
+          nativeIdentity: entry.nativeIdentity ?? null,
+          emails: ownRows(bindNativeBatch(entry, accountId, mailbox).emails, accountId, mailbox),
           totalEmails: entry.totalEmails,
           uidValidity: entry.uidValidity ?? null,
           uidNext: entry.uidNext ?? null,

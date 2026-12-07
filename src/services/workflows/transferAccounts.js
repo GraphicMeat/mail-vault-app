@@ -10,6 +10,9 @@ import { daemonCall } from '../daemonClient';
 import { getAccounts, saveAccounts, accountLogicalKey } from '../db';
 import * as keychainSession from '../keychainSession';
 import { collectSettings, applySettings } from '../transfer/settingsTransfer';
+import { useSettingsStore, getAccountColor } from '../../stores/settingsStore';
+import { useThemeStore } from '../../stores/themeStore';
+import { DEFAULT_QUICK_ACTIONS, normalizeQuickActions } from '../../utils/quickActions';
 
 async function appVersion() {
   try {
@@ -44,6 +47,162 @@ export async function exportTransfer({ accountIds, includeAppSettings, password 
   return data;
 }
 
+/**
+ * Seal every account (with secrets) and the desktop's phone-relevant settings for the phone. The
+ * daemon maps, fits the settings into the code (dropping templates, then images in signatures,
+ * then signatures), encrypts and renders the QR frames:
+ * `{ frames: [svg], count, skipped: [{ email, reason }] }`.
+ * Same keychain gate as exportTransfer: a locked keychain would otherwise
+ * read as every account "no saved password". The accounts go in the order the
+ * desktop lists them, each with the color it shows, the name it sends mail with and whether it is
+ * hidden, so the phone matches.
+ */
+export async function phoneQr({ password }) {
+  const accounts = await getAccounts();
+  if (!['granted', 'empty'].includes(keychainSession.getStatus())) throw new Error(keychainSession.E_KEYCHAIN_UNAVAILABLE);
+  const s = useSettingsStore.getState();
+  const { getOrderedAccounts, accountColors = {}, displayNames = {}, hiddenAccounts = {} } = s;
+  const shown = getOrderedAccounts(accounts).map(a => ({
+    ...a,
+    color: getAccountColor(accountColors, a),
+    // The name the desktop sends with (sendAsSuggestions: alias name, else this, else the form's).
+    name: displayNames[a.id] || a.name,
+    hidden: !!hiddenAccounts[a.id],
+    phoneSettings: phoneAccountSettings(s, a),
+  }));
+  return daemonCall('transfer.phone_qr', { password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts) });
+}
+
+// The desktop settings the phone takes (the phone applies them on its first import that carries
+// them). AI goes as `aiEndpoint` (below). Never: backup*, snapshot*, cleanupRules, transferLimits,
+// billing, AI keys, PGP, refreshInterval, daemon*, onboarding, layout or other UI memory. The sound
+// goes as its name (the phone plays the system's sound unless it is `none`).
+const PHONE_GLOBAL_KEYS = [
+  'language', 'emailViewerTheme', 'dateFormat', 'customDateFormat', 'timeFormat', 'threadMode', 'threadSortOrder', 'viewStyle', 'appIcon',
+  'markAsReadMode', 'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'swipeLeftAction', 'swipeRightAction',
+  'sendDelay', 'autoSaveDrafts', 'attachmentReminder', 'defaultSignatureEnabled', 'holdExternalContent',
+  'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
+  'textScale', 'appFont', 'listDensity', 'listPreviewLines', 'folderIconStyle', 'signatureDisplay', 'actionButtonDisplay',
+  'trackpadSwipeEnabled', 'refreshOnLaunch', 'autoDownloadAttachments', 'afterDeleteSameAccount',
+  'badgeEnabled', 'badgeMode',
+  'searchIndexBodies', 'searchIndexAttachments',
+];
+
+function phoneGlobalSettings(s, theme, accounts = []) {
+  const out = Object.fromEntries(PHONE_GLOBAL_KEYS.filter(k => s[k] !== undefined && s[k] !== null).map(k => [k, s[k]]));
+  if (theme?.theme) out.theme = theme.theme;
+  // Custom's colours do not travel (PhoneSettings has no field for them): the phone keeps its own palette.
+  if (theme?.palette && theme.palette !== 'custom') out.palette = theme.palette;
+  const n = s.notificationSettings || {};
+  if (typeof n.showPreview === 'boolean') out.notificationPreview = n.showPreview;
+  if (typeof n.sound === 'string') out.notificationSound = n.sound;
+  if (Array.isArray(n.importantSenders)) {
+    out.importantSenders = n.importantSenders
+      .filter(e => e && typeof e.match === 'string')
+      .map(e => ({ match: e.match, throughQuietHours: !!e.throughQuietHours }));
+  }
+  // The reader toolbar of All views, as action ids only: the phone maps them onto its viewer bar
+  // (no scopes, layouts or colors, which the phone has no use for and the code has no room for).
+  // Only when the person changed it: the desktop's default would map to a set the phone already
+  // has under another name, and the phone keeps its own default bar.
+  const reader = normalizeQuickActions(s.quickActions).defaults.reader.entries.map(e => e.action);
+  const stock = DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(e => e.action);
+  if (reader.join() !== stock.join()) out.quickActionsReader = reader;
+  // The list row's wheel and the selection bar, in desktop's own shape: only a surface the person
+  // changed, and of the scopes (a folder, a view) only those naming no desktop account, whose ids
+  // the phone does not share (unified inbox and search). Nothing changed sends nothing, so the
+  // phone keeps its own wheel.
+  const quickActions = phoneQuickActions(s.quickActions);
+  if (quickActions) out.quickActions = quickActions;
+  // The colours picked for single folders, with each account named by its address: the phone's
+  // account ids are its own. Only accounts the desktop still has.
+  const folderIconColors = phoneFolderColors(s.folderIconColors, accounts);
+  if (folderIconColors) out.folderIconColors = folderIconColors;
+  // AI with an endpoint, the phone's one provider: the switch, URL, model and review choice. Never
+  // the key, nor the desktop's consent (the phone reviews its first send itself). The phone leaves
+  // out a loopback URL: that server runs on this computer, not on the phone.
+  const ai = s.aiSettings;
+  if (ai?.provider === 'endpoint' && typeof ai.endpointUrl === 'string' && ai.endpointUrl.trim()) {
+    out.aiEndpoint = {
+      enabled: !!ai.enabled,
+      endpointUrl: ai.endpointUrl.trim(),
+      endpointModel: typeof ai.endpointModel === 'string' ? ai.endpointModel.trim() : '',
+      skipPreview: !!ai.skipPreview,
+    };
+  }
+  if (Array.isArray(s.emailTemplates) && s.emailTemplates.length) {
+    out.templates = s.emailTemplates
+      .filter(tpl => tpl && typeof tpl.body === 'string')
+      .map(tpl => ({ name: String(tpl.name || ''), body: tpl.body }));
+  }
+  return out;
+}
+
+/** `{ "<address>|<path>": colour }` from desktop's `{ "<account id>|<path>": colour }`, or null with none. */
+function phoneFolderColors(picks, accounts) {
+  const byId = new Map(accounts.filter(a => a?.email).map(a => [a.id, String(a.email).toLowerCase()]));
+  const out = {};
+  for (const [key, color] of Object.entries(picks && typeof picks === 'object' ? picks : {})) {
+    const at = key.indexOf('|');
+    const email = byId.get(key.slice(0, at));
+    if (at > 0 && email && typeof color === 'string') out[`${email}${key.slice(at)}`] = color;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The row and selection surfaces of `value` the person changed, with the account-free overrides: or null. */
+function phoneQuickActions(value) {
+  const normalized = normalizeQuickActions(value);
+  const stock = normalizeQuickActions({});
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const surfaces = ['row', 'selection'];
+  const defaults = {};
+  for (const surface of surfaces) {
+    if (!same(normalized.defaults[surface], stock.defaults[surface])) defaults[surface] = normalized.defaults[surface];
+  }
+  const overrides = {};
+  for (const [key, config] of Object.entries(normalized.overrides)) {
+    let accountId;
+    try { accountId = JSON.parse(key)[1]; } catch { continue; }
+    if (accountId !== null) continue;
+    const own = Object.fromEntries(surfaces.filter(surface => config[surface]).map(surface => [surface, config[surface]]));
+    if (Object.keys(own).length) overrides[key] = own;
+  }
+  const linked = normalized.styleLinks.global === true;
+  if (!Object.keys(defaults).length && !Object.keys(overrides).length && !linked) return null;
+  return {
+    ...(Object.keys(defaults).length ? { defaults } : {}),
+    ...(Object.keys(overrides).length ? { overrides } : {}),
+    ...(linked ? { styleLinks: { global: true, overrides: {} } } : {}),
+  };
+}
+
+function phoneAccountSettings(s, account) {
+  const id = account.id;
+  const out = {};
+  const sig = s.signatures?.[id];
+  if (sig && (sig.html || sig.text)) out.signature = { html: sig.html || '', text: sig.text || '', enabled: sig.enabled !== false };
+  const sendAs = s.sendAsAddresses?.[id];
+  if (typeof sendAs === 'string' && sendAs) out.sendAs = sendAs;
+  const aliases = s.aliases?.[id];
+  if (Array.isArray(aliases) && aliases.length) {
+    out.aliases = aliases.filter(a => a?.address).map(a => ({ address: a.address, name: a.name || '' }));
+  }
+  if (account.sentFolderOverride) out.sentFolderOverride = account.sentFolderOverride;
+  const notify = s.notificationSettings?.accounts?.[id];
+  if (notify && typeof notify === 'object') {
+    out.notifications = {
+      ...(typeof notify.enabled === 'boolean' ? { enabled: notify.enabled } : {}),
+      ...(Array.isArray(notify.folders) ? { folders: notify.folders } : {}),
+      ...(notify.quietHours ? { quietHours: notify.quietHours } : {}),
+    };
+  }
+  const mode = s.fetchModes?.[id] || s.fetchMode;
+  if (mode) out.fetchMode = mode;
+  if (typeof s.localCacheDurationMonths === 'number') out.cacheMonths = s.localCacheDurationMonths;
+  return out;
+}
+
 /** Decrypt a transfer file's base64 contents into its bundle. */
 export async function decryptTransfer({ password, data }) {
   return daemonCall('transfer.decrypt', { password, data });
@@ -75,8 +234,9 @@ export function planImport(bundle, existingAccounts) {
  * plus app.db config. Accounts already here (same logical key) are never
  * re-saved and their file settings are dropped; they still map to the local
  * id so imported views/fields that name them keep working.
- * `aiKeyError` and `settingsError` are soft warnings (the AI key did not reach
- * the keychain / the settings file write failed); the accounts are saved.
+ * `aiKeyError`, `contactsError` and `settingsError` are soft warnings (the AI
+ * key did not reach the keychain / the contacts did not import / the settings
+ * file write failed); the accounts are saved.
  */
 export async function applyImport(bundle, { selectedIds, applyAppSettings }) {
   const existing = await getAccounts();
@@ -85,7 +245,7 @@ export async function applyImport(bundle, { selectedIds, applyAppSettings }) {
 
   const idMap = {};
   const importedIds = new Set();
-  const toSave = [];
+  let toSave = [];
   for (const file of bundle.accounts || []) {
     const key = accountLogicalKey(file);
     const match = existingByKey.get(key);
@@ -101,12 +261,33 @@ export async function applyImport(bundle, { selectedIds, applyAppSettings }) {
   }
 
   // Throws E_KEYCHAIN_UNAVAILABLE before any write, E_KEYCHAIN_WRITE if a write fails.
-  await saveAccounts(toSave);
+  let accepted = await saveAccounts(toSave);
+  if (accepted.outcome === 'retiredIdsRefused') {
+    const remapped = new Map(accepted.retiredIds.map(id => [id, crypto.randomUUID()]));
+    for (const [fileId, targetId] of Object.entries(idMap)) {
+      if (remapped.has(targetId)) idMap[fileId] = remapped.get(targetId);
+    }
+    toSave = toSave.map(row => remapped.has(row.id) ? { ...row, id: remapped.get(row.id) } : row);
+    for (const [oldId, newId] of remapped) {
+      existingIds.delete(oldId);
+      existingIds.add(newId);
+    }
+    accepted = await saveAccounts(toSave);
+    if (accepted.outcome === 'retiredIdsRefused') {
+      throw new Error(`${keychainSession.E_KEYCHAIN_WRITE}: errors.keychainBusy`);
+    }
+  }
+  const acceptedIds = new Set(accepted.accepted);
+  for (const [fileId, targetId] of Object.entries(idMap)) {
+    if (Object.hasOwn(accepted.skipped, targetId)) idMap[fileId] = accepted.skipped[targetId];
+    if (importedIds.has(fileId) && !acceptedIds.has(targetId)) importedIds.delete(fileId);
+  }
 
   const importedMap = Object.fromEntries(Object.entries(idMap).filter(([id]) => importedIds.has(id)));
   const { settingsError } = await applySettings(bundle, importedMap, { applyGlobal: applyAppSettings, existingIds: existing.map(a => a.id) });
 
   let aiKeyError = false;
+  let contactsError = false;
   if (applyAppSettings && bundle.appConfig) {
     const report = await daemonCall('transfer.apply_config', {
       appConfig: bundle.appConfig,
@@ -114,7 +295,8 @@ export async function applyImport(bundle, { selectedIds, applyAppSettings }) {
       aiEndpointKey: bundle.aiEndpointKey ?? undefined,
     });
     aiKeyError = !!report?.aiKeyError;
+    contactsError = !!report?.contactsError;
   }
-  console.log('[transfer] imported', toSave.length, 'account(s)');
-  return { imported: toSave.length, aiKeyError, settingsError };
+  console.log('[transfer] imported', accepted.accepted.length, 'account(s)');
+  return { imported: accepted.accepted.length, aiKeyError, contactsError, settingsError };
 }

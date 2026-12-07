@@ -24,10 +24,16 @@
 //! (`server.rs`'s `imap_pool`) while the app's own pool still serves
 //! interactive IMAP. Documented, accepted ceiling (plan decision 6), not
 //! something to fix here.
+//!
+//! A JMAP account's bulk delete never reaches either pool
+//! (`bulk_delete_jmap_bound`): its captures carry the bytes (`Source::Jmap`, never
+//! byte-less: a label taken off leaves no Trash copy to recover from), and
+//! each email leaves the mailbox by the label semantics rule.
 
 use crate::handlers::common::{self, blocking, cancel_kind, done, str_arg, vec_arg, with_vault_write, RunGuard};
+use crate::account_lifecycle::{AccountStamp, OperationPermit};
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::archive::{self, ArchiveCtx, ArchiveGate, ArchiveSinks};
 use mailvault_core::custody::entries;
 use serde_json::Value;
@@ -89,32 +95,70 @@ pub(crate) fn archive_ctx(state: &Arc<DaemonState>, root: std::path::PathBuf) ->
     })
 }
 
+/// The operation stays counted in the core runner and in either blocking
+/// child after its RPC waiter has gone away.
+pub(crate) fn archive_ctx_owned(state: &Arc<DaemonState>, root: std::path::PathBuf, owner: OperationPermit) -> Arc<ArchiveCtx> {
+    let base = archive_ctx(state, root);
+    let gate = base.gate.clone();
+    let gate_owner = owner.clone();
+    let custody_append = base.sinks.custody_append.clone();
+    Arc::new(ArchiveCtx {
+        root: base.root.clone(),
+        pool: base.pool.clone(),
+        gate: Arc::new(move |work| {
+            let _owner = &gate_owner;
+            gate(work)
+        }),
+        registry: base.registry.clone(),
+        sinks: ArchiveSinks {
+            emit: base.sinks.emit.clone(),
+            custody_append: Arc::new(move |account, mailbox, rows| {
+                let _owner = &owner;
+                custody_append(account, mailbox, rows)
+            }),
+        },
+    })
+}
+
 /// Every uid of a permanent bulk delete into the deleted-mail bin, five at a
 /// time on the background lane. Returns the uids to delete (kept, or already
 /// gone from the server) and how many were refused because no copy could be
 /// kept. A cancel stops capturing; what was not reached is not deleted.
 async fn capture_all(
     state: &Arc<DaemonState>,
+    original: &AccountStamp,
     account_id: &str,
-    account_json: &str,
+    config: &crate::imap::ImapConfig,
     mailbox: &str,
     uids: Vec<u32>,
     cancel: &std::sync::atomic::AtomicBool,
+    identity:Option<&mailvault_core::bulk_worker::Identity>,
 ) -> (Vec<u32>, usize) {
     use futures::StreamExt;
-    let Ok(config) = serde_json::from_str::<crate::imap::ImapConfig>(account_json) else {
-        // `bulk_delete` refuses the same JSON with its own error.
-        return (uids, 0);
-    };
     let total = uids.len();
-    let config = &config;
     let kept: Vec<u32> = futures::stream::iter(uids)
         .map(|uid| async move {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 return None;
             }
-            let source = crate::handlers::deleted::Source::Imap { config, permanent: true, priority: false };
-            match crate::handlers::deleted::capture(state, account_id, mailbox, uid, source).await {
+            let source = || {
+                if let Some(identity)=identity {
+                    return crate::handlers::deleted::Source::Bound{config,identity};
+                }
+                if config.uses_jmap() {
+                    crate::handlers::deleted::Source::Jmap { config }
+                } else {
+                    crate::handlers::deleted::Source::Imap { config, permanent: true, priority: false, generation: None }
+                }
+            };
+            let mut captured = crate::handlers::deleted::capture_stamped(state, original.clone(), account_id, mailbox, uid, source()).await;
+            // A JMAP session that expired or was revoked read nothing: forgotten,
+            // and the copy is tried once more on a fresh one.
+            if config.uses_jmap() && matches!(&captured, Err(e) if crate::handlers::jmap_bridge::is_auth_error(&e.detail())) {
+                state.jmap.forget(config);
+                captured = crate::handlers::deleted::capture_stamped(state, original.clone(), account_id, mailbox, uid, source()).await;
+            }
+            match captured {
                 Ok(_) => Some(uid),
                 Err(e) => {
                     warn!("bulk_delete: UID {uid} not deleted, no copy could be kept: {e}");
@@ -138,12 +182,26 @@ async fn capture_all(
 /// A due follow-up reminder pinned on one of the copies the server just lost
 /// points at nothing now: it ends, and the app hears so off the `follow-up`
 /// event. Only the uids the server really removed.
-async fn end_follow_ups_at(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) {
+pub(crate) async fn end_follow_ups_at(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) {
+    if uids.is_empty() { return; }
+    let (st, account_id, mailbox, uids) = (Arc::clone(state), account_id.to_string(), mailbox.to_string(), uids.to_vec());
+    let ended = blocking(move || {
+        mailvault_core::app_db::with(&st.app_dir, |c| mailvault_core::app_db::follow_up::dismiss_at(c, &account_id, &mailbox, &uids))
+    }).await.and_then(|r| r);
+    match ended {
+        Ok(ids) => for id in ids { crate::follow_up_worker::emit(state, &id, "dismissed"); },
+        Err(e) => tracing::warn!("[bulk-delete] could not end the follow-up reminders of deleted copies: {e}"),
+    }
+}
+
+pub(crate) async fn end_follow_ups_at_owned(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32], owner: &OperationPermit) {
     if uids.is_empty() {
         return;
     }
     let (st, account_id, mailbox, uids) = (Arc::clone(state), account_id.to_string(), mailbox.to_string(), uids.to_vec());
+    let owner = owner.clone();
     let ended = blocking(move || {
+        let _owner = owner;
         mailvault_core::app_db::with(&st.app_dir, |c| mailvault_core::app_db::follow_up::dismiss_at(c, &account_id, &mailbox, &uids))
     })
     .await
@@ -158,38 +216,150 @@ async fn end_follow_ups_at(state: &Arc<DaemonState>, account_id: &str, mailbox: 
     }
 }
 
+/// `bulk_delete_emails` for a JMAP account (`uses_jmap`), on the account's
+/// session, never the IMAP pool. Each uid's email comes from the mailbox's
+/// ledger and leaves the mailbox by the label semantics rule for a permanent
+/// delete (`jmap::ops::remove_from`): only this mailbox's label comes off
+/// when another mailbox holds it, else it is destroyed. An email already gone
+/// (or a uid the ledger never issued) counts as deleted, as an IMAP uid the
+/// server no longer has does. Five at a time, with the IMAP run's
+/// `bulk-operation-progress` frames and reply.
+async fn bulk_delete_jmap_bound(
+    state:&Arc<DaemonState>,account_id:String,config:&crate::imap::ImapConfig,mailbox:String,uids:Vec<u32>,
+    cancel:Arc<std::sync::atomic::AtomicBool>,identity:Option<&mailvault_core::bulk_worker::Identity>,
+)->Result<(archive::ArchiveProgress,Vec<u32>),String> {
+    use futures::StreamExt;
+    use mailvault_core::jmap::{remove_from, RemoveOutcome};
+    use std::sync::atomic::Ordering;
+    let total = uids.len();
+    let progress = |completed: usize, errors: usize, active: bool| {
+        state.events.emit(
+            "bulk-operation-progress",
+            serde_json::json!({"phase": "delete", "total": total, "completed": completed, "errors": errors, "active": active}),
+        );
+    };
+    progress(0, 0, true);
+    let (mut completed, mut errors, mut deleted) = (0usize, 0usize, Vec::new());
+    let mut pending = uids;
+    // An expired or revoked session (`E_JMAP_AUTH:`) is forgotten and what it
+    // refused runs once more on a fresh one: a pass over uids already
+    // handled finds them gone, which counts as deleted.
+    let mut retried = false;
+    loop {
+        let setup = async {
+            let acct = state.jmap.get(config).await.map_err(|e| e.to_string())?;
+            let boxes = acct.current().await.map_err(|e| e.to_string())?;
+            let mailbox_id = boxes.ids.get(&mailbox).cloned().ok_or_else(|| format!("E_JMAP_PROTOCOL: no mailbox {mailbox}"))?;
+            let trash_id = crate::handlers::jmap_bridge::role_mailbox(&boxes, "trash").map(|(_, id)| id);
+            let pairs = acct.uid_to_id(state, &account_id, &mailbox, &pending, false).await?;
+            if let Some(mailvault_core::bulk_worker::Identity::Jmap {mailbox_id: expected, ids}) = identity {
+                if expected != &mailbox_id || pairs.iter().any(|(uid,id)| ids.get(uid).is_none() || ids.get(uid) != id.as_ref()) {
+                    return Err("errors.bulkIdentityChanged".into());
+                }
+            }
+            Ok::<_, String>((acct, mailbox_id, trash_id, pairs))
+        }
+        .await;
+        let (acct, mailbox_id, trash_id, pairs) = match setup {
+            Err(e) if !retried && crate::handlers::jmap_bridge::is_auth_error(&e) => {
+                state.jmap.forget(config);
+                retried = true;
+                continue;
+            }
+            other => other?,
+        };
+        let (client, mailbox_ref, trash_ref, cancel_ref) = (&acct.client, mailbox_id.as_str(), trash_id.as_deref(), &cancel);
+        let mut results = futures::stream::iter(pairs)
+            .map(|(uid, email_id)| async move {
+                if cancel_ref.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let outcome = match email_id {
+                    None => Ok(RemoveOutcome::Gone),
+                    Some(id) => remove_from(client, &id, mailbox_ref, trash_ref, true).await,
+                };
+                Some((uid, outcome))
+            })
+            .buffer_unordered(5);
+        let mut refused = Vec::new();
+        while let Some(done) = results.next().await {
+            let Some((uid, outcome)) = done else { continue };
+            match outcome {
+                Ok(_) => {
+                    deleted.push(uid);
+                    completed += 1;
+                }
+                Err(e) if !retried && crate::handlers::jmap_bridge::is_auth_error(&e.to_string()) => refused.push(uid),
+                Err(e) => {
+                    errors += 1;
+                    warn!("bulk_delete: UID {uid} failed: {e}");
+                }
+            }
+            progress(completed, errors, !cancel.load(Ordering::Relaxed) && completed + errors + refused.len() < total);
+        }
+        drop(results);
+        if refused.is_empty() {
+            break;
+        }
+        state.jmap.forget(config);
+        retried = true;
+        pending = refused;
+    }
+    tracing::info!("bulk_delete: JMAP done, {completed}/{total} deleted, {errors} errors");
+    Ok((
+        archive::ArchiveProgress {
+            total,
+            completed,
+            errors,
+            active: false,
+            last_error: None,
+            last_uid: None,
+            external_copy_failures: 0,
+            bandwidth_limited: false,
+            slow_drive_ms: None,
+            operation: "bulk_delete",
+            account_id,
+            mailbox,
+        },
+        deleted,
+    ))
+}
+
 /// Cleanup lists what is classified: a deleted message must leave that list.
-async fn forget_classifications_at(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) {
+async fn forget_classifications_at(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32], owner: &OperationPermit) {
     if uids.is_empty() {
         return;
     }
     let (app_dir, account_id, mailbox, uids) = (state.app_dir.clone(), account_id.to_string(), mailbox.to_string(), uids.to_vec());
-    let _ = blocking(move || crate::classification::forget_at(&app_dir, &account_id, &mailbox, &uids)).await;
+    let owner = owner.clone();
+    let _ = blocking(move || {
+        let _owner = owner;
+        crate::classification::forget_at(&app_dir, &account_id, &mailbox, &uids)
+    }).await;
 }
 
-async fn record_server_deleted(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: Vec<u32>) {
+/// Everything local that follows the server losing `uids`: their follow-up
+/// reminders end, cleanup forgets their classification, and
+/// `record_server_deleted` prunes the header cache and stamps custody. The
+/// bulk delete and the daemon's delete queue (`delete_queue`) both run it.
+pub(crate) async fn after_server_delete(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32], owner: &OperationPermit) {
+    end_follow_ups_at_owned(state, account_id, mailbox, uids, owner).await;
+    forget_classifications_at(state, account_id, mailbox, uids, owner).await;
+    record_server_deleted(state, account_id, mailbox, uids.to_vec(), owner).await;
+}
+
+async fn record_server_deleted(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: Vec<u32>, owner: &OperationPermit) {
     if uids.is_empty() {
         return;
     }
     let st = Arc::clone(state);
+    let owner = owner.clone();
     let (account_id, mailbox) = (account_id.to_string(), mailbox.to_string());
     let result = blocking(move || {
+        let _owner = owner;
         crate::custody::with_conn(&st, |c| {
             mailvault_core::custody::cache::save_headers(c, &account_id, &mailbox, &serde_json::json!({ "removedUids": uids }).to_string())?;
-            let gone: std::collections::HashSet<u32> = uids.into_iter().collect();
-            let rows: Vec<Value> = entries::read(c, &account_id, &mailbox)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let stamped: Vec<Value> = rows
-                .into_iter()
-                .filter(|e| entries::uid_of(e).is_some_and(|u| gone.contains(&u)))
-                .map(|mut e| {
-                    e["serverDeleted"] = Value::Bool(true);
-                    e
-                })
-                .collect();
-            if !stamped.is_empty() {
-                entries::upsert(c, &account_id, &mailbox, &stamped)?;
-            }
-            Ok(())
+            stamp_server_deleted(c, &account_id, &mailbox, &uids)
         })
     })
     .await
@@ -197,6 +367,26 @@ async fn record_server_deleted(state: &Arc<DaemonState>, account_id: &str, mailb
     if let Err(e) = result {
         warn!("bulk_delete: could not record the deleted uids in the header cache / custody: {e}");
     }
+}
+
+/// Mark the custody entries of `uids` "this app deleted the server copy":
+/// what turns a vault row from "saved in your vault" into "your only copy".
+/// A uid with no entry is left alone (no row is invented for it).
+pub(crate) fn stamp_server_deleted(c: &mailvault_core::custody::Connection, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<(), String> {
+    let gone: std::collections::HashSet<u32> = uids.iter().copied().collect();
+    let rows: Vec<Value> = entries::read(c, account_id, mailbox)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let stamped: Vec<Value> = rows
+        .into_iter()
+        .filter(|e| entries::uid_of(e).is_some_and(|u| gone.contains(&u)))
+        .map(|mut e| {
+            e["serverDeleted"] = Value::Bool(true);
+            e
+        })
+        .collect();
+    if !stamped.is_empty() {
+        entries::upsert(c, account_id, mailbox, &stamped)?;
+    }
+    Ok(())
 }
 
 fn progress_reply(id: Value, result: Result<mailvault_core::archive::ArchiveProgress, String>) -> RpcResponse {
@@ -207,6 +397,129 @@ fn progress_reply(id: Value, result: Result<mailvault_core::archive::ArchiveProg
         },
         Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
     }
+}
+
+/// Shared provider delete plus bin/cache/custody/reminder/classification work.
+/// Only the exact successful UID set is returned as completion evidence.
+pub(crate) async fn delete_with_outcomes(
+    state: &Arc<DaemonState>,
+    account_id: String,
+    account_json: String,
+    mailbox: String,
+    uids: Vec<u32>,
+    bin: bool,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    identity: Option<&mailvault_core::bulk_worker::Identity>,
+    original: AccountStamp,
+    owner: OperationPermit,
+) -> Result<(archive::ArchiveProgress, Vec<u32>), String> {
+    let config: crate::imap::ImapConfig =
+        serde_json::from_str(&account_json).map_err(|e| e.to_string())?;
+    delete_with_config(
+        state, account_id, config, mailbox, uids, bin, cancel, identity, original, owner,
+    )
+    .await
+}
+
+pub(crate) async fn delete_with_config(
+    state: &Arc<DaemonState>,
+    account_id: String,
+    config: crate::imap::ImapConfig,
+    mailbox: String,
+    uids: Vec<u32>,
+    bin: bool,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    identity: Option<&mailvault_core::bulk_worker::Identity>,
+    original: AccountStamp,
+    owner: OperationPermit,
+) -> Result<(archive::ArchiveProgress, Vec<u32>), String> {
+    if original.id() != account_id { return Err("errors.keychainBusy".into()); }
+    if identity.is_some_and(|identity| !identity.matches_transport(&config)) {
+        return Err("errors.bulkIdentityChanged".into());
+    }
+    // JMAP dispatch takes precedence, as in the archive runner. A Graph UID
+    // is never sent down an IMAP lane or to Graph's different Trash operation.
+    if !config.uses_jmap() && config.uses_graph() {
+        return Err("errors.bulkGraphDeleteUnsupported".into());
+    }
+    // A bulk delete is permanent: the bin copy is required unless the caller
+    // opted out (`message_delete::capture_policy`, the single delete's rule).
+    use crate::message_delete::{capture_policy, CapturePolicy, Mode};
+    let (uids, refused) = match capture_policy(Mode::Permanent, bin) {
+        CapturePolicy::Required => capture_all(
+            state,
+            &original,
+            &account_id,
+            &config,
+            &mailbox,
+            uids,
+            &cancel,
+            identity,
+        )
+        .await,
+        CapturePolicy::Skip => (uids, 0),
+        // `capture_all` counts every failure as a refusal, which is the
+        // `Required` rule; a permanent delete is never best effort.
+        CapturePolicy::BestEffort => unreachable!("a permanent delete never has a best-effort capture"),
+    };
+    let (acct, mb) = (account_id.clone(), mailbox.clone());
+    let (mut p, deleted) = delete_provider_only(state,account_id,config,mailbox,uids,cancel,identity,owner.clone()).await?;
+    after_server_delete(state, &acct, &mb, &deleted, &owner).await;
+    p.total += refused;
+    p.errors += refused;
+    Ok((p, deleted))
+}
+
+/// Provider completion only. The purge worker durably records these exact
+/// successful UIDs before any local bookkeeping or mirror work.
+pub(crate) async fn delete_provider_only(
+    state: &Arc<DaemonState>, account_id:String, config:crate::imap::ImapConfig,
+    mailbox:String,uids:Vec<u32>,cancel:Arc<std::sync::atomic::AtomicBool>,
+    identity:Option<&mailvault_core::bulk_worker::Identity>,
+    owner: OperationPermit,
+) -> Result<(archive::ArchiveProgress,Vec<u32>),String> {
+    if identity.is_some_and(|i| !i.matches_transport(&config)) { return Err("errors.bulkIdentityChanged".into()); }
+    if !config.uses_jmap() && config.uses_graph() { return Err("errors.bulkGraphDeleteUnsupported".into()); }
+    let result = if config.uses_jmap() {
+        bulk_delete_jmap_bound(state, account_id, &config, mailbox, uids, cancel, identity).await
+    } else {
+        let (validity, ids) = match identity {
+            Some(mailvault_core::bulk_worker::Identity::Imap {
+                validity,
+                message_ids,
+            }) => (Some(*validity), Some(message_ids.clone())),
+            None => (None, None),
+            _ => return Err("errors.bulkIdentityChanged".into()),
+        };
+        archive::bulk_delete_config(
+            archive_ctx_owned(state, std::path::PathBuf::new(), owner.clone()),
+            account_id,
+            config,
+            mailbox,
+            uids,
+            cancel,
+            validity,
+            ids,
+        )
+        .await
+    };
+    drop(owner);
+    result
+}
+
+/// `delete_provider_only` for several uids of one IMAP folder in one exact
+/// UID delete (`archive::delete_exact_batch`), each bound to the generation
+/// and Message-ID in `identity`. IMAP only; answers the uids the server no
+/// longer holds.
+pub(crate) async fn delete_provider_batch(
+    state: &Arc<DaemonState>, config: &crate::imap::ImapConfig, mailbox: &str, uids: &[u32],
+    identity: &mailvault_core::bulk_worker::Identity, owner: OperationPermit,
+) -> Result<Vec<u32>, String> {
+    let mailvault_core::bulk_worker::Identity::Imap { validity, message_ids } = identity else { return Err("errors.bulkIdentityChanged".into()) };
+    if config.uses_jmap() || config.uses_graph() { return Err("errors.bulkIdentityChanged".into()); }
+    let result = archive::delete_exact_batch(&state.imap_pool, config, mailbox, uids, *validity, message_ids).await;
+    drop(owner);
+    result
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────
@@ -223,11 +536,19 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             // asked for stays in front.
             let background = params.get("background").and_then(Value::as_bool).unwrap_or(false);
             let state = Arc::clone(state);
+            let original = match state.account_lifecycle.capture(&account_id) {
+                Ok(stamp) => stamp,
+                Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
+            };
+            let owner = match state.account_lifecycle.try_operation(&[original]) {
+                Ok(owner) => owner,
+                Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
+            };
             let root = match common::vault_root(&state) {
                 Ok(r) => r,
                 Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e)),
             };
-            let ctx = archive_ctx(&state, root);
+            let ctx = archive_ctx_owned(&state, root, owner);
             let guard = RunGuard::register(&state, "archive");
             let cancel = guard.cancel();
             let result = archive::run(ctx, account_id, account_json, mailbox, uids, cancel, background).await;
@@ -246,33 +567,17 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let mailbox = req!(str_arg(&id, params, "mailbox"));
             let uids = req!(vec_arg::<u32>(&id, params, "uids"));
             let state = Arc::clone(state);
-            let ctx = archive_ctx(&state, std::path::PathBuf::new());
+            let original = match state.account_lifecycle.capture(&account_id) {
+                Ok(stamp) => stamp,
+                Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
+            };
+            let owner = match state.account_lifecycle.try_operation(std::slice::from_ref(&original)) {
+                Ok(owner) => owner,
+                Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
+            };
             let guard = RunGuard::register(&state, "bulk_delete");
-            let cancel = guard.cancel();
-            // The delete is permanent, so every message goes into the
-            // deleted-mail bin first, the same rule as `imap_delete_email`:
-            // one that cannot be kept is not deleted (an error in the tally).
-            // `bin: false` opts out: archive-and-delete, whose vault copies
-            // were verified first.
-            let (uids, refused) = if params.get("bin").and_then(Value::as_bool).unwrap_or(true) {
-                capture_all(&state, &account_id, &account_json, &mailbox, uids, &cancel).await
-            } else {
-                (uids, 0)
-            };
-            let (acct, mb) = (account_id.clone(), mailbox.clone());
-            let result = archive::bulk_delete(ctx, account_id, account_json, mailbox, uids, cancel).await;
+            let result = delete_with_outcomes(&state,account_id,account_json,mailbox,uids,params.get("bin").and_then(Value::as_bool).unwrap_or(true),guard.cancel(),None,original,owner).await.map(|(p,_)|p);
             drop(guard);
-            let result = match result {
-                Ok((mut p, deleted)) => {
-                    end_follow_ups_at(&state, &acct, &mb, &deleted).await;
-                    forget_classifications_at(&state, &acct, &mb, &deleted).await;
-                    record_server_deleted(&state, &acct, &mb, deleted).await;
-                    p.total += refused;
-                    p.errors += refused;
-                    Ok(p)
-                }
-                Err(e) => Err(e),
-            };
             progress_reply(id, result)
         }
         "verify_archived_emails" => {
@@ -293,9 +598,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 id,
                 blocking(move || -> Result<Value, String> {
                     let root = common::vault_root(&state)?;
-                    let cur_dir = mailvault_core::vault_files::cur_path(&root, &account_id, &mailbox);
                     let (verified, missing, mismatched) =
-                        mailvault_core::maildir::verify_copies(&cur_dir, &uids, expected_ids.as_ref());
+                        mailvault_core::message_store::verify_archived(&root, &account_id, &mailbox, &uids, expected_ids.as_ref());
                     Ok(serde_json::json!({
                         "verified": verified,
                         "missing": missing,
@@ -318,16 +622,178 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::handle_request_for_test;
+    use crate::test_support::handle_request_for_test;
     use mailvault_core::daemon_ipc::parse_event;
     use serde_json::json;
     use std::sync::atomic::Ordering;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p4_archive_custody_child_outlives_waiter() {
+        use std::sync::{mpsc, Mutex};
+        use std::time::Duration;
+        struct ChildDrain {
+            release: Option<mpsc::Sender<()>>,
+            done: Option<mpsc::Receiver<String>>,
+        }
+        impl ChildDrain {
+            fn finish(&mut self) -> String {
+                self.release.take().unwrap().send(()).unwrap();
+                let result = self.done.as_ref().unwrap().recv_timeout(Duration::from_secs(5));
+                let Ok(result) = result else { std::process::abort(); };
+                self.done.take();
+                result
+            }
+        }
+        impl Drop for ChildDrain {
+            fn drop(&mut self) {
+                if let Some(release) = self.release.take() { let _ = release.send(()); }
+                if let Some(done) = self.done.take() {
+                    if done.recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+                }
+            }
+        }
+        let (v, s) = st(true);
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(inbox_with_one(9)));
+        let stamp = s.account_lifecycle.capture("acc").unwrap();
+        let owner = s.account_lifecycle.try_operation(&[stamp]).unwrap();
+        let original = archive_ctx_owned(&s, v.path().to_path_buf(), owner);
+        let append = original.sinks.custody_append.clone();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let release_rx = Mutex::new(release_rx);
+        let ctx = Arc::new(ArchiveCtx {
+            root: original.root.clone(), pool: original.pool.clone(), gate: original.gate.clone(),
+            registry: original.registry.clone(),
+            sinks: ArchiveSinks {
+                emit: original.sinks.emit.clone(),
+                custody_append: Arc::new(move |account, mailbox, rows| {
+                    let _ = entered_tx.send(());
+                    release_rx.lock().unwrap().recv().map_err(|e| e.to_string())?;
+                    append(account, mailbox, rows)
+                }),
+            },
+        });
+        drop(original);
+        let (done_tx, done_rx) = mpsc::channel();
+        let account_json = account_json_for(&server);
+        let waiter = tokio::spawn(async move {
+            let result = archive::run(ctx, "acc".into(), account_json, "INBOX".into(), vec![9],
+                Arc::new(std::sync::atomic::AtomicBool::new(false)), false).await;
+            let _ = done_tx.send(format!("{:?}", result.map(|progress| progress.completed)));
+        });
+        let mut child = ChildDrain { release: Some(release_tx), done: Some(done_rx) };
+        entered_rx.recv_timeout(Duration::from_secs(5)).expect("actual core custody child entered");
+        drop(waiter);
+        assert_eq!(vault_names(v.path(), "acc", "INBOX").len(), 1, "real archive file landed before custody child");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acc".to_owned()].into(), ..Default::default() },
+        );
+        let close = s.account_lifecycle.try_close(lease, "acc");
+        let busy = matches!(&close, Err(crate::account_lifecycle::LifecycleError::Busy));
+        if let Ok(mut claim) = close {
+            let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+            claim.mark_effects_started(drained).unwrap();
+            claim.finish_retired().unwrap();
+        }
+        let result = child.finish();
+        let rows = crate::custody::with_conn(&s, |c| entries::read(c, "acc", "INBOX")).unwrap().unwrap_or_default();
+        assert!(rows.contains("9"), "custody child did not perform real SQL write: {result:?} {rows}");
+        assert!(s.account_lifecycle.try_operation(&[s.account_lifecycle.capture("other").unwrap()]).is_ok());
+        assert!(busy, "close succeeded before surviving custody child wrote SQL after retirement: {rows}");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acc".to_owned()].into(), ..Default::default() },
+        );
+        assert!(s.account_lifecycle.try_close(lease, "acc").is_ok(), "last actual child drop releases owner");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p4_archive_custody_child_survives_parent_abort() {
+        use std::sync::{mpsc, Mutex};
+        use std::time::Duration;
+        struct TaskDone(mpsc::Sender<()>);
+        impl Drop for TaskDone { fn drop(&mut self) { let _ = self.0.send(()); } }
+        struct Drain { release: Option<mpsc::Sender<()>>, done: Option<mpsc::Receiver<()>> }
+        impl Drain {
+            fn finish(&mut self) {
+                self.release.take().unwrap().send(()).unwrap();
+                let result = self.done.as_ref().unwrap().recv_timeout(Duration::from_secs(5));
+                if result.is_err() { std::process::abort(); }
+                self.done.take();
+            }
+        }
+        impl Drop for Drain {
+            fn drop(&mut self) {
+                if let Some(release) = self.release.take() { let _ = release.send(()); }
+                if let Some(done) = self.done.take() {
+                    if done.recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+                }
+            }
+        }
+        let (vault, state) = st(true);
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(inbox_with_one(9)));
+        let stamp = state.account_lifecycle.capture("acc").unwrap();
+        let owner = state.account_lifecycle.try_operation(&[stamp]).unwrap();
+        let original = archive_ctx_owned(&state, vault.path().to_path_buf(), owner);
+        let append = original.sinks.custody_append.clone();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let task_done = TaskDone(done_tx);
+        let release_rx = Mutex::new(release_rx);
+        let ctx = Arc::new(ArchiveCtx {
+            root: original.root.clone(), pool: original.pool.clone(), gate: original.gate.clone(),
+            registry: original.registry.clone(),
+            sinks: ArchiveSinks {
+                emit: original.sinks.emit.clone(),
+                custody_append: Arc::new(move |account, mailbox, rows| {
+                    let _ = &task_done;
+                    let _ = entered_tx.send(());
+                    release_rx.lock().unwrap().recv().map_err(|e| e.to_string())?;
+                    append(account, mailbox, rows)
+                }),
+            },
+        });
+        drop(original);
+        let account_json = account_json_for(&server);
+        let parent = tokio::spawn(async move {
+            archive::run(ctx, "acc".into(), account_json, "INBOX".into(), vec![9],
+                Arc::new(std::sync::atomic::AtomicBool::new(false)), false).await
+        });
+        let mut drain = Drain { release: Some(release_tx), done: Some(done_rx) };
+        entered_rx.recv_timeout(Duration::from_secs(5)).expect("real custody child entered");
+        parent.abort();
+        let cancelled = match parent.await { Err(err) => err.is_cancelled(), Ok(_) => false };
+        assert!(cancelled, "outer run must actually be destroyed");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acc".to_owned()].into(), ..Default::default() });
+        assert!(matches!(state.account_lifecycle.try_close(lease, "acc"), Err(crate::account_lifecycle::LifecycleError::Busy)),
+            "started child lost ownership when its parent was cancelled");
+        drain.finish();
+        let rows = crate::custody::with_conn(&state, |c| entries::read(c, "acc", "INBOX")).unwrap().unwrap_or_default();
+        assert!(rows.contains("9"), "started child did not publish its actual custody SQL");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let lease = crate::account_workflows::AccountLease::detached_for_test(
+                crate::account_workflows::AccountWriteScope { ids: ["acc".to_owned()].into(), ..Default::default() });
+            if state.account_lifecycle.try_close(lease, "acc").is_ok() { break; }
+            assert!(tokio::time::Instant::now() < deadline, "actual child completion did not release owner");
+            tokio::task::yield_now().await;
+        }
+    }
 
     fn st(mail_dir_ok: bool) -> (tempfile::TempDir, Arc<DaemonState>) {
         let vault = tempfile::tempdir().unwrap();
         let app_dir = tempfile::tempdir().unwrap().keep();
         let s = DaemonState::for_test(vault.path().to_path_buf(), app_dir, mail_dir_ok);
+        std::fs::write(s.app_dir.join("accounts.json"), r#"[{"id":"acc"},{"id":"acct1"},{"id":"other"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
         (vault, s)
+    }
+
+    fn admitted(s: &Arc<DaemonState>, id: &str) -> (AccountStamp, OperationPermit) {
+        let stamp = s.account_lifecycle.capture(id).unwrap();
+        let owner = s.account_lifecycle.try_operation(std::slice::from_ref(&stamp)).unwrap();
+        (stamp, owner)
     }
 
     async fn call(s: &Arc<DaemonState>, method: &str, params: Value) -> RpcResponse {
@@ -640,6 +1106,30 @@ mod tests {
         )
         .await;
         r.result.expect("bulk_delete_emails must succeed")
+    }
+
+    /// Gmail: the bulk delete's in-place expunge of INBOX only took the label
+    /// off, and All Mail kept the message. It goes through Trash, whose copy
+    /// is expunged; the other message stays everywhere.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_delete_emails_on_gmail_leaves_no_copy_in_all_mail() {
+        use mock_imap::state::{GmailMsg, GMAIL_ALL_MAIL, GMAIL_TRASH};
+        let (_v, s) = st(true);
+        let raw = |n: u32| format!("From: s@example.com\r\nSubject: m{n}\r\nMessage-ID: <m{n}@example.com>\r\n\r\nbody\r\n");
+        let server = mock_imap::MockImap::start(
+            mock_imap::Scenario::gmail()
+                .gmail_message(GmailMsg::new(raw(1)).labels(&["\\Inbox"]))
+                .gmail_message(GmailMsg::new(raw(2)).labels(&["\\Inbox"])),
+        );
+        bulk_delete(&s, &server, &[1]).await;
+        let state = server.state();
+        let holds = |mailbox: &str, n: u32| {
+            state.find(mailbox).unwrap().messages.iter().any(|m| String::from_utf8_lossy(&m.raw).contains(&format!("<m{n}@example.com>")))
+        };
+        for mailbox in ["INBOX", GMAIL_ALL_MAIL, GMAIL_TRASH] {
+            assert!(!holds(mailbox, 1), "{mailbox} still holds it: {:?}", server.commands());
+        }
+        assert!(holds("INBOX", 2) && holds(GMAIL_ALL_MAIL, 2), "the other message stays");
     }
 
     /// Email Cleanup: Delete on a Newsletter group finished, and every row
@@ -964,5 +1454,342 @@ mod tests {
         assert_eq!(result["bandwidthLimited"], json!(false), "{result}");
         assert!(result["lastError"].as_str().unwrap_or_default().contains("429"), "{result}");
         assert_eq!(crate::handlers::graph::test_graph_requests().len(), 3, "two retries, then give up");
+    }
+    /// The delete step of a JMAP bulk delete on a session that expired after
+    /// it connected (the server answers 401 once): it connects again once and
+    /// every uid still counts, none as an error.
+    #[tokio::test]
+    async fn jmap_bulk_delete_connects_again_once_when_the_session_expired() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (_v, s) = st(true);
+        let listing = handle_request_for_test(&s, "imap_get_emails", json!({"account": support::account_json(&m, port), "mailbox": "INBOX", "page": 1, "limit": 50}))
+            .await
+            .result
+            .expect("listed");
+        let uids: Vec<u32> = listing["emails"].as_array().unwrap().iter().map(|e| e["uid"].as_u64().unwrap() as u32).collect();
+        assert_eq!(uids.len(), 2);
+        let fetches = m.requests().iter().filter(|r| r.path.starts_with("/jmap/session")).count();
+        m.mutate(|st| st.faults.push(mock_jmap::Fault::UnauthorizedOnce));
+
+        let config = support::config(&m, port);
+        let (p, deleted) = bulk_delete_jmap_bound(&s, "acct1".into(), &config, "INBOX".into(), uids.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)), None)
+            .await
+            .expect("ran");
+
+        assert_eq!((p.completed, p.errors), (2, 0));
+        let mut deleted = deleted;
+        deleted.sort();
+        let mut want = uids;
+        want.sort();
+        assert_eq!(deleted, want);
+        assert_eq!(m.requests().iter().filter(|r| r.path.starts_with("/jmap/session")).count(), fetches + 1, "exactly one reconnect");
+        assert!(trap.accept().is_err(), "no IMAP dial");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_bound_delete_checks_generation_on_the_deletion_connection() {
+        use mailvault_core::bulk_worker::Identity;
+        let (_v, s) = st(true);
+        let server = mock_imap::MockImap::start(
+            mock_imap::Scenario::new().mailbox(inbox_with(&[7, 8]).with_uid_validity(2)),
+        );
+        let proof = Identity::Imap {
+            validity: 1,
+            message_ids: std::collections::HashMap::new(),
+        };
+        let (original, owner) = admitted(&s, "acc");
+        let (p, deleted) = delete_with_outcomes(
+            &s,
+            "acc".into(),
+            account_json_for(&server),
+            "INBOX".into(),
+            vec![7],
+            false,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&proof),
+            original, owner,
+        )
+        .await
+        .unwrap();
+        assert_eq!((p.completed, p.errors), (0, 1));
+        assert!(deleted.is_empty());
+        assert!(
+            server
+                .commands()
+                .iter()
+                .all(|c| !c.contains("UID STORE") && !c.contains("EXPUNGE")),
+            "mismatched generation must refuse before mutation"
+        );
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_bound_delete_returns_exact_uids_and_keeps_other_folders() {
+        use mailvault_core::bulk_worker::Identity;
+        let (_v, s) = st(true);
+        let server = mock_imap::MockImap::start(
+            mock_imap::Scenario::new()
+                .mailbox(inbox_with(&[7, 8]))
+                .mailbox({
+                    let mut m = inbox_with(&[7]);
+                    m.name = "Sent".into();
+                    m
+                }),
+        );
+        seed_headers(&s, &[7, 8]);
+        let proof = Identity::Imap {
+            validity: 1,
+            message_ids: std::collections::HashMap::new(),
+        };
+        let (original, owner) = admitted(&s, "acc");
+        let (p, deleted) = delete_with_outcomes(
+            &s,
+            "acc".into(),
+            account_json_for(&server),
+            "INBOX".into(),
+            vec![7],
+            false,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&proof),
+            original, owner,
+        )
+        .await
+        .unwrap();
+        assert_eq!((p.completed, p.errors), (1, 0));
+        assert_eq!(deleted, vec![7]);
+        assert_eq!(cached_uids(&s), vec![8]);
+        let commands = server.commands();
+        assert!(commands.iter().any(|c| c.contains("UID EXPUNGE 7")));
+        assert!(commands
+            .iter()
+            .all(|c| !c.contains("MOVE") && !c.contains("UID COPY")));
+        assert!(server.state().mailboxes.iter().find(|mailbox|mailbox.name=="Sent").unwrap()
+            .messages
+            .iter()
+            .any(|m| m.uid == 7));
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_bound_delete_without_uidplus_refuses_broad_expunge() {
+        use mailvault_core::bulk_worker::Identity;
+        let (_v, s) = st(true);
+        let server = mock_imap::MockImap::start(
+            mock_imap::Scenario::new()
+                .without_cap("UIDPLUS")
+                .mailbox(inbox_with(&[7, 8])),
+        );
+        let proof = Identity::Imap {
+            validity: 1,
+            message_ids: std::collections::HashMap::new(),
+        };
+        let (original, owner) = admitted(&s, "acc");
+        let (p, deleted) = delete_with_outcomes(
+            &s,
+            "acc".into(),
+            account_json_for(&server),
+            "INBOX".into(),
+            vec![7],
+            false,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&proof),
+            original, owner,
+        )
+        .await
+        .unwrap();
+        assert_eq!((p.completed, p.errors), (0, 1));
+        assert!(deleted.is_empty());
+        assert!(server
+            .commands()
+            .iter()
+            .all(|c| !c.contains("UID STORE") && !c.contains("EXPUNGE")));
+    }
+    #[tokio::test]
+    async fn bulk_bound_graph_delete_fails_before_capture_or_imap() {
+        let (_v, s) = st(true);
+        let (original, owner) = admitted(&s, "acc");
+        let result = delete_with_outcomes(
+            &s,
+            "acc".into(),
+            graph_account_json(),
+            "INBOX".into(),
+            vec![7],
+            true,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&mailvault_core::bulk_worker::Identity::Graph{ids:std::collections::HashMap::new()}),
+            original, owner,
+        )
+        .await;
+        assert!(matches!(result,Err(ref error) if error=="errors.bulkGraphDeleteUnsupported"));
+    }
+
+    #[tokio::test]
+    async fn bulk_bound_jmap_preserves_remove_label_and_destroy_if_last() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (_v, s) = st(true);
+        let listing = handle_request_for_test(
+            &s,
+            "imap_get_emails",
+            json!({"account":support::account_json(&m,port),"mailbox":"INBOX","page":1,"limit":50}),
+        )
+        .await
+        .result
+        .unwrap();
+        let uids: Vec<u32> = listing["emails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["uid"].as_u64().unwrap() as u32)
+            .collect();
+        let config = support::config(&m, port);
+        let account = s.jmap.get(&config).await.unwrap();
+        let ids = account
+            .uid_to_id(&s, "acct1", "INBOX", &uids, false)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter_map(|(u, id)| id.map(|id| (u, id)))
+            .collect();
+        let proof = mailvault_core::bulk_worker::Identity::Jmap {
+            mailbox_id: "mb-inbox".into(),
+            ids,
+        };
+        let (original, owner) = admitted(&s, "acct1");
+        let (p, deleted) = delete_with_config(
+            &s,
+            "acct1".into(),
+            config,
+            "INBOX".into(),
+            uids,
+            true,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&proof),
+            original, owner,
+        )
+        .await
+        .unwrap();
+        assert_eq!((p.completed, p.errors), (2, 0));
+        assert_eq!(deleted.len(), 2);
+        m.read(|state| {
+            assert_eq!(
+                state.email("acc1", "e1").unwrap().mailbox_ids,
+                std::collections::BTreeSet::from(["mb-work".into()])
+            );
+            assert!(state.email("acc1", "e2").is_none());
+        });
+        assert!(trap.accept().is_err());
+    }
+    #[tokio::test]
+    async fn bulk_bound_jmap_absent_ledger_uid_is_not_deletion_authority() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (_v, s) = st(true);
+        let config = support::config(&m, port);
+        let proof = mailvault_core::bulk_worker::Identity::Jmap {
+            mailbox_id: "mb-inbox".into(),
+            ids: std::collections::HashMap::new(),
+        };
+        let (original, owner) = admitted(&s, "acct1");
+        let result = delete_with_config(
+            &s,
+            "acct1".into(),
+            config,
+            "INBOX".into(),
+            vec![10001],
+            false,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&proof),
+            original, owner,
+        )
+        .await;
+        assert!(matches!(result,Err(ref error) if error=="errors.bulkIdentityChanged"));
+        assert_eq!(support::emails_in(&m, "mb-inbox").len(), 2);
+        assert!(trap.accept().is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_bound_delete_checks_original_message_on_the_effect_connection() {
+        use mailvault_core::bulk_worker::Identity;
+        let (_v, s) = st(true);
+        let server =
+            mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(inbox_with(&[7])));
+        let proof = Identity::Imap {
+            validity: 1,
+            message_ids: std::collections::HashMap::from([(
+                7,
+                "another-message@example.test".into(),
+            )]),
+        };
+        let (original, owner) = admitted(&s, "acc");
+        let (p, deleted) = delete_with_outcomes(
+            &s,
+            "acc".into(),
+            account_json_for(&server),
+            "INBOX".into(),
+            vec![7],
+            false,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(&proof),
+            original, owner,
+        )
+        .await
+        .unwrap();
+        assert_eq!((p.completed, p.errors), (0, 1));
+        assert!(deleted.is_empty());
+        assert!(server
+            .commands()
+            .iter()
+            .all(|c| !c.contains("UID STORE") && !c.contains("EXPUNGE")));
+    }
+    #[tokio::test]
+    async fn bulk_bound_graph_archive_retains_existing_provider_support() {
+        let (v, s) = st(true);
+        seed_ledger(v.path(), "acc", "INBOX", json!({"7":"gid-7"}));
+        let _graph = crate::handlers::graph::test_graph_mock_with(vec![(200, GRAPH_MIME.into())]);
+        let config = serde_json::from_str(&graph_account_json()).unwrap();
+        let identity = mailvault_core::bulk_worker::Identity::Graph {
+            ids: std::collections::HashMap::from([(7, "gid-7".into())]),
+        };
+        let (progress,_) = mailvault_core::archive::run_config(
+            archive_ctx(&s, v.path().into()),
+            "acc".into(),
+            config,
+            "INBOX".into(),
+            vec![7],
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            true,
+            identity,
+        )
+        .await
+        .unwrap();
+        assert_eq!((progress.completed, progress.errors), (1, 0));
+        assert_eq!(vault_names(v.path(), "acc", "INBOX").len(), 1);
+        assert_eq!(crate::handlers::graph::test_graph_requests().len(), 1);
+    }
+    #[tokio::test]
+    async fn bulk_bound_graph_ledger_rebinding_refuses_before_fetch_or_write() {
+        let (v, s) = st(true);
+        seed_ledger(v.path(), "acc", "INBOX", json!({"7":"replacement-id"}));
+        let _graph = crate::handlers::graph::test_graph_mock_with(vec![]);
+        let config = serde_json::from_str(&graph_account_json()).unwrap();
+        let identity = mailvault_core::bulk_worker::Identity::Graph {
+            ids: std::collections::HashMap::from([(7, "original-id".into())]),
+        };
+        let (progress,_) = mailvault_core::archive::run_config(
+            archive_ctx(&s, v.path().into()),
+            "acc".into(),
+            config,
+            "INBOX".into(),
+            vec![7],
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            true,
+            identity,
+        )
+        .await
+        .unwrap();
+        assert_eq!((progress.completed, progress.errors), (0, 1));
+        assert!(vault_names(v.path(), "acc", "INBOX").is_empty());
+        assert!(crate::handlers::graph::test_graph_requests().is_empty());
     }
 }

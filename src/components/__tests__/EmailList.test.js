@@ -27,7 +27,9 @@ vi.mock('@tanstack/react-virtual', () => ({
       getVirtualItems: () =>
         // Simulate windowing: return at most 15 items even if count is 500
         Array.from({ length: Math.min(15, config.count) }, (_, i) => ({
-          key: i,
+          // The key the real virtualizer hands out: identity-based, so a row
+          // that shifts down keeps its component.
+          key: config.getItemKey ? config.getItemKey(i) : i,
           index: i,
           start: i * (config.estimateSize?.() ?? 56),
           size: config.estimateSize?.() ?? 56,
@@ -68,15 +70,24 @@ vi.mock('../SearchBar', () => ({ SearchBar: () => null }));
 // Holds the props the list hands the bulk modal, so a spec can confirm a run.
 const bulkModal = vi.hoisted(() => ({ props: null }));
 vi.mock('../BulkOperationsModal', () => ({ BulkOperationsModal: (props) => { bulkModal.props = props; return null; } }));
-vi.mock('../BulkOperationProgress', () => ({ BulkOperationProgress: () => null }));
+const bulkProgress = vi.hoisted(() => ({ props: null }));
+vi.mock('../BulkOperationProgress', () => ({ BulkOperationProgress: (props) => { bulkProgress.props = props; return null; } }));
 vi.mock('../BulkSelectionBubble', () => ({ BulkSelectionBubble: () => null }));
 vi.mock('../LinkAlertIcon', () => ({ LinkAlertIcon: () => null }));
 vi.mock('../SenderAlertIcon', () => ({ SenderAlertIcon: () => null, getSenderAlertLevel: () => null }));
-const bulkManager = vi.hoisted(() => ({ cancel: vi.fn(), start: vi.fn(), operation: null }));
+const bulkManager = vi.hoisted(() => ({ cancel: vi.fn(), start: vi.fn(), subscribe: vi.fn(() => () => {}), operation: null }));
 vi.mock('../../services/BulkOperationManager', () => ({
   bulkOperationManager: bulkManager,
 }));
-vi.mock('../../utils/linkSafety', () => ({
+// The delete workflows have their own suites; here only what the list hands
+// them, through the same manager stub.
+const purgeReporting = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('../../services/workflows/messageMutations', async (original) => ({
+  ...(await original()),
+  bulkDeleteFromServer: (scope) => bulkManager.start({ type: 'delete', scope }),
+  purgeEverywhereReporting: (...a) => purgeReporting(...a),
+}));
+vi.mock('../../services/bodyScan', () => ({
   getLinkAlertLevel: () => null,
   getCachedAlerts: () => [],
   getAlertsForEmails: () => [],
@@ -86,7 +97,7 @@ vi.mock('../../utils/linkSafety', () => ({
 // every promise it returns, which marks a rejection handled and hides it from
 // the run's unhandled-error check.
 const backfillRuns = vi.hoisted(() => []);
-vi.mock('../../services/trackerVerdicts', async (importOriginal) => {
+vi.mock('../../services/rowVerdicts', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -224,6 +235,26 @@ vi.mock('../../stores/settingsStore', async () => {
     billingProfile: null,
     listTimelineVisible: false,
     setListTimelineVisible: vi.fn(value => store.setState({ listTimelineVisible: value })),
+    // The real store's default: off, nothing a view holds is hidden.
+    hideViewMail: false,
+    setHideViewMail: vi.fn(value => store.setState({ hideViewMail: Boolean(value) })),
+    // Never picked: the button opens the picker instead of hiding.
+    hideViewMailViews: null,
+    setHideViewMailViews: vi.fn(ids => store.setState({ hideViewMailViews: ids })),
+    // Each folder's own pick, account -> mailbox -> view ids; absent follows the default.
+    hideViewMailByMailbox: {},
+    // Each account's own pick, account -> view ids; absent follows the default.
+    hideViewMailByAccount: {},
+    setHideViewMailForAccount: vi.fn((accountId, ids) => store.setState(s => {
+      const next = { ...s.hideViewMailByAccount };
+      if (ids === null) delete next[accountId]; else next[accountId] = ids;
+      return { hideViewMailByAccount: next };
+    })),
+    setHideViewMailForMailbox: vi.fn((accountId, mailbox, ids) => store.setState(s => {
+      const perAccount = { ...(s.hideViewMailByMailbox[accountId] || {}) };
+      if (ids === null) delete perAccount[mailbox]; else perAccount[mailbox] = ids;
+      return { hideViewMailByMailbox: { ...s.hideViewMailByMailbox, [accountId]: perAccount } };
+    })),
     // A real store underneath, so a saved view's layout change re-renders the
     // list the way the app's store does.
     viewOverrides: {},
@@ -286,20 +317,111 @@ vi.mock('../../utils/emailParser', async (importOriginal) => ({
   // The row fixtures here carry list-shaped `from`/`to`, so the party helpers
   // the rows read now have to be stubbed to the same shape.
   getRowParty: (e, { outgoing } = {}) => (outgoing ? e?.to?.[0] : e?.from?.[0]) || null,
+  getRowParties: (e, { outgoing } = {}) => (outgoing ? (e?.to || []) : (e?.from?.[0] ? [e.from[0]] : [])),
+  partyDisplayName: (party) => party?.name || party?.address || '',
   getRowPartyName: (e, { outgoing } = {}) => {
     const party = (outgoing ? e?.to?.[0] : e?.from?.[0]) || null;
     return party?.name || party?.address || '';
   },
 }));
 
+// Every render of a row paints its state icon, so the icon's renders are the
+// rows' renders: a memo-bailed row never reaches it.
+const stateIconRenders = vi.hoisted(() => []);
+vi.mock('../email/MessageStateIcon', async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    ConnectedStateIcon: (props) => {
+      stateIconRenders.push(props.email?.uid);
+      return real.ConnectedStateIcon(props);
+    },
+  };
+});
+
 // No `globals`, so RTL registers no cleanup of its own. A list left mounted
 // keeps its timers, and whichever spec runs when one fires gets its rejection.
 afterEach(cleanup);
 
 describe('EmailList virtualization', () => {
+  it('shows the open group name as the list title', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const previous = { activeMailbox: mail.activeMailbox, unifiedInbox: mail.unifiedInbox, unifiedGroup: mail.unifiedGroup };
+    try {
+      Object.assign(mail, { activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedGroup: 'Work' });
+      render(React.createElement(EmailList));
+      expect(screen.getByTestId('mailbox-title').textContent).toBe('Work');
+    } finally {
+      Object.assign(mail, previous);
+    }
+  });
   beforeEach(() => {
     lastVirtualizerConfig = null;
     virtualizerConfigs = [];
+  });
+
+  it('rebuilds the open thread for a server reply with the staged UID', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const previous = { sortedEmails: mail.sortedEmails, sentEmails: mail.sentEmails, getChatEmails: mail.getChatEmails };
+    const parent = { ...makeEmails(1)[0], subject: 'Reply' };
+    const staged = { ...makeEmails(1)[0], uid: 19, subject: 'Reply', _optimistic: true };
+    const server = { ...staged, _optimistic: false, source: 'server' };
+    try {
+      mail.sortedEmails = [parent];
+      mail.sentEmails = [staged];
+      mail.getChatEmails = vi.fn(() => [parent, staged]);
+      mail.syncSelectedThread.mockClear();
+      const view = render(React.createElement(EmailList));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      expect([...mail.syncSelectedThread.mock.lastCall[0].values()][0].emails).toContain(staged);
+
+      mail.sentEmails = [server];
+      mail.getChatEmails = vi.fn(() => [parent, server]);
+      view.rerender(React.createElement(EmailList, { stacked: true }));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      expect([...mail.syncSelectedThread.mock.lastCall[0].values()][0].emails).toContain(server);
+    } finally {
+      Object.assign(mail, previous);
+    }
+  });
+
+  it('rebuilds sender groups for a server reply with the staged UID', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { groupBySender } = await import('../../utils/emailParser');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const previous = { sortedEmails: mail.sortedEmails, sentEmails: mail.sentEmails, getChatEmails: mail.getChatEmails };
+    const grouping = useSettingsStore.getState().emailListGrouping;
+    const parent = makeEmails(1)[0];
+    const staged = { ...parent, uid: 19, _optimistic: true };
+    const server = { ...staged, _optimistic: false, source: 'server' };
+    let merged = [parent, staged];
+    try {
+      mail.sortedEmails = [parent];
+      mail.sentEmails = [staged];
+      mail.getChatEmails = () => merged;
+      useSettingsStore.setState({ emailListGrouping: 'sender' });
+      groupBySender.mockClear();
+      const view = render(React.createElement(EmailList.type));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      const calls = groupBySender.mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
+
+      mail.sentEmails = [server];
+      merged = [parent, server];
+      view.rerender(React.createElement(EmailList.type));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      expect(groupBySender.mock.calls.length).toBeGreaterThan(calls);
+      expect(groupBySender.mock.lastCall[0]).toContain(server);
+    } finally {
+      Object.assign(mail, previous);
+      useSettingsStore.setState({ emailListGrouping: grouping });
+    }
   });
 
   it('virtualizer renders only visible rows, not all 500 items (PERF-01)', async () => {
@@ -688,6 +810,41 @@ describe('EmailList virtualization', () => {
 
     useMailStore.setState({ bulkSession: null, selectedEmailIds: new Set() });
   });
+
+  it('ends a minimized bulk session when only the unified group changes', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    mail.endBulkSession.mockClear();
+    useMailStore.setState({
+      activeAccountId: 'acc1', activeMailbox: 'UNIFIED', viewMode: 'all',
+      unifiedInbox: true, unifiedGroup: 'Personal', bulkModalOpen: false,
+      bulkSession: { active: true, accountId: 'acc1', mailbox: 'UNIFIED', viewMode: 'all', unifiedGroup: 'Work' },
+      selectedEmailIds: new Set(['acc1:INBOX:1']),
+    });
+
+    render(React.createElement(EmailList));
+
+    expect(mail.endBulkSession).toHaveBeenCalled();
+    useMailStore.setState({ activeMailbox: 'INBOX', unifiedInbox: false, unifiedGroup: null, bulkSession: null, selectedEmailIds: new Set() });
+  });
+
+  it('rescans backup state when Work changes to All Inboxes with unchanged archived IDs', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const archivedEmailIds = new Set(['acc1:INBOX:1']);
+    mail.refreshBackedUpUids.mockClear();
+    useMailStore.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedGroup: 'Work', archivedEmailIds });
+    const { rerender } = render(React.createElement(EmailList));
+    const initialCalls = mail.refreshBackedUpUids.mock.calls.length;
+
+    useMailStore.setState({ unifiedGroup: null });
+    rerender(React.createElement(EmailList, { stacked: true }));
+
+    expect(mail.refreshBackedUpUids).toHaveBeenCalledTimes(initialCalls + 1);
+    useMailStore.setState({ activeMailbox: 'INBOX', unifiedInbox: false, archivedEmailIds: new Set() });
+  });
 });
 
 // The open folder's archived uids name only its own messages. A ticked
@@ -718,7 +875,7 @@ describe('bulk Unarchive', () => {
 // each key runs where it lives and a bare uid is never aimed at the wrong
 // folder; what the manager refused is said, not dropped in silence.
 describe('bulk run across folders', () => {
-  it('hands the manager every account and the view\'s span, and says how many it skipped', async () => {
+  it('hands native ownership the original Scope and reports its skipped count', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     const prev = useMailStore.getState();
     const accounts = [{ id: 'acc1', email: 'one@test.com' }, { id: 'acc2', email: 'two@test.com' }];
@@ -730,7 +887,7 @@ describe('bulk run across folders', () => {
       await act(() => bulkModal.props.onConfirm({ action: 'archive', uids: [3, 'acc2:INBOX:9'] }));
 
       expect(bulkManager.start).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'archive', accounts, spans: true, uids: [3, 'acc2:INBOX:9'],
+        type: 'archive', scope: expect.objectContaining({ accountId: 'acc1', mailbox: 'UNIFIED', spans: true, keys: [3, 'acc2:INBOX:9'] }),
       }));
       expect(useMailStore.getState().error).toBe('2 emails were skipped because their folder could not be determined.');
     } finally {
@@ -740,24 +897,66 @@ describe('bulk run across folders', () => {
     }
   });
 
-  it('hands the manager the vault-only folders and says how many it kept off the server', async () => {
+  it('reports the native vault-only count without making UI eligibility authority', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     const prev = useMailStore.getState();
     const accounts = [{ id: 'acc1', email: 'one@test.com' }];
     const localFolders = { acc1: [{ name: 'Imported', dir: 'Imported' }] };
     bulkManager.start.mockImplementation(async () => { bulkManager.operation = { status: 'complete', skipped: 0, skippedLocal: 1 }; });
-    useMailStore.setState({ accounts, localFolders, activeAccountId: 'acc1', activeMailbox: 'INBOX', loadEmails: vi.fn(async () => {}), error: null });
+    useMailStore.setState({ accounts, localFolders, activeAccountId: 'acc1', activeMailbox: 'INBOX', emails: [], sentEmails: [], loadEmails: vi.fn(async () => {}), error: null });
     try {
       const { EmailList } = await import('../EmailList.jsx');
       render(React.createElement(EmailList));
       await act(() => bulkModal.props.onConfirm({ action: 'delete', uids: [3, 'acc1:Imported:9'] }));
 
-      expect(bulkManager.start).toHaveBeenCalledWith(expect.objectContaining({ type: 'delete', localFolders }));
+      expect(bulkManager.start).toHaveBeenCalledWith(expect.objectContaining({ type: 'delete', scope: expect.objectContaining({ keys: [3, 'acc1:Imported:9'] }) }));
       expect(useMailStore.getState().error).toBe('1 email was skipped because it is in a folder kept only on this computer, which no server holds.');
     } finally {
       bulkManager.start.mockReset();
       bulkManager.operation = null;
-      useMailStore.setState({ accounts: prev.accounts, localFolders: prev.localFolders, activeAccountId: prev.activeAccountId, activeMailbox: prev.activeMailbox, loadEmails: prev.loadEmails, error: null });
+      useMailStore.setState({ accounts: prev.accounts, localFolders: prev.localFolders, activeAccountId: prev.activeAccountId, activeMailbox: prev.activeMailbox, emails: prev.emails, sentEmails: prev.sentEmails, loadEmails: prev.loadEmails, error: null });
+    }
+  });
+});
+
+// The corner panel is the bulk selection's report. A delete from the list or
+// the reader (no bulk selection) answers with its toast alone, even though the
+// manager runs it too.
+describe('the bulk operation panel', () => {
+  it('follows only runs the manager marks as bulk, not every delete', async () => {
+    bulkManager.subscribe.mockClear();
+    const { EmailList } = await import('../EmailList.jsx');
+    render(React.createElement(EmailList));
+    const listener = bulkManager.subscribe.mock.calls.at(-1)[0];
+    const op = { id: 'x', type: 'delete_everywhere', status: 'complete', total: 2, completed: 2 };
+    act(() => listener(op, { settled: true, panel: false }));
+    expect(bulkProgress.props.operation).toBeNull();
+    act(() => listener(op, { settled: true, panel: true }));
+    expect(bulkProgress.props.operation).toMatchObject({ id: 'x' });
+  });
+
+  // The bulk tool's deletes report by toast alone: their progress never
+  // reaches the panel, and the handler does not wait on the run.
+  it.each(['delete', 'delete_everywhere'])('never shows a bulk-tool %s', async (action) => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const prev = useMailStore.getState();
+    const accounts = [{ id: 'acc1', email: 'one@test.com' }];
+    bulkManager.start.mockImplementation(async ({ onProgress }) => {
+      onProgress?.({ id: 'run', type: action, status: 'deleting', total: 1, completed: 0 });
+      bulkManager.operation = { status: 'complete' };
+    });
+    useMailStore.setState({ accounts, activeAccountId: 'acc1', activeMailbox: 'INBOX', emails: [], sentEmails: [], loadEmails: vi.fn(async () => {}), error: null });
+    try {
+      const { EmailList } = await import('../EmailList.jsx');
+      render(React.createElement(EmailList));
+      await act(() => bulkModal.props.onConfirm({ action, uids: [3] }));
+      await act(async () => {});
+      expect(action === 'delete' ? bulkManager.start : purgeReporting).toHaveBeenCalled();
+      expect(bulkProgress.props.operation).toBeNull();
+    } finally {
+      bulkManager.start.mockReset();
+      bulkManager.operation = null;
+      useMailStore.setState({ accounts: prev.accounts, activeAccountId: prev.activeAccountId, activeMailbox: prev.activeMailbox, emails: prev.emails, sentEmails: prev.sentEmails, loadEmails: prev.loadEmails, error: null });
     }
   });
 });
@@ -866,6 +1065,29 @@ describe('formatPurgeEverywhereOutcome', () => {
     expect(msg).toContain('1 could not be deleted from the server');
     expect(msg).toContain('3 backup copies will be removed');
     expect(msg).toContain('4 were skipped because this mailbox needs to resync');
+  });
+
+  it('says a message deleted on the server but kept locally was not a server failure', async () => {
+    const { formatPurgeEverywhereOutcome } = await import('../EmailList.jsx');
+    const one = formatPurgeEverywhereOutcome({ deleted: 0, failed: 0, keptLocal: 1, queuedBackup: 0, needsResync: 0 });
+    expect(one).toContain('0 removed');
+    expect(one).toContain('1 was deleted from the server but kept locally');
+    expect(one).not.toMatch(/could not be deleted/);
+    const many = formatPurgeEverywhereOutcome({ deleted: 1, failed: 0, keptLocal: 2, queuedBackup: 0, needsResync: 0 });
+    expect(many).toContain('2 were deleted from the server but kept locally');
+  });
+
+  // A different message now holds the uid: nothing failed on the server, and a
+  // resync is no answer; the list shows what the server holds now.
+  it('says a message that changed on the server was not deleted, not that the server failed', async () => {
+    const { formatPurgeEverywhereOutcome } = await import('../EmailList.jsx');
+    const one = formatPurgeEverywhereOutcome({ deleted: 0, failed: 0, changed: 1, queuedBackup: 0, needsResync: 0 });
+    expect(one).toContain('0 removed');
+    expect(one).toContain('1 had changed on the server, so nothing was deleted. The list will refresh.');
+    expect(one).not.toMatch(/could not be deleted|resync/);
+    const mixed = formatPurgeEverywhereOutcome({ deleted: 1, failed: 1, changed: 2, queuedBackup: 0, needsResync: 0 });
+    expect(mixed).toContain('1 could not be deleted from the server');
+    expect(mixed).toContain('2 had changed on the server, so nothing was deleted');
   });
 
   it('uses singular wording for a count of exactly one', async () => {
@@ -979,7 +1201,7 @@ describe('unread-only filter', () => {
   it('keeps the open message on screen after it turns read', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     // uid 2 is read — it only survives because it is the selected message.
-    useMailStore.setState({ sortedEmails: mixed(10), totalEmails: 10, unreadOnly: true, selectedEmailId: 2 });
+    useMailStore.setState({ sortedEmails: mixed(10), totalEmails: 10, unreadOnly: true, selectedEmailId: 'acc1:INBOX:2' });
 
     const { EmailList } = await import('../EmailList.jsx');
     render(React.createElement(EmailList));
@@ -1014,7 +1236,7 @@ describe('unread-only filter', () => {
     const { useMailStore } = await import('../../stores/mailStore');
     useMailStore.setState({
       sortedEmails: mixed(10), totalEmails: 10, unreadOnly: true,
-      selectedEmailId: 3, unreadKeep: new Set([2]),
+      selectedEmailId: 'acc1:INBOX:3', unreadKeep: new Set(['acc1:INBOX:2']),
     });
 
     const { EmailList } = await import('../EmailList.jsx');
@@ -1493,7 +1715,7 @@ describe('thread modes', () => {
     const { useMailStore } = await import('../../stores/mailStore');
     fireEvent.click(rows[2]);
     expect(useMailStore.getState().selectEmail).toHaveBeenLastCalledWith(
-      2, 'server', 'Sent', null, expect.objectContaining({ uid: 2, _mailbox: 'Sent', _fromSentFolder: true }),
+      'acc1:Sent:2', 'server', 'Sent', null, expect.objectContaining({ uid: 2, _mailbox: 'Sent', _fromSentFolder: true }),
     );
   });
 
@@ -1648,7 +1870,7 @@ describe('sender grouping keys topics per thread', () => {
       lastDate: emails[1].date,
       topics: [topic('t1', [emails[0]]), topic('t2', [emails[1]])],
     }]);
-    useMailStore.setState({ sortedEmails: emails, totalEmails: 2, getChatEmails: () => emails, selectedEmailId: 2 });
+    useMailStore.setState({ sortedEmails: emails, totalEmails: 2, getChatEmails: () => emails, selectedEmailId: 'acc1:INBOX:2' });
     useSettingsStore.setState({ emailListGrouping: 'sender' });
 
     try {
@@ -1663,7 +1885,7 @@ describe('sender grouping keys topics per thread', () => {
       expect(topics.length).toBe(2);
       for (const row of topics) expect(row.className).toMatch(/\bborder-b\b/);
 
-      // Second topic holds uid 2; a single-folder INBOX list keys by bare uid.
+      // Second topic holds uid 2, keyed by account, folder and uid.
       expect(topics[1].className).toContain('bg-mail-accent-tint');
       expect(topics[0].className).not.toContain('bg-mail-accent-tint');
       // Equal-specificity utilities race, so the marked row must not also ask
@@ -1714,7 +1936,7 @@ describe('the related set marks the open message’s thread', () => {
     const { useSettingsStore } = await import('../../stores/settingsStore');
     useMailStore.setState({
       sortedEmails: list, totalEmails: list.length,
-      getChatEmails: () => list, selectedEmailId: 1,
+      getChatEmails: () => list, selectedEmailId: 'acc1:INBOX:1',
     });
     // Flat, deliberately: it is the one view where every sibling is already a
     // separate row, and the one that used to skip threading entirely.
@@ -1803,6 +2025,28 @@ describe('Explorer search conversation scope', () => {
       mail.getChatEmails.mockImplementation(previousChat);
     }
   });
+
+  it('scopes the Explorer drill path to the open account group', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const settings = useSettingsStore.getState();
+    const previousMail = { ...mail };
+    const previousSettings = { ...settings };
+    const setExplorerPath = vi.fn();
+    try {
+      Object.assign(settings, { emailListView: 'explorer', explorerGrouping: 'date', explorerPaths: {}, setExplorerPath });
+      Object.assign(mail, { sortedEmails: makeEmails(2), selectedEmailIds: new Set(), activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedGroup: 'Work', unreadOnly: false });
+      render(React.createElement(EmailList));
+      fireEvent.click(screen.getAllByRole('button', { name: /^Open group / })[0]);
+      expect(JSON.parse(setExplorerPath.mock.lastCall[0])).toContain('Work');
+    } finally {
+      cleanup();
+      Object.assign(mail, previousMail);
+      Object.assign(settings, previousSettings);
+    }
+  });
 });
 
 
@@ -1888,8 +2132,67 @@ describe('a saved view drives the grouping', () => {
     const { useFieldStore } = await import('../../stores/fieldStore');
     useMailStore.setState({ sortedEmails: mockEmails, totalEmails: 500, activeMailbox: 'INBOX' });
     useSettingsStore.setState({ emailListView: 'list', explorerGrouping: 'date', viewOverrides: {} });
-    useViewStore.setState({ views: [], activeViewId: null });
+    useViewStore.setState({ views: [], activeViewId: null, loading: false, pickerMembers: null });
     useFieldStore.setState({ fields: {}, byRow: {} });
+  });
+
+  // The open thread is re-read only from a folder's own threads. Inside a
+  // saved view (its rows not yet shown, or shown as search results) the
+  // folder's threads say nothing about it, and re-reading from them could add
+  // or drop members ("hide view mail" leaves held mail out of the folder).
+  it('never re-reads the open thread from the folder behind a saved view', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    useMailStore.getState().syncSelectedThread.mockClear();
+    await mount({ def: {} });
+    expect(useMailStore.getState().syncSelectedThread).not.toHaveBeenCalled();
+    cleanup();
+    await mount();
+    expect(useMailStore.getState().syncSelectedThread).toHaveBeenCalled();
+  });
+
+  // Opening a view is a daemon round trip. While it ran, the list kept the
+  // folder behind the view on screen under the view's name: its rows, its
+  // count, its date range and its vault share, with no sign anything was
+  // still coming. Both surfaces, since a grouped view opens in the explorer.
+  for (const [surface, def] of [['list', {}], ['explorer', { group: 'sender' }]]) {
+    it(`a view still running shows the skeleton in the ${surface}, never the folder behind it`, async () => {
+      const { container } = await mount({ def });
+      const { useViewStore } = await import('../../stores/viewStore');
+      act(() => { useViewStore.setState({ loading: true }); });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-skeleton"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="email-row"]')).toBeNull();
+      expect(container.querySelector('[data-testid="explorer-view"]')).toBeNull();
+      expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('');
+      expect(container.querySelector('.mail-list-date-range')).toBeNull();
+      expect(container.querySelector('[data-testid="email-list-vault-share"]')).toBeNull();
+
+      act(() => { useViewStore.setState({ loading: false }); });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-skeleton"]')).toBeNull();
+    });
+  }
+
+  // Once the view's rows landed the count still read the folder's total
+  // ("76 of 4,094 emails"), a claim about the folder under the view's name.
+  it('counts the view’s own mail, not the folder behind it', async () => {
+    const { container } = await mount({ def: {} });
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { useViewStore } = await import('../../stores/viewStore');
+    const search = useSearchStore.getState();
+    try {
+      Object.assign(search, { searchActive: true, searchResults: makeEmails(3) });
+      act(() => {
+        useMailStore.setState({ totalEmails: 4094 });
+        useViewStore.setState({ counts: { v1: 3 } });
+      });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('3 emails');
+    } finally {
+      Object.assign(search, { searchActive: false, searchResults: [] });
+      useViewStore.setState({ counts: {} });
+    }
   });
 
   it('renders the explorer surface with the view’s grouping while the list mode is still “list”', async () => {
@@ -2405,7 +2708,7 @@ describe('shift-click range selection', () => {
   });
 
   it('with no box ticked yet, ranges from the open message', async () => {
-    const { boxes, setEmailsSelected } = await setup({ selectedEmailId: 1 });
+    const { boxes, setEmailsSelected } = await setup({ selectedEmailId: 'acc1:INBOX:1' });
     fireEvent.click(boxes[3], { shiftKey: true });
     expect(uids(setEmailsSelected.mock.calls[0])).toEqual([1, 2, 3, 4]);
   });
@@ -2461,5 +2764,524 @@ describe('rows that join the list fade in', () => {
     const { container, rerender } = await paint([]);
     await paint([1, 2], rerender);
     expect(appearing(container).sort()).toEqual(['1', '2']);
+  });
+});
+
+// "Hide view mail": a toolbar switch for the setting, and the header total
+// that leaves out what the switch hides. The rows are filtered upstream
+// (rowVisibility); the count is the server's total less what the daemon says
+// the saved views hold, and never fewer than the rows on screen.
+describe('the hide view mail toggle', () => {
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  const toggle = container => container.querySelector('[data-testid="hide-view-mail-toggle"]');
+  const count = () => screen.getByTestId('email-list-count').textContent;
+
+  const mount = async ({
+    views = [{ id: 'v1', name: 'Saved', def: {} }], activeViewId = null, hideViewMail = false, hideViewMailViews = ['v1'], hideViewMailByMailbox = {},
+    hideViewMailByAccount = {}, pickerMembers = null, accounts = [{ id: 'acc1', email: 'me@test.com' }],
+    totalEmails = 2, sortedEmails = makeEmails(2), emails, activeMailbox = 'INBOX', mailboxScope = null,
+    unifiedInbox = false, hiddenByMailbox = null, keys = null,
+  } = {}) => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { useViewStore } = await import('../../stores/viewStore');
+    const { useViewHideStore } = await import('../../stores/viewHideStore');
+    useMailStore.setState({
+      sortedEmails, totalEmails, emails: emails ?? sortedEmails, activeMailbox, activeAccountId: 'acc1', mailboxScope, unifiedInbox, accounts,
+      unreadOnly: false, selectedEmailIds: new Set(), selectedThread: null,
+    });
+    useSettingsStore.setState({ emailListView: 'list', emailListGrouping: 'chronological', viewOverrides: {}, hideViewMail, hideViewMailViews, hideViewMailByMailbox, hideViewMailByAccount });
+    useViewStore.setState({ views, activeViewId, loadPickerMembers: vi.fn(async () => pickerMembers) });
+    useViewHideStore.setState({ keys, hiddenByMailbox, unreadByMailbox: null });
+    const { EmailList } = await import('../EmailList.jsx');
+    const utils = render(React.createElement(EmailList.type));
+    await settle();
+    return utils;
+  };
+
+  afterEach(async () => {
+    cleanup();
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { useViewStore } = await import('../../stores/viewStore');
+    const { useViewHideStore } = await import('../../stores/viewHideStore');
+    useMailStore.setState({ sortedEmails: mockEmails, totalEmails: 500, emails: undefined, activeMailbox: 'INBOX', mailboxScope: null, unifiedInbox: false, accounts: [{ id: 'acc1', email: 'me@test.com' }] });
+    useSettingsStore.setState({ emailListView: 'list', hideViewMail: false, hideViewMailViews: null, hideViewMailByMailbox: {}, hideViewMailByAccount: {}, viewOverrides: {} });
+    useSettingsStore.getState().setHideViewMailForAccount.mockClear();
+    useSettingsStore.getState().setHideViewMail.mockClear();
+    useSettingsStore.getState().setHideViewMailViews.mockClear();
+    useSettingsStore.getState().setHideViewMailForMailbox.mockClear();
+    useViewStore.setState({ views: [], activeViewId: null, loading: false, pickerMembers: null });
+    useViewHideStore.setState({ keys: null, hiddenByMailbox: null, unreadByMailbox: null });
+  });
+
+  it('turns the setting on and off, and says which it is', async () => {
+    const { container } = await mount();
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    expect(toggle(container).getAttribute('aria-pressed')).toBe('false');
+    expect(toggle(container).classList.contains('is-active')).toBe(false);
+    // Icon-only at every width: the words are its name and its tooltip, so
+    // the toolbar's labelled budget never has to fit the longest locale's.
+    expect(toggle(container).querySelector('.mail-toolbar-label')).toBeNull();
+    expect(toggle(container).textContent).toBe('');
+    expect(toggle(container).getAttribute('aria-label')).toBe('Hide view mail');
+    expect(toggle(container).getAttribute('title')).toBe('Hide mail your views already hold');
+    fireEvent.click(toggle(container));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMail).toHaveBeenLastCalledWith(true);
+    expect(toggle(container).getAttribute('aria-pressed')).toBe('true');
+    expect(toggle(container).classList.contains('is-active')).toBe(true);
+    expect(toggle(container).getAttribute('title')).toBe('Showing folders without mail your views hold');
+    fireEvent.click(toggle(container));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMail).toHaveBeenLastCalledWith(false);
+    expect(toggle(container).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('sits before the list/explorer switch, which stays last', async () => {
+    const { container } = await mount();
+    expect(container.querySelector('[data-testid="hide-view-mail-split"]').nextElementSibling.classList.contains('mail-list-view-switch')).toBe(true);
+  });
+
+  const config = container => container.querySelector('[data-testid="hide-view-mail-config"]');
+  const picks = () => [...document.querySelectorAll('[data-testid="hide-view-mail-pick"]')];
+  const pick = id => picks().find(button => button.dataset.viewId === id);
+  const TWO = [{ id: 'v1', name: 'Saved', def: {} }, { id: 'v2', name: 'Bills', def: {} }];
+
+  it('never picked: one button, and it opens the picker instead of hiding', async () => {
+    const { container } = await mount({ hideViewMailViews: null, views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    expect(toggle(container)).toBeNull();
+    expect(config(container).getAttribute('aria-label')).toBe('Hide view mail');
+    fireEvent.click(config(container));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMail).not.toHaveBeenCalled();
+    expect(screen.getByTestId('hide-view-mail-modal')).toBeTruthy();
+    expect(picks().map(button => button.textContent)).toEqual(['Saved', 'Bills']);
+    expect(picks().map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+  });
+
+  it('OK keeps the picked views and turns the hide on; after that the button is split', async () => {
+    const { container } = await mount({ hideViewMailViews: null, views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    fireEvent.click(pick('v2'));
+    expect(pick('v2').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailViews).toHaveBeenLastCalledWith(['v2']);
+    expect(useSettingsStore.getState().setHideViewMail).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByTestId('hide-view-mail-modal')).toBeNull();
+    expect(toggle(container).getAttribute('aria-pressed')).toBe('true');
+    expect(config(container)).not.toBeNull();
+    expect(config(container).getAttribute('title')).toBe('Choose which views to hide');
+  });
+
+  it('Cancel changes nothing, and the picker reopens on what was saved', async () => {
+    const { container } = await mount({ hideViewMailViews: ['v1'], views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    expect(pick('v1').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(pick('v1'));
+    fireEvent.click(pick('v2'));
+    fireEvent.click(screen.getByText('Cancel'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailViews).not.toHaveBeenCalled();
+    fireEvent.click(config(container));
+    await settle();
+    expect(picks().map(button => button.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+  });
+
+  it('OK with nothing picked turns the hide off and leaves the switch inactive', async () => {
+    const { container } = await mount({ hideViewMailViews: ['v1'], hideViewMail: true, views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    fireEvent.click(pick('v1'));
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailViews).toHaveBeenLastCalledWith([]);
+    expect(useSettingsStore.getState().setHideViewMail).toHaveBeenLastCalledWith(false);
+    expect(toggle(container).disabled).toBe(true);
+    expect(toggle(container).getAttribute('title')).toBe('Pick a view to hide first');
+  });
+
+  // Views made in the Settings window (or by the daemon) since this window
+  // loaded its list must be pickable: opening the picker asks again.
+  it('the picker asks for the views again when it opens', async () => {
+    const { container } = await mount({ hideViewMailViews: null });
+    const { useViewStore } = await import('../../stores/viewStore');
+    const original = useViewStore.getState().loadViews;
+    useViewStore.setState({ loadViews: vi.fn(async () => useViewStore.setState({ views: TWO })) });
+    try {
+      fireEvent.click(config(container));
+      await settle();
+      expect(useViewStore.getState().loadViews).toHaveBeenCalledTimes(1);
+      expect(picks().map(button => button.dataset.viewId)).toEqual(['v1', 'v2']);
+    } finally {
+      useViewStore.setState({ loadViews: original });
+    }
+  });
+
+  // A picked view that was deleted since holds nothing: it does not count.
+  it('a pick of only deleted views leaves the switch inactive', async () => {
+    const { container } = await mount({ hideViewMailViews: ['gone'] });
+    expect(toggle(container).disabled).toBe(true);
+    expect(config(container).disabled).toBe(false);
+  });
+
+  const selectAll = () => screen.getByTestId('hide-view-mail-all');
+  const scopeAll = () => screen.queryByRole('radio', { name: 'All accounts' });
+  const scopeAccount = () => screen.queryByRole('radio', { name: 'me@test.com' });
+  const scopeFolder = () => screen.queryByRole('radio', { name: 'Only INBOX' });
+  const pressed = () => picks().map(button => button.getAttribute('aria-pressed'));
+
+  it('Select all picks every view, and then clears them all', async () => {
+    const { container } = await mount({ hideViewMailViews: null, views: TWO });
+    fireEvent.click(config(container));
+    await settle();
+    expect(selectAll().textContent).toBe('Select all');
+    fireEvent.click(pick('v1'));
+    fireEvent.click(selectAll());
+    expect(pressed()).toEqual(['true', 'true']);
+    expect(selectAll().textContent).toBe('Clear all');
+    fireEvent.click(selectAll());
+    expect(pressed()).toEqual(['false', 'false']);
+    expect(selectAll().textContent).toBe('Select all');
+  });
+
+  it('a pick for this folder alone keeps the all-folders pick and turns the hide on', async () => {
+    const { container } = await mount({ hideViewMailViews: ['v1'], views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    expect(scopeAll().getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(scopeFolder());
+    expect(scopeFolder().getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Mail any picked view holds is left out of INBOX.')).toBeTruthy();
+    // A folder with no pick of its own starts on the all-folders pick.
+    expect(pressed()).toEqual(['true', 'false']);
+    fireEvent.click(pick('v1'));
+    fireEvent.click(pick('v2'));
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailForMailbox).toHaveBeenLastCalledWith('acc1', 'INBOX', ['v2']);
+    expect(useSettingsStore.getState().hideViewMailViews).toEqual(['v1']);
+    expect(useSettingsStore.getState().setHideViewMail).toHaveBeenLastCalledWith(true);
+  });
+
+  it('a folder with its own pick opens on it, and can go back to the all-folders pick', async () => {
+    const { container } = await mount({ hideViewMailViews: ['v1'], hideViewMailByMailbox: { acc1: { INBOX: [] } }, views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    expect(scopeFolder().getAttribute('aria-checked')).toBe('true');
+    expect(pressed()).toEqual(['false', 'false']);
+    fireEvent.click(screen.getByTestId('hide-view-mail-follow-default'));
+    expect(pressed()).toEqual(['true', 'false']);
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailForMailbox).toHaveBeenLastCalledWith('acc1', 'INBOX', null);
+    expect(useSettingsStore.getState().hideViewMailByMailbox.acc1).toEqual({});
+  });
+
+  it('emptying one folder\'s pick leaves the hide on for the others', async () => {
+    const { container } = await mount({ hideViewMailViews: ['v1'], hideViewMail: true, views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    fireEvent.click(scopeFolder());
+    fireEvent.click(pick('v1'));
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailForMailbox).toHaveBeenLastCalledWith('acc1', 'INBOX', []);
+    expect(useSettingsStore.getState().setHideViewMail).not.toHaveBeenCalledWith(false);
+    expect(useSettingsStore.getState().hideViewMail).toBe(true);
+  });
+
+  it('a pick that only some folder holds still makes the switch live', async () => {
+    const { container } = await mount({ hideViewMailViews: [], hideViewMailByMailbox: { acc1: { Work: ['v1'] } } });
+    expect(toggle(container).disabled).toBe(false);
+  });
+
+  it('offers no folder or account pick in the unified inbox, and no folder pick over a folder branch', async () => {
+    const first = await mount({ unifiedInbox: true, views: TWO });
+    fireEvent.click(config(first.container));
+    await settle();
+    expect(scopeFolder()).toBeNull();
+    expect(scopeAll()).toBeNull();
+    cleanup();
+    const second = await mount({ mailboxScope: { paths: ['Work', 'Work/Bills'] }, activeMailbox: 'Work', views: TWO });
+    fireEvent.click(config(second.container));
+    await settle();
+    // A branch is one account: its account pick is on offer, a folder's is not.
+    expect(screen.queryByRole('radio', { name: /^Only / })).toBeNull();
+    expect(scopeAccount()).not.toBeNull();
+  });
+
+  const counts = () => picks().map(button => button.querySelector('[data-testid="hide-view-mail-pick-count"]')?.textContent ?? null);
+  const summary = () => screen.queryByTestId('hide-view-mail-summary');
+
+  it('each view shows its mail in the scope, and one with none in this folder cannot be picked there', async () => {
+    const { container } = await mount({ views: TWO, pickerMembers: { v1: { acc1: { INBOX: [1, 2], Work: [7] } }, v2: { acc1: { Work: [5] } } } });
+    fireEvent.click(config(container));
+    await settle();
+    expect(counts()).toEqual(['3', '1']);
+    expect(picks().map(button => button.disabled)).toEqual([false, false]);
+    fireEvent.click(scopeFolder());
+    expect(counts()).toEqual(['2', '0']);
+    expect(pick('v2').disabled).toBe(true);
+    expect(pick('v2').getAttribute('title')).toBe('No mail from this view in INBOX');
+    expect(pick('v1').disabled).toBe(false);
+  });
+
+  it('opens with the last numbers at once, and swaps in the fresh ones when they come', async () => {
+    let answer;
+    const { container } = await mount({ views: TWO });
+    const { useViewStore } = await import('../../stores/viewStore');
+    useViewStore.setState({
+      pickerMembers: { v1: { acc1: { INBOX: [1] } } },
+      loadPickerMembers: vi.fn(() => new Promise(resolve => { answer = resolve; })),
+    });
+    fireEvent.click(config(container));
+    expect(counts()).toEqual(['1', '0']);
+    await act(async () => { answer({ v1: { acc1: { INBOX: [1, 2] } }, v2: { acc1: { INBOX: [3] } } }); });
+    expect(counts()).toEqual(['2', '1']);
+  });
+
+  it('the folder tab is off, with a note, when no view holds mail in this folder', async () => {
+    const { container } = await mount({ views: TWO, pickerMembers: { v2: { acc1: { Work: [5] } } } });
+    fireEvent.click(config(container));
+    await settle();
+    expect(scopeFolder().disabled).toBe(true);
+    expect(screen.getByTestId('hide-view-mail-scope-note').textContent).toBe('No view holds mail in INBOX');
+    expect(scopeAccount().disabled).toBe(false);
+  });
+
+  it('an account pick keeps the all-accounts pick, and the folder starts from it', async () => {
+    const { container } = await mount({ hideViewMailViews: ['v1'], views: TWO });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    fireEvent.click(config(container));
+    await settle();
+    fireEvent.click(scopeAccount());
+    expect(scopeAccount().getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Mail any picked view holds is left out of every folder in me@test.com.')).toBeTruthy();
+    expect(pressed()).toEqual(['true', 'false']);
+    fireEvent.click(pick('v1'));
+    fireEvent.click(pick('v2'));
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailForAccount).toHaveBeenLastCalledWith('acc1', ['v2']);
+    expect(useSettingsStore.getState().hideViewMailViews).toEqual(['v1']);
+    expect(useSettingsStore.getState().setHideViewMail).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(config(container));
+    await settle();
+    expect(scopeAccount().getAttribute('aria-checked')).toBe('true');
+    expect(pressed()).toEqual(['false', 'true']);
+    fireEvent.click(scopeFolder());
+    expect(pressed()).toEqual(['false', 'true']);
+    fireEvent.click(scopeAccount());
+    fireEvent.click(screen.getByTestId('hide-view-mail-follow-default'));
+    expect(pressed()).toEqual(['true', 'false']);
+    fireEvent.click(screen.getByTestId('hide-view-mail-ok'));
+    await settle();
+    expect(useSettingsStore.getState().setHideViewMailForAccount).toHaveBeenLastCalledWith('acc1', null);
+  });
+
+  it('says which accounts the picks hide mail in, and how much, as you pick', async () => {
+    const { container } = await mount({
+      views: TWO, hideViewMailViews: ['v1', 'v2'],
+      accounts: [{ id: 'acc1', email: 'me@test.com' }, { id: 'acc2', email: 'two@test.com', name: 'Second' }],
+      pickerMembers: { v1: { acc1: { INBOX: [1, 2], Work: [7] }, acc2: { INBOX: [9] } }, v2: { acc1: { INBOX: [2, 3] } } },
+    });
+    fireEvent.click(config(container));
+    await settle();
+    expect(summary().textContent).toBe('Hides mail in 2 accounts');
+    expect(summary().getAttribute('title')).toBe('me@test.com: 4\nSecond: 1');
+    // INBOX alone stops hiding v2's mail: 1, 2 and Work's 7 are left.
+    fireEvent.click(scopeFolder());
+    fireEvent.click(pick('v2'));
+    expect(summary().getAttribute('title')).toBe('me@test.com: 3\nSecond: 1');
+    fireEvent.click(scopeAll());
+    fireEvent.click(selectAll());
+    expect(summary().textContent).toBe('Hides mail in 1 account');
+    expect(summary().getAttribute('title')).toBe('me@test.com: 2');
+  });
+
+  it('shows no summary or numbers while they are unknown', async () => {
+    const { container } = await mount({ views: TWO });
+    fireEvent.click(config(container));
+    await settle();
+    expect(summary()).toBeNull();
+    expect(counts()).toEqual([null, null]);
+  });
+
+  it('is not offered inside a view', async () => {
+    const { container } = await mount({ activeViewId: 'v1' });
+    expect(toggle(container)).toBeNull();
+  });
+
+  // The view's row may not be loaded yet: an open view id is enough to be
+  // inside one, for the button and for the header total alike.
+  it('is not offered, and subtracts nothing, while a view id is open whose view is not loaded', async () => {
+    const { container } = await mount({
+      activeViewId: 'not-loaded', hideViewMail: true, totalEmails: 2000, hiddenByMailbox: { 'acc1|INBOX': 2 },
+    });
+    expect(toggle(container)).toBeNull();
+    expect(count()).toBe('2 of 2,000 emails');
+  });
+
+  it('is not offered when there are no views to hold anything', async () => {
+    const { container } = await mount({ views: [] });
+    expect(toggle(container)).toBeNull();
+  });
+
+  it('counts a folder without the mail the views hold there', async () => {
+    await mount({ hideViewMail: true, totalEmails: 2000, hiddenByMailbox: { 'acc1|INBOX': 2, 'acc1|Work': 7 } });
+    expect(count()).toBe('2 of 1,998 emails');
+  });
+
+  it('counts the whole folder with the switch off, whatever the views hold', async () => {
+    await mount({ hideViewMail: false, totalEmails: 2000, hiddenByMailbox: { 'acc1|INBOX': 2 } });
+    expect(count()).toBe('2 of 2,000 emails');
+  });
+
+  it('subtracts nothing while the membership is unknown', async () => {
+    await mount({ hideViewMail: true, totalEmails: 2000, hiddenByMailbox: null });
+    expect(count()).toBe('2 of 2,000 emails');
+  });
+
+  it('never counts fewer than the rows on screen', async () => {
+    await mount({ hideViewMail: true, totalEmails: 5, hiddenByMailbox: { 'acc1|INBOX': 10 } });
+    expect(count()).toBe('2 emails');
+  });
+
+  it('counts a folder branch without what the views hold in each of its folders', async () => {
+    await mount({
+      hideViewMail: true, totalEmails: 300, activeMailbox: 'Projects',
+      mailboxScope: { root: 'Projects', paths: ['Projects', 'Projects/A'] },
+      hiddenByMailbox: { 'acc1|Projects': 3, 'acc1|Projects/A': 4, 'acc1|INBOX': 50 },
+    });
+    expect(count()).toBe('2 of 293 emails');
+  });
+
+  it('in All Inboxes, counts the loaded rows the views hold off the total', async () => {
+    const row = (uid, account) => ({ ...makeEmails(1)[0], uid, subject: `u${uid}${account}`, _accountId: account, _mailbox: 'INBOX' });
+    const loaded = [row(1, 'acc1'), row(2, 'acc1'), row(1, 'acc2'), row(3, 'acc2')];
+    await mount({
+      hideViewMail: true, totalEmails: 100, activeMailbox: 'UNIFIED',
+      emails: loaded, sortedEmails: [loaded[0], loaded[3]],
+      // acc1|Work|9 is held but never loaded here, so it cannot be counted off.
+      keys: new Set(['acc1|INBOX|2', 'acc2|INBOX|1', 'acc1|Work|9']),
+      hiddenByMailbox: { 'acc1|INBOX': 40, 'acc2|INBOX': 40 },
+    });
+    expect(count()).toBe('2 of 98 emails');
+  });
+
+  it('reads a unified store as spanning even when its mailbox names a folder', async () => {
+    const row = (uid, account) => ({ ...makeEmails(1)[0], uid, subject: `u${uid}${account}`, _accountId: account, _mailbox: 'INBOX' });
+    const loaded = [row(1, 'acc1'), row(1, 'acc2')];
+    await mount({
+      hideViewMail: true, totalEmails: 50, activeMailbox: 'INBOX', unifiedInbox: true,
+      emails: loaded, sortedEmails: [loaded[0]],
+      keys: new Set(['acc2|INBOX|1']),
+      // One account's folder count must not be taken off a cross-account total.
+      hiddenByMailbox: { 'acc1|INBOX': 30 },
+    });
+    expect(count()).toBe('1 of 49 emails');
+  });
+
+  it('calls a folder whose shown rows are all loaded complete, not "loaded"', async () => {
+    await mount({ hideViewMail: true, totalEmails: 4, hiddenByMailbox: { 'acc1|INBOX': 2 } });
+    expect(count()).toBe('2 emails');
+    expect(screen.getByTestId('email-list-vault-share').textContent).toBe('In your vault: 0 of 2');
+  });
+
+  it('leaves a search alone: its rows are not hidden, so neither is its count', async () => {
+    const { useSearchStore } = await import('../../stores/searchStore');
+    Object.assign(useSearchStore.getState(), { searchActive: true, searchResults: makeEmails(2) });
+    try {
+      await mount({ hideViewMail: true, totalEmails: 2000, hiddenByMailbox: { 'acc1|INBOX': 2 } });
+      expect(count()).toBe('2 of 2,000 emails');
+    } finally {
+      Object.assign(useSearchStore.getState(), { searchActive: false, searchResults: [] });
+    }
+  });
+});
+
+// The list used to repaint every visible row on every re-derivation: a row
+// took `derivedFrom={displayEmails}`, a fresh array each time, so a flag flip
+// on one message (or a sync batch landing) re-rendered all of them and the
+// list read as constantly reloading. A row now repaints only when what it
+// paints changed.
+describe('a change to one message repaints that row only', () => {
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  const rows = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      uid: i + 1,
+      subject: `Email ${i + 1}`,
+      from: [{ address: `sender${i}@test.com`, name: `Sender ${i}` }],
+      to: [{ address: 'me@test.com' }],
+      date: new Date(2024, 0, 1, 0, 0, i).toISOString(),
+      flags: ['\\Seen'],
+      source: 'server',
+      isArchived: false,
+    }));
+
+  const mount = async (list) => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    useMailStore.setState({
+      activeMailbox: 'INBOX',
+      unifiedInbox: false,
+      sortedEmails: list,
+      totalEmails: list.length,
+      getChatEmails: () => useMailStore.getState().sortedEmails,
+    });
+    const { EmailList } = await import('../EmailList.jsx');
+    const view = render(React.createElement(EmailList.type));
+    await settle();
+    return { useMailStore, view, EmailList };
+  };
+
+  it('does not repaint its neighbours when one flag flips', async () => {
+    const list = rows(5);
+    const { useMailStore, view, EmailList } = await mount(list);
+    stateIconRenders.length = 0;
+
+    const next = [...list];
+    next[2] = { ...list[2], flags: [] };
+    useMailStore.setState({ sortedEmails: next, _flagSeq: useMailStore.getState()._flagSeq + 1 });
+    view.rerender(React.createElement(EmailList.type));
+    await settle();
+
+    expect([...new Set(stateIconRenders)]).toEqual([3]);
+  });
+
+  it('repaints nothing when a re-derivation hands back the same rows', async () => {
+    const list = rows(5);
+    const { useMailStore, view, EmailList } = await mount(list);
+    stateIconRenders.length = 0;
+
+    useMailStore.setState({ sortedEmails: [...list] });
+    view.rerender(React.createElement(EmailList.type));
+    await settle();
+
+    expect(stateIconRenders).toEqual([]);
+  });
+
+  it('paints only the row that arrived', async () => {
+    const list = rows(5);
+    const { useMailStore, view, EmailList } = await mount(list);
+    stateIconRenders.length = 0;
+
+    const arrived = { ...rows(6)[5], uid: 99, date: new Date(2024, 5, 1).toISOString() };
+    useMailStore.setState({ sortedEmails: [arrived, ...list], totalEmails: 6 });
+    view.rerender(React.createElement(EmailList.type));
+    await settle();
+
+    expect([...new Set(stateIconRenders)]).toEqual([99]);
   });
 });

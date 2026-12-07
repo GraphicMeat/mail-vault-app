@@ -1,6 +1,6 @@
 use crate::handlers::common::vault_root;
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use futures::{stream, Stream, StreamExt};
 use mailvault_core::search_index::{
     self as core_search,
@@ -270,6 +270,21 @@ pub(crate) async fn route(
                     ))
                 }
             };
+            // One search at a time: the box shows only the newest, so an older
+            // run still reading folders is retired here, whether or not the
+            // app's own cancel has reached the daemon yet.
+            let older = state
+                .search_runs
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .values()
+                .filter(|run| !Arc::ptr_eq(run, &guard.run))
+                .cloned()
+                .collect::<Vec<_>>();
+            for run in older {
+                let _publish = run.publish.lock().unwrap_or_else(|p| p.into_inner());
+                run.cancelled.store(true, Ordering::SeqCst);
+            }
             let response =
                 RpcResponse::success(id, json!({"started":true,"searchId":request.search_id}));
             tokio::spawn(run_search(Arc::clone(state), request, guard));
@@ -350,7 +365,20 @@ fn emit_progress(state: &DaemonState, run: &SearchRun, mut frame: MailSearchProg
     }
 }
 
-async fn run_search(state: Arc<DaemonState>, request: MailSearchStart, guard: SearchRunGuard) {
+async fn run_search(state: Arc<DaemonState>, mut request: MailSearchStart, guard: SearchRunGuard) {
+    // The app sends the folders of only the accounts it showed lately; the
+    // daemon's cached folder list names the rest, or their server mail would
+    // read as local-only.
+    for target in &mut request.targets {
+        if let Some(listing) = cached_folder_listing(&state, &target.account_id) {
+            let mut account = mailvault_core::view_eval::ViewAccount {
+                known_mailboxes: std::mem::take(&mut target.known_mailboxes),
+                ..Default::default()
+            };
+            account.fill_from_listing(&listing);
+            target.known_mailboxes = account.known_mailboxes;
+        }
+    }
     let run = Arc::clone(&guard.run);
     let started = Instant::now();
     let local_enabled = !request.targets.is_empty() && request.location != SearchLocation::Server;
@@ -520,9 +548,7 @@ async fn run_local_lane(
                 return Err("cancelled".into());
             }
             let root = vault_root(&snapshot_state)?;
-            let custody = crate::custody::with_conn(&snapshot_state, |conn| {
-                mailvault_core::custody::entries::entries_for_account(conn, &snapshot_account_id)
-            })
+            let custody = crate::custody::read_account_entries(&snapshot_state, &snapshot_account_id)
             .map(custody_by_vault_uid)
             .unwrap_or_default();
             let (mut selected_dirs, on_disk_error) = if needs_disk_dirs {
@@ -896,30 +922,75 @@ async fn run_local_lane(
                         .iter()
                         .map(|summary| summary.uid)
                         .collect::<Vec<_>>();
-                    let emails = vault_files::read_light_batch_on_disk(
+                    // Read state is the header cache's where it has a row (the file
+                    // name lags a change made elsewhere). A search that filters on it
+                    // judges every message by it; any other stamps the rows it keeps.
+                    // Custody closed: the names stand.
+                    let filters_on_read_state = request.unread.is_some();
+                    let server_state = if filters_on_read_state {
+                        server_read_states(&state_for_blocking, &folder_for_blocking.account_id, &folder_for_blocking.vault_dir, &uids)
+                    } else {
+                        HashMap::new()
+                    };
+                    // One message at a time, so a cancelled search stops within
+                    // a message and a folder is never held in memory whole.
+                    let mut rows = Vec::new();
+                    let mut failed = None;
+                    vault_files::for_each_light_on_disk(
                         &root,
                         &folder_for_blocking.account_id,
                         &folder_for_blocking.mailbox,
                         &uids,
+                        |email| {
+                            if run_for_blocking.is_cancelled() {
+                                failed = Some("cancelled".to_string());
+                                return false;
+                            }
+                            let Some(mut email) = email else { return true };
+                            if let Some(state) = server_state.get(&email.uid).filter(|state| state.applies_to(email.message_id.as_deref())) {
+                                crate::search_index::with_read_state(&mut email.flags, state.seen);
+                            }
+                            if !matches_local_row(&email, &request) {
+                                return true;
+                            }
+                            match serde_json::to_value(email) {
+                                Ok(mut row) => {
+                                    stamp_local_row(
+                                        &mut row,
+                                        &folder_for_blocking.account_id,
+                                        &folder_for_blocking.vault_dir,
+                                        &request
+                                            .targets
+                                            .iter()
+                                            .find(|t| t.account_id == folder_for_blocking.account_id)
+                                            .map(|t| t.known_mailboxes.as_slice())
+                                            .unwrap_or(&[]),
+                                        folder_for_blocking.local_only,
+                                        &folder_for_blocking.custody,
+                                    );
+                                    rows.push(row);
+                                    true
+                                }
+                                Err(error) => {
+                                    failed = Some(error.to_string());
+                                    false
+                                }
+                            }
+                        },
                     );
-                    let mut rows = Vec::new();
-                    for email in emails.into_iter().flatten() {
-                        if matches_local_row(&email, &request) {
-                            let mut row = serde_json::to_value(email).map_err(|e| e.to_string())?;
-                            stamp_local_row(
-                                &mut row,
-                                &folder_for_blocking.account_id,
-                                &folder_for_blocking.vault_dir,
-                                &request
-                                    .targets
-                                    .iter()
-                                    .find(|t| t.account_id == folder_for_blocking.account_id)
-                                    .map(|t| t.known_mailboxes.as_slice())
-                                    .unwrap_or(&[]),
-                                folder_for_blocking.local_only,
-                                &folder_for_blocking.custody,
-                            );
-                            rows.push(row);
+                    if let Some(error) = failed {
+                        return Err(error);
+                    }
+                    if !filters_on_read_state && !rows.is_empty() {
+                        let kept: Vec<u32> = rows.iter().filter_map(|row| row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok())).collect();
+                        let states = server_read_states(&state_for_blocking, &folder_for_blocking.account_id, &folder_for_blocking.vault_dir, &kept);
+                        for row in &mut rows {
+                            let state = row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()).and_then(|uid| states.get(&uid));
+                            if let Some(state) = state.filter(|state| state.applies_to(row.get("messageId").and_then(Value::as_str))) {
+                                let mut flags: Vec<String> = row.get("flags").and_then(Value::as_array).map(|flags| flags.iter().filter_map(|f| f.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+                                crate::search_index::with_read_state(&mut flags, state.seen);
+                                row["flags"] = json!(flags);
+                            }
                         }
                     }
                     Ok((rows, uids.len() as u64))
@@ -1047,48 +1118,61 @@ async fn run_server_lane(
                     return None;
                 }
                 let account_id = job.account_id.clone();
-                let result = state
-                    .imap_pool
-                    .run_read(&job.account, false, |mut session| {
-                        let account_id = account_id.clone();
-                        let mailbox = job.mailbox.clone();
-                        let query = query.clone();
-                        let filters = filters.clone();
-                        let to = to.clone();
-                        let exclude = exclude.clone();
-                        async move {
-                            let search = mailvault_core::imap::ServerSearch {
-                                query: nonempty(&query),
-                                from: filters.from.as_deref(),
-                                to: to.as_deref(),
-                                since: filters.since.as_deref(),
-                                before: filters.before.as_deref(),
-                                unseen,
-                                exclude: &exclude,
-                                ..Default::default()
-                            };
-                            let (emails, _, exists) = mailvault_core::imap::search_emails_counted(&mut session, &mailbox, &search)
-                                .await
-                                .map_err(|error| format!("Failed to search emails: {error}"))?;
-                            let mut rows = Vec::new();
-                            for email in emails {
-                                if has_attachments && !email.has_attachments {
-                                    continue;
-                                }
-                                let mut row = serde_json::to_value(email)
-                                    .map_err(|error| error.to_string())?;
-                                if let Some(object) = row.as_object_mut() {
-                                    object.insert("_accountId".into(), account_id.clone().into());
-                                    object.insert("_mailbox".into(), mailbox.clone().into());
-                                    object.insert("isLocal".into(), false.into());
-                                    object.insert("source".into(), "server-search".into());
-                                }
-                                rows.push(row);
+                // A JMAP account: `Email/query` over its session, never IMAP.
+                let result = if job.account.uses_jmap() {
+                    let search = mailvault_core::imap::ServerSearch {
+                        query: nonempty(&query),
+                        from: filters.from.as_deref(),
+                        to: to.as_deref(),
+                        since: filters.since.as_deref(),
+                        before: filters.before.as_deref(),
+                        unseen,
+                        exclude: &exclude,
+                        ..Default::default()
+                    };
+                    crate::handlers::jmap_bridge::server_search(&state, &job.account, &account_id, &job.mailbox, &search)
+                        .await
+                        .map_err(|error| format!("Failed to search emails: {error}"))
+                        .and_then(|(emails, exists, identity)| {
+                            let mut rows = server_rows(emails, &account_id, &job.mailbox, has_attachments)?;
+                            for row in &mut rows { row["_nativeIdentity"] = json!(identity); }
+                            mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &job.mailbox, Some(&identity));
+                            Ok((rows, u64::from(exists)))
+                        })
+                } else {
+                    state
+                        .imap_pool
+                        .run_read(&job.account, false, |mut session| {
+                            let account_id = account_id.clone();
+                            let mailbox = job.mailbox.clone();
+                            let query = query.clone();
+                            let filters = filters.clone();
+                            let to = to.clone();
+                            let exclude = exclude.clone();
+                            let config = job.account.clone();
+                            async move {
+                                let search = mailvault_core::imap::ServerSearch {
+                                    query: nonempty(&query),
+                                    from: filters.from.as_deref(),
+                                    to: to.as_deref(),
+                                    since: filters.since.as_deref(),
+                                    before: filters.before.as_deref(),
+                                    unseen,
+                                    exclude: &exclude,
+                                    ..Default::default()
+                                };
+                                let ((emails, _, exists), validity) = mailvault_core::imap::search_emails_bound(&mut session, &mailbox, &search)
+                                    .await
+                                    .map_err(|error| format!("Failed to search emails: {error}"))?;
+                                let mut rows = server_rows(emails, &account_id, &mailbox, has_attachments)?;
+                                let identity = mailvault_core::imap::NativeHeaderIdentity::new(&config, &account_id, &mailbox, validity);
+                                for row in &mut rows { row["_nativeIdentity"] = json!(identity); }
+                                mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &mailbox, Some(&identity));
+                                Ok(((rows, u64::from(exists)), session, Some(mailbox)))
                             }
-                            Ok(((rows, u64::from(exists)), session, Some(mailbox)))
-                        }
-                    })
-                    .await;
+                        })
+                        .await
+                };
                 Some(ServerMailboxOutcome { job, result })
             }
         }
@@ -1142,6 +1226,32 @@ async fn run_server_lane(
     report
 }
 
+/// One server lane folder's matches as the rows the search screen lists,
+/// IMAP or JMAP alike: each labelled with its account and folder, as server
+/// rows, without the ones the attachment filter leaves out.
+fn server_rows(
+    emails: Vec<mailvault_core::imap::EmailHeader>,
+    account_id: &str,
+    mailbox: &str,
+    has_attachments: bool,
+) -> Result<Vec<Value>, String> {
+    let mut rows = Vec::new();
+    for email in emails {
+        if has_attachments && !email.has_attachments {
+            continue;
+        }
+        let mut row = serde_json::to_value(email).map_err(|error| error.to_string())?;
+        if let Some(object) = row.as_object_mut() {
+            object.insert("_accountId".into(), account_id.into());
+            object.insert("_mailbox".into(), mailbox.into());
+            object.insert("isLocal".into(), false.into());
+            object.insert("source".into(), "server-search".into());
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
 fn nonempty(value: &str) -> Option<&str> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then_some(trimmed)
@@ -1151,6 +1261,7 @@ fn server_failure(account_id: &str, mailbox: &str, error: &str) -> SearchFailure
     let lowered = error.to_ascii_lowercase();
     let code = if [
         "authentication",
+        "e_jmap_auth",
         "login failed",
         "invalid credentials",
         "password missing",
@@ -1162,7 +1273,7 @@ fn server_failure(account_id: &str, mailbox: &str, error: &str) -> SearchFailure
     {
         "credentials"
     } else if mailvault_core::imap::pool::is_retryable_connect_error(error)
-        || ["failed to connect", "connection refused", "timed out"]
+        || ["failed to connect", "connection refused", "timed out", "e_jmap_transport", "e_jmap_rate"]
             .iter()
             .any(|needle| lowered.contains(needle))
     {
@@ -1245,6 +1356,12 @@ fn unique_vault_dirs(mailboxes: &[String]) -> HashSet<String> {
         .collect()
 }
 
+/// The account's cached folder list (`custody::cache::load_mailboxes`), or
+/// None when there is none or custody cannot be read.
+pub(crate) fn cached_folder_listing(state: &DaemonState, account_id: &str) -> Option<String> {
+    crate::custody::with_conn(state, |conn| mailvault_core::custody::cache::load_mailboxes(conn, account_id)).ok().flatten()
+}
+
 pub(crate) fn mailbox_for_vault_dir(vault_dir: &str, known_mailboxes: &[String]) -> (String, bool, bool) {
     let mut matches = known_mailboxes
         .iter()
@@ -1307,6 +1424,12 @@ pub(crate) fn stamp_local_row(
             }
         }
     }
+    // A vault hit names its message too. Its folder generation is not known
+    // here (the vault copy may predate the folder's current UIDVALIDITY), so a
+    // server copy's row is pending: the delete proves it by its Message-ID
+    // against the live folder. A local-only copy carries its local identity.
+    let folder = row.get("_mailbox").and_then(Value::as_str).unwrap_or(vault_dir).to_owned();
+    let _ = mailvault_core::row_identity::stamp(row, account_id, &folder, None);
 }
 
 fn failure(account_id: &str, mailbox: &str, code: &str) -> SearchFailure {
@@ -1318,8 +1441,28 @@ fn failure(account_id: &str, mailbox: &str, code: &str) -> SearchFailure {
     }
 }
 
+/// The header cache's read state of `uids` in one vault folder, a unit of rows
+/// per custody hold. Empty when custody does not answer: file names stand.
+fn server_read_states(state: &DaemonState, account: &str, dir: &str, uids: &[u32]) -> HashMap<u32, mailvault_core::custody::cache::ReadState> {
+    use mailvault_core::custody::cache;
+    let paths = match crate::custody::with_conn(state, |conn| cache::vault_folders(conn, account)) {
+        Ok(mut folders) => folders.remove(dir).unwrap_or_default(),
+        Err(_) => return HashMap::new(),
+    };
+    let mut states = HashMap::new();
+    for unit in uids.chunks(cache::READ_STATE_UNIT) {
+        match crate::custody::with_conn(state, |conn| cache::read_states_of(conn, account, &paths, unit)) {
+            Ok(found) => states.extend(found),
+            Err(_) => return HashMap::new(),
+        }
+    }
+    states
+}
+
 pub(crate) fn matches_local_row(row: &LightEmail, request: &MailSearchStart) -> bool {
     let query = request.query.trim().to_lowercase();
+    // The index reads the same fields (`addrs`: sender and every recipient).
+    let recipients = row.to.iter().chain(&row.cc).chain(&row.bcc).flat_map(|a| [a.address.as_str(), a.name.as_deref().unwrap_or("")]);
     let haystack = [
         row.subject.as_str(),
         row.from.address.as_str(),
@@ -1327,6 +1470,9 @@ pub(crate) fn matches_local_row(row: &LightEmail, request: &MailSearchStart) -> 
         row.text.as_deref().unwrap_or(""),
         row.html.as_deref().unwrap_or(""),
     ]
+    .into_iter()
+    .chain(recipients)
+    .collect::<Vec<_>>()
     .join(" ")
     .to_lowercase();
     (query.is_empty() || haystack.contains(&query))
@@ -1395,7 +1541,8 @@ where
 mod tests {
     use super::*;
     use crate::ipc;
-    use crate::server::{handle_request_for_test, DaemonState};
+    use crate::test_support::handle_request_for_test;
+    use crate::state::DaemonState;
     use chrono::TimeZone;
     use mailvault_core::maildir::INFO_PREFIX;
     use mailvault_core::search_index::{self as core_search, db};
@@ -1594,6 +1741,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn starting_a_search_cancels_the_one_still_running() {
+        let (tmp, state) = state();
+        write_mail(tmp.path(), "acct", "INBOX", 1, "needle", "body");
+        let gate = state.vault_gate.write().unwrap();
+        let mut old_rx = state.events.subscribe();
+        let mut new_rx = state.events.subscribe();
+
+        assert_eq!(call(&state, "mail_search_start", request("old", 3)).await.result.unwrap()["started"], true);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // No cancel for "old" is sent: the daemon alone must retire it.
+        let mut newer = request("new", 3);
+        newer["query"] = "needle".into();
+        assert_eq!(call(&state, "mail_search_start", newer).await.result.unwrap()["started"], true);
+        drop(gate);
+
+        let old = collect_until_terminal(&mut old_rx, "old").await;
+        assert_eq!(old.last().unwrap()["terminal"], "cancelled", "{old:?}");
+        assert!(old.iter().all(|frame| frame["rows"].as_array().unwrap().is_empty()), "{old:?}");
+        let new = collect_until_terminal(&mut new_rx, "new").await;
+        assert_eq!(new.last().unwrap()["terminal"], "complete", "{new:?}");
+        let rows: usize = new.iter().map(|f| f["rows"].as_array().map_or(0, Vec::len)).sum();
+        assert_eq!(rows, 1, "the newer search still answers: {new:?}");
+    }
+
+    #[tokio::test]
     async fn empty_targets_emit_terminal_complete() {
         let (_tmp, state) = state();
         let mut rx = state.events.subscribe();
@@ -1635,6 +1807,81 @@ mod tests {
             .expect("a non-terminal frame with the vault lane's time");
         assert_eq!(lane_done["lane"], "local", "{frames:?}");
         assert_eq!(lane_done["localSearched"], 3, "{frames:?}");
+    }
+
+    /// The index finds an address in To, Cc or Bcc (its `addrs` column) and so
+    /// does the server's TEXT search; the scan lane, which answers for a folder
+    /// the index has not covered, has to find it too.
+    #[tokio::test]
+    async fn the_scan_lane_finds_a_recipient_the_index_and_server_find() {
+        let (tmp, state) = state();
+        let cur = tmp.path().join("Maildir").join("acct").join("Sent").join("cur");
+        std::fs::create_dir_all(&cur).unwrap();
+        let eml = |to: &str, cc: &str, bcc: &str, body: &str| {
+            format!("From: Me <me@example.test>\r\nTo: {to}\r\nCc: {cc}\r\nBcc: {bcc}\r\nSubject: Sutarties nutraukimas\r\nDate: Tue, 15 Nov 1994 12:45:26 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n")
+        };
+        for (uid, content) in [
+            (1, eml("bta@bta.lt", "Bank <zalos@swedbank.lt>", "x@example.test", "Pagarbiai")),
+            (2, eml("Bank <zalos@swedbank.lt>", "y@example.test", "x@example.test", "Pagarbiai")),
+            (3, eml("bta@bta.lt", "y@example.test", "Bank <zalos@swedbank.lt>", "Pagarbiai")),
+            (4, eml("bta@bta.lt", "y@example.test", "x@example.test", "Pagarbiai")),
+        ] {
+            std::fs::write(cur.join(format!("{uid}{INFO_PREFIX}.eml")), content).unwrap();
+        }
+        let mut rx = state.events.subscribe();
+        let mut req = request_with_targets("recipient", 1, vec![target("acct", Some(vec!["Sent"]))]);
+        req["query"] = "zalos@swedbank".into();
+        assert_eq!(call(&state, "mail_search_start", req).await.result.unwrap()["started"], true);
+        let frames = collect_until_terminal(&mut rx, "recipient").await;
+        let mut uids: Vec<u64> = frames
+            .iter()
+            .flat_map(|f| f["rows"].as_array().into_iter().flatten())
+            .map(|row| row["uid"].as_u64().unwrap())
+            .collect();
+        uids.sort_unstable();
+        assert_eq!(uids, vec![1, 2, 3], "{frames:?}");
+    }
+
+    /// The scan lane (no index) reads vault files, whose names lag a read made
+    /// elsewhere; where the header cache has a row its state decides, for the
+    /// unread filter and for the rows a search without one returns.
+    #[tokio::test]
+    async fn the_scan_lane_judges_and_shows_read_state_by_the_header_cache() {
+        let (tmp, state) = state();
+        // Both file names say unread (`:2,`).
+        write_mail(tmp.path(), "acct", "INBOX", 1, "first", "body");
+        write_mail(tmp.path(), "acct", "INBOX", 2, "second", "body");
+        crate::custody::open_into(&state).unwrap();
+        crate::custody::with_conn(&state, |conn| {
+            mailvault_core::custody::cache::save_headers(
+                conn,
+                "acct",
+                "INBOX",
+                &json!({"emails": [{"uid": 1, "flags": ["\\Seen"]}, {"uid": 2, "flags": []}]}).to_string(),
+            )
+        })
+        .unwrap();
+        let rows = |id: &'static str, unread: Option<bool>| {
+            let (state, mut req) = (Arc::clone(&state), request(id, 1));
+            if let Some(unread) = unread {
+                req["unread"] = json!(unread);
+            }
+            async move {
+                let mut rx = state.events.subscribe();
+                assert_eq!(call(&state, "mail_search_start", req).await.result.unwrap()["started"], true);
+                let frames = collect_until_terminal(&mut rx, id).await;
+                let mut rows: Vec<(u64, bool)> = frames
+                    .iter()
+                    .flat_map(|f| f["rows"].as_array().cloned().unwrap_or_default())
+                    .map(|r| (r["uid"].as_u64().unwrap(), r["flags"].as_array().unwrap().iter().any(|f| f == "seen" || f == "\\Seen")))
+                    .collect();
+                rows.sort_unstable();
+                rows
+            }
+        };
+        assert_eq!(rows("scan-unread", Some(true)).await, vec![(2, false)], "uid 1 is read on the server, whatever its file name says");
+        assert_eq!(rows("scan-read", Some(false)).await, vec![(1, true)]);
+        assert_eq!(rows("scan-all", None).await, vec![(1, true), (2, false)], "rows show the header cache's state too");
     }
 
     #[tokio::test]
@@ -2684,7 +2931,42 @@ mod tests {
             assert_eq!(row["_localOnlyFolder"], true);
             assert_eq!(row["_mailbox"], mailbox);
             assert_eq!(row["vaultDir"], mailbox);
+            assert!(mailvault_core::row_identity::is_complete(row), "{row}");
+            assert!(row["localIdentity"].is_object(), "{row}");
         }
+    }
+
+    /// The app sends the folders of only the accounts it showed lately (its
+    /// folder cache holds eight). An account it sends none for is named from
+    /// the daemon's own cached folder list: its server mail is not "a folder
+    /// nothing knows".
+    #[tokio::test]
+    async fn a_target_sent_without_folders_is_named_from_the_cached_folder_list() {
+        let (tmp, state) = state();
+        write_mail(tmp.path(), "acct", "Archive", 1, "server copy", "body");
+        crate::custody::with_conn(&state, |conn| {
+            mailvault_core::custody::cache::save_mailboxes(
+                conn, "acct", &json!({ "mailboxes": [{ "path": "INBOX" }, { "path": "Archive" }] }).to_string(),
+            )
+        })
+        .unwrap();
+        let mut req = request("bare-known", 1);
+        req["targets"][0]["localMailboxes"] = Value::Null;
+        req["targets"][0]["knownMailboxes"] = json!([]);
+        let mut rx = state.events.subscribe();
+        call(&state, "mail_search_start", req).await;
+        let frames = collect_until_terminal(&mut rx, "bare-known").await;
+        let row = frames
+            .iter()
+            .flat_map(|frame| frame["rows"].as_array().unwrap())
+            .find(|row| row["subject"] == "server copy")
+            .unwrap();
+        assert_eq!(row["_mailbox"], "Archive", "{row}");
+        assert!(row.get("_localOnlyFolder").is_none(), "{row}");
+        // A vault hit of a server folder names its message and leaves the
+        // folder's generation to the delete's live proof.
+        assert!(mailvault_core::row_identity::is_complete(row), "{row}");
+        assert_eq!((row["accountId"].as_str(), row["mailbox"].as_str(), row["identityPending"].as_bool()), (Some("acct"), Some("Archive"), Some(true)), "{row}");
     }
 
     /// A folder kept only on this computer (MBOX import mode 3) that the app
@@ -2710,6 +2992,8 @@ mod tests {
         assert_eq!(row["_mailbox"], name);
         assert_eq!(row["vaultDir"], "MBOX_import_2026-09-29");
         assert!(row.get("_localOnlyFolder").is_none(), "{row}");
+        assert!(mailvault_core::row_identity::is_complete(row), "a search hit names its message: {row}");
+        assert_eq!(row["mailbox"], name);
     }
 
     #[test]
@@ -3033,6 +3317,114 @@ mod tests {
             let frames = collect_until_terminal(&mut rx, "server-after-local").await;
             assert_eq!(frames[0]["lane"], "local");
             assert!(frames.iter().any(|frame| frame["lane"] == "server"));
+        }
+
+        #[tokio::test]
+        async fn vault_rows_are_published_while_the_server_is_still_searching() {
+            plaintext();
+            let server = MockImap::start(
+                Scenario::new()
+                    .mailbox(synthetic_mailbox("INBOX", 1))
+                    .fault(Trigger::on("SEARCH"), Action::Delay(Duration::from_millis(1500))),
+            );
+            let (tmp, state) = state();
+            write_mail(tmp.path(), "acct", "INBOX", 1, "Message from the vault", "local body");
+            let mut rx = state.events.subscribe();
+            let started = call(
+                &state,
+                "mail_search_start",
+                json!({
+                    "searchId": "vault-first",
+                    "query": "Message",
+                    "location": "all",
+                    "concurrency": 1,
+                    "targets": [{
+                        "accountId": "acct",
+                        "account": account(&server),
+                        "localMailboxes": ["INBOX"],
+                        "knownMailboxes": ["INBOX"],
+                        "serverMailboxes": ["INBOX"]
+                    }]
+                }),
+            )
+            .await;
+            assert_eq!(started.result.unwrap()["started"], true);
+            let began = Instant::now();
+            let rows_frame = loop {
+                let frame = next_progress(&mut rx).await;
+                if frame["searchId"] == "vault-first"
+                    && frame["rows"].as_array().is_some_and(|rows| !rows.is_empty())
+                {
+                    break frame;
+                }
+            };
+            assert_eq!(rows_frame["lane"], "local", "{rows_frame:?}");
+            assert!(
+                began.elapsed() < Duration::from_millis(1000),
+                "vault rows waited {:?} for the 1.5 s server lane",
+                began.elapsed()
+            );
+        }
+
+        /// A JMAP account's server lane (Task 9c): `Email/query` with a
+        /// text filter over the account's session, never IMAP; the hit
+        /// carries the uid the INBOX ledger gave it.
+        #[tokio::test]
+        async fn jmap_server_lane_answers_with_email_query() {
+            use crate::jmap_test_support as support;
+            let m = mock_jmap::MockJmap::start(support::scenario());
+            let (trap, port) = support::imap_trap();
+            let (_tmp, state) = state();
+            state.seed_accounts_for_test(&["acct1"]);
+            let mut rx = state.events.subscribe();
+            let started = call(
+                &state,
+                "mail_search_start",
+                json!({
+                    "searchId": "jmap-server",
+                    "query": "two",
+                    "location": "server",
+                    "concurrency": 1,
+                    "targets": [{
+                        "accountId": "acct1",
+                        "account": support::account_json(&m, port),
+                        "localMailboxes": [],
+                        "knownMailboxes": ["INBOX"],
+                        "serverMailboxes": ["INBOX"]
+                    }]
+                }),
+            )
+            .await;
+            assert_eq!(started.result.unwrap()["started"], true);
+            let frames = collect_until_terminal(&mut rx, "jmap-server").await;
+
+            let rows = frames.iter().flat_map(|frame| frame["rows"].as_array().into_iter().flatten()).collect::<Vec<_>>();
+            assert_eq!(rows.len(), 1, "{frames:?}");
+            assert_eq!(rows[0]["messageId"], json!("<e2@x>"));
+            assert_eq!(rows[0]["source"], json!("server-search"));
+            assert_eq!(rows[0]["_accountId"], json!("acct1"));
+            let root = crate::handlers::common::vault_root(&state).unwrap();
+            let ledger = mailvault_core::graph_ledger::load(&crate::jmap_sessions::jmap_ledger_path(&root, "acct1", "INBOX")).unwrap();
+            let uid = rows[0]["uid"].as_u64().unwrap() as u32;
+            assert_eq!(ledger.get(&uid).map(String::as_str), Some("e2"));
+            let terminal = frames.last().unwrap();
+            assert_eq!(terminal["terminal"], "complete");
+            assert_eq!(terminal["failures"], json!([]));
+            assert!(m.requests().iter().any(|r| r.body_contains("\"text\":\"two\"")), "an Email/query text filter");
+            assert!(trap.accept().is_err(), "no IMAP dial");
+        }
+
+        #[test]
+        fn jmap_server_failures_use_the_same_public_codes() {
+            let cases = [
+                ("Failed to search emails: E_JMAP_AUTH: authentication failed", "credentials"),
+                ("Failed to search emails: E_JMAP_TRANSPORT: connection refused", "connection"),
+                ("Failed to search emails: E_JMAP_RATE: rate limited", "connection"),
+                ("Failed to search emails: E_JMAP_PROTOCOL: no mailbox Archive", "mailbox"),
+            ];
+            for (error, code) in cases {
+                assert_eq!(server_failure("acct", "Archive", error).code, code, "{error}");
+            }
         }
     }
 }

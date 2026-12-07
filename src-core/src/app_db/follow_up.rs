@@ -9,7 +9,41 @@
 //! Same shape as `app_db::snooze`: the worker is the only reader of `due()`,
 //! the RPCs in `src-daemon/src/handlers/follow_up.rs` own the rest.
 
+use crate::backoff::RetryPolicy;
 use rusqlite::{params, Connection, OptionalExtension};
+use std::time::Duration;
+
+/// Follow-up reminders (`app_db::follow_up`): one row per sent message the
+/// user asked to be reminded about if nobody answers. Keyed on the Message-ID
+/// as sent, which is all a reply names; a send retried inserts nothing twice.
+/// `own_addresses` is a JSON array of every address the send was the user's
+/// (its From, the login, aliases): a message from any of them is no reply.
+///
+/// The DDL itself: app.db's schema v9 (`app_db::db`) and the phone's
+/// `mobile.db` both run it, so a column change is a migration in both stores.
+pub const TABLE_SQL: &str = "
+CREATE TABLE follow_ups (
+  id           TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL,
+  message_id   TEXT NOT NULL,
+  subject      TEXT NOT NULL DEFAULT '',
+  recipients   TEXT NOT NULL DEFAULT '',
+  sent_at      INTEGER NOT NULL,
+  remind_at    INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  state        TEXT NOT NULL,
+  sent_mailbox TEXT NOT NULL DEFAULT '',
+  sent_uid     INTEGER,
+  own_addresses TEXT NOT NULL DEFAULT '[]',
+  seen         INTEGER NOT NULL DEFAULT 0,
+  announced    INTEGER NOT NULL DEFAULT 0,
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  retry_at     INTEGER NOT NULL DEFAULT 0,
+  last_error   TEXT NOT NULL DEFAULT '',
+  UNIQUE (account_id, message_id)
+);
+CREATE INDEX follow_ups_due ON follow_ups(state, remind_at);
+";
 
 /// Transient failures a row gets before it goes `failed`. Offline or a locked
 /// keychain never counts (`Outcome::Wait`).
@@ -66,17 +100,15 @@ pub enum Outcome {
     Wait(String),
 }
 
-/// Retry backoff after the `attempt`th transient failure, as snooze's.
+/// Retry backoff after the `attempt`th transient failure, as snooze's: 30 s doubling, at most
+/// 2^10 times the base.
 pub fn backoff_ms(attempt: i64) -> i64 {
-    crate::app_db::snooze::backoff_ms(attempt)
+    RETRY.next_delay_ms(attempt)
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
+const RETRY: RetryPolicy = RetryPolicy::new(Duration::from_secs(30), Duration::from_secs(30 * 1024), Some(MAX_ATTEMPTS as u32));
+
+use crate::clock::now_ms;
 
 const COLUMNS: &str = "id, account_id, message_id, subject, recipients, sent_at, remind_at, created_at, state, \
      sent_mailbox, sent_uid, seen, announced, attempts, retry_at, last_error, own_addresses";
@@ -238,6 +270,25 @@ pub fn dismiss(conn: &Connection, id: &str) -> Result<(), String> {
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// End every active reminder owned by one removed account while preserving
+/// completed history and reminders belonging to other accounts.
+pub fn dismiss_account(conn: &Connection, account_id: &str) -> Result<(), String> {
+    conn.execute(
+        "UPDATE follow_ups SET state = 'dismissed', retry_at = 0
+         WHERE account_id = ?1 AND state IN ('waiting', 'due', 'failed')",
+        [account_id],
+    )
+    .map_err(|e| e.to_string())?;
+    let active: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM follow_ups
+         WHERE account_id = ?1 AND state IN ('waiting', 'due', 'failed'))",
+        [account_id],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if active { return Err("follow-up rows remain".into()); }
+    Ok(())
 }
 
 /// The Sent copies at `uids` in `mailbox` were deleted or moved: the due

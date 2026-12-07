@@ -13,8 +13,10 @@ use std::path::Path;
 
 /// Mail-data directories that live in the vault. Everything else under the app
 /// data dir (accounts.json, settings, logs, caches of app state) stays put.
-pub const VAULT_DIRS: [&str; 8] = [
+pub const VAULT_DIRS: [&str; 11] = [
     "Maildir",          // the messages
+    "message_blobs",    // the JMAP storage format's raw message bytes (`jmap_store::blobs`)
+    "retired",          // old files a storage format conversion kept aside (`retired/format-<stamp>/`), until the user deletes them
     "maildir",          // legacy per-mailbox index dirs (now .pre-db files), kept so a move carries them
     "email_cache",      // header sidecars
     "attachment_cache", // extracted attachments
@@ -22,6 +24,7 @@ pub const VAULT_DIRS: [&str; 8] = [
     "search_index",     // offline search index (derived; rebuilt from Maildir)
     "custody",          // custody records (what each stored message is); never derived, never deleted
     "contacts_index",   // sender address book (derived; rebuilt from email_cache) — final fix wave I-1
+    "Contacts",         // contacts.vcf safety copy of the people in custody.db; a move carries it
 ];
 
 /// Marker written at the vault root so a re-selected folder can be recognised
@@ -87,6 +90,57 @@ pub fn read_marker(dir: &Path) -> Option<VaultMarker> {
     Some(marker)
 }
 
+/// One row of the marker's key/value table, with "not there" kept apart from
+/// "would not read". `Ok(None)`: the vault folder exists and holds no marker
+/// database, or the database has no such row (or no table yet). `Err`: the
+/// folder is missing (an unmounted drive), or the database is there and
+/// failed to open or answer (busy past the 5 s `rusqlite` waits by default,
+/// an I/O error on a network volume, not a database). The first is an answer
+/// a caller may remember; the second is not one.
+///
+/// Read-only and no-create, like `read_marker`. The vault's other settings
+/// live beside the identity rows (`storageFormat`, `storageMigration`).
+pub fn read_marker_row(dir: &Path, key: &str) -> Result<Option<String>, String> {
+    use rusqlite::OpenFlags;
+    if !dir.is_dir() {
+        return Err(format!("the vault folder {} is not there", dir.display()));
+    }
+    let path = dir.join(MARKER_FILE);
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("the vault marker {} will not stat: {e}", path.display())),
+    }
+    let conn = rusqlite::Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("the vault marker {} will not open: {e}", path.display()))?;
+    match conn.query_row("SELECT value FROM marker WHERE key = ?1", [key], |r| r.get::<_, String>(0)) {
+        Ok(value) => Ok(Some(value)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        // A marker database that was created and never given its table.
+        Err(rusqlite::Error::SqliteFailure(_, Some(message))) if message.starts_with("no such table") => Ok(None),
+        Err(e) => Err(format!("the vault marker {} will not read: {e}", path.display())),
+    }
+}
+
+/// `read_marker_row`, `None` when there is no such row or the marker will not
+/// read. For callers that treat both as "unset" and never remember the answer.
+pub fn read_marker_value(dir: &Path, key: &str) -> Option<String> {
+    read_marker_row(dir, key).ok().flatten()
+}
+
+/// Sets one row of the marker's key/value table, creating the table when it
+/// is not there. Every other row is kept: `write_marker` writes its three
+/// rows one `INSERT OR REPLACE` at a time, so it keeps this one too.
+pub fn write_marker_value(dir: &Path, key: &str, value: &str) -> Result<(), String> {
+    let conn = rusqlite::Connection::open(dir.join(MARKER_FILE)).map_err(|e| format!("Cannot write vault marker: {e}"))?;
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS marker (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+        .map_err(|e| format!("Cannot write vault marker: {e}"))?;
+    conn.execute("INSERT OR REPLACE INTO marker(key, value) VALUES (?1, ?2)", [key, value])
+        .map_err(|e| format!("Cannot write vault marker: {e}"))?;
+    Ok(())
+}
+
 /// Phase 6: markers are now written by both processes (the app for its own
 /// data-dir copy, the daemon for `adopt`/`move` destinations), so the writer
 /// lives here next to the reader it must stay compatible with.
@@ -107,26 +161,22 @@ pub fn write_marker(dir: &Path, marker: &VaultMarker) -> Result<(), String> {
     Ok(())
 }
 
-pub fn now_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
-
 /// Enough entropy to tell two vaults apart; not a security boundary.
 pub fn new_vault_id() -> String {
-    format!("{:x}-{:x}", now_millis(), std::process::id())
+    format!("{:x}-{:x}", crate::clock::now_ms_u64(), std::process::id())
 }
 
-/// True if the folder already holds mail data, marker or not. A search index
-/// or contacts index alone is derived data, not mail — a stray
+/// True if the folder already holds mail data, marker or not. A search index,
+/// a contacts index or the contacts.vcf safety copy alone is not mail, a stray
 /// `contacts_index/` left behind by an old, ungated flush (final fix wave
-/// I-1) must not make an otherwise-empty folder look like a vault.
+/// I-1) must not make an otherwise-empty folder look like a vault. Nor does a
+/// `message_blobs/` or a `retired/` alone: the names are generic enough to
+/// turn up in a folder that is not a vault, and neither ever comes without
+/// the vault's `Maildir/` (which holds the messages).
 pub fn looks_like_vault(dir: &Path) -> bool {
     VAULT_DIRS
         .iter()
-        .filter(|d| **d != "search_index" && **d != "contacts_index")
+        .filter(|d| **d != "search_index" && **d != "contacts_index" && **d != "Contacts" && **d != "message_blobs" && **d != "retired")
         .any(|d| dir.join(d).exists())
 }
 
@@ -175,8 +225,56 @@ mod tests {
     }
 
     #[test]
+    fn a_contacts_only_folder_does_not_look_like_a_vault() {
+        let dir = scratch("contacts-only");
+        std::fs::create_dir_all(dir.join("Contacts")).unwrap();
+        assert!(!looks_like_vault(&dir), "the contacts.vcf safety copy alone is not mail");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_move_carries_the_contacts_dir() {
+        assert!(VAULT_DIRS.contains(&"Contacts"), "a vault move must carry the contacts.vcf safety copy");
+        assert_eq!(VAULT_DIRS.len(), 11);
+    }
+
+    #[test]
     fn a_move_carries_the_contacts_index_dir() {
         assert!(VAULT_DIRS.contains(&"contacts_index"), "a vault move must carry the contacts index, not orphan it");
+    }
+
+    #[test]
+    fn vault_dirs_carry_blobs() {
+        assert!(VAULT_DIRS.contains(&"message_blobs"), "a vault move and a portable copy must carry the blobs");
+    }
+
+    #[test]
+    fn a_message_blobs_only_folder_does_not_look_like_a_vault() {
+        let dir = scratch("blobs-only");
+        std::fs::create_dir_all(dir.join("message_blobs")).unwrap();
+        assert!(!looks_like_vault(&dir), "a folder that merely holds a message_blobs dir is not a vault");
+        std::fs::create_dir_all(dir.join("Maildir")).unwrap();
+        assert!(looks_like_vault(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn marker_values_sit_beside_the_identity_rows_and_survive_a_rewrite() {
+        let dir = scratch("marker-values");
+        assert_eq!(read_marker_value(&dir, "storageFormat"), None, "no marker at all");
+        assert!(!dir.join(MARKER_FILE).exists(), "reading never creates the marker");
+        write_marker(&dir, &VaultMarker { app: "mailvault".into(), vault_id: "abc".into(), created_at: 1 }).unwrap();
+        assert_eq!(read_marker_value(&dir, "storageFormat"), None, "no such row");
+        write_marker_value(&dir, "storageFormat", "jmap").unwrap();
+        assert_eq!(read_marker_value(&dir, "storageFormat").as_deref(), Some("jmap"));
+        assert_eq!(read_marker_value(&dir, "vaultId").as_deref(), Some("abc"));
+        // `write_marker` (an adopt, a move) keeps the rows it does not write.
+        write_marker(&dir, &VaultMarker { app: "mailvault".into(), vault_id: "def".into(), created_at: 2 }).unwrap();
+        assert_eq!(read_marker_value(&dir, "storageFormat").as_deref(), Some("jmap"));
+        assert_eq!(read_marker(&dir).unwrap().vault_id, "def");
+        write_marker_value(&dir, "storageFormat", "maildir").unwrap();
+        assert_eq!(read_marker_value(&dir, "storageFormat").as_deref(), Some("maildir"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

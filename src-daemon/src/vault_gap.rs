@@ -27,7 +27,7 @@
 //! `CACHE_CHUNK` uids or one small listing per custody unit, never a whole
 //! folder under the lock every foreground header read waits on. A vault
 //! folder's uids come from one names-only listing of its `cur/` that takes no
-//! lock at all (`vault_gap::held_uids`; never the registry, whose listing
+//! lock at all (`message_store::held_uids`; never the registry, whose listing
 //! holds the locks a message open waits on), and the difference is a merge
 //! over the two sorted lists (`vault_gap::Gap`). It writes nothing. It does
 //! not run the generation repair (a write): a folder whose UIDVALIDITY changed
@@ -57,13 +57,14 @@
 use crate::handlers::common::{self, blocking, str_arg};
 use crate::handlers::imap::{download_policy, email_date_ms, now_ms};
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use futures::future::{BoxFuture, FutureExt, Shared};
 use mailvault_core::archive::{self, ArchiveCtx};
 use mailvault_core::backup::BackupProgress;
 use mailvault_core::custody::cache;
 use mailvault_core::fetch_mode::{FetchMode, FetchPolicy};
 use mailvault_core::imap::{ImapConfig, MailboxInfo};
+use mailvault_core::message_store;
 use mailvault_core::search_index::text::vault_dir_name;
 use mailvault_core::vault_files;
 use mailvault_core::vault_gap::{self as core_gap, Gap};
@@ -81,9 +82,11 @@ pub(crate) const E_VAULT_UNAVAILABLE: &str = "E_VAULT_UNAVAILABLE";
 pub(crate) const E_HEADER_CACHE_UNAVAILABLE: &str = "E_HEADER_CACHE_UNAVAILABLE";
 pub(crate) const E_VAULT_GAP_GRAPH: &str = "E_VAULT_GAP_GRAPH";
 
-/// Header-cache uids per custody unit. A Keep Recent page parses each row's
-/// JSON for its dates inside SQLite, so a page stays small.
+/// Header-cache uids per custody unit.
 const CACHE_CHUNK: usize = 1000;
+/// A Keep Recent page parses each row's JSON for its dates inside SQLite:
+/// header rows, which cost about 6 ms each on an external drive.
+const DATED_PAGE: usize = 100;
 
 /// How often a running save checks that it still owns the account's run.
 const WATCH_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(1) };
@@ -223,7 +226,7 @@ fn plan(state: &DaemonState, account_id: &str, now_ms: i64) -> Result<Plan, Unkn
 fn folder_gap(state: &DaemonState, account_id: &str, mailbox: &str, policy: &FetchPolicy, chunk: usize, now_ms: i64) -> Result<Folder, Unknown> {
     let chunk = chunk.max(1);
     let root = &state.data_dir;
-    let Some(held) = core_gap::held_uids(root, &vault_files::cur_path(root, account_id, mailbox)) else {
+    let Some(held) = message_store::held_uids(root, account_id, mailbox) else {
         return Ok(Folder { mailbox: mailbox.to_string(), missing: Vec::new(), partial: true });
     };
     let (server, uid_next) = crate::custody::with_conn(state, |c| cache::recorded_count(c, account_id, mailbox)).map_err(Unknown::Cache)?;
@@ -233,7 +236,12 @@ fn folder_gap(state: &DaemonState, account_id: &str, mailbox: &str, policy: &Fet
     let mut walk = Gap::new(&held);
     let (mut rows, mut below_next) = (0i64, 0i64);
     let mut after = None;
+    let chunk = if dated { chunk.min(DATED_PAGE) } else { chunk };
     loop {
+        if dated && after.is_some() {
+            // Let a waiting request in: the mutex is not fair.
+            std::thread::sleep(Duration::from_millis(2));
+        }
         let page: Vec<(u32, Option<i64>)> = if dated {
             crate::custody::with_conn(state, |c| core_gap::dated_page(c, account_id, mailbox, after, chunk))
                 .map_err(Unknown::Cache)?
@@ -451,18 +459,6 @@ impl Tally {
     }
 }
 
-/// Whether `error` is the server refusing to SELECT `mailbox` (a tagged NO
-/// or BAD): the folder is not there to fetch from, so trying its other uids
-/// would only log in again for each. A SELECT on a connection that died is
-/// not this.
-fn select_refused(error: &str, mailbox: &str) -> bool {
-    let head = format!("SELECT {mailbox} failed: ");
-    error.find(&head).is_some_and(|at| {
-        let rest = &error[at + head.len()..];
-        rest.starts_with("no response") || rest.starts_with("bad response")
-    })
-}
-
 /// Everything one save needs for its fetches.
 struct Save {
     state: Arc<DaemonState>,
@@ -497,7 +493,7 @@ impl Save {
         let mut rest = rest.to_vec();
         let probe = self.fetch(mailbox, vec![first]).await?;
         if probe.errors > 0 && !probe.bandwidth_limited {
-            if probe.last_error.as_deref().is_some_and(|e| select_refused(e, mailbox)) {
+            if probe.last_error.as_deref().is_some_and(|e| mailvault_core::imap::select_refused(e, mailbox)) {
                 warn!("[vault_gap] {}: {mailbox} refused, {} messages left for a later save", self.account_id, missing.len());
                 tally.errors += missing.len();
                 tally.last_error = probe.last_error;
@@ -519,6 +515,7 @@ impl Save {
     /// landed since the plan is not fetched twice) and its fetch.
     async fn run(&self) -> Result<(), String> {
         let now = now_ms();
+        let stamp = self.state.account_lifecycle.capture(&self.account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
         let (st, acct) = (Arc::clone(&self.state), self.account_id.clone());
         let planned = in_background(move || -> Result<Option<(FetchPolicy, Vec<String>)>, Unknown> {
             let plan = plan(&st, &acct, now)?;
@@ -527,7 +524,7 @@ impl Save {
             for (mailbox, _) in plan.folders.into_iter().filter(|(_, walked)| *walked) {
                 // What `vault_uid_sets` runs first: renames copies filed under
                 // an earlier UIDVALIDITY, so they are not fetched again.
-                if let Err(e) = crate::handlers::custody::repair_generation_for(&st, &acct, &mailbox) {
+                if let Err(e) = crate::handlers::custody::repair_generation_for(&st, &stamp, &mailbox) {
                     warn!("[vault_gap] {acct}: {mailbox} generation not repaired: {e}");
                 }
                 if !folder_gap(&st, &acct, &mailbox, &policy, CACHE_CHUNK, now)?.missing.is_empty() {
@@ -597,7 +594,7 @@ pub(crate) async fn save(state: &Arc<DaemonState>, params: &Value, id: Value) ->
         Ok(a) => a,
         Err(e) => return RpcResponse::error(id, ipc::INVALID_PARAMS, format!("Bad account JSON: {e}")),
     };
-    if account.oauth2_transport.as_deref() == Some("graph") {
+    if account.uses_graph() {
         return RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("{E_VAULT_GAP_GRAPH}: an Outlook account's missing messages are saved by its backup"));
     }
     // A drive lost since startup passes `vault_root` (its checks are made at
@@ -655,7 +652,7 @@ pub(crate) async fn save(state: &Arc<DaemonState>, params: &Value, id: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::handle_request_for_test;
+    use crate::test_support::handle_request_for_test;
     use mailvault_core::maildir::{vault_filename_uid, IMPORT_UID_BASE, INFO_PREFIX};
     use mailvault_core::vault_files;
     use mock_imap::state::{Mailbox, Message};
@@ -676,6 +673,8 @@ mod tests {
     fn rig() -> Rig {
         let (vault, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let s = DaemonState::for_test(vault.path().to_path_buf(), app.path().to_path_buf(), true);
+        std::fs::write(s.app_dir.join("accounts.json"), r#"[{"id":"acc1"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
         mode(&s, json!({"fetchMode": "hoarder"}));
         Rig { _vault: vault, _app: app, s }
     }
@@ -874,6 +873,17 @@ mod tests {
         );
         let got = count_of(&r.s).await;
         assert_eq!(got["count"], json!(2), "uids 2 and 3 only: {got}");
+    }
+
+    /// Keep Recent reads its dates in smaller pages than the uid walk; a
+    /// folder of several such pages still counts every row.
+    #[tokio::test]
+    async fn keep_recent_counts_a_folder_of_many_dated_pages() {
+        let r = rig();
+        mode(&r.s, json!({"fetchMode": "keepRecent", "localCacheDurationMonths": 3}));
+        let recent = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc2822();
+        rows(&r.s, "INBOX", (1..=(DATED_PAGE as u32 * 2 + 1)).map(|uid| json!({"uid": uid, "date": recent})).collect());
+        assert_eq!(count_of(&r.s).await["count"], json!(DATED_PAGE * 2 + 1));
     }
 
     /// A folder the account's cached folder list no longer has (deleted or
@@ -1533,5 +1543,34 @@ mod tests {
         assert!(matches!(a.as_ref(), Ok(Ok(folders)) if folders[0].missing == vec![1, 2, 3]));
         assert!(!lock(&WALKS).contains_key(&key), "a finished walk leaves no entry");
         assert!(gap_once(&r.s, ACCT).await.1, "a later count walks again");
+    }
+
+    /// A JMAP account's "Save them now" (Task 9c pin): the missing uid comes
+    /// by blob download through the archive runner's JMAP path (the uid's
+    /// ledger id), as an archived copy, and no IMAP is dialled.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn jmap_save_fetches_the_missing_uids_by_blob_download() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let r = rig();
+        cached(&r.s, "INBOX", [1, 2]);
+        in_vault(&r.s, "INBOX", &[1]);
+        let ledger = crate::jmap_sessions::jmap_ledger_path(&r.s.data_dir, ACCT, "INBOX");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        std::fs::write(&ledger, br#"{"1":"e1","2":"e2"}"#).unwrap();
+        let mut rx = r.s.events.subscribe();
+
+        let started = handle_request_for_test(&r.s, "vault_gap_save", json!({"accountId": ACCT, "accountJson": support::account_json(&m, port).to_string()})).await;
+        assert_eq!(ok(started), json!({"runId": ACCT, "started": true}));
+        let done = terminal(&mut rx).await;
+        released(&r.s).await;
+
+        assert_eq!((done["completed_emails"].clone(), done["errors"].clone()), (json!(1), json!(0)), "{done}");
+        let held = on_disk(&r.s, "INBOX");
+        assert!(held.get(&2).is_some_and(|flags| flags.contains('A')), "uid 2 saved as an archived copy: {held:?}");
+        assert_eq!(m.requests().iter().filter(|q| q.path.starts_with("/jmap/download/")).count(), 1, "only the missing one");
+        assert_eq!(count_of(&r.s).await["count"], json!(0));
+        assert!(trap.accept().is_err(), "no IMAP dial");
     }
 }

@@ -8,7 +8,7 @@
 use crate::handlers::common::{blocking, done};
 use crate::ipc::{self, RpcResponse};
 use crate::search_index as si;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use serde_json::Value;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -149,13 +149,14 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
         // The search bar's typeahead: `[{ kind: "sender", address, name,
         // count } | { kind: "term", term, count }]`, at most `limit` (10 by
-        // default). No accounts named is every account. Never an error: an
+        // default). No accounts named is every account, no `mailboxes` every folder. Never an error: an
         // index that cannot answer offers nothing.
         "search.suggest" => {
             let prefix = params.get("prefix").and_then(Value::as_str).unwrap_or("").to_string();
             let accounts: Vec<String> = serde_json::from_value(params.get("accounts").cloned().unwrap_or(Value::Null)).unwrap_or_default();
+            let mailboxes: Vec<String> = serde_json::from_value(params.get("mailboxes").cloned().unwrap_or(Value::Null)).unwrap_or_default();
             let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(10).min(20) as usize;
-            done(id, blocking(move || serde_json::to_value(si::suggest_search(&st, &accounts, &prefix, limit)).unwrap_or(Value::Array(Vec::new()))).await)
+            done(id, blocking(move || serde_json::to_value(si::suggest_search(&st, &accounts, &mailboxes, &prefix, limit)).unwrap_or(Value::Array(Vec::new()))).await)
         }
         _ => return None,
     })
@@ -164,7 +165,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 #[cfg(test)]
 mod tests {
     use crate::ipc;
-    use crate::server::DaemonState;
+    use crate::state::DaemonState;
     use serde_json::{json, Value};
     use std::sync::Arc;
     use std::time::Duration;
@@ -364,7 +365,7 @@ mod tests {
     async fn search_index_methods_are_not_behind_the_mail_dir_gate() {
         let tmp = tempfile::tempdir().unwrap();
         let s = DaemonState::for_test(tmp.path().to_path_buf(), tmp.path().to_path_buf(), false);
-        let resp = crate::server::handle_request_for_test(&s, "search_index_status", json!({})).await;
+        let resp = crate::test_support::handle_request_for_test(&s, "search_index_status", json!({})).await;
         assert_eq!(resp.result.unwrap()["state"], "starting");
     }
 
@@ -376,8 +377,8 @@ mod tests {
     async fn vault_close_and_reopen_are_not_behind_the_mail_dir_gate() {
         let tmp = tempfile::tempdir().unwrap();
         let s = DaemonState::for_test(tmp.path().to_path_buf(), tmp.path().to_path_buf(), false);
-        assert_eq!(crate::server::handle_request_for_test(&s, "vault_close", json!({})).await.result, Some(serde_json::Value::Null));
-        assert_eq!(crate::server::handle_request_for_test(&s, "vault_reopen", json!({})).await.result, Some(serde_json::Value::Null));
+        assert_eq!(crate::test_support::handle_request_for_test(&s, "vault_close", json!({})).await.result, Some(serde_json::Value::Null));
+        assert_eq!(crate::test_support::handle_request_for_test(&s, "vault_reopen", json!({})).await.result, Some(serde_json::Value::Null));
     }
 
     /// An open index holding two messages from Ann, one about an invoice.
@@ -407,6 +408,24 @@ mod tests {
         assert_eq!(r, json!([{"kind": "term", "term": "invoice", "count": 1}]));
         let r = call(&s, "search.suggest", json!({"prefix": "inv", "accounts": []})).await.result.unwrap();
         assert_eq!(r, json!([{"kind": "term", "term": "invoice", "count": 2}]), "no account named is every account");
+    }
+
+    /// An inbox search offers the senders its folder holds: the account's own
+    /// address sits on its Sent mail, and picking it finds nothing there.
+    #[tokio::test]
+    async fn search_suggest_limits_senders_to_the_mailboxes_asked_for() {
+        let (t, s) = st();
+        seed_suggestions(&t, &s);
+        mailvault_core::search_index::lock(&s.search_index.db).as_ref().unwrap().execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, from_addr_lc, from_name_lc, subject_lc, row_json)
+             VALUES ('a', 'Sent', 9, '9.eml', 1, 1, 1, 'me@home.test', 'me', 'lunch', '{\"from\":{\"address\":\"me@home.test\",\"name\":\"Me\"}}')",
+            [],
+        )
+        .unwrap();
+        let r = call(&s, "search.suggest", json!({"prefix": "me@", "accounts": ["a"]})).await.result.unwrap();
+        assert_eq!(r, json!([{"kind": "sender", "address": "me@home.test", "name": "Me", "count": 1}]), "no mailbox named is every folder");
+        let r = call(&s, "search.suggest", json!({"prefix": "me@", "accounts": ["a"], "mailboxes": ["INBOX"]})).await.result.unwrap();
+        assert_eq!(r, json!([]));
     }
 
     /// A suggestion list is a convenience: an index that is closed, or busy

@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { displayText } from '../../utils/bidiText';
 import { AnimatePresence } from 'framer-motion';
 import { Popover, MenuItem } from '../ui/Popover';
-import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { previewKind, safeLeaf, getCleanBase64 } from '../../services/attachmentUtils';
 import {
@@ -26,20 +25,11 @@ import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { send } from '../../services/transport';
+import { DRAG_FALLBACK_PNG, startFileDrag } from '../../services/fileDrag';
+import { AttachmentPreviewDialog, base64ToBytes, mimeOf, readAttachment } from './AttachmentPreviewDialog';
 import { useAttachmentExports, messageExportKey, runAttachmentExport, startExportJob, leafOf, showSavedFolder, pickFolder } from '../../services/attachmentExport';
 
-function base64ToBytes(base64) {
-  const binary = atob(getCleanBase64(base64));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
 
-function mimeOf(attachment) {
-  return (attachment.contentType || 'application/octet-stream').split(';')[0].trim();
-}
 
 /**
  * The tile shows what the file IS, not that it is a file.
@@ -55,10 +45,6 @@ const THUMB_MAX_BYTES = 4 * 1024 * 1024;
 // rows past this one keep their icon — and a thread renders a row per
 // message, so the cap is per message list, not per window.
 const THUMB_MAX_COUNT = 8;
-
-// A 1x1 transparent PNG. `start_drag` requires a drag image and rejects
-// anything that is not PNG data; this stands in when rendering the row fails.
-const DRAG_FALLBACK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const ICON_BY_EXT = {
   zip: FileArchive, rar: FileArchive, '7z': FileArchive, gz: FileArchive, tar: FileArchive,
@@ -136,23 +122,6 @@ async function downloadsDest(filename) {
   return uniqueIn(await downloadDir(), safeLeaf(filename), join);
 }
 
-/** Read one attachment's bytes (base64) from the message's cached .eml. */
-async function readAttachment({ accountId, mailbox, uid, attachmentIndex }) {
-  const args = { accountId, mailbox, uid, attachmentIndex };
-  // The .eml lands a beat after the light fetch answers; give it two more tries.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      return await send('maildir_read_attachment', args);
-    } catch (err) {
-      if (attempt < 2 && String(err).includes('not found')) {
-        await new Promise(r => setTimeout(r, 500));
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw new Error('Attachment content not available');
-}
 
 function AttachmentContextMenu({ x, y, downloadedPath, canPreview, onPreview, onDownload, onSaveAs, onOpen, onOpenWith, onShowInFolder, onClose }) {
   const t = useT();
@@ -222,101 +191,6 @@ function AttachmentContextMenu({ x, y, downloadedPath, canPreview, onPreview, on
   );
 }
 
-/**
- * The in-app preview: an image as a data: URI, a PDF in a frame from a blob:
- * URL (WKWebView and WebView2 render PDFs natively; WebKitGTK does not and
- * shows its own "download" prompt inside the frame). `loadContent` is the
- * row's reader so the bytes are fetched once and shared.
- */
-function AttachmentPreviewDialog({ attachment, kind, loadContent, downloadedPath, onDownload, onSaveAs, onOpen, onClose }) {
-  const t = useT();
-  const pa = usePrivateAttr();
-  const [src, setSrc] = useState(null);
-  const [error, setError] = useState(null);
-  // The row repaints on every download/flash state change and its parent hands
-  // down a fresh attachment object per render. Neither may re-run the effect
-  // below: a new blob: URL reloads the frame under the reader's eyes.
-  const attachmentRef = useRef(attachment);
-  attachmentRef.current = attachment;
-
-  useEffect(() => {
-    let blobUrl = null;
-    let cancelled = false;
-    loadContent().then((b64) => {
-      if (cancelled) return;
-      if (kind === 'pdf') {
-        blobUrl = URL.createObjectURL(new Blob([base64ToBytes(b64)], { type: 'application/pdf' }));
-        setSrc(blobUrl);
-      } else {
-        setSrc(`data:${mimeOf(attachmentRef.current)};base64,${getCleanBase64(b64)}`);
-      }
-    }).catch((err) => {
-      console.error('[Attachment] Preview failed:', err);
-      if (!cancelled) setError(t('email.attachments.failedPreview'));
-    });
-    return () => {
-      cancelled = true;
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    };
-  }, [kind, loadContent, t]);
-
-  const isTauri = !!window.__TAURI__;
-  const footer = (
-    <div className="flex items-center justify-end gap-2">
-      {downloadedPath && isTauri ? (
-        <Button variant="secondary" onClick={onOpen} data-testid="attachment-preview-open">
-          <ExternalLink size={14} />
-          {t('common.open')}
-        </Button>
-      ) : (
-        <Button variant="secondary" onClick={onDownload} data-testid="attachment-preview-download">
-          <Download size={14} />
-          {t('email.attachments.download')}
-        </Button>
-      )}
-      {isTauri && (
-        <Button variant="primary" onClick={onSaveAs}>
-          <Save size={14} />
-          {t('email.attachments.save')}
-        </Button>
-      )}
-    </div>
-  );
-
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={displayText(pa(attachment.filename, 'filename'), t('email.attachments.unnamed'))}
-      size="xl"
-      portal
-      footer={footer}
-      data-testid="attachment-preview-dialog"
-    >
-      <div className="flex items-center justify-center min-h-[240px] max-h-[70vh] bg-mail-surface rounded-lg overflow-hidden">
-        {error ? (
-          <p className="text-sm text-mail-danger p-6">{error}</p>
-        ) : !src ? (
-          <div className="w-6 h-6 border-2 border-mail-accent border-t-transparent rounded-full animate-spin" />
-        ) : kind === 'pdf' ? (
-          <iframe
-            src={src}
-            title={pa(attachment.filename, 'filename') || 'PDF'}
-            className="w-full h-[70vh] border-0"
-            data-testid="attachment-preview-pdf"
-          />
-        ) : (
-          <img
-            src={src}
-            alt={pa(attachment.filename, 'filename') || ''}
-            className="max-w-full max-h-[70vh] object-contain"
-            data-testid="attachment-preview-image"
-          />
-        )}
-      </div>
-    </Dialog>
-  );
-}
 
 /**
  * One attachment row. `accountId`/`mailbox` name the message's own folder —
@@ -537,22 +411,9 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
     e.preventDefault();
     try {
       const path = await ensurePath();
-      const [{ Channel }, { domToPng }] = await Promise.all([
-        import('@tauri-apps/api/core'),
-        import('modern-screenshot'),
-      ]);
+      const { domToPng } = await import('modern-screenshot');
       const image = await domToPng(rowRef.current, { scale: 1 }).catch(() => DRAG_FALLBACK_PNG);
-      // The LIVE global bridge, like every other invoke in this file: the
-      // module's copy talks to `__TAURI_INTERNALS__` directly, which no e2e
-      // fixture can swap — and an unstubbed start_drag on the runner opens a
-      // real drag session.
-      await window.__TAURI__.core.invoke('plugin:drag|start_drag', {
-        item: [path],
-        image,
-        // The plugin's callback is not optional; nothing here needs the drop
-        // result, so it is drained.
-        onEvent: new Channel(),
-      });
+      await startFileDrag(path, image);
     } catch (err) {
       console.error('[Attachment] Drag failed:', err);
     }
@@ -582,7 +443,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
     <>
       <div
         ref={rowRef}
-        className={`flex items-center gap-${compact ? '2' : '3'} ${compact ? 'px-2.5 py-1.5' : 'p-3'} bg-mail-bg rounded-lg border transition-all group
+        className={`flex items-center gap-${compact ? '2' : '3'} ${compact ? 'px-2.5 py-1.5' : 'p-3 flex-wrap'} bg-mail-bg rounded-lg border transition-all group
                    ${locked ? 'opacity-60 cursor-default' : 'cursor-pointer'}
                    ${error ? 'border-mail-danger' : justDownloaded ? 'border-mail-success/50' : 'border-mail-border hover:border-mail-accent/50'}`}
         draggable={isTauri && !locked}
@@ -619,7 +480,9 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
             <KindIcon size={iconSize} className="text-mail-accent-text" />
           )}
         </div>
-        <div className="flex-1 min-w-0">
+        {/* The name asks for 8rem; where that does not fit beside the buttons,
+            they wrap under it. `compact` rows have fewer and stay on one line. */}
+        <div className={`min-w-0 ${compact ? 'flex-1' : 'grow shrink basis-32'}`}>
           <div className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-mail-text truncate`}>
             {displayText(attachment.filename) ? <Private kind="filename">{displayText(attachment.filename)}</Private> : t('email.attachments.unnamed')}
           </div>
@@ -635,7 +498,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
             )}
           </div>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0 ml-auto">
           {kind && (
             <button
               type="button"

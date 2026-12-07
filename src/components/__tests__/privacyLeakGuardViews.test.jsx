@@ -9,6 +9,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen, act } from '@testing-library/react';
 import { PEOPLE, FIXTURE_MESSAGE, expectNoLeak } from '../../test/privacyFixtures';
+import '../../services/workflows/bindStoreActions';
 
 const [JOANNA, ROKAS, OWEN] = PEOPLE.names;
 const [JOANNA_ADDR, ROKAS_ADDR, OWEN_ADDR] = PEOPLE.emails;
@@ -33,11 +34,13 @@ vi.mock('../../services/daemonClient', () => ({
 }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 vi.mock('../../services/db', async importOriginal => ({ ...await importOriginal(), getCachedMailboxes: async () => [], saveAccount: async () => {} }));
-vi.mock('../../services/aliasDiscovery', () => ({
+vi.mock('../../services/aliases', () => ({
   refreshAliases: vi.fn(async () => ({ added: [], suggestions: [], providerStatus: 'unsupported' })),
+  addAlias: vi.fn(async () => ({ ok: true })),
+  removeAlias: vi.fn(async () => true),
 }));
 vi.mock('../EmailViewer', () => ({ EmailViewer: () => null }));
-vi.mock('../../services/trackerVerdicts', () => ({ backfillTrackerVerdicts: vi.fn() }));
+vi.mock('../../services/rowVerdicts', () => ({ backfillTrackerVerdicts: vi.fn() }));
 
 const { usePrivacyStore } = await import('../../stores/privacyStore');
 const { useMailStore } = await import('../../stores/mailStore');
@@ -47,6 +50,7 @@ const { notify, useFocusStore } = await import('../../stores/focusStore');
 const { setPrivacyDictionary } = await import('../../utils/privacy/privacyDictionary');
 const { buildNameDictionary } = await import('../../utils/privacy/piiDetector');
 const { ViewPreview } = await import('../ViewPreview');
+const { ViewBuilderPanel } = await import('../email/ViewBuilderPanel');
 const { ExplorerView } = await import('../ExplorerView');
 const { SnapshotList } = await import('../TimeCapsule');
 const { default: InsightsMessages } = await import('../insights/InsightsMessages');
@@ -80,6 +84,46 @@ describe('privacy leak guard: views and settings', () => {
     useViewStore.setState({ previewDef: vi.fn(async () => ({ available: true, reason: null, rows: [MESSAGE], total: 1 })) });
     render(<ViewPreview def={{ starred: true }} />);
     await screen.findByTestId('view-preview-rows');
+    expect(document.body.textContent).toContain(MASKED_JOANNA);
+    expectNoLeak(document.body);
+  });
+
+  it('view builder: keyword chips and the keyword hovercard', async () => {
+    useViewStore.setState({
+      views: [{ id: 'v1', name: 'Receipts', def: { query: 'invoice' } }],
+      loadKeywords: vi.fn(async () => ({ available: true, keywords: [{ term: 'kowalczyk', tf: 2, df: 3 }, { term: 'lunch', tf: 1, df: 9 }] })),
+      loadKeywordDetail: vi.fn(async () => ({ available: true, total: 3,
+        senders: [{ name: JOANNA, address: JOANNA_ADDR, count: 2 }, { name: ROKAS, address: ROKAS_ADDR, count: 1 }],
+        subjects: [{ subject: MESSAGE.subject, sender: JOANNA, count: 2 }] })),
+    });
+    render(<ViewBuilderPanel email={MESSAGE} accountId="own" mailbox="INBOX" onClose={() => {}} />);
+    const chips = await screen.findAllByRole('checkbox');
+    await act(async () => { fireEvent.focus(chips[0]); });
+    const card = await screen.findByTestId('keyword-hovercard');
+    await screen.findAllByTestId('keyword-hovercard-sender');
+    expect(document.body.textContent).toContain(MASKED_JOANNA);
+    // A distinctive word is often a surname, and arrives lowercased.
+    expect(chips[0].textContent).not.toContain('kowalczyk');
+    // Masked, it still has a name to be read by: the filler, never the word.
+    expect(chips[0].getAttribute('aria-label')).toBe(chips[0].textContent);
+    expect(chips[0].getAttribute('aria-label')).toMatch(/^x+$/);
+    expect(chips[1].getAttribute('aria-label')).toBeNull();
+    expect(card.textContent).not.toContain('kowalczyk');
+    expectNoLeak(document.body);
+  });
+
+  it('view builder: sender chips and the list of who sends the view', async () => {
+    useViewStore.setState({
+      views: [{ id: 'v1', name: 'Receipts', def: { query: 'invoice' } }],
+      loadKeywords: vi.fn(async () => ({ available: true, keywords: [] })),
+      loadViewSenders: vi.fn(async () => ({ available: true,
+        senders: [{ name: JOANNA, address: JOANNA_ADDR, count: 2, own: false }, { name: '', address: ROKAS_ADDR, count: 1, own: true }] })),
+    });
+    render(<ViewBuilderPanel email={MESSAGE} accountId="own" mailbox="INBOX" onClose={() => {}} />);
+    await screen.findByTestId('view-builder-senders');
+    await screen.findByTestId('view-builder-recipients');
+    await act(async () => { fireEvent.click(await screen.findByTestId('view-builder-show-senders')); });
+    await screen.findByTestId('view-builder-who-0');
     expect(document.body.textContent).toContain(MASKED_JOANNA);
     expectNoLeak(document.body);
   });
@@ -164,7 +208,7 @@ describe('privacy leak guard: views and settings', () => {
     useSettingsStore.setState({ notificationSettings: { enabled: true, showPreview: true, accounts: {}, sound: 'none',
       importantSenders: [{ match: ROKAS_ADDR, throughQuietHours: true }] } });
     await act(() => notify(`Lunch with ${JOANNA}`, '', undefined, undefined,
-      { accountId: 'own', folder: 'INBOX', from: JOANNA_ADDR, domain: 'example.org', viewIds: [] }));
+      { accountId: 'own', folder: 'INBOX', from: JOANNA_ADDR, viewIds: [] }));
     usePrivacyStore.setState({ enabled: true });
     render(<NotificationSettings accounts={[ACCOUNT]} />);
     expect(document.body.textContent).toContain(`Lunch with ${MASKED_JOANNA}`);

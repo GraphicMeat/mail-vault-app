@@ -21,9 +21,11 @@ import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore.js';
  * @param {string} [mailbox='INBOX']
  * @returns {Promise<{ started: boolean, accountId: string, mailbox: string, ticket: number }>}
  */
-export async function syncNow(account, mailbox = 'INBOX') {
+export async function syncNow(account, mailbox = 'INBOX', { complete = false } = {}) {
   const autoClassify = hasPremiumAccess(useSettingsStore.getState().billingProfile);
-  return daemonCall('sync.now', { account, mailbox, autoClassify });
+  // `complete`: after syncing, the daemon fills the cache with every row the
+  // provider has for the folder and prunes the ones it no longer lists.
+  return daemonCall('sync.now', complete ? { account, mailbox, autoClassify, complete } : { account, mailbox, autoClassify });
 }
 
 /**
@@ -88,6 +90,10 @@ export function toSyncAccount(account, id = account.id) {
       smtpHost: account.smtpHost, smtpPort: account.smtpPort,
       smtpSecure: account.smtpSecure, name: account.name,
       oauth2Transport: account.oauth2Transport,
+      // A JMAP account: the daemon picks the protocol off jmapSessionUrl. The
+      // token or app password stays out, like every other secret here.
+      jmapSessionUrl: account.jmapSessionUrl, jmapAuth: account.jmapAuth,
+      jmapUsername: account.jmapUsername,
     },
   };
 }

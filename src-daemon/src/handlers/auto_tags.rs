@@ -14,11 +14,11 @@ use crate::handlers::common::{blocking, done, MessageRef};
 use crate::inference;
 use crate::ipc::RpcResponse;
 use crate::llm::{self, Provider};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::app_db::{self, auto_tags, tags::Target};
 use mailvault_core::custody::cache;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
@@ -59,9 +59,6 @@ async fn provider_of(state: &DaemonState, params: &Value) -> Result<Provider, St
     }
 }
 
-pub(crate) fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
 
 /// `auto_tags.list` / `.create` / `.update` / `.delete` / `.undo_backfill` —
 /// every method that only ever touches `app.db`, none of it async.
@@ -113,12 +110,11 @@ pub(crate) async fn evaluate(
     rule: &auto_tags::Rule,
     candidate: &auto_tags::Candidate,
 ) -> Result<auto_tags::Verdict, String> {
-    if matches!(provider, Provider::Endpoint { .. }) && !rule.allow_remote {
-        return Err("this rule does not allow a remote provider (allow_remote is false)".to_string());
-    }
+    // Core's evaluation sequence (`auto_tags` "Evaluation"), the phone engine's too.
+    auto_tags::remote_gate(rule, matches!(provider, Provider::Endpoint { .. }))?;
     crate::ai_gate::check(app_dir, provider, Some(&[account_id.to_string()])).await?;
     let prompt = auto_tags::verdict_prompt(&rule.instruction, candidate);
-    let text = llm::generate(provider, inference, &prompt, Some(auto_tags::VERDICT_SYSTEM_PROMPT), 32).await?;
+    let text = llm::generate(provider, inference, &prompt, Some(auto_tags::VERDICT_SYSTEM_PROMPT), auto_tags::VERDICT_MAX_TOKENS).await?;
     auto_tags::parse_verdict(&text)
 }
 
@@ -171,7 +167,7 @@ pub(crate) fn provider_from_rule(rule: &auto_tags::Rule) -> Option<Provider> {
 /// plain `NoMatch` or a `Match` below the rule's own threshold: only a clean
 /// `Ok(Match(c >= min_confidence))` ever assigns.
 pub(crate) fn should_assign(verdict: &Result<auto_tags::Verdict, String>, min_confidence: f64) -> bool {
-    matches!(verdict, Ok(v) if auto_tags::meets_threshold(*v, min_confidence))
+    auto_tags::should_assign(verdict, min_confidence)
 }
 
 /// One cached header, paired with the identity a tag assignment needs.
@@ -189,15 +185,16 @@ pub(crate) struct HeaderCandidate {
 /// actually means: a fixed-size, predictable read no matter how selective the
 /// rule's constraints turn out to be.
 pub(crate) fn load_candidates(state: &DaemonState, account_id: &str, limit: usize) -> Vec<HeaderCandidate> {
-    let read = crate::custody::with_conn(state, |conn| {
-        let mut out = Vec::new();
-        for (_, mailbox) in cache::mailboxes_with_headers(conn, Some(account_id))? {
-            for header in cache::all_headers(conn, account_id, &mailbox)? {
-                out.push(header_candidate(&header, &mailbox, account_id));
+    let read = crate::custody::with_conn(state, |conn| cache::mailboxes_with_headers(conn, Some(account_id)))
+        .and_then(|mailboxes| {
+            let mut out = Vec::new();
+            for (_, mailbox) in mailboxes {
+                for header in crate::custody::read_headers(state, account_id, &mailbox)? {
+                    out.push(header_candidate(&header, &mailbox, account_id));
+                }
             }
-        }
-        Ok(out)
-    });
+            Ok(out)
+        });
     let mut out: Vec<HeaderCandidate> = read.unwrap_or_default();
     out.sort_by(|a, b| b.candidate.date.cmp(&a.candidate.date));
     out.truncate(limit);
@@ -239,22 +236,7 @@ async fn rule_for_eval(state: &Arc<DaemonState>, params: &Value) -> Result<auto_
         let found = blocking(move || app_db::with(&app_dir, |conn| auto_tags::get(conn, &rid))).await.and_then(|r| r)?;
         return found.ok_or_else(|| format!("no such auto-tag rule: {rule_id}"));
     }
-    let draft = draft_of(params)?;
-    Ok(auto_tags::Rule {
-        id: String::new(),
-        name: draft.name,
-        instruction: draft.instruction,
-        constraints: draft.constraints,
-        tag_id: draft.tag_id,
-        inbox_action: draft.inbox_action,
-        min_confidence: draft.min_confidence,
-        allow_remote: draft.allow_remote,
-        provider: draft.provider,
-        enabled: draft.enabled,
-        enabled_at: None,
-        created_at: 0,
-        updated_at: 0,
-    })
+    Ok(auto_tags::rule_from_draft(draft_of(params)?))
 }
 
 /// Run a rule over the last N cached headers WITHOUT writing anything —
@@ -271,7 +253,7 @@ async fn run_preview(state: &Arc<DaemonState>, params: &Value) -> Result<Value, 
     let account = account_id.clone();
     let candidates = blocking(move || load_candidates(&state_clone, &account, limit)).await?;
 
-    let now = now_secs();
+    let now = mailvault_core::clock::now_secs();
     let mut rows = Vec::new();
     for c in candidates {
         if !auto_tags::passes(&rule.constraints, &c.candidate, now) {
@@ -324,7 +306,7 @@ async fn run_backfill(state: &Arc<DaemonState>, params: &Value) -> Result<Value,
     let candidates = blocking(move || load_candidates(&state_clone, &account, limit)).await?;
 
     let batch_id = uuid::Uuid::new_v4().to_string();
-    let now = now_secs();
+    let now = mailvault_core::clock::now_secs();
     let total = candidates.len();
     let mut processed = 0usize;
     let mut matched = 0usize;
@@ -379,22 +361,9 @@ async fn run_backfill(state: &Arc<DaemonState>, params: &Value) -> Result<Value,
     Ok(json!({ "batchId": batch_id, "processed": processed, "total": total, "matched": matched, "assigned": assigned }))
 }
 
-/// `targets` minus whichever of them already carry `tag_id` — so a backfill's
-/// own undo can never remove a tag the message carried before it ran.
+/// `targets` minus whichever of them already carry `tag_id` (core's rule).
 fn exclude_already_tagged(conn: &app_db::Connection, tag_id: &str, targets: Vec<Target>) -> Result<Vec<Target>, String> {
-    let mut per_account: HashMap<String, Vec<String>> = HashMap::new();
-    for t in &targets {
-        per_account.entry(t.account_id.clone()).or_default().push(t.msg_key.clone());
-    }
-    let mut already: HashSet<(String, String)> = HashSet::new();
-    for (account_id, keys) in per_account {
-        for (msg_key, tag_ids) in mailvault_core::app_db::tags::for_messages(conn, &account_id, &keys)? {
-            if tag_ids.iter().any(|t| t == tag_id) {
-                already.insert((account_id.clone(), msg_key));
-            }
-        }
-    }
-    Ok(targets.into_iter().filter(|t| !already.contains(&(t.account_id.clone(), t.msg_key.clone()))).collect())
+    auto_tags::exclude_already_tagged(conn, tag_id, targets)
 }
 
 #[cfg(test)]
@@ -469,7 +438,7 @@ mod tests {
     #[tokio::test]
     async fn the_routes_are_reachable_through_the_servers_dispatch() {
         let s = st();
-        let resp = crate::server::handle_request_for_test(&s, "auto_tags.list", json!({})).await;
+        let resp = crate::test_support::handle_request_for_test(&s, "auto_tags.list", json!({})).await;
         assert!(resp.result.is_some(), "auto_tags.list is not routed: {:?}", resp.error);
     }
 

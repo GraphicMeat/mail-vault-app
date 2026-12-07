@@ -21,8 +21,8 @@ if (!globalThis.window) {
 }
 
 const mockMoveEmails = vi.fn();
-const mockDeleteEmail = vi.fn();
 const mockUpdateEmailFlags = vi.fn().mockResolvedValue({ success: true, written: [] });
+const mockUpdateEmailFlagsBatch = vi.fn(async (_a, uids) => ({ success: true, written: [], done: uids, skipped: [] }));
 const mockFindMessageId = vi.fn();
 const mockGetLocalIndexEntry = vi.fn();
 const mockAppendLocalIndex = vi.fn().mockResolvedValue(undefined);
@@ -30,7 +30,6 @@ const mockQueueOp = vi.fn().mockResolvedValue(1);
 const mockClearOps = vi.fn().mockResolvedValue(undefined);
 const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
 const mockRefreshCurrentView = vi.fn().mockResolvedValue(undefined);
-const mockVaultRebindUids = vi.fn().mockResolvedValue({ rebound: [] });
 // The server holds the restored message under its new uid only: the retired
 // one answers "gone", as uid_still_present proves it in the app.
 const gone = () => Object.assign(new Error('gone'), { messageGone: true });
@@ -65,16 +64,15 @@ vi.mock('../../api', () => ({
   vaultApplyFlags: vi.fn().mockResolvedValue({ renamed: 0, mirrored: 0, index_patched: 0, sidecars_patched: 0 }),
   fetchEmailLight: (...a) => mockFetchEmailLight(...a),
   updateEmailFlags: (...a) => mockUpdateEmailFlags(...a),
+  updateEmailFlagsBatch: (...a) => mockUpdateEmailFlagsBatch(...a),
   graphSetRead: vi.fn().mockResolvedValue(undefined),
   graphSetFlagged: vi.fn().mockResolvedValue(undefined),
   graphMoveEmails: vi.fn().mockResolvedValue(undefined),
   graphDeleteMessage: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: (...a) => mockDeleteEmail(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
   findMessageId: (...a) => mockFindMessageId(...a),
   appendLocalIndex: (...a) => mockAppendLocalIndex(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
-  vaultRebindUids: (...a) => mockVaultRebindUids(...a),
 }));
 
 // The daemon's deleted-mail bin.
@@ -141,6 +139,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 
@@ -220,14 +219,18 @@ describe('a bulk flag change over search hits', () => {
       labelKey: 'undo.markedRead', labelParams: { count: 7 }, canUndo: true,
     });
 
-    mockUpdateEmailFlags.mockClear();
+    const { flagTailsSettled } = await import('../messageMutations');
+    await flagTailsSettled();
+    mockUpdateEmailFlagsBatch.mockClear();
     await useMailStore.getState().runUndo();
+    await flagTailsSettled();
 
-    // Only the seven this action moved go back to unread on the server ...
-    expect(mockUpdateEmailFlags.mock.calls.map(c => c[1]).sort((a, b) => a - b)).toEqual(CHANGED);
-    for (const call of mockUpdateEmailFlags.mock.calls) {
-      expect(call.slice(2)).toEqual([['\\Seen'], 'remove', 'Archive']);
-    }
+    // Only the seven this action moved go back to unread on the server, in one
+    // batch ...
+    expect(mockUpdateEmailFlagsBatch).toHaveBeenCalledTimes(1);
+    const [, uids, ...rest] = mockUpdateEmailFlagsBatch.mock.calls[0];
+    expect([...uids].sort((a, b) => a - b)).toEqual(CHANGED);
+    expect(rest).toEqual([['\\Seen'], 'remove', 'Archive']);
     // ... and on screen the three the user had already read are still read.
     await vi.waitFor(() => expect(CHANGED.every(uid => !searchRow(uid).flags.includes('\\Seen'))).toBe(true));
     for (const uid of ALREADY_READ) expect(searchRow(uid).flags).toContain('\\Seen');

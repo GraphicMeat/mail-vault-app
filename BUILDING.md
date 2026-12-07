@@ -389,6 +389,32 @@ report of results:
 - Will require webkit2gtk and related libraries
 - Update `tauri.conf.json` targets to include "deb" or "appimage"
 
+## Billing server: phone store purchases
+
+`website/api/store-billing.js` verifies App Store and Google Play receipts for the
+phone app and takes the store webhooks. Its settings live only in the server's
+environment, never in the repo:
+
+- `APPLE_IAP_ENV`: the main App Store environment, `Production` (default) or `Sandbox`.
+  Any other value makes the verify routes answer 503 `not_configured` (a server fault, so
+  phones keep their cached Premium), never a refusal.
+- `APPLE_IAP_ALLOW_SANDBOX`: a `Production` server also accepts Sandbox receipts unless this
+  is `0`. Leave it unset in production: App Review and TestFlight buy in Sandbox against the
+  shipped server, so refusing Sandbox fails review. The row records the environment, so
+  Sandbox rows can be left out of any revenue view. TestFlight testers get Premium free.
+- `GOOGLE_PLAY_ALLOW_TEST`: Play license-tester purchases (Play's review and the test
+  tracks) are accepted unless this is `0`; they are recorded with environment `Test`.
+- `GOOGLE_PLAY_SA_JSON`: the Play Developer API service account key (the JSON itself,
+  or a path to the file).
+- `GOOGLE_RTDN_AUDIENCE`: the audience set on the Pub/Sub push subscription.
+- `GOOGLE_RTDN_SA_EMAIL`: the service account the push subscription signs as.
+
+Endpoints: `POST /api/billing/store/{apple,google}/verify`,
+`POST /api/billing/store/apple/notifications` (App Store Server Notifications v2 URL)
+and `POST /api/billing/store/google/rtdn` (Pub/Sub push endpoint, with OIDC
+authentication on). The Apple root is the bundled `website/api/apple-root-ca-g3.pem`,
+pinned by its SHA-256 fingerprint.
+
 ## Website CSS
 
 `website/assets/tailwind.css` is compiled from `website/src/tailwind.css` — the

@@ -2,6 +2,145 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoBackend } from '../backend.js';
 
 describe('demo mailbox backend', () => {
+  it('answers unread rows from the supplied projection without saving demo settings', async () => {
+    const backend = createDemoBackend();
+    const before = await backend.invoke('read_settings_json');
+    const result = await backend.invoke('daemon_rpc', { method: 'counts.unread', params: {
+      op: 'rows', baseline: { a: 2, b: 3 }, presentation: {
+        accounts: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }],
+        hiddenAccounts: { b: true }, displayNames: { a: 'Preferred' }, accountOrder: ['b', 'a'],
+      },
+    } });
+    expect(result).toEqual({ counts: { a: 2, b: 3 }, rows: [{ id: 'a', label: 'Preferred', unread: 2 }],
+      total: 2, wrote: false });
+    expect(await backend.invoke('read_settings_json')).toBe(before);
+  });
+  it('labels complete, partial fallback and unavailable cache recounts in demo replies', async () => {
+    const backend = createDemoBackend();
+    const accountId = backend.accounts[0].id;
+    const call = params => backend.invoke('daemon_rpc', { method: 'counts.unread', params });
+    const base = { op: 'recountCache', accountId, baseline: { [accountId]: 5 },
+      presentation: { accounts: [{ id: accountId, name: 'Demo' }] } };
+    const complete = await call({ ...base, preferredRows: {
+      emails: [{ uid: 1, flags: [] }], totalEmails: 1,
+    } });
+    const partial = await call({ ...base, preferredRows: {
+      emails: [{ uid: 1, flags: [] }], totalEmails: 500,
+    }, arrivalCount: 2 });
+    const unavailable = await call({ ...base, preferredRows: {
+      emails: [{ uid: 1, flags: [] }], totalEmails: 500,
+    } });
+    expect([complete.recountSource, partial.recountSource, unavailable.recountSource])
+      .toEqual(['complete', 'arrivalFallback', 'none']);
+    expect([complete.wrote, partial.wrote, unavailable.wrote]).toEqual([true, true, false]);
+  });
+
+  it('keeps native refresh receipts observable without claiming provider work in the browser', async () => {
+    const backend = createDemoBackend({ now: () => 12345 });
+    const call = (method, params = {}) => backend.invoke('daemon_rpc', { method, params });
+    const dormant = await call('sync.refresh_status');
+    expect(dormant.automaticEnabled).toBe(false);
+    expect(dormant.receipts).toEqual([]);
+    expect(await call('sync.context', {
+      launchId: 'demo-launch', revision: 1, phase: 'resume', view: null,
+    })).toMatchObject({ accepted: true, revision: 1 });
+    const first = await call('sync.refresh', { requestId: 'demo-refresh', reason: 'manual' });
+    expect(first.receipt).toMatchObject({ requestId: 'demo-refresh', status: 'failed',
+      errorKey: 'errors.syncUnavailable', accountResults: [], completedAt: 12345 });
+    expect(await call('sync.refresh', { requestId: 'demo-refresh', reason: 'manual' }))
+      .toEqual(first);
+    expect(await call('sync.refresh_status', { requestId: 'demo-refresh' }))
+      .toMatchObject({ found: true, receipts: [first.receipt], lastRefreshTime: 12345 });
+    expect(await call('sync.refresh_status', { requestId: 'missing' }))
+      .toMatchObject({ found: false, receipts: [] });
+  });
+
+  it('answers native observation tags conservatively without inventing cache proof', async () => {
+    const backend = createDemoBackend();
+    const call = (method, params) => backend.invoke('daemon_rpc', { method, params });
+    const accountId = backend.accounts[0].id;
+    expect(await call('sync.probe', { op: 'check', accountId, mailbox: 'INBOX' }))
+      .toEqual({ unchanged: false, reason: 'probe-failed' });
+    expect(await call('sync.probe', { op: 'mark', accountId, mailbox: 'INBOX', ticket: 1 }))
+      .toEqual({ marked: false });
+    expect(await call('sync.probe', { op: 'invalidate', accountId }))
+      .toEqual({ invalidated: true });
+    expect(await call('folders.status', { op: 'refresh', accountId, activeMailbox: 'INBOX', mailboxes: [] }))
+      .toBeNull();
+    expect(await call('folders.status', { op: 'invalidate', accountId }))
+      .toEqual({ invalidated: true });
+  });
+
+  it('routes one complete account removal and leaves retired metadata removal unavailable', async () => {
+    const backend = createDemoBackend();
+    const call = (method, params = {}) => backend.invoke('daemon_rpc', { method, params });
+    const before = (await call('accounts.list')).accounts;
+    const target = before[0].id;
+    await expect(call('accounts.remove', { id: target })).rejects.toThrow();
+    await expect(call('accounts.replace_all', { entries: before.slice(1) })).rejects.toThrow('errors.accountsInvalid');
+    expect((await call('accounts.list')).accounts.map(account => account.id)).toEqual(before.map(account => account.id));
+    expect(await call('accounts.remove_local', { accountId: target }))
+      .toEqual({ outcome: 'complete', accountId: target });
+    expect((await call('accounts.list')).accounts.map(account => account.id))
+      .toEqual(before.slice(1).map(account => account.id));
+  });
+
+  it('prepares message and authored mailto Bcc against its settings version', async () => {
+    const backend = createDemoBackend();
+    const call = (method, params = {}) => backend.invoke('daemon_rpc', { method, params });
+    const { version } = await call('settings.get');
+    const accountId = backend.accounts[0].id;
+    const message = { kind: 'message', requestId: 'prep-1', expectedSettingsVersion: version, accountId,
+      mode: 'replyAll', original: { header: { from: { address: 'writer@example.test' }, to: [{ address: backend.accounts[0].email }], subject: 'hello', messageId: '<original>' }, html: '<b>complete</b>' },
+      presentation: { originalLabel: 'Original', dateLabel: 'today', subjectCandidate: 'Re: hello' }, threadContext: [] };
+    expect(await call('compose.reply_context', message)).toMatchObject({ requestId: 'prep-1', settingsVersion: version, accountId, to: 'writer@example.test', bcc: '', subject: 'Re: hello', bodyAvailable: true });
+    expect(await call('compose.reply_context', { kind: 'mailto', requestId: 'prep-2', expectedSettingsVersion: version, href: 'mailto:plus+tag@example.test?bcc=private@example.test&body=%3Cb%3E', accountId })).toMatchObject({ requestId: 'prep-2', settingsVersion: version, initialData: { to: 'plus+tag@example.test', bcc: 'private@example.test', body: '&lt;b&gt;', _prefill: true, _accountId: accountId } });
+    await expect(call('compose.reply_context', { ...message, expectedSettingsVersion: version + 1 })).rejects.toThrow('errors.settingsConflict');
+  });
+
+  it('persists draft identity, complete revisions, reopen and terminal discard', async () => {
+    const backend = createDemoBackend();
+    const accountId = backend.accounts[0].id;
+    const call = (method, params = {}) => backend.invoke('daemon_rpc', { method, params });
+    const request = { draftId: 'demo-d', revision: 1, accountId, fromAddress: 'me@example.test', displayName: 'Me', snippet: '', snapshot: { to: '', cc: '', bcc: '', subject: 'draft', html: '<p>text</p>', text: 'text', inReplyTo: '', references: '', attachments: [{ filename: 'empty', contentType: 'text/plain', content: '' }] } };
+    const saved = await call('drafts.save', request);
+    expect(saved).toMatchObject({ draftId: 'demo-d', revision: 1, disposition: 'saved', cleanup: 'complete' });
+    expect(await call('drafts.save', request)).toMatchObject({ uid: saved.uid, disposition: 'unchanged' });
+    const reordered = { ...request, snapshot: Object.fromEntries(Object.entries(request.snapshot).reverse()) };
+    reordered.snapshot.attachments = request.snapshot.attachments.map(attachment => Object.fromEntries(Object.entries(attachment).reverse()));
+    expect(await call('drafts.save', reordered)).toMatchObject({ uid: saved.uid, disposition: 'unchanged' });
+    await expect(call('drafts.save', { ...request, snapshot: { ...request.snapshot, html: 'conflict' } })).rejects.toThrow();
+    const restored = createDemoBackend(); restored.restoreState(JSON.parse(JSON.stringify(backend.exportState())));
+    const restoredCall = (method, params = {}) => restored.invoke('daemon_rpc', { method, params });
+    expect((await restoredCall('drafts.list', { draftId: 'demo-d', includeContent: true })).drafts[0]).toMatchObject({ draftId: 'demo-d', eml: { html: '<p>text</p>', attachments: [{ content: '' }] } });
+    const moved = await restoredCall('drafts.save', { ...request, revision: 2, accountId: backend.accounts[1].id, snapshot: { ...request.snapshot, html: '' } });
+    expect(moved.accountId).toBe(backend.accounts[1].id);
+    expect((await restoredCall('drafts.list')).drafts.filter(r => r.draftId === 'demo-d')).toHaveLength(1);
+    expect(await restoredCall('drafts.discard', { draftId: 'demo-d' })).toMatchObject({ discarded: true, cleanup: 'complete' });
+    const reloaded = createDemoBackend(); reloaded.restoreState(JSON.parse(JSON.stringify(restored.exportState())));
+    await expect(reloaded.invoke('daemon_rpc', { method: 'drafts.save', params: request })).rejects.toThrow();
+    expect(await reloaded.invoke('daemon_rpc', { method: 'drafts.list', params: { draftId: 'demo-d', includeContent: true } })).toMatchObject({ drafts: [], terminal: true });
+  });
+
+  it('keeps attachment order significant when comparing the same draft revision', async () => {
+    const backend = createDemoBackend();
+    const request = { draftId: 'ordered-demo', revision: 1, accountId: backend.accounts[0].id, fromAddress: 'me@example.test', displayName: 'Me', snippet: '', snapshot: { to: '', cc: '', bcc: '', subject: '', html: '', text: '', inReplyTo: '', references: '', attachments: [{ filename: 'first', contentType: 'text/plain', content: 'one' }, { filename: 'second', contentType: 'text/plain', content: 'two' }] } };
+    const save = params => backend.invoke('daemon_rpc', { method: 'drafts.save', params });
+    await save(request);
+    await expect(save({ ...request, snapshot: { ...request.snapshot, attachments: [...request.snapshot.attachments].reverse() } })).rejects.toThrow('Draft revision conflict');
+    await expect(save({ ...request, snapshot: { ...request.snapshot, attachments: [{ ...request.snapshot.attachments[0], content: 'changed' }, request.snapshot.attachments[1]] } })).rejects.toThrow('Draft revision conflict');
+  });
+
+  it('conditionally retains newer drafts and refuses malformed cleanup bounds', async () => {
+    const backend = createDemoBackend(); const accountId = backend.accounts[0].id;
+    const call = (method, params) => backend.invoke('daemon_rpc', { method, params });
+    const request = { draftId: 'conditional-demo', revision: 2, accountId, fromAddress: 'me@example.test', displayName: 'Me', snippet: '', snapshot: { to: '', cc: '', bcc: '', subject: 'newer', html: '<p>two</p>', text: 'two', inReplyTo: '', references: '', attachments: [] } };
+    await call('drafts.save', request);
+    expect(await call('drafts.discard', { draftId: request.draftId, throughRevision: 1 })).toMatchObject({ discarded: false, skipped: true, reason: 'newer_revision', newerRevision: 2 });
+    await expect(call('drafts.discard', { draftId: request.draftId, throughRevision: '2' })).rejects.toThrow();
+    expect((await call('drafts.list', { draftId: request.draftId, includeContent: true })).drafts[0].eml.html).toBe('<p>two</p>');
+  });
+
   it('seeds three fictional accounts with nested mailboxes and mixed custody', () => {
     const backend = createDemoBackend();
     const state = backend.snapshot();
@@ -90,7 +229,7 @@ describe('demo mailbox backend', () => {
       account: target.account,
       mailbox: target.mailbox,
       uid: target.uid,
-      permanent: true,
+      mode: 'permanent',
     });
 
     const after = backend.snapshot().messages.find(message => message.id === target.id);
@@ -138,6 +277,39 @@ describe('demo mailbox backend', () => {
     expect(new Date(sent.date).getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 
+  it('supports native receipt cleanup during demo account removal', async () => {
+    const backend = createDemoBackend();
+    await expect(backend.invoke('daemon_rpc', { method: 'compose.receipts.remove_account', params: { accountId: 'demo' } }))
+      .resolves.toMatchObject({ removed: 0, simulated: true });
+  });
+
+  // Compose sends through the daemon's two RPCs (handlers/compose.rs): the
+  // demo answers them the way the daemon does, so Send works on the website.
+  it('stages a copy, sends it, and drops the copy once Sent holds the message', async () => {
+    const backend = createDemoBackend();
+    const account = backend.snapshot().accounts[0];
+    const appended = [];
+    backend.on('send-server-append-complete', event => appended.push(event.payload));
+    const email = { to: 'nell@smokehouse.design', subject: 'A staged demo reply', text: 'Thanks!' };
+    const rpc = (method, params) => backend.invoke('daemon_rpc', { method, params });
+
+    const staged = await rpc('compose.stage', { accountId: account.id, account, email, mailbox: 'Sent', snippet: 'Thanks!' });
+    expect(staged.messageId).toMatch(/^<.+>$/);
+    expect(staged.entry).toMatchObject({ uid: staged.uid, source: 'local_draft', message_id: staged.messageId, snippet: 'Thanks!' });
+    const stagedRow = () => backend.snapshot().messages.find(m => m.accountId === account.id && m.mailbox === 'Sent' && m.uid === staged.uid);
+    expect(stagedRow()?.vaultPresent).toBe(true);
+
+    const sent = await rpc('compose.send', {
+      accountId: account.id, account, email, mailbox: 'Sent', uid: staged.uid, messageId: staged.messageId, sentMailbox: 'Sent',
+    });
+    expect(sent).toMatchObject({ success: true, entry: { uid: staged.uid, source: 'local_sent', flags: ['archived', 'seen'] } });
+    expect(stagedRow()?.vaultPresent).toBe(false);
+    expect(backend.snapshot().messages.some(m => m.subject === 'A staged demo reply' && m.mailbox === 'Sent' && m.serverPresent)).toBe(true);
+    expect(appended).toHaveLength(1);
+    expect(appended[0]).toMatchObject({ accountId: account.id, ok: true });
+    expect(`<${String(appended[0].messageIdHeader).replace(/^<|>$/g, '')}>`).toBe(staged.messageId);
+  });
+
   it('searches server-only mail and returns simulated transfer and classification data', async () => {
     const backend = createDemoBackend();
     const account = backend.snapshot().accounts[0];
@@ -173,6 +345,28 @@ describe('demo mailbox backend', () => {
     expect(Object.keys(stats.accounts[account.id].days)).toHaveLength(7);
   });
 
+  it('learns a rule from a correction and exports and imports rules like the daemon', async () => {
+    const backend = createDemoBackend();
+    const account = backend.accounts[0];
+    const rpc = (method, params = {}) => backend.invoke('daemon_rpc', { method, params: { accountId: account.id, ...params } });
+    const learned = await rpc('learning.record_correction', {
+      email: { messageId: '<d1@shop.example>', from: 'Shop <news@shop.example>', subject: 'Deals' },
+      correction: { originalCategory: 'personal', correctedCategory: 'promotional', correctedAction: 'archive' },
+    });
+    expect(learned).toMatchObject({ correctionSaved: true, ruleGenerated: true, rule: { pattern: { fromDomain: 'shop.example' }, category: 'promotional' } });
+    const stats = await rpc('learning.stats');
+    expect(stats).toMatchObject({ rulesCount: 1, correctionsCount: 1, totalCorrected: 1 });
+    expect(stats.accuracyRate).toBeLessThan(1);
+    await rpc('learning.save_rule', { rule: { ...learned.rule, action: 'keep' } });
+    expect((await rpc('learning.rules'))[0].action).toBe('keep');
+    const { payload, json } = await rpc('learning.export');
+    expect(JSON.parse(json)).toEqual(payload);
+    expect(await rpc('learning.import', { data: payload })).toEqual({ valid: true, imported: 0 });
+    expect(await rpc('learning.import', { data: { rules: [] } })).toMatchObject({ valid: false, errorKey: 'svc.ruleExporter.invalidFormatMissingVersionRules' });
+    await rpc('learning.delete_rule', { ruleId: learned.rule.id });
+    expect(await rpc('learning.rules')).toEqual([]);
+  });
+
   it('persists staged local drafts, keeps immutable capsules, and updates moved mailbox identity', async () => {
     const backend = createDemoBackend();
     const account = backend.snapshot().accounts[0];
@@ -193,7 +387,7 @@ describe('demo mailbox backend', () => {
     const backend = createDemoBackend();
     const baseline = backend.snapshot();
     await backend.invoke('imap_delete_email', {
-      account: baseline.accounts[0], mailbox: 'INBOX', uid: baseline.messages[0].uid, permanent: true,
+      account: baseline.accounts[0], mailbox: 'INBOX', uid: baseline.messages[0].uid, mode: 'permanent',
     });
 
     await expect(backend.invoke('oauth2_auth_url', { email: 'visitor@example.com', provider: 'google' }))
@@ -313,6 +507,102 @@ describe('demo mailbox backend', () => {
     });
   });
 
+  // Move folder: the daemon job's plan, start and controls, with its event shape.
+  describe('a folder move', () => {
+    let backend;
+    let src;
+    let dst;
+    let events;
+    const rpc = (method, params) => backend.invoke('daemon_rpc', { method, params });
+    const last = () => events[events.length - 1];
+    const run = () => vi.advanceTimersByTime(10_000);
+    const rows = (accountId, mailbox) => backend.snapshot().messages.filter(m => m.accountId === accountId && m.mailbox === mailbox && m.custody !== 'local-only');
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      backend = createDemoBackend();
+      [src, dst] = backend.accounts.map(a => a.id);
+      events = [];
+      backend.on('folder-move-progress', ({ payload }) => events.push(payload));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('plans from the folder lists, the picked folder as the parent', async () => {
+      await expect(rpc('folder_move.plan', { sourceAccountId: src, sourcePath: 'Clients/Skewer', destAccountId: dst, destPath: 'Archive' }))
+        .resolves.toEqual({ items: [{ src: 'Clients/Skewer', dest: 'Archive/Skewer', container: false }], fastRename: null, refusal: null, cached: true });
+      await expect(rpc('folder_move.plan', { sourceAccountId: src, sourcePath: 'INBOX', destAccountId: dst, destPath: 'Archive' }))
+        .resolves.toMatchObject({ items: [], refusal: 'E_FOLDER_MOVE_RESERVED' });
+      await expect(rpc('folder_move.plan', { sourceAccountId: src, sourcePath: 'Clients', destAccountId: src, destPath: 'Clients/Skewer' }))
+        .resolves.toMatchObject({ refusal: 'E_FOLDER_MOVE_INTO_ITSELF' });
+      await expect(rpc('folder_move.start', { sourceAccountId: src, sourcePath: 'Sent', destAccountId: dst, destPath: null }))
+        .rejects.toThrow(/^E_FOLDER_MOVE_RESERVED$/);
+    });
+
+    it('copies the folder to the other account, then puts the original under Trash', async () => {
+      const before = rows(src, 'Clients/Skewer').length;
+      expect(before).toBeGreaterThan(0);
+      const { jobId } = await rpc('folder_move.start', { sourceAccountId: src, sourcePath: 'Clients/Skewer', destAccountId: dst, destPath: 'Archive' });
+      expect(jobId).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+      expect(last()).toMatchObject({ jobId, sourceAccountId: src, destAccountId: dst, sourcePath: 'Clients/Skewer', destPath: 'Archive', state: 'running', active: true });
+      expect((await rpc('folder_move.status', {})).jobs).toEqual([expect.objectContaining({ jobId, live: true, active: true })]);
+
+      run();
+      expect(last()).toMatchObject({ jobId, state: 'done', active: false, copied: before, retired: true, retiredTo: 'Trash/Skewer', sourceKeptReason: null });
+      expect(rows(dst, 'Archive/Skewer')).toHaveLength(before);
+      expect(rows(src, 'Trash/Skewer')).toHaveLength(before);
+      expect(rows(src, 'Clients/Skewer')).toHaveLength(0);
+      await expect(rpc('folder_move.status', {})).resolves.toEqual({ jobs: [] });
+    });
+
+    it('moves within one account to the top level as one rename', async () => {
+      const before = rows(src, 'Clients/Skewer').length;
+      await rpc('folder_move.start', { sourceAccountId: src, sourcePath: 'Clients/Skewer', destAccountId: src, destPath: null });
+      run();
+      expect(last()).toMatchObject({ state: 'done', active: false, copied: 0, retired: false, retiredTo: null });
+      expect(rows(src, 'Skewer')).toHaveLength(before);
+    });
+
+    it('holds one move per account, pauses, cancels to a journal, and discards it', async () => {
+      const { jobId } = await rpc('folder_move.start', { sourceAccountId: src, sourcePath: 'Clients/Skewer', destAccountId: dst, destPath: 'Archive' });
+      await expect(rpc('folder_move.start', { sourceAccountId: dst, sourcePath: 'Suppliers', destAccountId: src, destPath: null }))
+        .rejects.toThrow(new RegExp(`^E_FOLDER_MOVE_RUNNING: ${jobId}$`));
+      await expect(rpc('folder_move.pause', { jobId })).resolves.toEqual({ jobId, paused: true });
+      expect(last()).toMatchObject({ jobId, state: 'paused', active: true });
+      const held = events.length;
+      run();
+      expect(events).toHaveLength(held);
+
+      await expect(rpc('folder_move.cancel', { jobId })).resolves.toEqual({ jobId, cancelled: true });
+      expect(last()).toMatchObject({ jobId, state: 'cancelled', active: false, sourceKeptReason: 'cancelled' });
+      expect((await rpc('folder_move.status', {})).jobs).toEqual([expect.objectContaining({ jobId, live: false, state: 'cancelled' })]);
+
+      await expect(rpc('folder_move.discard', { jobId })).resolves.toEqual({ jobId, discarded: true });
+      expect(last()).toMatchObject({ jobId, state: 'discarded', active: false });
+      await expect(rpc('folder_move.status', {})).resolves.toEqual({ jobs: [] });
+      await expect(rpc('folder_move.resume', { jobId })).rejects.toThrow(new RegExp(`^E_FOLDER_MOVE_NOT_FOUND: ${jobId}$`));
+      // The source was never touched.
+      expect(rows(src, 'Clients/Skewer').length).toBeGreaterThan(0);
+    });
+
+    it('a cancelled move resumes from its journal', async () => {
+      const { jobId } = await rpc('folder_move.start', { sourceAccountId: src, sourcePath: 'Clients/Skewer', destAccountId: dst, destPath: 'Archive' });
+      await rpc('folder_move.cancel', { jobId });
+      await expect(rpc('folder_move.resume', { jobId })).resolves.toEqual({ jobId, resumed: true });
+      expect(last()).toMatchObject({ jobId, state: 'running', active: true });
+      run();
+      expect(last()).toMatchObject({ jobId, state: 'done', active: false });
+    });
+
+    it('reset forgets every move and its timers', async () => {
+      await rpc('folder_move.start', { sourceAccountId: src, sourcePath: 'Clients/Skewer', destAccountId: dst, destPath: 'Archive' });
+      backend.reset();
+      const before = events.length;
+      run();
+      expect(events).toHaveLength(before);
+      await expect(rpc('folder_move.status', {})).resolves.toEqual({ jobs: [] });
+    });
+  });
+
   // Settings > Backup's "not yet in your vault": the demo counts and saves
   // with the daemon's reply shapes, and the save ends on the backup's own
   // terminal frame, which is what the row waits for.
@@ -406,6 +696,28 @@ describe('demo mailbox backend', () => {
     expect((await restored.invoke('daemon_rpc', { method: 'list_local_folders', params: { accountId: account.id } })).map(f => f.name)).toEqual([`${name} 2`]);
   });
 
+  it('stands in for the daemon Insights model: a build frame, then charts and a drill-down', async () => {
+    const backend = createDemoBackend();
+    const [account] = backend.snapshot().accounts;
+    const frames = [];
+    const stop = backend.on('insights-build-progress', ({ payload }) => frames.push(payload));
+    const rpc = (method, params) => backend.invoke('daemon_rpc', { method, params });
+    expect(await rpc('insights.build', { buildId: 'demo-1', accountIds: [account.id] })).toEqual({ ok: true, buildId: 'demo-1' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    stop();
+    expect(frames.at(-1)).toMatchObject({ buildId: 'demo-1', finished: true, ok: true });
+    const query = { accountIds: [account.id], startDate: '2000-01-01', endDate: '2030-12-31', timeZone: 'UTC', direction: 'both', senderAddress: null, timelineBucket: 'week', senderSort: 'count' };
+    const { result } = await rpc('insights.aggregate', { buildId: 'demo-1', query });
+    expect(result.totals.both).toBeGreaterThan(0);
+    expect(result.senders.length).toBeGreaterThan(0);
+    const top = result.senders[0];
+    const { messages } = await rpc('insights.messages', { buildId: 'demo-1', query, selection: { senderAddress: top.address } });
+    expect(messages).toHaveLength(top.count);
+    expect(messages[0].copies[0]).toMatchObject({ accountId: account.id });
+    await rpc('insights.release', { buildId: 'demo-1' });
+    expect(await rpc('insights.aggregate', { buildId: 'demo-1', query })).toMatchObject({ ok: false, error: { code: 'modelExpired' } });
+  });
+
   it('serves daemon-owned search index commands through daemon_rpc', async () => {
     const backend = createDemoBackend();
     const status = await backend.invoke('daemon_rpc', { method: 'search_index_status', params: {} });
@@ -427,6 +739,28 @@ describe('demo mailbox backend', () => {
     expect(none).toEqual({ provider: { status: 'unsupported', aliases: [] }, detected: [] });
   });
 
+  it('keeps each account\'s alias list in the settings document, the way the daemon does', async () => {
+    const backend = createDemoBackend({ initialSettings: { 'mailvault-settings': { state: {}, version: 5 } } });
+    const [studio] = backend.snapshot().accounts || [];
+    const ask = (method, params) => backend.invoke('daemon_rpc', { method, params: { accountId: studio.id, loginEmail: studio.email, ...params } });
+
+    await expect(ask('aliases.add', { address: studio.email })).resolves.toEqual({ ok: false, reason: 'login' });
+    const added = await ask('aliases.add', { address: ' desk@primecut.studio ', name: 'Desk' });
+    expect(added).toMatchObject({ ok: true, alias: { address: 'desk@primecut.studio', name: 'Desk', source: 'manual' } });
+    await expect(ask('aliases.add', { address: 'DESK@primecut.studio' })).resolves.toEqual({ ok: false, reason: 'duplicate' });
+
+    const found = await ask('aliases.refresh', {});
+    expect(found.providerStatus).toBe('unsupported');
+    expect(found.added.map(a => a.address)).toEqual(['hello@primecut.studio']);
+    expect(found.suggestions.map(a => a.address)).toEqual(['bookings@primecut.studio']);
+
+    await ask('aliases.remove', { address: 'hello@primecut.studio' });
+    const listed = await ask('aliases.list', {});
+    expect(listed.aliases.map(a => a.address)).toEqual(['desk@primecut.studio']);
+    expect(listed.dismissed).toEqual(['hello@primecut.studio']);
+    await expect(ask('aliases.refresh', { auto: true })).resolves.toEqual({ scheduled: false });
+  });
+
   it('keeps native-shaped sync, folder, backup and browser file contracts usable', async () => {
     const backend = createDemoBackend();
     const account = backend.accounts[0];
@@ -442,4 +776,27 @@ describe('demo mailbox backend', () => {
     expect(backup.total_app).toBeLessThanOrEqual(backup.total_server);
     expect(Buffer.from(backend.snapshot().messages.find(row => row.uid === 201).attachments[0].contentBase64, 'base64').toString('ascii')).toContain('%PDF-1.4');
   });
+});
+
+it('preserves native-shaped backup config and completion under a neutral settings delta', async () => {
+  const name='mailvault-settings';
+  const baseline={version:3,state:{language:'en',obsolete:'remove',backupGlobalEnabled:false,backupSchedules:{legacy:{enabled:true,interval:'daily'}},backupState:{},backupHistory:{}}};
+  const backend=createDemoBackend({initialSettings:{[name]:baseline}});
+  const call=(method,params={})=>backend.invoke('daemon_rpc',{method,params});
+  const configured=await call('backup.schedule.set',{baseVersion:0,patch:{backupGlobalEnabled:true,backupSchedules:{legacy:null}}});
+  expect(configured.config.backupGlobalEnabled).toBe(true);
+  const accountId=backend.accounts[0].id;
+  const accepted=await call('backup.run_now',{accountId,requestId:'demo-native-manual'});
+  expect((await call('backup.schedule.get')).requests['demo-native-manual'].status).toBe('success');
+  const neutral=structuredClone(baseline);neutral.state.language='de';delete neutral.state.obsolete;neutral.state.literalNull=null;
+  const written=await call('settings.replace',{values:{[name]:neutral},bases:{[name]:baseline}});
+  const current=(await call('settings.get')).values[name].state;
+  expect(current.backupGlobalEnabled).toBe(true);
+  expect(current.backupSchedules).toEqual({});
+  expect(current.backupHistory[accountId]).toHaveLength(1);
+  expect(current.backupState[accountId].lastStatus).toBe('success');
+  expect(current.language).toBe('de');expect(current.obsolete).toBeUndefined();expect(current.literalNull).toBeNull();
+  expect(written.values[name].state).toEqual(current);
+  expect((await call('backup.run_now',{accountId,requestId:'demo-native-manual'})).runId).toBe(accepted.runId);
+  expect((await call('settings.get')).values[name].state.backupHistory[accountId]).toHaveLength(1);
 });

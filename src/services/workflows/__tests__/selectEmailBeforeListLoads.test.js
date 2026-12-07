@@ -43,7 +43,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -103,6 +102,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 
 const ACCOUNT = { id: 'acct1', email: 'someone@mock.test' };
 const ARRIVED = { uid: 7, subject: 'Just arrived', from: { address: 'ada@example.test' }, date: '2026-09-14T10:00:00Z', flags: [] };
@@ -142,14 +142,14 @@ describe('selectEmail: opened before the folder list has loaded', () => {
     expect(mockFetchEmailLight).toHaveBeenCalledWith(ACCOUNT, 7, 'INBOX', ACCOUNT.id);
     expect(s.selectedEmail?.uid).toBe(7);
     expect(s.selectedEmail?._mailbox).toBe('INBOX');
-    expect(s.selectedEmailId).toBe(7);
+    expect(s.selectedEmailId).toBe(`${ACCOUNT.id}:INBOX:7`);
 
     useMailStore.setState({ emails: [ARRIVED], totalEmails: 1 });
     useMailStore.getState().updateSortedEmails();
 
     const row = useMailStore.getState().sortedEmails.find(e => e.uid === 7);
     expect(row).toBeTruthy();
-    expect(useMailStore.getState().selectedEmailId).toBe(7);
+    expect(useMailStore.getState().selectedEmailId).toBe(`${ACCOUNT.id}:INBOX:7`);
     expect(useMailStore.getState().selectedEmail?.uid).toBe(7);
   });
 });

@@ -55,28 +55,25 @@ const EXCLUDE = new Set([
   'terms.html',
   'download-stats.html',
   'oauth/yahoo/callback.html',
+  'start.html',          // English-only, noindex ad landing
 ]);
 
 const PAGE_DIRS = ['', 'blog', 'guides', 'compare', 'features', 'faq'];
 
 /*
- * Frozen pages: the English page was redesigned before its translation, so the
- * locale pages are still built from a snapshot of the English page as it stood
- * when they were last translated (i18n/frozen/<page>, not deployed). build,
- * extract and verify read the snapshot, so the locale pages and the corpus stay
- * exactly as committed while the live English page moves on; inject and nav
- * still edit only the live page, so a header or footer change made while frozen
- * goes into the snapshot by hand. To localize the new page: delete its entry
- * here and its snapshot, run extract, translate the new keys, then build.
+ * Frozen pages: a page redesigned in English before its translation can be built from
+ * a snapshot (i18n/frozen/<page>, not deployed) until the new copy is translated.
+ * build, extract and verify read the snapshot; inject and nav still edit the live page.
+ * To localize the new page: delete its entry and its snapshot, run extract, translate
+ * the new keys, then build. No page is frozen now.
  */
-export const FROZEN = { 'index.html': 'i18n/frozen/index.html' };
+export const FROZEN = {};
 export function sourceHtml(rel) {
   return fs.readFileSync(path.join(ROOT, FROZEN[rel] || rel), 'utf8');
 }
 
-// The clips change is measured on English pages only; their locale copies show
-// no clips and keep the tag they had. Drop the pair when the clips are localized.
-const LOCALE_TAG = { 'clips-2026-10': 'conversion-2026-10' };
+// Tags a locale page carries under another name (none now: locale pages use the English tags).
+const LOCALE_TAG = {};
 
 export function sourcePages() {
   const out = [];
@@ -330,7 +327,7 @@ const LD_SKIP_KEYS = new Set(['@context', '@type', '@id', 'url', 'sameas', 'imag
   'ratingvalue', 'bestrating', 'worstrating', 'ratingcount', 'reviewcount',
   'operatingsystem', 'applicationcategory', 'availability', 'itemcondition',
   'validfrom', 'priceValidUntil'.toLowerCase(), 'contenturl', 'email', 'telephone',
-  'addresscountry', 'inlanguage', 'position', 'target', 'querystring']);
+  'addresscountry', 'inlanguage', 'position', 'target', 'querystring', 'billingduration']);
 
 function walkLd(node, key, fn) {
   if (Array.isArray(node)) return node.map((v) => walkLd(v, key, fn));
@@ -369,7 +366,8 @@ export function collect(html) {
       if (a.vs < 0) continue;
       if (!attrIsTranslatable(tag, name)) continue;
       if (!isTranslatable(a.value)) continue;
-      found.push({ key: keyOf(a.value), text: normalize(a.value) });
+      const description = mediaDescription(tag, name, a.value);
+      found.push({ key: keyOf(description), text: normalize(description) });
     }
   }
 
@@ -381,8 +379,17 @@ export function collect(html) {
   return found;
 }
 
+// Keep release provenance invariant while reusing the existing translated media description.
+function mediaDescription(tag, name, value) {
+  if ((tag.name === 'img' || tag.name === 'video') && tag.attrs['data-mailvault-version'] && (name === 'alt' || name === 'aria-label')) {
+    return value.replace(/ · (?:Reviewed for )?MailVault version \d+\.\d+\.\d+(?: (?:en|de|fr|es|it|ja|ko|zh|pt-br))?$/, '');
+  }
+  return value;
+}
+
 function attrIsTranslatable(tag, name) {
   if (tag.selfNoTranslate) return false;
+  if ((tag.name === 'img' || tag.name === 'video') && tag.attrs['data-mailvault-version'] && name === 'title') return false;
   if (TRANSLATABLE_ATTRS.has(name)) return true;
   if (tag.name === 'meta' && name === 'content') {
     const id = (tag.attrs.name || tag.attrs.property || {}).value;
@@ -430,7 +437,19 @@ function shotsFor(dir) {
   return SHOT_INDEX.get(dir);
 }
 
+/*
+ * The feature clips are recorded per language: /assets/clips/en/<clip>.mp4 on the
+ * English page is /assets/clips/<dir>/<clip>.mp4 on a locale page (the light cuts and
+ * posters follow the same names). The files live on the website host, outside git
+ * (scripts/website-clips-upload.sh), so every locale page names them without checking.
+ */
 export function localizeShot(abs, loc) {
+  const help = /^\/assets\/help-media\/en\/([^/]+)$/.exec(abs);
+  if (help) return `/assets/help-media/${loc.dir}/${help[1]}`;
+  const guide = /^\/assets\/videos\/guides\/([^/]+\.(?:mp4|jpg|vtt))$/.exec(abs);
+  if (guide) return `/assets/videos/guides/${loc.dir}/${guide[1]}`;
+  const clip = /^\/assets\/clips\/en\/([^/]+)$/.exec(abs);
+  if (clip) return `/assets/clips/${loc.dir}/${clip[1]}`;
   const m = /^\/screenshots\/([^/]+)$/.exec(abs);
   if (!m) return abs;
   return shotsFor(loc.dir).has(m[1]) ? `/screenshots/${loc.dir}/${m[1]}` : abs;
@@ -538,6 +557,8 @@ export function render(html, pageRel, loc, dict) {
     let data;
     try { data = JSON.parse(ld.raw); } catch { continue; }
     const out = walkLd(data, null, tr);
+    // Language identifiers are not prose, but must follow the translated page.
+    if (typeof out?.inLanguage === 'string') out.inLanguage = loc.htmlLang;
     // walkLd deliberately leaves URLs alone as *strings*; they still have to point
     // at this locale's copy, or the structured data declares the German page to be
     // the English one.
@@ -576,6 +597,13 @@ export function render(html, pageRel, loc, dict) {
       edits.push({ start: a.lang.vs, end: a.lang.ve, text: loc.htmlLang });
     }
 
+    // Guide tracks follow the localized recording; name them correctly in the player.
+    if (tag.name === 'track' && /^\/assets\/(?:videos\/guides|help-media\/en)\/[^/]+\.vtt$/.test(a.src?.value || '')) {
+      for (const [name, value] of [['srclang', loc.htmlLang], ['label', loc.name]]) {
+        if (a[name]?.vs >= 0) edits.push({ start: a[name].vs, end: a[name].ve, text: value });
+      }
+    }
+
     // Canonical, og:url and og:locale must point at this locale's copy, or the
     // translated page tells Google it is a duplicate of the English one.
     if (tag.name === 'link' && a.rel && a.rel.value.toLowerCase() === 'canonical' && a.href) {
@@ -591,9 +619,13 @@ export function render(html, pageRel, loc, dict) {
     for (const [name, at] of Object.entries(a)) {
       if (at.vs < 0) continue;
       if (attrIsTranslatable(tag, name) && isTranslatable(at.value)) {
-        edits.push({ start: at.vs, end: at.ve, text: ESC(tr(at.value)) });
+        const description = mediaDescription(tag, name, at.value);
+        const source = a.src?.value || a.poster?.value;
+        const captureLanguage = source && localizeShot(source,loc) === source ? 'en' : loc.dir;
+        const suffix = at.value.slice(description.length).replace(/(MailVault version \d+\.\d+\.\d+) en$/, `$1 ${captureLanguage}`);
+        edits.push({ start: at.vs, end: at.ve, text: ESC(tr(description) + suffix).replace(/"/g, '&quot;').replace(/'/g, '&#39;') });
       }
-      if ((name === 'href' || name === 'src') && !('data-i18n-abs' in a)) {
+      if ((name === 'href' || name === 'src' || name === 'poster' || name === 'action') && !('data-i18n-abs' in a)) {
         const r = absolutize(at.value, pageRel);
         if (!r) continue;
         const localized = localizePath(r.abs, loc);
@@ -609,7 +641,13 @@ export function render(html, pageRel, loc, dict) {
     }
   }
 
-  return applyEdits(html, edits);
+  // A historical screenshot without localized pixels keeps its actual language.
+  // Localize visible provenance footers and titles only after routing each figure.
+  return applyEdits(html, edits).replace(/<figure\b[^>]*>[\s\S]*?<\/figure>/g, figure => {
+    const src = figure.match(/<img\b[^>]*\bsrc="([^"]+)"/)?.[1];
+    const language = src?.match(/^\/(?:screenshots|assets\/help-media)\/(de|fr|es|it|ja|ko|zh|pt-br)\//)?.[1] || 'en';
+    return figure.replace(/(MailVault version \d+\.\d+\.\d+) en\b/g, `$1 ${language}`);
+  });
 }
 
 /*
@@ -622,7 +660,7 @@ export function rewriteUrls(fragment, pageRel, loc) {
   const edits = [];
   for (const tag of scan(fragment).tags) {
     if ('data-i18n-abs' in tag.attrs) continue;
-    for (const name of ['href', 'src']) {
+    for (const name of ['href', 'src', 'poster']) {
       const at = tag.attrs[name];
       if (!at || at.vs < 0) continue;
       const r = absolutize(at.value, pageRel);
@@ -937,7 +975,9 @@ export function missing(spec) {
 const SITEMAP = path.join(ROOT, 'sitemap.xml');
 
 // English-only pages that are still worth indexing (EXCLUDE keeps them out of translation).
-const SITEMAP_EXTRA = ['changelog.html', 'privacy.html', 'terms.html'];
+const SITEMAP_EXTRA = [
+  'changelog.html', 'privacy.html', 'terms.html',
+];
 
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 // The deploy checks out one commit, where every page would get that commit's date,
@@ -995,6 +1035,17 @@ function buildSitemap() {
 }
 
 /*
+ * The recorded clips of a locale (/assets/clips/<dir>/) live on the website host, outside
+ * git, so a checkout cannot hold them. A locale page may name one when the English page
+ * names the same file under /assets/clips/en/ (which is in git).
+ */
+function clipExists(urlPath) {
+  const m = /^\/assets\/clips\/([^/]+)\/([^/]+)$/.exec(urlPath);
+  if (m && LOCALES.some((l) => l.dir === m[1])) return fs.existsSync(path.join(ROOT, 'assets', 'clips', 'en', m[2]));
+  return fs.existsSync(path.join(ROOT, urlPath.slice(1)));
+}
+
+/*
  * End-to-end check on the generated pages, not the strings. Two invariants:
  * a translated page must contain exactly the same tags as its English source,
  * and every root-relative link must resolve to a file that exists.
@@ -1033,7 +1084,9 @@ export function verify() {
           const target = p.endsWith('/') ? `${p}index.html` : p;
           // /gm.js is injected in production only; it is legitimately absent here.
           if (target === '/gm.js') continue;
-          if (!fs.existsSync(path.join(ROOT, target.slice(1)))) {
+          // Deployment builds the demo entry; it is absent from the source tree.
+          if (target === '/demo/index.html') continue;
+          if (!clipExists(target)) {
             problems.push(`${loc.dir}/${rel}: dead link ${v}`);
           }
         }
@@ -1054,7 +1107,7 @@ export function verify() {
               problems.push(`${loc.dir}/${rel}: relative srcset candidate ${url}`);
               continue;
             }
-            if (!fs.existsSync(path.join(ROOT, url.split(/[?#]/)[0].slice(1)))) {
+            if (!clipExists(url.split(/[?#]/)[0])) {
               problems.push(`${loc.dir}/${rel}: missing image ${url}`);
             }
           }

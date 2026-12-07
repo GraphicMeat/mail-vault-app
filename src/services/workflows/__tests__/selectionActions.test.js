@@ -6,6 +6,10 @@
 // selection as read used to update `emails` alone, so the rows kept showing the
 // old unread state until something else forced a re-derive.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { fakeDeleteQueueSubmit } from './fakeDeleteQueue.js';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
+guardViewCounts();
 import { serverUids } from '../../../stores/slices/serverUids';
 import { _selKey, selectionKey } from '../../../stores/slices/unifiedHelpers';
 
@@ -16,8 +20,11 @@ if (!globalThis.window) {
 }
 
 const mockUpdateEmailFlags = vi.fn().mockResolvedValue(undefined);
+const mockUpdateEmailFlagsBatch = vi.fn(async (_a, uids) => ({ success: true, written: [], done: uids, skipped: [] }));
 const mockGraphSetRead = vi.fn().mockResolvedValue(undefined);
 const mockDeleteEmail = vi.fn().mockResolvedValue(undefined);
+// The daemon's delete queue, answering through the per-message mock above.
+const mockDeleteQueueSubmit = vi.fn((...a) => fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
 const mockDeleteLocalEmail = vi.fn().mockResolvedValue(undefined);
 const mockMoveEmails = vi.fn().mockResolvedValue(undefined);
 const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
@@ -25,9 +32,30 @@ const mockQueueOp = vi.fn().mockResolvedValue(undefined);
 const mockNoteOpFailure = vi.fn();
 const mockClearOps = vi.fn().mockResolvedValue(undefined);
 const mockSetUnreadForAccount = vi.fn();
+const unreadProjection = {};
+vi.mock('../../daemonClient', async importOriginal => ({
+  ...(await importOriginal()),
+  daemonCall: async (method, p) => {
+    if (method !== 'counts.unread') return {};
+    const counts = { ...p.baseline };
+    let wrote = false;
+    if (p.op === 'recountRows' && Array.isArray(p.cache?.emails)
+      && !(p.cache.totalEmails > p.cache.emails.length)) {
+      counts[p.accountId] = p.cache.emails.filter(row => !row.flags?.includes('\\Seen')).length;
+      wrote = true;
+    }
+    if (p.op === 'shift') for (const entry of p.entries) {
+      if (entry.mailbox !== 'INBOX' || p.mode === 'unreadOnly' && entry.row.flags?.includes('\\Seen')) continue;
+      counts[entry.accountId] = Math.max(0, (counts[entry.accountId] || 0) + p.sign);
+      wrote = true;
+    }
+    return { counts, rows: [], total: 0, wrote };
+  },
+}));
 const mockGetGraphMessageId = vi.fn().mockReturnValue(null);
 const mockIsGraphAccount = vi.fn().mockReturnValue(false);
 const mockGraphDeleteMessage = vi.fn().mockResolvedValue(undefined);
+const mockGraphDeleteMessages = vi.fn();
 const mockGetArchivedEmailIds = vi.fn().mockResolvedValue(new Set());
 const mockGetSavedEmailIds = vi.fn().mockResolvedValue(new Set());
 const mockGetLocalEmails = vi.fn().mockResolvedValue([]);
@@ -45,6 +73,7 @@ let netOnline = true;
 
 // The setting under test, read through the settings mock below on every call.
 let afterDeleteSelect = 'none';
+let afterDeleteSameAccount = false;
 
 vi.mock('../../../stores/connectivityStore', () => ({
   useConnectivityStore: { getState: () => ({ online: netOnline }) },
@@ -88,9 +117,12 @@ vi.mock('../../api', () => ({
   vaultApplyFlags: (...a) => mockVaultApplyFlags(...a),
   fetchEmailLight: vi.fn().mockResolvedValue(null),
   updateEmailFlags: (...a) => mockUpdateEmailFlags(...a),
+  updateEmailFlagsBatch: (...a) => mockUpdateEmailFlagsBatch(...a),
   graphSetRead: (...a) => mockGraphSetRead(...a),
-  deleteEmail: (...a) => mockDeleteEmail(...a),
+  deleteQueueSubmit: (...a) => mockDeleteQueueSubmit(...a),
+  deleteQueueList: async () => [],
   graphDeleteMessage: (...a) => mockGraphDeleteMessage(...a),
+  graphDeleteMessages: (...a) => mockGraphDeleteMessages(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
   appendLocalIndex: (...a) => mockAppendLocalIndex(...a),
   removeFromLocalIndex: (...a) => mockRemoveFromLocalIndex(...a),
@@ -130,6 +162,13 @@ vi.mock('../../../stores/settingsStore', () => ({
       linkAlerts: {},
       linkSafetyEnabled: false,
       afterDeleteSelect,
+      afterDeleteSameAccount,
+      unreadPerAccount: unreadProjection,
+      setUnreadPerAccount: counts => {
+        for (const id of Object.keys(unreadProjection)) delete unreadProjection[id];
+        Object.assign(unreadProjection, counts);
+        if (Object.hasOwn(counts, 'acct1')) mockSetUnreadForAccount('acct1', counts.acct1);
+      },
       setUnreadForAccount: (...a) => mockSetUnreadForAccount(...a),
     }),
   },
@@ -140,12 +179,17 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
-const { removeLocalEmail: removeLocalEmailWorkflow, removeLocalEmails: removeLocalEmailsWorkflow } = await import('../messageMutations');
+await import('../bindStoreActions');
+const { whenUnreadIdle } = await import('../../unreadCountsClient');
+const { removeLocalEmail: removeLocalEmailWorkflow, removeLocalEmails: removeLocalEmailsWorkflow, flagTailsSettled } = await import('../messageMutations');
 const { loadEmails: realLoadEmails } = await import('../loadEmails');
+const { viewId } = await import('../../../stores/slices/unifiedHelpers');
 const { invalidateChatAndThreadCaches, _resetArchivedGroupsForTest, setArchivedGroup, getArchivedGroup } = await import('../../../stores/slices/messageListSlice');
 
 const ACCOUNT = { id: 'acct1', email: 'me@mock.test' };
 const OTHER_ACCOUNT = { id: 'acct2', email: 'other@mock.test' };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 
 // Two messages in one RFC thread, both unread.
 function seedThread(flags = { 1: [], 2: [] }) {
@@ -179,7 +223,8 @@ function primeStore(emails, selected) {
     serverUids: serverUids(emails.map(e => e.uid), { complete: false }),
     deleteTombstones: new Set(),
     totalEmails: emails.length,
-    selectedEmailIds: new Set(selected),
+    // A bare uid in a case's seed names a row of this folder.
+    selectedEmailIds: new Set(selected.map(key => (typeof key === 'number' ? k(key) : key))),
     selectedEmail: null,
     selectedEmailId: null,
     // The move toast is store state that outlives a case by design (it stays
@@ -201,9 +246,11 @@ const seenOf = (uid) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const id of Object.keys(unreadProjection)) delete unreadProjection[id];
   _resetArchivedGroupsForTest();
   netOnline = true;
   afterDeleteSelect = 'none';
+  afterDeleteSameAccount = false;
   // uid 1 is the message every delete case here removes; the vault holds it.
   mockGetLocalIndexEntry.mockResolvedValue({ uid: 1, subject: 'General', flags: ['archived'], source: 'local' });
   mockAppendLocalIndex.mockResolvedValue(undefined);
@@ -212,6 +259,7 @@ beforeEach(() => {
   mockIsGraphAccount.mockReturnValue(false);
   mockGetGraphMessageId.mockReturnValue(null);
   mockGraphDeleteMessage.mockResolvedValue(undefined);
+  mockGraphDeleteMessages.mockImplementation(async (_a, { items }) => ({ done: items.map(i => i.uid), failed: [], binIds: {} }));
   mockGetArchivedEmailIds.mockResolvedValue(new Set());
   mockGetSavedEmailIds.mockResolvedValue(new Set());
   mockGetLocalEmails.mockResolvedValue([]);
@@ -268,19 +316,22 @@ describe('markSelectedAsRead', () => {
     expect(useMailStore.getState().selectedEmail.flags).toContain('\\Seen');
   });
 
-  it('adds \\Seen on the server for every selected uid', async () => {
+  it('adds \\Seen on the server for every selected uid, in one batch', async () => {
     primeStore(seedThread(), [1, 2]);
 
     await useMailStore.getState().markSelectedAsRead();
+    await flagTailsSettled();
 
-    expect(mockUpdateEmailFlags.mock.calls.map(c => [c[1], c[3]]))
-      .toEqual([[1, 'add'], [2, 'add']]);
+    expect(mockUpdateEmailFlagsBatch.mock.calls.map(c => [c[1], c[3]]))
+      .toEqual([[[1, 2], 'add']]);
   });
 
   it('refreshes the sidebar unread badge', async () => {
     primeStore(seedThread(), [1]);
 
     await useMailStore.getState().markSelectedAsRead();
+
+    await whenUnreadIdle();
 
     expect(mockSetUnreadForAccount).toHaveBeenCalledWith('acct1', 1);
   });
@@ -292,7 +343,7 @@ describe('markSelectedAsRead', () => {
 
     await useMailStore.getState().markSelectedAsRead();
 
-    expect(mockGraphSetRead).toHaveBeenCalledWith(undefined, 'graph-1', true);
+    expect(mockGraphSetRead).toHaveBeenCalledWith(expect.objectContaining({ id: 'acct1' }), 'graph-1', true);
     expect(mockUpdateEmailFlags).not.toHaveBeenCalled();
     expect(seenOf(1)).toBe(true);
   });
@@ -331,9 +382,10 @@ describe('markSelectedAsUnread', () => {
     primeStore(seedThread({ 1: ['\\Seen'], 2: ['\\Seen'] }), [1, 2]);
 
     await useMailStore.getState().markSelectedAsUnread();
+    await flagTailsSettled();
 
-    expect(mockUpdateEmailFlags.mock.calls.map(c => [c[1], c[3]]))
-      .toEqual([[1, 'remove'], [2, 'remove']]);
+    expect(mockUpdateEmailFlagsBatch.mock.calls.map(c => [c[1], c[3]]))
+      .toEqual([[[1, 2], 'remove']]);
   });
 });
 
@@ -355,9 +407,11 @@ describe('deleteSelectedFromServer', () => {
   // optimistic removal can move this count.
   it('drops the sidebar unread badge with the row, before any reload', async () => {
     primeStore(seedThread(), [1]);
+    await whenUnreadIdle();
     expect(mockSetUnreadForAccount).toHaveBeenLastCalledWith('acct1', 2);
 
     await useMailStore.getState().deleteSelectedFromServer();
+    await whenUnreadIdle();
 
     expect(mockSetUnreadForAccount).toHaveBeenLastCalledWith('acct1', 1);
   });
@@ -462,8 +516,9 @@ describe('deleteSelectedFromServer', () => {
 
     await useMailStore.getState().deleteSelectedFromServer();
 
-    expect(mockGraphDeleteMessage).toHaveBeenCalledTimes(1);
-    expect(mockGraphDeleteMessage.mock.calls[0][1]).toBe('id-on-the-row');
+    // A selection's Graph delete is one batched call per folder.
+    expect(mockGraphDeleteMessages).toHaveBeenCalledTimes(1);
+    expect(mockGraphDeleteMessages.mock.calls[0][1].items).toEqual([{ uid: 1, messageId: 'id-on-the-row' }]);
   });
 
   // The tombstone that hides a deleted row is store state, so a reload wipes it.
@@ -561,23 +616,28 @@ describe('deleteSelectedFromServer', () => {
     expect(useMailStore.getState().selectedEmailId).toBeNull();
   });
 
-  // The whole delete runs in the webview, so a reload or quit inside the loop
-  // kills it before the remaining commands are sent — and the rows are already
-  // hidden, so the user is shown a finished delete either way. The journal is
-  // what lets the next launch finish the job, and it is only useful if it is
-  // written BEFORE the first round-trip.
-  it('journals the uids before the first server delete and clears them after', async () => {
+  // The rows are hidden at the click, so the user is shown a finished delete
+  // whatever happens next. The daemon's queue journals the delete before it
+  // sends anything, so the submit goes out BEFORE the rows leave: from then on
+  // a reload or a quit cannot lose it. The app keeps no journal of its own.
+  it('submits the uids to the daemon queue before the rows go, and keeps no journal itself', async () => {
     const order = [];
-    mockQueueOp.mockImplementation(async (...a) => { order.push(['queue', ...a]); });
-    mockClearOps.mockImplementation(async (...a) => { order.push(['clear', ...a]); });
+    mockDeleteQueueSubmit.mockImplementation(async (group, opts) => {
+      order.push(['submit', group, opts, useMailStore.getState().sortedEmails.length]);
+      return fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), group);
+    });
     mockDeleteEmail.mockImplementation(async () => { order.push(['delete']); });
     primeStore(seedThread(), [1, 2]);
 
     await useMailStore.getState().deleteSelectedFromServer();
 
-    expect(order[0]).toEqual(['queue', { op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX', uids: [1, 2] }]);
-    expect(order.at(-1)).toEqual(['clear', { op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX', uids: [1, 2], arg: {} }]);
+    // Both messages named once, for Settings, in the one submit.
+    const arg = { total: 2, messages: [expect.objectContaining({ uid: 1 }), expect.objectContaining({ uid: 2 })] };
+    expect(order[0]).toEqual(['submit', { accountId: ACCOUNT.id, mailbox: 'INBOX', uids: [1, 2] }, { mode: 'auto', bin: true, arg }, 2]);
     expect(order.filter(o => o[0] === 'delete')).toHaveLength(2);
+    expect(mockQueueOp).not.toHaveBeenCalled();
+    expect(mockClearOps).not.toHaveBeenCalled();
+    mockDeleteQueueSubmit.mockImplementation((...a) => fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
   });
 
   // The entry IS the delete once the server has refused it: the row is already
@@ -605,17 +665,19 @@ describe('deleteSelectedFromServer', () => {
     expect(out.deleted.map(d => d.uid)).toEqual([1, 2]);
   });
 
-  it('offline: the rows go, the ops stay journalled, the server is not called', async () => {
+  it('offline: the rows go, the daemon queue keeps the delete, the server is not called', async () => {
     netOnline = false;
+    // The daemon's own gate holds the send: it answers every uid owed.
+    mockDeleteQueueSubmit.mockImplementationOnce(async ({ uids }) => ({ landed: [], queued: uids, dropped: [] }));
     primeStore(seedThread(), [1]);
 
     const out = await useMailStore.getState().deleteSelectedFromServer();
 
-    expect(mockQueueOp).toHaveBeenCalledWith({ op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX', uids: [1] });
+    expect(mockDeleteQueueSubmit).toHaveBeenCalledWith({ accountId: ACCOUNT.id, mailbox: 'INBOX', uids: [1] }, { mode: 'auto', bin: true, arg: {} });
     expect(mockDeleteEmail).not.toHaveBeenCalled();
-    // Nothing was deleted, so nothing may be cleared or pruned — replayOps
+    // Nothing was deleted, so nothing may be pruned — the daemon's replay
     // finishes the job, and the tombstone keeps the row off the list meanwhile.
-    expect(mockClearOps).not.toHaveBeenCalled();
+    expect(mockQueueOp).not.toHaveBeenCalled();
     expect(mockSaveEmailHeaders.mock.calls.some(c => c[4]?.removedUids?.includes(1))).toBe(false);
     expect(useMailStore.getState().deleteTombstones.size).toBe(1);
     expect(useMailStore.getState().sortedEmails.map(e => e.uid)).toEqual([2]);
@@ -639,14 +701,10 @@ describe('deleteSelectedFromServer', () => {
     const localCopy = seedThread()[0]; // uid 1, archived locally
 
     // A regression here previously threw inside the try block and got
-    // silently absorbed by the pre-existing failure-path catch — which
-    // produces the same final row state via a different, wrong mechanism
-    // (immediate lift, before the reconcile, plus a false failure log).
-    // Guard both: no error logged, and the tombstone is still present at the
-    // moment loadEmails() runs (proving the lift happens strictly after the
-    // reconcile, not synchronously in the catch block).
+    // silently absorbed by the pre-existing failure-path catch (plus a false
+    // failure log). Guard it: no error logged. The folder is not reloaded: the
+    // delete itself took uid 1 out of the uid set, which is what lifts the row.
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let tombstoneCountWhenLoadEmailsRan = null;
 
     useMailStore.setState({
       accounts: [ACCOUNT],
@@ -667,18 +725,7 @@ describe('deleteSelectedFromServer', () => {
       selectedEmailIds: new Set([1]),
       selectedEmail: null,
       selectedEmailId: null,
-      // A reconcile that re-derives but never re-enumerates. This is not a
-      // weakened stand-in — it is what the real loadEmails() does whenever
-      // its CONDSTORE flag-only or delta-noop branch matches: those return
-      // before the UID search, leaving the uid set exactly as they found it.
-      // The old version of this mock pruned the uid and set complete itself,
-      // which made the test pass while production shipped a row stuck on
-      // `local` for the rest of the session.
-      loadEmails: vi.fn(() => {
-        tombstoneCountWhenLoadEmailsRan = useMailStore.getState().deleteTombstones.size;
-        useMailStore.getState().updateSortedEmails();
-        return Promise.resolve();
-      }),
+      loadEmails: vi.fn(),
       _sortedEmailsFingerprint: '',
     });
     invalidateChatAndThreadCaches();
@@ -687,9 +734,7 @@ describe('deleteSelectedFromServer', () => {
     await useMailStore.getState().deleteSelectedFromServer();
 
     expect(consoleErrorSpy).not.toHaveBeenCalled();
-    // The tombstone must still be set when loadEmails() runs — a lift that
-    // happened earlier (e.g. from the failure-path catch) would show 0 here.
-    expect(tombstoneCountWhenLoadEmailsRan).toBe(1);
+    expect(useMailStore.getState().loadEmails).not.toHaveBeenCalled();
     expect(useMailStore.getState().deleteTombstones.size).toBe(0);
     expect([...useMailStore.getState().serverUids.uids]).toEqual([2]);
     expect(useMailStore.getState().serverUids.complete).toBe(true);
@@ -717,10 +762,12 @@ describe('deleteSelectedFromServer', () => {
 // `#` shortcut. It used to hold the row on screen (and a modal over a backdrop)
 // for the whole server round trip; the bulk paths never did.
 describe('deleteEmailFromServer', () => {
-  it('keeps a newly opened reader when the journal write finishes', async () => {
+  it('keeps a newly opened reader when the queue answers', async () => {
     let releaseQueue;
     let releaseDelete;
-    mockQueueOp.mockImplementationOnce(() => new Promise(resolve => { releaseQueue = resolve; }));
+    mockDeleteQueueSubmit.mockImplementationOnce((...a) => new Promise(resolve => {
+      releaseQueue = () => resolve(fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
+    }));
     mockDeleteEmail.mockImplementationOnce(() => new Promise(resolve => { releaseDelete = resolve; }));
     primeStore(seedThread(), []);
     useMailStore.setState({ selectedEmailId: 1, selectedEmail: { uid: 1 } });
@@ -728,9 +775,9 @@ describe('deleteEmailFromServer', () => {
     const pending = useMailStore.getState().deleteEmailFromServer(1);
     await vi.waitFor(() => expect(releaseQueue).toBeTypeOf('function'));
 
-    // The user can open another row while the durable delete intent is being
-    // written. The optimistic removal must only clear the reader it started
-    // with, not this fresh selection.
+    // The user can open another row while the daemon is still answering. The
+    // delete must only clear the reader it started with, not this fresh
+    // selection.
     useMailStore.setState({ selectedEmailId: 2, selectedEmail: { uid: 2 } });
     releaseQueue();
     await vi.waitFor(() => expect(releaseDelete).toBeTypeOf('function'));
@@ -744,10 +791,12 @@ describe('deleteEmailFromServer', () => {
     expect(useMailStore.getState().selectedEmail).toEqual({ uid: 2 });
   });
 
-  it('does not alter a same-UID reader after switching account during the journal write', async () => {
+  it('does not alter a same-UID reader after switching account while the queue answers', async () => {
     let releaseQueue;
     let releaseDelete;
-    mockQueueOp.mockImplementationOnce(() => new Promise(resolve => { releaseQueue = resolve; }));
+    mockDeleteQueueSubmit.mockImplementationOnce((...a) => new Promise(resolve => {
+      releaseQueue = () => resolve(fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
+    }));
     mockDeleteEmail.mockImplementationOnce(() => new Promise(resolve => { releaseDelete = resolve; }));
     primeStore(seedThread(), []);
     useMailStore.setState({ selectedEmailId: 1, selectedEmail: { uid: 1 } });
@@ -889,30 +938,31 @@ describe('deleteEmailFromServer', () => {
     expect(useMailStore.getState().emails).toEqual([other]);
   });
 
-  // A reader opened during the journal write is still open when the optimistic
-  // paint runs, so the message leaves it — and a refusal no longer puts it
-  // back: the entry is queued, so the message stays gone until the replay says
-  // otherwise. What must NOT happen is the reader jumping to another message.
-  it('leaves the mid-delete thread pruned when the server refuses', async () => {
+  // A thread open at the click loses the message in the optimistic paint —
+  // and a refusal no longer puts it back: the delete is still owed, so the
+  // message stays gone until the daemon's replay says otherwise. What must NOT
+  // happen is the reader jumping to another message.
+  it('leaves the open thread pruned when the server refuses', async () => {
     let release;
-    mockQueueOp.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    mockDeleteQueueSubmit.mockImplementationOnce((...a) => new Promise(resolve => {
+      release = () => resolve(fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
+    }));
     mockDeleteEmail.mockRejectedValue(new Error('nope'));
     const rows = seedThread();
     primeStore(rows, []);
-    useMailStore.setState({ selectedEmailId: 1, selectedEmail: rows[0] });
-
-    const pending = useMailStore.getState().deleteEmailFromServer(1);
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
     const thread = {
       threadId: 'a@mock', subject: 'General', emails: rows,
       lastEmail: rows[1], messageCount: 2,
     };
-    useMailStore.setState({ selectedThread: thread, selectedEmailId: 2, selectedEmail: null });
+    useMailStore.setState({ selectedThread: thread, selectedEmailId: k(2), selectedEmail: null });
+
+    const pending = useMailStore.getState().deleteEmailFromServer(k(1));
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
     release();
     await pending;
 
     expect(useMailStore.getState().selectedThread.emails.map(e => e.uid)).toEqual([2]);
-    expect(useMailStore.getState().selectedEmailId).toBe(2);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(2));
   });
 
   // The count is part of the same paint as the row. It used to drop only once
@@ -984,15 +1034,22 @@ describe('deleteEmailFromServer', () => {
   });
 
   // The row vanishes before the server answers, so a reload in that window has
-  // to leave something the next launch can finish — the same journal the bulk
-  // path writes.
-  it('journals the uid before the row goes and clears it once the server confirms', async () => {
+  // to leave something that finishes the job: the daemon's queue, which
+  // journals the delete before it sends it, and clears it once it lands.
+  it('submits the uid to the daemon queue before the row goes, and keeps no journal itself', async () => {
     primeStore(seedThread(), []);
+    let onScreen = null;
+    mockDeleteQueueSubmit.mockImplementationOnce(async (...a) => {
+      onScreen = useMailStore.getState().sortedEmails.length;
+      return fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a);
+    });
 
     await useMailStore.getState().deleteEmailFromServer(1);
 
-    expect(mockQueueOp).toHaveBeenCalledWith({ op: 'delete', accountId: 'acct1', mailbox: 'INBOX', uids: [1] });
-    expect(mockClearOps).toHaveBeenCalledWith({ op: 'delete', accountId: 'acct1', mailbox: 'INBOX', uids: [1], arg: {} });
+    expect(mockDeleteQueueSubmit).toHaveBeenCalledWith({ accountId: 'acct1', mailbox: 'INBOX', uids: [1] }, { mode: 'auto', bin: true, arg: {} });
+    expect(onScreen).toBe(2);
+    expect(mockQueueOp).not.toHaveBeenCalled();
+    expect(mockClearOps).not.toHaveBeenCalled();
   });
 
   it('keeps the journal when the delete fails, so the replay can finish it', async () => {
@@ -1085,7 +1142,7 @@ describe('deleteEmailFromServer', () => {
       skipRefresh: true,
     });
 
-    expect(mockQueueOp).toHaveBeenCalledWith({ op: 'delete', accountId: OTHER_ACCOUNT.id, mailbox: 'Sent', uids: [1] });
+    expect(mockDeleteQueueSubmit).toHaveBeenCalledWith({ accountId: OTHER_ACCOUNT.id, mailbox: 'Sent', uids: [1] }, expect.objectContaining({ mode: 'auto' }));
     expect(mockDeleteEmail).toHaveBeenCalledWith(OTHER_ACCOUNT, 1, 'Sent');
     expect(useMailStore.getState().emails).toEqual([activeRow]);
     expect(useMailStore.getState().selectedEmailId).toBe(1);
@@ -1121,11 +1178,11 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [open, below] = order();
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open } });
 
-    await useMailStore.getState().deleteEmailFromServer(open);
+    await useMailStore.getState().deleteEmailFromServer(k(open));
 
-    expect(useMailStore.getState().selectedEmailId).toBe(below);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(below));
   });
 
   // Nothing below the last row, and closing the reader there would punish the
@@ -1134,22 +1191,22 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [above, open] = order();
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open } });
 
-    await useMailStore.getState().deleteEmailFromServer(open);
+    await useMailStore.getState().deleteEmailFromServer(k(open));
 
-    expect(useMailStore.getState().selectedEmailId).toBe(above);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(above));
   });
 
   it('leaves the reader alone when the deleted row was not the open one', async () => {
     afterDeleteSelect = 'next';
     primeStore(seedThread(), []);
     const [open, other] = order();
-    useMailStore.setState({ selectedEmailId: open, selectedEmail: { uid: open } });
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open } });
 
-    await useMailStore.getState().deleteEmailFromServer(other);
+    await useMailStore.getState().deleteEmailFromServer(k(other));
 
-    expect(useMailStore.getState().selectedEmailId).toBe(open);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(open));
   });
 
   // The checkbox path clears the reader the same way, so it answers to the
@@ -1160,14 +1217,14 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     primeStore(seedThread(), []);
     const [open, below] = order();
     useMailStore.setState({
-      selectedEmailIds: new Set([open]),
-      selectedEmailId: open,
+      selectedEmailIds: new Set([k(open)]),
+      selectedEmailId: k(open),
       selectedEmail: { uid: open },
     });
 
     await useMailStore.getState().deleteSelectedFromServer();
 
-    expect(useMailStore.getState().selectedEmailId).toBe(below);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(below));
   });
 
   it('closes the reader when the batch takes every row', async () => {
@@ -1175,8 +1232,8 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
     primeStore(seedThread(), []);
     const [open, other] = order();
     useMailStore.setState({
-      selectedEmailIds: new Set([open, other]),
-      selectedEmailId: open,
+      selectedEmailIds: new Set([k(open), k(other)]),
+      selectedEmailId: k(open),
       selectedEmail: { uid: open },
     });
 
@@ -1186,11 +1243,76 @@ describe('deleteEmailFromServer with "select the next email" on', () => {
   });
 });
 
+// The other answers to settings.behavior.afterDeleting: a direction, and
+// "unread only".
+describe('deleteEmailFromServer with the other "after deleting" choices', () => {
+  const three = () => [
+    { uid: 1, messageId: 'a@mock', subject: 'One', flags: [], from: { address: 'a@mock.test' }, date: '2026-08-01T10:00:00Z' },
+    { uid: 2, messageId: 'b@mock', subject: 'Two', flags: ['\\Seen'], from: { address: 'b@mock.test' }, date: '2026-08-02T10:00:00Z' },
+    { uid: 3, messageId: 'c@mock', subject: 'Three', flags: [], from: { address: 'c@mock.test' }, date: '2026-08-03T10:00:00Z' },
+  ];
+  const order = () => useMailStore.getState().sortedEmails.map(e => e.uid);
+  const openAndDelete = async (uid) => {
+    useMailStore.setState({ selectedEmailId: k(uid), selectedEmail: { uid } });
+    await useMailStore.getState().deleteEmailFromServer(k(uid));
+    return useMailStore.getState().selectedEmailId;
+  };
+
+  it('"previous" opens the row above the deleted one', async () => {
+    afterDeleteSelect = 'previous';
+    primeStore(three(), []);
+    const [above, open] = order();
+    expect(await openAndDelete(open)).toBe(k(above));
+  });
+
+  it('"next unread" passes over a read row', async () => {
+    afterDeleteSelect = 'nextUnread';
+    primeStore(three(), []);
+    // Newest first: 3, 2 (read), 1.
+    expect(order()).toEqual([3, 2, 1]);
+    expect(await openAndDelete(3)).toBe(k(1));
+  });
+
+  it('"previous unread" passes over a read row', async () => {
+    afterDeleteSelect = 'previousUnread';
+    primeStore(three(), []);
+    expect(await openAndDelete(1)).toBe(k(3));
+  });
+});
+
+// With nothing opened, j/k used to start again from the top of the list. The
+// deleted message keeps the place instead (useAppShortcuts reads it).
+describe('the place a delete leaves in the list', () => {
+  it('is the deleted open message, in the view it was deleted from', async () => {
+    primeStore(seedThread(), []);
+    const [open] = useMailStore.getState().sortedEmails.map(e => e.uid);
+    const opened = useMailStore.getState().sortedEmails.find(e => e.uid === open);
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: opened });
+
+    await useMailStore.getState().deleteEmailFromServer(k(open));
+
+    const { readerAnchor } = useMailStore.getState();
+    expect(readerAnchor?.email?.uid).toBe(open);
+    expect(readerAnchor?.view).toBe(viewId(useMailStore.getState()));
+  });
+
+  it('is not kept when the delete opened another message', async () => {
+    afterDeleteSelect = 'next';
+    primeStore(seedThread(), []);
+    const [open] = useMailStore.getState().sortedEmails.map(e => e.uid);
+    useMailStore.setState({ selectedEmailId: k(open), selectedEmail: { uid: open }, readerAnchor: { view: 'stale', email: {} } });
+
+    await useMailStore.getState().deleteEmailFromServer(k(open));
+
+    expect(useMailStore.getState().readerAnchor).toBeNull();
+  });
+});
+
 describe('moveEmails', () => {
   it('drops the moved rows from the rendered list without waiting for a reload', async () => {
     primeStore(seedThread(), [1]);
 
-    await useMailStore.getState().moveEmails([1], 'Archive');
+    await useMailStore.getState().moveEmails([k(1)], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
     expect(useMailStore.getState().sortedEmails.map(e => e.uid)).toEqual([2]);
@@ -1200,9 +1322,8 @@ describe('moveEmails', () => {
   });
 
   // The row menu, the bulk bar and the M shortcut hand this workflow SELECTION
-  // KEYS — what the checkbox writes (selectionKey). A single folder's list keys
-  // its own rows by bare uid, but a row it merged in from another folder gets
-  // the full `account:folder:uid`, and the single-folder branch passed the keys
+  // KEYS — what the checkbox writes (selectionKey): the full
+  // `account:folder:uid`. A merged-in row's key once went
   // straight through to `imap_move_emails`, whose `uids` is a Vec<u32>:
   //
   //   invalid args `uids` for command `imap_move_emails`: invalid type:
@@ -1231,10 +1352,10 @@ describe('moveEmails', () => {
       }],
     });
     const state = useMailStore.getState();
-    // What a thread row's menu hands over: the INBOX message by bare uid, the
-    // merged Sent copy by its full key.
+    // What a thread row's menu hands over: each message by its full key, the
+    // INBOX message under INBOX and the merged Sent copy under Sent.
     const keys = [state.emails[0], state.sentEmails[0]].map(e => selectionKey(e, state));
-    expect(keys).toEqual([1, `${ACCOUNT.id}:Sent:1`]);
+    expect(keys).toEqual([k(1), `${ACCOUNT.id}:Sent:1`]);
 
     await state.moveEmails(keys, 'Archive');
 
@@ -1311,7 +1432,12 @@ describe('moveEmails', () => {
 
     await state.moveEmails(state.emails.map(e => selectionKey(e, state)), 'Archive');
 
-    expect(mockSaveEmailHeaders).not.toHaveBeenCalled();
+    // Only the moved uids, each cut from the folder it is filed in: no listing
+    // rows, no total, and nothing under the branch root's name for another folder's row.
+    expect(mockSaveEmailHeaders.mock.calls).toEqual([
+      ['acct1', 'Kunden', [], null, { removedUids: [1] }],
+      ['acct1', 'Kunden.Company XY', [], null, { removedUids: [1] }],
+    ]);
   });
 
   it('re-lists the branch after the move instead of collapsing to its root', async () => {
@@ -1469,7 +1595,7 @@ describe('moveEmails', () => {
     primeStore(seedThread(), []);
     const state = useMailStore.getState();
 
-    await state.moveEmails([1, 'no-such-account:INBOX:9'], 'Archive');
+    await state.moveEmails([k(1), 'no-such-account:INBOX:9'], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(1);
     expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
@@ -1508,7 +1634,7 @@ describe('moveEmails', () => {
     primeStore(seedThread(), []);
     mockMoveEmails.mockRejectedValueOnce(new Error('MOVE refused'));
 
-    await expect(useMailStore.getState().moveEmails([1], 'Archive')).rejects.toThrow('MOVE refused');
+    await expect(useMailStore.getState().moveEmails([k(1)], 'Archive')).rejects.toThrow('MOVE refused');
 
     expect(useMailStore.getState().moveProgress).toBe(null);
   });
@@ -1532,7 +1658,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     const lastEmail = emails[emails.length - 1];
     useMailStore.setState({
       selectedThread: { threadId: 'a@mock', subject: 'General', emails, lastEmail, messageCount: emails.length },
-      selectedEmailId: lastEmail.uid,
+      selectedEmailId: selectionKey(lastEmail, useMailStore.getState()),
     });
   };
 
@@ -1541,14 +1667,14 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread(emails);
 
-    await useMailStore.getState().deleteEmailFromServer(2);
+    await useMailStore.getState().deleteEmailFromServer(k(2));
 
     const thread = useMailStore.getState().selectedThread;
     expect(thread.emails.map(e => e.uid)).toEqual([1]);
     expect(thread.messageCount).toBe(1);
     expect(thread.lastEmail.uid).toBe(1);
     // The list row stays open: the key now names a surviving message.
-    expect(useMailStore.getState().selectedEmailId).toBe(1);
+    expect(useMailStore.getState().selectedEmailId).toBe(k(1));
   });
 
   it('closes the reader only when the thread has no message left', async () => {
@@ -1556,7 +1682,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread([emails[0]]);
 
-    await useMailStore.getState().deleteEmailFromServer(1);
+    await useMailStore.getState().deleteEmailFromServer(k(1));
 
     expect(useMailStore.getState().selectedThread).toBeNull();
     expect(useMailStore.getState().selectedEmailId).toBeNull();
@@ -1568,7 +1694,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     openThread([emails[1]]);
     const before = useMailStore.getState().selectedThread;
 
-    await useMailStore.getState().deleteEmailFromServer(1);
+    await useMailStore.getState().deleteEmailFromServer(k(1));
 
     expect(useMailStore.getState().selectedThread).toBe(before);
   });
@@ -1589,9 +1715,9 @@ describe('deleteEmailFromServer with a thread open', () => {
       sentEmails: [sentCopy],
     });
     openThread([emails[0], sentCopy]);
-    useMailStore.setState({ selectedEmailId: 1 });
+    useMailStore.setState({ selectedEmailId: k(1) });
 
-    await useMailStore.getState().deleteEmailFromServer(1);
+    await useMailStore.getState().deleteEmailFromServer(k(1));
 
     const thread = useMailStore.getState().selectedThread;
     expect(thread.emails).toEqual([sentCopy]);
@@ -1606,7 +1732,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread(emails);
 
-    await useMailStore.getState().deleteEmailFromServer(2);
+    await useMailStore.getState().deleteEmailFromServer(k(2));
 
     expect(useMailStore.getState().selectedThread.emails.map(e => e.uid)).toEqual([1]);
     expect(mockClearOps).not.toHaveBeenCalled();
@@ -1622,7 +1748,7 @@ describe('deleteEmailFromServer with a thread open', () => {
     primeStore(emails, []);
     openThread(emails);
 
-    const pending = useMailStore.getState().deleteEmailFromServer(2);
+    const pending = useMailStore.getState().deleteEmailFromServer(k(2));
     await vi.waitFor(() => expect(reject).toBeTypeOf('function'));
     useMailStore.getState().closeEmail();
     reject(new Error('nope'));
@@ -1663,12 +1789,15 @@ describe('a finished mutation does not close a message opened while it ran', () 
     stillOnSecond();
   });
 
-  // The bulk delete's window is the journal write, which is awaited before the
-  // rows (and the reader) are cleared optimistically.
+  // The bulk delete's window is the submit to the daemon's queue, which goes
+  // out before the rows (and the reader) are cleared optimistically.
   it('the selection bar\'s delete', async () => {
     primeStore(seedThread(), [1]);
     openFirst();
-    mockQueueOp.mockImplementationOnce(async () => { clickSecond(); });
+    mockDeleteQueueSubmit.mockImplementationOnce(async (...a) => {
+      clickSecond();
+      return fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a);
+    });
 
     await useMailStore.getState().deleteSelectedFromServer();
 
@@ -1867,26 +1996,29 @@ describe('removeLocalEmails: one vault delete per (account, mailbox)', () => {
 // the operation ran was wiped and had to be ticked again.
 describe('a finished mutation does not clear a tick made while it ran', () => {
   const tickSecond = () => useMailStore.setState(s => ({
-    selectedEmailIds: new Set([...s.selectedEmailIds, 2]),
+    selectedEmailIds: new Set([...s.selectedEmailIds, k(2)]),
   }));
 
   it('the selection bar\'s delete keeps only what it did not delete', async () => {
     primeStore(seedThread(), [1]);
-    // The journal write is the bulk delete's own await before the paint.
-    mockQueueOp.mockImplementationOnce(async () => { tickSecond(); });
+    // The submit to the daemon's queue is the bulk delete's own call before the paint.
+    mockDeleteQueueSubmit.mockImplementationOnce(async (...a) => {
+      tickSecond();
+      return fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a);
+    });
 
     await useMailStore.getState().deleteSelectedFromServer();
 
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([2]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(2)]);
   });
 
   it('the move keeps only what it did not move', async () => {
     primeStore(seedThread(), [1]);
     mockMoveEmails.mockImplementationOnce(async () => { tickSecond(); });
 
-    await useMailStore.getState().moveEmails([1], 'Archive');
+    await useMailStore.getState().moveEmails([k(1)], 'Archive');
 
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([2]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(2)]);
   });
 });
 
@@ -1930,8 +2062,11 @@ describe('a delete takes the row out of the open search results', () => {
     primeStore(seedThread(), []);
     const store = await openResults([hit(1)]);
     let goneBeforeTheServerCall = null;
-    mockDeleteEmail.mockImplementationOnce(async () => {
+    // The daemon answers a round trip later: by then the hit has to be gone.
+    mockDeleteQueueSubmit.mockImplementationOnce(async (...a) => {
+      await new Promise(resolve => setTimeout(resolve, 0));
       goneBeforeTheServerCall = subjects(store);
+      return fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a);
     });
 
     await useMailStore.getState().deleteEmailFromServer(1);

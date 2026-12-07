@@ -200,6 +200,12 @@ pub struct SmtpScenario {
     /// serves a whole e2e run: a per-run switch cannot be flipped by a single
     /// spec, but the address a spec types is its own.
     pub refuse_recipient: Option<String>,
+    /// A message whose bytes contain this needle is recorded as accepted and
+    /// the connection is then closed with no reply to DATA: the server took
+    /// it, the client never heard (a phone that lost its network after the
+    /// upload). `None` answers every message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_after_data: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -210,6 +216,12 @@ pub struct Scenario {
     /// Greeting line sent on connect. Default: `* OK MockIMAP ready`
     pub greeting: Option<String>,
     pub smtp: SmtpScenario,
+    /// A mock token endpoint (`oauth::MockOAuth`) in another process: XOAUTH2
+    /// sign-ins are accepted only with a token it issued and that has not
+    /// expired. The e2e harness sets it; in-process tests pass a check to
+    /// `MockImap::start_checked` instead.
+    #[serde(rename = "tokenCheckOrigin")]
+    pub token_check_origin: Option<String>,
 }
 
 impl Scenario {
@@ -219,6 +231,7 @@ impl Scenario {
             faults: vec![],
             greeting: None,
             smtp: SmtpScenario::default(),
+            token_check_origin: None,
         }
     }
 
@@ -312,6 +325,13 @@ impl Scenario {
     /// Refuse any SMTP recipient whose address contains `needle`.
     pub fn smtp_refuse(mut self, needle: &str) -> Self {
         self.smtp.refuse_recipient = Some(needle.to_string());
+        self
+    }
+
+    /// Accept any SMTP message containing `needle`, then hang up without the
+    /// final reply.
+    pub fn smtp_drop_after_data(mut self, needle: &str) -> Self {
+        self.smtp.drop_after_data = Some(needle.to_string());
         self
     }
 

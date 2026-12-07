@@ -17,7 +17,6 @@ if (!globalThis.window) {
 }
 
 const mockMoveEmails = vi.fn();
-const mockDeleteEmail = vi.fn();
 const mockUpdateEmailFlags = vi.fn().mockResolvedValue({ success: true, written: [] });
 const mockFindMessageId = vi.fn();
 const mockGetLocalIndexEntry = vi.fn();
@@ -26,7 +25,6 @@ const mockQueueOp = vi.fn().mockResolvedValue(1);
 const mockClearOps = vi.fn().mockResolvedValue(undefined);
 const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
 const mockRefreshCurrentView = vi.fn().mockResolvedValue(undefined);
-const mockVaultRebindUids = vi.fn().mockResolvedValue({ rebound: [] });
 // The server holds the restored message under its new uid only: the retired
 // one answers "gone", as uid_still_present proves it in the app.
 const gone = () => Object.assign(new Error('gone'), { messageGone: true });
@@ -65,12 +63,10 @@ vi.mock('../../api', () => ({
   graphSetFlagged: vi.fn().mockResolvedValue(undefined),
   graphMoveEmails: vi.fn().mockResolvedValue(undefined),
   graphDeleteMessage: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: (...a) => mockDeleteEmail(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
   findMessageId: (...a) => mockFindMessageId(...a),
   appendLocalIndex: (...a) => mockAppendLocalIndex(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
-  vaultRebindUids: (...a) => mockVaultRebindUids(...a),
 }));
 
 // The daemon's deleted-mail bin.
@@ -145,6 +141,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { useNotesStore } = await import('../../../stores/notesStore');
 await import('../../headerMemo');
@@ -175,7 +172,7 @@ function seed() {
     localEmails: [msg(7, { subject: 'localEmails' })],
     selectedEmail: msg(7, { subject: 'selectedEmail' }),
     selectedThread: { threadId: 't', emails: [msg(7), msg(8)] },
-    emailCache: new Map(),
+    emailCache: new Map(), selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
   });
   useSearchStore.setState({
     searchResults: [msg(7, { subject: 'search' }), msg(8)],
@@ -212,6 +209,7 @@ describe('the guard: a store field that holds rows is registered or exempted', (
       archivedEmailIds: 'a set of uids, no row',
       loadedRanges: 'index ranges of the list',
       selectedEmailIds: 'the ticked rows\' selection keys',
+      selectedEmailSnapshots: 'immutable original selection identity evidence, never mutable rows or resolution candidates',
       deleteTombstones: 'keys of deleted messages',
       unreadKeep: 'selection keys held on screen',
       pendingSends: 'messages being sent, not received ones',
@@ -293,6 +291,19 @@ describe('the guard: a module-level snapshot of rows is registered or exempted',
 });
 
 describe('patchEverywhere', () => {
+  it('paints current rows without mutating or resolving the original selection evidence', () => {
+    useMailStore.setState({ selectedEmailIds: new Set(), selectedEmailSnapshots: new Map() });
+    useMailStore.getState().setEmailsSelected([msg(7)], true);
+    const captured = useMailStore.getState().selectedEmailSnapshots.get('a1:INBOX:7');
+    expect(captured.messageId).toBe('m7@mock');
+    patchEverywhere(['a1-INBOX-7'], row => ({ ...row, messageId: 'replacement@mock', flags: ['seen'] }));
+    expect(useMailStore.getState().emails[0].messageId).toBe('replacement@mock');
+    expect(useMailStore.getState().selectedEmailSnapshots.get('a1:INBOX:7')).toBe(captured);
+    expect(captured.messageId).toBe('m7@mock');
+    expect(Object.isFrozen(captured)).toBe(true);
+    expect(resolvePool(useMailStore.getState())).not.toContain(captured);
+  });
+
   it('lands one mail-store update for the whole batch, however many containers hold the row', () => {
     const mail = count(useMailStore);
     const search = count(useSearchStore);

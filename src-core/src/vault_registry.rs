@@ -2,9 +2,15 @@
 //! (architecture.md "Reads come from the database").
 //!
 //! `<app_dir>/vault_registry.db` records, per `(account_id, vault_dir, uid)`,
-//! the file name, its size and mtime, and the parsed light row. It is derived
-//! and droppable: any open error, a schema bump or a different vault root
-//! deletes it and starts empty, and it is never in custody.
+//! the file name, its size and mtime, its flag letters, and the parsed light
+//! row. It is derived and droppable: any open error, a schema bump or a
+//! different vault root deletes it and starts empty, and it is never in
+//! custody.
+//!
+//! A row is a listed `message_store::Entry`: a Maildir file (its flags in its
+//! name) or a JMAP record (`<uid>.json`, a name with no flags). Flags are read
+//! off `message_store::flags_name(filename, flags)`, so the `flags` column
+//! answers for a record and a Maildir name answers for itself.
 //!
 //! - A mailbox is listed at most once per daemon session ("verified", held in
 //!   memory, never persisted) and again only after `invalidate` or a stored
@@ -31,18 +37,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use tracing::warn;
 
-use crate::search_index::reconcile::{read_cur, DiskFile};
-use crate::search_index::text::vault_dir_name;
+use crate::disk_listing::{read_mailbox, DiskFile};
+use crate::vault_dir::vault_dir_name;
 use crate::vault_eml::{light_row_json, parse_flags_from_filename};
 
 pub const DB_FILE: &str = "vault_registry.db";
-const SCHEMA_VERSION: &str = "1";
+/// "2": rows may name a JMAP record (`<uid>.json`) and carry `flags`.
+const SCHEMA_VERSION: &str = "2";
 
 /// No migrations: a different version drops the file.
 const SCHEMA: &str = "
@@ -55,6 +62,7 @@ CREATE TABLE files (
   mtime_ns   INTEGER NOT NULL,
   seq        INTEGER NOT NULL,
   light_row  TEXT,
+  flags      TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (account_id, vault_dir, uid)
 ) WITHOUT ROWID;
 ";
@@ -62,6 +70,9 @@ CREATE TABLE files (
 /// Stored in `light_row` for a file that does not parse as mail, so it is
 /// parsed once like any other and then skipped by `light_rows`.
 const UNPARSEABLE: &str = "";
+
+/// Rows per hold of the connection when a listing is applied.
+const APPLY_CHUNK: usize = 2000;
 
 /// What changed, for the daemon's search-index nudge.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +90,16 @@ pub(crate) struct Listing {
     unstatted: HashSet<u32>,
     s0: i64,
     e0: (u64, u64),
+}
+/// Read-only native writer fence for an off-lock candidate inventory. A
+/// missing row and a tombstone are distinct; no listing or verification runs.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct TargetFence {
+    root:PathBuf,
+    key:Key,
+    uid:u32,
+    row:Option<(i64,Option<String>)>,
+    epoch:(u64,u64),
 }
 
 /// The verified mailboxes and the generations that fence them, under one
@@ -115,16 +136,14 @@ fn key(account: &str, mailbox: &str) -> Key {
     (account.to_string(), vault_dir_name(mailbox))
 }
 
-fn cur_dir(root: &Path, account: &str, vault_dir: &str) -> PathBuf {
-    crate::vault_files::account_dir(&root.join("Maildir"), account).join(vault_dir).join("cur")
+/// The mailbox directory of a row's `vault_dir`, used as is.
+fn mailbox_dir(root: &Path, account: &str, vault_dir: &str) -> PathBuf {
+    crate::message_store::mailbox_dir_at(&root.join("Maildir"), account, vault_dir)
 }
 
-fn mtime_ns(meta: &std::fs::Metadata) -> i64 {
-    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64)
-}
-
-fn is_archived(filename: &str) -> bool {
-    parse_flags_from_filename(filename).iter().any(|f| f == "archived")
+/// Whether a row's flags name (`message_store::flags_name`) carries `A`.
+fn is_archived(flags_name: &str) -> bool {
+    parse_flags_from_filename(flags_name).iter().any(|f| f == "archived")
 }
 
 fn open_at(path: &Path, root: &str) -> rusqlite::Result<Connection> {
@@ -157,7 +176,7 @@ fn init(conn: &Connection, root: &str) -> rusqlite::Result<()> {
         Some(r) if r == root => {}
         Some(_) => return Err(rusqlite::Error::InvalidQuery),
     }
-    conn.query_row("SELECT account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row FROM files LIMIT 0", [], |_| Ok(()))
+    conn.query_row("SELECT account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row, flags FROM files LIMIT 0", [], |_| Ok(()))
         .optional()?;
     Ok(())
 }
@@ -240,19 +259,23 @@ impl VaultRegistry {
         Some((files.into_iter().map(|f| f.0).collect(), archived))
     }
 
-    /// `(uid, filename, size)` of every file the mailbox holds, by uid. `None`
-    /// when the mailbox cannot be verified.
+    /// `(uid, flags name, size)` of every file the mailbox holds, by uid: the
+    /// name its flags read off (`message_store::flags_name`, a Maildir file's
+    /// own name). `None` when the mailbox cannot be verified.
     pub fn files(&self, root: &Path, account: &str, mailbox: &str) -> Option<Vec<(u32, String, u64)>> {
         let (account, dir) = key(account, mailbox);
         self.ensure_verified(root, &account, &dir)?;
         let conn_guard = guard(&self.conn);
         let conn = conn_guard.as_ref()?;
         conn.prepare_cached(
-            "SELECT uid, filename, size FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND filename IS NOT NULL ORDER BY uid",
+            "SELECT uid, filename, size, flags FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND filename IS NOT NULL ORDER BY uid",
         )
         .and_then(|mut st| {
-            st.query_map(params![account, dir], |r| Ok((r.get(0)?, r.get(1)?, u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0))))?
-                .collect()
+            st.query_map(params![account, dir], |r| {
+                let name = crate::message_store::flags_name(&r.get::<_, String>(1)?, &r.get::<_, String>(3)?);
+                Ok((r.get(0)?, name, u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0)))
+            })?
+            .collect()
         })
         .map_err(|e| warn!("vault_registry: read {account}/{dir}: {e}"))
         .ok()
@@ -260,7 +283,8 @@ impl VaultRegistry {
 
     /// The light rows (headers, attachment list, `snippet`, no body) for
     /// `uids` in request order, or the whole mailbox by uid. `uid`, `flags` and
-    /// `isArchived` come from the current file name. Uids not held, files
+    /// `isArchived` come from the current file name (a record's from the row's
+    /// `flags`, `message_store::listed_flags`). Uids not held, files
     /// that are not mail, and files that will not read (EIO, EACCES: logged,
     /// and retried on the next call) are left out; `uid_sets` still counts
     /// them as held. `None` when the mailbox cannot be verified. One bad file
@@ -271,16 +295,18 @@ impl VaultRegistry {
         loop {
             self.ensure_verified(root, &account, &dir)?;
             let rows = self.live_rows(&account, &dir, uids)?;
-            let cur = cur_dir(root, &account, &dir);
+            let mbox = mailbox_dir(root, &account, &dir);
             let mut out = Vec::with_capacity(rows.len());
             let mut parsed = Vec::new();
             let mut unreadable = false;
-            for (uid, filename, seq, light_row) in rows {
+            for (uid, filename, seq, light_row, letters) in rows {
                 let json = match light_row {
                     Some(json) => json,
                     None => {
-                        // No connection lock is held here: parsing is the slow part.
-                        let raw = match std::fs::read(cur.join(&filename)) {
+                        // No connection lock is held here: parsing is the slow
+                        // part. `read_listed` gives the readable bytes (a
+                        // decrypted copy when there is one).
+                        let raw = match crate::message_store::read_listed(&mbox, uid, &filename) {
                             Ok(raw) => raw,
                             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                                 // A vanished name: the disk changed under us.
@@ -296,7 +322,6 @@ impl VaultRegistry {
                             }
                         };
                         self.parses.fetch_add(1, Ordering::SeqCst);
-                        let raw = crate::pgp::readable(&cur, uid, raw);
                         let json = light_row_json(&raw, uid).unwrap_or_else(|| UNPARSEABLE.to_string());
                         parsed.push((uid, seq, json.clone()));
                         json
@@ -304,7 +329,7 @@ impl VaultRegistry {
                 };
                 let Ok(mut row) = serde_json::from_str::<Value>(&json) else { continue };
                 let Some(obj) = row.as_object_mut() else { continue };
-                let flags = parse_flags_from_filename(&filename);
+                let flags = crate::message_store::listed_flags(&filename, &letters);
                 obj.insert("uid".into(), uid.into());
                 obj.insert("isArchived".into(), flags.iter().any(|f| f == "archived").into());
                 obj.insert("flags".into(), serde_json::json!(flags));
@@ -330,7 +355,7 @@ impl VaultRegistry {
         let (account, dir) = key(account, mailbox);
         self.ensure_verified(root, &account, &dir)?;
         let row = self.live_rows(&account, &dir, Some(&[uid]))?.pop();
-        Some(row.map(|r| cur_dir(root, &account, &dir).join(r.1)))
+        Some(row.map(|r| crate::message_store::listed_path(&mailbox_dir(root, &account, &dir), &r.1)))
     }
 
     /// What the registry already knows about `uid`, without listing: `None`
@@ -344,6 +369,22 @@ impl VaultRegistry {
             return None;
         }
         Some(self.live_rows(&account, &dir, Some(&[uid]))?.pop().map(|r| r.1))
+    }
+    /// Caller holds the existing mailbox -> vault gate unit. SQL/read errors
+    /// and a different root are unknown. This is not candidate completeness;
+    /// capture before an off-lock full names inventory, then compare in the
+    /// target unit before reading/unlinking its exact candidate paths.
+    pub fn target_fence(&self,root:&Path,account:&str,mailbox:&str,uid:u32)->Option<TargetFence> {
+        let key=key(account,mailbox);
+        let epoch=guard(&self.verified).epoch(&key);
+        let row={
+            let held=guard(&self.conn);let conn=held.as_ref()?;
+            let bound:String=conn.query_row("SELECT value FROM meta WHERE key='root'",[],|r|r.get(0)).ok()?;
+            if bound!=root.to_str()? {return None;}
+            conn.query_row("SELECT seq,filename FROM files WHERE account_id=?1 AND vault_dir=?2 AND uid=?3",params![key.0,key.1,uid],|r|Ok((r.get(0)?,r.get(1)?))).optional().ok()?
+        };
+        if guard(&self.verified).epoch(&key)!=epoch {return None;}
+        Some(TargetFence{root:root.into(),key,uid,row,epoch})
     }
 
     /// Resolve `uid` and run `f` on its path. An `f` error of kind `NotFound`
@@ -379,8 +420,10 @@ impl VaultRegistry {
         }
     }
 
-    /// A writer put `path` (a file in the mailbox's `cur`) in place for `uid`.
-    /// Stats it and records it with no light row. A failed stat invalidates.
+    /// A writer put `path` (a file in the mailbox's `cur`, or its record in
+    /// `jmap`) in place for `uid`. Stats it (`message_store::entry_at`: a
+    /// record's size and flags are the record's) and records it with no light
+    /// row. A failed stat invalidates.
     ///
     /// The stat and the seq are taken under the connection lock. Taken before
     /// it, an upsert that queued behind a delete of the same uid would write
@@ -391,20 +434,39 @@ impl VaultRegistry {
     /// delete that unlinks first and writes its tombstone after a re-store.
     pub fn upsert(&self, account: &str, mailbox: &str, uid: u32, path: &Path) {
         let (account, dir) = key(account, mailbox);
-        let Some(filename) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        if path.file_name().is_none() {
             return self.invalidate_dir(&account, &dir);
-        };
+        }
         self.write(&account, &dir, |conn, seq| {
-            let Ok(meta) = std::fs::metadata(path) else { return Ok(false) };
-            let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-            let mtime = mtime_ns(&meta);
+            let Some(entry) = crate::message_store::entry_at(path, uid) else { return Ok(false) };
+            let size = i64::try_from(entry.size).unwrap_or(i64::MAX);
+            let letters = crate::message_store::flag_letters(&entry.flags);
             conn.execute(
-                "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+                "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row, flags) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
                  ON CONFLICT (account_id, vault_dir, uid) DO UPDATE SET filename = excluded.filename, size = excluded.size,
-                   mtime_ns = excluded.mtime_ns, seq = excluded.seq, light_row = NULL",
-                params![account, dir, uid, filename, size, mtime, seq],
+                   mtime_ns = excluded.mtime_ns, seq = excluded.seq, light_row = NULL, flags = excluded.flags",
+                params![account, dir, uid, entry.name, size, entry.mtime_ns as i64, seq, letters],
             )
             .map(|_| true)
+        });
+    }
+
+    /// A writer rewrote `uid`'s record `path` in place under new flags
+    /// (`message_store::set_record_flags`): same message, so the light row is
+    /// kept, and the name, size, mtime and flags follow the record. A uid with
+    /// no live row, or a record that will not read, invalidates.
+    pub fn reflag(&self, account: &str, mailbox: &str, uid: u32, path: &Path) {
+        let (account, dir) = key(account, mailbox);
+        self.write(&account, &dir, |conn, seq| {
+            let Some(entry) = crate::message_store::entry_at(path, uid) else { return Ok(false) };
+            let size = i64::try_from(entry.size).unwrap_or(i64::MAX);
+            let letters = crate::message_store::flag_letters(&entry.flags);
+            conn.execute(
+                "UPDATE files SET filename = ?4, size = ?5, mtime_ns = ?6, flags = ?7, seq = ?8
+                 WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND filename IS NOT NULL",
+                params![account, dir, uid, entry.name, size, entry.mtime_ns as i64, letters, seq],
+            )
+            .map(|n| n == 1)
         });
     }
 
@@ -449,6 +511,25 @@ impl VaultRegistry {
     pub fn invalidate(&self, account: &str, mailbox: &str) {
         let (account, dir) = key(account, mailbox);
         self.invalidate_dir(&account, &dir);
+    }
+
+    /// Retirement removes exact-account registry rows after its tree is gone.
+    /// A missing registry connection is unknown, never confirmed empty.
+    pub fn forget_account(&self, account: &str) -> Result<(), String> {
+        {
+            let guard = guard(&self.conn);
+            let conn = guard.as_ref().ok_or("vault registry unavailable")?;
+            conn.execute("DELETE FROM files WHERE account_id = ?1", [account])
+                .map_err(|e| e.to_string())?;
+            let remains: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM files WHERE account_id = ?1", [account], |row| row.get(0))
+                .map_err(|e| e.to_string())?;
+            if remains != 0 { return Err("vault registry rows remain".into()); }
+        }
+        let mut verified = guard(&self.verified);
+        verified.set.retain(|(id, _)| id != account);
+        verified.gens.retain(|(id, _), _| id != account);
+        Ok(())
     }
 
     /// Every mailbox is listed again on its next read (vault reopen, startup migration).
@@ -523,22 +604,22 @@ impl VaultRegistry {
         }
     }
 
-    /// `(uid, filename, seq, light_row)` of live rows, for `uids` in request
-    /// order or the whole mailbox by uid.
+    /// `(uid, filename, seq, light_row, flags)` of live rows, for `uids` in
+    /// request order or the whole mailbox by uid.
     #[allow(clippy::type_complexity)]
-    fn live_rows(&self, account: &str, dir: &str, uids: Option<&[u32]>) -> Option<Vec<(u32, String, i64, Option<String>)>> {
+    fn live_rows(&self, account: &str, dir: &str, uids: Option<&[u32]>) -> Option<Vec<(u32, String, i64, Option<String>, String)>> {
         let conn_guard = guard(&self.conn);
         let conn = conn_guard.as_ref()?;
-        let map = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+        let map = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?));
         let rows = match uids {
             None => conn
                 .prepare_cached(
-                    "SELECT uid, filename, seq, light_row FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND filename IS NOT NULL ORDER BY uid",
+                    "SELECT uid, filename, seq, light_row, flags FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND filename IS NOT NULL ORDER BY uid",
                 )
                 .and_then(|mut st| st.query_map(params![account, dir], map)?.collect()),
             Some(uids) => conn
                 .prepare_cached(
-                    "SELECT uid, filename, seq, light_row FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND filename IS NOT NULL",
+                    "SELECT uid, filename, seq, light_row, flags FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND filename IS NOT NULL",
                 )
                 .and_then(|mut st| {
                     let mut out = Vec::with_capacity(uids.len());
@@ -599,14 +680,14 @@ impl VaultRegistry {
         None
     }
 
-    /// Lists `cur`. A missing `cur` under a present vault root is an empty
-    /// folder; any other error, or a missing root (an unmounted drive), is
-    /// `None`: unknown.
+    /// Lists the mailbox through the store (`message_store::scan_dir`). No
+    /// message directory under a present vault root is an empty folder; any
+    /// other error, or a missing root (an unmounted drive), is `None`: unknown.
     pub(crate) fn list_mailbox(&self, root: &Path, account: &str, dir: &str) -> Option<Listing> {
         let s0 = self.seq.load(Ordering::SeqCst);
         let e0 = guard(&self.verified).epoch(&(account.to_string(), dir.to_string()));
         self.listings.fetch_add(1, Ordering::SeqCst);
-        let (files, unstatted) = match read_cur(&cur_dir(root, account, dir)) {
+        let (files, unstatted) = match read_mailbox(&crate::message_store::mailbox_dir_at(&root.join("Maildir"), account, dir)) {
             Ok(listing) => listing,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && root.is_dir() => Default::default(),
             Err(e) => {
@@ -619,59 +700,109 @@ impl VaultRegistry {
 
     /// Reconciles the rows with `listing` and returns whether the mailbox is
     /// now verified. Rows written after the listing began (`seq > s0`) are
-    /// left alone. Same size and mtime under a new name is a rename and keeps
-    /// the light row; any other change clears it.
+    /// left alone. Same size and mtime under a new name or new flags is a
+    /// rename and keeps the light row (a record keeps its name, size and a
+    /// coarse mtime through a flag change); any other change clears it.
     pub(crate) fn apply_listing(&self, account: &str, dir: &str, listing: Listing) -> bool {
+        // Between two holds: as long as the last, at most 2 ms. The mutex is
+        // not fair, and a fast disk should not pay a fixed sleep per chunk.
+        self.apply_listing_in(account, dir, listing, APPLY_CHUNK, |held| std::thread::sleep(held.min(Duration::from_millis(2))))
+    }
+
+    /// `apply_listing`, `chunk` rows per hold of the connection: a big folder
+    /// held it, and every vault read with it, for the whole listing. The rows
+    /// are read first, a page per hold; each write then checks again under its
+    /// own hold that the row was not written since the listing began, so a
+    /// write between two chunks is fenced as before. The mailbox is verified
+    /// only after the last chunk.
+    pub(crate) fn apply_listing_in(&self, account: &str, dir: &str, listing: Listing, chunk: usize, mut between: impl FnMut(Duration)) -> bool {
         let Listing { files, unstatted, s0, e0 } = listing;
-        let mut conn_guard = guard(&self.conn);
-        let Some(conn) = conn_guard.as_mut() else { return false };
-        let seq = self.next_seq();
-        let result = (|| -> rusqlite::Result<bool> {
-            let tx = conn.transaction()?;
-            let rows: HashMap<u32, (Option<String>, i64, i64, i64)> = {
-                let mut st = tx.prepare_cached(
-                    "SELECT uid, filename, size, mtime_ns, seq FROM files WHERE account_id = ?1 AND vault_dir = ?2",
-                )?;
-                let rows = st.query_map(params![account, dir], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
-                rows.collect::<rusqlite::Result<_>>()?
-            };
-            {
-                let mut upsert = tx.prepare_cached(
-                    "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
-                     ON CONFLICT (account_id, vault_dir, uid) DO UPDATE SET filename = excluded.filename, size = excluded.size,
-                       mtime_ns = excluded.mtime_ns, seq = excluded.seq, light_row = NULL",
-                )?;
-                let mut rename = tx.prepare_cached(
-                    "UPDATE files SET filename = ?4, seq = ?5 WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3",
-                )?;
-                let mut delete = tx.prepare_cached("DELETE FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3")?;
-                for (uid, file) in &files {
-                    match rows.get(uid) {
-                        Some((_, _, _, row_seq)) if *row_seq > s0 => {}
-                        Some((Some(name), size, mtime, _)) if *size == file.size && *mtime == file.mtime_ns => {
-                            if *name != file.filename {
-                                rename.execute(params![account, dir, uid, file.filename, seq])?;
-                            }
-                        }
-                        _ => {
-                            upsert.execute(params![account, dir, uid, file.filename, file.size, file.mtime_ns, seq])?;
-                        }
-                    }
+        let chunk = chunk.max(1);
+        let result = (|| -> rusqlite::Result<Option<bool>> {
+            let mut rows: HashMap<u32, (Option<String>, i64, i64, i64, String)> = HashMap::new();
+            let mut after = -1i64;
+            loop {
+                let start = Instant::now();
+                let page: Vec<(u32, (Option<String>, i64, i64, i64, String))> = {
+                    let conn_guard = guard(&self.conn);
+                    let Some(conn) = conn_guard.as_ref() else { return Ok(None) };
+                    let mut st = conn.prepare_cached(
+                        "SELECT uid, filename, size, mtime_ns, seq, flags FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid > ?3 ORDER BY uid LIMIT ?4",
+                    )?;
+                    let page = st.query_map(params![account, dir, after, chunk as i64], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))))?;
+                    page.collect::<rusqlite::Result<_>>()?
+                };
+                let full = page.len() == chunk;
+                after = page.last().map_or(after, |(uid, _)| i64::from(*uid));
+                rows.extend(page);
+                if !full {
+                    break;
                 }
-                for (uid, (_, _, _, row_seq)) in &rows {
-                    if *row_seq <= s0 && !files.contains_key(uid) && !unstatted.contains(uid) {
-                        delete.execute(params![account, dir, uid])?;
+                between(start.elapsed());
+            }
+            // Writes first, removals last, each in uid order.
+            let mut steps: Vec<(u32, Option<&DiskFile>, bool)> = files
+                .iter()
+                .filter_map(|(uid, file)| match rows.get(uid) {
+                    Some((_, _, _, row_seq, _)) if *row_seq > s0 => None,
+                    // A record keeps its name and size through a flag change
+                    // and its mtime is coarse on a network volume, so the
+                    // flags are compared too.
+                    Some((Some(name), size, mtime, _, row_flags)) if *size == file.size && *mtime == file.mtime_ns => {
+                        (*name != file.filename || *row_flags != file.flags).then_some((*uid, Some(file), true))
                     }
+                    _ => Some((*uid, Some(file), false)),
+                })
+                .collect();
+            steps.sort_unstable_by_key(|(uid, ..)| *uid);
+            let mut gone: Vec<u32> = rows
+                .iter()
+                .filter(|(uid, (_, _, _, row_seq, _))| *row_seq <= s0 && !files.contains_key(uid) && !unstatted.contains(uid))
+                .map(|(uid, _)| *uid)
+                .collect();
+            gone.sort_unstable();
+            steps.extend(gone.into_iter().map(|uid| (uid, None, false)));
+            for (at, part) in steps.chunks(chunk).enumerate() {
+                let start = Instant::now();
+                {
+                    let mut conn_guard = guard(&self.conn);
+                    let Some(conn) = conn_guard.as_mut() else { return Ok(None) };
+                    let seq = self.next_seq();
+                    let tx = conn.transaction()?;
+                    {
+                        // `seq <= s0` again under this hold: a row written since the listing began stays.
+                        let mut upsert = tx.prepare_cached(
+                            "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row, flags) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
+                             ON CONFLICT (account_id, vault_dir, uid) DO UPDATE SET filename = excluded.filename, size = excluded.size,
+                               mtime_ns = excluded.mtime_ns, seq = excluded.seq, light_row = NULL, flags = excluded.flags WHERE files.seq <= ?9",
+                        )?;
+                        let mut rename = tx.prepare_cached(
+                            "UPDATE files SET filename = ?4, seq = ?5, flags = ?6 WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND seq <= ?7",
+                        )?;
+                        let mut delete = tx.prepare_cached("DELETE FROM files WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 AND seq <= ?4")?;
+                        for (uid, file, renamed) in part {
+                            match (file, renamed) {
+                                (Some(file), true) => rename.execute(params![account, dir, uid, file.filename, seq, file.flags, s0])?,
+                                (Some(file), false) => {
+                                    upsert.execute(params![account, dir, uid, file.filename, file.size, file.mtime_ns, seq, file.flags, s0])?
+                                }
+                                (None, _) => delete.execute(params![account, dir, uid, s0])?,
+                            };
+                        }
+                    }
+                    tx.commit()?;
+                }
+                if at + 1 < steps.len().div_ceil(chunk) {
+                    between(start.elapsed());
                 }
             }
-            tx.commit()?;
             // A uid whose stat failed mid-listing is still there under another
             // name. With no live row for it, a verified answer would call it absent.
-            Ok(unstatted.iter().all(|uid| matches!(rows.get(uid), Some((Some(_), ..)))))
+            Ok(Some(unstatted.iter().all(|uid| matches!(rows.get(uid), Some((Some(_), ..))))))
         })();
-        drop(conn_guard);
         let complete = match result {
-            Ok(complete) => complete,
+            Ok(Some(complete)) => complete,
+            Ok(None) => return false,
             Err(e) => {
                 warn!("vault_registry: apply {account}/{dir}: {e}");
                 return false;
@@ -967,6 +1098,49 @@ mod tests {
         assert_eq!(saved(&reg, &f, MB), vec![1, 9]);
     }
 
+    /// A 100k folder's listing was applied in one transaction under the
+    /// registry lock every vault read waits on. A chunk per hold: the mailbox
+    /// is verified only after the last, and a write between chunks is still
+    /// fenced by its seq.
+    #[test]
+    fn a_listing_is_applied_a_chunk_per_hold_and_a_write_between_chunks_survives() {
+        let name = |uid: u32| format!("{uid}{}.eml", crate::maildir::INFO_PREFIX);
+        let f = fixture();
+        let files: Vec<PathBuf> = (1..=5).map(|uid| put(&f, MB, &name(uid))).collect();
+        let reg = VaultRegistry::open(&f.app, &f.root);
+        let (account, dir) = key(ACCT, MB);
+        let listing = reg.list_mailbox(&f.root, &account, &dir).unwrap();
+        let mut gaps = 0;
+        let applied = reg.apply_listing_in(&account, &dir, listing, 2, |_| {
+            gaps += 1;
+            assert!(reg.conn.try_lock().is_ok(), "the lock is held across chunks");
+            assert!(!reg.is_verified(&account, &dir), "a half-applied listing is never verified");
+            if gaps == 1 {
+                fs::remove_file(&files[4]).unwrap();
+                reg.remove(ACCT, MB, &[5]);
+            }
+        });
+        assert!(applied);
+        assert_eq!(gaps, 2, "five files by chunks of two");
+        assert_eq!(saved(&reg, &f, MB), vec![1, 2, 3, 4], "a remove between chunks stays removed");
+
+        // Removals: a file put back between chunks is kept.
+        fs::remove_file(&files[2]).unwrap();
+        fs::remove_file(&files[3]).unwrap();
+        reg.invalidate(ACCT, MB);
+        let listing = reg.list_mailbox(&f.root, &account, &dir).unwrap();
+        let mut put_back = false;
+        assert!(reg.apply_listing_in(&account, &dir, listing, 1, |_| {
+            if !put_back && row_count(&reg, 3) == 0 {
+                put_back = true;
+                let four = put(&f, MB, &name(4));
+                reg.upsert(ACCT, MB, 4, &four);
+            }
+        }));
+        assert!(put_back);
+        assert_eq!(saved(&reg, &f, MB), vec![1, 2, 4]);
+    }
+
     #[test]
     fn a_remove_between_listing_and_apply_stays_removed() {
         let f = fixture();
@@ -1113,5 +1287,97 @@ mod tests {
         assert_eq!(reg.listing_count(), 1, "the file set is not listed again");
         reg.light_rows(&f.root, ACCT, MB, None).unwrap();
         assert_eq!(reg.parse_count(), 2, "the new parse is stored");
+    }
+
+    /// Task 7: a row may name a JMAP record. Its flags come from the row's
+    /// `flags`, its path is the record, its bytes are its blob's, and a flag
+    /// change in place keeps its parse.
+    #[test]
+    fn a_record_row_carries_its_flags_and_resolves_to_its_record() {
+        use crate::message_store::{self, Format};
+        let f = fixture();
+        message_store::set_vault_format(&f.root, Format::Jmap).unwrap();
+        let raw = b"From: a@x.test\r\nSubject: m4\r\n\r\nbody of 4\r\n";
+        let entry = message_store::write(&f.root, ACCT, MB, 4, raw, &["archived".to_string(), "seen".to_string()]).unwrap();
+        let record = message_store::mailbox_dir(&f.root, ACCT, MB).join("jmap").join("4.json");
+        let reg = VaultRegistry::open(&f.app, &f.root);
+
+        assert_eq!(reg.uid_sets(&f.root, ACCT, MB).unwrap(), (vec![4], vec![4]));
+        assert_eq!(reg.files(&f.root, ACCT, MB).unwrap(), vec![(4, format!("4{}AS.eml", crate::maildir::INFO_PREFIX), entry.size)]);
+        assert_eq!(reg.resolve(&f.root, ACCT, MB, 4), Some(Some(record.clone())));
+        assert_eq!(reg.known(ACCT, MB, 4), Some(Some("4.json".to_string())));
+        let rows = reg.light_rows(&f.root, ACCT, MB, None).unwrap();
+        assert_eq!(rows[0]["subject"], "m4", "parsed from the blob");
+        assert_eq!(rows[0]["isArchived"], true);
+        assert_eq!(rows[0]["flags"], serde_json::json!(["archived", "seen", "\\Seen"]));
+
+        let (_, changed) = message_store::set_record_flags(&record, 4, &["seen".to_string()]).unwrap();
+        assert!(changed);
+        reg.reflag(ACCT, MB, 4, &record);
+        assert_eq!(reg.uid_sets(&f.root, ACCT, MB).unwrap(), (vec![4], vec![]));
+        assert_eq!(reg.light_rows(&f.root, ACCT, MB, None).unwrap()[0]["isArchived"], false);
+        assert_eq!((reg.listing_count(), reg.parse_count()), (1, 1), "no relisting, no reparse");
+
+        // A reflag of a uid with no live row invalidates instead.
+        reg.reflag(ACCT, MB, 9, &record);
+        assert_eq!(reg.uid_sets(&f.root, ACCT, MB).unwrap(), (vec![4], vec![]));
+        assert_eq!(reg.listing_count(), 2);
+
+        // Upserted as a record: its size is the message's, not the JSON's.
+        let five = message_store::write(&f.root, ACCT, MB, 5, raw, &[]).unwrap();
+        let five_path = record.with_file_name("5.json");
+        reg.upsert(ACCT, MB, 5, &five_path);
+        assert_eq!(reg.files(&f.root, ACCT, MB).unwrap()[1], (5, format!("5{}.eml", crate::maildir::INFO_PREFIX), raw.len() as u64));
+        assert_eq!(five.size, raw.len() as u64);
+        assert_ne!(fs::metadata(&five_path).unwrap().len(), raw.len() as u64);
+    }
+
+    /// A record's name and size never change and its mtime is coarse on a
+    /// network volume, so a flag change from outside can show only in the
+    /// flags: `apply_listing` must follow them.
+    #[test]
+    fn a_record_row_follows_a_flag_change_that_size_and_mtime_cannot_show() {
+        use crate::message_store::{self, Format};
+        let f = fixture();
+        message_store::set_vault_format(&f.root, Format::Jmap).unwrap();
+        let raw = b"From: a@x.test\r\nSubject: m4\r\n\r\nbody of 4\r\n";
+        message_store::write(&f.root, ACCT, MB, 4, raw, &["seen".to_string()]).unwrap();
+        let reg = VaultRegistry::open(&f.app, &f.root);
+        assert_eq!(reg.uid_sets(&f.root, ACCT, MB).unwrap(), (vec![4], vec![]));
+        let row_flags = |reg: &VaultRegistry| -> String {
+            guard(&reg.conn).as_ref().unwrap().query_row("SELECT flags FROM files WHERE uid = 4", [], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(row_flags(&reg), "S");
+
+        let mut listing = reg.list_mailbox(&f.root, ACCT, MB).unwrap();
+        listing.files.get_mut(&4).unwrap().flags = "AS".to_string();
+        assert!(reg.apply_listing(ACCT, MB, listing));
+        assert_eq!(row_flags(&reg), "AS", "same name, size and mtime, new flags");
+        assert_eq!(reg.uid_sets(&f.root, ACCT, MB).unwrap(), (vec![4], vec![4]));
+    }
+
+    /// The schema bump: a version-1 database is dropped and rebuilt as "2",
+    /// with the `flags` column.
+    #[test]
+    fn a_version_1_registry_is_dropped_and_rebuilt() {
+        let f = fixture();
+        {
+            let conn = Connection::open(f.app.join(DB_FILE)).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta(key, value) VALUES ('schema_version', '1');",
+            )
+            .unwrap();
+            conn.execute("INSERT INTO meta(key, value) VALUES ('root', ?1)", [f.root.to_string_lossy()]).unwrap();
+        }
+        put(&f, MB, &format!("1{}S.eml", crate::maildir::INFO_PREFIX));
+        let reg = VaultRegistry::open(&f.app, &f.root);
+        assert_eq!(saved(&reg, &f, MB), vec![1]);
+        let g = guard(&reg.conn);
+        let conn = g.as_ref().unwrap();
+        let version: String = conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, "2");
+        let flags: String = conn.query_row("SELECT flags FROM files WHERE uid = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(flags, "S");
     }
 }

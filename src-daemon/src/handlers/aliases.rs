@@ -15,11 +15,12 @@
 
 use crate::custody as daemon_custody;
 use crate::handlers::common::{str_arg, vault_root};
+use crate::imap::ImapConfig;
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::aliases::{self, DetectedAlias, ProviderAliases, ProviderStatus, Source};
 use mailvault_core::custody::cache as sql_cache;
-use mailvault_core::{header_cache, vault_files};
+use mailvault_core::{header_cache, message_store};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -34,9 +35,42 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         Ok(a) => a,
         Err(resp) => return Some(resp),
     };
+    Some(RpcResponse::success(id, discover(state, account, &account_id).await))
+}
+
+/// One account's `{provider, detected}` answer. `account` carries the token
+/// the daemon holds for it (`oauth_tokens`): the request's own, replaced by
+/// `oauth_tokens::inject`, or the one `alias_store` resolved itself.
+pub(super) async fn discover(state: &Arc<DaemonState>, account: &Value, account_id: &str) -> Value {
     let login = account.get("email").and_then(Value::as_str).unwrap_or_default().to_string();
-    let (provider, detected) = tokio::join!(provider(state, account, &login), detect(state, account_id, login.clone()));
-    Some(RpcResponse::success(id, json!({ "provider": provider, "detected": detected })))
+    // A JMAP server lists exactly what the account may send as: its
+    // identities are the answer, and its mail is not mined for more. A server
+    // that would not list them (an API token without Submission access) or
+    // could not be reached leaves the mail as the only source.
+    if aliases::is_jmap(account) {
+        let provider = jmap_provider(state, account).await;
+        let detected = if provider.status == ProviderStatus::Ok {
+            Vec::new()
+        } else {
+            detect(state, account_id.to_string(), login).await
+        };
+        return json!({ "provider": provider, "detected": detected });
+    }
+    let (provider, detected) = tokio::join!(provider(state, account, &login), detect(state, account_id.to_string(), login.clone()));
+    json!({ "provider": provider, "detected": detected })
+}
+
+/// A JMAP account's identities (`Identity/get`) as the provider's list. An
+/// account object that does not read as one is an `error`, never an RPC error.
+async fn jmap_provider(state: &Arc<DaemonState>, account: &Value) -> ProviderAliases {
+    let Ok(config) = serde_json::from_value::<ImapConfig>(account.clone()) else {
+        tracing::warn!("[aliases] the JMAP account did not read as an account");
+        return ProviderAliases::empty(ProviderStatus::Error);
+    };
+    if !state.net.is_online() {
+        return ProviderAliases::empty(ProviderStatus::Error);
+    }
+    aliases::fetch_jmap_aliases(&config).await
 }
 
 /// The provider's list, or why there is none.
@@ -106,7 +140,7 @@ fn scan(state: &Arc<DaemonState>, account_id: &str, login: &str) -> Vec<Detected
 
     let yield_now = || crate::search_index::yield_to_foreground(&state.search_index);
     yield_now();
-    let inbox_dir = vault_files::cur_path(&root, account_id, &inbox);
+    let inbox_dir = message_store::mailbox_dir(&root, account_id, &inbox);
     let delivered = aliases::scan_delivery_addresses(&inbox_dir, aliases::SCAN_LIMIT, yield_now);
     let delivered_to = aliases::rank(Source::DeliveredTo, &delivered, login);
 
@@ -116,8 +150,9 @@ fn scan(state: &Arc<DaemonState>, account_id: &str, login: &str) -> Vec<Detected
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::handle_request_for_test;
+    use crate::test_support::handle_request_for_test;
     use mailvault_core::maildir::{INFO_PREFIX, IMPORT_UID_BASE};
+    use mailvault_core::vault_files;
     use std::path::Path;
 
     fn st(mail_dir_ok: bool) -> (tempfile::TempDir, Arc<DaemonState>) {
@@ -230,6 +265,96 @@ mod tests {
         let result = discover(&s, json!({"account": password_account(), "accountId": "a"})).await.result.unwrap();
         let addresses: Vec<&str> = result["detected"].as_array().unwrap().iter().map(|d| d["address"].as_str().unwrap()).collect();
         assert_eq!(addresses, ["alias@example.test", "in@example.test"]);
+    }
+
+    /// A JMAP mock with one Inbox and these identities (`(email, name)`).
+    fn jmap_mock(identities: &[(&str, &str)]) -> mock_jmap::MockJmap {
+        mailvault_core::jmap::base::allow_loopback_for_tests();
+        mock_jmap::MockJmap::start(mock_jmap::Scenario {
+            accounts: vec![mock_jmap::ScenarioAccount {
+                username: "me@example.test".into(),
+                password: "pw".into(),
+                token: None,
+                identities: identities.iter().map(|(e, n)| (e.to_string(), n.to_string())).collect(),
+                mailboxes: vec![mock_jmap::ScenarioMailbox {
+                    id: "mb-inbox".into(),
+                    name: "Inbox".into(),
+                    parent_id: None,
+                    role: Some("inbox".into()),
+                    emails: vec![],
+                }],
+            }],
+            ..Default::default()
+        })
+    }
+
+    fn jmap_account(m: &mock_jmap::MockJmap, password: &str) -> Value {
+        json!({"email": "me@example.test", "imapHost": "127.0.0.1", "authType": "password", "password": password,
+               "jmapSessionUrl": m.session_url(), "jmapAuth": "basic"})
+    }
+
+    /// A JMAP account's aliases are its server's identities (the login's own
+    /// as the primary, a wildcard left out), and its mail is not mined: a
+    /// Sent row and a delivery header that would be detected for IMAP are not.
+    #[tokio::test]
+    async fn a_jmap_account_lists_its_identities_and_mines_no_headers() {
+        let (t, s) = st(true);
+        let sent = json!({"emails": [{"uid": 1, "from": {"name": "Shop", "address": "shop@example.test"}}]}).to_string();
+        daemon_custody::with_conn(&s, |c| sql_cache::save_headers(c, "a", "Sent", &sent)).unwrap();
+        write_eml(t.path(), "INBOX", 1, "Delivered-To: in@example.test\r\n\r\n");
+        let m = jmap_mock(&[("me@example.test", "Me"), ("sales@example.test", "Sales"), ("*@example.test", "Anyone")]);
+
+        let result = discover(&s, json!({"account": jmap_account(&m, "pw"), "accountId": "a"})).await.result.unwrap();
+
+        assert_eq!(
+            result,
+            json!({
+                "provider": {"status": "ok", "aliases": [
+                    {"address": "me@example.test", "name": "Me", "isPrimary": true, "verified": true},
+                    {"address": "sales@example.test", "name": "Sales", "isPrimary": false, "verified": true},
+                ]},
+                "detected": [],
+            })
+        );
+        assert_eq!(m.count_calls("Identity/get"), 1);
+    }
+
+    /// Seed one Sent row and one Inbox delivery header for account "a".
+    fn seed_mail(t: &tempfile::TempDir, s: &Arc<DaemonState>) {
+        let sent = json!({"emails": [{"uid": 1, "from": {"name": "Shop", "address": "shop@example.test"}}]}).to_string();
+        daemon_custody::with_conn(s, |c| sql_cache::save_headers(c, "a", "Sent", &sent)).unwrap();
+        write_eml(t.path(), "INBOX", 1, "Delivered-To: in@example.test\r\n\r\n");
+    }
+
+    fn detected_addresses(result: &Value) -> Vec<String> {
+        result["detected"].as_array().unwrap().iter().map(|d| d["address"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// Credentials the server will not take are `denied`, not an RPC error,
+    /// and the account's own mail is mined instead.
+    #[tokio::test]
+    async fn a_jmap_account_the_server_refuses_is_denied_and_its_mail_is_mined() {
+        let (t, s) = st(true);
+        seed_mail(&t, &s);
+        let m = jmap_mock(&[("me@example.test", "Me")]);
+        let result = discover(&s, json!({"account": jmap_account(&m, "wrong"), "accountId": "a"})).await.result.unwrap();
+        assert_eq!(result["provider"], json!({"status": "denied", "aliases": []}));
+        assert_eq!(detected_addresses(&result), ["shop@example.test", "in@example.test"]);
+    }
+
+    /// A Fastmail API token without the Submission scope: the session has no
+    /// `urn:ietf:params:jmap:submission`, so no identities. Denied, and the
+    /// account's mail is mined so the user still gets suggestions.
+    #[tokio::test]
+    async fn a_jmap_token_without_submission_is_denied_and_its_mail_is_mined() {
+        let (t, s) = st(true);
+        seed_mail(&t, &s);
+        let m = jmap_mock(&[("me@example.test", "Me"), ("sales@example.test", "Sales")]);
+        m.mutate(|st| st.advertise_submission = false);
+        let result = discover(&s, json!({"account": jmap_account(&m, "pw"), "accountId": "a"})).await.result.unwrap();
+        assert_eq!(result["provider"], json!({"status": "denied", "aliases": []}));
+        assert_eq!(detected_addresses(&result), ["shop@example.test", "in@example.test"]);
+        assert_eq!(m.count_calls("Identity/get"), 0);
     }
 
     #[tokio::test]

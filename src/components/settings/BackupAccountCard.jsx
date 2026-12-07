@@ -82,6 +82,10 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const globalScope = useSettingsStore(s => s.backupScope);
   const activeBackup = useBackupStore(s => s.activeBackup);
   const queue = useBackupStore(s => s.queue);
+  const nativeStatus = useBackupStore(s => s.nativeStatus);
+  const nativeError = useBackupStore(s => s.nativeError);
+  const uncertainNative = nativeError || (nativeStatus?.active?.accountId === account.id && nativeStatus.active.stage === 'uncertain');
+  const pendingNative = nativeStatus?.pendingAccess?.some(i => i.accountId === account.id);
 
   const config = backupSchedules[account.id] || { enabled: false, interval: 'daily', hourlyInterval: 1, timeOfDay: '03:00', dayOfWeek: 1 };
   const state = backupState[account.id] || {};
@@ -93,7 +97,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const [storageSize, setStorageSize] = useState(null);
   const [accountFolders, setAccountFolders] = useState([]);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
-  const [backupProgress, setBackupProgress] = useState(null);
   const [archiveProgress, setArchiveProgress] = useState(null);
   const [backupStatusData, setBackupStatusData] = useState(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
@@ -103,20 +106,13 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // card shows it. `done` is the 3s "Complete" tail, not a live run.
   const isActive = !!activeBackup?.active && !activeBackup.done && activeBackup.accountId === account.id;
   const isQueued = queue.includes(account.id);
-  // The card's own Rust event is richer (per-folder counts); the store carries
-  // the same run for the branches that have no event yet.
-  const live = !isActive ? null : backupProgress?.active ? {
-    folder: backupProgress.folder,
-    completedFolders: backupProgress.completed_folders,
-    totalFolders: backupProgress.total_folders,
-    completedEmails: backupProgress.completed_emails,
-    missingInFolder: backupProgress.missing_in_folder,
-  } : {
+  // Progress is already fenced by account, run and execution in the facade.
+  const live = !isActive ? null : {
     folder: activeBackup.folder,
     completedFolders: activeBackup.completedFolders,
     totalFolders: activeBackup.totalFolders,
     completedEmails: activeBackup.completedEmails,
-    missingInFolder: 0,
+    missingInFolder: activeBackup.missingInFolder || 0,
   };
   const barPercent = live && live.totalFolders > 0
     ? Math.round((live.completedFolders / live.totalFolders) * 100)
@@ -134,20 +130,10 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   }, [account.id]);
 
   useEffect(() => {
-    let unlistenBackup, unlistenArchive;
+    let unlistenArchive;
     (async () => {
       try {
         const { listen } = await import('@tauri-apps/api/event');
-        unlistenBackup = await listen('backup-progress', (event) => {
-          const p = event.payload;
-          if (p.account_id === account.id) {
-            setBackupProgress(p);
-            if (!p.active) {
-              setArchiveProgress(null);
-              setTimeout(() => setBackupProgress(null), 2000);
-            }
-          }
-        });
         unlistenArchive = await listen('archive-progress', (event) => {
           const p = event.payload;
           // Task 3.3 (R3.2): archive-progress now carries operation + accountId,
@@ -162,7 +148,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         });
       } catch {}
     })();
-    return () => { unlistenBackup?.(); unlistenArchive?.(); };
+    return () => { unlistenArchive?.(); };
   }, [account.id]);
 
   const handleToggle = useCallback(() => {
@@ -230,7 +216,11 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                 }
               } catch (e) {
                 console.error('Backup status check failed:', e);
-                setBackupStatusError(e?.message || 'Could not verify backup coverage for this account.');
+                // The daemon answers with a catalog key, with the folder it is about
+                // after a colon; Tauri rejects with the bare string.
+                const why = String(e?.message || e || '');
+                const [, key, folder] = why.match(/^(errors\.[\w.]+)(?:: (.*))?$/) || [];
+                setBackupStatusError(key ? tr(key, { folder: decodeImapUtf7(folder || '') }) : why || 'Could not verify backup coverage for this account.');
               } finally {
                 setLoadingStatus(false);
               }
@@ -339,6 +329,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
 
       {verificationSection}
 
+      {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
+      {pendingNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.pendingAccess')}</div>}
       {state.lastStatus === 'failed' && state.lastError && (
         <div className="text-mail-danger text-xs">{state.lastError}</div>
       )}
@@ -545,7 +537,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
             </div>
             <div>
               <div className="text-xs text-mail-text-muted">{t('settings.backup.account.nextRun')}</div>
-              <div className="text-sm font-semibold text-mail-text">{formatRelativeTime(state.nextRunTime)}</div>
+              <div className="text-sm font-semibold text-mail-text">{formatRelativeTime(nativeStatus?.nextEligibleTimes?.[account.id])}</div>
             </div>
             <div>
               <div className="text-xs text-mail-text-muted">{t('settings.backup.account.backedUp')}</div>

@@ -26,7 +26,7 @@ vi.mock('../../../services/export/social/buildSocialExport', () => ({
   chromeTheme: (_content, appTheme) => (appTheme === 'dark' ? 'dark' : 'light'),
 }));
 vi.mock('../../../services/export/social/composeSocialImage', () => ({ composeSocialImage: () => ({ width: 10, height: 10 }) }));
-vi.mock('../../../services/export/social/socialWatermark', () => ({ loadWatermark: async () => null }));
+vi.mock('../../../services/export/social/socialWatermark', () => ({ loadWatermark: async () => null, loadBrand: async () => null }));
 const settings = vi.hoisted(() => {
   const DEFAULT = {
     content: 'card', size: 'auto', background: { type: 'gradient', id: 'sunset' },
@@ -79,6 +79,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('ExportWindow', () => {
+  it('drags the window by its header, which leaves room for the traffic lights', async () => {
+    await open();
+    const header = screen.getByRole('heading', { name: /export 2 messages/i }).parentElement;
+    expect(header.hasAttribute('data-tauri-drag-region')).toBe(true);
+    expect(header.hasAttribute('data-window-titlebar')).toBe(true);
+  });
+
   it('says it is ready with its token and label, and shows nothing until its payload arrives', async () => {
     render(<ExportWindow />);
     await waitFor(() => expect(emit).toHaveBeenCalledWith('export-window-ready', { token: 'tok-1', label: 'export-3' }));

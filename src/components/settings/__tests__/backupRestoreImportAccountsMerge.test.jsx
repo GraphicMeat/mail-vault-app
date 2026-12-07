@@ -37,7 +37,16 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 // top-level module side effect the moment anything pulls the `db` barrel
 // in (mailStore's workflows do, statically), before any test's own
 // beforeEach runs. The default must resolve, not return undefined.
-const sendDefault = (cmd) => Promise.resolve(cmd === 'get_app_data_dir' ? '/data' : null);
+// accounts.json is the daemon's (`accounts.*`): a stand-in over the same
+// in-memory file, so the merge is still read back from "disk".
+const { fakeAccountsDaemon } = await import('../../../services/db/__tests__/fakeAccountsDaemon.js');
+const daemon = fakeAccountsDaemon({ read: () => fsFiles[ACCOUNTS_PATH] ?? null, write: (text) => { fsFiles[ACCOUNTS_PATH] = text; } });
+const sendDefault = (cmd, args) => {
+  if (typeof cmd === 'string' && cmd.startsWith('accounts.')) {
+    try { return Promise.resolve(daemon.call(cmd, args)); } catch (e) { return Promise.reject(e); }
+  }
+  return Promise.resolve(cmd === 'get_app_data_dir' ? '/data' : null);
+};
 const sendMock = vi.fn(sendDefault);
 vi.mock('../../../services/transport', () => ({ send: (...a) => sendMock(...a) }));
 
@@ -52,6 +61,8 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 const { default: BackupRestore } = await import('../BackupRestore');
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../../../services/workflows/bindStoreActions');
+const { safeStorage } = await import('../../../stores/safeStorage');
 
 const NEW_ACCOUNTS = [
   { id: 'new-alice', email: 'alice@test.com', imapHost: 'imap.alice.test', smtpHost: 'smtp.alice.test', createdAt: '2026-01-01T00:00:00Z' },
@@ -70,17 +81,18 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   delete window.__MAILVAULT_DEMO__;
   delete window.__TAURI__;
   vi.unstubAllGlobals();
 });
 
 it('merges import_backup\'s newAccounts descriptors into accounts.json and lists their emails, not [object Object]', async () => {
-  sendMock.mockImplementation((cmd) => {
+  sendMock.mockImplementation((cmd, args) => {
     if (cmd === 'import_backup') {
-      return Promise.resolve({ emailCount: 5, accountCount: 2, newAccounts: NEW_ACCOUNTS, settingsJson: null });
+      return Promise.resolve({ emailCount: 5, accountCount: 2, newAccounts: NEW_ACCOUNTS, settingsJson: null, complete: true, importIntentId: 'intent-exact' });
     }
-    return sendDefault(cmd);
+    return sendDefault(cmd, args);
   });
 
   render(<BackupRestore />);
@@ -92,6 +104,8 @@ it('merges import_backup\'s newAccounts descriptors into accounts.json and lists
   expect(onDisk.find((a) => a.email === 'existing@test.com')).toBeTruthy();
   expect(onDisk.find((a) => a.email === 'alice@test.com')).toMatchObject({ id: 'new-alice', imapHost: 'imap.alice.test' });
   expect(onDisk.find((a) => a.email === 'bob@test.com')).toMatchObject({ id: 'new-bob' });
+  const completion = sendMock.mock.calls.find(([cmd]) => cmd === 'accounts.put');
+  expect(completion[1]).toEqual({ entries: NEW_ACCOUNTS, ifAbsent: true, importIntentId: 'intent-exact' });
 
   const msg = window.alert.mock.calls.map((c) => c[0]).join('\n');
   expect(msg).toContain('alice@test.com');
@@ -115,9 +129,9 @@ it('round-trips account hosts: export manifest -> import -> accounts.json', asyn
     if (cmd === 'import_backup') {
       // The daemon mints a fresh id per manifest account it does not know.
       const newAccounts = manifestAccounts.map((a) => ({ ...a, id: 'restored-carol', createdAt: '2026-01-01T00:00:00Z' }));
-      return Promise.resolve({ emailCount: 1, accountCount: 1, newAccounts, settingsJson: null });
+      return Promise.resolve({ emailCount: 1, accountCount: 1, newAccounts, settingsJson: null, complete: true, importIntentId: 'intent-exact' });
     }
-    return Promise.resolve(null);
+    return sendDefault(cmd, args);
   });
 
   render(<BackupRestore />);
@@ -137,13 +151,80 @@ it('round-trips account hosts: export manifest -> import -> accounts.json', asyn
   })]);
 });
 
+it('incomplete ZIP import does not publish metadata or settings and never repeats extraction', async () => {
+  const before = fsFiles[ACCOUNTS_PATH];
+  const settingsWrites = vi.spyOn(safeStorage, 'setItem');
+  sendMock.mockImplementation((cmd, args) => cmd === 'import_backup'
+    ? Promise.resolve({ emailCount: 1, accountCount: 2, newAccounts: NEW_ACCOUNTS,
+      settingsJson: JSON.stringify({ theme: 'light', settings: '{"language":"lt"}' }),
+      complete: false, importIntentId: 'partial-intent' })
+    : sendDefault(cmd, args));
+
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole('button', { name: /Import Backup/i }));
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'import_backup')).toHaveLength(1);
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'accounts.put')).toHaveLength(0);
+  expect(fsFiles[ACCOUNTS_PATH]).toBe(before);
+  expect(settingsWrites).not.toHaveBeenCalled();
+  expect(window.alert.mock.calls[0][0]).toMatch(/incomplete/i);
+});
+
+it('incomplete existing-account-only ZIP still blocks settings and success', async () => {
+  const settingsWrites = vi.spyOn(safeStorage, 'setItem');
+  sendMock.mockImplementation((cmd, args) => cmd === 'import_backup'
+    ? Promise.resolve({ emailCount: 1, accountCount: 1, newAccounts: [],
+      settingsJson: JSON.stringify({ theme: 'light' }), complete: false, importIntentId: 'partial' })
+    : sendDefault(cmd, args));
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole('button', { name: /Import Backup/i }));
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'import_backup')).toHaveLength(1);
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'accounts.put')).toHaveLength(0);
+  expect(settingsWrites).not.toHaveBeenCalled();
+  expect(window.alert.mock.calls[0][0]).toMatch(/incomplete/i);
+});
+
+it('complete existing-account-only ZIP restores settings without metadata completion', async () => {
+  const settingsWrites = vi.spyOn(safeStorage, 'setItem');
+  sendMock.mockImplementation((cmd, args) => cmd === 'import_backup'
+    ? Promise.resolve({ emailCount: 1, accountCount: 1, newAccounts: [],
+      settingsJson: JSON.stringify({ theme: 'light' }), complete: true, importIntentId: 'finished' })
+    : sendDefault(cmd, args));
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole('button', { name: /Import Backup/i }));
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'accounts.put')).toHaveLength(0);
+  expect(settingsWrites).toHaveBeenCalledWith('mailvault-theme', 'light');
+  expect(window.alert.mock.calls[0][0]).toContain('Backup restored');
+});
+
+it('unknown ZIP metadata completion blocks settings and does not repeat extraction', async () => {
+  const settingsWrites = vi.spyOn(safeStorage, 'setItem');
+  sendMock.mockImplementation((cmd, args) => {
+    if (cmd === 'import_backup') return Promise.resolve({ emailCount: 2, accountCount: 2,
+      newAccounts: NEW_ACCOUNTS, settingsJson: JSON.stringify({ theme: 'light' }),
+      complete: true, importIntentId: 'intent-exact' });
+    if (cmd === 'accounts.put') return Promise.resolve({ version: 2, changed: ['new-alice'] });
+    return sendDefault(cmd, args);
+  });
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole('button', { name: /Import Backup/i }));
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'import_backup')).toHaveLength(1);
+  expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'accounts.put')).toHaveLength(1);
+  expect(settingsWrites).not.toHaveBeenCalled();
+  expect(window.alert.mock.calls[0][0]).not.toContain('Backup restored');
+});
+
 // Importing an MBOX twice skips what the folder already holds; the success
 // message says how many were skipped.
 it('says how many MBOX messages the folder already had', async () => {
   useMailStore.setState({ accounts: [{ id: 'acct-1', email: 'me@test.com' }] });
-  sendMock.mockImplementation((cmd) => (cmd === 'import_mbox'
+  sendMock.mockImplementation((cmd, args) => (cmd === 'import_mbox'
     ? Promise.resolve({ emailCount: 2, skippedCount: 3, accountId: 'acct-1', mailbox: 'INBOX' })
-    : sendDefault(cmd)));
+    : sendDefault(cmd, args)));
 
   render(<BackupRestore />);
   fireEvent.click(screen.getByRole('button', { name: /Import MBOX/i }));

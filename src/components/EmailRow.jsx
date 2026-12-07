@@ -2,13 +2,14 @@ import React from 'react';
 import { displayText } from '../utils/bidiText';
 import { cleanPreviewText } from '../utils/previewText';
 import { BimiLogo } from './email/BimiLogo';
-import { getAccountColor, useSettingsStore, isTrackerBlockingActive, normalizeListPreviewLines } from '../stores/settingsStore';
-import { getRowPartyName } from '../utils/emailParser';
+import { useSettingsStore, isTrackerBlockingActive, normalizeListPreviewLines } from '../stores/settingsStore';
+import { AccountBadge, useAccountHover } from './AccountBadge';
+import { getRowParties, partyDisplayName } from '../utils/emailParser';
 import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
-import { getCachedAlerts } from '../utils/linkSafety';
+import { getCachedAlerts } from '../services/bodyScan';
 import { useMailStore } from '../stores/mailStore';
-import { emailScopeKey, selectionKey, spansMailboxes, rowKey } from '../stores/slices/unifiedHelpers';
+import { emailScopeKey, selectionKey } from '../stores/slices/unifiedHelpers';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
 import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon } from './SenderAlertIcon';
@@ -16,6 +17,7 @@ import { ReplyToAlertIcon } from './ReplyToAlertIcon';
 import { TrackerAlertIcon } from './TrackerAlertIcon';
 import { RowQuickActions } from './RowQuickActions';
 import { useMenuAtPointer } from '../hooks/useMenuAtPointer';
+import { openEmailInWindow } from '../services/workflows/readerWindow';
 import { TagChips } from './TagChips';
 import { formatEmailDate, intlLocale, hour12For } from '../utils/dateFormat';
 import { useSnoozeStore, wakeAtFor } from '../stores/snoozeStore';
@@ -28,7 +30,6 @@ import {
 } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
-import { usePrivateAttr } from '../hooks/usePrivacy';
 
 // A search hit whose term lives only in an attachment shows nothing in the
 // message itself. `matchedIn` comes back from the offline index; the row's own
@@ -148,6 +149,24 @@ export function WithSnippet({ email, children }) {
  * lines on): the chip moves under the checkbox, so the gutter is one icon
  * wide and the text gets the room back.
  */
+// The parties a row names, deduped on their address: two named and the rest
+// counted. Each name masks on its own, so privacy mode keeps the separators and
+// the count.
+export function PartyNames({ parties }) {
+  const seen = new Set();
+  const names = [];
+  for (const party of parties || []) {
+    const key = party?.address?.toLowerCase() || party?.name || '';
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(partyDisplayName(party));
+  }
+  const shown = names.slice(0, 2).map((name, i) => (
+    <React.Fragment key={i}>{i ? ', ' : ''}<Private kind="name">{displayText(name)}</Private></React.Fragment>
+  ));
+  return names.length <= 2 ? shown : <>{shown} +{names.length - 2}</>;
+}
+
 export function RowGutter({ stacked, threadSlot, disclosure = null, checked, onToggle, state }) {
   const t = useT();
   return (
@@ -185,14 +204,29 @@ function RowDate({ email }) {
 // row's full key. A single-folder list keeps the uid: selectEmail reads its
 // first argument as a bare uid there.
 function openRow(email, onSelect) {
-  onSelect(rowKey(email, spansMailboxes(useMailStore.getState())), email.source, email._mailbox);
+  // The row's own message rides along so a caller can hand one stable
+  // callback to every row instead of a closure per row.
+  onSelect(selectionKey(email, useMailStore.getState()), email.source, email._mailbox, email);
+}
+
+// The second click of a double click opens nothing: the first already did,
+// and again would reload the message on screen. The window comes from the
+// double click itself.
+function openRowClick(event, email, onSelect) {
+  if (event.detail > 1) return;
+  openRow(email, onSelect);
+}
+
+// A double click opens the message in a window of its own, selecting it
+// through the list's own select if the reader does not show it yet.
+function openRowInWindow(email, onSelect) {
+  void openEmailInWindow(email, () => openRow(email, onSelect));
 }
 
 // `pinActions` shows the quick actions without a hover; `preview` and
 // `configOverride` pass through to them (Settings' sample rows).
 export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, pinActions = false, preview = false, configOverride }) {
   const t = useT();
-  const pa = usePrivateAttr();
   // Preview lines make this a row of several lines: its gutter stacks.
   const stacked = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines)) > 0;
   const dense = useSettingsStore(s => s.listDensity) === 'compact';
@@ -201,6 +235,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
   // the same string, for the same reason.
   const scopeKey = emailScopeKey(email, useMailStore.getState());
   const [menuAt, pointerMenuHandlers, live] = useMenuAtPointer();
+  const accountHover = useAccountHover(email._accountId, !!(unifiedInbox && email._accountEmail));
   // Quick actions mount on the live row only; an open menu holds it live.
   const holdMenu = busy => (busy ? onOpenMenu?.(rowId) : onCloseMenu?.(rowId));
   const alerts = getCachedAlerts(scopeKey);
@@ -248,8 +283,10 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
       className={`virtual-row group relative flex ${stacked ? 'row-top' : 'items-center'}${dense ? ' row-dense' : ''} gap-3 px-4 border-b border-mail-border
                  cursor-pointer
                  ${listRowGround({ highlight, selected: isSelected && !isChecked, related: isRelated && !isChecked, unread: isUnread })}`}
-      onClick={() => openRow(email, onSelect)}
+      onClick={(e) => openRowClick(e, email, onSelect)}
+      onDoubleClick={() => openRowInWindow(email, onSelect)}
       {...pointerMenuHandlers}
+      {...accountHover}
     >
       <RowGutter stacked={stacked} threadSlot={threadSlot} checked={isChecked}
         onToggle={(e) => onToggleSelection(email.uid, email._accountId, email._mailbox, e?.shiftKey)}
@@ -262,16 +299,9 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
         was meant all along.
       */}
       <div className={`w-[32%] max-w-48 min-w-[80px] flex-shrink flex items-center gap-1.5 ${isUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-        {unifiedInbox && email._accountEmail && (
-          <span
-            data-testid="account-dot"
-            className="w-2 h-2 rounded-full flex-shrink-0"
-            style={{ backgroundColor: getAccountColor(accountColors, { id: email._accountId, email: email._accountEmail }) }}
-            title={pa(email._accountEmail, 'email')}
-          />
-        )}
+        {unifiedInbox && email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />}
         <span data-testid="row-sender" className="truncate min-w-0" dir="auto">
-          {outgoing && `${t('email.original.to')} `}<Private kind="name">{displayText(getRowPartyName(email, { outgoing }))}</Private>
+          {outgoing && `${t('email.original.to')} `}<PartyNames parties={getRowParties(email, { outgoing })} />
         </span>
         <BimiLogo email={email} size={14} />
         <StarToggle email={email} actions={actions} size={14} />
@@ -319,13 +349,13 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
 
 export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, pinActions = false, preview = false, configOverride }) {
   const t = useT();
-  const pa = usePrivateAttr();
   const dense = useSettingsStore(s => s.listDensity) === 'compact';
   // Scan results are cached per `accountId-mailbox-uid`; a bare uid would pull
   // another account's links into this row's tooltip. The handoff below keys off
   // the same string, for the same reason.
   const scopeKey = emailScopeKey(email, useMailStore.getState());
   const [menuAt, pointerMenuHandlers, live] = useMenuAtPointer();
+  const accountHover = useAccountHover(email._accountId, !!(unifiedInbox && email._accountEmail));
   // Quick actions mount on the live row only; an open menu holds it live.
   const holdMenu = busy => (busy ? onOpenMenu?.(rowId) : onCloseMenu?.(rowId));
   const alerts = getCachedAlerts(scopeKey);
@@ -369,8 +399,10 @@ export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, emai
       className={`virtual-row row-compact row-top${dense ? ' row-dense' : ''} group relative flex gap-2 px-4 border-b border-mail-border
                  cursor-pointer
                  ${listRowGround({ highlight, selected: isSelected && !isChecked, related: isRelated && !isChecked, unread: isUnread })}`}
-      onClick={() => openRow(email, onSelect)}
+      onClick={(e) => openRowClick(e, email, onSelect)}
+      onDoubleClick={() => openRowInWindow(email, onSelect)}
       {...pointerMenuHandlers}
+      {...accountHover}
     >
       {/* Two lines, always: the chip sits under the checkbox. */}
       <RowGutter stacked threadSlot={threadSlot} checked={isChecked}
@@ -381,16 +413,9 @@ export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, emai
       <div className={`flex-1 min-w-0 ${dense ? 'py-0.5' : 'py-1.5'}`}>
         {/* Line 1: Sender, star, alerts ... Date */}
         <div className="flex items-center gap-1.5">
-          {unifiedInbox && email._accountEmail && (
-            <span
-              data-testid="account-dot"
-              className="w-2 h-2 rounded-full flex-shrink-0"
-              style={{ backgroundColor: getAccountColor(accountColors, { id: email._accountId, email: email._accountEmail }) }}
-              title={pa(email._accountEmail, 'email')}
-            />
-          )}
+          {unifiedInbox && email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />}
           <span data-testid="row-sender" dir="auto" className={`truncate min-w-0 text-xs ${isUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-            {outgoing && `${t('email.original.to')} `}<Private kind="name">{displayText(getRowPartyName(email, { outgoing }))}</Private>
+            {outgoing && `${t('email.original.to')} `}<PartyNames parties={getRowParties(email, { outgoing })} />
           </span>
           <BimiLogo email={email} size={13} />
           <StarToggle email={email} actions={actions} size={13} />

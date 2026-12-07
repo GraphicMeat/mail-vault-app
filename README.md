@@ -52,13 +52,13 @@ MailVault is a full email client with a vault behind it. You read, search, threa
 | **Windows** | Windows 10 or 11, 64-bit Intel or AMD. Signed installer (`-setup.exe`). |
 | **Linux** | x86_64 and aarch64: `.deb` for Ubuntu 22.04+ / Debian 12+, or the Snap Store. Wayland and X11. |
 
-Every build is on the [latest release](https://github.com/GraphicMeat/mail-vault-app/releases/latest). Accounts: any IMAP server, plus Gmail and Microsoft 365 through OAuth2 and Outlook.com through Microsoft Graph.
+Every build is on the [latest release](https://github.com/GraphicMeat/mail-vault-app/releases/latest). Accounts: any IMAP server, plus Gmail and Microsoft 365 through OAuth2 and Outlook.com over IMAP (the default) or Microsoft Graph, picked when you add the account.
 
 ## Features
 
 ### Mail, properly
 
-- **One-click sign-in** - Google and Microsoft 365 OAuth2, plus Microsoft Graph for Outlook.com. Everything else is plain IMAP, with server auto-detection from SRV records, Mozilla autoconfig and MX fallback.
+- **One-click sign-in** - Google and Microsoft 365 OAuth2, plus IMAP (default) or Microsoft Graph for Outlook.com. Everything else is plain IMAP, with server auto-detection from SRV records, Mozilla autoconfig and MX fallback.
 - **Threaded conversations** - JWZ threading, quote folding, signature folding, oldest- or newest-first.
 - **Compose that behaves** - templates, contacts picker, attachments, undo send from 15 seconds to 5 minutes, and an outbox that stages locally so a failed send is recoverable rather than lost.
 - **Offline full-text search** - SQLite FTS5 over every message on your disk. A trigram index matches any part of a word and ignores accents, and a second index covers Chinese, Japanese and Korean. Filter by sender, date range, attachments or folder, with history and suggestions.
@@ -78,6 +78,7 @@ Every build is on the [latest release](https://github.com/GraphicMeat/mail-vault
 
 - **Explorer** - switch from List to browse by Date, Sender, or Date → Conversation. Open year, month and optional day groups, follow breadcrumbs, search the current group, or select its messages together. Your view and place are remembered.
 - **Insights** - a sender map, sender timeline, and daily activity calendar built from local headers. Frequent contacts have larger bubbles; recent contacts sit closer to you. Filter by account, date, direction, or likely automated mail, then open matching messages.
+- **Contacts** - a built-in address book kept on your computer: one card per person with how much mail you exchanged and the full correspondence by date, a review queue for addresses found in your mail, merge you can undo, and vCard import and export. It is included in backups and account transfers, and is not synced with any provider.
 
 ### The vault
 
@@ -139,6 +140,7 @@ Pick a year or a custom range, then archive, delete, or archive-and-delete thous
 - **Link safety** - a warning when a link's text is not where the link goes, with both URLs shown side by side before anything opens.
 - **Sender checks** - SPF, DKIM and DMARC badges, display-name impersonation warnings, and From/Reply-To mismatch alerts.
 - **Tracker blocking** *(Premium)* - the hidden pixels that report when you opened a message are found on every mail, named on the row, and stripped out of the HTML before it renders. Detection is free; removal comes with a subscription.
+- **Ask before loading external content** - a switch in Settings > Security: an email's remote images and other outside content stay unloaded until you choose Load external content for that message.
 - **Privacy mode** *(Premium)* - one click in the sidebar (Cmd/Ctrl+Shift+P) masks names, email addresses, phone numbers and postal addresses across the app, so you can record your screen or read mail in public. Hold Option (Alt) to peek. Avatars and text inside images are not masked.
 - **Redacted export** - the "Redact sensitive info" option in Export blurs or blacks out the same details in exported images and HTML, and strips links and remote images from the HTML.
 - **Credentials in the OS store** - macOS Keychain, Windows Credential Manager, Linux Secret Service. Never in a config file.
@@ -184,7 +186,7 @@ A background helper keeps mail syncing with the window closed, and the app updat
 </picture>
 </p>
 
-The client is free forever: reading, composing, search, threading, Explorer, Insights, Auto Tags, Notes to Self, and unlimited manual archiving. Premium adds the parts that need a scheduler or a server: the one-step Archive & Delete and Archive, Back up & Delete for removing archived mail from the server, automatic backups with health verification, cross-account migration, a guided server change with DNS health checks, cleanup rules driven by a local Naive Bayes classifier, attachment search, and Time Capsule snapshots of a mailbox as it was on any past date. Hoarder, a download mode that fetches every folder and all history in the background and never evicts it, is Premium too; the free download modes, On Demand, Keep Recent and Index Only, cover everyone else. Focus sessions, a timer that covers the window and holds notifications for the minutes you choose, are Premium too. So are Privacy mode, which masks the names, addresses and phone numbers in the app while you share your screen, and Social export, which turns one email into a ready-to-post PNG, as a card or the whole app window, on a background, size and frame you choose, with sensitive info redacted by default. So is Scheduled Send: an email goes out at the exact date and time you pick, in any time zone, with the recipient's zone suggested from their last email; delaying a send by up to five minutes stays free. So is Portable MailVault: a copy on a USB stick or external drive that runs on any computer with your mail and accounts on the drive, locked with a password (Windows for now). Pricing is on [mailvaultapp.com/pricing](https://mailvaultapp.com/pricing.html).
+The client is free forever: reading, composing, search, threading, Explorer, Insights, Auto Tags, Notes to Self, and unlimited manual archiving. Premium adds the parts that need a scheduler or a server: the one-step Archive & Delete and Archive, Back up & Delete for removing archived mail from the server, automatic backups with health verification, a second backup copy on another drive or folder, cross-account migration and moving a folder to another account, a guided server change with DNS health checks, cleanup rules driven by a local Naive Bayes classifier, attachment search, and Time Capsule snapshots of a mailbox as it was on any past date. Hoarder, a download mode that fetches every folder and all history in the background and never evicts it, is Premium too; the free download modes, On Demand, Keep Recent and Index Only, cover everyone else. Focus sessions, a timer that covers the window and holds notifications for the minutes you choose, are Premium too. So are Privacy mode, which masks the names, addresses and phone numbers in the app while you share your screen, and Social export, which turns one email into a ready-to-post PNG, as a card or the whole app window, on a background, size and frame you choose, with sensitive info redacted by default. So is Scheduled Send: an email goes out at the exact date and time you pick, in any time zone, with the recipient's zone suggested from their last email; delaying a send by up to five minutes stays free. So is Portable MailVault: a copy on a USB stick or external drive that runs on any computer with your mail and accounts on the drive, locked with a password (Windows for now). Pricing is on [mailvaultapp.com/pricing](https://mailvaultapp.com/pricing.html).
 
 ## Building
 

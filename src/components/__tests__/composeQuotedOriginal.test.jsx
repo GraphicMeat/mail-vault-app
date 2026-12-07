@@ -8,17 +8,25 @@
 // leaves on the wire keeps the original as it arrived.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { savedDraftReply } from '../../test/draftReply';
 import React from 'react';
 import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { pickEmail } from '../../test/pickEmail';
 
-const { buildOutgoingMime, saveLocalDraft, readAttachments } = vi.hoisted(() => ({
-  buildOutgoingMime: vi.fn().mockResolvedValue({
-    rawBase64: 'AAAA', messageId: '<mine@example.test>', rawSize: 4,
-  }),
+const { stageOutgoing, saveLocalDraft, readAttachments } = vi.hoisted(() => ({
+  // compose.stage's answer: the staged copy and the row the daemon wrote.
+  stageOutgoing: vi.fn(async (_account, email) => ({
+    uid: 1, mailbox: 'Sent', messageId: '<mine@example.test>',
+    entry: {
+      uid: 1, message_id: '<mine@example.test>', in_reply_to: email.inReplyTo || null,
+      references: email.references ? email.references.split(/\s+/) : null, flags: ['draft', 'seen'], source: 'local_draft',
+    },
+  })),
   saveLocalDraft: vi.fn().mockResolvedValue(undefined),
   readAttachments: vi.fn(),
 }));
 
+vi.mock('../../stores/safeStorage', async original => ({ ...(await original()), flushSafeStorage: vi.fn(async () => 0) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('lucide-react', () => {
@@ -28,13 +36,13 @@ vi.mock('lucide-react', () => {
     has: () => true,
   });
 });
-vi.mock('framer-motion', () => ({
-  motion: new Proxy({}, {
-    get: () => React.forwardRef(({ children, initial, animate, exit, ...props }, ref) =>
-      React.createElement('div', { ...props, ref }, children)),
-  }),
-  AnimatePresence: ({ children }) => children,
-}));
+vi.mock('framer-motion', () => {
+  const cache = new Map();
+  return { motion: new Proxy({}, { get: (_target, tag) => {
+    if (!cache.has(tag)) cache.set(tag, React.forwardRef(({ children, initial, animate, exit, ...props }, ref) => React.createElement(tag, { ...props, ref }, children)));
+    return cache.get(tag);
+  } }), AnimatePresence: ({ children }) => children };
+});
 // Only the editor itself is stubbed: textToHtml and htmlToText are what build
 // the quote and its text part, so they stay real.
 vi.mock('../RichTextEditor', async (importOriginal) => ({
@@ -72,15 +80,17 @@ vi.mock('../../services/localDrafts', () => ({
   resolveDraftsMailbox: vi.fn().mockResolvedValue('Drafts'),
   saveLocalDraft,
   deleteLocalDraft: vi.fn().mockResolvedValue(undefined),
+  cleanupDraftFor: vi.fn().mockResolvedValue({ discarded: true, cleanup: 'complete' }),
   newDraftUid: () => 1,
+  newDraftId: () => "stable-draft",
 }));
 vi.mock('../../services/workflows/messageMutations', () => ({
   markAnswered: vi.fn().mockResolvedValue(undefined),
   markForwarded: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../services/api', () => ({
-  sendEmail: vi.fn().mockResolvedValue({ messageId: '<mine@example.test>' }),
-  buildOutgoingMime: (...a) => buildOutgoingMime(...a),
+  sendStaged: vi.fn().mockResolvedValue({ messageId: '<mine@example.test>' }),
+  stageOutgoing: (...a) => stageOutgoing(...a),
   appendLocalIndex: vi.fn().mockResolvedValue(undefined),
   ensureSentMailbox: vi.fn().mockResolvedValue('Sent'),
 }));
@@ -91,7 +101,9 @@ vi.mock('../../services/db', () => ({
 vi.mock('../../services/authUtils', () => ({ ensureFreshToken: vi.fn(async (a) => a) }));
 vi.mock('../../services/transport', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, send: (cmd, args) => (cmd === 'maildir_read_attachments' ? readAttachments(args) : actual.send(cmd, args)) };
+  const { preparationTransport } = await import('../../test/composePrep');
+  const prepared = preparationTransport(actual);
+  return { ...prepared, send: (cmd, args) => (cmd === 'maildir_read_attachments' ? readAttachments(args) : prepared.send(cmd, args)) };
 });
 
 const account = { id: 'acct-1', email: 'me@example.test', name: 'Me' };
@@ -161,9 +173,10 @@ async function expandQuote() {
 /** Send the reply untouched; resolves with the message handed to the MIME builder. */
 async function sendReplyTo(replyTo) {
   openReply(replyTo);
+  await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
   (await screen.findByTestId('compose-send')).click();
-  await waitFor(() => expect(buildOutgoingMime).toHaveBeenCalled());
-  return buildOutgoingMime.mock.calls[0][1];
+  await waitFor(() => expect(stageOutgoing).toHaveBeenCalled());
+  return stageOutgoing.mock.calls[0][1];
 }
 
 beforeEach(() => {
@@ -186,9 +199,9 @@ beforeEach(() => {
   delete mail.selectedThread;
   delete mail.unifiedFolder;
   mail.activeMailbox = 'INBOX';
-  buildOutgoingMime.mockClear();
+  stageOutgoing.mockClear();
   saveLocalDraft.mockReset();
-  saveLocalDraft.mockResolvedValue(undefined);
+  saveLocalDraft.mockImplementation(savedDraftReply);
 });
 afterEach(() => cleanup());
 
@@ -199,6 +212,7 @@ describe('the quoted original in a reply', () => {
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} onQueueSend={onQueueSend} />);
 
     fireEvent.change(await screen.findByTestId('compose-to'), { target: { value: 'recipient@example.test' } });
+    await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
     fireEvent.click(screen.getByTestId('compose-send'));
 
     await waitFor(() => expect(onQueueSend).toHaveBeenCalled());
@@ -212,22 +226,26 @@ describe('the quoted original in a reply', () => {
     settings.sendAsAddresses = { 'acct-1': 'desk@example.test' };
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
 
-    await screen.findByTestId('compose-from');
-    expect(screen.getByRole('option', { name: 'Front Desk <desk@example.test>' })).not.toBeNull();
+    fireEvent.click(await screen.findByTestId('compose-from'));
+    expect(screen.getByRole('option', { name: 'Front Desk desk@example.test' })).not.toBeNull();
+    fireEvent.click(screen.getByTestId('compose-from'));
     fireEvent.change(screen.getByTestId('compose-to'), { target: { value: 'recipient@example.test' } });
+    await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
     fireEvent.click(screen.getByTestId('compose-send'));
-    await waitFor(() => expect(buildOutgoingMime).toHaveBeenCalledTimes(1));
-    expect(buildOutgoingMime.mock.calls[0][0]).toMatchObject({ name: 'Front Desk', fromEmail: 'desk@example.test' });
+    await waitFor(() => expect(stageOutgoing).toHaveBeenCalledTimes(1));
+    expect(stageOutgoing.mock.calls[0][0]).toMatchObject({ name: 'Front Desk', fromEmail: 'desk@example.test' });
     cleanup();
 
-    buildOutgoingMime.mockClear();
+    stageOutgoing.mockClear();
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
-    fireEvent.change(await screen.findByTestId('compose-from'), { target: { value: 'acct-1 me@example.test' } });
+    await screen.findByTestId('compose-from');
+    pickEmail('compose-from', 'acct-1 me@example.test');
     fireEvent.change(screen.getByTestId('compose-to'), { target: { value: 'recipient@example.test' } });
+    await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
     fireEvent.click(screen.getByTestId('compose-send'));
-    await waitFor(() => expect(buildOutgoingMime).toHaveBeenCalledTimes(1));
-    expect(buildOutgoingMime.mock.calls[0][0].name).toBe('Me');
-    expect(buildOutgoingMime.mock.calls[0][0].fromEmail).toBeUndefined();
+    await waitFor(() => expect(stageOutgoing).toHaveBeenCalledTimes(1));
+    expect(stageOutgoing.mock.calls[0][0].name).toBe('Me');
+    expect(stageOutgoing.mock.calls[0][0].fromEmail).toBeUndefined();
   });
 
   // Adding an alias happens in Settings > Accounts > Aliases; the From row
@@ -237,7 +255,7 @@ describe('the quoted original in a reply', () => {
     const onSaveState = vi.fn();
     mail.requestSettingsTab = vi.fn();
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={onMinimize} onSaveState={onSaveState} />);
-    await screen.findByTestId('compose-from');
+    fireEvent.click(await screen.findByTestId('compose-from'));
     fireEvent.click(screen.getByTestId('compose-add-address'));
     await waitFor(() => expect(mail.requestSettingsTab).toHaveBeenCalledWith('accounts', { accountId: 'acct-1', section: 'aliases' }));
     expect(onSaveState).toHaveBeenCalled();
@@ -249,7 +267,8 @@ describe('the quoted original in a reply', () => {
     const onOpenAliases = vi.fn();
     mail.requestSettingsTab = vi.fn();
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} onOpenAliases={onOpenAliases} />);
-    fireEvent.click(await screen.findByTestId('compose-add-address'));
+    fireEvent.click(await screen.findByTestId('compose-from'));
+    fireEvent.click(screen.getByTestId('compose-add-address'));
     await waitFor(() => expect(onOpenAliases).toHaveBeenCalledWith('acct-1'));
     expect(mail.requestSettingsTab).not.toHaveBeenCalled();
     delete mail.requestSettingsTab;
@@ -269,13 +288,13 @@ describe('the quoted original in a reply', () => {
     const to = screen.getByTestId('compose-to');
     fireEvent.change(to, { target: { value: 'after@example.test' } });
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(to.value).toBe('before@example.test');
+    expect(to.dataset.value).toBe('before@example.test');
     expect(onClose).not.toHaveBeenCalled();
 
     rejectDetach(new Error('Native window unavailable'));
     await waitFor(() => expect(screen.getByTestId('compose-error').textContent).toContain('Native window unavailable'));
     expect(screen.getByTestId('compose-modal').hasAttribute('inert')).toBe(false);
-    expect(to.value).toBe('before@example.test');
+    expect(to.dataset.value).toBe('before@example.test');
   });
 
   it('hands an initialized reply straight to its own window when set to always open one', async () => {
@@ -346,13 +365,13 @@ describe('the quoted original in a reply', () => {
     expect(onDetach).toHaveBeenCalledTimes(1);
   });
 
-  it('allocates an owner draft uid before an empty compose detaches', async () => {
+  it('allocates an owner stable draft ID before an empty compose detaches', async () => {
     const onDetach = vi.fn().mockResolvedValue(undefined);
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} onDetach={onDetach} />);
 
     fireEvent.click(await screen.findByTestId('compose-detach'));
     await waitFor(() => expect(onDetach).toHaveBeenCalledTimes(1));
-    expect(onDetach.mock.calls[0][0]).toMatchObject({ _draftUid: 1, _draftAccountId: 'acct-1' });
+    expect(onDetach.mock.calls[0][0]).toMatchObject({ _draftId: 'stable-draft', _draftUid: null, _draftAccountId: 'acct-1' });
   });
 
   // A compose moved into a window of its own had no way back. The window now
@@ -380,7 +399,7 @@ describe('the quoted original in a reply', () => {
     fireEvent.change(await screen.findByTestId('compose-to'), { target: { value: 'typed@example.test' } });
     fireEvent.click(screen.getByTestId('compose-attach'));
     await waitFor(() => expect(onAttach).toHaveBeenCalledTimes(1));
-    expect(onAttach.mock.calls[0][0]).toMatchObject({ to: 'typed@example.test', subject: 'Kept' });
+    expect(onAttach.mock.calls[0][0]).toMatchObject({ to: 'before@example.test, typed@example.test', subject: 'Kept' });
     expect(screen.getByTestId('compose-modal').hasAttribute('inert')).toBe(true);
     fireEvent.click(screen.getByTestId('compose-attach'));
     expect(onAttach).toHaveBeenCalledTimes(1);
@@ -394,7 +413,7 @@ describe('the quoted original in a reply', () => {
     fireEvent.click(await screen.findByTestId('compose-attach'));
     await waitFor(() => expect(screen.getByTestId('compose-error').textContent).toContain('Main window busy'));
     expect(screen.getByTestId('compose-modal').hasAttribute('inert')).toBe(false);
-    expect(screen.getByTestId('compose-to').value).toBe('before@example.test');
+    expect(screen.getByTestId('compose-to').dataset.value).toBe('before@example.test');
   });
 
   it('does not publish an autosave snapshot after unmount', async () => {
@@ -411,11 +430,12 @@ describe('the quoted original in a reply', () => {
     await waitFor(() => expect(saveLocalDraft).toHaveBeenCalledTimes(1));
     unmount();
     onSaveState.mockClear();
-    resolveSave();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(onSaveState).not.toHaveBeenCalled();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await act(async () => { resolveSave(savedDraftReply(saveLocalDraft.mock.calls[0][0])); });
+      expect(onSaveState).not.toHaveBeenCalled();
+      expect(warning).not.toHaveBeenCalled();
+    } finally { warning.mockRestore(); }
   });
 
   it('runs nothing from the original in the app window', async () => {
@@ -455,6 +475,37 @@ describe('the quoted original in a reply', () => {
     expect(shown.body.textContent).toContain('Original Message');
     expect(shown.body.querySelector('b')?.textContent).toBe('much');
     expect(screen.queryByTestId('original-thread')).toBeNull();
+  });
+
+  // The daemon builds the original's HTML from the body alone, so a picture
+  // the body shows by cid: reached the frame with no bytes: a bordered empty
+  // box carrying its alt text. The reading pane resolves it; so does this.
+  describe('an original with an inline picture', () => {
+    const withCid = (attachment) => ({
+      ...original,
+      html: '<p>See</p><img src="cid:shot@example.test" alt="shot.png">',
+      attachments: [{ filename: 'shot.png', contentType: 'image/png', size: 4, contentId: '<shot@example.test>', ...attachment }],
+    });
+    const shownImg = async () => new DOMParser().parseFromString(
+      (await expandQuote()).querySelector('iframe').getAttribute('srcdoc'), 'text/html',
+    ).querySelector('img');
+
+    it('draws the picture from its attachment bytes', async () => {
+      openDetachedReply(withCid({ content: 'AAAA' }));
+      expect((await shownImg()).getAttribute('src')).toBe('data:image/png;base64,AAAA');
+    });
+
+    it('reads the bytes from where the message lives when the reader never fetched them', async () => {
+      // hydrateInlineImages only runs inside the desktop shell; the modal then asks it for its own window.
+      window.__TAURI__ = { core: { invoke: vi.fn() } };
+      window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } } };
+      readAttachments.mockResolvedValue(['BBBB']);
+      openDetachedReply(withCid({}));
+      await waitFor(() => expect(readAttachments).toHaveBeenCalledWith({ accountId: 'acct-1', mailbox: 'INBOX', uid: 10, attachmentIndices: [0] }));
+      await waitFor(async () => expect((await shownImg()).getAttribute('src')).toBe('data:image/png;base64,BBBB'));
+      readAttachments.mockReset();
+    });
+    afterEach(() => { delete window.__TAURI__; delete window.__TAURI_INTERNALS__; });
   });
 
   it('shows a dark original with Dark Reader, and only nonced scripts may run', async () => {
@@ -766,11 +817,12 @@ describe('the quoted original in a reply', () => {
     await screen.findByText('b.pdf');
 
     fireEvent.change(screen.getByTestId('compose-to'), { target: { value: 'recipient@example.test' } });
+    await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
     fireEvent.click(screen.getByTestId('compose-send'));
-    await waitFor(() => expect(buildOutgoingMime).toHaveBeenCalled());
+    await waitFor(() => expect(stageOutgoing).toHaveBeenCalled());
 
     expect(readAttachments).toHaveBeenCalledWith({ accountId: 'acct-1', mailbox: 'INBOX', uid: 10, attachmentIndices: [0, 1] });
-    expect(buildOutgoingMime.mock.calls[0][1].attachments.map(a => [a.filename, a.content]))
+    expect(stageOutgoing.mock.calls[0][1].attachments.map(a => [a.filename, a.content]))
       .toEqual([['a.pdf', 'UERGMQ=='], ['b.pdf', 'UERGMg==']]);
     readAttachments.mockReset();
   });
@@ -963,9 +1015,10 @@ describe('a forwarded HTML email', () => {
   async function forward(message) {
     render(<ComposeModal mode="forward" replyTo={message} onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
     fireEvent.change(await screen.findByTestId('compose-to'), { target: { value: 'friend@example.test' } });
+    await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
     fireEvent.click(screen.getByTestId('compose-send'));
-    await waitFor(() => expect(buildOutgoingMime).toHaveBeenCalled());
-    return buildOutgoingMime.mock.calls[0][1];
+    await waitFor(() => expect(stageOutgoing).toHaveBeenCalled());
+    return stageOutgoing.mock.calls[0][1];
   }
 
   it('keeps the original out of the editor and sends it as it arrived', async () => {
@@ -995,9 +1048,10 @@ describe('a forwarded HTML email', () => {
       to: 'friend@example.test', subject: 'Fwd: Weekly digest', body: '<p>FYI</p>',
       _quotedHtml: '<p><strong>Original Message</strong></p>' + newsletter.html, _forward: true, _baseline: null,
     }} onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
     fireEvent.click(await screen.findByTestId('compose-send'));
-    await waitFor(() => expect(buildOutgoingMime).toHaveBeenCalled());
-    const sent = buildOutgoingMime.mock.calls[0][1];
+    await waitFor(() => expect(stageOutgoing).toHaveBeenCalled());
+    const sent = stageOutgoing.mock.calls[0][1];
     expect(sent.html).toContain(newsletter.html);
     expect(sent.html).not.toContain('<blockquote>');
   });

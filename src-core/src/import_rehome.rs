@@ -1,6 +1,6 @@
 //! Old mbox imports moved out of the server's uid range.
 //!
-//! Before imports got a range of their own (`maildir::IMPORT_UID_BASE`), mbox
+//! Before imports got a range of their own (`message_store::is_import_uid`), mbox
 //! import numbered its messages from `max local uid + 1`: uids the server has
 //! or will give its own mail. Such a file sits at `cur/<U>:2,A…` and hides the
 //! server's message U three ways: the list shows the server row and drops the
@@ -23,7 +23,8 @@
 //! which `replay` applies to the backup folder too: the backup's pre-sync copies
 //! by uid in both directions, and would otherwise put U straight back.
 
-use crate::maildir::{self, IMPORT_UID_BASE, ORPHAN_DIR};
+use crate::maildir::{self, ORPHAN_DIR};
+use crate::message_store;
 use crate::pgp::DECRYPTED_DIR;
 use mailparse::MailHeaderMap;
 use serde::{Deserialize, Serialize};
@@ -35,8 +36,18 @@ use tracing::warn;
 
 /// Beside `cur/`: every move and set-aside a pass made, cumulative.
 pub const LEDGER_FILE: &str = ".import-rehome.json";
-/// Beside `cur/`: a full pass ran on this folder. Written by the caller.
+/// Beside `cur/`: a full pass ran on this folder. Written by the caller,
+/// holding the highest server uid that pass saw (`read_stamp`).
 pub const DONE_FILE: &str = ".import-rehome-done";
+
+/// The folder's stamp: `None` when no full pass ran, `Some(None)` for a
+/// stamp an earlier build wrote empty (it recorded no uid, so the folder
+/// gets one more full pass), `Some(Some(uid))` the highest server uid the
+/// pass saw.
+pub fn read_stamp(mailbox_dir: &Path) -> Option<Option<u32>> {
+    let text = fs::read_to_string(mailbox_dir.join(DONE_FILE)).ok()?;
+    Some(text.trim().parse().ok())
+}
 
 /// Below this many compared files the fence never trips: too few to tell.
 const FENCE_MIN: u32 = 10;
@@ -247,9 +258,20 @@ pub struct Plan {
 /// imports still confirms through its real copies, or through imports of
 /// mail the server holds under another uid.
 pub fn plan(mailbox_dir: &Path, server: &ServerView, is_graph: bool, protected: &HashSet<u32>) -> Plan {
+    plan_above(mailbox_dir, server, is_graph, protected, 0)
+}
+
+/// `plan` of the files at uids above `above` alone, for a stamped folder
+/// (`read_stamp`): the server gives out uids in order, so an import it
+/// had not reached when the folder was stamped only meets a server row at a
+/// uid above the stamp's. Below it every file was sorted by an earlier pass.
+pub fn plan_above(mailbox_dir: &Path, server: &ServerView, is_graph: bool, protected: &HashSet<u32>, above: u32) -> Plan {
     let mut plan = Plan::default();
-    let files = maildir::uid_file_map(&mailbox_dir.join("cur"));
-    let mut uids: Vec<u32> = files.keys().copied().filter(|u| *u < IMPORT_UID_BASE && !protected.contains(u)).collect();
+    // Maildir files only: a pass renames by file name, and a JMAP record (or
+    // its shared blob) is never one to rename. Its uid still counts as taken
+    // (`next_import_uid`, `carry_out`'s target check).
+    let files = message_store::maildir_paths_at(mailbox_dir);
+    let mut uids: Vec<u32> = files.keys().copied().filter(|u| *u > above && !message_store::is_import_uid(*u) && !protected.contains(u)).collect();
     uids.sort_unstable();
     let mut confirmed = 0u32;
     for uid in uids {
@@ -264,7 +286,10 @@ pub fn plan(mailbox_dir: &Path, server: &ServerView, is_graph: bool, protected: 
         plan.compared += 1;
         // The row read last under the id, as when the index kept one per id.
         let listed_at = server.by_id.get(&id).and_then(|uids| uids.last()).copied();
-        if id == row.message_id || listed_at == Some(uid) {
+        // The row's own Message-ID spelled another way: a domain literal keeps
+        // its brackets in the raw header and loses them in the envelope.
+        let unbracketed = |id: &str| id.replace(['[', ']'], "");
+        if id == row.message_id || listed_at == Some(uid) || unbracketed(&id) == unbracketed(&row.message_id) {
             confirmed += 1;
             continue;
         }
@@ -303,7 +328,7 @@ fn import_twins(server: &ServerView, is_graph: bool, protected: &HashSet<u32>, f
     if is_graph {
         return Vec::new();
     }
-    let mut uids: Vec<u32> = files.keys().copied().filter(|u| *u >= IMPORT_UID_BASE && !protected.contains(u)).collect();
+    let mut uids: Vec<u32> = files.keys().copied().filter(|u| message_store::is_import_uid(*u) && !protected.contains(u)).collect();
     uids.sort_unstable();
     let mut out = Vec::new();
     for uid in uids {
@@ -325,7 +350,7 @@ fn import_twins(server: &ServerView, is_graph: bool, protected: &HashSet<u32>, f
 /// A plan of the import copies alone (`import_twins`), for a folder whose
 /// server-range files were sorted for good by an earlier pass.
 pub fn plan_import_twins(mailbox_dir: &Path, server: &ServerView, is_graph: bool, protected: &HashSet<u32>) -> Plan {
-    let files = maildir::uid_file_map(&mailbox_dir.join("cur"));
+    let files = message_store::maildir_paths_at(mailbox_dir);
     Plan { set_aside: import_twins(server, is_graph, protected, &files), ..Default::default() }
 }
 
@@ -414,7 +439,7 @@ pub fn apply(mailbox_dir: &Path, plan: &Plan) -> Result<Report, String> {
 /// A pass cut short after this leaves entries whose files never moved, which
 /// `replay` completes: the ledger is written once per pass, never per chunk.
 pub fn record(mailbox_dir: &Path, plan: &Plan) -> Result<(Vec<Step>, u32), String> {
-    let cur = mailbox_dir.join("cur");
+    let cur = message_store::maildir_messages_dir(mailbox_dir);
     let still_there = |p: &&Planned| cur.join(&p.name).is_file();
     let moves: Vec<&Planned> = plan.to_import.iter().filter(still_there).collect();
     let asides: Vec<&Planned> = plan.set_aside.iter().filter(still_there).collect();
@@ -426,7 +451,7 @@ pub fn record(mailbox_dir: &Path, plan: &Plan) -> Result<(Vec<Step>, u32), Strin
     let mut steps = Vec::with_capacity(moves.len() + asides.len());
     if !moves.is_empty() {
         // A full listing of `cur/`: only a pass that moves anything needs it.
-        let mut next = next_import_uid(&cur, &ledger);
+        let mut next = next_import_uid(mailbox_dir, &ledger);
         for p in &moves {
             let to = next.ok_or("The import uid range is full")?;
             next = to.checked_add(1);
@@ -443,6 +468,26 @@ pub fn record(mailbox_dir: &Path, plan: &Plan) -> Result<(Vec<Step>, u32), Strin
     Ok((steps, skipped))
 }
 
+/// Add `(from, to, message_id)` entries to the folder's ledger, for a pass
+/// that renumbers files itself (`transport_switch`): `replay` then carries the
+/// same moves to the backup folder. Written before any file moves, like
+/// `record`.
+pub(crate) fn append_entries(mailbox_dir: &Path, entries: &[(u32, Option<u32>, String)]) -> Result<(), String> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let mut ledger = read_ledger(mailbox_dir)?;
+    ledger.extend(entries.iter().map(|(from, to, id)| LedgerEntry { from: *from, to: *to, message_id: id.clone() }));
+    let json = serde_json::to_vec(&ledger).map_err(|e| e.to_string())?;
+    crate::fsx::write_atomic(&mailbox_dir.join(LEDGER_FILE), &json).map_err(|e| format!("Failed to write {LEDGER_FILE}: {e}"))
+}
+
+/// One past every import-range uid in `cur/` and in the folder's ledger: the
+/// first a pass that moves files into the range may hand out.
+pub(crate) fn next_free_import_uid(mailbox_dir: &Path) -> Result<Option<u32>, String> {
+    Ok(next_import_uid(mailbox_dir, &read_ledger(mailbox_dir)?))
+}
+
 /// The second half: the renames of `steps`, all of `record`'s or one chunk
 /// of them, under the mailbox lock the caller holds. It writes no ledger. A
 /// name gone since `record` is skipped. A move whose target uid another
@@ -451,7 +496,7 @@ pub fn record(mailbox_dir: &Path, plan: &Plan) -> Result<(Vec<Step>, u32), Strin
 /// still sits at a recorded uid.
 pub fn carry_out(mailbox_dir: &Path, steps: &[Step]) -> Report {
     let mut report = Report::default();
-    let cur = mailbox_dir.join("cur");
+    let cur = message_store::maildir_messages_dir(mailbox_dir);
     // Read once per call, and only when it moves anything.
     let mut taken: Option<HashSet<u32>> = None;
     for step in steps {
@@ -460,7 +505,7 @@ pub fn carry_out(mailbox_dir: &Path, steps: &[Step]) -> Report {
             report.skipped += 1;
             continue;
         }
-        let target = step.to.filter(|to| !taken.get_or_insert_with(|| maildir::uid_file_map(&cur).into_keys().collect()).contains(to));
+        let target = step.to.filter(|to| !taken.get_or_insert_with(|| message_store::raw_paths_at(mailbox_dir).into_keys().collect()).contains(to));
         let result = match target {
             Some(to) => fs::rename(&src, cur.join(maildir::with_uid(&step.name, to))).map_err(|e| e.to_string()),
             None => set_aside(mailbox_dir, &src, &step.name),
@@ -488,25 +533,18 @@ pub fn carry_out(mailbox_dir: &Path, steps: &[Step]) -> Report {
 }
 
 /// One past every import-range uid in `cur/` and in the ledger (moved to, or
-/// set aside from), or the base. `None` once the range is full.
-fn next_import_uid(cur: &Path, ledger: &[LedgerEntry]) -> Option<u32> {
-    let in_cur = fs::read_dir(cur)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| maildir::vault_filename_uid(&e.file_name().to_string_lossy()));
-    in_cur
-        .chain(ledger_import_uids(ledger))
-        .filter(|u| *u >= IMPORT_UID_BASE)
-        .max()
-        .map_or(Some(IMPORT_UID_BASE), |m| m.checked_add(1))
+/// set aside from), or the range's first uid (`message_store::next_import_uid`).
+/// `None` once the range is full.
+fn next_import_uid(mailbox_dir: &Path, ledger: &[LedgerEntry]) -> Option<u32> {
+    let in_cur = message_store::raw_paths_at(mailbox_dir).into_keys();
+    message_store::next_import_uid(in_cur.chain(ledger_import_uids(ledger)))
 }
 
 /// Every import-range uid the ledger names, as a target or as a copy set
 /// aside from it: none of them may be handed out again, or `replay` would
 /// act on the new file at that uid.
 fn ledger_import_uids(ledger: &[LedgerEntry]) -> impl Iterator<Item = u32> + '_ {
-    ledger.iter().flat_map(|e| [Some(e.from), e.to]).flatten().filter(|u| *u >= IMPORT_UID_BASE)
+    ledger.iter().flat_map(|e| [Some(e.from), e.to]).flatten().filter(|u| message_store::is_import_uid(*u))
 }
 
 /// The highest import-range uid the folder's ledger names, for an importer
@@ -524,7 +562,7 @@ fn set_aside(mailbox_dir: &Path, path: &Path, name: &str) -> Result<(), String> 
 /// An OpenPGP message's decrypted copy follows its file: renamed with a move,
 /// into `orphaned/.decrypted/` with a set-aside. Left behind, it would open as
 /// the body of whatever message lands on the old uid next.
-fn move_decrypted(mailbox_dir: &Path, from: u32, to: Option<u32>) {
+pub(crate) fn move_decrypted(mailbox_dir: &Path, from: u32, to: Option<u32>) {
     let dir = mailbox_dir.join(DECRYPTED_DIR);
     let src = dir.join(format!("{from}.eml"));
     if !src.exists() {
@@ -555,7 +593,7 @@ fn move_decrypted(mailbox_dir: &Path, from: u32, to: Option<u32>) {
 ///
 /// Costs a missing-file open when the folder has no ledger, and one header
 /// read per entry whose `from` a side still holds.
-pub fn replay(vault_mailbox_dir: &Path, mirror_mailbox_dir: &Path) -> bool {
+pub fn replay_at(vault_mailbox_dir: &Path, mirror_root: &Path, mirror_mailbox_dir: &Path) -> bool {
     let ledger = match read_ledger(vault_mailbox_dir) {
         Ok(ledger) if !ledger.is_empty() => ledger,
         Ok(_) => return false,
@@ -564,13 +602,36 @@ pub fn replay(vault_mailbox_dir: &Path, mirror_mailbox_dir: &Path) -> bool {
             return false;
         }
     };
-    let vault_touched = replay_into(vault_mailbox_dir, maildir::uid_file_map(&vault_mailbox_dir.join("cur")), &ledger);
-    replay_into(mirror_mailbox_dir, maildir::mirror_file_map(&mirror_mailbox_dir.join("cur")), &ledger);
+    let vault_cur = message_store::maildir_messages_dir(vault_mailbox_dir);
+    let vault_touched = replay_into(vault_mailbox_dir, &vault_cur, &mut message_store::maildir_paths_at(vault_mailbox_dir), &ledger);
+    // The local replay has completed. Each mirror ledger entry is a bounded
+    // external unit with no local registry/custody/gate scope held.
+    if let Ok(handle) = crate::mirror_mutation::MirrorRoot::resolve(mirror_root) {
+      if let Ok(dir) = handle.rebase(mirror_root, mirror_mailbox_dir) {
+        let cur = maildir::mirror_cur_in(&dir);
+        let mut files = HashMap::new();
+        let mut next = None;
+        for entry in &ledger {
+            if let Err(e) = handle.mutate_versioned(|_, revision| {
+                if next != Some(revision) { files = maildir::mirror_file_map(&cur); }
+                next = Some(revision.wrapping_add(1));
+                replay_into(&dir, &cur, &mut files, std::slice::from_ref(entry));
+
+            }) { warn!("import_rehome: mirror replay skipped: {}", e); }
+        }
+      }
+    }
     vault_touched
 }
 
-fn replay_into(mailbox_dir: &Path, mut files: HashMap<u32, PathBuf>, ledger: &[LedgerEntry]) -> bool {
-    let cur = mailbox_dir.join("cur");
+#[cfg(test)]
+fn replay(vault_mailbox_dir: &Path, mirror_mailbox_dir: &Path) -> bool {
+    replay_at(vault_mailbox_dir, mirror_mailbox_dir, mirror_mailbox_dir)
+}
+
+/// `replay` onto one side: `files` lists `cur`, the message directory inside
+/// `mailbox_dir`.
+fn replay_into(mailbox_dir: &Path, cur: &Path, files: &mut HashMap<u32, PathBuf>, ledger: &[LedgerEntry]) -> bool {
     let mut changed = false;
     for entry in ledger {
         let Some(path) = files.get(&entry.from).cloned() else { continue };
@@ -606,7 +667,7 @@ fn replay_into(mailbox_dir: &Path, mut files: HashMap<u32, PathBuf>, ledger: &[L
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maildir::INFO_PREFIX;
+    use crate::maildir::{IMPORT_UID_BASE, INFO_PREFIX};
     use serde_json::json;
 
     const DATE: &str = "Mon, 1 Jan 2024 10:00:00 +0000";
@@ -1138,5 +1199,49 @@ mod tests {
         let p = plan(t.path(), &view(&[row(5, "<s@x>", "S", DATE)]), false, &HashSet::new());
         assert!(apply(t.path(), &p).is_err());
         assert_eq!(cur_uids(t.path()), vec![5]);
+    }
+
+    /// A pass renames and sets aside by file name: a JMAP record (and its
+    /// shared blob) is never planned, while a Maildir file beside it still is.
+    #[test]
+    fn a_pass_never_plans_a_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, crate::message_store::Format::Jmap).unwrap();
+        let mailbox = crate::message_store::mailbox_dir(root, "acct", "INBOX");
+        crate::message_store::write(root, "acct", "INBOX", 5, eml("<import5@x>", "Five", DATE, "", "body").as_bytes(), &["archived".to_string()]).unwrap();
+        put(&mailbox, 6, "A", &eml("<import6@x>", "Six", DATE, "", "body"));
+        let server = view(&[row(5, "<real5@x>", "Real five", DATE), row(6, "<real6@x>", "Real six", DATE)]);
+        let plan = plan(&mailbox, &server, false, &HashSet::new());
+        let planned: Vec<u32> = plan.to_import.iter().chain(&plan.set_aside).map(|p| p.uid).collect();
+        assert_eq!(planned, vec![6], "only the Maildir file");
+        assert!(plan_import_twins(&mailbox, &server, false, &HashSet::new()).set_aside.is_empty());
+        // The record's uid is still taken for a move target.
+        assert_eq!(next_import_uid(&mailbox, &[]), Some(IMPORT_UID_BASE));
+        crate::message_store::write(root, "acct", "INBOX", IMPORT_UID_BASE, b"Subject: i\r\n\r\nx", &[]).unwrap();
+        assert_eq!(next_import_uid(&mailbox, &[]), Some(IMPORT_UID_BASE + 1));
+    }
+
+    /// A copy whose Message-ID ends in a domain literal (the raw header keeps
+    /// `[1.2.3.4]`, the server's envelope drops the brackets) is still the
+    /// server's message U: a real copy, left where it is. Seen on a live
+    /// vault: a re-pass would have moved freshly fetched copies of server mail.
+    #[test]
+    fn a_copy_whose_id_is_a_bracketed_domain_literal_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let mailbox = dir.path().join("INBOX");
+        put(&mailbox, 5, "AS", &eml("<1.2@[172.25.241.138]>", "Invoice", DATE, "", "body"));
+        let server = view(&[row(5, "<1.2@172.25.241.138>", "Invoice", DATE)]);
+        let (plan, report) = run(&mailbox, &server, false);
+        assert!(plan.to_import.is_empty() && plan.set_aside.is_empty(), "{plan:?}");
+        assert!(report.moved.is_empty());
+        assert_eq!(cur_uids(&mailbox), vec![5]);
+        // Same uid, same Subject, another Message-ID: another message, moved.
+        let dir = tempfile::tempdir().unwrap();
+        let mailbox = dir.path().join("INBOX");
+        put(&mailbox, 1, "A", &eml("<welcome-old@x>", "Welcome", "Mon, 2 Mar 2026 10:00:00 +0000", "", "old"));
+        let server = view(&[row(1, "<welcome-new@x>", "Welcome", "Wed, 3 Jun 2026 06:34:36 +0000")]);
+        let (plan, _) = run(&mailbox, &server, false);
+        assert_eq!(plan.to_import.len(), 1, "{plan:?}");
     }
 }

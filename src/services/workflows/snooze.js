@@ -1,3 +1,4 @@
+import { retainSelectionSnapshots } from '../headerIdentity.js';
 // ── Snooze ──
 //
 // A snooze is the app's own move into the account's Snoozed folder — through
@@ -13,17 +14,18 @@
 // out of its folder until the row wakes (deriveDisplayRows), and the wake
 // marks it unread where it is. Other clients still show it in the inbox.
 //
-// Not on a Graph account: the daemon never refreshes an OAuth token, so a
-// background Graph move would fail at wake time. Not offline either: the move
+// Not on a Graph account: the daemon's snooze worker moves over IMAP only, so
+// a Graph account has nothing to wake with. Not offline either: the move
 // would be journalled for later while the row already exists, and a wake that
 // ran first would find nothing and let the replayed move strand the message.
 import * as api from '../api';
 import { daemonCall } from '../daemonClient';
-import { ensureFreshToken } from '../authUtils';
 import { isGraphAccount } from '../graphConfig';
 import { moveEmails, reloadListInView } from './messageMutations';
 import { forceMailboxRefetch } from './helpers/mailboxRefetch';
-import { resolveEmailLocation, selectionKey, inLocalFolder } from '../../stores/slices/unifiedHelpers';
+import { resolveEmailLocation, inLocalFolder } from '../../stores/slices/unifiedHelpers';
+import { resolveSelection } from '../../stores/selectionRows';
+import { isImportUid } from '../../utils/importUid';
 import { useConnectivityStore } from '../../stores/connectivityStore';
 import { useSnoozeStore } from '../../stores/snoozeStore';
 import { t as tr } from '../../i18n/index.js';
@@ -35,6 +37,8 @@ const FOLDER_REFUSED = 'E_SNOOZE_FOLDER_REFUSED:';
 /** Whether `email` can be snoozed at all (see the header). */
 export function canSnooze(email, state) {
   if (!email?.messageId || email.source === 'local-only' || email._insightsReadOnly || email._insightsNoServerActions) return false;
+  // An mbox import re-filed after a Graph->IMAP switch: no server holds it.
+  if (isImportUid(email.uid)) return false;
   // A snooze is a server move, and a vault-only folder is on no server.
   if (inLocalFolder(email, state)) return false;
   const location = resolveEmailLocation(email, state);
@@ -47,13 +51,16 @@ export function canSnooze(email, state) {
  * Resolves `{ snoozed, skipped }`; rows `canSnooze` refuses are skipped.
  */
 export async function snoozeEmails(keys, wakeAt) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   if (!useConnectivityStore.getState().online) throw new Error(tr('snooze.offline'));
 
   const state = get();
-  const rows = new Map([...state.emails, ...state.sentEmails, ...(state.localEmails || [])]
-    .map(e => [selectionKey(e, state), e]));
+  // Every key, through the one selection resolver: a saved view's rows sit in
+  // the search pool, and a view selected past what it renders is named by
+  // the selection's snapshots alone. Reading three lists dropped all of those.
+  const lists = [...(state.emails || []), ...(state.sentEmails || []), ...(state.localEmails || [])];
+  const rows = new Map(resolveSelection(keys, state, { rows: lists }).resolved.map(r => [r.key, r.email]));
   const groups = new Map();
   for (const key of keys) {
     const email = rows.get(key);
@@ -74,7 +81,7 @@ export async function snoozeEmails(keys, wakeAt) {
   let movedAny = false;
   try {
     for (const [accountId, groupKeys] of groups) {
-      const account = await ensureFreshToken(state.accounts.find(a => a.id === accountId));
+      const account = state.accounts.find(a => a.id === accountId);
       const folder = await daemonCall('snooze.ensure_folder', { account }).catch((e) => {
         const reason = String(e?.message || e);
         if (reason.startsWith(FOLDER_REFUSED)) {
@@ -126,6 +133,7 @@ export async function snoozeEmails(keys, wakeAt) {
       const live = get();
       useMailStore.setState({
         selectedEmailIds: new Set([...(live.selectedEmailIds || [])].filter(k => !held.has(k))),
+        selectedEmailSnapshots: retainSelectionSnapshots(live.selectedEmailSnapshots, [...(live.selectedEmailIds || [])].filter(k => !held.has(k))),
         ...(held.has(live.selectedEmailId) ? { selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null } : {}),
       });
     }

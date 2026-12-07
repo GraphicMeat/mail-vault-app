@@ -9,8 +9,9 @@
 //! migration and restore share the same registry rather than running a
 //! second, parallel one (decision 7).
 
+use crate::account_lifecycle::AccountStamp;
 use crate::ipc::{self, RpcResponse};
-use crate::server::{DaemonState, RunTokens};
+use crate::state::{DaemonState, RunTokens};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -110,6 +111,32 @@ pub(crate) fn with_mailbox_write<T>(
     f: impl FnOnce(&std::path::Path) -> Result<T, String>,
 ) -> Result<T, String> {
     state.vault_registry.serialized(account_id, mailbox, || with_vault_write(state, f))
+}
+
+/// Every uid the mailbox holds or held (`message_store::uids`), listed before
+/// any lock: a listing of a big folder on a slow drive takes seconds, and a
+/// local uid is picked from it, then confirmed under the mailbox's lock. Empty
+/// when it will not list: the confirmation still holds.
+pub(crate) fn listed_uids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str) -> std::collections::BTreeSet<u32> {
+    vault_root(state)
+        .ok()
+        .and_then(|root| mailvault_core::message_store::uids(&root, account_id, mailbox).ok())
+        .unwrap_or_default()
+}
+
+/// A finite publication from an earlier account observation. The caller
+/// supplies its original stamp; a completed old fetch never captures anew.
+pub(crate) fn with_stamped_mailbox_write<T>(
+    state: &Arc<DaemonState>,
+    stamp: &AccountStamp,
+    mailbox: &str,
+    f: impl FnOnce(&std::path::Path) -> Result<T, String>,
+) -> Result<T, String> {
+    let _permit = state
+        .account_lifecycle
+        .try_commit(std::slice::from_ref(stamp))
+        .map_err(|_| "errors.keychainBusy".to_owned())?;
+    with_mailbox_write(state, stamp.id(), mailbox, f)
 }
 
 /// A required string param. `Err` names the missing key, as `INVALID_PARAMS`.
@@ -319,10 +346,46 @@ pub(crate) fn resume_kind(state: &Arc<DaemonState>, kind: &'static str) -> usize
     }
 }
 
+/// A connection test that failed, as `imap_test_connection`,
+/// `smtp_test_connection` and a JMAP account's test answer it: the daemon's
+/// own text, the code the app words its message by, and the host and port a
+/// blocked-port message names. `code` is one the caller already knows (a
+/// JMAP account's `JmapError::code()`, `E_JMAP_AUTH`, ...); without one it is
+/// classified from the text (`net::classify_connection_error`). A result, not
+/// an RPC error, because the shell forwards only an error's message and the
+/// code must reach the app; `api.js` turns it back into a rejection for every
+/// caller.
+pub(crate) fn failed_connection_test(error: &str, code: Option<&str>, host: &str, port: u16) -> Value {
+    let code = code.unwrap_or_else(|| mailvault_core::net::classify_connection_error(error).code());
+    serde_json::json!({
+        "success": false,
+        "error": error,
+        "errorCode": code,
+        "host": host,
+        "port": port,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// One shape for both callers: a code classified from the text (IMAP,
+    /// SMTP) and one the caller already knows (JMAP).
+    #[test]
+    fn a_failed_connection_test_names_its_code_host_and_port() {
+        assert_eq!(
+            failed_connection_test("Login failed: auth failed", None, "imap.example.test", 993),
+            json!({"success": false, "error": "Login failed: auth failed", "errorCode": "auth",
+                "host": "imap.example.test", "port": 993}),
+        );
+        assert_eq!(
+            failed_connection_test("401", Some("E_JMAP_AUTH"), "jmap.example.test", 443),
+            json!({"success": false, "error": "401", "errorCode": "E_JMAP_AUTH",
+                "host": "jmap.example.test", "port": 443}),
+        );
+    }
 
     fn state(mail_dir_ok: bool) -> Arc<DaemonState> {
         let dir = std::env::temp_dir().join(format!("mv-common-{}", uuid::Uuid::new_v4()));

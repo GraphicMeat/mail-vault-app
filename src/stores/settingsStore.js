@@ -1,11 +1,11 @@
 import { APP_ICON_NAMES, normalizeAppIcon } from '../utils/appIconOptions';
 import { create } from 'zustand';
+import { SIDEBAR_LAYOUTS } from '../utils/sidebarLayouts';
+import { SIDEBAR_SHORTCUTS, normalizeSidebarHidden, normalizeShortcutsAt } from '../utils/sidebarCustomize';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
 import { daemonCall } from '../services/daemonClient';
-import { FETCH_MODES } from '../utils/fetchPolicy';
 import { normalizeNotificationSound } from '../utils/notificationSounds';
-import { decide } from '../utils/notificationPolicy.js';
 import { normalizeInsightsPreferences } from '../utils/insights/preferences';
 import { DEFAULT_APP_FONT, normalizeAppFont, normalizeTextScale } from '../utils/appFont';
 import {
@@ -15,7 +15,8 @@ import {
 import { applyQuickActionPreset } from '../utils/quickActionPresets';
 import { clampComposeSize } from '../utils/composeSize';
 import { ownAddresses } from '../utils/ownAddresses';
-import { addAliasToList, mergeDiscovery } from '../utils/aliasDiscovery';
+import { resolveGroupName } from '../services/accountGroups';
+import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
 
 // Palette of visually distinct avatar colors
@@ -32,42 +33,7 @@ import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../servic
 //
 // Changing this list re-hashes accounts that never set an explicit colour;
 // an explicit `accountColors[account.id]` override still wins.
-export const AVATAR_COLORS = [
-  '#8b5cf6', // violet
-  '#ec4899', // pink
-  '#14b8a6', // teal
-  '#06b6d4', // cyan
-  '#84cc16', // lime
-  '#64748b', // slate
-  '#d946ef', // fuchsia
-  '#f43f5e', // rose
-];
-
-// Deterministic color from email string
-export function hashColor(email) {
-  let hash = 0;
-  for (let i = 0; i < email.length; i++) {
-    hash = ((hash << 5) - hash) + email.charCodeAt(i);
-    hash |= 0;
-  }
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-}
-
-// Get the initial letter(s) for an account avatar
-export function getAccountInitial(account, displayName) {
-  const name = displayName || account.name;
-  if (name) {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name[0].toUpperCase();
-  }
-  return (account.email || '?')[0].toUpperCase();
-}
-
-// Get avatar color for an account (user override or deterministic)
-export function getAccountColor(accountColors, account) {
-  return accountColors[account.id] || hashColor(account.email || account.id);
-}
+export { AVATAR_COLORS, hashColor, getAccountInitial, getAccountColor } from '../utils/accountAvatar';
 
 // Default keyboard shortcuts — extracted so resetKeyboardShortcuts can reference it
 export const DEFAULT_SHORTCUTS = {
@@ -104,17 +70,25 @@ export const DEFAULT_SHORTCUTS = {
 //
 // Exported (test-only name) so a spec can exercise the shortcut-merge
 // behaviour directly, without standing up zustand/persist's storage plumbing.
-const normalizeSidebarLayout = layout => ['split', 'switcher'].includes(layout) ? layout : 'stacked';
+const normalizeSidebarLayout = layout => SIDEBAR_LAYOUTS.includes(layout) ? layout : 'stacked';
 const normalizeSidebarDensity = density => density === 'compact' ? 'compact' : 'comfortable';
 // The message list's rows, the same two choices apart from the sidebar's.
 const normalizeListDensity = density => density === 'compact' ? 'compact' : 'comfortable';
 const normalizeSidebarBackupStatusLocation = location => ['row', 'hidden'].includes(location) ? location : 'avatar';
 const normalizeEmailListView = value => value === 'explorer' ? 'explorer' : 'list';
+export const ACCOUNT_LIST_MIN_WIDTH = 260;
 const normalizeExplorerGrouping = value => ['sender', 'conversation'].includes(value) ? value : 'date';
 const normalizeExplorerDateDepth = value => value === 'day' ? 'day' : 'month';
 // What a two-finger trackpad swipe on a message row does, per side.
 export const SWIPE_ACTIONS = ['archive', 'delete', 'toggleRead', 'star', 'snooze', 'move', 'none'];
+
+// The download modes a `fetchMode` / `fetchModes` value may hold (the names
+// `src-core/src/fetch_mode.rs` reads; what each one keeps is the daemon's,
+// `policy.accounts`).
+export const FETCH_MODES = ['onDemand', 'keepRecent', 'indexOnly', 'hoarder'];
 const normalizeSwipeAction = (value, fallback) => SWIPE_ACTIONS.includes(value) ? value : fallback;
+// 'web' is the iframe reader; 'blitz' is the optional native renderer module.
+export const normalizeEmailRenderer = v => (v === 'blitz' ? 'blitz' : 'web');
 // Lines of message preview under each list row: 0 (off, the list as it always
 // was), 1, 2 or 3. Anything else reads as off.
 export const normalizeListPreviewLines = value => [0, 1, 2, 3].includes(value) ? value : 0;
@@ -128,6 +102,9 @@ export const DEFAULT_SOCIAL_EXPORT = Object.freeze({
   appTheme: null, // Appearance: 'light' | 'dark', null follows the app. The app window, and the card's frame and header
   mailTheme: null, // the mail body (card, or the app window's reader): 'light' | 'dark', null follows the Appearance
   width: EMAIL_WIDTH.default, // the card's email column, CSS px
+  hideTo: false, // leaves the To row off the card's header
+  brand: 'default', // the maker's lockup under the card: 'default' | 'none' | 'image' (brandImage in its place)
+  brandImage: null, // an own picture as an image data URL; kept while another brand is picked
 });
 const SOCIAL_BACKGROUNDS = ['gradient', 'solid', 'custom', 'transparent'];
 export const normalizeSocialExport = (value) => {
@@ -139,6 +116,9 @@ export const normalizeSocialExport = (value) => {
   out.senderDetails = out.senderDetails === true;
   out.links = out.links === true;
   out.width = normalizeEmailWidth(out.width);
+  out.hideTo = out.hideTo === true;
+  if (!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(out.brandImage ?? '')) out.brandImage = null;
+  if (out.brand !== 'none' && !(out.brand === 'image' && out.brandImage)) out.brand = 'default';
   return out;
 };
 export const normalizeSearchMailboxConcurrency = value => {
@@ -203,6 +183,7 @@ const mergeShortcuts = (persisted) => {
 export const _mergePersistedSettings = (persisted, current) => ({
   ...current,
   ...(persisted || {}),
+  collapsedAccountGroups: normalizeCollapsedGroups(persisted?.collapsedAccountGroups),
   appIcon: normalizeAppIcon(persisted?.appIcon),
   notificationSettings: {
     ...current.notificationSettings,
@@ -215,6 +196,9 @@ export const _mergePersistedSettings = (persisted, current) => ({
   },
   sidebarLayout: normalizeSidebarLayout(persisted?.sidebarLayout ?? current.sidebarLayout),
   sidebarDensity: normalizeSidebarDensity(persisted?.sidebarDensity ?? current.sidebarDensity),
+  sidebarHidden: normalizeSidebarHidden(persisted?.sidebarHidden ?? current.sidebarHidden),
+  sidebarShortcutsAt: normalizeShortcutsAt(persisted?.sidebarShortcutsAt ?? current.sidebarShortcutsAt),
+  sidebarFooter: (persisted?.sidebarFooter ?? current.sidebarFooter) !== false,
   listDensity: normalizeListDensity(persisted?.listDensity ?? current.listDensity),
   sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(persisted?.sidebarBackupStatusLocation ?? current.sidebarBackupStatusLocation),
   emailListView: normalizeEmailListView(persisted?.emailListView ?? current.emailListView),
@@ -222,6 +206,8 @@ export const _mergePersistedSettings = (persisted, current) => ({
   explorerDateDepth: normalizeExplorerDateDepth(persisted?.explorerDateDepth ?? current.explorerDateDepth),
   explorerPaths: normalizeExplorerPaths(persisted?.explorerPaths ?? current.explorerPaths),
   viewOverrides: normalizeViewOverrides(persisted?.viewOverrides ?? current.viewOverrides),
+  folderIconStyle: normalizeFolderIconStyle(persisted?.folderIconStyle ?? current.folderIconStyle),
+  folderIconColors: normalizeFolderIconColors(persisted?.folderIconColors ?? current.folderIconColors),
   insightsPreferences: normalizeInsightsPreferences(persisted?.insightsPreferences ?? current.insightsPreferences),
   quickActions: normalizeQuickActions(persisted?.quickActions ?? current.quickActions),
   searchMailboxConcurrency: normalizeSearchMailboxConcurrency(persisted?.searchMailboxConcurrency ?? current.searchMailboxConcurrency),
@@ -230,8 +216,17 @@ export const _mergePersistedSettings = (persisted, current) => ({
   swipeLeftAction: normalizeSwipeAction(persisted?.swipeLeftAction, current.swipeLeftAction),
   swipeRightAction: normalizeSwipeAction(persisted?.swipeRightAction, current.swipeRightAction),
   listPreviewLines: normalizeListPreviewLines(persisted?.listPreviewLines ?? current.listPreviewLines),
+  emailRenderer: normalizeEmailRenderer(persisted?.emailRenderer ?? current.emailRenderer),
+  blitzGpu: (persisted?.blitzGpu ?? current.blitzGpu) === true,
   socialExport: normalizeSocialExport(persisted?.socialExport ?? current.socialExport),
 });
+
+function normalizeCollapsedGroups(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value)
+    .filter(([name, collapsed]) => name.length > 0 && name.length <= 40 && collapsed === true)
+    .slice(-100));
+}
 
 /**
  * One canonical cleanup-rule shape: the one the add/edit form writes.
@@ -371,6 +366,11 @@ export function migrateSettings(persisted, version) {
   // the slider's mark; every saved style holds it whether picked or not. It is
   // 12 now, and a 26 saved before then was that default.
   if (version < 16 && next.socialExport?.radius === 26) next = { ...next, socialExport: { ...next.socialExport, radius: MACOS_WINDOW_RADIUS } };
+  // v16 -> v17: Go to mailbox joins the saved row lists, once. It only shows
+  // on a message seen out of place (a search hit, an All inboxes row).
+  if (version < 17 && next.quickActions) {
+    next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['row'], 'goToMailbox')) };
+  }
   return next;
 }
 
@@ -378,7 +378,7 @@ export function migrateSettings(persisted, version) {
  * The `aliases` a pre-v14 blob gains: every non-empty default From that the
  * account's list does not hold yet, as a manual alias. The login is unknown
  * here, so a default From that was the login becomes an alias too; the next
- * discovery for the account (mergeDiscovery) drops it. Empty when there is
+ * discovery for the account (the daemon's merge_discovery) drops it. Empty when there is
  * nothing to add, so settings with no default From come through unchanged.
  */
 function legacyAliasesPatch(persisted) {
@@ -430,8 +430,8 @@ export const useSettingsStore = create(
       // Only window. 0 = no cutoff (legacy; the UI offers 1/3/6/12).
       localCacheDurationMonths: 3, // Default 3 months
 
-      // Download mode (src/utils/fetchPolicy.js; the daemon reads these keys
-      // from frontend-settings.json): the default, per-account overrides
+      // Download mode (the daemon reads these keys from frontend-settings.json
+      // and answers what they mean through `policy.accounts`): the default, per-account overrides
       // { [accountId]: mode }, and whether Premium runs Hoarder's background
       // download (kept equal to hasPremiumAccess, see the subscriber below).
       fetchMode: 'keepRecent',
@@ -446,9 +446,17 @@ export const useSettingsStore = create(
       
       // Account order (array of account IDs for drag-to-reorder)
       accountOrder: [],
+      // Settings > Accounts list column width in px; 260 is its minimum.
+      accountListWidth: ACCOUNT_LIST_MIN_WIDTH,
 
       // Hidden accounts { [accountId]: true } — hidden accounts don't sync and are invisible in sidebar
       hiddenAccounts: {},
+      // Microsoft account id -> the catalog key of the last Graph/IMAP switch
+      // the daemon refused, until a switch goes through (Settings shows its help).
+      transportRefusals: {},
+      // Outlook accounts on Graph whose "IMAP works now" banner the user
+      // dismissed for good { [accountId]: true }.
+      graphImapNoticeDismissed: {},
       // Accounts switched off on the Notes to Self board { [accountId]: true }.
       // The off set, so an account added later starts on.
       notesHiddenAccounts: {},
@@ -466,12 +474,15 @@ export const useSettingsStore = create(
       // Display settings
       displayNames: {}, // { [accountId]: string }
       sendAsAddresses: {}, // { [accountId]: string }, the default From: '' = the login, else the login or one of the account's aliases
-      // { [accountId]: { address, name, source }[] }, source 'provider' | 'detected' | 'manual'
-      // (utils/aliasDiscovery.js). Never holds the login.
+      // { [accountId]: { address, name, source }[] }, source 'provider' | 'detected' | 'manual'.
+      // The daemon adds, removes and discovers them (services/aliases.js,
+      // src-core aliases/list.rs); the store keeps what it answers. Never holds the login.
       aliases: {},
       // { [accountId]: string[] }: lowercased aliases the user removed; discovery never adds them back.
       dismissedAliases: {},
       lastComposeIdentity: null, // { accountId, address } — identity of the last sent message; a new compose keeps the address when it is reading that same account
+      accountGroups: {},
+      collapsedAccountGroups: {},
       accountColors: {}, // { [accountId]: string (hex color) } — user overrides for avatar color
       
       // Default settings
@@ -540,7 +551,8 @@ export const useSettingsStore = create(
       // What the reading pane shows after the open message is deleted.
       // 'none' closes it — the safe default, because the next message opens
       // itself the moment it is selected and that marks it read.
-      afterDeleteSelect: 'none', // 'none' | 'next'
+      afterDeleteSelect: 'none', // unifiedHelpers AFTER_DELETE_MODES
+      afterDeleteSameAccount: false, // a list spanning accounts: stay in the deleted message's account
       // Days the daemon's deleted-mail bin keeps a deleted message: 1, 3, 7, 14 or 30.
       deletedRetentionDays: 1,
 
@@ -576,6 +588,16 @@ export const useSettingsStore = create(
       emailListGrouping: 'chronological', // 'chronological' | 'sender'
       emailListView: 'list', // 'list' | 'explorer'
       listTimelineVisible: false,
+      // Leave mail any saved view holds out of the mailbox lists.
+      hideViewMail: false,
+      // The views whose mail that hides; null until the person first picks.
+      hideViewMailViews: null,
+      // A folder's own pick, account -> mailbox -> view ids, in place of the
+      // one above there. Absent follows it; [] hides nothing in that folder.
+      hideViewMailByMailbox: {},
+      // An account's own pick, account -> view ids, in place of the
+      // all-accounts pick in that account's folders without one of their own.
+      hideViewMailByAccount: {},
       explorerGrouping: 'date', // 'date' | 'sender' | 'conversation'
       explorerDateDepth: 'month',
       explorerPaths: {},
@@ -601,7 +623,9 @@ export const useSettingsStore = create(
       localeEpoch: 0,
       signatureDisplay: 'smart', // 'smart' | 'always-show' | 'always-hide' | 'collapsed'
       actionButtonDisplay: 'icon-label', // 'icon-only' | 'icon-label' | 'text-only'
-      appIcon: 'purple', // See APP_ICON_NAMES
+      appIcon: 'purple', // 'purple' | 'teal'
+      emailRenderer: 'web', // 'web' | 'blitz', which engine draws the email body
+      blitzGpu: false, // Blitz paints on the graphics card (daemon workers spawn with --gpu)
       emailViewerTheme: 'system', // 'light' | 'dark' | 'system' — default theme for email content rendering
       appFont: DEFAULT_APP_FONT, // an APP_FONTS id (utils/appFont.js) — the app's own UI font
       showMenuBar: true, // Linux only: the File/Logs menu bar under the title bar (utils/menuBar.js)
@@ -611,8 +635,15 @@ export const useSettingsStore = create(
       recentSearchesCollapsed: false, // Whether the search box's recent searches are folded away
       sidebarAccountsRatio: 0.4, // Maximum account share of the navigation area (0.1 - 0.85)
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
-      sidebarLayout: 'stacked', // 'stacked' | 'split' | 'switcher' — account and folder arrangement
+      sidebarLayout: 'stacked', // 'stacked' | 'split' | 'switcher' | 'nested' (folders under the selected account)
       sidebarDensity: 'comfortable', // 'comfortable' | 'compact' — independent of layout and folder style
+      // Customize Sidebar (utils/sidebarCustomize.js): shortcuts hidden, above or below the
+      // accounts, and the bottom bar. Defaults: the sidebar as it was.
+      sidebarHidden: normalizeSidebarHidden(null),
+      sidebarShortcutsAt: 'top', // 'top' | 'bottom'
+      sidebarFooter: true,
+      folderIconStyle: 'colorful', // 'colorful' | 'theme' — a colour per folder role, or the one theme accent
+      folderIconColors: {}, // `${accountId}|${path}` -> '#rrggbb', a colour picked for one folder
       sidebarBackupStatusLocation: 'avatar', // 'avatar' | 'row' | 'hidden' — display only; backups keep running
       // Which folders are open in the sidebar tree, per account. Session state
       // lost the whole expansion on every account switch, which on a five-level
@@ -652,6 +683,9 @@ export const useSettingsStore = create(
       // Update notification settings
       updateSnoozeUntil: null,
       updateSkippedVersion: null,
+      // Set by UpdateInstallFailedPrompt before the restart it offers; spent
+      // by the first update check after it (useUpdateAvailable).
+      updateResumeAfterRestart: false,
 
       // Email templates
       emailTemplates: [], // Each: { id: string, name: string, body: string, createdAt: string (ISO) }
@@ -667,17 +701,42 @@ export const useSettingsStore = create(
 
       // Billing
       billingEmail: '',
+      // The last address signed in with a subscription. Survives sign-out, so
+      // Billing offers that address again instead of the first account.
+      billingLastPremiumEmail: '',
       billingProfile: null,   // cached { customerId, hasSubscription, status, priceId, interval, currentPeriodEnd, cancelAtPeriodEnd, premiumAccess, clientLimit, activeClientCount, activeClients, currentClientId, clientAccessGranted }
       billingLastChecked: null,
-      setBillingEmail: (email) => set({ billingEmail: email }),
-      setBillingProfile: (profile) => set({ billingProfile: profile, billingLastChecked: Date.now() }),
-      clearBillingProfile: () => set({ billingProfile: null, billingLastChecked: null, billingEmail: '' }),
+      setBillingEmail: (email) => set(s => ({ billingEmail: email, ...rememberPremiumEmail(email, s.billingProfile) })),
+      // True after the server said this device holds no seat for a 2.25.0 address sign-in
+      // (services/workflows/billingSeat.js): Billing asks for the emailed code until a profile with a
+      // customer id arrives.
+      billingCodeSignInNeeded: false,
+      setBillingProfile: (profile) => set(s => ({
+        billingProfile: profile, billingLastChecked: Date.now(),
+        ...rememberPremiumEmail(s.billingEmail, profile),
+        ...(profile?.customerId ? { billingCodeSignInNeeded: false } : {}),
+      })),
+      clearBillingProfile: () => set({ billingProfile: null, billingLastChecked: null, billingEmail: '', billingCodeSignInNeeded: false }),
+
+      // Lifecycle messages: the notes MailVault writes into the inbox about
+      // Premium (trial ending, a checkout left, a plan ended). Switched on
+      // unless the user turns them off in Billing; `lifecycleCheckoutAt` is
+      // when a checkout page was last opened, which the daemon follows up.
+      lifecycleMessages: true,
+      lifecycleCheckoutAt: null,
+      setLifecycleMessages: (on) => set({ lifecycleMessages: !!on }),
+      noteCheckoutOpened: (at = Date.now()) => set({ lifecycleCheckoutAt: at }),
 
       // Server-resolved premium pricing, shared by every paywall so the Billing
       // tab and the feature overlays can never quote different currencies.
       // { currency, monthly, yearly, pricingMode, fetchedAt } — minor units.
       premiumPricing: null,
       setPremiumPricing: (p) => set({ premiumPricing: p ? { ...p, fetchedAt: Date.now() } : null }),
+
+      // A plan picked outside Billing (the free note's plan buttons), handed to
+      // the Billing tab's picker, which preselects it and clears it.
+      billingPlanChoice: null,
+      chooseBillingPlan: (planId) => set({ billingPlanChoice: planId || null }),
 
       // Share-to-unlock reward (non-MAS): premium granted for starring/sharing.
       // expiresAt is the running unlock deadline; each action grants days once.
@@ -698,6 +757,11 @@ export const useSettingsStore = create(
         };
       }),
       markShareUnlockShown: () => set({ shareUnlockLastShownAt: Date.now() }),
+
+      // When the "unfinished server actions" reminder last showed: at most once
+      // a day, set when it shows so a quit does not bring it back on launch.
+      pendingActionsRemindedAt: null,
+      markPendingActionsReminded: (at = Date.now()) => set({ pendingActionsRemindedAt: at }),
 
       // Post-backup automation upsell — shown once ever after the first manual backup.
       upsellBackupShown: false,
@@ -726,6 +790,11 @@ export const useSettingsStore = create(
         if (!hasPremiumAccess(get().billingProfile)) return;
         set({ trackerBlockingEnabled: v });
       },
+      // Ask before a message loads anything from elsewhere (services/bodyScan).
+      // For everyone, unlike tracker blocking: that one keeps the images and
+      // removes the beacons; this one keeps everything out until asked.
+      holdExternalContent: false,
+      setHoldExternalContent: (v) => set({ holdExternalContent: v }),
       setTrackerAlert: (key, info) => set(s => (
         key && info ? { trackerAlerts: { ...s.trackerAlerts, [key]: info } } : s
       )),
@@ -755,9 +824,10 @@ export const useSettingsStore = create(
       // Set by the v4 → v5 migration when it switches previously-inert rules
       // off. Purely a notice for StorageSettings; cleared once acknowledged.
       cleanupRulesDisarmed: false,
-      // What the last cleanup run did: { at, archived, deleted, skipped }. The
-      // 24h guard used to live in a module variable, so it re-armed on every
-      // launch and the user never saw what a scheduled run had done.
+      // What the last cleanup run did, as the app's own engine recorded it:
+      // { at, archived, deleted, skipped }. No longer written: the daemon runs
+      // the rules and keeps its own record (cleanup.status). It reads this
+      // once, until it has run itself, so an upgrade does not run straight away.
       cleanupLastRun: null,
 
       // Helper mode: 'on-demand' (default) or 'always-on' (recommended)
@@ -767,8 +837,8 @@ export const useSettingsStore = create(
 
       // Log detail: 'standard' (default, addresses/subjects redacted) or
       // 'verbose' (raw values, for support sessions). Read by the shell at
-      // start and on every write_settings_json; LogsSettings also pushes it
-      // to the running daemon via the logs.set_verbosity RPC.
+      // start and on every settings-changed from the daemon; LogsSettings
+      // also pushes it to the running daemon via the logs.set_verbosity RPC.
       logVerbosity: 'standard',
 
       // When a bug report was last filed (GitHub issue opened, or the bug
@@ -888,9 +958,6 @@ export const useSettingsStore = create(
       // Time Capsule actions
       setSnapshotAutoEnabled: (val) => set({ snapshotAutoEnabled: val }),
       setSnapshotCadence: (cadence) => set({ snapshotCadence: cadence }),
-      recordSnapshotTime: (accountId) => set(state => ({
-        snapshotLastTimes: { ...state.snapshotLastTimes, [accountId]: Date.now() }
-      })),
 
       // Daemon actions
       setDaemonMode: (mode) => set({ daemonMode: mode }),
@@ -931,19 +998,6 @@ export const useSettingsStore = create(
         return { backupSchedules: rest };
       }),
 
-      updateBackupState: (accountId, update) => set(state => ({
-        backupState: {
-          ...state.backupState,
-          [accountId]: { ...(state.backupState[accountId] || {}), ...update }
-        }
-      })),
-
-      addBackupHistoryEntry: (accountId, entry) => set(state => {
-        const existing = state.backupHistory[accountId] || [];
-        const updated = [entry, ...existing].slice(0, 5);
-        return { backupHistory: { ...state.backupHistory, [accountId]: updated } };
-      }),
-
       setBackupNotifyOnSuccess: (val) => set({ backupNotifyOnSuccess: val }),
       setBackupNotifyOnFailure: (val) => set({ backupNotifyOnFailure: val }),
 
@@ -963,6 +1017,7 @@ export const useSettingsStore = create(
 
       // Account order management
       setAccountOrder: (order) => set({ accountOrder: order }),
+      setAccountListWidth: (width) => set({ accountListWidth: Math.max(ACCOUNT_LIST_MIN_WIDTH, Math.round(Number(width) || 0)) }),
       getOrderedAccounts: (accounts) => {
         const order = get().accountOrder;
         if (!order.length) return accounts;
@@ -1073,23 +1128,6 @@ export const useSettingsStore = create(
         return login ? list.filter(a => (a?.address || '').trim().toLowerCase() !== login) : list;
       },
 
-      // Returns { ok: true, alias } or { ok: false, reason: 'invalid' | 'login' | 'duplicate' }.
-      // Adding an alias by hand takes it off the dismissed list.
-      addAlias: (accountId, alias, loginEmail = '') => {
-        if (!accountId) return { ok: false, reason: 'invalid' };
-        const result = addAliasToList({ aliases: get().aliases?.[accountId] || [], loginEmail, alias });
-        if (!result.ok) return result;
-        const k = result.alias.address.toLowerCase();
-        set(state => ({
-          aliases: { ...state.aliases, [accountId]: result.aliases },
-          dismissedAliases: {
-            ...state.dismissedAliases,
-            [accountId]: (state.dismissedAliases?.[accountId] || []).filter(d => d !== k),
-          },
-        }));
-        return { ok: true, alias: result.alias };
-      },
-
       // Only the name and the signature can change: an alias with another address is another alias.
       updateAlias: (accountId, address, patch = {}) => {
         const k = (address || '').trim().toLowerCase();
@@ -1111,50 +1149,6 @@ export const useSettingsStore = create(
         return true;
       },
 
-      // Removed for good: discovery skips it from now on. A default From that
-      // pointed at it falls back to the login.
-      removeAlias: (accountId, address) => {
-        const k = (address || '').trim().toLowerCase();
-        if (!accountId || !k) return;
-        set(state => {
-          const dismissed = state.dismissedAliases?.[accountId] || [];
-          const pointer = (state.sendAsAddresses?.[accountId] || '').trim().toLowerCase();
-          return {
-            aliases: {
-              ...state.aliases,
-              [accountId]: (state.aliases?.[accountId] || []).filter(a => (a?.address || '').trim().toLowerCase() !== k),
-            },
-            dismissedAliases: { ...state.dismissedAliases, [accountId]: dismissed.includes(k) ? dismissed : [...dismissed, k] },
-            ...(pointer === k ? { sendAsAddresses: { ...state.sendAsAddresses, [accountId]: '' } } : {}),
-          };
-        });
-      },
-
-      // Keep what one `aliases.discover` answer adds (utils/aliasDiscovery.js
-      // has the rules). Returns { added, suggestions, providerStatus };
-      // suggestions are the caller's to offer, never stored.
-      applyDiscovery: (accountId, loginEmail, result) => {
-        const state = get();
-        const current = state.aliases?.[accountId] || [];
-        const merged = mergeDiscovery({
-          aliases: current,
-          dismissed: state.dismissedAliases?.[accountId] || [],
-          loginEmail,
-          displayName: state.displayNames?.[accountId] || '',
-          result,
-        });
-        // A lookup that finds nothing new writes nothing: every list that
-        // reads the aliases would redraw, and the settings file be rewritten.
-        const changed = merged.aliases.length !== current.length || merged.aliases.some((a, i) => a !== current[i]);
-        if (accountId && (changed || merged.displayName)) {
-          set(latest => ({
-            ...(changed ? { aliases: { ...latest.aliases, [accountId]: merged.aliases } } : {}),
-            ...(merged.displayName ? { displayNames: { ...latest.displayNames, [accountId]: merged.displayName } } : {}),
-          }));
-        }
-        return { added: merged.added, suggestions: merged.suggestions, providerStatus: merged.providerStatus };
-      },
-
       setLastComposeIdentity: (accountId, address) => {
         set({ lastComposeIdentity: { accountId, address: (address || '').trim() } });
       },
@@ -1163,6 +1157,21 @@ export const useSettingsStore = create(
       setComposeSize: (size) => set({ composeSize: clampComposeSize(size) }),
       setCloseToTray: (enabled) => set({ closeToTray: Boolean(enabled) }),
       setComposeOpenMode: (mode) => set({ composeOpenMode: mode === 'window' ? 'window' : 'app' }),
+
+      setAccountGroup: (accountId, rawName, liveAccountIds) => set(state => {
+        const accountGroups = Object.fromEntries(Object.entries(state.accountGroups)
+          .filter(([id]) => !liveAccountIds || liveAccountIds.includes(id)));
+        const name = resolveGroupName(rawName, Object.values(accountGroups).filter(Boolean));
+        if (name) accountGroups[accountId] = name;
+        else delete accountGroups[accountId];
+        return { accountGroups };
+      }),
+      toggleAccountGroupCollapsed: (name) => set(state => {
+        if (typeof name !== 'string' || !name || name.length > 40) return {};
+        const collapsedAccountGroups = { ...state.collapsedAccountGroups, [name]: true };
+        if (Object.hasOwn(state.collapsedAccountGroups, name)) delete collapsedAccountGroups[name];
+        return { collapsedAccountGroups: normalizeCollapsedGroups(collapsedAccountGroups) };
+      }),
 
       // Account color management
       setAccountColor: (accountId, color) => {
@@ -1188,6 +1197,13 @@ export const useSettingsStore = create(
         });
       },
       isAccountHidden: (accountId) => !!get().hiddenAccounts[accountId],
+      dismissGraphImapNotice: (accountId) => set(state => ({
+        graphImapNoticeDismissed: { ...state.graphImapNoticeDismissed, [accountId]: true },
+      })),
+      setTransportRefusal: (accountId, key) => set(state => {
+        const { [accountId]: _, ...rest } = state.transportRefusals || {};
+        return { transportRefusals: key ? { ...rest, [accountId]: key } : rest };
+      }),
       toggleNotesAccount: (accountId) => set(state => {
         const { [accountId]: off, ...rest } = state.notesHiddenAccounts || {};
         return { notesHiddenAccounts: off ? rest : { ...rest, [accountId]: true } };
@@ -1293,15 +1309,6 @@ export const useSettingsStore = create(
         },
       })),
 
-      // Thin wrapper over the policy engine (utils/notificationPolicy.decide)
-      // kept so callers written against the old boolean gate keep compiling.
-      // No focus-session awareness here — that precedence lives in
-      // focusStore.notify(), which is the one place that knows about it.
-      shouldNotify: (accountId, folder) => {
-        const { notificationSettings } = get();
-        return decide({ accountId, folder, now: Date.now() }, notificationSettings).deliver;
-      },
-
       // Badge settings
       setBadgeEnabled: (enabled) => set({ badgeEnabled: enabled }),
       setBadgeMode: (mode) => set({ badgeMode: mode }),
@@ -1311,6 +1318,7 @@ export const useSettingsStore = create(
       setMarkAsReadMode: (mode) => set({ markAsReadMode: mode }),
       setMarkAsReadDelay: (delay) => set({ markAsReadDelay: delay }),
       setAfterDeleteSelect: (mode) => set({ afterDeleteSelect: mode }),
+      setAfterDeleteSameAccount: (on) => set({ afterDeleteSameAccount: !!on }),
       setDeletedRetentionDays: (days) => set({ deletedRetentionDays: days }),
       setTrackpadSwipeEnabled: (enabled) => set({ trackpadSwipeEnabled: !!enabled }),
       setSwipeAction: (side, action) => {
@@ -1359,6 +1367,37 @@ export const useSettingsStore = create(
       }),
       setEmailListView: value => set({ emailListView: normalizeEmailListView(value) }),
       setListTimelineVisible: value => set({ listTimelineVisible: Boolean(value) }),
+      setHideViewMail: value => set({ hideViewMail: Boolean(value) }),
+      setHideViewMailViews: ids => set({
+        hideViewMailViews: [...new Set(Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && id) : [])],
+      }),
+      // null drops the account's own pick, so it follows the all-accounts one.
+      setHideViewMailForAccount: (accountId, ids) => set(state => {
+        if (typeof accountId !== 'string' || !accountId) return state;
+        const next = { ...(state.hideViewMailByAccount || {}) };
+        if (ids === null) {
+          if (!(accountId in next)) return state;
+          delete next[accountId];
+        } else {
+          next[accountId] = [...new Set(Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && id) : [])];
+        }
+        return { hideViewMailByAccount: next };
+      }),
+      // null drops the folder's own pick, so it follows the all-folders one.
+      setHideViewMailForMailbox: (accountId, mailbox, ids) => set(state => {
+        if (typeof accountId !== 'string' || !accountId || typeof mailbox !== 'string' || !mailbox) return state;
+        const all = state.hideViewMailByMailbox || {};
+        const perAccount = { ...(all[accountId] || {}) };
+        if (ids === null) {
+          if (!(mailbox in perAccount)) return state;
+          delete perAccount[mailbox];
+        } else {
+          perAccount[mailbox] = [...new Set(Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && id) : [])];
+        }
+        const next = { ...all };
+        if (Object.keys(perAccount).length) next[accountId] = perAccount; else delete next[accountId];
+        return { hideViewMailByMailbox: next };
+      }),
       setExplorerGrouping: value => set({ explorerGrouping: normalizeExplorerGrouping(value) }),
       setExplorerDateDepth: value => set({ explorerDateDepth: normalizeExplorerDateDepth(value) }),
       setExplorerPath: (scope, path) => set(state => {
@@ -1401,7 +1440,24 @@ export const useSettingsStore = create(
       setSidebarAccountsRatio: (ratio) => set({ sidebarAccountsRatio: Math.max(0.1, Math.min(0.85, ratio)) }),
       setSidebarStyle: (style) => set({ sidebarStyle: style === 'tagcloud' ? 'tagcloud' : 'list' }),
       setSidebarLayout: (layout) => set({ sidebarLayout: normalizeSidebarLayout(layout) }),
+      // One shortcut (`key`, `hidden`), or the whole map (Settings > Appearance > Layout).
+      setSidebarHidden: (key, hidden) => {
+        if (key && typeof key === 'object') { set({ sidebarHidden: normalizeSidebarHidden(key) }); return; }
+        if (!SIDEBAR_SHORTCUTS.includes(key)) return;
+        set({ sidebarHidden: { ...normalizeSidebarHidden(get().sidebarHidden), [key]: hidden === true } });
+      },
+      setSidebarShortcutsAt: (at) => set({ sidebarShortcutsAt: normalizeShortcutsAt(at) }),
+      setSidebarFooter: (shown) => set({ sidebarFooter: shown !== false }),
       setSidebarDensity: (density) => set({ sidebarDensity: normalizeSidebarDensity(density) }),
+      setFolderIconStyle: (style) => set({ folderIconStyle: normalizeFolderIconStyle(style) }),
+      // null clears the pick; an invalid colour is ignored, not stored.
+      setFolderIconColor: (accountId, path, color) => set(state => {
+        const key = folderColorKey(accountId, path);
+        const { [key]: _old, ...rest } = state.folderIconColors;
+        if (!color) return { folderIconColors: rest };
+        const picked = normalizeFolderIconColors({ [key]: color });
+        return picked[key] ? { folderIconColors: { ...rest, ...picked } } : {};
+      }),
       setSidebarBackupStatusLocation: (location) => set({ sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(location) }),
       setExpandedFolders: (accountId, paths) => set(state => ({
         expandedFolders: { ...state.expandedFolders, [accountId]: [...paths] },
@@ -1410,6 +1466,8 @@ export const useSettingsStore = create(
       setActionButtonDisplay: (mode) => set({ actionButtonDisplay: mode }),
       setAppIcon: (appIcon) => { if (APP_ICON_NAMES.includes(appIcon)) set({ appIcon }); },
       setEmailViewerTheme: (mode) => set({ emailViewerTheme: mode }),
+      setEmailRenderer: (v) => set({ emailRenderer: normalizeEmailRenderer(v) }),
+      setBlitzGpu: (v) => set({ blitzGpu: v === true }),
       setShowMenuBar: (visible) => set({ showMenuBar: visible !== false }),
       setAppFont: (id) => set({ appFont: normalizeAppFont(id) }),
       setTextScale: (value) => set({ textScale: normalizeTextScale(value) }),
@@ -1572,8 +1630,6 @@ export const useSettingsStore = create(
 
       dismissCleanupRulesDisarmed: () => set({ cleanupRulesDisarmed: false }),
 
-      setCleanupLastRun: (run) => set({ cleanupLastRun: run }),
-
       toggleCleanupRule: (id) => {
         if (!hasPremiumAccess(get().billingProfile)) return;
         set((state) => ({
@@ -1600,7 +1656,10 @@ export const useSettingsStore = create(
           fetchModes: {},
           customCategories: [],
           accountOrder: [],
+          accountListWidth: ACCOUNT_LIST_MIN_WIDTH,
           hiddenAccounts: {},
+          transportRefusals: {},
+          graphImapNoticeDismissed: {},
           notesHiddenAccounts: {},
           lastMailboxPerAccount: {},
           signatures: {},
@@ -1609,6 +1668,8 @@ export const useSettingsStore = create(
           aliases: {},
           dismissedAliases: {},
           lastComposeIdentity: null,
+          accountGroups: {},
+          collapsedAccountGroups: {},
           accountColors: {},
           defaultSignatureEnabled: true,
           undoSendEnabled: false,
@@ -1633,6 +1694,7 @@ export const useSettingsStore = create(
           markAsReadDelay: 3,
           confirmBeforeDelete: true,
           afterDeleteSelect: 'none',
+          afterDeleteSameAccount: false,
           deletedRetentionDays: 1,
           trackpadSwipeEnabled: true,
           swipeLeftAction: 'archive',
@@ -1648,6 +1710,10 @@ export const useSettingsStore = create(
           emailListGrouping: 'chronological',
           emailListView: 'list',
           listTimelineVisible: false,
+          hideViewMail: false,
+          hideViewMailViews: null,
+          hideViewMailByMailbox: {},
+          hideViewMailByAccount: {},
           explorerGrouping: 'date',
           explorerDateDepth: 'month',
           explorerPaths: {},
@@ -1664,6 +1730,8 @@ export const useSettingsStore = create(
           actionButtonDisplay: 'icon-label',
           appIcon: 'purple', // See APP_ICON_NAMES
           emailViewerTheme: 'system',
+          emailRenderer: 'web',
+          blitzGpu: false,
           appFont: DEFAULT_APP_FONT,
           showMenuBar: true,
           textScale: 1,
@@ -1673,6 +1741,11 @@ export const useSettingsStore = create(
           sidebarStyle: 'list',
           sidebarLayout: 'stacked',
           sidebarDensity: 'comfortable',
+          sidebarHidden: normalizeSidebarHidden(null),
+          sidebarShortcutsAt: 'top',
+          sidebarFooter: true,
+          folderIconStyle: 'colorful',
+          folderIconColors: {},
           sidebarBackupStatusLocation: 'avatar',
           expandedFolders: {},
           listPaneSize: 420,
@@ -1690,6 +1763,7 @@ export const useSettingsStore = create(
           filterUsageHistory: [],
           updateSnoozeUntil: null,
           updateSkippedVersion: null,
+          updateResumeAfterRestart: false,
           emailTemplates: [],
           quickActions: normalizeQuickActions(DEFAULT_QUICK_ACTIONS),
           keyboardShortcuts: { ...DEFAULT_SHORTCUTS },
@@ -1700,6 +1774,7 @@ export const useSettingsStore = create(
           linkSafetyEnabled: true,
           linkSafetyClickConfirm: true,
           trackerBlockingEnabled: true,
+          holdExternalContent: false,
           trackerAlerts: {},
           searchIndexEnabled: true,
           searchIndexReindexOffer: false,
@@ -1720,7 +1795,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 16,
+      version: 17,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its
@@ -1827,6 +1902,19 @@ export function isShareGrantActive() {
 export function isTrackerBlockingActive(state) {
   const s = state || useSettingsStore.getState();
   return !!s?.trackerBlockingEnabled && hasPremiumAccess(s?.billingProfile);
+}
+
+/**
+ * Is a mail frame kept from downloading the Google Fonts its mail chose?
+ * Installed ones draw either way: this is the request opening a mail would cause.
+ */
+export function refusesMailFontDownloads(state) {
+  const s = state || useSettingsStore.getState();
+  return isTrackerBlockingActive(s) || !!s?.holdExternalContent;
+}
+
+function rememberPremiumEmail(email, profile) {
+  return email && profile?.hasSubscription ? { billingLastPremiumEmail: email } : {};
 }
 
 export function hasPremiumAccess(billingProfile) {

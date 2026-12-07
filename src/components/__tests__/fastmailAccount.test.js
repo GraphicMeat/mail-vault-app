@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { isFastmailAccount } from '../AccountModal.jsx';
+import '../../services/workflows/bindStoreActions';
 
 // Which accounts get "Login Address" instead of "Email Address" in the two
 // account forms. The reporter's own account is the third case: a custom domain
@@ -38,6 +39,11 @@ describe('isFastmailAccount', () => {
   it('leaves other providers alone', () => {
     expect(isFastmailAccount({ email: 'someone@gmail.com', imapHost: 'imap.gmail.com' })).toBe(false);
     expect(isFastmailAccount({ email: 'someone@mock.test', imapHost: '127.0.0.1' })).toBe(false);
+  });
+
+  it('leaves a JMAP account alone: its sign-in is a token or a password at the JMAP host, not a login address', () => {
+    expect(isFastmailAccount({ email: 'butcher@fastmail.com', imapHost: 'api.fastmail.com', jmapSessionUrl: 'https://api.fastmail.com/jmap/session' }))
+      .toBe(false);
   });
 
   it('says no rather than throwing on a missing or empty account', () => {

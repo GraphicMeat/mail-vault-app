@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { allTabs, settingSearchGroups } from '../../SettingsPage';
+import '../../../services/workflows/bindStoreActions';
 
 const settingsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,12 +45,21 @@ const ALLOWLIST = new Set([
   'settings.timeCapsule.howTimeCapsuleWorks', 'settings.timeCapsule.timeCapsuleRequiresPremium',
   'settings.tracking.beforeAfter', 'settings.tracking.mail', 'settings.tracking.trackerBlockingPremiumFeature',
   'settings.tracking.whatOnePixelTellsSender', 'settings.tracking.whatTrackingPixelLooksLike',
-  'settings.backup.config.cloudBackupsOneTimePurchase', 'settings.backup.config.secondCopyExternalColdStorage',
+  'settings.backup.config.cloudBackupsOneTimePurchase',
   'settings.billing.earlyBirdFamilyPricing', 'settings.billing.plansCouldNotLoaded', 'settings.billing.whatSIncluded',
+  // the plan picker's accessible name, not a setting
+  'onboarding.ctaPlans',
+  // the Custom palette editor's tools, found through the palette row ('settings.colors.palette')
+  'settings.colors.startFrom', 'settings.colors.pasteTitle',
+  // the account list's column resize handle, not a setting
+  'settings.accounts.resizeAccountList',
+  // the emailed sign-in code's field, a step of Sign in to Premium, not a setting
+  'settings.billing.code',
   'settings.migration.reviewMigration', 'settings.migration.selectAll', 'common.premiumFeature',
   'settings.security.howWorks', 'common.noAccountsConfigured', 'settings.storage.security',
   // section headings already covered by their child settings / sectionKey
   'settings.accounts.accountSettings', 'settings.accounts.authentication', 'settings.appearance.dateAndTime',
+  'settings.accounts.groupExisting', // options inside the indexed Group setting
   'settings.appearance.readingAndConversations', 'settings.colors.title', 'workspace.title',
   'settings.behavior.deleting', 'settings.behavior.emailSync', 'settings.behavior.markRead', 'settings.behavior.sending',
   'settings.timeCapsule.automaticSnapshots',
@@ -70,10 +80,13 @@ const ALLOWLIST = new Set([
   'settings.appearance.custom', 'common.from', 'common.folder', 'workspace.selectMessage',
   'premium.list.included', 'premium.list.locked', 'premium.list.title',
   'settings.accounts.preferences', // SettingsTabs group aria-label, not a setting
+  'settings.accounts.accounts', // the account list's own name (a list that does not reorder), not a setting
   'unsubscribe.scope', // the Unsubscribe list's account filter, not a setting
   'autoTag.newTagPlaceholder', 'autoTag.resultHeading',
   'fields.moveUp', 'fields.moveDown', 'fields.newOption', 'fields.optionColor',
   'settings.searchIndex.indexing', // progress status text, not a setting
+  'settings.storage.localStorageUsage', // a usage readout (StorageUsageRow's label), not a setting
+  'settings.transfer.password', // the export file's password field, found as settings.transfer.title
   // the Google Fonts picker's own search box and category tabs, and the signature editor's Rendered/Code switch: controls inside a setting already indexed, not settings
   'fonts.picker.search', 'fonts.picker.categories',
   'settings.accounts.signatureSourceLabel', 'settings.accounts.signatureView',
@@ -87,6 +100,13 @@ const ALLOWLIST = new Set([
   // duplicate heading text for the shortcuts section, already covered by the
   // shortcuts.keyboardShortcuts sectionKey and the enableKeyboardShortcuts entry
   'settings.shortcuts.keyboardShortcuts',
+  // the view editor's fields and its preview heading (views/ViewEditorView.jsx,
+  // ViewPreviewView.jsx, shared with the phone since it moved out of
+  // components/ViewEditor.jsx): they describe one saved view, not the app; the
+  // Views page itself is indexed (views.section, views.new, views.showTimeline)
+  'views.name', 'views.icon', 'views.senderRules.clearKeptOut', 'views.filter.within', 'common.to',
+  'views.filter.accounts', 'views.filter.group', 'views.filter.sort', 'views.filter.direction', 'views.filter.op',
+  'views.filter.query', 'views.filter.sender', 'views.filter.tags', 'views.preview.title',
 ]);
 
 function labelKeysIn(file) {
@@ -105,7 +125,12 @@ const indexed = new Set([
   ...settingSearchGroups.flatMap(group => [group.sectionKey, ...group.settings.map(([labelKey]) => labelKey)]),
 ].filter(Boolean));
 
-const files = fs.readdirSync(settingsDir).filter(f => f.endsWith('.jsx'));
+// The views (settings/views/, shared with the phone) render the labels now; scan them too.
+const viewsDir = path.join(settingsDir, 'views');
+const files = [
+  ...fs.readdirSync(settingsDir).filter(f => f.endsWith('.jsx')),
+  ...(fs.existsSync(viewsDir) ? fs.readdirSync(viewsDir).filter(f => f.endsWith('.jsx')).map(f => `views/${f}`) : []),
+];
 
 describe('settings search coverage', () => {
   for (const file of files) {

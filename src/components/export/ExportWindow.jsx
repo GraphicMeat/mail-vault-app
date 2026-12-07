@@ -92,9 +92,10 @@ export function ExportWindow() {
   }), [request]);
 
   const social = useMemo(() => ({
-    buildContent: options => request({ ...options, format: 'social' }).then(async ({ base64, name }) => {
+    buildContent: options => request({ ...options, format: 'social' }).then(async ({ base64, name, words }) => {
       const bitmap = await decodePng(base64);
       names.current.set(bitmap, name);
+      if (words) bitmap.mvWords = words;
       return bitmap;
     }),
     save: (options, content) => composeSocialFile({ content, options, name: names.current.get(content) || 'MailVault - social.png' }),
@@ -129,7 +130,7 @@ function Loaded({ boot, build, social }) {
   const close = () => { void getCurrentWebviewWindow().destroy(); };
   return (
     <main className="h-screen flex flex-col gap-4 p-5 bg-mail-surface text-mail-text">
-      <header className="flex items-center justify-between gap-3 shrink-0">
+      <header data-tauri-drag-region data-window-titlebar className="flex items-center justify-between gap-3 shrink-0">
         <h1 className="text-lg font-semibold text-mail-text">
           {messages.length > 1 ? t('export.dialog.exportMessagesTitle', { count: messages.length }) : t('export.dialog.exportMessageTitle')}
         </h1>

@@ -5,9 +5,11 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@te
 import { Sidebar } from '../Sidebar';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useViewStore } from '../../stores/viewStore';
 import { openFolder } from '../../services/workflows/loadSubtree';
 import { t } from '../../i18n';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
+import '../../services/workflows/bindStoreActions';
 
 vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
 const openInBrowser = vi.fn(() => Promise.resolve(true));
@@ -35,17 +37,17 @@ beforeEach(() => {
     displayNames: { studio: 'Design studio' }, hiddenAccounts: { hidden: true },
     accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
-    lastMailboxPerAccount: { personal: 'Archive' },
+    lastMailboxPerAccount: { personal: 'Archive' }, accountGroups: {}, collapsedAccountGroups: {},
   });
   useMailStore.setState({
-    accounts, activeAccountId: 'studio', activeMailbox: 'INBOX', unifiedInbox: false,
+    accounts, activeAccountId: 'studio', activeMailbox: 'INBOX', unifiedInbox: false, unifiedGroup: null,
     mailboxes, emails: [], localEmails: [], connectionStatus: 'connected',
     connectionError: null, connectionErrorType: null, suspectEmptyServerData: null,
     loading: false, loadingMore: false, totalEmails: 0, viewMode: 'all', folderStatus: {},
     activateAccount, setUnifiedInbox,
   });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); useViewStore.setState({ activeViewId: null }); });
 const switcher = () => screen.getByRole('button', { name: new RegExp(t('sidebar.switchAccount')) });
 const openChooser = () => { switcher().focus(); fireEvent.click(switcher()); return screen.getByRole('dialog', { name: t('workspace.accounts') }); };
 
@@ -155,16 +157,127 @@ describe('Sidebar layouts', () => {
     expect(screen.getAllByRole('button', { name: t('sidebar.enterPassword') })).toHaveLength(1);
   });
 
-  it.each(['stacked', 'split', 'switcher'])('clears folder search when the account changes in %s', layout => {
+  it.each(['stacked', 'split', 'switcher', 'nested'])('clears folder search when the account changes in %s', layout => {
     useSettingsStore.setState({ sidebarLayout: layout });
     render(<Sidebar />);
     const search = screen.getByRole('searchbox', { name: t('sidebar.findFolder') });
     fireEvent.change(search, { target: { value: 'Project 11' } });
     act(() => useMailStore.setState({ activeAccountId: 'personal', mailboxes: [{ name: 'INBOX', path: 'INBOX' }] }));
-    expect(screen.queryByRole('searchbox', { name: t('sidebar.findFolder') })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }).value).toBe('');
     expect(screen.getByTestId('folder-row').dataset.path).toBe('INBOX');
   });
 
+
+  describe('folders under the account', () => {
+    const selector = () => screen.getByTestId('folder-selector');
+    const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const row = name => screen.getByRole('button', { name: new RegExp(`^${name}`) }).closest('.sidebar-account-row');
+
+    it('saves the layout through the store', () => {
+      useSettingsStore.getState().setSidebarLayout('nested');
+      expect(useSettingsStore.getState().sidebarLayout).toBe('nested');
+    });
+
+    it('opens the folder selector right below the selected account, with no Folders section', () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      render(<Sidebar />);
+      const list = screen.getByTestId('sidebar-account-list');
+      expect(list.contains(selector())).toBe(true);
+      expect(screen.getAllByTestId('folder-selector')).toHaveLength(1);
+      expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
+      expect(before(row('Design studio'), selector())).toBe(true);
+      expect(before(selector(), row('Personal'))).toBe(true);
+      expect(within(selector()).getByRole('group', { name: t('sidebar.mailSource') })).toBeTruthy();
+      expect(within(selector()).getByRole('searchbox', { name: t('sidebar.findFolder') })).toBeTruthy();
+      expect(within(selector()).getByText('Project 11')).toBeTruthy();
+    });
+
+    it('puts New folder on the selected account row', () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      render(<Sidebar />);
+      const button = screen.getByTestId('new-folder-btn');
+      expect(row('Design studio').contains(button)).toBe(true);
+      expect(row('Personal').querySelector('[data-testid="new-folder-btn"]')).toBeNull();
+    });
+
+    it('moves under the next account picked', () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      render(<Sidebar />);
+      act(() => useMailStore.setState({ activeAccountId: 'personal', mailboxes: [{ name: 'INBOX', path: 'INBOX' }] }));
+      expect(before(row('Personal'), selector())).toBe(true);
+      expect(before(row('Design studio'), selector())).toBe(true);
+      expect(row('Personal').querySelector('[data-testid="new-folder-btn"]')).toBeTruthy();
+      expect(within(selector()).getByTestId('folder-row').dataset.path).toBe('INBOX');
+    });
+
+    it('keeps a picked account under the pointer while the folders above it close', () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      const { container } = render(<Sidebar />);
+      const scroller = container.querySelector('.sidebar-navigation-scroll');
+      Object.defineProperty(scroller, 'scrollTop', { value: 1000, writable: true, configurable: true });
+      const wrapper = row('Personal').parentElement;
+      let top = 600;
+      wrapper.getBoundingClientRect = () => ({ top, bottom: top + 40, left: 0, right: 256, height: 40, width: 256 });
+      fireEvent.click(screen.getByRole('button', { name: 'Personal, personal@example.com' }));
+      // Studio's folder list above Personal closes: Personal would jump 480px up.
+      top = 120;
+      act(() => useMailStore.setState({ activeAccountId: 'personal', mailboxes: [{ name: 'INBOX', path: 'INBOX' }] }));
+      expect(scroller.scrollTop).toBe(520);
+    });
+
+    it('opens the All Inboxes folders below the All Inboxes row', () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
+      render(<Sidebar />);
+      expect(before(screen.getByTestId('all-inboxes-btn'), selector())).toBe(true);
+      expect(before(selector(), row('Design studio'))).toBe(true);
+      expect(within(selector()).getByText(t('sidebar.inbox'))).toBeTruthy();
+      expect(screen.queryByTestId('new-folder-btn')).toBeNull();
+    });
+
+    it("opens a group inbox's folders below that group's header", () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested', accountGroups: { studio: 'Work', personal: 'Work' } });
+      useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' });
+      render(<Sidebar />);
+      const group = screen.getByRole('group', { name: 'Work' });
+      expect(group.contains(selector())).toBe(true);
+      expect(before(selector(), row('Design studio'))).toBe(true);
+      expect(before(screen.getByTestId('all-inboxes-btn'), selector())).toBe(true);
+      expect(screen.getAllByTestId('folder-selector')).toHaveLength(1);
+    });
+
+    it("keeps the selector and New folder under the header when the active account's group is collapsed", () => {
+      useSettingsStore.setState({ sidebarLayout: 'nested', accountGroups: { studio: 'Work' }, collapsedAccountGroups: { Work: true } });
+      render(<Sidebar />);
+      const group = screen.getByRole('group', { name: 'Work' });
+      expect(group.contains(selector())).toBe(true);
+      expect(screen.queryByRole('button', { name: /^Design studio/ })).toBeNull();
+      expect(within(selector()).getByTestId('new-folder-btn')).toBeTruthy();
+      expect(screen.getAllByTestId('new-folder-btn')).toHaveLength(1);
+    });
+
+    it.each([
+      ['an account', {}, {}],
+      ['All Inboxes', {}, { unifiedInbox: true, unifiedFolder: 'INBOX' }],
+      ['a group inbox', { accountGroups: { studio: 'Work', personal: 'Work' } }, { unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' }],
+    ])('closes the folders while a view is open and reopens them in the same source for %s', (_name, settings, mail) => {
+      useSettingsStore.setState({ sidebarLayout: 'nested', ...settings });
+      useMailStore.setState({ viewMode: 'server', ...mail });
+      useViewStore.setState({ activeViewId: 'view-1' });
+      render(<Sidebar />);
+      expect(screen.queryByTestId('folder-selector')).toBeNull();
+      expect(screen.queryByTestId('new-folder-btn')).toBeNull();
+      act(() => useViewStore.setState({ activeViewId: null }));
+      const source = within(selector()).getByRole('group', { name: t('sidebar.mailSource') });
+      expect(within(source).getByRole('button', { name: t('sidebar.viewServer') }).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('keeps the stacked Folders section for the other layouts', () => {
+      render(<Sidebar />);
+      expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+      expect(screen.getByTestId('sidebar-account-list').contains(selector())).toBe(false);
+    });
+  });
 
   it('finds and opens an exact folder and preserves the query while refreshing a small result list', () => {
     useSettingsStore.setState({ sidebarLayout: 'split' });
@@ -177,9 +290,32 @@ describe('Sidebar layouts', () => {
     act(() => useMailStore.setState({ mailboxes: [{ name: 'Project 11', path: 'Project 11' }] }));
     expect(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }).value).toBe('Project 11');
     act(() => useMailStore.setState({ unifiedInbox: true }));
-    expect(screen.queryByRole('searchbox', { name: t('sidebar.findFolder') })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }).value).toBe('');
     act(() => useMailStore.setState({ unifiedInbox: false, mailboxes }));
     expect(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }).value).toBe('');
+  });
+
+  it('offers folder search for an account with few folders', () => {
+    useMailStore.setState({ mailboxes: [{ name: 'INBOX', path: 'INBOX' }, { name: 'Sent', path: 'Sent', specialUse: '\\Sent' }] });
+    render(<Sidebar />);
+    fireEvent.change(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }), { target: { value: 'sen' } });
+    expect(screen.getByRole('button', { name: 'Sent' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'INBOX' })).toBeNull();
+  });
+
+  it('searches and colours the All Inboxes folders', () => {
+    useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
+    render(<Sidebar />);
+    const list = screen.getByTestId('sidebar-folder-list');
+    const inbox = within(list).getByText(t('sidebar.inbox')).closest('[role="button"]');
+    expect(inbox.querySelector('svg').style.color).not.toBe('');
+    const trash = within(list).getByText(t('settings.storage.trash')).closest('[role="button"]');
+    expect(trash.querySelector('svg').style.color).not.toBe(inbox.querySelector('svg').style.color);
+    fireEvent.change(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }), { target: { value: t('settings.storage.trash') } });
+    expect(within(list).getByText(t('settings.storage.trash'))).toBeTruthy();
+    expect(within(list).queryByText(t('sidebar.inbox'))).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: t('sidebar.findFolder') }), { target: { value: 'zzz' } });
+    expect(within(list).getByRole('status').textContent).toBe(t('sidebar.noFoldersFound'));
   });
 
   it('keeps backup actions separate in the chooser and closes before opening backup settings', () => {
@@ -235,7 +371,7 @@ describe('Sidebar layouts', () => {
     useSettingsStore.setState({ sidebarCollapsed: collapsed });
     render(<Sidebar />);
     fireEvent.click(screen.getByRole('button', { name: t('bugReport.joinDiscord') }));
-    expect(openInBrowser).toHaveBeenCalledWith('https://discord.gg/gECE37RpD');
+    expect(openInBrowser).toHaveBeenCalledWith('https://discord.gg/3GB62ethD8');
     fireEvent.click(screen.getByRole('button', { name: t('bugReport.followX') }));
     expect(openInBrowser).toHaveBeenCalledWith('https://x.com/GraphicMeat');
   });

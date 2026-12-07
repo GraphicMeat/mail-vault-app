@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Risoluzione dei problemi — MailVault FAQ</title>
-  <meta name="description" content="Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux e una cartella aggiunta sul server che non compare ancora.">
+  <meta name="description" content="Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux, una cartella aggiunta sul server che non compare ancora e Outlook.com che rifiuta IMAP.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/it/faq/troubleshooting.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,8 +13,8 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mailvaultapp.com/it/faq/troubleshooting.html">
   <meta property="og:title" content="Risoluzione dei problemi — MailVault FAQ">
-  <meta property="og:description" content="Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux e una cartella aggiunta sul server che non compare ancora.">
-  <meta property="og:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un'anteprima dell'app.">
+  <meta property="og:description" content="Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux, una cartella aggiunta sul server che non compare ancora e Outlook.com che rifiuta IMAP.">
+  <meta property="og:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un&#39;anteprima dell&#39;app.">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -24,8 +24,8 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Risoluzione dei problemi — MailVault FAQ">
-  <meta name="twitter:description" content="Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux e una cartella aggiunta sul server che non compare ancora.">
-  <meta name="twitter:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un'anteprima dell'app.">
+  <meta name="twitter:description" content="Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux, una cartella aggiunta sul server che non compare ancora e Outlook.com che rifiuta IMAP.">
+  <meta name="twitter:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un&#39;anteprima dell&#39;app.">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
 
@@ -86,6 +86,14 @@
         "@type": "Answer",
         "text": "Quando una connessione a un server di posta non riesce in un modo che fa pensare alla rete, MailVault controlla da solo internet e mostra Nessuna connessione a internet solo se non risponde nulla. La tua posta resta leggibile da questo computer, la sincronizzazione in background si mette in pausa e il banner sparisce da solo appena il controllo riesce. Prima il controllo interrogava tre server DNS pubblici solo sulla porta DNS, che molte reti aziendali, VPN e provider internet bloccano. Ora prova quei server anche sulla porta 443 e i tuoi server di posta, e basta che uno risponda perché tu sia online; i server di posta su questo computer o sulla tua rete locale, come Proton Mail Bridge, sono esclusi. Se internet funziona ma un firewall o una VPN blocca la porta usata da un server di posta, MailVault non dice che internet non c'è: indica il server e la porta che non hanno risposto, per esempio imap.example.com, porta 993, così il tuo reparto IT può consentirla. Qualunque cosa dica il banner, aprire o eliminare un messaggio funziona comunque."
       }
+    },
+    {
+      "@type": "Question",
+      "name": "MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Outlook.com, Hotmail e Live.com hanno un’impostazione web, Consenti a dispositivi e app di usare IMAP. Se è disattivata, Microsoft accetta il tuo accesso e l’autorizzazione IMAP richiesta da MailVault, poi il suo server IMAP rifiuta la connessione con User is authenticated but not connected. La password è giusta e MailVault funziona. Per risolvere, apri Outlook sul web, vai su Impostazioni, Posta, Inoltro e IMAP, attiva Consenti a dispositivi e app di usare IMAP in POP e IMAP e fai clic su Salva. Il link diretto è https://outlook.live.com/mail/options/mail/forwarding. Poi riprova in MailVault. Conta per un account Outlook.com che si collega tramite IMAP, che è l’impostazione predefinita: uno aggiunto con Connetti tramite su IMAP, o uno passato da Microsoft Graph a IMAP in Impostazioni, Account, Connessione. Un cambio rifiutato non modifica nulla e l’account resta su Microsoft Graph. Gli account su Microsoft Graph non richiedono questa impostazione."
+      }
     }
   ]
 }
@@ -129,8 +137,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/troubleshooting.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/troubleshooting.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Vai al contenuto</a>
@@ -138,7 +147,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/it/" aria-label="Pagina iniziale di MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">di Graphic Meat</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/it/" aria-label="Pagina iniziale di MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">di Graphic Meat</a></div>
 <nav class="mv-navlinks" aria-label="Navigazione principale"><a href="/it/features.html">Funzioni</a><a href="/it/pricing.html">Prezzi</a><a href="/it/faq.html" aria-current="true">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -179,7 +188,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Argomenti di aiuto</summary><nav aria-label="Argomenti del centro assistenza"><a href="/it/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Aiuto di MailVault</a><a href="/it/faq/getting-started.html">Per iniziare</a><a href="/it/faq/storage-and-vault.html">Archiviazione e il tuo vault</a><a href="/it/faq/providers.html">Provider di posta</a><a href="/it/faq/backup-and-restore.html">Backup e ripristino</a><a href="/it/faq/explorer-and-insights.html">Explorer e Statistiche</a><a href="/it/faq/scheduled-send.html">Invio programmato</a><a href="/it/faq/premium.html">Gratuito e Premium</a><a href="/it/faq/your-questions.html">Le tue domande</a><a href="/it/faq/troubleshooting.html" aria-current="page">Risoluzione dei problemi</a><a href="/it/docs.html#guides" class="mv-help-divider">Guide pratiche</a><a href="/it/docs.html#articles">Articoli</a><a href="/it/features.html">Riferimento delle funzioni</a><a href="/changelog.html">Note di rilascio</a></nav><div class="mv-help-version"><div>Versione <span translate="no">2.25.0</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="Percorso di navigazione" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -192,13 +201,13 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">Risoluzione dei problemi</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux e una cartella aggiunta sul server che non compare ancora.</p>
+      <h1 class="text-4xl font-bold mb-2">Risoluzione dei problemi</h1><!-- help-intro:start --><form class="mv-help-search" action="/it/docs.html" method="get" role="search"><label for="help-q">Cerca nella documentazione, nelle FAQ e negli articoli</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Cerca in tutte le guide e risposte" required><button type="submit">Ricerca</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>In questa pagina</summary><ul><li><a href="#help-section-1">Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?</a></li><li><a href="#help-section-2">Perché su Linux il correttore ortografico non sottolinea niente?</a></li><li><a href="#help-section-3">Ho aggiunto una cartella sul server — quando la mostra MailVault?</a></li><li><a href="#help-section-4">MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?</a></li><li><a href="#help-section-5">MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?</a></li></ul></details><!-- help-contents:end -->
+      <p class="text-slate-500 dark:text-slate-400 mb-10">Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux, una cartella aggiunta sul server che non compare ancora e Outlook.com che rifiuta IMAP.</p>
 
       <div class="space-y-4">
 
         <article id="gmail-bandwidth-limits" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 Google limita la quantità di dati di posta che un singolo account Gmail o Google Workspace può trasferire al giorno. I limiti valgono per l'account, non per l'app — Apple Mail, il tuo telefono e MailVault attingono tutti allo stesso budget giornaliero.
@@ -244,7 +253,7 @@
         </article>
 
         <article id="linux-spellcheck-dictionary" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">Perché su Linux il correttore ortografico non sottolinea niente?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">Perché su Linux il correttore ortografico non sottolinea niente?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 Perché sulla macchina non c'è nessun dizionario ortografico. macOS e Windows ne includono uno con il sistema; su Linux il dizionario arriva dalla tua distribuzione, e un'installazione desktop minima spesso non ne ha nessuno. MailVault controlla l'ortografia tramite WebKitGTK, che cerca le parole attraverso enchant e hunspell — quindi può sottolineare solo quando è installato un dizionario hunspell.
@@ -269,7 +278,7 @@
         </article>
 
         <article id="folder-list-refresh" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">Ho aggiunto una cartella sul server &mdash; quando la mostra MailVault?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">Ho aggiunto una cartella sul server &mdash; quando la mostra MailVault?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>Entro dieci minuti.</strong> MailVault conserva su disco una copia dell'elenco delle cartelle, così la barra laterale si riempie appena apri un account, e rilegge l'elenco dal server al massimo una volta ogni dieci minuti. Crea, rinomina o elimina una cartella nella webmail o in un altro client email e MailVault rileverà la modifica alla successiva apertura dell'account o quando fai clic su una cartella nella barra laterale &mdash; dopo che sono trascorsi dieci minuti.
@@ -287,7 +296,7 @@
         </article>
 
         <article id="no-internet-connection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>Cosa fa comparire il banner.</strong> Quando una connessione a un server di posta non riesce in un modo che fa pensare alla rete, MailVault controlla da solo internet e mostra <strong>Nessuna connessione a internet</strong> solo se non risponde nulla. Finché il banner è visibile, la tua posta è ancora lì: MailVault mostra ciò che è già salvato su questo computer, mette in pausa la sincronizzazione in background e toglie il banner da solo appena il controllo riesce. <strong>Controlla di nuovo</strong> esegue subito il controllo.
@@ -300,6 +309,32 @@
               </p>
               <p>
                 <strong>Nulla di ciò che chiedi viene bloccato.</strong> Qualunque cosa dica il banner, aprire o eliminare un messaggio funziona comunque, perché una diagnosi sbagliata non deve mai chiuderti fuori dalla tua posta.
+              </p>
+            </div>
+        </article>
+
+        <article id="outlook-imap-not-connected" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?</h2>
+            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+              <p>
+                <strong>Che cosa significa.</strong> Outlook.com, Hotmail e Live.com hanno un’impostazione web, <strong>Consenti a dispositivi e app di usare IMAP</strong>. Se è disattivata, Microsoft accetta il tuo accesso e l’autorizzazione IMAP richiesta da MailVault, poi il suo server IMAP rifiuta la connessione con questo messaggio: <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">User is authenticated but not connected.</code> La password è giusta e MailVault funziona: attivando l’impostazione il problema si risolve subito.
+              </p>
+              <p>
+                <strong>Quando succede.</strong> Solo quando un account Outlook.com si collega tramite IMAP, che è l’impostazione predefinita: quando ne aggiungi uno con <strong>Connetti tramite</strong> su <strong>IMAP</strong>, oppure quando ne passi uno da Microsoft Graph a IMAP in <strong>Impostazioni &rarr; Account &rarr; Connessione &rarr; Connetti tramite</strong> con <strong>Cambia e accedi di nuovo</strong>. Un cambio rifiutato non modifica nulla: l’account resta su Microsoft Graph e MailVault mostra questi passaggi e un link all’impostazione.
+              </p>
+              <p class="font-medium text-slate-700 dark:text-slate-300">Attivare IMAP in Outlook.com:</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>Apri <a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook sul web &rarr; Impostazioni &rarr; Posta &rarr; Inoltro e IMAP</a> con lo stesso account Microsoft.</li>
+                <li>In <strong>POP e IMAP</strong>, attiva <strong>Consenti a dispositivi e app di usare IMAP</strong>.</li>
+                <li>Fai clic su <strong>Salva</strong>.</li>
+                <li>Tornato in MailVault, aggiungi di nuovo l’account oppure scegli ancora <strong>Cambia e accedi di nuovo</strong>.</li>
+              </ol>
+              <figure>
+                <a data-help-image="" aria-haspopup="dialog" href="/assets/help/outlook-imap-setting.webp"><img src="/assets/help/outlook-imap-setting.webp" alt="Impostazioni di Outlook.com, sezione POP e IMAP, con Consenti a dispositivi e app di usare IMAP attivato" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1210" height="250" loading="lazy" decoding="async"></a>
+                <figcaption class="text-sm mt-2">L’impostazione in Outlook.com, attivata.</figcaption>
+              </figure>
+              <p>
+                <strong>Microsoft Graph non richiede questa impostazione.</strong> Un account Outlook.com collegato tramite Microsoft Graph non la usa. Se preferisci Graph, scegli <strong>Microsoft Graph</strong> in Connetti tramite e puoi lasciarla disattivata.
               </p>
             </div>
         </article>
@@ -323,16 +358,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versione <span translate="no">2.25.0</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creazione di Graphic Meat</p><h2 id="studio-title">Conosci le persone dietro MailVault.</h2><p>Siamo Graphic Meat, uno studio indipendente che crea software utile dal 2013. MailVault è uno dei nostri prodotti. Vieni a conoscerci e scopri a cos'altro stiamo lavorando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conosci Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, lo studio dietro MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Altro da Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Trasforma le tue foto in un libro pronto per la stampa.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Uno spazio di lavoro locale per note e codice.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Sposta la tua email presso un nuovo provider.</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/it/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/it/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>Leggi la tua posta. Conserva la tua posta.</p>
 </div>
-<nav aria-label="Esplora MailVault"><a href="/it/use-cases.html">Casi d'uso</a><a href="/it/blog.html">Blog</a><a href="/changelog.html">Novità</a><a href="/it/mentioned-in.html">Menzioni</a><a href="/it/faq.html">FAQ</a><a href="/it/docs.html">Aiuto</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Codice su GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contatta il team ↗</a>
+<nav aria-label="Esplora MailVault"><a href="/it/use-cases.html">Casi d'uso</a><a href="/it/blog.html">Blog</a><a href="/changelog.html">Novità</a><a href="/it/mentioned-in.html">Menzioni</a><a href="/it/faq.html">FAQ</a><a href="/it/docs.html">Aiuto</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Codice su GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contatta il team ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -345,6 +380,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Schermata del prodotto"><button type="button">Chiudi schermata</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

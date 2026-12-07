@@ -9,10 +9,24 @@
 //! Nothing here sends a plain `EXPUNGE` and nothing CREATEs a folder.
 
 use super::{
-    compress_uid_ranges, list_mailboxes, patient, quote_mailbox, run_checked, select_mailbox, uid_search_to_tag,
+    compress_uid_ranges, patient, quote_mailbox, run_checked, select_mailbox, uid_search_to_tag,
     uids_of, ImapSession, MailboxInfo,
 };
-use crate::abd::ops::Caps;
+
+/// What the server can do for the job (`abd::ops::Caps`). Defined here, below
+/// the job, because the IMAP probe builds it; Graph and JMAP answer fixed
+/// values.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Caps {
+    pub uidplus: bool,
+    pub move_cmd: bool,
+    pub gmail_ext: bool,
+}
+
+/// The marker a raw IMAP command puts in its error when the SELECT it ran
+/// under reports another UIDVALIDITY than the job expected
+/// (`abd::ops::VALIDITY_CHANGED`).
+pub const VALIDITY_CHANGED: &str = "ABD_VALIDITY_CHANGED";
 
 // ── Capability probe ─────────────────────────────────────────────────────────
 
@@ -49,7 +63,7 @@ pub fn resolve_trash(boxes: &[MailboxInfo]) -> Option<String> {
     if let Some(b) = boxes.iter().filter(usable).find(|b| has_attr(&b.flags, "Trash")) {
         return Some(b.path.clone());
     }
-    for cand in ["Trash", "Deleted Items", "Deleted", "[Gmail]/Trash"] {
+    for cand in super::TRASH_CANDIDATES {
         if let Some(b) = boxes.iter().filter(usable).find(|b| b.path.eq_ignore_ascii_case(cand)) {
             return Some(b.path.clone());
         }
@@ -67,11 +81,6 @@ pub fn resolve_trash(boxes: &[MailboxInfo]) -> Option<String> {
         }
     }
     None
-}
-
-/// The Trash folder's path. Never CREATEs one.
-pub async fn find_trash(session: &mut ImapSession) -> Result<Option<String>, String> {
-    Ok(resolve_trash(&list_mailboxes(session).await?))
 }
 
 // ── Reading ──────────────────────────────────────────────────────────────────
@@ -317,11 +326,23 @@ pub async fn message_ids(
     mailbox: &str,
     uids: &[u32],
 ) -> Result<Vec<(u32, Option<String>)>, String> {
-    let mut out: Vec<(u32, Option<String>)> = Vec::with_capacity(uids.len());
     if uids.is_empty() {
-        return Ok(out);
+        return Ok(Vec::new());
     }
-    select_mailbox(session, mailbox).await?;
+    Ok(message_ids_in_generation(session, mailbox, uids).await?.1)
+}
+
+/// `message_ids`, with the UIDVALIDITY of the very SELECT its FETCH ran
+/// under: the uids answered (and the ones not answered) belong to that
+/// generation, and only to it. A generation read by an earlier SELECT says
+/// nothing about this answer; the folder may have been recreated in between.
+pub async fn message_ids_in_generation(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uids: &[u32],
+) -> Result<(Option<u32>, Vec<(u32, Option<String>)>), String> {
+    let mut out: Vec<(u32, Option<String>)> = Vec::with_capacity(uids.len());
+    let validity = select_mailbox(session, mailbox).await?.uid_validity;
     for chunk in uids.chunks(500) {
         let command = format!("UID FETCH {} (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])", compress_uid_ranges(chunk));
         let mut nameless = 0usize;
@@ -342,7 +363,7 @@ pub async fn message_ids(
             ));
         }
     }
-    Ok(out)
+    Ok((validity, out))
 }
 
 /// The uids in `mailbox` whose Message-ID is exactly `message_id`. The server's
@@ -384,12 +405,52 @@ pub struct RawMessage {
 /// still archived. `Ok(None)` only when the server answered OK and no longer
 /// holds the uid (proved by a tag-checked search); an OK reply with no body for
 /// a uid that is still there is an error.
-pub async fn fetch_raw(session: &mut ImapSession, mailbox: &str, uid: u32) -> Result<Option<RawMessage>, String> {
-    select_mailbox(session, mailbox).await?;
-    let rows = fetch_to_tag(session, format!("UID FETCH {} (UID FLAGS INTERNALDATE BODY.PEEK[])", uid)).await?;
+pub async fn fetch_raw(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uid: u32,
+) -> Result<Option<RawMessage>, String> {
+    fetch_raw_checked(session, mailbox, uid, None, None).await
+}
+
+/// Read the original selected message on the SELECT that grants its UID
+/// meaning. Used before a worker replaces a vault file or captures a bin copy.
+pub async fn fetch_raw_identified(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uid: u32,
+    validity: u32,
+    message_id: Option<&str>,
+) -> Result<Option<RawMessage>, String> {
+    fetch_raw_checked(session, mailbox, uid, Some(validity), message_id).await
+}
+
+async fn fetch_raw_checked(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uid: u32,
+    validity: Option<u32>,
+    message_id: Option<&str>,
+) -> Result<Option<RawMessage>, String> {
+    let selected = select_mailbox(session, mailbox).await?;
+    check_validity(mailbox, selected.uid_validity, validity)?;
+    let rows = fetch_to_tag(
+        session,
+        format!("UID FETCH {} (UID FLAGS INTERNALDATE BODY.PEEK[])", uid),
+    )
+    .await?;
     match rows.into_iter().find(|f| f.uid == Some(uid)) {
         Some(f) => {
-            let raw = f.body.ok_or_else(|| format!("No body in FETCH response for UID {}", uid))?;
+            let raw = f
+                .body
+                .ok_or_else(|| format!("No body in FETCH response for UID {}", uid))?;
+            if let Some(expected) = message_id {
+                if crate::maildir::message_id_in(&raw).as_deref()
+                    != Some(crate::maildir::normalize_message_id(expected).as_str())
+                {
+                    return Err("errors.bulkIdentityChanged".into());
+                }
+            }
             Ok(Some(RawMessage {
                 raw,
                 flags: f.flags,
@@ -399,7 +460,10 @@ pub async fn fetch_raw(session: &mut ImapSession, mailbox: &str, uid: u32) -> Re
         None => {
             let still = patient(uid_search_to_tag(session, &format!("UID {}", uid))).await?;
             if still.contains(&uid) {
-                Err(format!("Server returned no body for UID {}, but the message is still in {}", uid, mailbox))
+                Err(format!(
+                    "Server returned no body for UID {}, but the message is still in {}",
+                    uid, mailbox
+                ))
             } else {
                 Ok(None)
             }
@@ -417,7 +481,7 @@ fn check_validity(mailbox: &str, got: Option<u32>, expect: Option<u32>) -> Resul
     match expect {
         Some(want) if got != Some(want) => Err(format!(
             "{}: UIDVALIDITY of {} is {:?}, the job expected {}; nothing was sent",
-            crate::abd::ops::VALIDITY_CHANGED,
+            VALIDITY_CHANGED,
             mailbox,
             got,
             want
@@ -548,6 +612,67 @@ pub async fn expunge_exact(
     run_checked(session, format!("UID EXPUNGE {}", set), "UID EXPUNGE").await
 }
 
+/// Where a Gmail permanent delete of `mailbox` has to go, from the account's
+/// LIST: `None` when an expunge in `mailbox` itself is final (it is the
+/// declared `\Trash` or `\Junk`), else the declared `\Trash` to move through.
+/// Only a DECLARED role counts (Gmail declares SPECIAL-USE; its folder names
+/// are localized, "[Google Mail]/Bin"), and a Trash that is not declared is an
+/// error, never a guess and never a CREATE.
+fn gmail_purge_route(boxes: &[MailboxInfo], mailbox: &str) -> Result<Option<String>, String> {
+    let declared = |role: &str| boxes.iter().filter(|b| !b.noselect).find(|b| has_attr(&b.flags, role)).map(|b| b.path.clone());
+    let is = |path: &Option<String>| path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(mailbox));
+    let trash = declared("Trash");
+    if is(&trash) || is(&declared("Junk")) {
+        return Ok(None);
+    }
+    trash.map(Some).ok_or_else(|| "Gmail declares no \\Trash folder: refusing a permanent delete that would only remove a label".to_string())
+}
+
+/// Delete exactly `uids` of `mailbox` for good, on any server.
+///
+/// Anywhere but Gmail this is `expunge_exact`. On Gmail (`caps.gmail_ext`) an
+/// expunge in a label folder only takes that label off, and one in All Mail
+/// archives: the message survives in All Mail and the next sync brings it
+/// back. So outside Trash and Spam the uids are `UID MOVE`d to the declared
+/// `\Trash` (which takes every label copy and the All Mail copy out with them)
+/// and then exactly the COPYUID destination uids are expunged there, under
+/// the destination's own UIDVALIDITY. In Trash or Spam the expunge in place is
+/// final, as everywhere else.
+///
+/// `expect_validity` binds the source uids as in `expunge_exact`. A move the
+/// server reports no COPYUID for is an error: the copies left Gmail's labels
+/// but cannot be named in Trash (Gmail purges Trash after 30 days).
+pub async fn purge_exact(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uids: &[u32],
+    caps: Caps,
+    expect_validity: Option<u32>,
+) -> Result<(), String> {
+    if uids.is_empty() {
+        return Ok(());
+    }
+    if !caps.gmail_ext {
+        return expunge_exact(session, mailbox, uids, caps.uidplus, expect_validity).await;
+    }
+    if !caps.uidplus {
+        return Err("UIDPLUS is required for an exact expunge; refusing to expunge".to_string());
+    }
+    let boxes = super::list_mailboxes(session).await?;
+    let Some(trash) = gmail_purge_route(&boxes, mailbox)? else {
+        return expunge_exact(session, mailbox, uids, true, expect_validity).await;
+    };
+    tracing::info!("[purge] Gmail: {} uid(s) of '{}' go through '{}'", uids.len(), mailbox, trash);
+    let copied = move_uids_scoped(session, mailbox, &trash, uids, caps.move_cmd, true, expect_validity).await?;
+    let Some(cu) = copied.filter(|c| !c.src.is_empty() && c.src.len() == c.dst.len()) else {
+        return Err(format!("Gmail moved {} message(s) to '{}' without COPYUID: left in Trash", uids.len(), trash));
+    };
+    let mut dst: Vec<u32> = cu.src.iter().zip(&cu.dst).filter(|(s, _)| uids.contains(s)).map(|(_, d)| *d).collect();
+    dst.sort_unstable();
+    dst.dedup();
+    expunge_exact(session, &trash, &dst, true, cu.validity).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,6 +718,25 @@ mod tests {
     fn an_unselectable_trash_is_skipped() {
         let boxes = vec![mb("Trash", "/", &["Trash", "NoSelect"], true)];
         assert_eq!(resolve_trash(&boxes), None);
+    }
+
+    #[test]
+    fn a_gmail_purge_goes_through_the_declared_trash_unless_it_is_already_final() {
+        let boxes = vec![
+            mb("INBOX", "/", &[], false),
+            mb("[Google Mail]/All Mail", "/", &["All"], false),
+            mb("[Google Mail]/Bin", "/", &["Trash"], false),
+            mb("[Google Mail]/Spam", "/", &["Junk"], false),
+            mb("Trash", "/", &[], false),
+        ];
+        let bin = Some("[Google Mail]/Bin".to_string());
+        assert_eq!(gmail_purge_route(&boxes, "INBOX"), Ok(bin.clone()));
+        assert_eq!(gmail_purge_route(&boxes, "[Google Mail]/All Mail"), Ok(bin.clone()));
+        assert_eq!(gmail_purge_route(&boxes, "Trash"), Ok(bin), "a user folder named Trash is a label");
+        assert_eq!(gmail_purge_route(&boxes, "[Google Mail]/Bin"), Ok(None));
+        assert_eq!(gmail_purge_route(&boxes, "[Google Mail]/Spam"), Ok(None));
+        let undeclared = vec![mb("INBOX", "/", &[], false), mb("[Gmail]/Trash", "/", &[], false)];
+        assert!(gmail_purge_route(&undeclared, "INBOX").is_err(), "never a guessed Trash");
     }
 
     #[test]

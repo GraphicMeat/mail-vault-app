@@ -14,12 +14,16 @@
 //! `snapshotExpired`, `invalidCursor`, `snapshotStale` (the last carrying
 //! its own `coverage`) becomes `{"ok": false, "error": {...}}`, the same
 //! pattern `search_index_destroy` already uses.
+//!
+//! The dotted `insights.*` methods (the aggregation the app's Insights
+//! workspace renders) fall through to `handlers::insights_aggregate`, which
+//! pages these same snapshots in-process.
 
 use crate::custody;
 use crate::handlers::common::{blocking, opt_str_arg, str_arg, vault_root, vec_arg};
 use crate::insights;
 use crate::ipc::RpcResponse;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -87,31 +91,45 @@ pub(crate) fn begin_snapshot(state: &Arc<DaemonState>, account_ids: &[String]) -
         Err(_) => return err(insights::error("vaultUnavailable")),
     };
     let gen_fn = || custody::generation(&state);
-    let rows = |account: &str| -> Result<Vec<(String, Value)>, String> {
-        custody::with_conn(&state, |c| mailvault_core::custody::entries::entries_for_account(c, account))
-    };
-    // Only the reads hold the one custody connection; the JSON is parsed after
-    // it is released, so snapshots of other accounts (and sync) are not queued
-    // behind parsing a big mailbox.
+    let rows = |account: &str| -> Result<Vec<(String, Value)>, String> { custody::read_account_entries(&state, account) };
+    // A folder's rows a page per hold, parsed after it is released, so sync
+    // and every other request are not queued behind a big mailbox.
     let headers = |account: &str| -> Result<(Option<Value>, Vec<(String, Value)>), String> {
-        let (list, blobs) = custody::with_conn(&state, |c| {
-            use mailvault_core::custody::cache;
-            let list = cache::load_mailboxes(c, account)?;
-            let mut blobs = Vec::new();
-            for (_, mailbox) in cache::mailboxes_with_headers(c, Some(account))? {
-                let Some(blob) = cache::load_headers(c, account, &mailbox, None, cache::HeaderOrder::Date)? else { continue };
-                blobs.push((mailbox, blob));
-            }
-            Ok((list, blobs))
-        })?;
+        use mailvault_core::custody::cache;
+        let (list, mailboxes) =
+            custody::with_conn(&state, |c| Ok((cache::load_mailboxes(c, account)?, cache::mailboxes_with_headers(c, Some(account))?)))?;
         let list = list.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
-        let out = blobs
-            .into_iter()
-            .map(|(mailbox, blob)| serde_json::from_str::<Value>(&blob).map(|v| (mailbox, v)).map_err(|e| e.to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::new();
+        for (_, mailbox) in mailboxes {
+            let Some(headers) = custody::load_headers(&state, account, &mailbox, cache::HeaderOrder::Date)? else { continue };
+            out.push((mailbox, headers));
+        }
         Ok((list, out))
     };
     match state.insights.begin_at(&root, &rows, &headers, &configured, &account_ids, &gen_fn) {
+        Ok(v) => ok(v),
+        Err(e) => err(e),
+    }
+}
+
+/// `insights_read_page`'s body, also run in-process by `insights.build`
+/// (`handlers::insights_aggregate`), which pages the snapshot the same way
+/// the app used to.
+pub(crate) fn read_page(state: &Arc<DaemonState>, snapshot_id: &str, cursor: Option<&str>) -> Value {
+    let configured = match configured_account_ids(&state.app_dir) {
+        Ok(c) => c,
+        Err(_) => return err(insights::error("accountConfigurationUnavailable")),
+    };
+    let root = match vault_root(state) {
+        Ok(r) => r,
+        Err(_) => return err(insights::error("vaultUnavailable")),
+    };
+    if let Err(e) = state.insights.validate_context(snapshot_id, &root, &configured) {
+        state.insights.release(snapshot_id);
+        return err(e);
+    }
+    let gen_fn = || custody::generation(state);
+    match state.insights.read(snapshot_id, cursor, &gen_fn) {
         Ok(v) => ok(v),
         Err(e) => err(e),
     }
@@ -131,25 +149,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let snapshot_id = req!(str_arg(&id, params, "snapshotId"));
             let cursor = opt_str_arg(params, "cursor");
             let state = Arc::clone(state);
-            let result = blocking(move || -> Value {
-                let configured = match configured_account_ids(&state.app_dir) {
-                    Ok(c) => c,
-                    Err(_) => return err(insights::error("accountConfigurationUnavailable")),
-                };
-                let root = match vault_root(&state) {
-                    Ok(r) => r,
-                    Err(_) => return err(insights::error("vaultUnavailable")),
-                };
-                if let Err(e) = state.insights.validate_context(&snapshot_id, &root, &configured) {
-                    state.insights.release(&snapshot_id);
-                    return err(e);
-                }
-                let gen_fn = || custody::generation(&state);
-                match state.insights.read(&snapshot_id, cursor.as_deref(), &gen_fn) {
-                    Ok(v) => ok(v),
-                    Err(e) => err(e),
-                }
-            })
+            let result = blocking(move || read_page(&state, &snapshot_id, cursor.as_deref()))
             .await
             .unwrap_or_else(|_| err(insights::error("snapshotUnavailable")));
             RpcResponse::success(id, result)
@@ -165,14 +165,16 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             .unwrap_or_else(|_| err(insights::error("snapshotUnavailable")));
             RpcResponse::success(id, result)
         }
-        _ => return None,
+        // The dotted `insights.*` methods: the aggregation built from these
+        // snapshots (phase 1 row 23).
+        _ => return crate::handlers::insights_aggregate::route(state, method, params, id).await,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::handle_request_for_test;
+    use crate::test_support::handle_request_for_test;
 
     fn st(mail_dir_ok: bool) -> (tempfile::TempDir, std::path::PathBuf, Arc<DaemonState>) {
         let vault = tempfile::tempdir().unwrap();

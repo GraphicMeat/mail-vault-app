@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Hourglass } from 'lucide-react';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
-import { useViewStore } from '../stores/viewStore';
-import { onProgress } from '../services/searchIndex';
+import { scheduleViewCountsRefresh, useViewStore } from '../stores/viewStore';
+import { onProgress, onRowsChanged } from '../services/searchIndex';
 import { useT } from '../i18n/index.js';
 
 /**
@@ -36,8 +36,21 @@ export function ViewsReindexNotice() {
       if (!status?.firstPassDone) return;
       shownThisRun.current = false;
       const views = useViewStore.getState();
-      if (views.activeViewId && views.unavailableReason === 'building') void views.openView(views.activeViewId);
+      // Not only a rebuild: a view opened before the index after a relaunch
+      // came back "unavailable" and waits on the same moment. `off` never ends.
+      const waiting = views.unavailableReason && views.unavailableReason !== 'off';
+      if (views.activeViewId && waiting && !views.loading) void views.openView(views.activeViewId);
     }).then((un) => { if (alive) stop = un; else un?.(); });
+    return () => { alive = false; stop?.(); };
+  }, []);
+
+  // View counts and hidden mail are asked for right after a sync, before the
+  // index holds its mail; they are asked again once it does.
+  useEffect(() => {
+    let alive = true;
+    let stop;
+    onRowsChanged(() => scheduleViewCountsRefresh())
+      .then((un) => { if (alive) stop = un; else un?.(); });
     return () => { alive = false; stop?.(); };
   }, []);
 

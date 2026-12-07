@@ -1,6 +1,6 @@
 # MailVault
 
-> MailVault is a free, private desktop email app for macOS, Windows and Linux. It reads, sends and searches mail from Gmail, Microsoft 365, Outlook.com and IMAP accounts, and keeps a copy of the messages you choose on your own computer as plain .eml files, even after you delete them from the server. There is no MailVault account and no MailVault server in the path of your mail. Premium ($4/month or $25/year) adds scheduled backups, tracker removal, Time Capsule, cleanup rules, migration, the one-step Archive & Delete and Archive, Back up & Delete (which also checks a copy on your backup drive before removing mail from the server), two whole-account jobs in Settings > Backup & Restore, Archive, back up & delete from server and Archive & delete from server (choose folders and years, every copy checked before anything leaves the server), Privacy mode (masks names, addresses and phone numbers in the app, with redacted and social image export), a check at Send for an attachment you mentioned but forgot, a reminder when a sent email gets no reply, and Hoarder, a download mode that keeps every folder's full history on the computer instead of a recent window.
+> MailVault is a free, private desktop email app for macOS, Windows and Linux. It reads, sends and searches mail from Gmail, Microsoft 365, Outlook.com, IMAP and JMAP accounts, and can keep an independent archive on your own computer in Maildir (plain .eml files) or JMAP storage (original message bytes and JSON records). Archive the messages explicitly, open saved messages and attachments, and verify a separate backup before deleting server mail; the inbox cache alone is not proof of a complete archive. There is no MailVault account and no MailVault server in the path of your mail. Premium ($4/month or $25/year) adds scheduled backups, a second backup copy on another drive or folder, tracker removal, Time Capsule, cleanup rules, migration, the one-step Archive & Delete and Archive, Back up & Delete (which also checks a copy on your backup drive before removing mail from the server), two whole-account jobs in Settings > Backup & Restore, Archive, back up & delete from server and Archive & delete from server (choose folders and years, every copy checked before anything leaves the server), Privacy mode (masks names, addresses and phone numbers in the app, with redacted and social image export), a check at Send for an attachment you mentioned but forgot, a reminder when a sent email gets no reply, and Hoarder, a download mode that keeps every folder's full history on the computer instead of a recent window.
 
 ## Product
 
@@ -12,8 +12,8 @@
 
 ## Help
 
-- [FAQ](https://mailvaultapp.com/faq.html): accounts, storage, backups, Premium, troubleshooting
-- [Setup guide](https://mailvaultapp.com/docs.html): connecting each provider
+- [Help center](https://mailvaultapp.com/docs.html): documentation, FAQ topics, setup guides and articles in one searchable directory, with localized app screenshots and videos
+- [FAQ](https://mailvaultapp.com/faq.html): accounts, storage, backups, Premium and troubleshooting, using the shared help navigation
 - [What's new](https://mailvaultapp.com/changelog.html): release notes
 
 ## Comparisons
@@ -36,13 +36,60 @@
 - [Free up space in Hotmail and Outlook.com](https://mailvaultapp.com/guides/free-up-space-hotmail-outlook-com.html): step by step, keeping a local copy before deleting
 - [Back up Outlook.com email to a Mac](https://mailvaultapp.com/guides/back-up-outlook-com-email-to-mac.html): four methods compared, and how to verify the backup
 
+- [Add your Apple Account (iCloud Mail) to MailVault](https://mailvaultapp.com/guides/add-icloud-mail-to-mailvault.html): create an app-specific password at Apple, paste it into MailVault, and fix sign-in errors
+- [Back up Gmail to EML](https://mailvaultapp.com/guides/backup-gmail-to-eml.html): individual downloads, mailbox archiving, formats, and backup verification
+- [Export Outlook to EML](https://mailvaultapp.com/guides/export-outlook-to-eml.html): new Outlook and web downloads, whole-account archiving, and PST/MSG differences
+- [Download all emails on Mac](https://mailvaultapp.com/guides/download-all-emails-mac.html): Apple Mail exports and local EML archives, with offline verification
+- [Back up email on Linux](https://mailvaultapp.com/guides/backup-email-linux.html): local EML archives, attachments, second-drive copies, and restore checks
+- [Choose a Linux email archive](https://mailvaultapp.com/guides/linux-email-archive.html): a practical checklist for retention, formats, offline access, and restore options
+
+## Choosing and using a Mac email archive
+
+- [Best Email Archive App for Mac: How to Choose](https://mailvaultapp.com/blog/best-email-archive-app-for-mac.html): Choose an email archive app for Mac by checking offline access, portable files, attachment preservation and backup options. See where MailVault fits.
+- [Offline Email Search for Mac: Find Mail Without a Connection](https://mailvaultapp.com/blog/offline-email-search-for-mac.html): Prepare a searchable local email archive on your Mac. Learn what works offline, what must be downloaded first, and how to check MailVault before you travel.
+- [Best Private Email App: 7 Privacy Features That Matter in 2026](https://mailvaultapp.com/blog/best-private-email-app.html): What makes an email app private: local storage, tracker blocking, on-device search, phishing checks and no telemetry. A checklist, and how MailVault handles each.
+- [Private Email Archive for Mac: Keep a Copy You Control](https://mailvaultapp.com/blog/private-email-archive-for-mac.html): Build a private email archive on your Mac with local message files, on-device search and a separate backup. Understand what local storage does and does not protect.
+- [How to Search Thousands of Emails Fast](https://mailvaultapp.com/blog/how-to-search-thousands-of-emails-fast.html): Find old invoices, attachments and conversations with a repeatable search workflow. Use distinctive terms, sender and date filters, and a complete local archive.
+- [Local Email Storage vs Cloud Email: Which Copy Do You Control?](https://mailvaultapp.com/blog/local-email-storage-vs-cloud-email.html): Compare local email storage and cloud mail by access, privacy, recovery and maintenance. Learn how a MailVault archive can complement your existing provider.
+- [Best Email Backup Software for Mac: Choose by Recovery](https://mailvaultapp.com/blog/best-email-backup-software-for-mac.html): Choose email backup software for Mac by testing message coverage, independent copies and recovery. Compare manual exports, Mac backups and MailVault workflows.
+
+## Everyday email workflows
+
+- [How to Organize Invoice Emails Automatically](https://mailvaultapp.com/blog/organize-invoice-emails-automatically.html): Organize invoice emails with tags and a tested Auto Tags rule. Preview matches, sort older mail, and build a monthly view without moving messages.
+- [Email Templates for Client Replies: Three Reusable Examples](https://mailvaultapp.com/blog/email-templates-for-client-replies.html): Save reusable email templates for client replies in MailVault. Try three examples, insert them into a draft, and personalize the details before sending.
+- [How to Find Emails You Haven’t Replied To](https://mailvaultapp.com/blog/find-emails-you-havent-replied-to.html): Find emails you have not replied to with MailVault’s Needs reply view. Understand its 30-day scope, check reply flags, and keep a separate follow-up list.
+
 ## Email guides and research
+
+- [What is an EML file?](https://mailvaultapp.com/blog/what-is-an-eml-file.html): what an exported message contains, how to open it, and how to verify its attachments offline
+- [How Does IMAP Work?](https://mailvaultapp.com/blog/how-does-imap-work.html): Learn how IMAP syncs email folders and read status across devices, what works offline, and when you need a separate backup.
+- [How Does SMTP Work?](https://mailvaultapp.com/blog/how-does-smtp-work.html): Follow an email from your app to the recipient’s mail server, and learn when SMTP uses ports 587, 465, and 25.
+- [How Does POP3 Work?](https://mailvaultapp.com/blog/how-does-pop3-work.html): Learn how POP3 downloads email, when copies stay on the server, and what to check before you switch email apps.
+- [IMAP vs POP3: Syncing and Downloading Email](https://mailvaultapp.com/blog/imap-vs-pop3.html): folder and read-status sync, server retention, offline access, and how to switch safely
+
+- [Does Archiving Gmail Free Up Space?](https://mailvaultapp.com/blog/does-archiving-gmail-free-up-space.html): No. Archived Gmail messages still count toward your Google storage. To free space, save a copy elsewhere, check that it opens, then delete the server copy.
+- [Do Archived Emails Count Towards Storage?](https://mailvaultapp.com/blog/do-archived-emails-count-towards-storage.html): Yes, in Gmail, Outlook.com, Yahoo Mail and iCloud Mail. Only deleting mail, or moving it to a local archive and then deleting it, frees space.
+- [How to Archive Mail in Gmail](https://mailvaultapp.com/blog/how-to-archive-mail-in-gmail.html): Archive on a computer or phone, in bulk and with filters, find archived mail in All Mail, and archive Gmail to your own computer.
+- [How to Delete Large Emails](https://mailvaultapp.com/blog/how-to-delete-large-emails.html): Find large emails by size in Gmail, Outlook.com, Yahoo Mail and Apple Mail, keep the attachments you need, delete and empty Trash.
+- [I Have Thousands of Emails. How Do I Delete Them?](https://mailvaultapp.com/blog/i-have-thousands-of-emails-how-do-i-delete-them.html): Delete by year with select-all in webmail, or archive years to your computer in MailVault and remove them from the server.
+- [How to Clear Old Emails Automatically](https://mailvaultapp.com/blog/clear-old-emails-automatically.html): A one-time clear-out, then rules: Gmail filters, Outlook Sweep and MailVault Premium Auto-Cleanup.
+- [How to Get Rid of Old Emails](https://mailvaultapp.com/blog/how-to-get-rid-of-old-emails.html): Delete, archive or export: what each option does to your inbox, your storage and your mail.
+- [Which Personal Emails Should You Keep?](https://mailvaultapp.com/blog/which-personal-emails-should-you-keep.html): Decide which personal emails are worth keeping, from meaningful conversations to useful attachments, and start a small archive you can find your way around.
+- [IMAP Works for Outlook.com and Hotmail Again, and It Is Now the Default](https://mailvaultapp.com/blog/imap-works-for-outlook-and-hotmail.html): MailVault connects Outlook.com and Hotmail over IMAP with Microsoft sign-in by default; accounts on Microsoft Graph get a one-click switch
+- [MailVault 2.24: Choose What Opens After You Delete](https://mailvaultapp.com/blog/mailvault-2-24-choose-what-opens-after-delete.html): choose the next or previous email, or the next or previous unread one, to open after a delete; it started as a Discord feature request
+- [How to Check Your Email Backup Before You Need It](https://mailvaultapp.com/blog/how-to-check-email-backup.html): Check your email backup by opening saved messages, attachments and a separate recovery copy. Learn what an offline test proves and what it cannot prove.
 
 - [Gmail third-party account changes before January 2027](https://mailvaultapp.com/blog/gmail-third-party-changes-2027.html): Gmailify, third-party Send as, and POP fetching changes; what remains supported and how to transition
 - [Email Insights: who fills your inbox](https://mailvaultapp.com/blog/email-insights-who-fills-your-inbox.html): sender map, timeline and activity views built from local headers, and how to act on them
 - [Cloud versus local email search](https://mailvaultapp.com/blog/cloud-vs-local-email-search.html): AI search availability, local index coverage, offline retrieval, and diagrams showing where processing happens
 - [Leaving an email provider safely](https://mailvaultapp.com/blog/leave-email-provider-safely.html): inventory, complete archives, attachment verification, independent backups, and testing before closing an account
 - [Phishing beyond suspicious links](https://mailvaultapp.com/blog/phishing-beyond-suspicious-links.html): calendar invitations, QR codes, attached emails, independent verification, and incident reporting
+- [How to Check an Email Link Before You Click It](https://mailvaultapp.com/blog/check-email-link-before-clicking.html): see where a link really goes, read a web address from the right end, and what the red and amber link warnings in MailVault mean
+- [Email Scams That Target Small Businesses](https://mailvaultapp.com/blog/email-scams-small-business.html): changed bank details, Reply-To on another domain, a call-back rule, and what to do after a payment
+- [Email Scams Explained for Older Adults](https://mailvaultapp.com/blog/email-scams-older-adults.html): three questions, what a warning looks like, and what to do after a click
+- [How to Protect Your Parents From Email Scams](https://mailvaultapp.com/blog/protect-parents-from-email-scams.html): a one-visit setup covering money, account security and MailVault warnings
+- [Email Scams Aimed at Freelancers and Job Seekers](https://mailvaultapp.com/blog/freelancer-email-scams.html): checking unknown clients and recruiters, and what SPF and DKIM do and do not prove
+- [Email Scams in Clubs and Charities](https://mailvaultapp.com/blog/email-scams-clubs-charities.html): the fake chair email, a payment rule for volunteers, and shared mailbox handovers
 - [Searching 50,000 emails in milliseconds](https://mailvaultapp.com/blog/search-50000-emails-in-milliseconds.html): measured search performance, SQLite FTS5, trigram indexing, and local search diagrams
 
 ## Optional
@@ -50,3 +97,5 @@
 - [Blog](https://mailvaultapp.com/blog.html)
 - [Use cases](https://mailvaultapp.com/use-cases.html)
 - [Source code](https://github.com/GraphicMeat/mail-vault-app)
+
+Released features also include a local Contacts address book with vCard import/export and merge/undo, Notes to Self, and verification-code bubbles. Fastmail JMAP setup uses an API token with Mail and Submission access. Cleanup uses local rules and Naive Bayes without an LLM download. AI writing supports configurable endpoints, but Gmail mail is processed only on this computer.

@@ -26,29 +26,60 @@
 //! network.server` was already added to `src-daemon/entitlements.plist` in
 //! Task 5.1, but whether a spawned, sandboxed child can actually bind a
 //! listening socket under inheritance has never been tested; P0.1 only
-//! proved file-access and SCM_RIGHTS inheritance). See the probe script
-//! (`scripts/probe-oauth2-loopback.py`) and the ledger.
+//! proved file-access and SCM_RIGHTS inheritance).
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::oauth2::{
-    own_google_client_available, own_google_client_id, DEFAULT_NEW_GOOGLE_CLIENT, GOOGLE_THUNDERBIRD_CLIENT_ID,
+    own_google_client_available, own_google_client_id, DEFAULT_NEW_GOOGLE_CLIENT,
+    GOOGLE_THUNDERBIRD_CLIENT_ID,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
+pub(crate) async fn route(
+    state: &Arc<DaemonState>,
+    method: &str,
+    params: &Value,
+    id: Value,
+) -> Option<RpcResponse> {
     Some(match method {
         "oauth2_auth_url" => {
-            let email = params.get("email").and_then(Value::as_str).map(str::to_owned);
-            let provider = params.get("provider").and_then(Value::as_str).map(str::to_owned);
-            let custom_client_id = params.get("customClientId").and_then(Value::as_str).map(str::to_owned);
-            let tenant_id = params.get("tenantId").and_then(Value::as_str).map(str::to_owned);
-            let use_graph = params.get("useGraph").and_then(Value::as_bool).unwrap_or(false);
+            let email = params
+                .get("email")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let provider = params
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let custom_client_id = params
+                .get("customClientId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let tenant_id = params
+                .get("tenantId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let use_graph = params
+                .get("useGraph")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             // Which Google app a NEW sign-in goes through: "thunderbird" or
             // "mailvault". Absent means the default (Thunderbird's for now).
             let google_client = params.get("googleClient").and_then(Value::as_str);
 
-            match state.oauth2.generate_auth_url(email, provider, custom_client_id, tenant_id, use_graph, google_client).await {
+            match state
+                .oauth2
+                .generate_auth_url(
+                    email,
+                    provider,
+                    custom_client_id,
+                    tenant_id,
+                    use_graph,
+                    google_client,
+                )
+                .await
+            {
                 Ok(result) => RpcResponse::success(
                     id,
                     json!({"success": true, "authUrl": result.auth_url, "state": result.state}),
@@ -71,6 +102,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             }),
         ),
 
+        // Is this address a personal Microsoft account under its own domain
+        // (so Graph transport, not IMAP)? Asked of Microsoft; a failed ask is
+        // `false`.
+        "oauth2_microsoft_personal" => {
+            let email = params.get("email").and_then(Value::as_str).unwrap_or("");
+            let personal = mailvault_core::graph::is_personal_microsoft_account(email).await;
+            RpcResponse::success(id, json!({ "personal": personal }))
+        }
+
         "oauth2_exchange" => {
             let oauth_state = match params.get("state").and_then(Value::as_str) {
                 Some(s) => s,
@@ -81,10 +121,39 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 // field on `TokenResponse` (like `email`, Track B's id_token
                 // claim, or `clientId`, the OAuth client the account must be
                 // stamped with) reaches the caller without a second edit here.
-                Ok(result) => RpcResponse::success(
-                    id,
-                    serde_json::to_value(&result).unwrap_or_else(|_| json!({"success": true})),
-                ),
+                Ok(result) => {
+                    let mut reply =
+                        serde_json::to_value(&result).unwrap_or_else(|_| json!({"success": true}));
+                    // `expectEmail`, the address the user typed: whether the
+                    // mailbox they signed into is that one, by identity
+                    // (`normalize_identity`: Gmail ignores dots and `+tags`),
+                    // never by bytes. Absent when the provider names no
+                    // address (Microsoft returns no id_token).
+                    if let (Some(expected), Some(signed_in)) = (
+                        params.get("expectEmail").and_then(Value::as_str),
+                        result.email.as_deref(),
+                    ) {
+                        use mailvault_core::notes_to_self::normalize_identity;
+                        let mut matches = normalize_identity(expected) == normalize_identity(signed_in);
+                        // After a Gmail address change Google keeps handing
+                        // apps the OLD address as the claim, while the new
+                        // one is a send-as of the same account. Ask Gmail
+                        // before calling that a wrong mailbox; a lookup that
+                        // gives no answer is left to the user (`emailMaybeAlias`).
+                        if !matches
+                            && mailvault_core::aliases::is_gmail_family(expected)
+                            && mailvault_core::aliases::is_gmail_family(signed_in)
+                        {
+                            let lookup = send_as_lookup(&result.access_token, signed_in).await;
+                            match mailvault_core::aliases::typed_is_listed(expected, &lookup) {
+                                Some(listed) => matches = listed,
+                                None => reply["emailMaybeAlias"] = json!(true),
+                            }
+                        }
+                        reply["emailMatches"] = json!(matches);
+                    }
+                    RpcResponse::success(id, reply)
+                }
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
         }
@@ -92,17 +161,49 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         "oauth2_refresh" => {
             let refresh_token = match params.get("refreshToken").and_then(Value::as_str) {
                 Some(s) => s,
-                None => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing refreshToken")),
+                None => {
+                    return Some(RpcResponse::error(
+                        id,
+                        ipc::INVALID_PARAMS,
+                        "Missing refreshToken",
+                    ))
+                }
             };
-            let provider = params.get("provider").and_then(Value::as_str).map(str::to_owned);
-            let custom_client_id = params.get("customClientId").and_then(Value::as_str).map(str::to_owned);
-            let tenant_id = params.get("tenantId").and_then(Value::as_str).map(str::to_owned);
-            let use_graph = params.get("useGraph").and_then(Value::as_bool).unwrap_or(false);
+            let provider = params
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let custom_client_id = params
+                .get("customClientId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let tenant_id = params
+                .get("tenantId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let use_graph = params
+                .get("useGraph")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             // The Google client that issued this refresh token (the account's
             // `oauth2ClientId`); absent for an account that predates it.
-            let client_id = params.get("clientId").and_then(Value::as_str).map(str::to_owned);
+            let client_id = params
+                .get("clientId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
 
-            match state.oauth2.refresh_token(refresh_token, provider, custom_client_id, tenant_id, use_graph, client_id).await {
+            match state
+                .oauth2
+                .refresh_token(
+                    refresh_token,
+                    provider,
+                    custom_client_id,
+                    tenant_id,
+                    use_graph,
+                    client_id,
+                )
+                .await
+            {
                 Ok(result) => RpcResponse::success(
                     id,
                     serde_json::to_value(&result).unwrap_or_else(|_| json!({"success": true})),
@@ -113,6 +214,24 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 
         _ => return None,
     })
+}
+
+/// The credentials blob was written by native credential completion:
+/// no held token is trusted before the stored record is read again, the
+/// pairs it now holds stop being offered, and Archive & delete jobs waiting
+/// for a token look again at once.
+pub(crate) fn credentials_written(state: &Arc<DaemonState>) {
+    state.tokens.credentials_changed();
+    state.tokens.wake_persistence();
+    state.abd.wake_token_waits();
+    let st = Arc::clone(state);
+    #[cfg(test)]
+    let completion = crate::oauth_tokens::recheck_completion_for_test(state);
+    tokio::spawn(async move {
+        #[cfg(test)]
+        let _completion = completion;
+        crate::oauth_tokens::recheck_unsaved(&st).await;
+    });
 }
 
 /// Test seam for other modules' tests that refresh a token: both providers'
@@ -140,6 +259,29 @@ pub(crate) fn test_token_endpoint_refused() -> tests::RefusedEndpoint {
     tests::refused_endpoint()
 }
 
+/// The signed-in account's Gmail send-as list. Tests never reach Google: a
+/// stub answers, and an unset stub is a failed lookup.
+async fn send_as_lookup(
+    access_token: &str,
+    account_email: &str,
+) -> mailvault_core::aliases::ProviderAliases {
+    #[cfg(test)]
+    {
+        let _ = (access_token, account_email);
+        return SEND_AS_STUB.lock().unwrap().clone().unwrap_or_else(|| {
+            mailvault_core::aliases::ProviderAliases::empty(
+                mailvault_core::aliases::ProviderStatus::Error,
+            )
+        });
+    }
+    #[cfg(not(test))]
+    mailvault_core::aliases::fetch_gmail_send_as(access_token, account_email).await
+}
+
+#[cfg(test)]
+static SEND_AS_STUB: std::sync::Mutex<Option<mailvault_core::aliases::ProviderAliases>> =
+    std::sync::Mutex::new(None);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +297,14 @@ mod tests {
         DaemonState::for_test(dir.clone(), dir, true)
     }
 
+    #[tokio::test]
+    async fn renderer_token_writer_routes_are_unavailable() {
+        let state = st();
+        for method in ["oauth2.take_refreshed", "oauth2.credentials_changed"] {
+            assert!(route(&state, method, &json!({}), json!(1)).await.is_none(), "{method}");
+        }
+    }
+
     // `refresh_token` posts straight to `mailvault_core::oauth2`'s per-provider
     // token endpoint. Plan requirement: "no live Microsoft/Google call" — this
     // module points it at a one-shot local mock instead, using the
@@ -165,7 +315,8 @@ mod tests {
     // sharing one `MAILVAULT_GRAPH_BASE` mock; `TEST_LOCK` serializes this
     // module's tests over the shared response queue.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
-    static QUEUE: Mutex<std::collections::VecDeque<(u16, String)>> = Mutex::new(std::collections::VecDeque::new());
+    static QUEUE: Mutex<std::collections::VecDeque<(u16, String)>> =
+        Mutex::new(std::collections::VecDeque::new());
     /// Form bodies the mock has received, oldest first.
     pub(super) static POSTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -201,7 +352,11 @@ mod tests {
             if let Some((head, body)) = text.split_once("\r\n\r\n") {
                 let want = head
                     .lines()
-                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                    })
                     .unwrap_or(0);
                 if body.len() >= want {
                     break body.to_string();
@@ -209,8 +364,16 @@ mod tests {
             }
         };
         POSTED.lock().unwrap().push(body);
-        let (status, body) = QUEUE.lock().unwrap().pop_front().unwrap_or((500, "no response queued".into()));
-        let reason = if (200..300).contains(&status) { "OK" } else { "Mock Error" };
+        let (status, body) = QUEUE
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or((500, "no response queued".into()));
+        let reason = if (200..300).contains(&status) {
+            "OK"
+        } else {
+            "Mock Error"
+        };
         let resp = format!(
             "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -231,7 +394,9 @@ mod tests {
     /// `mock_token_response` for a caller outside this module: the queue and
     /// the form-body log start empty, so whatever an earlier test left behind
     /// is not this caller's.
-    pub(super) fn mock_token_responses(responses: Vec<(u16, String)>) -> std::sync::MutexGuard<'static, ()> {
+    pub(super) fn mock_token_responses(
+        responses: Vec<(u16, String)>,
+    ) -> std::sync::MutexGuard<'static, ()> {
         let guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         mock_server_port();
         let mut queue = QUEUE.lock().unwrap();
@@ -261,7 +426,11 @@ mod tests {
         mock_server_port();
         POSTED.lock().unwrap().clear();
         // Bound, read and released: a loopback port nothing listens on.
-        let closed = TcpListener::bind("127.0.0.1:0").expect("bind a port to close").local_addr().unwrap().port();
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .expect("bind a port to close")
+            .local_addr()
+            .unwrap()
+            .port();
         let base = format!("http://127.0.0.1:{closed}");
         std::env::set_var("MAILVAULT_MS_TOKEN_ENDPOINT", &base);
         std::env::set_var("MAILVAULT_GOOGLE_TOKEN_ENDPOINT", &base);
@@ -270,7 +439,9 @@ mod tests {
 
     /// One field of the oldest form body the mock has not been asked about yet.
     fn posted_field(body: &str, key: &str) -> Option<String> {
-        url::form_urlencoded::parse(body.as_bytes()).find(|(k, _)| k == key).map(|(_, v)| v.to_string())
+        url::form_urlencoded::parse(body.as_bytes())
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.to_string())
     }
 
     /// Take the oldest request body the mock recorded.
@@ -299,7 +470,10 @@ mod tests {
         let result = resp.result.expect("success");
         assert_eq!(result["success"], json!(true));
         let auth_url = result["authUrl"].as_str().expect("authUrl present");
-        assert!(auth_url.starts_with("https://login.microsoftonline.com/"), "{auth_url}");
+        assert!(
+            auth_url.starts_with("https://login.microsoftonline.com/"),
+            "{auth_url}"
+        );
         assert!(!result["state"].as_str().expect("state present").is_empty());
     }
 
@@ -309,12 +483,16 @@ mod tests {
         let resp = call(&s, "oauth2_auth_url", json!({"provider": "google"})).await;
         let result = resp.result.expect("success");
         let auth_url = result["authUrl"].as_str().expect("authUrl present");
-        assert!(auth_url.starts_with("https://accounts.google.com/"), "{auth_url}");
+        assert!(
+            auth_url.starts_with("https://accounts.google.com/"),
+            "{auth_url}"
+        );
     }
 
     /// The `client_id` an auth URL was built with.
     fn url_client_id(auth_url: &str) -> String {
-        posted_field(auth_url.split('?').nth(1).unwrap_or(""), "client_id").expect("client_id in the auth URL")
+        posted_field(auth_url.split('?').nth(1).unwrap_or(""), "client_id")
+            .expect("client_id in the auth URL")
     }
 
     // MailVault's own Google client is still in Google's review, so a new
@@ -328,25 +506,49 @@ mod tests {
             json!({"provider": "google", "googleClient": "something-unknown"}),
         ] {
             let resp = call(&s, "oauth2_auth_url", params.clone()).await;
-            let auth_url = resp.result.expect("success")["authUrl"].as_str().unwrap().to_string();
-            assert_eq!(url_client_id(&auth_url), GOOGLE_THUNDERBIRD_CLIENT_ID, "{params}");
+            let auth_url = resp.result.expect("success")["authUrl"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                url_client_id(&auth_url),
+                GOOGLE_THUNDERBIRD_CLIENT_ID,
+                "{params}"
+            );
         }
     }
 
     #[tokio::test]
     async fn auth_url_for_google_honours_a_mailvault_client_choice_or_refuses_it() {
         let s = st();
-        let resp = call(&s, "oauth2_auth_url", json!({"provider": "google", "googleClient": "mailvault"})).await;
+        let resp = call(
+            &s,
+            "oauth2_auth_url",
+            json!({"provider": "google", "googleClient": "mailvault"}),
+        )
+        .await;
         match own_google_client_id() {
             Some(own_id) => {
-                let auth_url = resp.result.expect("success")["authUrl"].as_str().unwrap().to_string();
+                let auth_url = resp.result.expect("success")["authUrl"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
                 assert_eq!(url_client_id(&auth_url), own_id);
             }
             None => {
-                assert!(resp.result.is_none(), "a build without our client must not fall back");
+                assert!(
+                    resp.result.is_none(),
+                    "a build without our client must not fall back"
+                );
                 let message = resp.error.expect("error").message;
-                assert!(message.starts_with("E_GOOGLE_OWN_CLIENT_UNAVAILABLE"), "{message}");
-                assert!(message.contains("does not include its own Google sign-in"), "{message}");
+                assert!(
+                    message.starts_with("E_GOOGLE_OWN_CLIENT_UNAVAILABLE"),
+                    "{message}"
+                );
+                assert!(
+                    message.contains("does not include its own Google sign-in"),
+                    "{message}"
+                );
             }
         }
     }
@@ -354,24 +556,43 @@ mod tests {
     #[tokio::test]
     async fn the_google_client_choice_does_not_touch_microsoft() {
         let s = st();
-        let resp = call(&s, "oauth2_auth_url", json!({"provider": "microsoft", "googleClient": "mailvault"})).await;
-        let auth_url = resp.result.expect("success")["authUrl"].as_str().unwrap().to_string();
-        assert!(auth_url.starts_with("https://login.microsoftonline.com/"), "{auth_url}");
+        let resp = call(
+            &s,
+            "oauth2_auth_url",
+            json!({"provider": "microsoft", "googleClient": "mailvault"}),
+        )
+        .await;
+        let auth_url = resp.result.expect("success")["authUrl"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            auth_url.starts_with("https://login.microsoftonline.com/"),
+            "{auth_url}"
+        );
     }
 
     #[tokio::test]
     async fn google_clients_reports_what_this_build_offers() {
         let s = st();
-        let result = call(&s, "oauth2_google_clients", json!({})).await.result.expect("success");
+        let result = call(&s, "oauth2_google_clients", json!({}))
+            .await
+            .result
+            .expect("success");
         assert_eq!(result["mailvault"], json!(own_google_client_available()));
         assert_eq!(result["default"], json!("thunderbird"));
-        assert_eq!(result["thunderbirdClientId"], json!(GOOGLE_THUNDERBIRD_CLIENT_ID));
+        assert_eq!(
+            result["thunderbirdClientId"],
+            json!(GOOGLE_THUNDERBIRD_CLIENT_ID)
+        );
         match own_google_client_id() {
             Some(id) => assert_eq!(result["mailvaultClientId"], json!(id)),
             None => assert!(result["mailvaultClientId"].is_null()),
         }
         // No secret ever crosses the RPC.
-        assert!(!result.to_string().contains(GOOGLE_THUNDERBIRD_CLIENT_SECRET));
+        assert!(!result
+            .to_string()
+            .contains(GOOGLE_THUNDERBIRD_CLIENT_SECRET));
     }
 
     // Track B / Q3: Google add-account requests the id_token's email claim so
@@ -380,7 +601,10 @@ mod tests {
     async fn auth_url_requests_the_openid_email_scope_for_google() {
         let s = st();
         let resp = call(&s, "oauth2_auth_url", json!({"provider": "google"})).await;
-        let auth_url = resp.result.expect("success")["authUrl"].as_str().unwrap().to_string();
+        let auth_url = resp.result.expect("success")["authUrl"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let query = auth_url.split('?').nth(1).unwrap_or("");
         let scope = url::form_urlencoded::parse(query.as_bytes())
             .find(|(k, _)| k == "scope")
@@ -395,7 +619,10 @@ mod tests {
     async fn auth_url_does_not_request_openid_for_microsoft() {
         let s = st();
         let resp = call(&s, "oauth2_auth_url", json!({})).await;
-        let auth_url = resp.result.expect("success")["authUrl"].as_str().unwrap().to_string();
+        let auth_url = resp.result.expect("success")["authUrl"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let query = auth_url.split('?').nth(1).unwrap_or("");
         let scope = url::form_urlencoded::parse(query.as_bytes())
             .find(|(k, _)| k == "scope")
@@ -407,22 +634,36 @@ mod tests {
     #[tokio::test]
     async fn auth_url_rejects_an_unknown_provider() {
         let s = st();
-        let resp = call(&s, "oauth2_auth_url", json!({"provider": "not-a-real-provider"})).await;
-        assert!(resp.result.is_none(), "an unknown provider must not succeed");
+        let resp = call(
+            &s,
+            "oauth2_auth_url",
+            json!({"provider": "not-a-real-provider"}),
+        )
+        .await;
+        assert!(
+            resp.result.is_none(),
+            "an unknown provider must not succeed"
+        );
     }
 
     #[tokio::test]
     async fn exchange_with_no_pending_flow_for_that_state_is_an_error_not_a_panic() {
         let s = st();
         let resp = call(&s, "oauth2_exchange", json!({"state": "never-issued"})).await;
-        assert!(resp.result.is_none(), "exchanging an unknown state must fail");
+        assert!(
+            resp.result.is_none(),
+            "exchanging an unknown state must fail"
+        );
     }
 
     #[tokio::test]
     async fn exchange_reuses_the_state_generate_auth_url_issued() {
         let s = st();
         let auth_resp = call(&s, "oauth2_auth_url", json!({})).await;
-        let issued_state = auth_resp.result.expect("success")["state"].as_str().unwrap().to_string();
+        let issued_state = auth_resp.result.expect("success")["state"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         // No callback has landed, so this call blocks on the pending
         // oneshot — exercise it with a short timeout instead of awaiting it
@@ -434,7 +675,10 @@ mod tests {
             call(&s, "oauth2_exchange", json!({"state": issued_state})),
         )
         .await;
-        assert!(outcome.is_err(), "no callback has landed yet, so exchange must still be waiting, not already failed");
+        assert!(
+            outcome.is_err(),
+            "no callback has landed yet, so exchange must still be waiting, not already failed"
+        );
     }
 
     #[tokio::test]
@@ -484,7 +728,10 @@ mod tests {
             json!({"refreshToken": "expired-refresh-token", "provider": "google"}),
         )
         .await;
-        assert!(resp.result.is_none(), "a provider-reported invalid_grant must not report success");
+        assert!(
+            resp.result.is_none(),
+            "a provider-reported invalid_grant must not report success"
+        );
         let msg = resp.error.expect("error").message;
         assert!(msg.contains("Token expired"), "{msg}");
     }
@@ -504,8 +751,14 @@ mod tests {
         .await;
         let result = resp.result.expect("success");
         let body = take_posted();
-        assert_eq!(posted_field(&body, "client_id").as_deref(), Some(GOOGLE_THUNDERBIRD_CLIENT_ID));
-        assert_eq!(posted_field(&body, "client_secret").as_deref(), Some(GOOGLE_THUNDERBIRD_CLIENT_SECRET));
+        assert_eq!(
+            posted_field(&body, "client_id").as_deref(),
+            Some(GOOGLE_THUNDERBIRD_CLIENT_ID)
+        );
+        assert_eq!(
+            posted_field(&body, "client_secret").as_deref(),
+            Some(GOOGLE_THUNDERBIRD_CLIENT_SECRET)
+        );
         assert_eq!(result["clientId"], json!(GOOGLE_THUNDERBIRD_CLIENT_ID));
     }
 
@@ -514,11 +767,22 @@ mod tests {
         let _g = mock_token_response(200, r#"{"access_token":"at","expires_in":3600}"#);
         POSTED.lock().unwrap().clear();
         let s = st();
-        let resp = call(&s, "oauth2_refresh", json!({"refreshToken": "rt", "provider": "google"})).await;
+        let resp = call(
+            &s,
+            "oauth2_refresh",
+            json!({"refreshToken": "rt", "provider": "google"}),
+        )
+        .await;
         let result = resp.result.expect("success");
         let body = take_posted();
-        assert_eq!(posted_field(&body, "client_id").as_deref(), Some(GOOGLE_THUNDERBIRD_CLIENT_ID));
-        assert_eq!(posted_field(&body, "client_secret").as_deref(), Some(GOOGLE_THUNDERBIRD_CLIENT_SECRET));
+        assert_eq!(
+            posted_field(&body, "client_id").as_deref(),
+            Some(GOOGLE_THUNDERBIRD_CLIENT_ID)
+        );
+        assert_eq!(
+            posted_field(&body, "client_secret").as_deref(),
+            Some(GOOGLE_THUNDERBIRD_CLIENT_SECRET)
+        );
         assert_eq!(result["clientId"], json!(GOOGLE_THUNDERBIRD_CLIENT_ID));
     }
 
@@ -536,10 +800,16 @@ mod tests {
             json!({"refreshToken": "rt", "provider": "google", "clientId": "unknown.apps.googleusercontent.com"}),
         )
         .await;
-        assert!(resp.result.is_none(), "an unpairable client must not report success");
+        assert!(
+            resp.result.is_none(),
+            "an unpairable client must not report success"
+        );
         let msg = resp.error.expect("error").message;
         assert!(msg.contains("unknown.apps.googleusercontent.com"), "{msg}");
-        assert!(POSTED.lock().unwrap().is_empty(), "nothing may be posted with a guessed client");
+        assert!(
+            POSTED.lock().unwrap().is_empty(),
+            "nothing may be posted with a guessed client"
+        );
     }
 
     #[tokio::test]
@@ -553,9 +823,15 @@ mod tests {
             json!({"refreshToken": "rt", "provider": "microsoft", "clientId": "unknown.apps.googleusercontent.com"}),
         )
         .await;
-        assert!(resp.result.is_some(), "Microsoft has one client, a stamp is not its concern");
+        assert!(
+            resp.result.is_some(),
+            "Microsoft has one client, a stamp is not its concern"
+        );
         let body = take_posted();
-        assert_ne!(posted_field(&body, "client_id").as_deref(), Some("unknown.apps.googleusercontent.com"));
+        assert_ne!(
+            posted_field(&body, "client_id").as_deref(),
+            Some("unknown.apps.googleusercontent.com")
+        );
         assert!(posted_field(&body, "client_secret").is_none());
     }
 
@@ -569,24 +845,165 @@ mod tests {
         );
         POSTED.lock().unwrap().clear();
         let s = st();
-        let auth = call(&s, "oauth2_auth_url", json!({"provider": "google"})).await.result.expect("success");
+        let auth = call(&s, "oauth2_auth_url", json!({"provider": "google"}))
+            .await
+            .result
+            .expect("success");
         let auth_url = auth["authUrl"].as_str().unwrap().to_string();
         let issued_state = auth["state"].as_str().unwrap().to_string();
-        let url_client = posted_field(auth_url.split('?').nth(1).unwrap(), "client_id").expect("client_id in the auth URL");
+        let url_client = posted_field(auth_url.split('?').nth(1).unwrap(), "client_id")
+            .expect("client_id in the auth URL");
 
-        assert!(s.oauth2.deliver_code_for_tests(&issued_state, "the-code").await);
-        let result = call(&s, "oauth2_exchange", json!({"state": issued_state})).await.result.expect("success");
+        assert!(
+            s.oauth2
+                .deliver_code_for_tests(&issued_state, "the-code")
+                .await
+        );
+        let result = call(&s, "oauth2_exchange", json!({"state": issued_state}))
+            .await
+            .result
+            .expect("success");
 
         let body = take_posted();
-        assert_eq!(posted_field(&body, "client_id").as_deref(), Some(url_client.as_str()));
+        assert_eq!(
+            posted_field(&body, "client_id").as_deref(),
+            Some(url_client.as_str())
+        );
         assert_eq!(result["clientId"], json!(url_client));
         assert_eq!(result["refreshToken"], json!("rt"));
         assert!(posted_field(&body, "client_secret").is_some());
     }
 
+    // The typed address and the id_token's claim are compared by identity:
+    // a dotted or `+tag` spelling of the same Gmail inbox matches, another
+    // mailbox does not, and without `expectEmail` there is no answer.
+    #[tokio::test]
+    async fn exchange_says_whether_the_signed_in_mailbox_is_the_typed_one() {
+        use base64::Engine;
+        let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let id_token = format!(
+            "{}.{}.sig",
+            enc.encode(b"{}"),
+            enc.encode(br#"{"email":"johndoe@gmail.com"}"#)
+        );
+        let body = format!(
+            r#"{{"access_token":"at","refresh_token":"rt","expires_in":3600,"id_token":"{id_token}"}}"#
+        );
+        for (typed, want) in [
+            (Some("John.Doe+news@googlemail.com"), Some(true)),
+            (Some("jane@gmail.com"), Some(false)),
+            (None, None),
+        ] {
+            let _g = mock_token_response(200, &body);
+            POSTED.lock().unwrap().clear();
+            let s = st();
+            let auth = call(&s, "oauth2_auth_url", json!({"provider": "google"}))
+                .await
+                .result
+                .expect("success");
+            let issued_state = auth["state"].as_str().unwrap().to_string();
+            assert!(
+                s.oauth2
+                    .deliver_code_for_tests(&issued_state, "the-code")
+                    .await
+            );
+            let mut params = json!({"state": issued_state});
+            if let Some(typed) = typed {
+                params["expectEmail"] = json!(typed);
+            }
+            let result = call(&s, "oauth2_exchange", params)
+                .await
+                .result
+                .expect("success");
+            assert_eq!(result["email"], json!("johndoe@gmail.com"));
+            assert_eq!(
+                result.get("emailMatches").and_then(Value::as_bool),
+                want,
+                "typed {typed:?}"
+            );
+        }
+    }
+
+    // Google keeps the old address as the id_token claim after a Gmail
+    // address change, so a typed new address differs from the claim. It is the
+    // same account when Gmail lists it as a send-as; a refused lookup cannot
+    // tell, and the app asks the user; a non-Gmail typed address is never
+    // an alias of a Gmail sign-in.
+    #[tokio::test]
+    async fn a_changed_gmail_address_is_judged_by_the_accounts_send_as_list() {
+        use base64::Engine;
+        use mailvault_core::aliases::{ProviderAlias, ProviderAliases, ProviderStatus};
+        let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let id_token = format!(
+            "{}.{}.sig",
+            enc.encode(b"{}"),
+            enc.encode(br#"{"email":"oldname@gmail.com"}"#)
+        );
+        let body = format!(
+            r#"{{"access_token":"at","refresh_token":"rt","expires_in":3600,"id_token":"{id_token}"}}"#
+        );
+        let alias = |a: &str| ProviderAlias {
+            address: a.into(),
+            name: String::new(),
+            is_primary: false,
+            verified: true,
+        };
+        let cases: [(&str, ProviderAliases, bool, Option<bool>); 4] = [
+            (
+                "newname@gmail.com",
+                ProviderAliases { status: ProviderStatus::Ok, aliases: vec![alias("oldname@gmail.com"), alias("newname@gmail.com")] },
+                true,
+                None,
+            ),
+            (
+                "newname@gmail.com",
+                ProviderAliases { status: ProviderStatus::Ok, aliases: vec![alias("oldname@gmail.com")] },
+                false,
+                None,
+            ),
+            (
+                "newname@gmail.com",
+                ProviderAliases::empty(ProviderStatus::Denied),
+                false,
+                Some(true),
+            ),
+            (
+                "someone@example.com",
+                ProviderAliases { status: ProviderStatus::Ok, aliases: vec![alias("someone@example.com")] },
+                false,
+                None,
+            ),
+        ];
+        for (typed, lookup, matches, maybe_alias) in cases {
+            let _g = mock_token_response(200, &body);
+            POSTED.lock().unwrap().clear();
+            *SEND_AS_STUB.lock().unwrap() = Some(lookup);
+            let s = st();
+            let auth = call(&s, "oauth2_auth_url", json!({"provider": "google"}))
+                .await
+                .result
+                .expect("success");
+            let issued_state = auth["state"].as_str().unwrap().to_string();
+            assert!(s.oauth2.deliver_code_for_tests(&issued_state, "the-code").await);
+            let result = call(&s, "oauth2_exchange", json!({"state": issued_state, "expectEmail": typed}))
+                .await
+                .result
+                .expect("success");
+            *SEND_AS_STUB.lock().unwrap() = None;
+            assert_eq!(result["emailMatches"], json!(matches), "typed {typed}");
+            assert_eq!(
+                result.get("emailMaybeAlias").and_then(Value::as_bool),
+                maybe_alias,
+                "typed {typed}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn another_domains_method_is_not_routed_here() {
         let s = st();
-        assert!(route(&s, "imap_get_mailboxes", &json!({}), json!(1)).await.is_none());
+        assert!(route(&s, "imap_get_mailboxes", &json!({}), json!(1))
+            .await
+            .is_none());
     }
 }

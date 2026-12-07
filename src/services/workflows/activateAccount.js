@@ -1,3 +1,4 @@
+import { refreshDraftProjection, projectDraftRows, projectDraftUids, projectDraftKeyedUids } from '../draftProjection';
 // ── activateAccount workflow — orchestrates account/mailbox activation ──
 
 import * as db from '../db';
@@ -5,12 +6,13 @@ import * as api from '../api';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useConnectivityStore } from '../../stores/connectivityStore';
 import { recountInbox } from '../../stores/unreadCounts';
-import { ensureFreshToken, resolveServerAccount, hasValidCredentials } from '../authUtils';
+import { resolveServerAccount, hasValidCredentials } from '../authUtils';
+import { oauthErrorState } from '../oauthErrors';
 import { buildThreads } from '../../utils/emailParser';
 import { describeConnectionError } from '../../utils/connectionError';
 import { UidMap } from '../UidMap';
 import { getDaemonHealth } from '../transport';
-import { syncNow, waitForSync, toSyncAccount, watchAccount } from '../syncService';
+import { syncNow, waitForSync, toSyncAccount } from '../syncService';
 import { mailboxIsUnchanged, markVerified } from '../syncProbe';
 import { proveServerUidsIfUnproven, loadLocalFolder } from './loadEmails';
 import {
@@ -21,6 +23,7 @@ import {
 import { stampIndexPreviews } from '../indexSnippet';
 import { checkRestoreNeeded } from '../restoreDetection';
 import { isGraphAccount, graphFoldersToMailboxes, graphMessageToEmail } from '../graphConfig';
+import { graphCursorAfter } from '../graphCursor';
 import { saveRestoreDescriptor as _saveRestore, getRestoreDescriptor as _getRestore, listGraphMessages as _listGraphMessages, getGraphMessageId, restoreGraphIdMap as _restoreGraphIdMap } from '../cacheManager';
 import { createPerfTrace } from '../../utils/perfTrace';
 import { countMailboxes, isMailboxTreeComplete, pickMailboxList, INBOX_PLACEHOLDER, retryOnce, isLocalMailbox } from './mailboxTree';
@@ -43,6 +46,7 @@ import { t } from '../../i18n/index.js';
 
 // ── AbortController for activateAccount — cancels previous activation on rapid switch ──
 let _activeController = null;
+export function abortActiveActivation() { _activeController?.abort('unified-switch'); }
 
 const MAILBOX_CACHE_FRESH_MS = 10 * 60 * 1000;
 const MAILBOX_PREFETCH_LIMIT = 2;
@@ -52,22 +56,60 @@ function isMailboxCacheFresh(fetchedAt) {
 }
 
 function shouldUseFreshMailboxCache(entry) {
-  return isMailboxCacheFresh(entry?.fetchedAt) && isMailboxTreeComplete(entry?.mailboxes);
+  return isMailboxCacheFresh(entry?.fetchedAt) && isMailboxTreeComplete(entry?.mailboxes)
+    // A Graph list cached before folders carried a count: however young, it
+    // cannot say how long the folder is, and the list would read as one page.
+    && !entry.mailboxes.some(m => m._graphFolderId && m._graphTotal == null);
 }
 
 async function fetchAccountMailboxes(account) {
   // Activation hands us the accounts.json copy, which never carries a
   // password (regression 71779b49): resolve credentials first, the way
-  // loadServerEmails already does, with ensureFreshToken as a fallback for
-  // when resolveServerAccount can't recover them.
+  // loadServerEmails already does. An OAuth2 token is the daemon's to send.
   const resolved = await resolveServerAccount(account.id, account);
-  const freshAccount = resolved.ok ? resolved.account : await ensureFreshToken(account);
+  const freshAccount = resolved.ok ? resolved.account : account;
   if (isGraphAccount(freshAccount)) {
-    const graphFolders = await api.graphListFolders(freshAccount.oauth2AccessToken);
+    const graphFolders = await api.graphListFolders(freshAccount);
     await adoptGraphFolderKeysFromListing(freshAccount, graphFolders);
     return graphFoldersToMailboxes(graphFolders);
   }
   return api.fetchMailboxes(freshAccount);
+}
+
+/**
+ * The server half of loadMailboxes: the folder list the account's server (or the
+ * stored copy, when the daemon finds it fresh) amounts to, as
+ * `{ mailboxes, suspectEmpty, fetchedAt?, stored }`, or null when the stored list
+ * stands (fresh, so the server was not asked) or no list arrived.
+ *
+ * IMAP and JMAP accounts: the daemon (`mailboxes.load`) decides cache or server,
+ * retries a failed listing once, rejects an empty answer over a real list and
+ * stores what it keeps. Graph accounts stay here: their listing is converted with
+ * the UI's folder labels and its folder keys adopted in the app, so the app asks
+ * Graph itself, with the same freshness, retry and empty-list rules.
+ */
+async function listFromServer(account, cachedEntry, force, signal) {
+  // A fresh stored list that nothing forced a refetch of stands: no IPC, no
+  // credential read, exactly as before the daemon took the listing.
+  if (!force && shouldUseFreshMailboxCache(cachedEntry)) return null;
+  if (isGraphAccount(account)) {
+    // One retry: fetchAccountMailboxes resolves credentials up front, so this
+    // now only guards a transient failure (network blip, timeout), not
+    // the password race it used to paper over.
+    const mailboxes = await retryOnce(() => fetchAccountMailboxes(account), { isAborted: () => signal.aborted });
+    if (!mailboxes) return null;
+    return { mailboxes, suspectEmpty: isSuspiciousEmptyMailboxResult(mailboxes, cachedEntry), stored: false };
+  }
+  // Activation hands us the accounts.json copy, which never carries a
+  // password (regression 71779b49): resolve credentials first, the way
+  // fetchAccountMailboxes does. An OAuth2 token is the daemon's to send.
+  // Only the stale or forced paths get here, so the credentials are always
+  // resolved. If the daemon finds the stored list fresh after all (a race with
+  // another writer) it answers `source: 'cache'` and the stored list stands.
+  const resolved = await resolveServerAccount(account.id, account);
+  const answer = await api.loadMailboxes(resolved.ok ? resolved.account : account, { force });
+  if (answer?.source === 'cache' || !Array.isArray(answer?.mailboxes)) return null;
+  return { mailboxes: answer.mailboxes, suspectEmpty: !!answer.suspectEmpty, fetchedAt: answer.fetchedAt, stored: true };
 }
 
 /**
@@ -124,78 +166,86 @@ async function loadMailboxes(accountId, account, requestedMailbox, signal, useMa
     }
   }
 
-  const isFresh = !takeForcedMailboxRefetch(accountId) && shouldUseFreshMailboxCache(cachedEntry);
-  const serverMailboxesPromise = isFresh
-    ? Promise.resolve(null)
-    // One retry: fetchAccountMailboxes resolves credentials up front, so this
-    // now only guards a transient IMAP failure (network blip, timeout), not
-    // the password race it used to paper over.
-    : retryOnce(() => fetchAccountMailboxes(account), { isAborted: () => signal.aborted })
-        .then(freshMailboxes => {
-          if (!freshMailboxes) return null;
-          if (signal.aborted) return null;
-          if (useMailStoreRef.getState().activeAccountId !== accountId) return null;
+  // One-shot flag from Refresh: consumed on every load, whether or not it ends
+  // up mattering, exactly as before.
+  const force = takeForcedMailboxRefetch(accountId);
+  const serverMailboxesPromise = listFromServer(account, cachedEntry, force, signal)
+    .then(listing => {
+      if (!listing) return null;
+      const freshMailboxes = listing.mailboxes;
+      if (signal.aborted) return null;
+      if (useMailStoreRef.getState().activeAccountId !== accountId) return null;
 
-          if (isSuspiciousEmptyMailboxResult(freshMailboxes, cachedEntry)) {
-            console.warn(
-              '[loadMailboxes] Server returned [] mailboxes for %s but prior cache had %d — rejecting as suspicious',
-              account.email,
-              countMailboxes(cachedEntry.lastKnownGoodMailboxes || cachedEntry.mailboxes)
-            );
-            useMailStoreRef.setState({
-              suspectEmptyServerData: {
-                accountId,
-                type: 'mailboxes',
-                message: t('svc.activateAccount.serverReturnedEmptyFolderList'),
-                timestamp: Date.now(),
-              },
-            });
-            return null;
-          }
-
-          const currentSuspect = useMailStoreRef.getState().suspectEmptyServerData;
-          if (currentSuspect?.accountId === accountId && currentSuspect?.type === 'mailboxes') {
-            useMailStoreRef.setState({ suspectEmptyServerData: null });
-          }
-
-          const currentMailboxes = useMailStoreRef.getState().mailboxes;
-          const changed = _mailboxesChanged(currentMailboxes, freshMailboxes);
-
-          if (changed) {
-            const freshPaths = new Set();
-            const collect = (mboxes) => { for (const m of mboxes) { freshPaths.add(m.path); if (m.children?.length) collect(m.children); } };
-            collect(freshMailboxes);
-
-            const updates = {
-              mailboxes: freshMailboxes,
-              mailboxesFetchedAt: Date.now(),
-            };
-
-            const currentActive = useMailStoreRef.getState().activeMailbox;
-            if (currentActive !== 'INBOX' && currentActive !== 'UNIFIED' && !freshPaths.has(currentActive) && !isLocal(currentActive)) {
-              console.warn(`[loadMailboxes] Active mailbox "${currentActive}" not found on server, switching to INBOX`);
-              updates.activeMailbox = 'INBOX';
-              useSettingsStore.getState().setLastMailbox(accountId, 'INBOX');
-            }
-
-            useMailStoreRef.setState(updates);
-          } else {
-            useMailStoreRef.setState({ mailboxesFetchedAt: Date.now() });
-          }
-
-          db.saveMailboxes(accountId, freshMailboxes);
-
-          const existing = _getRestore(accountId, useMailStoreRef.getState().activeMailbox, useMailStoreRef.getState().viewMode || 'all');
-          if (existing) {
-            _saveRestore({ ...existing, mailboxes: freshMailboxes, mailboxesFetchedAt: Date.now() });
-          }
-
-          return freshMailboxes;
-        })
-        .catch(e => {
-          console.warn('[loadMailboxes] Server fetch failed (non-fatal):', e.message);
-          return null;
+      if (listing.suspectEmpty) {
+        console.warn(
+          '[loadMailboxes] Server returned [] mailboxes for %s but prior cache had %d — rejecting as suspicious',
+          account.email,
+          cachedEntry ? countMailboxes(cachedEntry.lastKnownGoodMailboxes || cachedEntry.mailboxes) : 0
+        );
+        useMailStoreRef.setState({
+          suspectEmptyServerData: {
+            accountId,
+            type: 'mailboxes',
+            message: t('svc.activateAccount.serverReturnedEmptyFolderList'),
+            timestamp: Date.now(),
+          },
         });
+        return null;
+      }
+
+      const currentSuspect = useMailStoreRef.getState().suspectEmptyServerData;
+      if (currentSuspect?.accountId === accountId && currentSuspect?.type === 'mailboxes') {
+        useMailStoreRef.setState({ suspectEmptyServerData: null });
+      }
+
+      // The daemon stamps the list it stores; a list the app fetched itself is stamped now.
+      const fetchedAt = listing.fetchedAt ?? Date.now();
+      const currentMailboxes = useMailStoreRef.getState().mailboxes;
+      const changed = _mailboxesChanged(currentMailboxes, freshMailboxes);
+
+      if (changed) {
+        const freshPaths = new Set();
+        const collect = (mboxes) => { for (const m of mboxes) { freshPaths.add(m.path); if (m.children?.length) collect(m.children); } };
+        collect(freshMailboxes);
+
+        const updates = {
+          mailboxes: freshMailboxes,
+          mailboxesFetchedAt: fetchedAt,
+        };
+
+        const currentActive = useMailStoreRef.getState().activeMailbox;
+        // Page one may have been counted before this listing landed. Only
+        // while the folder still pages: past the last page the rows are the count.
+        const { hasMoreEmails, mailboxScope, emails } = useMailStoreRef.getState();
+        const folderTotal = freshMailboxes.find(m => m.path === currentActive)?._graphTotal;
+        if (folderTotal != null && hasMoreEmails && !mailboxScope) {
+          updates.totalEmails = Math.max(emails.filter(e => e.source !== 'local').length, folderTotal);
+        }
+        if (currentActive !== 'INBOX' && currentActive !== 'UNIFIED' && !freshPaths.has(currentActive) && !isLocal(currentActive)) {
+          console.warn(`[loadMailboxes] Active mailbox "${currentActive}" not found on server, switching to INBOX`);
+          updates.activeMailbox = 'INBOX';
+          useSettingsStore.getState().setLastMailbox(accountId, 'INBOX');
+        }
+
+        useMailStoreRef.setState(updates);
+      } else {
+        useMailStoreRef.setState({ mailboxesFetchedAt: fetchedAt });
+      }
+
+      // The daemon has stored the list it fetched; only the app's own Graph listing is stored here.
+      if (!listing.stored) db.saveMailboxes(accountId, freshMailboxes);
+
+      const existing = _getRestore(accountId, useMailStoreRef.getState().activeMailbox, useMailStoreRef.getState().viewMode || 'all');
+      if (existing) {
+        _saveRestore({ ...existing, mailboxes: freshMailboxes, mailboxesFetchedAt: fetchedAt });
+      }
+
+      return freshMailboxes;
+    })
+    .catch(e => {
+      console.warn('[loadMailboxes] Server fetch failed (non-fatal):', e.message);
+      return null;
+    });
 
   return { cachedEntry, localMailboxes, effectiveMailbox, serverMailboxesPromise };
 }
@@ -207,7 +257,9 @@ function _mailboxesChanged(current, fresh) {
   const pathMap = new Map();
   const walk = (nodes, map) => {
     for (const n of nodes) {
-      map.set(n.path, (n.children?.length || 0));
+      // A Graph folder's own count counts too: the store's copy is what page
+      // one is counted with, and a listing it ignored stayed on disk only.
+      map.set(n.path, `${n.children?.length || 0}|${n._graphTotal ?? ''}`);
       if (n.children?.length) walk(n.children, map);
     }
   };
@@ -217,8 +269,8 @@ function _mailboxesChanged(current, fresh) {
   walk(fresh, freshMap);
 
   if (pathMap.size !== freshMap.size) return true;
-  for (const [path, count] of pathMap) {
-    if (freshMap.get(path) !== count) return true;
+  for (const [path, shape] of pathMap) {
+    if (freshMap.get(path) !== shape) return true;
   }
   return false;
 }
@@ -250,7 +302,7 @@ async function _loadServerEmailsViaGraph(account, accountId, activeMailbox, uidM
   let targetFolder = mailboxes.find(m => m.path === activeMailbox && m._graphFolderId);
 
   if (!targetFolder) {
-    const graphFolders = await api.graphListFolders(account.oauth2AccessToken);
+    const graphFolders = await api.graphListFolders(account);
     await adoptGraphFolderKeysFromListing(account, graphFolders);
     if (signal.aborted) return;
     mailboxes = graphFoldersToMailboxes(graphFolders);
@@ -266,7 +318,7 @@ async function _loadServerEmailsViaGraph(account, accountId, activeMailbox, uidM
   }
 
   const result = await _listGraphMessages(
-    accountId, activeMailbox, account.oauth2AccessToken, targetFolder._graphFolderId
+    accountId, activeMailbox, account, targetFolder._graphFolderId
   );
   if (signal.aborted) return;
 
@@ -280,7 +332,11 @@ async function _loadServerEmailsViaGraph(account, accountId, activeMailbox, uidM
   }));
   uidMap.merge(serverEmails);
 
-  const serverTotal = serverEmails.length;
+  // One page is not the folder: with a next page behind it the total is the
+  // folder's own count, or load-more has nothing to count toward. Read again:
+  // the folder list may have landed while this page was on the wire.
+  const folderTotal = useMailStoreRef.getState().mailboxes?.find(m => m.path === activeMailbox)?._graphTotal ?? targetFolder._graphTotal;
+  const serverTotal = result.nextLink ? Math.max(serverEmails.length, folderTotal || 0) : serverEmails.length;
   const sorted = uidMap.toSortedArray();
 
   if (signal.aborted) return;
@@ -289,6 +345,8 @@ async function _loadServerEmailsViaGraph(account, accountId, activeMailbox, uidM
     totalEmails: serverTotal,
     hasMoreEmails: !!result.nextLink,
     currentPage: 1,
+    // This listing keeps no older rows, so its cursor is the page's own.
+    _graphCursor: graphCursorAfter(`${accountId}:${activeMailbox}`, headers, null),
     serverUids: serverUids(sorted.map(e => e.uid), { complete: !result.nextLink }),
   }));
 
@@ -396,10 +454,23 @@ function commitToStore(uidMap, signal, accountId, useMailStoreRef, extras = {}) 
 // ── Main activateAccount workflow ──
 
 export async function activateAccount(accountId, mailbox, options = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const set = (s) => useMailStore.setState(typeof s === 'function' ? s(get()) : s);
   const useMailStoreRef = { getState: get, setState: (s) => useMailStore.setState(s) };
+  // 'UNIFIED' is the All Inboxes pseudo-folder, not a folder of any account.
+  // Callers that re-activate "the view on screen" pass `activeMailbox || 'INBOX'`
+  // (the network retry timer, change-server, settings saves), and while All
+  // Inboxes shows that is 'UNIFIED'. Activating it wrote a half-switched state
+  // (All Inboxes header, the account's own untagged rows) in which a bare uid
+  // names no message, so opening a row failed with "Cannot tell which account
+  // and folder hold message N". The view still on screen is repainted as what it
+  // is; once the user has moved on, the late call is dropped.
+  if (mailbox === 'UNIFIED') {
+    const live = get();
+    if (live.unifiedInbox && live.activeMailbox === 'UNIFIED') return live.loadUnifiedInbox?.(null, live.unifiedFolder || 'INBOX');
+    return;
+  }
   const activationTrace = createPerfTrace('activateAccount', { accountId, mailbox });
 
   _resetNetworkRetry();
@@ -409,19 +480,13 @@ export async function activateAccount(accountId, mailbox, options = {}) {
   if (_loadAbortController) _loadAbortController.abort('account-switch');
   _activeController = new AbortController();
   const { signal } = _activeController;
+  const draftFrame = await refreshDraftProjection();
+  if (signal.aborted) return;
 
   let account = get().accounts.find(a => a.id === accountId);
   if (!account) {
     activationTrace.end('missing-account');
     return;
-  }
-
-  if (account.authType === 'oauth2' && account.oauth2Transport !== 'graph') {
-    const { isPersonalMicrosoftEmail: isPersonalMs } = await import('../graphConfig');
-    if (isPersonalMs(account.email)) {
-      console.log('[activateAccount] Auto-repairing transport for', account.email, '-> graph');
-      account = { ...account, oauth2Transport: 'graph' };
-    }
   }
 
   // Skip descriptor restore on background refresh — it must do a full load,
@@ -518,8 +583,9 @@ export async function activateAccount(accountId, mailbox, options = {}) {
 
     // The descriptor lists bare uids of its own folder; the store's sets are keyed.
     const restoredFolder = restored.mailbox || mailbox;
-    const restoredSavedIds = vaultKeys(accountId, restoredFolder, restored.firstWindowSavedUids || []);
-    const restoredArchivedIds = vaultKeys(accountId, restoredFolder, restored.firstWindowArchivedUids || []);
+    painted = projectDraftRows(painted, accountId, restoredFolder, draftFrame);
+    const restoredSavedIds = vaultKeys(accountId, restoredFolder, projectDraftUids(restored.firstWindowSavedUids || [], accountId, restoredFolder, draftFrame));
+    const restoredArchivedIds = vaultKeys(accountId, restoredFolder, projectDraftUids(restored.firstWindowArchivedUids || [], accountId, restoredFolder, draftFrame));
     // The descriptor only lists saved/archived UIDs for its own window; past it,
     // recover them from the rows, which carry the flags.
     for (const e of painted) {
@@ -542,6 +608,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       activeMailbox: restored.mailbox || mailbox,
       unifiedInbox: false,
       mailboxScope: null,
+      unifiedGroup: null,
       emails: painted,
       totalEmails: ownPaint ? currentTotalEmails : restored.totalEmails,
       // All three were previously left at the OUTGOING account's values, so
@@ -566,11 +633,18 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       // its absence is "unproven", never "complete". Same for one snapshotted
       // from an unproven state — this restores the claim, it cannot invent one.
       serverUids: restored.serverUids ?? NO_SERVER_UIDS,
-      selectedEmailId: restored.selectedUid || null,
+      // A descriptor written before every key named its folder holds a bare
+      // uid: read it as a row of the folder it describes.
+      selectedEmailId: restored.selectedUid == null || restored.selectedUid === ''
+        ? null
+        : _parseSelKey(restored.selectedUid).accountId
+          ? restored.selectedUid
+          : _selKey({ _accountId: accountId, _mailbox: restoredFolder, uid: restored.selectedUid }),
       selectedEmail: null,
       selectedEmailSource: null,
       selectedThread: null,
-      selectedEmailIds: new Set(),
+      followReply: null,
+      selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
       loading: false,
       loadingMore: false,
       error: null,
@@ -582,6 +656,14 @@ export async function activateAccount(accountId, mailbox, options = {}) {
     if (signal.aborted) {
       activationTrace.end('aborted-after-restore');
       return;
+    }
+    // The background pass skips the post-sync badge sweep. A foreground
+    // descriptor paint still needs one, especially after Refresh invalidated
+    // the native folder timestamp to read a changed closed folder now.
+    if (get().activeAccountId === accountId && get().activeMailbox === restoredFolder) {
+      const statusAccount = get().accounts.find(a => a.id === accountId) || account;
+      refreshFolderStatus(statusAccount, get().mailboxes, restoredFolder)
+        .catch(e => console.warn('[folderStatus] STATUS sweep failed:', e));
     }
     get().activateAccount(accountId, restored.mailbox || mailbox, { _backgroundRefresh: true }).catch(() => {});
     setTimeout(() => get().loadSentHeaders(accountId), 150);
@@ -612,6 +694,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       activeMailbox: mailbox,
       unifiedInbox: false,
       mailboxScope: null,
+      unifiedGroup: null,
       // Clear stale data from previous account/mailbox — prevents cross-account bleed
       emails: [],
       localEmails: [],
@@ -622,6 +705,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       archivedEmailIds: new Set(),
       serverUids: NO_SERVER_UIDS,
       cachedCount: 0,
+      _graphCursor: null,
       hasMoreEmails: true,
       currentPage: 1,
       loading: true,
@@ -665,7 +749,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       const readAt = Date.now();
       const [memoMeta, vault] = await Promise.all([
         db.getEmailHeadersMeta(accountId, effectiveMailbox),
-        db.getVaultUidSets(accountId, effectiveMailbox),
+        db.getVaultUidSets(accountId, effectiveMailbox, draftFrame),
       ]);
       const rawArchivedEmailIds = vault?.archived ?? null;
       if (signal.aborted) return;
@@ -737,13 +821,13 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       // and can legitimately shrink.
       setArchivedGroup(accountId, effectiveMailbox, rawArchivedEmailIds);
       useMailStore.setState({
-        savedEmailIds,
-        archivedEmailIds,
+        savedEmailIds: projectDraftKeyedUids(savedEmailIds, accountId, effectiveMailbox, draftFrame),
+        archivedEmailIds: projectDraftKeyedUids(archivedEmailIds, accountId, effectiveMailbox, draftFrame),
         cachedCount: memoMeta?.totalCached ?? 0,
       });
 
       if (cachedHeaders && cachedHeaders.emails.length > 0) {
-        const headersWithSource = cachedHeaders.emails.map(e => ({
+        const headersWithSource = projectDraftRows(cachedHeaders.emails, accountId, effectiveMailbox, draftFrame).map(e => ({
           ...e,
           source: e.source || 'cache',
           isLocal: savedEmailIds.has(vaultKey(accountId, effectiveMailbox, e.uid)),
@@ -777,6 +861,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
           // with nothing loading. Only loadMoreEmails owns this flag now.
           totalEmails: cachedTotal,
           hasMoreEmails: cachedHasMore,
+          _graphCursor: null, // the list is the cache's again: no listing has set a position yet
           currentPage: Math.ceil(cachedHeaders.emails.length / 200) || 1,
           // The header cache stores a uid list but never records whether it
           // was a complete enumeration, so a restore from it can only ever be
@@ -816,7 +901,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
         }
 
         if (resolvedMailbox === 'INBOX') {
-          recountInbox(accountId, cachedHeaders);
+          void recountInbox(accountId, cachedHeaders);
         }
       } else if (savedEmailIds.size > 0 && !isBackgroundRefresh) {
         // Expected recovery, not an anomaly: the sync that follows repopulates
@@ -841,9 +926,9 @@ export async function activateAccount(accountId, mailbox, options = {}) {
         // The daemon takes this folder's bare uids, not the store's keys.
         db.getArchivedEmails(accountId, effectiveMailbox, rawArchivedEmailIds ?? vaultUids(archivedEmailIds, accountId, effectiveMailbox), (batchEmails) => {
           if (signal.aborted || get().activeAccountId !== archivedAccount) return;
-          useMailStore.setState({ localEmails: batchEmails });
+          useMailStore.setState({ localEmails: projectDraftRows(batchEmails, accountId, effectiveMailbox, draftFrame) });
           get().updateSortedEmails();
-        }).catch(e => console.warn('[activateAccount] getArchivedEmails failed:', e));
+        }, draftFrame).catch(e => console.warn('[activateAccount] getArchivedEmails failed:', e));
       }
 
       localTrace.end('done');
@@ -910,7 +995,9 @@ export async function activateAccount(accountId, mailbox, options = {}) {
           if (probe.unchanged && get().serverUids.complete) {
             console.log('[activateAccount] %s/%s unchanged (%s) — skipping sync',
               accountId, effectiveMailbox, probe.reason);
-            markVerified(accountId, effectiveMailbox);
+            if (probe.verificationRef) {
+              await markVerified(accountId, effectiveMailbox, { verificationRef: probe.verificationRef });
+            }
             if (!signal.aborted) {
               useMailStore.setState(serverVerifiedPatch());
               // "Unchanged" is about the cache, not about what we are showing.
@@ -942,7 +1029,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
           });
 
           if (syncResult?.success) {
-            markVerified(accountId, effectiveMailbox);
+            await markVerified(accountId, effectiveMailbox, { ticket });
             console.log('[activateAccount] Re-reading cache after daemon sync...');
             const freshCache = await db.getEmailHeadersPartial(accountId, effectiveMailbox, 500);
             console.log('[activateAccount] Cache read:', freshCache?.emails?.length, 'emails, total:', freshCache?.totalEmails);
@@ -1319,18 +1406,17 @@ export async function activateAccount(accountId, mailbox, options = {}) {
 
       let errorType = 'serverError';
       let errorMessage = error.message;
+      const oauthState = oauthErrorState(error);
 
-      if (error.message?.includes('authenticated but not connected') || error.message?.includes('Command Error. 12')) {
+      if (oauthState) {
+        ({ errorType, errorMessage } = oauthState);
+      } else if (error.message?.includes('authenticated but not connected') || error.message?.includes('Command Error. 12')) {
         errorType = 'outlookOAuth';
         errorMessage = 'Microsoft IMAP connection failed. This is a known Microsoft server issue affecting personal Outlook.com accounts with OAuth2. See FAQ for details.';
       } else if (error.message?.includes('XOAUTH2 auth failed')) {
         errorType = 'oauthExpired';
-        const { isPersonalMicrosoftEmail: isPersonalMs } = await import('../graphConfig');
-        if (isPersonalMs(account?.email)) {
-          errorMessage = 'This Outlook account uses Graph API. Please reconnect with Microsoft in Settings to fix authentication.';
-        } else {
-          errorMessage = 'OAuth2 authentication failed. Please reconnect your account in Settings.';
-        }
+        const { oauthSignInFailedMessage } = await import('../graphConfig');
+        errorMessage = oauthSignInFailedMessage(account);
       } else if (error.message?.includes('password') || error.message?.includes('authentication') || error.message?.includes('No password') || error.message?.includes('Login failed') || error.message?.includes('auth failed')) {
         errorType = 'passwordMissing';
         errorMessage = 'Authentication failed. Please check your password in Settings.';
@@ -1410,14 +1496,10 @@ export async function activateAccount(accountId, mailbox, options = {}) {
     // throttled inside, never allowed to break activation.
     refreshFolderStatus(detectAccount, get().mailboxes, get().activeMailbox)
       .catch(e => console.warn('[folderStatus] STATUS sweep failed:', e));
-    // Hold this account's INBOX in IDLE. Done here as well as in the scheduler
-    // so a freshly added account is watched the moment it is opened, rather
-    // than whenever the scheduler's effect next notices it.
-    if (!isGraphAccount(detectAccount) && hasValidCredentials(detectAccount)) watchAccount(detectAccount);
-    // The addresses this account can send as, once per session, well after
+    // The addresses this account can send as, once per daemon run, well after
     // this first paint and sync. Fire-and-forget; the daemon reads at
     // background QoS.
-    import('../aliasDiscovery').then(m => m.scheduleAliasRefresh(detectAccount)).catch(() => {});
+    import('../aliases').then(m => m.scheduleAliasRefresh(detectAccount)).catch(() => {});
   }
 
   activationTrace.end('done', { emailCount: get().emails.length });
@@ -1427,7 +1509,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
 // ── init workflow ──
 
 export async function init() {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const set = (s) => useMailStore.setState(typeof s === 'function' ? s(get()) : s);
 
@@ -1461,7 +1543,7 @@ export async function init() {
 
       const hasCredentials = firstVisible.password || (firstVisible.authType === 'oauth2' && firstVisible.oauth2AccessToken);
 
-      if (!hasCredentials) {
+      if (!get().unifiedInbox && !hasCredentials) {
         console.log('[init] Credentials not available for', firstVisible.email);
         useMailStore.setState({
           loading: false,
@@ -1472,7 +1554,7 @@ export async function init() {
         if (cachedMailboxEntry?.mailboxes) {
           useMailStore.setState({ mailboxes: cachedMailboxEntry.mailboxes, mailboxesFetchedAt: cachedMailboxEntry.fetchedAt });
         }
-      } else if (currentActiveId === firstVisible.id) {
+      } else if (!get().unifiedInbox && currentActiveId === firstVisible.id) {
         const { emails: currentEmails, loading: currentLoading, sortedEmails: currentSorted } = get();
         console.log('[init] Account already active: emails=%d, sortedEmails=%d, loading=%s', currentEmails.length, currentSorted.length, currentLoading);
         if (currentEmails.length === 0) {
@@ -1486,18 +1568,18 @@ export async function init() {
           useMailStore.setState({ loading: false });
           if (currentSorted.length === 0) get().updateSortedEmails();
         }
-      } else {
+      } else if (!get().unifiedInbox) {
         const lastMailbox = useSettingsStore.getState().getLastMailbox(firstVisible.id);
         await openFolder(firstVisible.id, lastMailbox || 'INBOX');
       }
     }
 
     // Every visible account's aliases, not just the one opened: All inboxes
-    // and compose's From row show them all. Spaced out, once per session.
+    // and compose's From row show them all. The daemon spaces them out, once per run.
     if (accounts.length > 0) {
       const { hiddenAccounts } = useSettingsStore.getState();
       const visible = accounts.filter(a => !hiddenAccounts?.[a.id]);
-      import('../aliasDiscovery').then(m => m.scheduleAliasRefreshAll(visible)).catch(() => {});
+      import('../aliases').then(m => m.scheduleAliasRefreshAll(visible)).catch(() => {});
     }
 
     get()._prewarmAccountCaches()

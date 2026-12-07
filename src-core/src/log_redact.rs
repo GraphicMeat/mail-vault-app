@@ -72,9 +72,14 @@ pub fn max_level() -> tracing::Level {
 /// `mailvault-settings.state.logVerbosity == "verbose"` in the app's
 /// `frontend-settings.json`. Anything else, unreadable included, is Standard.
 pub fn verbose_from_settings(raw: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(raw)
-        .ok()
-        .and_then(|s| s.get("mailvault-settings")?.get("state")?.get("logVerbosity")?.as_str().map(|v| v == "verbose"))
+    serde_json::from_str::<serde_json::Value>(raw).ok().is_some_and(|s| verbose_from_document(&s))
+}
+
+/// `verbose_from_settings` over the parsed document
+/// (`settings_doc::SettingsDoc::read`).
+pub fn verbose_from_document(settings: &serde_json::Value) -> bool {
+    crate::settings_doc::app_state(settings)
+        .and_then(|s| s.get("logVerbosity")?.as_str().map(|v| v == "verbose"))
         .unwrap_or(false)
 }
 
@@ -245,6 +250,20 @@ mod tests {
     #[test]
     fn the_salt_changes_the_hash() {
         assert_ne!(redact("a@gmail.com", b"one"), redact("a@gmail.com", b"two"));
+    }
+
+    // `read_anonymous_logs` runs the whole multi-line tail through `redact`:
+    // raw Verbose lines get masked, and lines already masked at write time
+    // come out byte for byte the same.
+    #[test]
+    fn a_mixed_raw_and_masked_tail_comes_out_fully_masked_and_stable() {
+        let masked = token("sync for me@gmail.com ok");
+        let tail = format!("{masked}\nverbose raw me@gmail.com and you@fastmail.com\n");
+        let out = redact(&tail, SALT);
+        assert!(!out.contains("me@") && !out.contains("you@"), "{out}");
+        assert_eq!(out.lines().next().unwrap(), masked);
+        assert_eq!(out.lines().nth(1).unwrap().matches("<gmail#").count(), 1, "{out}");
+        assert_eq!(redact(&out, SALT), out);
     }
 
     // One test owns the global flag, so no other test sees it flipped.

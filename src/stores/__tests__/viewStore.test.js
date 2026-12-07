@@ -11,14 +11,19 @@ vi.mock('../../services/daemonClient', () => ({
   DaemonError: class DaemonError extends Error {},
 }));
 vi.mock('../mailStore', () => ({ useMailStore: { getState: () => harness.mailState } }));
+vi.mock('../../services/attachmentExport', async () => {
+  const actual = await vi.importActual('../../services/attachmentExport');
+  return { ...actual, runAttachmentExport: (_key, start) => start('job-1'), startExportJob: vi.fn(async () => ({})) };
+});
 vi.mock('../../services/cacheManager', () => ({
   getAccountCacheMailboxes: id => harness.cacheMailboxes[id] || [],
 }));
 
 const {
   useViewStore, viewLabel, viewLimitReached, MAX_FREE_VIEWS, effectiveViewConfig, viewPresentationStamp, viewDefaults,
-  scheduleViewCountsRefresh, __resetViewCountsForTests,
+  scheduleViewCountsRefresh, __resetViewCountsForTests, refreshHiddenMembers, viewQueryIsEmpty, viewMessageKey,
 } = await import('../viewStore');
+const { useViewHideStore } = await import('../viewHideStore');
 const { useSettingsStore } = await import('../settingsStore');
 const { useSearchStore } = await import('../searchStore.js');
 const { useFieldStore } = await import('../fieldStore');
@@ -47,6 +52,10 @@ beforeEach(() => {
   };
   useViewStore.setState({ views: [], counts: {}, activeViewId: null, unavailableReason: null, loading: false });
   useSearchStore.getState().clearSearch();
+  useSettingsStore.setState({ hideViewMail: false, hideViewMailViews: null, hideViewMailByMailbox: {}, hideViewMailByAccount: {} });
+  useViewHideStore.getState().clear();
+  // A count one spec left pending would hold every later count behind it.
+  __resetViewCountsForTests();
 });
 
 describe('saved views', () => {
@@ -59,6 +68,46 @@ describe('saved views', () => {
     harness.daemonCall.mockResolvedValueOnce({ available: true, rows: [row(1), row(2)], total: 2 });
     await useViewStore.getState().openView(STARRED);
     expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  // The list renders the newest 500 of a view; select-all means every message
+  // its badge counts, so the selection asks the daemon for all of them.
+  it('selects every member of the open view, past what the list renders', async () => {
+    const setSelection = vi.fn();
+    harness.mailState.setSelection = setSelection;
+    harness.mailState.activeMailbox = 'Archive';
+    harness.mailState.deleteTombstones = new Set(['acct-1|INBOX|3']);
+    const members = [1, 2, 3, 4].map(uid => ({ accountId: 'acct-1', mailbox: 'INBOX', uid, messageId: `<${uid}@x.test>` }));
+    harness.daemonCall.mockImplementation(async (method, params) => {
+      if (method !== 'views.evaluate') return {};
+      return params.members ? { available: true, total: 4, members } : { available: true, rows: [row(1)], total: 4 };
+    });
+    await useViewStore.getState().openView(STARRED);
+    expect(await useViewStore.getState().selectAllInView()).toBe(3);
+    const asked = harness.daemonCall.mock.calls.filter(([, params]) => params?.members);
+    expect(asked).toHaveLength(1);
+    expect(asked[0][1]).toMatchObject({ viewId: STARRED.id, members: true });
+    const [keys, rows] = setSelection.mock.calls[0];
+    // Keyed the way the rendered row is, and never a message deleted this session.
+    expect(keys).toEqual(['acct-1:INBOX:1', 'acct-1:INBOX:2', 'acct-1:INBOX:4']);
+    expect(rows.map(r => r.messageId)).toEqual(['<1@x.test>', '<2@x.test>', '<4@x.test>']);
+  });
+
+  it('selects nothing from a members answer that lands after the view changed', async () => {
+    const setSelection = vi.fn();
+    harness.mailState.setSelection = setSelection;
+    let answer;
+    const late = new Promise(resolve => { answer = resolve; });
+    harness.daemonCall.mockImplementation(async (method, params) => {
+      if (method !== 'views.evaluate') return {};
+      return params.members ? late : { available: true, rows: [], total: 1 };
+    });
+    await useViewStore.getState().openView(STARRED);
+    const pending = useViewStore.getState().selectAllInView();
+    useViewStore.getState().closeView();
+    answer({ available: true, total: 1, members: [{ accountId: 'acct-1', mailbox: 'INBOX', uid: 1 }] });
+    expect(await pending).toBe(null);
+    expect(setSelection).not.toHaveBeenCalled();
   });
 
   it('loads the views the daemon keeps', async () => {
@@ -116,6 +165,46 @@ describe('saved views', () => {
     expect(useViewStore.getState().unavailableReason).toBe('building');
     expect(useSearchStore.getState().searchActive).toBe(true);
     expect(useSearchStore.getState().searchResults).toEqual([]);
+  });
+
+  // After a relaunch the view opened before the index did: the badges came
+  // back with the index, the list stayed on "cannot be shown".
+  it('runs a view the closed index could not answer again once the counts come back', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: false, reason: 'unavailable', rows: [] });
+    await useViewStore.getState().openView(STARRED);
+    expect(useViewStore.getState().unavailableReason).toBe('unavailable');
+
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.counts') return { 'builtin-starred': 1 };
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    await useViewStore.getState().refreshCounts();
+    await vi.waitFor(() => expect(useViewStore.getState().unavailableReason).toBeNull());
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  it('runs an unanswered view again once its folders come back', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: false, reason: 'unavailable', rows: [] });
+    await useViewStore.getState().openView(STARRED);
+
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.folders') return { available: true, folders: [{ key: 'a|INBOX', name: 'Inbox', count: 1, targets: [] }] };
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    await useViewStore.getState().refreshFolders();
+    await vi.waitFor(() => expect(useViewStore.getState().unavailableReason).toBeNull());
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  it('does not run a view again while the index still cannot count', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: false, reason: 'unavailable', rows: [] });
+    await useViewStore.getState().openView(STARRED);
+    harness.daemonCall.mockResolvedValue({});
+    await useViewStore.getState().refreshCounts();
+    await Promise.resolve();
+    expect(harness.daemonCall.mock.calls.filter(([method]) => method === 'views.evaluate')).toHaveLength(1);
   });
 
   it('shows no folder rows under a view that failed to run', async () => {
@@ -273,6 +362,31 @@ describe('the badge counts after a change', () => {
     expect(useViewStore.getState().counts).toEqual({ v1: 2 });
   });
 
+  // Opening a view, saving one and every tag change asked for a count of
+  // their own, past the scheduler: each one evaluates every view over every
+  // account, and they stacked on the index the next click waits on.
+  it('a direct count while one is running waits for it, and asks once more after', async () => {
+    let answer = null;
+    harness.daemonCall.mockImplementation(method => (method === 'views.counts'
+      ? new Promise(resolve => { answer = resolve; })
+      : Promise.resolve({})));
+    const first = useViewStore.getState().refreshCounts();
+    const second = useViewStore.getState().refreshCounts();
+    const third = useViewStore.getState().refreshCounts();
+    scheduleViewCountsRefresh();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(countCalls()).toHaveLength(1);
+
+    answer({ v1: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(countCalls()).toHaveLength(2);
+    answer({ v1: 2 });
+    await Promise.all([first, second, third]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(countCalls()).toHaveLength(2);
+    expect(useViewStore.getState().counts).toEqual({ v1: 2 });
+  });
+
   it('asks nothing while no view is loaded', async () => {
     useViewStore.setState({ views: [] });
     scheduleViewCountsRefresh();
@@ -369,6 +483,30 @@ describe('what a view is called', () => {
     expect(second).toBe(true);
     expect(useViewStore.getState().activeViewId).toBe('v1');
     expect(useSearchStore.getState().searchResults.map(r => r.uid)).toEqual([2]);
+  });
+
+  // The list draws a skeleton while a view runs; a view closed mid-run must
+  // not leave the next mailbox behind one.
+  it('closing a view while it is still running leaves nothing loading', async () => {
+    let release;
+    harness.daemonCall.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    const opening = useViewStore.getState().openView(STARRED);
+    expect(useViewStore.getState().loading).toBe(true);
+    useViewStore.getState().closeView();
+    expect(useViewStore.getState().loading).toBe(false);
+    release({ available: true, rows: [row(1)], total: 1 });
+    await opening;
+    expect(useViewStore.getState().loading).toBe(false);
+  });
+
+  // The list's header counts the view; the run that just happened is the
+  // freshest number there is, ahead of the badge count it asks for after.
+  it('keeps the total the view just ran with as its count', async () => {
+    harness.daemonCall.mockImplementation(method => (method === 'views.evaluate'
+      ? Promise.resolve({ available: true, rows: [row(1)], total: 76 })
+      : new Promise(() => {})));
+    await useViewStore.getState().openView(STARRED);
+    expect(useViewStore.getState().counts['builtin-starred']).toBe(76);
   });
 
   it('refreshes the counts once the view it opened has run', async () => {
@@ -532,3 +670,602 @@ describe('Reset view is honest', () => {
     expect(useSettingsStore.getState().viewOverrides.v1).toBeUndefined();
   });
 });
+
+describe('mail the views hold, hidden from the mailbox lists', () => {
+  const hiddenCalls = () => harness.daemonCall.mock.calls.filter(([method]) => method === 'views.hidden_members');
+  const HELD = { available: true, members: { 'acct-1': { INBOX: { uids: [4, 9], unread: 1 } } } };
+  const fill = () => useViewHideStore.getState().setMembers(HELD);
+
+  it('asks nothing and knows nothing while the setting is off', async () => {
+    fill();
+    await refreshHiddenMembers();
+    expect(hiddenCalls()).toHaveLength(0);
+    expect(useViewHideStore.getState().keys).toBeNull();
+  });
+
+  it('asks the daemon for every account and keeps what it answers', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
+    useSettingsStore.setState({ hideViewMail: true });
+    await refreshHiddenMembers();
+    expect(harness.daemonCall).toHaveBeenCalledWith('views.hidden_members', { accounts: [expect.objectContaining({ accountId: 'acct-1' })] });
+    expect([...useViewHideStore.getState().keys]).toEqual(['acct-1|INBOX|4', 'acct-1|INBOX|9']);
+    expect(useViewHideStore.getState().unreadByMailbox).toEqual({ 'acct-1|INBOX': 1 });
+  });
+
+  it('an index that cannot answer means unknown, so everything shows', async () => {
+    fill();
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? { available: false, members: {} } : {}));
+    useSettingsStore.setState({ hideViewMail: true });
+    await refreshHiddenMembers();
+    expect(useViewHideStore.getState().keys).toBeNull();
+  });
+
+  it('a daemon that throws leaves the membership unknown', async () => {
+    harness.daemonCall.mockImplementation(method => (method === 'views.hidden_members'
+      ? Promise.reject(new Error('gone'))
+      : Promise.resolve({})));
+    useSettingsStore.setState({ hideViewMail: true });
+    // Drain the ask the flip itself made, so the one below runs alone.
+    await refreshHiddenMembers();
+    fill();
+    await refreshHiddenMembers();
+    expect(hiddenCalls().length).toBeGreaterThan(0);
+    expect(useViewHideStore.getState().keys).toBeNull();
+  });
+
+  it('turning the setting on asks, turning it off forgets', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
+    useSettingsStore.getState().setHideViewMail(true);
+    expect(useSettingsStore.getState().hideViewMail).toBe(true);
+    await vi.waitFor(() => expect(useViewHideStore.getState().keys?.size).toBe(2));
+    expect(hiddenCalls()).toHaveLength(1);
+
+    useSettingsStore.getState().setHideViewMail(false);
+    expect(useViewHideStore.getState().keys).toBeNull();
+    expect(hiddenCalls()).toHaveLength(1);
+  });
+
+  it('a reply that lands after the setting went off does not hide anything', async () => {
+    let answer = null;
+    harness.daemonCall.mockImplementation(method => (method === 'views.hidden_members'
+      ? new Promise(resolve => { answer = resolve; })
+      : Promise.resolve({})));
+    // The flip on is the only ask: no second call queues a follow-up that
+    // would clear on its own and hide a missing guard.
+    useSettingsStore.setState({ hideViewMail: true });
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(1));
+    useSettingsStore.setState({ hideViewMail: false });
+    answer(HELD);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(hiddenCalls()).toHaveLength(1);
+    expect(useViewHideStore.getState().keys).toBeNull();
+  });
+
+  it('one call at a time, and one more for every ask made during it', async () => {
+    const answers = [];
+    harness.daemonCall.mockImplementation(method => (method === 'views.hidden_members'
+      ? new Promise(resolve => { answers.push(resolve); })
+      : Promise.resolve({})));
+    useSettingsStore.setState({ hideViewMail: true });
+    const asks = [refreshHiddenMembers(), refreshHiddenMembers(), refreshHiddenMembers(), refreshHiddenMembers()];
+    await Promise.resolve();
+    expect(hiddenCalls()).toHaveLength(1);
+
+    answers[0]({ available: true, members: {} });
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(2));
+    answers[1](HELD);
+    await Promise.all(asks);
+    expect(hiddenCalls()).toHaveLength(2);
+    expect(useViewHideStore.getState().keys.size).toBe(2);
+  });
+
+  it('a count that comes back refreshes the membership too', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(
+      method === 'views.hidden_members' ? HELD : method === 'views.counts' ? { v1: 2 } : {}));
+    useSettingsStore.setState({ hideViewMail: true });
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(1));
+    await useViewStore.getState().refreshCounts();
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(2));
+  });
+
+  it('asks only about the views the person picked, and again when the pick changes', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
+    useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: ['v1'] });
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(1));
+    expect(hiddenCalls()[0][1]).toEqual({ accounts: [expect.objectContaining({ accountId: 'acct-1' })], viewIds: ['v1'] });
+    useSettingsStore.getState().setHideViewMailViews(['v1', 'v2']);
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(2));
+    expect(hiddenCalls()[1][1].viewIds).toEqual(['v1', 'v2']);
+  });
+
+  it('sends each folder\'s own pick, and asks again when one changes', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
+    useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: ['v1'], hideViewMailByMailbox: { 'acct-1': { Work: ['v2'] } } });
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(1));
+    expect(hiddenCalls()[0][1]).toEqual({
+      accounts: [expect.objectContaining({ accountId: 'acct-1' })], viewIds: ['v1'],
+      viewIdsByMailbox: { 'acct-1': { Work: ['v2'] } },
+    });
+    useSettingsStore.getState().setHideViewMailForMailbox('acct-1', 'INBOX', []);
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(2));
+    expect(hiddenCalls()[1][1].viewIdsByMailbox).toEqual({ 'acct-1': { Work: ['v2'], INBOX: [] } });
+  });
+
+  it('an empty all-folders pick still asks when a folder picked views of its own', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
+    useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: [], hideViewMailByMailbox: { 'acct-1': { INBOX: ['v1'] } } });
+    await refreshHiddenMembers();
+    expect(hiddenCalls().length).toBeGreaterThan(0);
+    expect(useViewHideStore.getState().keys?.size).toBe(2);
+  });
+
+  it('sends each account\'s own pick, and an account pick alone is enough to ask', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
+    useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: [], hideViewMailByAccount: { 'acct-1': ['v2'] } });
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(1));
+    expect(hiddenCalls()[0][1]).toEqual({
+      accounts: [expect.objectContaining({ accountId: 'acct-1' })], viewIds: [],
+      viewIdsByAccount: { 'acct-1': ['v2'] },
+    });
+    expect(useViewHideStore.getState().keys?.size).toBe(2);
+    useSettingsStore.getState().setHideViewMailForAccount('acct-1', ['v1']);
+    await vi.waitFor(() => expect(hiddenCalls()).toHaveLength(2));
+    expect(hiddenCalls()[1][1].viewIdsByAccount).toEqual({ 'acct-1': ['v1'] });
+  });
+
+  it('the picker\'s numbers: each view\'s mail per account and folder, or null when unknown', async () => {
+    const MEMBERS = { v1: { 'acct-1': { INBOX: [1, 2] } } };
+    harness.daemonCall.mockImplementation(method => Promise.resolve(
+      method === 'views.picker_members' ? { available: true, members: MEMBERS } : {}));
+    expect(await useViewStore.getState().loadPickerMembers()).toEqual(MEMBERS);
+    expect(harness.daemonCall).toHaveBeenCalledWith('views.picker_members', { accounts: [expect.objectContaining({ accountId: 'acct-1' })] });
+    harness.daemonCall.mockImplementation(method => Promise.resolve(
+      method === 'views.picker_members' ? { available: false, members: {} } : {}));
+    expect(await useViewStore.getState().loadPickerMembers()).toBeNull();
+    harness.daemonCall.mockImplementation(() => Promise.reject(new Error('gone')));
+    expect(await useViewStore.getState().loadPickerMembers()).toBeNull();
+  });
+
+  it('keeps the last known picker numbers for the next open; an unknown answer does not blank them', async () => {
+    const MEMBERS = { v1: { 'acct-1': { INBOX: [4] } } };
+    harness.daemonCall.mockImplementation(method => Promise.resolve(
+      method === 'views.picker_members' ? { available: true, members: MEMBERS } : {}));
+    await useViewStore.getState().loadPickerMembers();
+    expect(useViewStore.getState().pickerMembers).toEqual(MEMBERS);
+    harness.daemonCall.mockImplementation(method => Promise.resolve(
+      method === 'views.picker_members' ? { available: false, members: {} } : {}));
+    await useViewStore.getState().loadPickerMembers();
+    expect(useViewStore.getState().pickerMembers).toEqual(MEMBERS);
+  });
+
+  it('folders that only hide nothing, over an empty pick, ask nothing', async () => {
+    fill();
+    useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: [], hideViewMailByMailbox: { 'acct-1': { INBOX: [] } } });
+    await refreshHiddenMembers();
+    expect(hiddenCalls()).toHaveLength(0);
+    expect(useViewHideStore.getState().keys).toBeNull();
+  });
+
+  it('an empty pick hides nothing and asks nothing', async () => {
+    fill();
+    useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: [] });
+    await refreshHiddenMembers();
+    expect(hiddenCalls()).toHaveLength(0);
+    expect(useViewHideStore.getState().keys).toBeNull();
+  });
+
+  it('the first count warms the picker numbers once, so the first open shows them at once', async () => {
+    useViewStore.setState({ pickerMembers: null });
+    const MEMBERS = { v1: { 'acct-1': { INBOX: [4] } } };
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.counts' ? { v1: 2 }
+      : method === 'views.picker_members' ? { available: true, members: MEMBERS } : {}));
+    const pickerCalls = () => harness.daemonCall.mock.calls.filter(([method]) => method === 'views.picker_members');
+    await useViewStore.getState().refreshCounts();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(useViewStore.getState().pickerMembers).toEqual(MEMBERS);
+    await useViewStore.getState().refreshCounts();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(pickerCalls()).toHaveLength(1);
+  });
+
+  it('a count while the setting is off asks nothing about membership', async () => {
+    harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.counts' ? { v1: 2 } : {}));
+    await useViewStore.getState().refreshCounts();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(hiddenCalls()).toHaveLength(0);
+  });
+});
+
+/// The reader pane's builder: an email's distinctive words, added to a view
+/// the person already has or made into a new one.
+describe('the view builder', () => {
+  /// `saveView` asks `views.save`, then `views.list`, then `views.counts`; one
+  /// canned reply for all of them would hand the save's answer to the list.
+  const daemon = (stored) => {
+    harness.daemonCall.mockImplementation(async (method, params) => {
+      if (method === 'views.list') return stored;
+      if (method === 'views.save') return params.view;
+      return {};
+    });
+  };
+  const saved = () => harness.daemonCall.mock.calls.filter(([method]) => method === 'views.save').map(([, params]) => params.view);
+
+  it('adds the words to a view as groups of their own and keeps its other filters', async () => {
+    const view = { ...MINE, def: { query: 'quarterly report', starred: true, accounts: ['acct-1'] } };
+    useViewStore.setState({ views: [view] });
+    daemon([view]);
+    const reply = await useViewStore.getState().addTermsToView('v1', ['invoice', 'acme']);
+    expect(reply).toEqual({ ok: true, wasEmpty: false });
+    expect(saved()).toEqual([{ ...view, def: { query: 'quarterly && report || invoice || acme', starred: true, accounts: ['acct-1'] } }]);
+  });
+
+  it('says when the view had no words before', async () => {
+    const view = { ...MINE, def: { query: '  ', unread: true } };
+    useViewStore.setState({ views: [view] });
+    daemon([view]);
+    const reply = await useViewStore.getState().addTermsToView('v1', ['invoice']);
+    expect(reply).toEqual({ ok: true, wasEmpty: true });
+    expect(saved()[0].def).toEqual({ query: 'invoice', unread: true });
+  });
+
+  it('reloads the views when this window has not seen the one asked for', async () => {
+    useViewStore.setState({ views: [] });
+    daemon([MINE]);
+    const reply = await useViewStore.getState().addTermsToView('v1', ['acme']);
+    expect(reply.ok).toBe(true);
+    expect(harness.daemonCall.mock.calls[0][0]).toBe('views.list');
+    expect(saved()[0].def.query).toBe('invoice || acme');
+  });
+
+  it('saves nothing when every word already stands alone in the view', async () => {
+    const view = { ...MINE, def: { query: 'invoice || acme', starred: true } };
+    useViewStore.setState({ views: [view] });
+    daemon([view]);
+    const reply = await useViewStore.getState().addTermsToView('v1', ['Invoice', 'acme']);
+    expect(reply).toEqual({ ok: true, wasEmpty: false });
+    expect(saved()).toEqual([]);
+  });
+
+  it('saves nothing for no words, and still says the view had none', async () => {
+    const view = { ...MINE, def: { query: '  ', unread: true } };
+    useViewStore.setState({ views: [view] });
+    daemon([view]);
+    const reply = await useViewStore.getState().addTermsToView('v1', ['', '  ']);
+    expect(reply).toEqual({ ok: true, wasEmpty: true });
+    expect(saved()).toEqual([]);
+  });
+
+  it('writes nothing for a view that is gone', async () => {
+    useViewStore.setState({ views: [] });
+    daemon([STARRED]);
+    const reply = await useViewStore.getState().addTermsToView('v1', ['acme']);
+    expect(reply).toEqual({ ok: false, reason: 'missing' });
+    expect(saved()).toEqual([]);
+  });
+
+  it('tells an empty query from one with words', () => {
+    expect(viewQueryIsEmpty({ def: {} })).toBe(true);
+    expect(viewQueryIsEmpty({ def: { query: '   ' } })).toBe(true);
+    expect(viewQueryIsEmpty({ def: { query: '|| &&' } })).toBe(true);
+    expect(viewQueryIsEmpty(null)).toBe(true);
+    expect(viewQueryIsEmpty({ def: { query: 'invoice' } })).toBe(false);
+  });
+
+  it('makes a view of the words, named after the first, in the email\'s account and folder', async () => {
+    useViewStore.setState({ views: [STARRED] });
+    daemon([STARRED]);
+    const reply = await useViewStore.getState().createViewFromTerms(['invoice', 'net 30'], { accountId: 'acct-1', mailbox: 'INBOX' }, false);
+    expect(reply.ok).toBe(true);
+    const [view] = saved();
+    expect(view).toMatchObject({
+      name: 'invoice', builtin: null,
+      def: { query: 'invoice || net 30', accounts: ['acct-1'], mailboxes: ['INBOX'] },
+    });
+    expect(typeof view.id).toBe('string');
+    expect(view.id).not.toBe('');
+  });
+
+  it('leaves the folder open when none is given', async () => {
+    daemon([]);
+    await useViewStore.getState().createViewFromTerms(['', 'acme'], { accountId: 'acct-1' }, true);
+    const [view] = saved();
+    expect(view.name).toBe('acme');
+    expect(view.def).toEqual({ query: 'acme', accounts: ['acct-1'], mailboxes: [] });
+  });
+
+  it('refuses a new view at the free cap, and writes nothing', async () => {
+    const full = [STARRED, MINE, { ...MINE, id: 'v2' }];
+    useViewStore.setState({ views: full });
+    daemon(full);
+    const reply = await useViewStore.getState().createViewFromTerms(['invoice'], { accountId: 'acct-1', mailbox: null }, false);
+    expect(reply).toEqual({ ok: false, reason: 'limit' });
+    expect(saved()).toEqual([]);
+  });
+
+  it('asks the daemon for an email\'s words where the email lives', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: true, keywords: [{ term: 'invoice', tf: 3, df: 2 }] });
+    const reply = await useViewStore.getState().loadKeywords({ uid: 42, _accountId: 'acct-1', _mailbox: 'Archive' });
+    expect(harness.daemonCall).toHaveBeenCalledWith('views.keywords', { accountId: 'acct-1', mailbox: 'Archive', uid: 42 });
+    expect(reply.keywords[0].term).toBe('invoice');
+  });
+
+  it('places an unstamped email in the folder on screen', async () => {
+    harness.mailState.activeMailbox = 'Work';
+    harness.daemonCall.mockResolvedValueOnce({ available: true, keywords: [] });
+    await useViewStore.getState().loadKeywords({ uid: 7 });
+    expect(harness.daemonCall).toHaveBeenCalledWith('views.keywords', { accountId: 'acct-1', mailbox: 'Work', uid: 7 });
+  });
+
+  it('asks nothing for an email it cannot place', async () => {
+    harness.mailState.activeMailbox = 'UNIFIED';
+    const reply = await useViewStore.getState().loadKeywords({ uid: 7 });
+    expect(reply).toEqual({ available: false, keywords: [] });
+    expect(harness.daemonCall).not.toHaveBeenCalled();
+  });
+
+  it('lets a missing message fail out loud', async () => {
+    harness.daemonCall.mockRejectedValueOnce(new Error('Email UID 9 not found'));
+    await expect(useViewStore.getState().loadKeywords({ uid: 9, _accountId: 'acct-1', _mailbox: 'INBOX' })).rejects.toThrow('not found');
+  });
+
+  it('asks who and what a word finds across the person\'s accounts', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: true, total: 2, senders: [], subjects: [] });
+    const reply = await useViewStore.getState().loadKeywordDetail('invoice');
+    const [method, params] = harness.daemonCall.mock.calls[0];
+    expect(method).toBe('views.keyword_detail');
+    expect(params.term).toBe('invoice');
+    expect(params.accounts.map(account => account.accountId)).toEqual(['acct-1']);
+    expect(reply.total).toBe(2);
+  });
+});
+
+describe('who a view takes mail from', () => {
+  const daemon = (stored) => {
+    harness.daemonCall.mockImplementation(async (method, params) => {
+      if (method === 'views.list') return stored;
+      if (method === 'views.save') return params.view;
+      return {};
+    });
+  };
+  const saved = () => harness.daemonCall.mock.calls.filter(([method]) => method === 'views.save').map(([, params]) => params.view);
+  const BILLS = { ...MINE, id: 'bills', name: 'Bills', def: { query: 'invoice', senders: ['servico.lt'], excludeSenders: ['me@x.test'] } };
+
+  it('names a message the way the index keys it', () => {
+    expect(viewMessageKey({ messageId: '<abc@x.test>', uid: 4, _mailbox: 'INBOX' })).toBe('abc@x.test');
+    expect(viewMessageKey({ messageId: '  <abc@x.test> ', uid: 4, _mailbox: 'INBOX' })).toBe('abc@x.test');
+    expect(viewMessageKey({ uid: 4, vaultDir: 'Sent_Items', _mailbox: 'Sent Items' })).toBe('u:Sent_Items:4');
+    expect(viewMessageKey({ uid: 4 })).toBeNull();
+  });
+
+  it('allows senders: lowercased, deduped, and no longer blocked', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    const reply = await useViewStore.getState().addSendersToView('bills', ['Bills@Servico.lt', '@servico.lt', ' ', 'me@x.test']);
+    expect(reply).toEqual({ ok: true });
+    expect(saved()[0].def).toEqual({
+      query: 'invoice', senders: ['servico.lt', 'bills@servico.lt', 'me@x.test'], excludeSenders: [],
+    });
+  });
+
+  it('blocks senders: no longer allowed, every other filter kept', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    await useViewStore.getState().blockSendersInView('bills', ['servico.lt', 'news@shop.test']);
+    expect(saved()[0].def).toEqual({ query: 'invoice', senders: [], excludeSenders: ['me@x.test', 'servico.lt', 'news@shop.test'] });
+  });
+
+  it('takes a sender off both lists', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    await useViewStore.getState().removeSendersFromView('bills', ['me@x.test', 'SERVICO.lt']);
+    expect(saved()[0].def).toEqual({ query: 'invoice', senders: [], excludeSenders: [] });
+  });
+
+  it('blocks a receiver and lets it back, every other rule kept', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    expect(await useViewStore.getState().setRecipientBlockedInView('bills', 'Tenant@X.test', true)).toEqual({ ok: true });
+    expect(saved()[0].def).toEqual({ ...BILLS.def, excludeRecipients: ['tenant@x.test'] });
+    const ruled = { ...BILLS, def: { ...BILLS.def, excludeRecipients: ['tenant@x.test', 'bob@x.test'] } };
+    useViewStore.setState({ views: [ruled] });
+    harness.daemonCall.mockClear();
+    daemon([ruled]);
+    await useViewStore.getState().setRecipientBlockedInView('bills', 'tenant@x.test', true);
+    expect(saved()).toEqual([]);
+    await useViewStore.getState().setRecipientBlockedInView('bills', 'tenant@x.test', false);
+    expect(saved()[0].def).toEqual({ ...BILLS.def, excludeRecipients: ['bob@x.test'] });
+  });
+
+  it('saves nothing when a rule is already as asked', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    const reply = await useViewStore.getState().addSendersToView('bills', ['servico.lt']);
+    expect(reply).toEqual({ ok: true });
+    expect(saved()).toEqual([]);
+  });
+
+  it('hides every message the accounts sent, once, with one flag', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    expect(await useViewStore.getState().hideOwnMailInView('bills')).toEqual({ ok: true });
+    expect(saved()[0].def).toEqual({ ...BILLS.def, notFromMe: true });
+    const hidden = { ...BILLS, def: { ...BILLS.def, notFromMe: true } };
+    useViewStore.setState({ views: [hidden] });
+    harness.daemonCall.mockClear();
+    daemon([hidden]);
+    await useViewStore.getState().hideOwnMailInView('bills');
+    expect(saved()).toEqual([]);
+  });
+
+  it('forgets the messages kept out, and only those', async () => {
+    const kept = { ...BILLS, def: { ...BILLS.def, excludeMessages: ['a@x.test', 'b@x.test'] } };
+    useViewStore.setState({ views: [kept] });
+    daemon([kept]);
+    await useViewStore.getState().clearKeptOutMessages('bills');
+    expect(saved()[0].def).toEqual({ ...BILLS.def, excludeMessages: [] });
+  });
+
+  it('keeps one message out of a view by its key, once', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    const email = { messageId: '<lease@x.test>', uid: 9, _mailbox: 'INBOX' };
+    expect(await useViewStore.getState().keepMessageOutOfView('bills', email)).toEqual({ ok: true });
+    expect(saved()[0].def.excludeMessages).toEqual(['lease@x.test']);
+    useViewStore.setState({ views: [{ ...BILLS, def: { ...BILLS.def, excludeMessages: ['lease@x.test'] } }] });
+    harness.daemonCall.mockClear();
+    daemon([BILLS]);
+    await useViewStore.getState().keepMessageOutOfView('bills', email);
+    expect(saved()).toEqual([]);
+  });
+
+  it('refuses a message it cannot key, and a view that is gone', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    expect(await useViewStore.getState().keepMessageOutOfView('bills', { uid: 3 })).toEqual({ ok: false, reason: 'unkeyed' });
+    expect(await useViewStore.getState().addSendersToView('nope', ['a.test'])).toEqual({ ok: false, reason: 'missing' });
+    expect(await useViewStore.getState().blockSendersInView('nope', ['a.test'])).toEqual({ ok: false, reason: 'missing' });
+    expect(saved()).toEqual([]);
+  });
+
+  it('makes a view of senders, named after the first word or else the first sender', async () => {
+    daemon([]);
+    await useViewStore.getState().createViewFromTerms([], { accountId: 'acct-1', senders: ['Servico.lt', 'servico.lt'] }, true);
+    const [view] = saved();
+    expect(view.name).toBe('servico.lt');
+    expect(view.def).toEqual({ query: '', accounts: ['acct-1'], mailboxes: [], senders: ['servico.lt'] });
+    harness.daemonCall.mockClear();
+    daemon([]);
+    await useViewStore.getState().createViewFromTerms(['utilities'], { accountId: 'acct-1', senders: ['servico.lt'] }, true);
+    expect(saved()[0]).toMatchObject({ name: 'utilities', def: { query: 'utilities', senders: ['servico.lt'] } });
+  });
+
+  it('asks who sends what a view finds, over every account', async () => {
+    harness.daemonCall.mockResolvedValueOnce({ available: true, senders: [{ address: 'a@x.test', name: '', count: 1, own: false }] });
+    const reply = await useViewStore.getState().loadViewSenders({ query: 'invoice' });
+    const [method, params] = harness.daemonCall.mock.calls[0];
+    expect(method).toBe('views.senders');
+    expect(params.def).toEqual({ query: 'invoice' });
+    expect(params.accounts.map(account => account.accountId)).toEqual(['acct-1']);
+    expect(reply.senders).toHaveLength(1);
+  });
+});
+
+describe('the folders under an open view', () => {
+  const SENT = { key: 'sent', role: 'sent', name: 'Sent Items', count: 2, targets: { 'acct-1': 'Sent Items' } };
+  const INBOX = { key: 'inbox', role: 'inbox', name: 'INBOX', count: 5, targets: { 'acct-1': 'INBOX' } };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+  const daemon = (folders) => harness.daemonCall.mockImplementation(async (method, params) => {
+    if (method === 'views.folders') return { available: true, folders: folders() };
+    if (method === 'views.counts') return { 'builtin-starred': 7 };
+    if (method === 'views.evaluate') {
+      if (params.members) return { available: true, members: [{ accountId: 'acct-1', mailbox: 'Sent Items', uid: 9 }], total: 1 };
+      return params.folder ? { available: true, rows: [row(9, { _mailbox: 'Sent Items' })], total: 2 } : { available: true, rows: [row(1)], total: 7 };
+    }
+    return {};
+  });
+
+  it('asks which folders the view finds mail in once it is open', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    const asked = harness.daemonCall.mock.calls.filter(([method]) => method === 'views.folders');
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[0][1]).toMatchObject({ viewId: STARRED.id });
+    expect(asked[0][1].folder).toBeUndefined();
+    expect(useViewStore.getState().viewFolders.map(f => f.key)).toEqual(['inbox', 'sent']);
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+  });
+
+  it('narrows the view to a folder, and its badge stays the whole view', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    const narrowed = harness.daemonCall.mock.calls.filter(([method, params]) => method === 'views.evaluate' && params.folder);
+    expect(narrowed.at(-1)[1]).toMatchObject({ viewId: STARRED.id, folder: { 'acct-1': 'Sent Items' } });
+    expect(useViewStore.getState().activeFolderKey).toBe('sent');
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([9]);
+    expect(useViewStore.getState().counts['builtin-starred']).toBe(7);
+    // The folder list itself is always the whole view's.
+    expect(harness.daemonCall.mock.calls.filter(([method, params]) => method === 'views.folders' && params.folder)).toHaveLength(0);
+  });
+
+  it('selects every message of the folder, not of the whole view', async () => {
+    daemon(() => [INBOX, SENT]);
+    harness.mailState.setSelection = vi.fn();
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    await useViewStore.getState().selectAllInView();
+    const asked = harness.daemonCall.mock.calls.filter(([, params]) => params?.members);
+    expect(asked.at(-1)[1]).toMatchObject({ folder: { 'acct-1': 'Sent Items' } });
+  });
+
+  it('a re-run keeps the folder, and asking for all of it shows all of it', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    await useViewStore.getState().openView(STARRED.id);
+    expect(useViewStore.getState().activeFolderKey).toBe('sent');
+    expect(harness.daemonCall.mock.calls.filter(([m]) => m === 'views.evaluate').at(-1)[1].folder).toEqual({ 'acct-1': 'Sent Items' });
+    await useViewStore.getState().openView(STARRED, { folder: null });
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+    // Another view never inherits it.
+    await useViewStore.getState().openViewFolder('sent');
+    await useViewStore.getState().openView(MINE);
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+  });
+
+  it('downloads the attachments of the folder the view is narrowed to', async () => {
+    daemon(() => [INBOX, SENT]);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    const started = vi.fn(async () => ({}));
+    const { startExportJob } = await import('../../services/attachmentExport');
+    vi.mocked(startExportJob).mockImplementation(started);
+    await useViewStore.getState().exportAttachments(STARRED.def, '/tmp/out', 'slot');
+    expect(started).toHaveBeenCalledWith('views.export_attachments', 'slot',
+      expect.objectContaining({ destDir: '/tmp/out', folder: { 'acct-1': 'Sent Items' } }));
+  });
+
+  it('drops a folder that empties, and leaves it for the whole view when it was open', async () => {
+    let folders = [INBOX, SENT];
+    daemon(() => folders);
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    await useViewStore.getState().openViewFolder('sent');
+    folders = [INBOX];
+    await useViewStore.getState().refreshCounts();
+    await settle();
+    expect(useViewStore.getState().viewFolders.map(f => f.key)).toEqual(['inbox']);
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+    expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([1]);
+  });
+
+  it('keeps no folder of a view that was closed or replaced', async () => {
+    let release;
+    harness.daemonCall.mockImplementation(async (method, params) => {
+      if (method === 'views.folders' && params.viewId === STARRED.id) {
+        await new Promise(resolve => { release = resolve; });
+        return { available: true, folders: [INBOX, SENT] };
+      }
+      if (method === 'views.folders') return { available: true, folders: [INBOX] };
+      if (method === 'views.evaluate') return { available: true, rows: [], total: 0 };
+      return {};
+    });
+    await useViewStore.getState().openView(STARRED);
+    await settle();
+    useViewStore.setState({ views: [STARRED, MINE] });
+    await useViewStore.getState().openView(MINE);
+    await settle();
+    release?.();
+    await settle();
+    expect(useViewStore.getState().viewFolders.map(f => f.key)).toEqual(['inbox']);
+    useViewStore.getState().closeView();
+    expect(useViewStore.getState().viewFolders).toEqual([]);
+  });
+});
+

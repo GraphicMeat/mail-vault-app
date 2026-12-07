@@ -5,7 +5,11 @@
 // commit, in the list AND in the sidecar. The commit now three-way merges the
 // flags against the live store (rebaseFlags), whichever branch built the list.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
 import { serverUids } from '../../../stores/slices/serverUids';
+
+guardViewCounts();
 
 if (!globalThis.window) {
   globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
@@ -30,7 +34,7 @@ vi.mock('../../db', () => ({
   clearMailboxCache: vi.fn().mockResolvedValue(undefined),
   // Graph only: a complete, fresh folder list, so the loader goes straight to the listing.
   getCachedMailboxEntry: vi.fn().mockResolvedValue({
-    mailboxes: [{ path: 'INBOX', _graphFolderId: 'gid' }, { path: 'Sent', _graphFolderId: 'gsent' }],
+    mailboxes: [{ path: 'INBOX', _graphFolderId: 'gid', _graphTotal: 1 }, { path: 'Sent', _graphFolderId: 'gsent', _graphTotal: 0 }],
     fetchedAt: Date.now(),
   }),
   saveMailboxes: vi.fn(),
@@ -78,6 +82,7 @@ vi.mock('../../../stores/settingsStore', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { applySeenLocally } = await import('../messageMutations');
 
 const ACCOUNT = { id: 'acct-1', email: 'me@mock.test', password: 'pw' };
@@ -243,4 +248,10 @@ describe('loadEmails — a flag written while the load is on the wire survives i
     expect(storeRow(7).flags).toContain('\\Seen');
     expect(savedRow(7).flags).toContain('\\Seen');
   });
+});
+
+it('fully initializes the saved-view graph under the flag-rebase mocks', async () => {
+  const { useViewStore, __resetViewCountsForTests } = await import('../../../stores/viewStore');
+  expect(useViewStore.getState().counts).toEqual({});
+  __resetViewCountsForTests();
 });

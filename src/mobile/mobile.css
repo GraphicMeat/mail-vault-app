@@ -1,0 +1,1682 @@
+/* Mobile shell styles. The colour tokens (--mail-*) are desktop's own, loaded before this file
+   (shared-ui.css: src/styles/tokens.css and palettes.css); they key off `data-theme` and
+   `data-palette` on the root, which prefs.js applyLook always sets (the system's light or dark for
+   `system`, following it live). Only the phone's own colours are defined here, keyed the same way.
+   Safe areas: env(safe-area-inset-*) on iOS; the Android WebView reports 0 there, so the shell
+   (gen/android MainActivity) sets --mv-inset-* instead. --mv-safe-* takes the larger of the two. */
+:root {
+  --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px));
+  --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px));
+  --mv-safe-bottom: max(env(safe-area-inset-bottom), var(--mv-inset-bottom, 0px));
+  --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px));
+  --mv-danger: #f87171;
+  --mv-scrim: rgba(0, 0, 0, 0.55);
+  --mv-swipe-read: #4f46e5;
+  --mv-swipe-delete: #dc2626;
+  --mv-flag: #f59e0b;
+  --mv-toast-bg: #e8e8ef;
+  --mv-toast-text: #15151f;
+  --mv-toast-action: #4338ca;
+  --mv-font: var(--app-font, "Instrument Sans", system-ui, sans-serif);
+}
+:root[data-theme="light"] {
+  --mv-danger: #b91c1c;
+  --mv-scrim: rgba(15, 15, 30, 0.35);
+  --mv-swipe-read: #4f46e5;
+  --mv-swipe-delete: #b91c1c;
+  --mv-flag: #b45309;
+  --mv-toast-bg: #1a1a2e;
+  --mv-toast-text: #f6f7fb;
+  --mv-toast-action: #a5b4fc;
+}
+/* The palettes' own swipe and toast colours (the accent itself comes from palettes.css). */
+:root[data-palette="graphite"] { --mv-swipe-read: #6351a8; }
+:root[data-palette="teal"] { --mv-swipe-read: #0b6f80; }
+:root[data-palette="mono"] { --mv-swipe-read: #4d4d4d; }
+:root[data-palette="slate"] { --mv-swipe-read: #4a5668; }
+:root[data-palette="stone"] { --mv-swipe-read: #635848; }
+:root[data-palette="sage"] { --mv-swipe-read: #555e48; }
+:root[data-palette="clay"] { --mv-swipe-read: #734f42; }
+:root[data-theme="light"][data-palette="graphite"] { --mv-toast-action: #cebefa; }
+:root[data-theme="light"][data-palette="teal"] { --mv-toast-action: #86dfe9; }
+:root[data-theme="light"][data-palette="mono"] { --mv-toast-action: #e2e2e2; }
+:root[data-theme="light"][data-palette="slate"] { --mv-toast-action: #c5cdd8; }
+:root[data-theme="light"][data-palette="stone"] { --mv-toast-action: #d6cbbb; }
+:root[data-theme="light"][data-palette="sage"] { --mv-toast-action: #cdd4bf; }
+:root[data-theme="light"][data-palette="clay"] { --mv-toast-action: #dfc4b8; }
+
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--mail-bg);
+  color: var(--mail-text);
+  font-family: var(--mv-font);
+  /* rem, as every size here: the text size preference scales the root (prefs.js applyLook). */
+  font-size: 0.875rem;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* Every full-screen layer (the app, compose, search, settings and premium, the tour, the add-account
+   overlay). While the on-screen keyboard is up a layer with fields covers only the visible part of
+   the screen (--mv-vv-top / --mv-vv-height and [data-mv-keyboard], from visualViewport in
+   keyboardViewport.js, set by KeyboardLayer.jsx or the hook itself): iOS pans the visual viewport
+   over a fixed layer, so `inset: 0` would put its top bar off the screen and its bottom under the
+   keyboard. Placed with top/height, never a transform: the sheets inside are fixed to the screen
+   too. A layer's own rule sets only its stacking, layout and background, and never clips its
+   overflow. iOS keeps the layout viewport, so the keyboard's area below a raised layer is still
+   the screen underneath, showing through the translucent keyboard and around its rounded corners:
+   ::after paints it with the screen background, opaque, outside the layer's box. Android resizes
+   the window instead and never sets [data-mv-keyboard]. */
+.mv-kb-layer {
+  position: fixed;
+  top: var(--mv-vv-top, 0px);
+  right: 0;
+  left: 0;
+  height: var(--mv-vv-height, 100%);
+}
+.mv-kb-layer[data-mv-keyboard]::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 100vh;
+  background: var(--mail-bg);
+  pointer-events: none;
+}
+.mv-app { display: flex; flex-direction: column; }
+/* The edge swipe (gestures/EdgeZone.jsx) has no strip to hold the touch: the page pans vertically only, so
+   WebKit never takes a horizontal drag for itself and cancels it. Inner horizontal scrollers keep their own. */
+.mv-app { touch-action: pan-y; }
+
+.mv-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(var(--mv-safe-top) + 4px) calc(var(--mv-safe-right) + 8px) 4px calc(var(--mv-safe-left) + 4px);
+  background: var(--mail-surface);
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-header__titles { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+/* The title's line: the count wraps onto a second, clipped line once it no longer fits whole, so it
+   goes before the title truncates. */
+.mv-header__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  max-width: 100%;
+  max-height: 1.625rem;
+  overflow: hidden;
+}
+.mv-header__title {
+  margin: 0;
+  max-width: 100%;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mv-header__count { flex: none; white-space: nowrap; font-size: 0.75rem; font-weight: 500; color: var(--mail-text-muted); }
+/* Button (ghost) laid out as the line under the title: its padding gives way to the title's edge. */
+.mv-header__account {
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  margin: -8px 0 -6px;
+  margin-inline-start: -4px;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.mv-header__email { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-header__chevron { flex: none; }
+.mv-header__avatars { display: inline-flex; align-items: center; }
+/* Overlapping avatars, each ringed in the header's ground so the next one reads as behind it. */
+.mv-header__avatars .mv-avatar { outline: 2px solid var(--mail-surface); }
+.mv-header__avatars .mv-avatar + .mv-avatar { margin-inline-start: -6px; }
+.mv-header__more { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 500; }
+
+/* The sub-line under the list title: the account button and the status line side by side, the
+   status wrapping under it when the address is long (issues/StatusLine.jsx). */
+.mv-header__sub { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; max-width: 100%; min-width: 0; }
+.mv-status-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--mail-text-muted);
+}
+.mv-status-line__spinner {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mv-spin 0.8s linear infinite;
+}
+.mv-status-line__retry { min-height: 28px; padding: 0; color: var(--mv-danger); font-weight: 600; text-align: start; }
+
+.mv-avatar { outline: 2px solid var(--mail-surface); }
+.mv-header__avatars .mv-avatar + .mv-avatar { margin-inline-start: -6px; }
+.mv-header__more { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 500; }
+
+/* The status strip under the header (StatusBar in App.jsx): only while something is pending,
+   syncing or failed. */
+.mv-statusbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+  padding: 0 calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
+  border-bottom: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+}
+.mv-statusbar__retry { padding-inline: 8px; font-weight: 600; }
+
+.mv-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--mail-accent-fill);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1;
+}
+.mv-avatar--small { width: 20px; height: 20px; font-size: 0.6875rem; }
+.mv-avatar--all { background: var(--mail-accent-fill); color: #fff; }
+.mv-avatar--add { background: var(--mail-surface-hover); color: var(--mail-accent-text); font-size: 1.25rem; font-weight: 500; }
+
+/* The pull indicator's spinner, and Compose's busy Send. */
+.mv-chip__spinner, .mv-pull__spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mv-spin 0.8s linear infinite;
+}
+@keyframes mv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .mv-chip__spinner, .mv-pull__spinner, .mv-status-line__spinner { animation-duration: 2.4s; }
+}
+
+.mv-list-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.mv-list {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: var(--mv-safe-bottom);
+  /* Moves with the pull indicator (MessageList.jsx), on the same curve so the two stay together. */
+  transition: transform 0.2s ease;
+}
+.mv-list__inner { position: relative; width: 100%; }
+
+/* A row's slot: placed by the virtualizer (translateY), fixed height. The row inside slides over
+   the swipe action of the side being revealed (SwipeRow.jsx) by transform only; at rest there is
+   no action under it. */
+.mv-row-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  contain: strict;
+}
+.mv-swipe { position: relative; height: 100%; overflow: hidden; }
+.mv-swipe__act {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.mv-swipe__act--leading { inset-inline-start: 0; align-items: flex-start; padding-inline-start: calc(var(--mv-safe-left) + 12px); }
+.mv-swipe__act--trailing { inset-inline-end: 0; align-items: flex-end; padding-inline-end: calc(var(--mv-safe-right) + 12px); }
+.mv-swipe__act--read { background: var(--mv-swipe-read); }
+.mv-swipe__act--delete { background: var(--mv-swipe-delete); }
+.mv-swipe__act--flag { background: var(--mv-flag); }
+.mv-swipe__act--move { background: var(--mail-accent-fill); }
+.mv-swipe__act svg { flex: none; }
+.mv-swipe__label { max-width: 76px; text-align: center; line-height: 1.2; }
+.mv-row {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  touch-action: pan-y;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px calc(var(--mv-safe-right) + 16px) 8px calc(var(--mv-safe-left) + 16px);
+  overflow: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+/* A layer of its own only while a side is revealed (SwipeRow.jsx `data-side`): a resting row
+   stays in the list's layer, so nothing under it can paint ahead of it during a scroll. */
+.mv-swipe[data-side] .mv-row { will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  .mv-row { transition: none; }
+}
+.mv-row:active { background: var(--mail-surface-hover); }
+/* All Inboxes: the row's account, in that account's colour (desktop's account dot). */
+.mv-row__acct {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  align-self: center;
+  color: #fff;
+  font-size: 0.5625rem;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+.mv-row__count {
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mail-surface-hover, rgba(127, 127, 127, 0.16));
+  color: var(--mail-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  align-self: center;
+}
+/* Desktop's row glyphs (MessageRow.jsx): fixed 14px boxes, so a flag or a paperclip never changes
+   the row's height (The Fixed Row Rule). */
+.mv-row__flag, .mv-row__attach { flex: none; display: inline-flex; width: 14px; height: 14px; align-self: center; }
+.mv-row__flag { color: var(--mv-flag); }
+.mv-row__attach { color: var(--mail-text-muted); }
+.mv-row__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mv-row__sender, .mv-row__subject, .mv-row__snippet {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Line heights in rem: a row's height scales with the text size (prefs.js rowHeight). */
+.mv-row__sender { flex: 1; font-weight: 500; line-height: 1.25rem; }
+.mv-row__date { flex: none; font-size: 0.75rem; font-weight: 500; color: var(--mail-text-muted); }
+.mv-row__subject { line-height: 1.25rem; }
+/* The subject and the message's tags on one line: the subject gives way, the chips stay whole
+   (up to desktop's cap on their share of the row). */
+.mv-row__line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.mv-row__line > .mv-row__subject { flex: 1 1 auto; }
+/* Only whole chips: one that does not fit wraps onto a second line the row clips, instead of
+   showing half a box. The box is one chip tall (chips are sized in px), so the row keeps its height. */
+.mv-row__line > .local-mail-labels { flex-wrap: wrap; align-content: flex-start; height: 22px; overflow: hidden; }
+.mv-row__line .local-mail-label { min-width: 0; }
+.mv-row__line .local-mail-label > span { overflow: hidden; text-overflow: ellipsis; }
+/* The message's tags under the viewer's header, and atop its label sheet: every chip, wrapped.
+   The header block pads 16px already, so they start where the subject and sender do. */
+.local-mail-labels.mv-viewer__tags { display: flex; flex-wrap: wrap; max-width: none; margin: 4px 0 0; }
+/* The label sheet pads 8px and its title 8px more: the chips start under the title. */
+.mv-sheet > .local-mail-labels.mv-viewer__tags { margin-inline: 8px; }
+/* Desktop's chips on the phone: a chip in the list gives way with an ellipsis rather than being cut,
+   and a chip's remove is a plain glyph that a finger reaches through a ring around it. */
+.mv-row .local-mail-label { flex-shrink: 0; }
+.mv-row .local-mail-label:last-child { min-width: 0; flex-shrink: 1; }
+.local-mail-labels.mv-viewer__tags { gap: 6px; }
+.mv-viewer__tags .local-mail-label { min-height: 24px; padding: 2px 6px; font-size: 0.8125rem; }
+:is(.local-mail-labels, .quick-actions-label-list) .local-mail-label button { position: relative; width: 16px; height: 16px; padding: 0; border: 0; background: none; color: var(--mail-text-muted); font: inherit; font-size: 0.875rem; line-height: 1; appearance: none; -webkit-appearance: none; }
+:is(.local-mail-labels, .quick-actions-label-list) .local-mail-label button::before { content: ''; position: absolute; inset: -14px; }
+/* The viewer's custom fields (desktop's strip) under the header, wrapping at the phone's width,
+   aligned with the header text. */
+.field-strip.mv-viewer__fields { flex-wrap: wrap; margin: 6px 0 0; }
+/* The strip's controls at the phone's text size, as tall as a finger needs. */
+.field-strip.mv-viewer__fields { gap: 8px 12px; font-size: 0.8125rem; }
+.field-strip.mv-viewer__fields :is(select, input[type="text"], input[type="date"]) { min-height: 36px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 0.875rem; color: var(--mail-text); background: var(--mail-input-bg); }
+.field-strip.mv-viewer__fields input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--mail-accent); }
+.field-strip.mv-viewer__fields :is(.field-strip-item, .field-multi label) { min-height: 36px; }
+@media (pointer: coarse) {
+  .field-strip.mv-viewer__fields :is(select, input[type="text"], input[type="date"], .field-strip-item, .field-multi label) { min-height: 44px; }
+}
+/* The label sheet's new-label field and its Create. */
+.mv-tags__new { display: flex; gap: 8px; align-items: center; padding: 8px 8px 0; }
+.mv-tags__new .mv-input { flex: 1; }
+.mv-row__snippet { font-size: 0.75rem; line-height: 1.125rem; color: var(--mail-text-muted); }
+/* Two or three preview lines (listPreviewLines): wrapped, then cut at the row's line count. */
+.mv-row__snippet--lines { display: -webkit-box; -webkit-box-orient: vertical; white-space: normal; }
+.mv-row--compact { padding-top: 4px; padding-bottom: 4px; }
+.mv-row--unread .mv-row__sender, .mv-row--unread .mv-row__subject { font-weight: 600; }
+/* Unread is desktop's: the surface ground plus the heavier weight. (The accent edge means selected.) */
+.mv-row--unread { background: var(--mail-surface); }
+
+/* The viewer: the header block on top, the mail frame filling the rest and scrolling itself (a
+   sandboxed frame without scripts cannot be measured, so it cannot grow to its content). */
+.mv-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+  padding-bottom: var(--mv-safe-bottom);
+}
+.mv-viewer__top {
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+  padding: 0 calc(var(--mv-safe-right) + 16px) 8px calc(var(--mv-safe-left) + 16px);
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-viewer__bar { padding-top: var(--mv-safe-top); margin: 0 -8px; display: flex; align-items: center; justify-content: space-between; }
+/* BackButton (icons.jsx): every full-screen layer's back control. Its chevron points to where
+   the layer came from, so it mirrors right to left. */
+.mv-back { flex: none; }
+[dir="rtl"] .mv-back__glyph { transform: scaleX(-1); }
+.mv-viewer__bar > .mv-viewer__back + * { margin-inline-start: auto; } /* the trailing tools (shield, keep) sit together at the end */
+.mv-viewer__bar [data-mv-keep][aria-pressed='true'] { color: var(--mail-accent-text); }
+.mv-viewer__shield {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0 12px;
+  color: var(--mail-accent-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.mv-viewer__shield--locked { color: var(--mail-text-muted); }
+.mv-sheet__note { margin: 0 8px 8px; font-size: 0.8125rem; color: var(--mail-text-muted); }
+/* The warning before a flagged link opens (Viewer.jsx LinkSheet): the app's own, out of the mail's reach. */
+.mv-linksheet { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; max-height: 50vh; }
+.mv-linksheet__item { padding: 8px 0; border-bottom: 1px solid var(--mail-border); }
+.mv-linksheet__title--red { color: var(--mail-danger, #ef4444); }
+.mv-linksheet__title--yellow { color: var(--mail-warning, #f59e0b); }
+.mv-linksheet__label { margin: 8px 0 2px; font-size: 0.75rem; color: var(--mail-text-muted); }
+.mv-linksheet__value { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.mv-linksheet__url { font-family: ui-monospace, Menlo, monospace; font-size: 0.8125rem; }
+.mv-linksheet__open {
+  display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 8px;
+  border-radius: 8px; border: 1px solid currentColor; color: var(--mail-danger, #ef4444);
+  font-weight: 600; text-decoration: none;
+}
+.mv-trackers { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; max-height: 40vh; }
+.mv-trackers__item { display: flex; flex-direction: column; padding: 8px 0; border-top: 1px solid var(--mail-border); }
+.mv-trackers__vendor { font-weight: 600; }
+.mv-trackers__domain { font-size: 0.75rem; color: var(--mail-text-muted); overflow-wrap: anywhere; }
+/* At most four lines: a hostile subject must not push the sender and the body off the screen. */
+.mv-viewer__subject {
+  margin: 4px 0 8px;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.mv-viewer__meta { margin: 0; font-size: 0.875rem; line-height: 1.4; }
+.mv-viewer__line { display: flex; gap: 6px; min-width: 0; }
+.mv-viewer__line dt { flex: none; color: var(--mail-text-muted); }
+.mv-viewer__line dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.mv-viewer__name { font-weight: 600; }
+.mv-viewer__address { margin-inline-start: 6px; color: var(--mail-text-muted); }
+.mv-viewer__date { display: block; margin-top: 2px; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-viewer__chips {
+  display: flex;
+  gap: 8px;
+  margin: 10px -16px 0;
+  padding: 0 16px 2px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mv-viewer__chip-item { flex: none; display: flex; max-width: 70vw; }
+/* A button: tap downloads, cancels, opens or retries; a long press on a ready chip shares. No
+   text selection or iOS callout on the long press. */
+.mv-viewer__chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 70vw;
+  min-height: 44px;
+  min-width: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.mv-viewer__chip:active { background: var(--mail-border); }
+.mv-viewer__chip svg { flex: none; color: var(--mail-text-muted); }
+.mv-viewer__chip--downloading svg,
+.mv-viewer__chip--ready svg { color: var(--mail-accent-text); }
+.mv-viewer__chip--failed svg { color: var(--mv-danger); }
+/* A cloud link: nothing to download, so it reads as inert. */
+.mv-viewer__chip--link { opacity: 0.6; cursor: default; }
+.mv-viewer__chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-viewer__chip-size { flex: none; color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
+.mv-viewer__chip-size--alert { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mv-danger); }
+.mv-attach__ring-spin { transform-origin: 12px 12px; animation: mv-spin 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .mv-attach__ring-spin { animation-duration: 3s; }
+}
+.mv-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mv-viewer__images {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
+  padding: 0 4px 0 12px;
+  border-radius: 12px;
+  background: var(--mail-surface);
+  font-size: 0.8125rem;
+  color: var(--mail-text-muted);
+}
+.mv-viewer__images span { flex: 1; min-width: 0; padding: 6px 0; }
+.mv-viewer__notice {
+  margin: 24px calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
+  text-align: center;
+  color: var(--mail-text-muted);
+}
+.mv-viewer__images + .mv-viewer__framebox,
+.mv-viewer__images + .mv-viewer__notice { margin-top: 8px; }
+.mv-viewer__fill { flex: 1; min-height: 0; }
+.mv-viewer__toolbar {
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  padding: 4px calc(var(--mv-safe-right) + 8px) 0 calc(var(--mv-safe-left) + 8px);
+  border-top: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+}
+.mv-tool {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--mail-text-muted);
+}
+/* Desktop's ghost tool: muted at rest, full text on the hover ground while pressed. */
+.mv-tool:active { background: var(--mail-surface-hover); }
+.mv-tool:active:not(.mv-tool--danger):not([aria-pressed="true"]) { color: var(--mail-text); }
+.mv-tool[aria-pressed="true"] { color: var(--mv-flag); }
+.mv-tool--danger { color: var(--mv-danger); }
+/* actionButtonDisplay "icon-label" / "text-only": the label under the icon, or alone. Five share
+   the bar, so each takes a fifth at most and cuts a long label. */
+.mv-tool--labelled { flex: 1 1 0; min-width: 0; max-width: 96px; flex-direction: column; gap: 2px; padding: 4px 2px; }
+.mv-tool__label { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.6875rem; font-weight: 500; line-height: 1.2; }
+
+/* Toasts sit above the viewer and the sheets, over the bottom safe area. */
+.mv-toasts {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--mv-safe-bottom) + 60px);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 calc(var(--mv-safe-right) + 12px) 0 calc(var(--mv-safe-left) + 12px);
+  pointer-events: none;
+}
+/* Above the compose button (.mv-fab: safe + 16px, 56px tall) while it is on the screen, with a 12px gap. */
+.mv-toasts--lifted { bottom: calc(var(--mv-safe-bottom) + 84px); }
+.mv-toast {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 16px;
+  border-radius: 12px;
+  background: var(--mv-toast-bg);
+  color: var(--mv-toast-text);
+  animation: mv-rise-small 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.mv-toast__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mv-toast__btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--mv-toast-action);
+  font: inherit;
+  font-weight: 600;
+}
+@keyframes mv-rise-small { from { transform: translateY(12px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mv-toast { animation: none; }
+}
+
+.mv-viewer__frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  display: block;
+  background: var(--mail-bg);
+}
+
+.mv-status {
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+  color: var(--mail-text-muted);
+}
+
+.mv-list__empty { margin: 48px 24px; text-align: center; color: var(--mail-text-muted); }
+
+/* Pull-to-refresh: sits above the list and slides down with the finger; the list moves with it. */
+.mv-pull {
+  position: absolute;
+  z-index: 1;
+  top: -40px;
+  left: 0;
+  right: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--mail-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  pointer-events: none;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+/* Panels over the list: a bottom sheet (accounts) and a leading drawer (folders). */
+.mv-overlay { position: fixed; inset: 0; z-index: 20; display: flex; }
+.mv-overlay__backdrop { position: absolute; inset: 0; background: var(--mv-scrim); animation: mv-fade 0.2s ease; }
+.mv-overlay--sheet { align-items: flex-end; }
+.mv-sheet, .mv-drawer {
+  position: relative;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  outline: none;
+}
+.mv-sheet {
+  width: 100%;
+  max-height: 85%;
+  padding: 0 calc(var(--mv-safe-right) + 8px) calc(var(--mv-safe-bottom) + 12px) calc(var(--mv-safe-left) + 8px);
+  border-radius: 16px 16px 0 0;
+  animation: mv-rise 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.mv-sheet__grip { width: 36px; height: 4px; margin: 8px auto 4px; border-radius: 2px; background: var(--mail-border); }
+.mv-sheet__title { margin: 8px 8px 8px; font-size: 1rem; font-weight: 600; }
+.mv-drawer {
+  width: min(320px, 85%);
+  height: 100%;
+  padding: calc(var(--mv-safe-top) + 8px) 0 calc(var(--mv-safe-bottom) + 12px) var(--mv-safe-left);
+  animation: mv-slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.mv-drawer__head { padding: 8px; border-bottom: 1px solid var(--mail-border); }
+/* The account in front, as the list header's account button (Button, ghost): it opens the switcher. */
+.mv-drawer__account { gap: 8px; max-width: 100%; min-width: 0; padding: 0 8px; font-size: 0.875rem; font-weight: 600; color: var(--mail-text); }
+.mv-drawer__empty { margin: 24px 16px; color: var(--mail-text-muted); }
+@keyframes mv-fade { from { opacity: 0; } }
+@keyframes mv-rise { from { transform: translateY(100%); } }
+@keyframes mv-slide { from { transform: translateX(-100%); } }
+[dir="rtl"] .mv-drawer { animation-name: mv-slide-rtl; }
+@keyframes mv-slide-rtl { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .mv-sheet, .mv-drawer, .mv-overlay__backdrop { animation: none; }
+}
+
+.mv-acct-list, .mv-folders { list-style: none; margin: 0; padding: 0; }
+.mv-acct { display: flex; align-items: center; border-radius: 8px; }
+.mv-acct__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.mv-acct__main:active, .mv-sheet__add:active, .mv-folder:active { background: var(--mail-surface-hover); }
+.mv-acct__main[aria-current="true"] { background: var(--mail-surface-hover); }
+.mv-acct__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mv-acct__name, .mv-acct__email { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-acct__name { font-weight: 600; }
+.mv-acct__email { font-weight: 500; }
+.mv-acct__email--sub { font-weight: 400; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-acct__check { flex: none; display: inline-flex; justify-content: center; width: 20px; color: var(--mail-accent-text); }
+.mv-acct--confirm { flex-direction: column; align-items: stretch; padding: 8px; background: var(--mail-surface-hover); }
+.mv-acct__question { margin: 0 0 4px; overflow-wrap: anywhere; }
+.mv-acct__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.mv-badge, .mv-folder__count {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mail-accent-fill);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+.mv-folder__count { background: none; color: var(--mail-text-muted); padding: 0; }
+.mv-sheet__add {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid var(--mail-border);
+  border-radius: 0;
+  background: none;
+  color: var(--mail-accent-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+}
+
+.mv-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.mv-folder__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Desktop's active folder: the accent tint with the readable accent (FolderTree.jsx `bg-mail-accent/10`). */
+.mv-folder--active { background: color-mix(in srgb, var(--mail-accent) 10%, transparent); color: var(--mail-accent-text); font-weight: 600; }
+.mv-folder--active .mv-folder__icon, .mv-folder--active .mv-folder__count { color: inherit; }
+.mv-folder--heading { min-height: 36px; color: var(--mail-text-muted); font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* Buttons are desktop's Button (src/components/ui/Button.jsx, size `touch`), drawn for Tailwind's
+   preflight, which the phone scopes to `.mv-shared-ui` (vite.mobile.config.js). The phone's own
+   layers give a button that base here, at zero specificity, so every phone rule keeps its weight.
+   Desktop gives every button:focus-visible the same outline (index.css). */
+:where(.mv-kb-layer, .mv-overlay, .mv-toasts, .mv-viewer, .mv-thread, .mv-drafts) :where(button) {
+  box-sizing: border-box;
+  border: 0 solid var(--mail-border);
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+:where(.mv-kb-layer, .mv-overlay, .mv-toasts, .mv-viewer, .mv-thread, .mv-drafts) :where(button):focus-visible {
+  outline: 2px solid var(--mail-accent);
+  outline-offset: 2px;
+}
+/* A text button whose label lines up with the text around it (Cc/Bcc, a link row). */
+.mv-btn-flush { padding-inline: 0; }
+
+/* Add account: a full screen on first launch, an overlay from the switcher. */
+.mv-add {
+  flex: 1;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: calc(var(--mv-safe-top) + 4px) calc(var(--mv-safe-right) + 20px) calc(var(--mv-safe-bottom) + 24px) calc(var(--mv-safe-left) + 20px);
+}
+.mv-add-overlay { z-index: 30; display: flex; background: var(--mail-bg); }
+.mv-add__bar { min-height: 44px; margin: 0 -16px; display: flex; }
+.mv-add__title { margin: 8px 0 4px; font-size: 1.5rem; font-weight: 600; line-height: 1.25; }
+.mv-add__lead { margin: 0 0 20px; color: var(--mail-text-muted); }
+.mv-add__form { display: flex; flex-direction: column; gap: 14px; max-width: 480px; }
+.mv-add__who { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.mv-add__section { margin: 8px 0 0; font-size: 0.8125rem; font-weight: 600; color: var(--mail-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.mv-add__row { display: grid; grid-template-columns: 7rem 1fr; gap: 12px; }
+.mv-add__hint { margin: -6px 0 0; font-size: 0.875rem; color: var(--mail-text-muted); }
+.mv-add__confirm { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--mail-text-muted) 12%, transparent); overflow-wrap: anywhere; }
+.mv-add__confirm p { margin: 0; }
+.mv-add__error { margin: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--mv-danger) 14%, transparent); color: var(--mv-danger); }
+/* The provider picker: one full-width row per provider. */
+.mv-providers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.mv-provider {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+}
+.mv-provider:active { background: var(--mail-surface-hover); }
+.mv-provider:disabled { opacity: 0.5; }
+.mv-add__waiting { margin: 0; color: var(--mail-text-muted); }
+.mv-provider[data-provider="import"] { border-color: var(--mail-accent); color: var(--mail-accent-text); }
+
+/* The first-run tour (onboarding/): a full-screen layer. One bar (Back, Step N of M, Skip tour),
+   the step, and one action place at the bottom, so Continue never moves. */
+.mv-tour {
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+  color: var(--mail-text);
+}
+.mv-tour--flow > .mv-add { flex: 1; }
+.mv-tour__bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+  padding: calc(var(--mv-safe-top) + 4px) calc(var(--mv-safe-right) + 8px) 0 calc(var(--mv-safe-left) + 8px);
+}
+.mv-tour__bar > :first-child { justify-self: start; }
+.mv-tour__bar > :last-child { justify-self: end; }
+.mv-tour__bar > button { padding-inline: 8px; }
+.mv-tour__progress { font-size: 0.8125rem; color: var(--mail-text-muted); text-align: center; }
+.mv-tour__body {
+  flex: 1;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px calc(var(--mv-safe-right) + 20px) 16px calc(var(--mv-safe-left) + 20px);
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+}
+.mv-tour__actions {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 calc(var(--mv-safe-right) + 20px) calc(var(--mv-safe-bottom) + 16px) calc(var(--mv-safe-left) + 20px);
+  display: flex;
+  justify-content: center;
+}
+.mv-tour__brand { margin: 16px 0 2px; font-size: 1.75rem; font-weight: 700; line-height: 1.2; text-align: center; }
+.mv-tour__brand-accent { color: var(--mail-accent-text); }
+.mv-tour__trust { margin: 0 0 24px; font-size: 0.875rem; color: var(--mail-text-muted); text-align: center; }
+.mv-tour__title { margin: 8px 0 4px; font-size: 1.375rem; font-weight: 600; line-height: 1.25; }
+.mv-tour__lead { margin: 0 0 16px; color: var(--mail-text-muted); line-height: 1.4; }
+.mv-tour__languages { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 8px; }
+.mv-tour__language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  font: inherit;
+  text-align: start;
+}
+.mv-tour__language[aria-checked="true"] { border-color: var(--mail-accent); box-shadow: 0 0 0 1px var(--mail-accent); color: var(--mail-accent-text); }
+.mv-tour__language:active { background: var(--mail-surface-hover); }
+.mv-tour__flag { font-size: 1.25rem; line-height: 1; }
+.mv-tour__native { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-tour__check { flex-shrink: 0; }
+.mv-tour__choices { display: flex; flex-direction: column; gap: 10px; }
+.mv-tour__features { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mv-tour__feature { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--mail-border); border-radius: 12px; }
+.mv-tour__feature-title { font-weight: 600; }
+.mv-tour__feature-blurb { font-size: 0.875rem; color: var(--mail-text-muted); overflow-wrap: anywhere; }
+
+/* Import from computer: the steps, two pictures of the computer, the FAQ entry. */
+.mv-import__steps { margin: 0; padding-inline-start: 1.4em; display: flex; flex-direction: column; gap: 8px; line-height: 1.4; }
+.mv-import__shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mv-import__shot { width: 100%; height: auto; border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-surface); }
+.mv-import__faq { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; color: var(--mail-accent-text); font-weight: 500; }
+.mv-import__secret { display: flex; gap: 8px; align-items: center; }
+.mv-import__secret .mv-input { flex: 1; }
+.mv-import__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.mv-import__list li { display: flex; flex-direction: column; gap: 2px; }
+.mv-import__reason { font-size: 0.875rem; color: var(--mail-text-muted); }
+/* The camera runs behind the page (the scanner's windowed mode): while it does, the page is
+   see-through and only the scanning layer shows. */
+.mv-import-scanning, .mv-import-scanning body { background: transparent !important; }
+.mv-import-scanning body > * { visibility: hidden; }
+.mv-import-scanning .mv-import-scan { visibility: visible; }
+.mv-import-scan { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; justify-content: space-between; }
+.mv-import-scan__frame {
+  align-self: center;
+  margin-top: calc(var(--mv-safe-top) + 15vh);
+  width: min(70vw, 280px);
+  aspect-ratio: 1;
+  border: 3px solid #fff;
+  border-radius: 20px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35);
+}
+.mv-import-scan__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px calc(var(--mv-safe-right) + 20px) calc(var(--mv-safe-bottom) + 16px) calc(var(--mv-safe-left) + 20px);
+  border-radius: 16px 16px 0 0;
+  background: var(--mail-bg);
+}
+.mv-import-scan__title { margin: 0; font-size: 1rem; font-weight: 600; }
+.mv-import-scan__progress { margin: 0; min-height: 1.4em; color: var(--mail-text-muted); display: flex; flex-direction: column; gap: 4px; }
+.mv-import-scan__hint { color: var(--mv-danger); }
+.mv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mv-field__label { font-size: 0.8125rem; font-weight: 500; color: var(--mail-text-muted); }
+.mv-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  /* 16px keeps iOS from zooming into a focused field. */
+  font: inherit;
+  font-size: 16px;
+}
+.mv-input:focus { outline: 2px solid var(--mail-accent); outline-offset: -1px; border-color: transparent; }
+.mv-input:disabled { opacity: 0.6; }
+
+/* The compose button over the list: 56 pt, bottom right, above the home indicator. */
+.mv-fab {
+  position: fixed;
+  right: calc(var(--mv-safe-right) + 16px);
+  bottom: calc(var(--mv-safe-bottom) + 16px);
+  z-index: 5;
+  width: 56px;
+  height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--mail-accent-fill);
+  color: #fff;
+}
+.mv-fab:active { transform: scale(0.96); }
+[dir="rtl"] .mv-fab { right: auto; left: calc(var(--mv-safe-left) + 16px); }
+
+/* The one issue row between the header and the list (issues/IssueRow.jsx), and its sheet. */
+.mv-issue {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px calc(var(--mv-safe-right) + 4px) 6px calc(var(--mv-safe-left) + 16px);
+  border-bottom: 1px solid var(--mail-border);
+  background: color-mix(in srgb, var(--mv-flag) 12%, var(--mail-surface));
+  color: var(--mail-text);
+}
+.mv-issue__icon { flex: none; color: var(--mv-flag); }
+.mv-issue__text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8125rem; }
+.mv-issue__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mv-issue__text span { color: var(--mail-text-muted); font-size: 0.75rem; }
+.mv-issue__fix { flex: none; min-height: 36px; padding-inline: 14px; font-weight: 600; }
+.mv-issues__note { margin: 0 8px 8px; color: var(--mail-text-muted); font-size: 0.8125rem; }
+.mv-issue-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-bg); }
+.mv-issue-account { padding: 10px 12px; }
+.mv-issue-account + .mv-issue-account { border-top: 1px solid var(--mail-border); }
+.mv-issue-account__head { display: flex; align-items: center; gap: 12px; }
+.mv-issue-account__text { min-width: 0; display: flex; flex-direction: column; }
+.mv-issue-account__email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mv-issue-account__text small { color: var(--mail-text-muted); }
+.mv-issue-account__error { margin: 6px 0 0; color: var(--mv-danger); font-size: 0.8125rem; }
+.mv-issue-account__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.mv-issue-account__actions:empty { display: none; }
+/* An avatar of an account that needs the user. */
+.mv-avatar { position: relative; }
+.mv-avatar__dot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mv-flag);
+  outline: 2px solid var(--mail-surface);
+}
+
+/* The outbox row between the header and the list (never inside the virtual scroller). */
+.mv-outbox-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
+  border: 0;
+  border-bottom: 1px solid var(--mail-border);
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+}
+.mv-outbox-row--alert { color: var(--mv-danger); }
+.mv-outbox-row:active { background: var(--mail-surface-hover); }
+.mv-outbox { list-style: none; margin: 0; padding: 0 0 4px; }
+.mv-outbox__item { display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-top: 1px solid var(--mail-border); }
+.mv-outbox__text { display: flex; flex-direction: column; min-width: 0; }
+.mv-outbox__subject { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-outbox__state { font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-outbox__item--failed .mv-outbox__state, .mv-outbox__item--uncertain .mv-outbox__state { color: var(--mv-danger); }
+.mv-outbox__actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* A sheet of plain actions (leave compose, attach, the viewer's More). */
+.mv-sheet__actions { display: flex; flex-direction: column; padding: 4px 0; }
+.mv-sheet__action {
+  min-height: 52px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--mail-text);
+  font: inherit;
+  font-size: 1rem;
+  text-align: start;
+}
+.mv-sheet__action:active { background: var(--mail-surface-hover); }
+.mv-sheet__action--danger { color: var(--mv-danger); }
+
+/* Compose: a bar (Back, title, Send), then the fields and the body scrolling, then the toolbar,
+   the layer's footer and so right above the keyboard while it is up (an .mv-kb-layer). */
+.mv-compose {
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+}
+.mv-compose__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(var(--mv-safe-top) + 4px) calc(var(--mv-safe-right) + 8px) 4px calc(var(--mv-safe-left) + 8px);
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-compose__title { flex: 1; min-width: 0; margin: 0; font-size: 1rem; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Sending: a spinner and its own label, at full strength (not the dimmed "can't send" look). */
+.mv-send--busy:disabled { opacity: 1; background: var(--mail-surface-hover); color: var(--mail-text); }
+.mv-compose__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: 0 calc(var(--mv-safe-right) + 16px) 16px calc(var(--mv-safe-left) + 16px);
+  scroll-padding-bottom: 24px;
+}
+/* The tools (Attach, Later, Templates, AI, Follow up): each an icon with its caption under it, on a
+   hairline, clear of the home indicator while the keyboard is down. */
+.mv-compose__tools {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-height: 52px;
+  padding: 0 calc(var(--mv-safe-right) + 8px) var(--mv-safe-bottom) calc(var(--mv-safe-left) + 8px);
+  border-top: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+}
+/* The keyboard covers the home indicator: no safe-area gap above it. */
+.mv-compose[data-mv-keyboard] .mv-compose__tools { padding-bottom: 0; }
+.mv-compose__tool {
+  flex: 1 1 0;
+  min-width: 44px;
+  max-width: 88px;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--mail-text-muted);
+  font: inherit;
+  transition: color 150ms, background-color 150ms;
+}
+.mv-compose__tool-caption { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.6875rem; line-height: 1.1; }
+.mv-compose__tool[data-mv-active] { color: var(--mail-accent-text); }
+.mv-compose__tool:active { background: var(--mail-surface-hover); color: var(--mail-text); }
+@media (hover: hover) {
+  .mv-compose__tool:hover:not(:disabled) { background: var(--mail-surface-hover); color: var(--mail-text); }
+}
+.mv-compose__tool:disabled { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .mv-compose__tool { transition: none; }
+}
+/* A set follow-up reminder: a chip right above the toolbar, with its clear cross. */
+.mv-compose__followup {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 calc(var(--mv-safe-right) + 12px) 0 calc(var(--mv-safe-left) + 16px);
+  border-top: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+  color: var(--mail-accent-text);
+  font-size: 0.875rem;
+}
+.mv-compose__followup-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mv-compose__error { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--mv-danger) 14%, transparent); color: var(--mv-danger); }
+.mv-compose__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-compose__line--recipients { align-items: flex-start; }
+.mv-compose__line--recipients .mv-compose__label { line-height: 48px; }
+.mv-compose__label { flex: none; min-width: 3.5rem; color: var(--mail-text-muted); font-size: 0.875rem; }
+.mv-compose__from { min-width: 0; overflow-wrap: anywhere; }
+/* The From chip takes the line's remaining width and never more: a long address is cut short, it
+   never widens the form. */
+.mv-compose__from-chip {
+  flex: 1; min-width: 0; max-width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: var(--mail-surface-hover); color: var(--mail-text);
+  font: inherit; font-size: 1rem; text-align: start;
+}
+.mv-compose__from-chip:disabled { opacity: 0.6; }
+.mv-compose__from-address { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-compose__from-chip svg { flex: none; color: var(--mail-text-muted); }
+/* An alias in the From sheet, indented under its account's row (past the avatar). */
+.mv-from__alias-row { padding-inline-start: 44px; }
+.mv-from__alias-row .mv-acct__main { min-height: 48px; }
+/* The To line's Cc/Bcc toggle, at the line's end, centred on its first 48px line. Its text lines
+   up with the form's edge; the padding stays in its 44px target. */
+.mv-compose__cc-toggle { flex: none; margin-block-start: 2px; margin-inline-end: -8px; padding-inline: 8px; }
+.mv-compose__input, .mv-compose__chip-input input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mail-text);
+  font: inherit;
+  /* 16px keeps iOS from zooming into a focused field. */
+  font-size: 16px;
+  outline: none;
+}
+.mv-compose__chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; list-style: none; margin: 0; padding: 2px 0; }
+/* The input flows on the chips' line and wraps only when less than 5rem is left there. */
+.mv-compose__chip-input { flex: 1 1 5rem; min-width: 5rem; display: flex; }
+.mv-compose__chip-input input { width: 100%; }
+.mv-rcpt {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 32px;
+  padding-inline-start: 10px;
+  border-radius: 999px;
+  background: var(--mail-surface-hover);
+}
+.mv-rcpt--invalid { background: color-mix(in srgb, var(--mv-danger) 18%, transparent); color: var(--mv-danger); text-decoration: underline wavy; text-underline-offset: 3px; }
+.mv-rcpt__text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-rcpt__remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px -6px -6px -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.mv-compose__hint { margin: 6px 0 0; font-size: 0.8125rem; color: var(--mv-danger); }
+.mv-compose__note { margin: 6px 0 0; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-compose__files { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mv-compose__file { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline-start: 12px; border: 1px solid var(--mail-border); border-radius: 12px; }
+.mv-compose__file--pending { color: var(--mail-text-muted); padding-inline-end: 12px; }
+.mv-compose__file-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-compose__file-size { flex: none; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-compose__file-remove { margin: 0; }
+.mv-compose__body {
+  flex: 1 0 12rem;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--mail-text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+
+.mv-compose__file--failed .mv-compose__file-size { color: var(--mv-danger); }
+.mv-compose__file--pending { padding-inline-end: 0; }
+
+/* One conversation's messages (ThreadView.jsx): a full-screen layer under the viewer. */
+.mv-thread {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+}
+.mv-thread__list { position: relative; }
+
+/* The drafts list: a full-screen layer like compose. */
+.mv-drafts {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+}
+.mv-drafts__empty { margin: 32px 16px; text-align: center; color: var(--mail-text-muted); }
+.mv-drafts__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 var(--mv-safe-bottom);
+}
+/* The local drafts above an account's Drafts folder (App.jsx), between the outbox row and the list,
+   outside the virtual scroller: never more than 40% of the screen, scrolling inside beyond that. */
+.mv-drafts__list--inline {
+  flex: none;
+  max-height: 40%;
+  padding-bottom: 0;
+  background: var(--mail-surface);
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-drafts__list--inline > .mv-drafts__item:last-child { border-bottom: 0; }
+.mv-drafts__item {
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--mv-safe-right) + 8px) 0 var(--mv-safe-left);
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-drafts__item.mv-acct--confirm { padding: 12px 16px; }
+.mv-drafts__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 64px;
+  padding: 10px 8px 10px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  justify-content: center;
+}
+.mv-drafts__open:active { background: var(--mail-surface-hover); }
+.mv-drafts__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mv-drafts__subject { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-drafts__when { flex: none; font-size: 0.75rem; color: var(--mail-text-muted); }
+/* Follow up (FollowUpList.jsx): a reminder not opened yet stands out; one still waiting cannot be opened. */
+.mv-followup--unseen .mv-drafts__subject { font-weight: 700; color: var(--mail-text); }
+.mv-drafts__open:disabled { opacity: 1; cursor: default; }
+.mv-drafts__to { font-size: 0.8125rem; color: var(--mail-text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-drawer__local { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--mail-border); }
+
+/* Settings: a full-screen layer like the drafts list; every row is at least 44 pt. */
+.mv-settings {
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+}
+/* The settings shell (Settings.jsx) is drawn with desktop's settings components (shared-ui.css,
+   preflight scoped to .mv-shared-ui); here only what a full-screen phone layer needs on top: the
+   safe areas, the sidebar as a full-width first screen that scrolls with the page, and the font. */
+.mv-settings.mv-shared-ui { font-family: var(--mv-font); line-height: 1.5; }
+.mv-settings__header {
+  min-height: 0;
+  padding: calc(var(--mv-safe-top) + 8px) calc(var(--mv-safe-right) + 16px) 8px calc(var(--mv-safe-left) + 8px);
+  background: var(--mail-surface);
+}
+.mv-settings__header .settings-header-context { flex: 1; }
+.mv-settings .settings-sidebar.mv-settings__nav { width: auto; border-right: 0; background: none; }
+.mv-settings .mv-settings__nav .settings-navigation { overflow: visible; padding-top: 12px; }
+.mv-settings .mv-settings__nav .settings-nav-pages { flex: none; overflow: visible; padding: 8px 16px 12px; }
+.mv-settings .mv-settings__nav .settings-search input { min-height: 44px; font-size: 1rem; }
+.mv-settings__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 calc(var(--mv-safe-right) + 0px) calc(var(--mv-safe-bottom) + 24px) var(--mv-safe-left);
+}
+/* Settings > Accounts (desktop's account views): the list over the selected account, both in the
+   page's one scroll, instead of desktop's two columns that scroll on their own. */
+.mv-settings .account-settings-layout { flex-direction: column; height: auto; min-width: 0; }
+.mv-settings .account-settings-resizer { display: none; }
+.mv-settings .account-settings-list { width: auto; min-width: 0; max-width: none; max-height: none; overflow: visible; border-right: 0; border-bottom: 1px solid var(--mail-border); }
+.mv-settings .account-settings-layout .account-settings-detail { overflow: visible; min-width: 0; }
+.mv-settings .account-settings-detail [role="tabpanel"] { overflow: visible; }
+
+/* Settings in cards: every group of settings sits on a surface, as desktop's cards
+   (`.settings-section`, SettingsCard) draw one, so a page reads group by group at 375pt. The first
+   screen's navigation groups are SettingsCards (Settings.jsx), tight around their rows. Desktop's
+   quiet Appearance groups and its flat account detail are cards here only (narrowSettings.test.js). */
+.mv-shared-ui .settings-nav-group { padding: 4px; }
+.mv-shared-ui .settings-nav-group + .settings-nav-group { margin-top: 12px; }
+.mv-shared-ui .settings-nav-group .settings-nav-heading { padding: 10px 12px 4px; }
+.mv-shared-ui .settings-nav-group .settings-nav-item:last-child { margin-bottom: 0; }
+/* The colour tile, at the phone's size: an iOS-style filled rounded square behind the white glyph. */
+.mv-shared-ui .settings-nav-tile { width: 30px; height: 30px; border-radius: 8px; }
+.mv-shared-ui .settings-nav-tile svg { width: 18px; height: 18px; }
+.mv-settings .mv-settings__nav .settings-nav-footer { padding: 0 16px 20px; border-top: 0; }
+.mv-shared-ui .settings-preference-group { background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 12px; padding: 16px; }
+.mv-shared-ui .settings-preference-group + .settings-preference-group { margin-top: 16px; padding-top: 16px; }
+.mv-shared-ui .account-settings-detail .settings-section { background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 12px; padding: 16px; }
+.mv-shared-ui .account-settings-detail .settings-section + .settings-section { margin-top: 16px; padding-top: 16px; }
+.mv-shared-ui .account-settings-list { background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 12px; margin: 12px 16px 0; overflow: hidden; }
+.mv-shared-ui .account-settings-identity { background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 12px; margin: 12px 16px 0; padding: 12px 16px; }
+/* Appearance > Layout's list sample: the list's own rows, standing in the sample, not placed by a list. */
+.mv-list-sample .mv-row-slot { position: relative; }
+
+/* Desktop's settings views at the phone's width (all under `.mv-shared-ui`, so desktop never sees
+   these): the same controls and colours, laid out to fit 375pt and a finger. */
+/* A tab row wider than the screen fades at the side that has more (SettingsTabs marks it). */
+.mv-shared-ui .settings-tabs { scrollbar-width: none; }
+.mv-shared-ui .settings-tabs::-webkit-scrollbar { display: none; }
+.mv-shared-ui .settings-tabs[data-overflow="end"] { -webkit-mask-image: linear-gradient(to left, transparent, #000 40px); mask-image: linear-gradient(to left, transparent, #000 40px); }
+.mv-shared-ui .settings-tabs[data-overflow="start"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px); mask-image: linear-gradient(to right, transparent, #000 40px); }
+.mv-shared-ui .settings-tabs[data-overflow="start end"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+/* A tick box with its label is one target, a full row tall. */
+.mv-shared-ui label:has(> input[type="checkbox"]) { min-height: 44px; }
+.mv-shared-ui input[type="checkbox"]:not(.custom-checkbox) { width: 20px; height: 20px; flex: none; accent-color: var(--mail-accent); }
+/* Appearance > Colors: the icon cards already show the chosen icon. */
+.mv-shared-ui .app-icon-preview { display: none; }
+/* An editor inside a card (Auto Tags) is that card's next part, not a third box inside it. */
+.mv-shared-ui .settings-section .settings-editor-section { margin: 12px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--mail-border); border-radius: 0; background: none; }
+/* A button beside a field keeps its label on one line; the field gives way. */
+.mv-shared-ui .settings-editor-field-control .flex > input { flex: 1 1 auto; min-width: 0; }
+.mv-shared-ui .settings-editor-field-control .flex > button { flex: none; white-space: nowrap; }
+/* Auto Tags: a rule's name and notes across the row, its switch and buttons under them. */
+.mv-shared-ui .auto-tag-rule { flex-wrap: wrap; row-gap: 8px; }
+.mv-shared-ui .auto-tag-rule-copy { flex: 1 1 100%; margin-right: 0; }
+.mv-shared-ui .auto-tag-rule-copy > .truncate { white-space: normal; overflow-wrap: anywhere; }
+.mv-shared-ui .auto-tag-rule-actions { margin-inline-start: auto; }
+/* Privacy > Network Activity: the filters share the width, the log is one card per connection,
+   and the map's hover card (a pointer's) is left out; the country list under it has the counts. */
+.mv-shared-ui .net-activity-filters > :is(select, label) { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+.mv-shared-ui .net-activity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font-size: 0.875rem; border-radius: 8px; }
+.mv-shared-ui .net-activity-filters > label > select { flex: 1; width: auto; }
+.mv-shared-ui .net-map-tooltip { display: none; }
+.mv-shared-ui .net-activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mv-shared-ui .net-activity-table, .mv-shared-ui .net-activity-table tbody { display: block; }
+.mv-shared-ui .net-activity-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 8px 4px; }
+.mv-shared-ui .net-activity-table td { padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.mv-shared-ui .net-activity-table td.net-activity-host { order: -1; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 0.8125rem; }
+/* Mail preferences > Fields: each field a row that wraps, its choices under it, every control a
+   settings field or button at a finger's size. */
+.mv-shared-ui .fields-settings { padding: 20px 16px; }
+.mv-shared-ui .fields-list { gap: 8px; }
+.mv-shared-ui .fields-row { flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px; border-radius: 12px; background: var(--mail-bg); font-size: 0.875rem; }
+.mv-shared-ui .fields-row-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.mv-shared-ui .fields-row > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; min-height: 44px; padding: 0 8px; border-radius: 8px; color: var(--mail-text-muted); }
+.mv-shared-ui .fields-row > button:disabled { opacity: .4; }
+.mv-shared-ui .field-options { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 0; padding-bottom: 4px; }
+.mv-shared-ui .field-option { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mv-shared-ui .field-options form { display: flex; }
+.mv-shared-ui :is(.field-option > input:not([type="color"]), .field-options form > input, .fields-add > input, .fields-add > select, .fields-copy > select) {
+  flex: 1 1 auto; min-width: 0; max-width: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--mail-border); border-radius: 8px;
+  background: var(--mail-input-bg); color: var(--mail-text); font-size: 1rem;
+}
+.mv-shared-ui .field-option > input[type="color"] { flex: none; width: 44px; height: 44px; padding: 4px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-input-bg); }
+.mv-shared-ui :is(.field-option, .fields-add, .fields-copy) > button {
+  flex: none; min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--mail-border); border-radius: 8px;
+  background: var(--mail-surface); color: var(--mail-text); font-size: 0.875rem; font-weight: 500;
+}
+.mv-shared-ui :is(.fields-add, .fields-copy) { gap: 8px; font-size: 0.875rem; }
+.mv-shared-ui .fields-add > input, .mv-shared-ui .fields-copy > select, .mv-shared-ui .fields-copy > label { flex: 1 1 100%; }
+.mv-shared-ui .fields-copy > label { display: flex; align-items: center; gap: 8px; }
+/* A field's own text input takes what its row leaves, not its default 20 characters. */
+.mv-shared-ui :is(.field-option > input:not([type="color"]), .field-options form > input) { flex-basis: 0; width: 0; }
+.mv-settings__heading {
+  margin: 24px 16px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mail-text-muted);
+}
+/* The search screen: a full-screen layer under the viewer (z 10), so a result opens over it. With
+   the keyboard up it covers only the visible part of the screen, like compose (.mv-kb-layer). */
+.mv-search {
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-bg);
+}
+.mv-search__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(var(--mv-safe-top) + 4px) calc(var(--mv-safe-right) + 8px) 4px calc(var(--mv-safe-left) + 12px);
+}
+.mv-search__form { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; }
+.mv-search__glass { position: absolute; inset-inline-start: 12px; display: inline-flex; color: var(--mail-text-muted); pointer-events: none; }
+.mv-search__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  padding-inline-start: 38px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  font: inherit;
+  font-size: 1rem;
+}
+.mv-search__input:focus { outline: 2px solid var(--mail-accent); outline-offset: -1px; }
+.mv-search__scopes { flex: none; display: flex; gap: 4px; padding: 0 calc(var(--mv-safe-right) + 12px) 4px calc(var(--mv-safe-left) + 12px); }
+/* A scope chip is desktop's folder chip (DESIGN.md Chips) drawn by its face, inside a button that
+   keeps a finger's 44px hit area around it. */
+.mv-search__chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mail-text);
+  font: inherit;
+}
+.mv-search__chip-face {
+  padding: 4px 12px;
+  border: 1px solid var(--mail-border);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.mv-search__chip[aria-pressed='true'] .mv-search__chip-face { background: var(--mail-accent-fill); border-color: var(--mail-accent-fill); color: #fff; }
+.mv-search__results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--mail-border);
+  padding-bottom: var(--mv-safe-bottom);
+}
+.mv-search__item { position: relative; width: 100%; }
+.mv-search__note { margin: 16px; text-align: center; color: var(--mail-text-muted); font-size: 0.875rem; }
+.mv-search__heading { margin: 0; padding: 12px 16px 6px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mail-text-muted); }
+.mv-search__recent-head { display: flex; align-items: center; justify-content: space-between; padding-inline-end: calc(var(--mv-safe-right) + 4px); }
+.mv-search__recent-list { list-style: none; margin: 0; padding: 0; }
+.mv-search__recent-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--mail-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.mv-search__recent-item:active { background: var(--mail-surface-hover); }
+.mv-search__server { padding: 8px 16px 16px; display: flex; flex-direction: column; align-items: stretch; }
+
+/* The Premium screen: a settings-style layer above Settings (12) and Compose (15). */
+.mv-premium { z-index: 16; }
+.mv-premium__body { padding-inline: 16px; }
+.mv-premium__lead { margin: 20px 0 12px; font-size: 1.0625rem; font-weight: 600; }
+.mv-premium__features { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mv-premium__feature { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--mail-border); border-radius: 12px; }
+.mv-premium__feature[data-mv-highlight="true"] { border-color: var(--mail-accent); box-shadow: 0 0 0 2px var(--mail-accent); }
+.mv-premium__feature-title { font-weight: 600; }
+.mv-premium__feature-blurb, .mv-premium__hint, .mv-premium__note { font-size: 0.875rem; color: var(--mail-text-muted); overflow-wrap: anywhere; }
+.mv-premium__note { margin: 12px 0 0; }
+.mv-premium__hint { margin: 8px 0; }
+.mv-premium__hint a, .mv-premium__disclosure a { color: var(--mail-accent-text); }
+.mv-premium__status { margin: 20px 0 8px; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+.mv-premium__error { margin: 12px 0 0; font-size: 0.875rem; color: var(--mv-danger); overflow-wrap: anywhere; }
+.mv-premium .mv-settings__heading { margin-inline: 0; }
+.mv-premium__plans { display: flex; flex-direction: column; gap: 8px; }
+.mv-premium__plan {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  min-height: 56px; padding: 12px 16px; border: 1px solid var(--mail-border); border-radius: 12px;
+  background: none; color: inherit; font: inherit; text-align: start;
+}
+.mv-premium__plan[aria-checked="true"] { border-color: var(--mail-accent); box-shadow: 0 0 0 2px var(--mail-accent); }
+.mv-premium__plan:disabled { opacity: 0.6; }
+.mv-premium__plan-name { font-weight: 600; }
+.mv-premium__plan-intro { font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-premium__row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; }
+.mv-premium__row--stack { flex-direction: column; align-items: stretch; justify-content: flex-start; }
+.mv-premium__disclosure { margin-top: 20px; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-premium__disclosure p { margin: 6px 0; overflow-wrap: anywhere; }
+.mv-premium__legal a { display: inline-block; min-height: 44px; line-height: 44px; }
+.mv-premium__web { margin-top: 20px; }
+.mv-premium__field { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; }
+.mv-premium__field input { min-height: 44px; padding: 0 12px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: inherit; font: inherit; font-size: 1rem; }
+
+
+/* Send later (SendLater.jsx) and the outbox's Scheduled section. */
+.mv-schedule__choice { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; padding-block: 8px; }
+.mv-schedule__label { display: flex; align-items: center; gap: 8px; }
+.mv-schedule__premium { padding: 2px 8px; border-radius: 999px; background: var(--mail-surface-hover); color: var(--mail-accent-text); font-size: 0.75rem; font-weight: 600; }
+.mv-schedule__about { margin: 0; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-schedule__custom { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--mail-border); }
+.mv-schedule__pick { font-size: 0.875rem; font-weight: 600; }
+.mv-schedule__input {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-bg);
+  color: var(--mail-text);
+  font: inherit;
+}
+.mv-outbox__heading { margin: 8px 8px 0; font-size: 0.8125rem; font-weight: 600; color: var(--mail-text-muted); }
+.mv-outbox__item--scheduled .mv-outbox__actions { flex-wrap: wrap; }
+
+.mv-sheet__text { margin: 0 16px 12px; color: var(--mail-text-muted); }
+/* Quick replies above the viewer's toolbar (QuickReplies.jsx): one row that scrolls sideways. */
+.mv-qr {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px calc(var(--mv-safe-right) + 16px) 4px calc(var(--mv-safe-left) + 16px);
+  scrollbar-width: none;
+}
+.mv-qr__chip {
+  flex: none;
+  min-height: 36px;
+  max-width: 80vw;
+  padding: 0 14px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* AI review and result sheets (AiActions.jsx). */
+.mv-ai__text {
+  margin: 0 16px 12px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--mail-border);
+  border-radius: 12px;
+  background: var(--mail-surface);
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mv-ai__buttons { padding: 0 16px 12px; }
+
+/* Saved views in the folder drawer (desktop's sidebar Views) and a view's mail. */
+.mv-drawer__heading { margin: 0; padding: 12px 16px 4px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mail-text-muted); }
+/* The Views heading with desktop's Edit and New beside it (FolderDrawer.jsx). */
+.mv-drawer__heading-row { display: flex; align-items: center; padding-inline-end: 8px; }
+.mv-drawer__heading-row .mv-drawer__heading { flex: 1; }
+.mv-folder__icon { display: inline-flex; color: var(--mail-text-muted); }
+/* An account's section in All Inboxes' drawer: its header row, then its folders under it. */
+.mv-drawer__section { margin-top: 4px; }
+.mv-drawer__acct { font-weight: 600; gap: 8px; }
+.mv-drawer__chevron { flex: none; color: var(--mail-text-muted); }
+[dir="rtl"] .mv-drawer__chevron { transform: scaleX(-1); }
+.mv-drawer__section .mv-folders .mv-folder { padding-inline-start: 40px; }
+/* The folder colour palette's swatches (drawer/FolderColorSheet.jsx), 44px to touch. */
+.mv-palette { padding: 8px; }
+.mv-palette > div { gap: 10px; }
+.mv-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--mail-border); }
+.mv-swatch[aria-pressed="true"] { border-color: var(--mail-text); }
+.mv-palette__reset { display: block; min-height: 44px; margin-top: 8px; color: var(--mail-accent-text); font-weight: 600; }
+/* A held folder row neither selects its name nor raises the system callout. */
+.mv-drawer .mv-folder, .mv-drawer .mv-folders > li { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.mv-view__note { margin: 8px 16px 0; font-size: 0.75rem; }
+/* Under the viewer (z 10), as search is, so a row opens over it. */
+.mv-drafts.mv-view { z-index: 8; }
+
+/* The dock of kept emails sits above the viewer (10) and thread (9), below drafts and settings (12). */
+.mv-app .keep-dock { z-index: 11; --keep-top-inset: var(--mv-safe-top); }
+.mv-app .keep-dock[data-side='right'] { right: calc(var(--mv-safe-right) + 8px); }
+.mv-app .keep-dock[data-side='left'] { left: calc(var(--mv-safe-left) + 8px); }
+
+/* The leading-edge swipe (gestures/EdgeZone.jsx) has no strip over the page: it listens on the
+   document, so a tap in the left 20px reaches the button or row under it. The mail frame is its own
+   document and never sees the page's touches: a 20px shield over its leading edge (`.mv-viewer__edge`)
+   hands those touches to the page, so the swipe still starts over the message. */
+.mv-viewer__framebox { position: relative; flex: 1; min-height: 0; display: flex; }
+.mv-viewer__framebox > .mv-viewer__frame { flex: 1; }
+.mv-viewer__edge { position: absolute; top: 0; bottom: 0; inset-inline-start: 0; width: 20px; z-index: 1; touch-action: none; }
+/* The drawer pulled out by the edge swipe is placed by the swipe: no entrance animation. */
+.mv-overlay--still .mv-drawer, .mv-overlay--still .mv-overlay__backdrop { animation: none; }
+/* A sheet's handle and the drawer are dragged away (gestures/useSheetDrag.js): the browser keeps
+   only the vertical pan the drawer's own list needs. */
+.mv-sheet__grip, .mv-sheet__title { touch-action: none; }
+.mv-drawer { touch-action: pan-y; }
+/* The viewer's header keeps its vertical scroll; a horizontal swipe on it steps to the next message. */
+.mv-viewer__top { touch-action: pan-y; }
+
+/* The quick action wheel (quickActions/RowWheel.jsx): a held row neither shows the system's
+   callout nor selects text, and while a finger slides over the wheel the list stays still. The
+   categorized wheel is 400px wide: scaled to fit a phone's width, as Settings' samples are. */
+.mv-row-slot, .mv-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
+.quick-actions-radial[data-radial-layout="categories"] { zoom: .9; }
+@media (max-width: 380px) {
+  .quick-actions-radial[data-radial-layout="categories"] { zoom: .85; }
+}
+
+/* Multi-select (src/mobile/selection/): a check before each row, the strip that ticks and sweeps,
+   the header and the bar of desktop's selection surface above the safe area. */
+.mv-row-slot--selecting .mv-row { padding-inline-start: 52px; }
+.mv-row__check {
+  position: absolute; inset-inline-start: 14px; top: 50%; z-index: 1; box-sizing: border-box;
+  width: 22px; height: 22px; margin-top: -11px; border-radius: 50%;
+  border: 2px solid var(--mail-border-strong, var(--mail-border)); background: var(--mail-bg);
+  pointer-events: none;
+}
+.mv-row__check[data-checked] { border-color: var(--mail-accent); background: var(--mail-accent); }
+.mv-row__check[data-checked]::after {
+  content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px;
+  border: solid var(--mail-accent-contrast, #fff); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.mv-checkcol { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 3; width: 52px; touch-action: none; }
+.mv-header--selecting .mv-header__titles--center { align-items: center; text-align: center; }
+.mv-selbar {
+  position: fixed; inset-inline: 12px; bottom: calc(var(--mv-safe-bottom) + 12px); z-index: 12;
+  display: flex; justify-content: center; pointer-events: none;
+}

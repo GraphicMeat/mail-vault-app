@@ -12,21 +12,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 
-const { invoke, sendEmail, buildOutgoingMime, appendLocalIndex, listen } = vi.hoisted(() => ({
+const { invoke, sendStaged, stageOutgoing, appendLocalIndex, listen } = vi.hoisted(() => ({
   invoke: vi.fn().mockResolvedValue(undefined),
-  sendEmail: vi.fn(),
-  buildOutgoingMime: vi.fn(),
+  sendStaged: vi.fn(),
+  stageOutgoing: vi.fn(),
   appendLocalIndex: vi.fn().mockResolvedValue(undefined),
   listen: vi.fn(async () => () => {}),
 }));
 
+vi.mock('../../stores/safeStorage', async original => ({ ...(await original()), flushSafeStorage: vi.fn(async () => 0) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: (...a) => listen(...a) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a) => invoke(...a) }));
 vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: () => ({ label: 'main' }) }));
 // maildir_store/maildir_delete/local_index_remove now route through
 // transport.js (Task 2.1); delegate to the same `invoke` mock so
 // storedUids() and every existing assertion below still see them.
-vi.mock('../../services/transport', () => ({ send: (...a) => invoke(...a) }));
+vi.mock('../../services/transport', async () => (await import('../../test/composePrep')).preparationTransport({ send: (...a) => invoke(...a) }));
 vi.mock('lucide-react', () => {
   const icon = (name) => (props) => React.createElement('span', { 'data-icon': name, ...props });
   return new Proxy({}, {
@@ -48,20 +49,28 @@ vi.mock('../RichTextEditor', () => ({
   htmlToText: (h) => (h || '').replace(/<[^>]*>/g, ''),
   inlineComposeSpacing: (h) => h,
 }));
+// The utils that used to import these from the component read the same stubs.
+vi.mock('../../utils/editorHtml', () => ({
+  htmlToText: (h) => (h || '').replace(/<[^>]*>/g, ''),
+  inlineComposeSpacing: (h) => h,
+}));
+vi.mock('../../utils/textToHtml', () => ({ textToHtml: (s) => s || '' }));
 vi.mock('../ContactsPicker', () => ({ ContactsPickerButton: () => null, ContactsAutocomplete: () => null }));
-vi.mock('../../services/localDrafts', () => ({
+vi.mock('../../services/localDrafts', async () => ({
   resolveDraftsMailbox: vi.fn().mockResolvedValue('Drafts'),
-  saveLocalDraft: vi.fn().mockResolvedValue(undefined),
+  saveLocalDraft: vi.fn((await import('../../test/draftReply')).savedDraftReply),
   deleteLocalDraft: vi.fn().mockResolvedValue(undefined),
+  cleanupDraftFor: vi.fn().mockResolvedValue({ discarded: true, cleanup: 'complete' }),
   newDraftUid: () => 1,
+  newDraftId: () => "stable-draft",
 }));
 vi.mock('../../services/workflows/messageMutations', () => ({
   markAnswered: vi.fn().mockResolvedValue(undefined),
   markForwarded: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../services/api', () => ({
-  sendEmail: (...a) => sendEmail(...a),
-  buildOutgoingMime: (...a) => buildOutgoingMime(...a),
+  sendStaged: (...a) => sendStaged(...a),
+  stageOutgoing: (...a) => stageOutgoing(...a),
   appendLocalIndex: (...a) => appendLocalIndex(...a),
   ensureSentMailbox: vi.fn().mockResolvedValue('Sent'),
 }));
@@ -190,6 +199,62 @@ describe('compose editing a scheduled email', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(onMinimize).toHaveBeenCalled());
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('retains a detached moved-account edit after real cancel succeeds and replacement create fails', async () => {
+    const { createComposeWindowOwner } = await import('../../services/composeWindow');
+    const { scheduleCompose } = await import('../../services/composeSend');
+    const { useScheduledStore } = await import('../../stores/scheduledStore');
+    const { saveLocalDraft } = await import('../../services/localDrafts');
+    const onClose = vi.fn(), onMinimize = vi.fn(), onDiscard = vi.fn().mockResolvedValue({ discarded: true, cleanup: 'complete' });
+    const moved = { ...initialData, _editScheduledRow: { ...initialData._editScheduledRow, accountId: 'acct-other' } };
+    expect(moved._draftRevision).toBeUndefined();
+    const order = [];
+    const original = { cancel: useScheduledStore.getState().cancel, create: useScheduledStore.getState().create };
+    useScheduledStore.setState({ cancel: vi.fn(async () => { order.push('cancel'); }), create: vi.fn(async () => { order.push('create'); throw new Error('daemon unavailable'); }) });
+    const pending = new Map();
+    const open = vi.fn().mockResolvedValue('detached-edit');
+    const owner = createComposeWindowOwner({ open, close: vi.fn(), update: vi.fn(), remove: vi.fn(),
+      emitTo: async (_label, _channel, message) => {
+        const waiter = pending.get(message.requestId);
+        if (!waiter) return;
+        pending.delete(message.requestId);
+        if (message.type === 'error') waiter.reject(new Error(message.payload));
+        else waiter.resolve(message.payload);
+      },
+      acknowledgePreparation: async () => 4,
+      checkPreparation: async () => ({ kind: 'ready', settingsVersion: 4, route: { draft: moved._scheduleDraft } }),
+      sendContext: () => ({ account, senderSettings: { displayName: 'Me' }, remindAllowed: true }),
+      queueSend: (snapshot, _delay, _session, scheduled, context) => {
+        expect(scheduled).toBe(true);
+        return scheduleCompose({ snapshot, account: context.account, settings: context.settings });
+      },
+    });
+    const handoff = owner.detach({ id: 501, mode: 'new', snapshot: moved });
+    await waitFor(() => expect(open).toHaveBeenCalled());
+    const token = open.mock.calls[0][0].token;
+    const receive = (type, payload, requestId) => owner.receive({ composeId: '501', token, requestId, type, payload });
+    receive('ready', null, 'ready'); receive('initialized', null, 'init'); await handoff;
+    const request = (type, payload) => new Promise((resolve, reject) => {
+      const requestId = crypto.randomUUID(); pending.set(requestId, { resolve, reject }); receive(type, payload, requestId);
+    });
+    saveLocalDraft.mockClear();
+    try {
+      render(<ComposeModal detached initialData={moved} onClose={onClose} onMinimize={onMinimize} onDiscard={onDiscard} onSaveState={() => {}}
+        prepareSendCheck={payload => request('prepare-settings', { purpose: 'send-check', ...payload }).then(result => result.outcome)}
+        finalizeSendCheck={reference => request('schedule', reference).then(result => result?.outcome)} />);
+      fireEvent.click(await screen.findByTestId('compose-send'));
+      await screen.findByTestId('compose-error');
+      expect(order).toEqual(['cancel', 'create']);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      await act(async () => {});
+      expect(onDiscard).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      await waitFor(() => expect(onMinimize).toHaveBeenCalled());
+      await waitFor(() => expect(saveLocalDraft).toHaveBeenCalled());
+    } finally {
+      useScheduledStore.setState(original); owner.recover(501);
+    }
   });
 
   // Sent now while its row is due inside the send delay: the row, and its

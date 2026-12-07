@@ -20,9 +20,11 @@ class BillingRateLimitError extends Error {
   }
 }
 
-async function billingFetch(endpoint, options = {}) {
+// `ownLimit`: a 429 here is this request's own limit (one address's codes), not the server's,
+// so it neither waits for nor sets the lock every other billing call honours.
+async function billingFetch(endpoint, { ownLimit = false, ...options } = {}) {
   // Block if locally rate-limited
-  if (Date.now() < _rateLimitedUntil) {
+  if (!ownLimit && Date.now() < _rateLimitedUntil) {
     const remaining = Math.ceil((_rateLimitedUntil - Date.now()) / 1000);
     throw new BillingRateLimitError(remaining);
   }
@@ -45,8 +47,8 @@ async function billingFetch(endpoint, options = {}) {
   // Handle 429 with Retry-After
   if (res.status === 429) {
     const retryAfter = parseInt(res.headers.get('Retry-After') || res.headers.get('retry-after'), 10);
-    const secs = (retryAfter > 0 && retryAfter < 3600) ? retryAfter : 60;
-    _rateLimitedUntil = Date.now() + secs * 1000;
+    const secs = (retryAfter > 0 && retryAfter <= 3600) ? retryAfter : 60;
+    if (!ownLimit) _rateLimitedUntil = Date.now() + secs * 1000;
     throw new BillingRateLimitError(secs);
   }
 
@@ -55,7 +57,10 @@ async function billingFetch(endpoint, options = {}) {
     try { body = await res.json(); } catch {
       throw new Error(t('errors.billingHttp', { status: res.status, endpoint }));
     }
-    throw new Error(body.message || body.error || `Billing request failed (${res.status}).`);
+    const err = new Error(body.message || body.error || `Billing request failed (${res.status}).`);
+    err.status = res.status;
+    err.code = body.error;
+    throw err;
   }
   return res.json();
 }
@@ -80,6 +85,33 @@ export async function createCheckoutSession(email, { planId } = {}) {
     method: 'POST',
     body: JSON.stringify({ email, planId }),
   });
+}
+
+/** Spend the one-time token from a mailvault://activate link: who paid, once. Throws with `status` 410 when it is used or expired. */
+export async function redeemActivation(token) {
+  return billingFetch('/api/billing/activate', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+}
+
+/** Mail a 6-digit sign-in code to `email` (only when it is a billing customer's; the answer is
+ * the same either way). */
+export async function signinStart(email, lang) {
+  return billingFetch('/api/billing/signin/start', {
+    ownLimit: true,
+    method: 'POST',
+    body: JSON.stringify(lang ? { email, lang } : { email }),
+  });
+}
+
+/** Trade the mailed code for the customer id. Throws with `code` 'code_wrong' or 'code_expired'. */
+export async function signinVerify(email, code) {
+  const { customerId } = await billingFetch('/api/billing/signin/verify', {
+    method: 'POST',
+    body: JSON.stringify({ email, code }),
+  });
+  return customerId;
 }
 
 /** Create a Stripe Customer Portal session and return the URL. */

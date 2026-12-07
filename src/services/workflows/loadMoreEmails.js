@@ -4,8 +4,10 @@ import * as db from '../db';
 import * as api from '../api';
 import { resolveServerAccount } from '../authUtils';
 import { getSyncStatus } from '../syncService';
-import { saveRestoreDescriptor as _saveRestore } from '../cacheManager';
-import { _buildRestoreDescriptor } from '../../stores/slices/unifiedHelpers';
+import { saveRestoreDescriptor as _saveRestore, listGraphMessages } from '../cacheManager';
+import { isGraphAccount } from '../graphConfig';
+import { graphCursorAfter, graphPageArgs, sameGraphCursor } from '../graphCursor';
+import { _buildRestoreDescriptor, ensureIdentity } from '../../stores/slices/unifiedHelpers';
 import { serverUids } from '../../stores/slices/serverUids';
 import { isLocalMailbox } from './mailboxTree';
 import {
@@ -78,6 +80,15 @@ export async function _drainCache(accountId, mailbox, loadedUids) {
 }
 
 
+async function _cacheIsComplete(accountId, mailbox) {
+  try {
+    const meta = await db.getEmailHeadersMeta(accountId, mailbox);
+    return !!meta?.totalEmails && (meta.totalCached || 0) >= meta.totalEmails;
+  } catch {
+    return false;
+  }
+}
+
 const _waitKey = (accountId, mailbox) => `${accountId}${mailbox}`;
 
 /**
@@ -113,10 +124,82 @@ async function _daemonIsBackfilling(accountId, mailbox) {
 }
 
 
+/**
+ * The next page of a Graph folder, read at the position `_graphCursor` holds
+ * (graphCursor.js): a moment and a tie count over what the SERVER returned, so
+ * rows the store holds for other reasons (the cache paint, optimistic Sent
+ * rows, ghosts of mail deleted elsewhere) cannot move it, and neither can mail
+ * deleted or arriving elsewhere between two pages. A page that overlaps what
+ * is held repeats rows, which the uid dedupe drops.
+ *
+ * The cache is drained for its rows but never decides the end: its "nothing
+ * left" is a count off a total that used to be one page long. The server's
+ * nextLink is the only end.
+ */
+async function _loadMoreGraph(useMailStore, account, accountId, mailbox) {
+  const get = () => useMailStore.getState();
+  const done = (patch) => useMailStore.setState({ loadingMore: false, ...patch });
+  const folder = get().mailboxes.find(m => m.path === mailbox);
+  // No folder to page: end the paging rather than ask again for ever.
+  if (!folder?._graphFolderId) return done({ hasMoreEmails: false });
+
+  const drained = await _drainCache(accountId, mailbox, new Set(get().emails.map(e => e.uid)));
+  if (drained) {
+    const now = get();
+    if (now.activeAccountId !== accountId || now.activeMailbox !== mailbox) return done({});
+    const held = new Set(now.emails.map(e => e.uid));
+    useMailStore.setState({
+      emails: [...now.emails, ...ensureIdentity(drained.emails.filter(e => !held.has(e.uid)), accountId, mailbox)],
+      cachedCount: drained.cached,
+    });
+  }
+
+  const key = `${accountId}:${mailbox}`;
+  const cursor = get()._graphCursor;
+  const result = await listGraphMessages(accountId, mailbox, account, folder._graphFolderId, graphPageArgs(cursor, key, PAGE_SIZE));
+
+  const current = get();
+  if (current.activeAccountId !== accountId || current.activeMailbox !== mailbox) return done({});
+  // A reload reset the list and the cursor while this page was on the wire.
+  if (!sameGraphCursor(current._graphCursor, cursor)) return done({});
+
+  const headers = result.headers || [];
+  const held = new Set(current.emails.map(e => e.uid));
+  const fresh = headers.filter(e => !held.has(e.uid)).map(e => ({ ...e, source: 'server' }));
+  const emails = [...current.emails, ...fresh];
+  const hasMore = !!result.nextLink && headers.length > 0;
+  const loaded = emails.filter(e => e.source !== 'local').length;
+  const total = hasMore ? Math.max(current.totalEmails, loaded) : loaded;
+  const uids = new Set(current.serverUids.uids);
+  for (const e of headers) uids.add(e.uid);
+
+  useMailStore.setState({
+    emails,
+    currentPage: current.currentPage + 1,
+    hasMoreEmails: hasMore,
+    totalEmails: total,
+    loadingMore: false,
+    _loadMoreRetryDelay: 0,
+    _graphCursor: graphCursorAfter(key, headers, cursor),
+    // Widening only, as for IMAP: this page does not make the set complete.
+    serverUids: serverUids(uids, { complete: current.serverUids.complete }),
+  });
+  get().updateSortedEmails();
+  if (fresh.length) {
+    db.saveEmailHeaders(accountId, mailbox, fresh, total)
+      .catch(e => console.warn('[loadMoreEmails] Failed to cache Graph headers:', e));
+  }
+  if (hasMore) {
+    const timer = getLoadMoreTimer();
+    if (timer) clearTimeout(timer);
+    setLoadMoreTimer(setTimeout(() => { setLoadMoreTimer(null); get().loadMoreEmails(); }, 200));
+  }
+}
+
 // ── loadMoreEmails workflow ──
 
 export async function loadMoreEmails() {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const { activeAccountId, accounts, activeMailbox, emails, currentPage, hasMoreEmails, loadingMore } = get();
@@ -138,6 +221,12 @@ export async function loadMoreEmails() {
   useMailStore.setState({ loadingMore: true });
 
   try {
+    // Graph has no IMAP: its next page is the next skip of the same listing.
+    if (isGraphAccount(account)) {
+      await _loadMoreGraph(useMailStore, account, activeAccountId, activeMailbox);
+      return;
+    }
+
     const nextPage = currentPage + 1;
 
     // Cache-first: the sidecar cache usually already holds the whole mailbox,
@@ -156,7 +245,7 @@ export async function loadMoreEmails() {
       // Dedupe against the live store — activateAccount may have committed
       // headers while the cache read was in flight.
       const loadedUids = new Set(current.emails.map(e => e.uid));
-      const freshCached = drained.emails.filter(e => !loadedUids.has(e.uid));
+      const freshCached = ensureIdentity(drained.emails.filter(e => !loadedUids.has(e.uid)), activeAccountId, activeMailbox);
       const updatedServerUidSet = new Set(current.serverUids.uids);
       for (const e of drained.emails) updatedServerUidSet.add(e.uid);
       useMailStore.setState({
@@ -190,6 +279,14 @@ export async function loadMoreEmails() {
     // migrated mailbox can hold 500 sidecars out of 15,000 — the daemon fills
     // the rest in the background, and paginating the server in parallel would
     // just re-download what it is already writing.
+    // A complete cache with nothing left to drain IS the whole mailbox: what
+    // it lacks the server cannot serve. Paging the server again re-downloads
+    // headers already on disk, every launch.
+    if (await _cacheIsComplete(activeAccountId, activeMailbox)) {
+      useMailStore.setState({ loadingMore: false, hasMoreEmails: false });
+      return;
+    }
+
     if (await _daemonIsBackfilling(activeAccountId, activeMailbox)) {
       useMailStore.setState({ loadingMore: false });
       const timer = getLoadMoreTimer();
@@ -220,7 +317,7 @@ export async function loadMoreEmails() {
       // Dedupe: a page can overlap what's already loaded when the store was
       // seeded from a cache whose size isn't a multiple of PAGE_SIZE.
       const existingUids = new Set(current.emails.map(e => e.uid));
-      const freshEmails = serverResult.emails.filter(e => !existingUids.has(e.uid));
+      const freshEmails = ensureIdentity(serverResult.emails.filter(e => !existingUids.has(e.uid)), activeAccountId, activeMailbox);
       const newEmails = [...current.emails, ...freshEmails];
       const updatedServerUidSet = new Set(current.serverUids.uids);
       for (const e of serverResult.emails) updatedServerUidSet.add(e.uid);
@@ -267,7 +364,9 @@ export async function loadMoreEmails() {
     console.error('[loadMoreEmails] Failed to load more emails:', error);
     useMailStore.setState({ loadingMore: false });
 
-    if (get().hasMoreEmails && get().emails.length < get().totalEmails) {
+    // A Graph folder's count may be unknown (a folder list cached before it was
+    // kept), so for Graph "more is there" is the flag alone.
+    if (get().hasMoreEmails && (isGraphAccount(account) || get().emails.length < get().totalEmails)) {
       const prevDelay = get()._loadMoreRetryDelay || 0;
       const nextDelay = prevDelay === 0 ? 3000 : Math.min(prevDelay * 2, 120000);
       useMailStore.setState({ _loadMoreRetryDelay: nextDelay });

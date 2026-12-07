@@ -52,7 +52,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -107,6 +106,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 
 const ACCOUNT = { id: 'acct1', email: 'rare@mock.test' };
 

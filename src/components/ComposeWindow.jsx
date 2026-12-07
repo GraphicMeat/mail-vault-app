@@ -6,13 +6,14 @@ import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import { isComposeMessage } from '../services/composeWindow';
-import { setLocale } from '../i18n/index.js';
+import { setLocale, tErr } from '../i18n/index.js';
 import { startPrivacySync } from '../utils/privacy/privacySync';
 import { PrivacyDictionaryHost } from './privacy/PrivacyDictionaryHost';
 
 const composeId = new URLSearchParams(window.location.search).get('compose');
 const token = new URLSearchParams(window.location.search).get('token');
 const requestTimeoutMs = 10_000;
+export const sendCheckTimeoutMs = 70_000;
 const waitForHydration = (store) => {
   const persist = store.persist;
   if (!persist?.hasHydrated || !persist.onFinishHydration || persist.hasHydrated()) return Promise.resolve();
@@ -33,6 +34,7 @@ export function ComposeWindow() {
   const [bridgeError, setBridgeError] = useState(null);
   const latest = useRef(null);
   const snapshotRef = useRef(null);
+  const sendInvalidationRef = useRef(null);
   const closing = useRef(false);
   const pending = useRef(new Map());
   const operationPending = useRef(false);
@@ -44,9 +46,13 @@ export function ComposeWindow() {
     pending.current.clear();
   }, []);
 
+  const invalidateSendCheck = useCallback(editorGeneration => {
+    void requestRef.current?.('prepare-settings', { purpose: 'invalidate-send-check', editorGeneration }).catch(() => {});
+  }, []);
+  const requestRef = useRef(null);
   const request = useCallback((type, payload, { timeoutMs = requestTimeoutMs } = {}) => new Promise((resolve, reject) => {
     const requestId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-    const isOperation = type === 'send' || type === 'schedule';
+    const isOperation = type === 'send' || type === 'schedule' || type === 'discard';
     if (isOperation) operationPending.current = true;
     const settle = (method, value) => {
       const item = pending.current.get(requestId);
@@ -66,6 +72,8 @@ export function ComposeWindow() {
       .catch(error => settle(reject, error));
   }), []);
 
+  requestRef.current = request;
+
   const applySettings = useCallback((patch) => {
     if (patch && typeof patch === 'object') useSettingsStore.setState(patch);
   }, []);
@@ -76,7 +84,7 @@ export function ComposeWindow() {
       applySettings(patch);
       return patch;
     } catch (error) {
-      setBridgeError(error?.message || String(error));
+      setBridgeError(tErr(error));
       throw error;
     }
   }, [applySettings, request]);
@@ -130,6 +138,10 @@ export function ComposeWindow() {
           return;
         }
         // A settings change made in main since detach (composeWindow.js pushSettings).
+        if (payload.type === 'accounts-changed') {
+          useMailStore.setState(payload.payload);
+          return;
+        }
         if (payload.type === 'settings-changed') {
           applySettings(payload.payload);
           return;
@@ -172,6 +184,7 @@ export function ComposeWindow() {
         event.preventDefault();
         if (closing.current || operationPending.current) return;
         closing.current = true;
+        sendInvalidationRef.current?.();
         try {
           const snapshot = await snapshotRef.current?.() || latest.current;
           latest.current = snapshot;
@@ -179,7 +192,7 @@ export function ComposeWindow() {
           await currentWindow.destroy();
         } catch (error) {
           closing.current = false;
-          setBridgeError(error?.message || String(error));
+          setBridgeError(tErr(error));
         }
       });
       if (disposed) {
@@ -203,14 +216,16 @@ export function ComposeWindow() {
 
   const close = useCallback(async (type, explicitSnapshot) => {
     closing.current = true;
+    sendInvalidationRef.current?.();
     try {
       const snapshot = explicitSnapshot || await snapshotRef.current?.() || latest.current;
       latest.current = snapshot;
-      await request(type, snapshot);
+      const result = await request(type, snapshot, type === 'discard' ? { timeoutMs: null } : {});
       await getCurrentWebviewWindow().destroy();
+      return result;
     } catch (error) {
       closing.current = false;
-      setBridgeError(error?.message || String(error));
+      setBridgeError(tErr(error));
       throw error;
     }
   }, [request]);
@@ -220,26 +235,44 @@ export function ComposeWindow() {
   return <>
     {/* The quoted original and the thread are masked here too: this window builds its own dictionary. */}
     <PrivacyDictionaryHost />
-    {bridgeError && <div className="fixed top-2 left-2 right-2 z-[100] rounded bg-mail-danger px-3 py-2 text-sm text-white" role="alert">{bridgeError}</div>}
+    {bridgeError && <div className="compose-bridge-error fixed top-2 left-2 right-2 z-[100] rounded bg-mail-danger px-3 py-2 text-sm text-white" role="alert">{bridgeError}</div>}
     <ComposeModal
       detached
       mode={initialization.mode || 'new'}
       initialData={initialization.snapshot}
       onSaveState={snapshot => {
         latest.current = snapshot;
-        void request('snapshot', snapshot).catch(error => setBridgeError(error?.message || String(error)));
+        void request('snapshot', snapshot).catch(error => setBridgeError(tErr(error)));
       }}
       snapshotRef={snapshotRef}
+      sendInvalidationRef={sendInvalidationRef}
       onMinimize={snapshot => { latest.current = snapshot; void close('minimize', snapshot).catch(() => {}); }}
       // Back into the main window, open there rather than as a bubble. The
       // promise is handed back so a refused handoff unfreezes this editor.
       onAttach={snapshot => { latest.current = snapshot; return close('attach', snapshot); }}
       onClose={() => { void close('return').catch(() => {}); }}
-      onDiscard={() => { void close('discard').catch(() => {}); }}
+      onDiscard={snapshot => close('discard', snapshot)}
       onContextVisibleChange={visible => relaySetting('composeContextVisible', visible)}
       onAddTemplate={value => relaySetting('addEmailTemplate', value)}
-      onQueueSend={(snapshot, delay) => request('send', { snapshot, delay }, { timeoutMs: null })}
-      onSchedule={snapshot => request('schedule', { snapshot }, { timeoutMs: null })}
+      acknowledgePreparation={() => request('prepare-settings')}
+      invalidateSendCheck={invalidateSendCheck}
+      prepareSendCheck={async payload => {
+        try {
+          const result = await request('prepare-settings', { purpose: 'send-check', ...payload }, { timeoutMs: sendCheckTimeoutMs });
+          if (result?.attempt !== payload.attempt || result?.editorGeneration !== payload.editorGeneration || !result.outcome) throw new Error('compose.preparationUnavailable');
+          return result.outcome;
+        } catch (error) {
+          // A timeout retires authority; a late native result remains inert.
+          invalidateSendCheck(payload.editorGeneration + 1);
+          throw error;
+        }
+      }}
+      finalizeSendCheck={async (payload, scheduled) => {
+        const result = await request(scheduled ? 'schedule' : 'send', payload, { timeoutMs: null });
+        if (result == null) return;
+        if (result.attempt !== payload.attempt || result.editorGeneration !== payload.editorGeneration || !result.outcome) throw new Error('compose.preparationUnavailable');
+        return result.outcome;
+      }}
       // Settings lives in the main window, which also answers the native menu's Settings item.
       onUpgrade={() => { void emit('open-settings', { tab: 'billing' }).catch(() => {}); }}
       onOpenAliases={accountId => { void emit('open-settings', { tab: 'accounts', accountId, section: 'aliases' }).catch(() => {}); }}

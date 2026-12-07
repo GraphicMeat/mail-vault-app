@@ -47,7 +47,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: (...a) => mockGraphCacheMime(...a),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -105,6 +104,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 
 const { openInsightsMessage, cancelInsightsSelection } = await import('../openInsightsMessage.js');
 const { applyFlagToKeys } = await import('../messageMutations');
@@ -277,7 +277,7 @@ it('restores the ordinary single-folder selection key', async () => {
   const header = { ...inbox, _insightsReadOnly: false };
   mockFetchEmailLight.mockResolvedValue({ ...inbox, html: '<p>ordinary body</p>' });
   await useMailStore.getState().selectEmail(7, 'server', 'INBOX', { accountId: 'a1', mailbox: 'INBOX', uid: 7, header });
-  expect(useMailStore.getState().selectedEmailId).toBe(7);
+  expect(useMailStore.getState().selectedEmailId).toBe('a1:INBOX:7');
 });
 
 it('an ordinary fetch started before entering Insights cannot publish after cancellation', async () => {
@@ -309,7 +309,7 @@ it('caches Graph MIME only after the explicit body passes identity validation', 
   mockIsGraphAccount.mockReturnValue(true);
   mockGraphGetMessage.mockResolvedValue(body());
   await openInsightsMessage(match(copy()));
-  expect(mockGraphCacheMime).toHaveBeenCalledWith(undefined, 'graph-message-id', 'a2', 'Archive/2026', 7);
+  expect(mockGraphCacheMime).toHaveBeenCalledWith(expect.objectContaining({ id: 'a2' }), 'graph-message-id', 'Archive/2026', 7);
   mockGraphCacheMime.mockClear();
   useMailStore.setState({ emailCache: new Map() });
   mockGraphGetMessage.mockResolvedValue(body({ subject: 'Another subject' }));

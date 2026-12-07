@@ -13,8 +13,11 @@ import { useTagStore } from './tagStore';
 import { useAutoTagStore } from './autoTagStore';
 import { useSnoozeStore } from './snoozeStore';
 import { useFollowUpStore } from './followUpStore';
+import { useViewHideStore } from './viewHideStore';
 import { registerRows, setIdentityStore, mapList } from './messageRows';
 import { setListStore, shiftFollowUps } from './unreadCounts';
+
+import { isGraphAccount } from '../services/graphConfig';
 
 // Re-exports for external consumers
 export { graphMessageToEmail } from '../services/graphConfig';
@@ -109,7 +112,8 @@ registerRows({ name: 'emailCache', store: useMailStore, fields: ['emailCache'],
 // When coming back online: resume header loading if it was in progress
 window.addEventListener('online', () => {
   const state = useMailStore.getState();
-  if (state._loadMorePausedOffline && state.hasMoreEmails && state.emails.length < state.totalEmails) {
+  const graph = isGraphAccount(state.accounts.find(a => a.id === state.activeAccountId));
+  if (state._loadMorePausedOffline && state.hasMoreEmails && (graph || state.emails.length < state.totalEmails)) {
     console.log('[mailStore] Back online — resuming header loading');
     useMailStore.setState({ _loadMorePausedOffline: false, _loadMoreRetryDelay: 0 });
     state.loadMoreEmails();
@@ -161,9 +165,20 @@ useSnoozeStore.subscribe((state, prev) => {
   if (state.rows !== prev.rows) useMailStore.getState().updateSortedEmails();
 });
 
+// "Hide mail views hold": a new answer from the daemon (or the setting going
+// off, which forgets it) changes which rows a folder shows. The store keeps a
+// set's identity while its members are unchanged, so a count refresh that
+// asks again and hears the same answer repaints nothing.
+useViewHideStore.subscribe((state, prev) => {
+  if (state.keys !== prev.keys) useMailStore.getState().updateSortedEmails();
+});
+
+// The Sent mirror's window follows the list (extendSentWindows): subscribed in
+// services/workflows/bindStoreActions.js, since stores never import workflows.
+
 // A due follow-up reminder is pinned above the inbox list, never a row of it
 // (components/FollowUpPinnedRows.jsx), but an unread one counts in the
 // account's badge: one going due, opened or dismissed moves the number.
 useFollowUpStore.subscribe((state, prev) => {
-  if (state.rows !== prev.rows) shiftFollowUps(prev.rows, state.rows);
+  if (state.rows !== prev.rows) void shiftFollowUps(prev.rows, state.rows);
 });

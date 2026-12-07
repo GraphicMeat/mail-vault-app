@@ -8,10 +8,11 @@
 use super::*;
 use crate::abd_local::DaemonLocal;
 use crate::abd_worker;
-use crate::server::handle_request_for_test;
+use crate::test_support::handle_request_for_test;
 use mailvault_core::abd::graph_ops::TokenLease as Lease;
 use mailvault_core::abd::{FolderPlan, FolderRole, FolderState, JobStatus, LocalStore, Phase, ServerCaps, TrashInfo};
 use mock_imap::state::{Mailbox, Message};
+use mailvault_core::vault_files;
 use mock_imap::{Action, GmailMsg, MockImap, Scenario, Trigger};
 use std::path::PathBuf;
 
@@ -89,7 +90,9 @@ impl Rig {
         let creds = dir.join("credentials.json");
         std::fs::write(&creds, json!({ ACCT: account.to_string() }).to_string()).unwrap();
         std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        std::fs::write(dir.join("accounts.json"), json!([{"id": ACCT, "email": EMAIL}, {"id": "acc2", "email": "other@example.com"}]).to_string()).unwrap();
         let state = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
         Rig { dir, state, mock, _lock: lock }
     }
 
@@ -106,6 +109,18 @@ impl Rig {
         rig
     }
 
+    fn ready_without_bootstrap_handoff(sc: Scenario) -> Rig {
+        let mut rig = Rig::idle(sc);
+        rig.state = DaemonState::for_test(rig.dir.clone(), rig.dir.clone(), true);
+        rig.start_worker();
+        rig.state.abd.barrier_for_test();
+        assert!(!rig.state.account_lifecycle.is_ready());
+        rig.state.account_lifecycle.seed(
+            &mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&rig.dir)).unwrap(),
+        );
+        rig
+    }
+
     fn start_worker(&self) {
         abd_worker::start(Arc::clone(&self.state));
     }
@@ -116,6 +131,7 @@ impl Rig {
         self.state.abd.stop_worker_for_test();
         tokio::time::sleep(Duration::from_millis(700)).await;
         self.state = DaemonState::for_test(self.dir.clone(), self.dir.clone(), true);
+        self.state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&self.dir)).unwrap());
         abd_worker::start(Arc::clone(&self.state));
     }
 
@@ -259,34 +275,7 @@ fn drain(rx: &mut tokio::sync::broadcast::Receiver<Arc<str>>) -> Vec<(String, Va
 
 // ── log capture (the token must never reach a log) ──────────────────────────
 
-struct LogWriter(Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogWriter {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(b);
-        Ok(b.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// Everything logged at INFO and above from now on, if this process has no
-/// subscriber of its own yet (the check is then a smaller one, never a wrong one).
-fn captured_logs() -> Arc<std::sync::Mutex<Vec<u8>>> {
-    static LOGS: std::sync::OnceLock<Arc<std::sync::Mutex<Vec<u8>>>> = std::sync::OnceLock::new();
-    Arc::clone(LOGS.get_or_init(|| {
-        let buf = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let writer = Arc::clone(&buf);
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_ansi(false)
-            .with_writer(move || LogWriter(Arc::clone(&writer)))
-            .finish();
-        let _ = tracing::subscriber::set_global_default(subscriber);
-        buf
-    }))
-}
+use crate::events::captured_logs;
 
 // ── the dry run ─────────────────────────────────────────────────────────────
 
@@ -829,37 +818,366 @@ fn seed_graph_job(dir: &Path) -> JobFile {
 }
 
 #[tokio::test]
+async fn p5_startup_adoption_keeps_parked_account_busy() {
+    let mock = MockImap::start(Scenario::new());
+    let rig = Rig::build(
+        mock,
+        json!({"id": ACCT, "email": EMAIL, "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"}),
+    );
+    let _graph = crate::handlers::graph::test_graph_mock_with(Vec::new());
+    seed_graph_job(&rig.dir);
+    rig.start_worker();
+    rig.status_is("paused", "sign_in_needed").await;
+
+    let lease = crate::account_workflows::AccountLease::detached_for_test(
+        crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+    );
+    let close = rig.state.account_lifecycle.try_close(lease, ACCT);
+    let busy = matches!(&close, Err(crate::account_lifecycle::LifecycleError::Busy));
+    if let Ok(mut claim) = close {
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+    }
+    let before = std::fs::read(rig.dir.join("abd").join(ACCT).join("job.json")).unwrap();
+    rig.rpc("abd.cancel", json!({"accountId": ACCT})).await.unwrap();
+    rig.finished().await;
+    let after = std::fs::read(rig.dir.join("abd").join(ACCT).join("job.json")).unwrap();
+    let persisted: JobFile = serde_json::from_slice(&after).unwrap();
+    assert_ne!(before, after, "cancel must make a real job-file write after the close attempt");
+    assert!(persisted.status.is_finished(), "cancel must persist the terminal job state");
+    assert!(rig.state.account_lifecycle.try_operation(&[rig.state.account_lifecycle.capture("acc2").unwrap()]).is_ok());
+    assert!(busy, "a parked ABD job rewrote its real job file after A retired: changed=true");
+    let state = Arc::clone(&rig.state);
+    let claim = wait_for("the cancelled ABD owner to drain", 10, move || {
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        state.account_lifecycle.try_close(lease, ACCT).ok()
+    }).await;
+    drop(claim);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p5_start_owner_precedes_job_persistence_and_enqueue_cleanup() {
+    struct Drain { release: Option<std::sync::mpsc::Sender<()>>, done: Option<std::sync::mpsc::Receiver<()>> }
+    impl Drain {
+        fn finish(&mut self) {
+            let _ = self.release.take().unwrap().send(());
+            if self.done.take().unwrap().recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+        }
+    }
+    impl Drop for Drain {
+        fn drop(&mut self) {
+            if let Some(release) = self.release.take() { let _ = release.send(()); }
+            if let Some(done) = self.done.take() {
+                if done.recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+            }
+        }
+    }
+    let rig = Rig::ready(scenario(1));
+    rig.preview().await;
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    lock(start_save_pauses()).insert(rig.dir.clone(), StartSavePause { entered: entered_tx, release: release_rx, done: done_tx });
+    let mut drain = Drain { release: Some(release_tx), done: Some(done_rx) };
+    let local = tokio::task::LocalSet::new();
+    local.run_until(async {
+        let state = Arc::clone(&rig.state);
+        let task = tokio::task::spawn_local(async move { start(&state, &archive_params()).await });
+        let entered = tokio::task::spawn_blocking(move || entered_rx.recv_timeout(Duration::from_secs(5))).await.unwrap().is_ok();
+        assert!(entered, "the real initial job save did not start");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        assert!(matches!(rig.state.account_lifecycle.try_close(lease, ACCT), Err(crate::account_lifecycle::LifecycleError::Busy)));
+        assert!(rig.state.account_lifecycle.try_operation(&[rig.state.account_lifecycle.capture("acc2").unwrap()]).is_ok());
+        assert!(!rig.dir.join("abd").join(ACCT).join("job.json").exists());
+        drain.finish();
+        task.await.unwrap().unwrap();
+        assert!(rig.dir.join("abd").join(ACCT).join("job.json").exists());
+    }).await;
+    rig.finished().await;
+}
+
+#[tokio::test]
+async fn p5_start_enqueue_failure_cleans_with_owner() {
+    let rig = Rig::ready(scenario(1));
+    rig.preview().await;
+    rig.state.abd.stop_worker_for_test();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (done, _rx) = std::sync::mpsc::channel();
+            if rig.state.abd.send(WorkerCmd::Barrier(done)).is_err() { break; }
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("ABD worker did not stop");
+    let err = rig.start(archive_params()).await.unwrap_err();
+    assert!(err.contains("archive worker is not running"), "{err}");
+    assert!(rig.state.abd.handle(ACCT).is_none(), "failed enqueue must undo registration");
+    assert!(!rig.dir.join("abd").join(ACCT).join("job.json").exists(), "failed enqueue must remove the real job file");
+    let lease = crate::account_workflows::AccountLease::detached_for_test(
+        crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+    );
+    assert!(rig.state.account_lifecycle.try_close(lease, ACCT).is_ok(), "failed enqueue cleanup must release owner");
+}
+
+#[tokio::test]
+async fn p5_stale_preview_refuses_before_job_effect() {
+    let rig = Rig::ready(scenario(1));
+    rig.preview().await;
+    let commands = rig.mock.commands().len();
+    let lease = crate::account_workflows::AccountLease::detached_for_test(
+        crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+    );
+    let mut claim = rig.state.account_lifecycle.try_close(lease, ACCT).unwrap();
+    let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+    claim.mark_effects_started(drained).unwrap();
+    claim.finish_retired().unwrap();
+    let err = rig.start(archive_params()).await.unwrap_err();
+    assert!(err.starts_with("E_ABD_PREVIEW_EXPIRED:"), "{err}");
+    assert!(!rig.dir.join("abd").join(ACCT).join("job.json").exists());
+    assert!(rig.state.abd.handle(ACCT).is_none());
+    assert_eq!(rig.mock.commands().len(), commands, "stale preview must not dial the server again");
+}
+
+#[tokio::test]
+async fn p5_retired_startup_job_never_rewrites_or_dials() {
+    let mock = MockImap::start(Scenario::new());
+    let rig = Rig::build(mock, json!({"id": ACCT, "email": EMAIL, "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"}));
+    let _graph = crate::handlers::graph::test_graph_mock_with(Vec::new());
+    seed_graph_job(&rig.dir);
+    let file = rig.dir.join("abd").join(ACCT).join("job.json");
+    let before = std::fs::read(&file).unwrap();
+    let lease = crate::account_workflows::AccountLease::detached_for_test(
+        crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+    );
+    let mut claim = rig.state.account_lifecycle.try_close(lease, ACCT).unwrap();
+    let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+    claim.mark_effects_started(drained).unwrap();
+    claim.finish_retired().unwrap();
+    rig.start_worker();
+    rig.state.abd.barrier_for_test();
+    let status = rig.rpc("abd.status", json!({"accountId": ACCT})).await.unwrap();
+    assert_eq!(status["jobs"].as_array().unwrap().len(), 1, "status remains truthful from disk");
+    assert!(rig.state.abd.handle(ACCT).is_none(), "retired job must not be adopted");
+    assert_eq!(std::fs::read(&file).unwrap(), before, "retired startup must not rewrite the job file");
+    assert!(crate::handlers::graph::test_graph_requests().is_empty(), "retired startup must not dial Graph");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p5_startup_adopts_once_in_both_bootstrap_orders() {
+    for request_first in [true, false] {
+        let mock = MockImap::start(Scenario::new());
+        let rig = Rig::build(mock, json!({"id": ACCT, "email": EMAIL, "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"}));
+        let _graph = crate::handlers::graph::test_graph_mock_with(Vec::new());
+        seed_graph_job(&rig.dir);
+        let next = DaemonState::for_test(rig.dir.clone(), rig.dir.clone(), true);
+        if request_first {
+            abd_worker::start(Arc::clone(&next));
+            next.abd.barrier_for_test();
+            assert!(next.abd.handle(ACCT).is_none(), "unready startup cannot adopt");
+        }
+        crate::account_lifecycle::start_bootstrap(Arc::clone(&next));
+        wait_for("authoritative bootstrap", 5, || next.account_lifecycle.is_ready().then_some(())).await;
+        if !request_first { abd_worker::start(Arc::clone(&next)); }
+        let paused = wait_for("one adopted parked job", 10, || {
+            let h = next.abd.handle(ACCT)?;
+            (h.frame()["status"]["reason"] == json!("sign_in_needed")).then_some(h)
+        }).await;
+        let first = Arc::clone(&paused);
+        next.abd.barrier_for_test();
+        assert!(Arc::ptr_eq(&first, &next.abd.handle(ACCT).unwrap()), "bootstrap must dispatch adoption once");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        assert!(matches!(next.account_lifecycle.try_close(lease, ACCT), Err(crate::account_lifecycle::LifecycleError::Busy)));
+        next.abd.stop_worker_for_test();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p5_deferred_adoption_skips_registered_initial_save() {
+    struct Drain { release: Option<std::sync::mpsc::Sender<()>>, done: Option<std::sync::mpsc::Receiver<()>> }
+    impl Drain {
+        fn finish(&mut self) {
+            let _ = self.release.take().unwrap().send(());
+            if self.done.take().unwrap().recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+        }
+    }
+    impl Drop for Drain {
+        fn drop(&mut self) {
+            if let Some(release) = self.release.take() { let _ = release.send(()); }
+            if let Some(done) = self.done.take() {
+                if done.recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+            }
+        }
+    }
+    let rig = Rig::ready_without_bootstrap_handoff(scenario(1));
+    rig.preview().await;
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    lock(start_enqueue_pauses()).insert(rig.dir.clone(), StartSavePause { entered: entered_tx, release: release_rx, done: done_tx });
+    let mut drain = Drain { release: Some(release_tx), done: Some(done_rx) };
+    let file = rig.dir.join("abd").join(ACCT).join("job.json");
+    let local = tokio::task::LocalSet::new();
+    local.run_until(async {
+        let state = Arc::clone(&rig.state);
+        let task = tokio::task::spawn_local(async move { start(&state, &archive_params()).await });
+        let entered = tokio::task::spawn_blocking(move || entered_rx.recv_timeout(Duration::from_secs(5))).await.unwrap().is_ok();
+        assert!(entered, "real initial job save did not finish before enqueue");
+        let before = std::fs::read(&file).unwrap();
+        let job: JobFile = serde_json::from_slice(&before).unwrap();
+        assert!(job.folders.is_empty(), "new job must still be in initial planning");
+        let handle = rig.state.abd.handle(ACCT).unwrap();
+        abd_worker::bootstrap_ready(&rig.state);
+        rig.state.abd.barrier_for_test();
+        let after = std::fs::read(&file).unwrap();
+        assert!(after == before, "deferred adoption rewrote the registered live job as interrupted");
+        assert!(Arc::ptr_eq(&handle, &rig.state.abd.handle(ACCT).unwrap()));
+        drain.finish();
+        task.await.unwrap().unwrap();
+    }).await;
+    rig.finished().await;
+    assert_eq!(rig.vault_uids("INBOX"), vec![1], "the one admitted runner must archive the message");
+    assert_eq!(rig.fetched(), 1, "a normal start must run once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p5_deferred_adoption_skips_running_job() {
+    let rig = Rig::ready_without_bootstrap_handoff(scenario(1));
+    rig.preview().await;
+    // Planning's Message-ID lookup is the first FETCH; the second is the
+    // body's real download after the plan and job file are durable.
+    let mut fetch = rig.mock.pause_command_nth("FETCH", 2);
+    rig.start(archive_params()).await.unwrap();
+    let original = rig.state.abd.handle(ACCT).unwrap();
+    let file = rig.dir.join("abd").join(ACCT).join("job.json");
+    assert!(fetch.entered(Duration::from_secs(15)), "the first real FETCH did not park");
+    let job: JobFile = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert!(!job.folders.is_empty(), "the running job plan must be durable before handoff");
+    assert_eq!(rig.fetched(), 1, "the parked command must be the first real body FETCH");
+    abd_worker::bootstrap_ready(&rig.state);
+    rig.state.abd.barrier_for_test();
+    let duplicate_fetch = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if rig.fetched() > 1 { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.is_ok();
+    fetch.release();
+    wait_for("the original runner to finish", 30, || original.is_finished().then_some(())).await;
+    let registered = rig.state.abd.handle(ACCT).unwrap();
+    wait_for("the registered runner to finish", 30, || registered.is_finished().then_some(())).await;
+    assert!(!duplicate_fetch, "deferred adoption launched a second real FETCH for the live job");
+    assert_eq!(rig.fetched(), 1, "deferred adoption launched a second real FETCH for the live job");
+    assert!(Arc::ptr_eq(&original, &rig.state.abd.handle(ACCT).unwrap()), "controls must retain the live runner handle");
+    assert_eq!(rig.vault_uids("INBOX"), vec![1]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p5_failed_bootstrap_does_not_adopt_startup_job() {
+    let mock = MockImap::start(Scenario::new());
+    let rig = Rig::build(mock, json!({"id": ACCT, "email": EMAIL, "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"}));
+    seed_graph_job(&rig.dir);
+    let before = std::fs::read(rig.dir.join("abd").join(ACCT).join("job.json")).unwrap();
+    let accounts = rig.dir.join("accounts.json");
+    let saved = std::fs::read(&accounts).unwrap();
+    std::fs::remove_file(&accounts).unwrap();
+    std::fs::create_dir(&accounts).unwrap();
+    let next = DaemonState::for_test(rig.dir.clone(), rig.dir.clone(), true);
+    abd_worker::start(Arc::clone(&next));
+    let (entered, release, done) = crate::account_lifecycle::pause_bootstrap_for_test(&next.app_dir);
+    crate::account_lifecycle::start_bootstrap(Arc::clone(&next));
+    assert!(entered.recv_timeout(Duration::from_secs(5)).is_ok());
+    release.send(()).unwrap();
+    assert!(done.recv_timeout(Duration::from_secs(5)).is_ok());
+    next.abd.barrier_for_test();
+    assert!(!next.account_lifecycle.is_ready() && next.abd.handle(ACCT).is_none());
+    assert_eq!(std::fs::read(rig.dir.join("abd").join(ACCT).join("job.json")).unwrap(), before);
+    std::fs::remove_dir(&accounts).unwrap();
+    std::fs::write(&accounts, saved).unwrap();
+    crate::account_lifecycle::start_bootstrap(Arc::clone(&next));
+    wait_for("successful bootstrap retry", 5, || next.account_lifecycle.is_ready().then_some(())).await;
+    wait_for("deferred startup adoption", 10, || next.abd.handle(ACCT)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn p5_mirror_timeout_terminal_frame_keeps_started_copy() {
+    struct Drain { release: Option<std::sync::mpsc::Sender<()>>, done: Option<std::sync::mpsc::Receiver<()>> }
+    impl Drain {
+        fn finish(&mut self) {
+            let _ = self.release.take().unwrap().send(());
+            if self.done.take().unwrap().recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+        }
+    }
+    impl Drop for Drain {
+        fn drop(&mut self) {
+            if let Some(release) = self.release.take() { let _ = release.send(()); }
+            if let Some(done) = self.done.take() {
+                if done.recv_timeout(Duration::from_secs(5)).is_err() { std::process::abort(); }
+            }
+        }
+    }
+    let rig = Rig::ready(scenario(1));
+    let mirror = temp_dir("mirror-timeout");
+    rig.preview().await;
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    crate::abd_local::mirror_pauses().lock().unwrap().insert(rig.dir.clone(), crate::abd_local::MirrorPause {
+        entered: entered_tx, release: release_rx, done: done_tx,
+    });
+    crate::abd_local::mirror_budgets().lock().unwrap().insert(rig.dir.clone(), Duration::from_millis(200));
+    let mut drain = Drain { release: Some(release_tx), done: Some(done_rx) };
+    rig.start(start_params("archive_backup_delete", "move_to_trash", "after_all", &["INBOX"], Some(&mirror))).await.unwrap();
+    assert!(entered_rx.recv_timeout(Duration::from_secs(10)).is_ok(), "real mirror copy child did not start");
+    rig.rpc("abd.cancel", json!({"accountId": ACCT})).await.unwrap();
+    let terminal = rig.finished().await;
+    assert_eq!(terminal["finished"], json!(true), "existing cancel must produce terminal frame");
+    let lease = crate::account_workflows::AccountLease::detached_for_test(
+        crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+    );
+    assert!(matches!(rig.state.account_lifecycle.try_close(lease, ACCT), Err(crate::account_lifecycle::LifecycleError::Busy)),
+        "terminal frame and timed-out waiter must not release started mirror child");
+    drain.finish();
+    let cur = maildir::mirror_cur(&mirror, EMAIL, "INBOX").unwrap();
+    let copies = maildir::mirror_file_map(&cur);
+    assert_eq!(copies.len(), 1, "real mirror bytes must land after the terminal frame");
+    assert_eq!(std::fs::read(copies.get(&1).unwrap()).unwrap(), raw("m1").as_bytes());
+    wait_for("timed-out mirror child owner to drain", 10, || {
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        rig.state.account_lifecycle.try_close(lease, ACCT).ok()
+    }).await;
+}
+
+#[tokio::test]
 async fn a_graph_job_without_a_token_pauses_and_set_token_resumes_it_and_the_token_goes_nowhere() {
     // The process-wide Graph base is the Graph handler tests' loopback mock
     // (an empty queue: every request it gets is a 500), so whatever the job does
     // with the token, it goes nowhere. Never set `MAILVAULT_GRAPH_BASE` here: it
     // is read once per process and would break those tests.
-    let _graph = crate::handlers::graph::test_graph_mock();
     let logs = captured_logs();
     let mock = MockImap::start(Scenario::new());
     let rig = Rig::build(
         mock,
         json!({"id": ACCT, "email": EMAIL, "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"}),
     );
+    // After the rig's env lock, as every test that takes both does: the
+    // other order deadlocks against them.
+    let _graph = crate::handlers::graph::test_graph_mock_with(Vec::new());
     seed_graph_job(&rig.dir);
     let mut rx = rig.state.events.subscribe();
     rig.start_worker();
 
-    // No token was ever pushed: the job asks for one and waits.
+    // No token was ever pushed and the record holds none: the job waits.
     let paused = rig.status_is("paused", "sign_in_needed").await;
     assert_eq!(paused["provider"], json!("graph"));
     let mut events = drain(&mut rx);
-    let asked = |evs: &[(String, Value)]| evs.iter().filter(|(n, _)| n == "abd-token-needed").count();
-    wait_for("the token request", 10, || {
-        events.extend(drain(&mut rx));
-        (asked(&events) >= 1).then_some(())
-    })
-    .await;
-    let first = events.iter().find(|(n, _)| n == "abd-token-needed").unwrap().1.clone();
-    assert_eq!(first["accountId"], json!(ACCT));
-    assert_eq!(first["provider"], json!("graph"));
-    assert!(first["jobId"].as_str().unwrap().starts_with("abd-acc1-"));
-    let asked_before = asked(&events);
 
     let token = "tok-SECRET-abc123XYZ";
     let reply = rig
@@ -869,12 +1187,15 @@ async fn a_graph_job_without_a_token_pauses_and_set_token_resumes_it_and_the_tok
     assert_eq!(reply, json!({}));
 
     // The job left the sign-in pause: it went on (and whatever the closed port
-    // said, it said so with the token), or it asked once more.
+    // said, it said so with the token), or it sent the token and paused again.
     wait_for("the job to react to the token", 30, || {
         events.extend(drain(&mut rx));
         let f = rig.frame()?;
         let moved_on = !(f["status"]["state"] == json!("paused") && f["status"]["reason"] == json!("sign_in_needed"));
-        (moved_on || asked(&events) > asked_before).then_some(())
+        let sent_with_it = crate::handlers::graph::test_graph_requests()
+            .iter()
+            .any(|r| r.headers.get("authorization").is_some_and(|a| a.ends_with(token)));
+        (moved_on || sent_with_it).then_some(())
     })
     .await;
 
@@ -895,6 +1216,145 @@ async fn a_graph_job_without_a_token_pauses_and_set_token_resumes_it_and_the_tok
 
     rig.rpc("abd.cancel", json!({"accountId": ACCT})).await.unwrap();
     rig.finished().await;
+}
+
+/// The user signs in again while a Graph job waits for a token: native
+/// credential completion wakes the job at once,
+/// and it leases the new token, instead of waiting out its retry. Nobody
+/// listens for `abd-token-needed` any more, so it is not sent.
+#[tokio::test]
+async fn a_new_sign_in_wakes_a_graph_job_waiting_for_its_token() {
+    let mock = MockImap::start(Scenario::new());
+    let account = json!({"id": ACCT, "email": EMAIL, "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"});
+    let rig = Rig::build(mock, account.clone());
+    // After the rig's env lock, as every test that takes both does.
+    let _graph = crate::handlers::graph::test_graph_mock();
+    seed_graph_job(&rig.dir);
+    let mut rx = rig.state.events.subscribe();
+    rig.start_worker();
+    rig.status_is("paused", "sign_in_needed").await;
+
+    let mut signed_in = account;
+    signed_in["oauth2AccessToken"] = json!("tok-after-sign-in");
+    std::fs::write(rig.dir.join("credentials.json"), json!({ ACCT: signed_in.to_string() }).to_string()).unwrap();
+    // The fixture writes directly; mirror native credential completion.
+    crate::credentials::blob_written_elsewhere();
+    crate::handlers::oauth2::credentials_written(&rig.state);
+
+    let state = Arc::clone(&rig.state);
+    wait_for("the job to lease the new sign-in's token", 10, move || {
+        (state.abd.tokens.get(ACCT).map(|l| l.token) == Some("tok-after-sign-in".to_string())).then_some(())
+    })
+    .await;
+    let events = drain(&mut rx);
+    assert!(events.iter().all(|(n, _)| n != "abd-token-needed"), "a dead event was sent");
+
+    rig.rpc("abd.cancel", json!({"accountId": ACCT})).await.unwrap();
+    rig.finished().await;
+}
+
+// ── OAuth2 sign-in against mock servers (hand-test checklist step 6) ───────
+
+/// A Gmail-shaped OAuth2 account on a mock IMAP server that accepts only a
+/// token the mock token endpoint issued and that has not expired, and ends a
+/// session whose token stopped being valid (as Outlook does). The daemon's
+/// token requests go to that endpoint (`set_token_endpoint_for_tests`).
+fn oauth_rig(sc: Scenario) -> (Rig, mock_imap::oauth::TokenAuthority, mock_imap::oauth::MockOAuth, mock_imap::oauth::SignIn) {
+    use mock_imap::oauth::{GrantSpec, MockOAuth, TokenAuthority};
+    let auth = TokenAuthority::new();
+    auth.end_sessions_when_invalid(true);
+    let endpoint = MockOAuth::start(auth.clone());
+    let mock = MockImap::start_checked(sc, Arc::new(auth.clone()));
+    let signed = auth.sign_in(GrantSpec {
+        client_id: mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID.into(),
+        scope: "https://mail.google.com/".into(),
+        expires_in: 3600,
+        rotate: false,
+    });
+    let account = oauth_account(&mock, &signed);
+    let rig = Rig::build(mock, account);
+    rig.state.oauth2.set_token_endpoint_for_tests(Some(endpoint.origin()));
+    abd_worker::start(Arc::clone(&rig.state));
+    (rig, auth, endpoint, signed)
+}
+
+fn oauth_account(mock: &MockImap, signed: &mock_imap::oauth::SignIn) -> Value {
+    json!({
+        "id": ACCT, "email": EMAIL, "imapHost": mock.host(), "imapPort": mock.port(), "imapSecure": true,
+        "authType": "oauth2", "oauth2Provider": "google",
+        "oauth2ClientId": mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID,
+        "oauth2AccessToken": signed.access_token, "oauth2RefreshToken": signed.refresh_token,
+        "oauth2ExpiresAt": signed.expires_at,
+    })
+}
+
+/// Checklist 6a: the token expires an hour into a long job. The server ends
+/// the session; the job renews the token itself and finishes.
+#[tokio::test]
+async fn an_oauth_job_whose_token_expires_mid_run_renews_it_and_finishes() {
+    let (rig, auth, _endpoint, _) = oauth_rig(slow_fetches(12, 120));
+    rig.preview().await;
+    rig.start(archive_params()).await.unwrap();
+    wait_for("a few downloads", 30, || (rig.fetched() >= 3).then_some(())).await;
+
+    rig.state.tokens.advance_clock_for_tests(Duration::from_secs(3660));
+    auth.advance(Duration::from_secs(3660));
+    let done = rig.finished().await;
+
+    assert_eq!(done["outcome"], json!("completed"), "{done}");
+    assert!(rig.inbox_uids().is_empty());
+    assert_eq!(rig.vault_uids("INBOX").len(), 12);
+    let posts = auth.posts();
+    assert!(!posts.is_empty() && posts.iter().all(|p| p.status == 200), "renewed: {posts:?}");
+}
+
+/// Checklist 6b: the grant is revoked mid-run. The job pauses for a sign-in
+/// and deletes nothing; a new sign-in's native credential completion wakes it
+/// at once, not at its ten-minute retry, and it finishes.
+#[tokio::test]
+async fn a_grant_revoked_mid_run_parks_the_job_deleting_nothing_until_a_new_sign_in_wakes_it() {
+    let (rig, auth, _endpoint, signed) = oauth_rig(slow_fetches(12, 120));
+    rig.preview().await;
+    rig.start(archive_params()).await.unwrap();
+    wait_for("a few downloads", 30, || (rig.fetched() >= 3).then_some(())).await;
+
+    auth.revoke(&signed.refresh_token);
+    rig.status_is("paused", "sign_in_needed").await;
+    assert_eq!(rig.inbox_uids().len(), 12, "nothing left the server");
+    assert!(rig.trash_ids().is_empty());
+    assert_eq!(rig.mock.count_commands("MOVE"), 0);
+    // The paused frame can land just before the one refused refresh: let it
+    // happen, then nothing more may be asked.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let posts_while_parked = auth.posts().len();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(posts_while_parked <= 1, "{posts_while_parked} token requests for one refusal");
+    assert_eq!(auth.posts().len(), posts_while_parked, "a refused grant is not asked again and again");
+
+    let renewed = auth.sign_in(mock_imap::oauth::GrantSpec {
+        client_id: mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID.into(),
+        scope: "https://mail.google.com/".into(),
+        expires_in: 3600,
+        rotate: false,
+    });
+    let account = oauth_account(&rig.mock, &renewed);
+    std::fs::write(rig.dir.join("credentials.json"), json!({ ACCT: account.to_string() }).to_string()).unwrap();
+    let woke = Instant::now();
+    // The fixture writes directly; mirror native credential completion.
+    crate::credentials::blob_written_elsewhere();
+    crate::handlers::oauth2::credentials_written(&rig.state);
+    let state = Arc::clone(&rig.state);
+    wait_for("the job to leave the sign-in pause", 10, move || {
+        let f = state.abd.handle(ACCT)?.frame();
+        (f["status"]["reason"] != json!("sign_in_needed")).then_some(())
+    })
+    .await;
+    assert!(woke.elapsed() < Duration::from_secs(10), "woken by the sign-in, not the retry");
+    let done = rig.finished().await;
+
+    assert_eq!(done["outcome"], json!("completed"), "{done}");
+    assert!(rig.inbox_uids().is_empty());
+    assert_eq!(rig.vault_uids("INBOX").len(), 12);
 }
 
 #[test]
@@ -1130,4 +1590,45 @@ async fn set_token_needs_an_account_a_token_and_an_expiry() {
     assert!(s.abd.tokens.get(ACCT).is_none());
     rpc(&s, "abd.set_token", json!({"accountId": ACCT, "accessToken": "t", "expiresAtMs": 5.0e12})).await.unwrap();
     assert!(s.abd.tokens.get(ACCT).is_some(), "arrives before any job or listing exists");
+}
+
+#[tokio::test]
+async fn unsafe_mirror_names_cannot_verify_or_copy_before_delete() {
+    for (email, folder) in [(EMAIL, "../../outside"), ("../outside", "INBOX")] {
+        let temp = tempfile::tempdir().unwrap();
+        let mirror = temp.path().join("mirror");
+        std::fs::create_dir_all(mirror.join(EMAIL)).unwrap();
+        let outside_cur = mirror.join(email).join(folder).join("cur");
+        std::fs::create_dir_all(&outside_cur).unwrap();
+        let name = vault_files::build_maildir_filename(1, &["archived".to_string()]);
+        let sentinel = outside_cur.join(&name);
+        let bytes = raw("sentinel");
+        std::fs::write(&sentinel, &bytes).unwrap();
+        let state = DaemonState::for_test(temp.path().to_path_buf(), temp.path().join("app"), true);
+        let local = DaemonLocal::new(state, ACCT, email).with_mirror(Some(mirror));
+        let expected = std::collections::HashMap::from([(1, "<sentinel@t.test>".to_string())]);
+        assert!(local.mirror_verify_paths(folder, &[(1, name)], &expected).await.is_err());
+        assert!(local.mirror_copy_verify(folder, &std::collections::HashMap::new(), &[1]).await.is_err());
+        assert_eq!(std::fs::read(sentinel).unwrap(), bytes.as_bytes());
+    }
+}
+
+#[tokio::test]
+async fn unsafe_mirror_summary_is_an_error_without_cached_on_drive_proof() {
+    let rig = Rig::ready(scenario(1));
+    rig.preview().await;
+    let original = rig.state.abd.preview(ACCT, "p1").unwrap();
+    let mirror = rig.dir.join("mirror");
+    std::fs::create_dir_all(&mirror).unwrap();
+    for (email, folder) in [(EMAIL, "../outside"), ("../outside", "INBOX")] {
+        let mut listing = (*original.listing).clone();
+        listing.folders[0].0.path = folder.to_string();
+        let entry = PreviewEntry {
+            preview_id: "unsafe".to_string(), original: original.original.clone(), listing: Arc::new(listing), email: email.to_string(),
+            host: original.host.clone(), made: Instant::now(), counts: std::sync::Mutex::new(None),
+        };
+        let result = local_counts(&rig.state, ACCT, &entry, Some(mirror.to_str().unwrap()), true);
+        assert_eq!(result.err().as_deref(), Some("errors.backupUnsafePath"));
+        assert!(lock(&entry.counts).is_none());
+    }
 }

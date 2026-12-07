@@ -16,15 +16,20 @@
 //! is. That sync sees no arrival, so the app raises the notification itself
 //! off the `snooze` event's `woke`.
 //!
-//! Graph accounts are not handled here: the daemon never refreshes an OAuth
-//! token (the app does), so a background Graph move cannot be relied on.
-//! The app does not offer Snooze on a Graph account.
+//! Graph accounts are not handled here: the wake moves over IMAP only. The
+//! app does not offer Snooze on a Graph account.
+//!
+//! A JMAP account's wake (`wake_row_jmap`) never reaches the IMAP pool: the
+//! message is found by its exact Message-ID in the holder, `$seen` comes off,
+//! and the move back is one `mailboxIds` patch (the Snoozed label off, the
+//! origin's on).
 
 use crate::credentials;
 use crate::imap::{self, pool::PooledSessionGuard, ImapConfig};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use crate::sync_engine::SyncAccount;
 use mailvault_core::app_db::{self, snooze};
+use mailvault_core::jmap::SetOutcome;
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
@@ -78,9 +83,7 @@ async fn run(state: Arc<DaemonState>) {
     }
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
+use mailvault_core::clock::now_ms;
 
 fn next_wait(state: &Arc<DaemonState>) -> Duration {
     match app_db::with(&state.app_dir, snooze::next_wake_at).ok().flatten() {
@@ -110,7 +113,39 @@ async fn pass(state: &Arc<DaemonState>) -> Vec<(String, snooze::WakeOutcome, Str
 /// snooze's wake off it: that wake only clears `\Seen`, so no sync reports
 /// it as an arrival.
 pub(crate) fn emit(state: &Arc<DaemonState>, id: &str, row_state: &str, woke: bool) {
-    state.events.emit("snooze", json!({"id": id, "state": row_state, "woke": woke}));
+    let mut payload = json!({"id": id, "state": row_state, "woke": woke});
+    if woke {
+        if let Some(generation) = state.recent.wake_generation(id) {
+            payload["arrival"] = json!({"kind":"local-wake","wakeRef":{
+                "instanceId":state.refresh.instance_id(),"gen":generation
+            }});
+        }
+    }
+    state.events.emit("snooze", payload);
+}
+
+async fn local_source(state: &Arc<DaemonState>, row: &snooze::Snooze)
+    -> Option<crate::sync_observation::SourceKey> {
+    let original = state.account_lifecycle.capture(&row.account_id).ok()?;
+    let origin = crate::sync_observation::origin(state, original).await.ok()?;
+    let (_, source) = crate::sync_observation::source(state, &origin, &row.from_mailbox).await.ok()?;
+    source.cache_owner.as_ref()?;
+    Some(source)
+}
+
+async fn retain_local_wake(state: &Arc<DaemonState>, row: &snooze::Snooze,
+    source: Option<crate::sync_observation::SourceKey>) {
+    let Some(source) = source else { return };
+    let origin = crate::sync_observation::Origin {
+        original:source.original.clone(), hash:source.origin_hash.clone(), graph:source.graph,
+    };
+    if crate::sync_observation::revalidate(state, &origin, &source).await.is_err() { return; }
+    // The sync ring's process generation is also this wake's one-use reference.
+    // A second real wake gets a new number, even when its sync did no work.
+    let generation = state.sync_engine.note_change(&row.account_id, &row.from_mailbox, 0, 0);
+    state.recent.note_wake(&row.id, crate::recent_actions::WakeProof {
+        source, message_id:row.message_id.clone(), generation, consumed:false,
+    });
 }
 
 /// Run every due row through `wake` and record what it came to. Returns
@@ -149,13 +184,19 @@ where
 /// unsnooze the user asked for stays on the priority lane.
 pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, background: bool) -> snooze::WakeOutcome {
     use snooze::WakeOutcome::*;
-    let account = match credentials::resolve_account_credentials_guarded(&row.account_id).await {
+    let account = match crate::oauth_tokens::resolve(state, &row.account_id, crate::oauth_tokens::Read::Guarded).await {
         Ok(a) => a,
         Err(e) => {
             let msg = format!("Could not load this account's credentials: {e}");
             return if credentials::GATE.is_blocked() { Wait(msg) } else { Transient(msg) };
         }
     };
+    let local_evidence = if background && row.snoozed_mailbox.is_empty() {
+        local_source(state, row).await
+    } else { None };
+    if account.uses_jmap() {
+        return wake_row_jmap(state, account, row, local_evidence).await;
+    }
     let checkout = if background {
         state.imap_pool.get_background(&account).await
     } else {
@@ -202,19 +243,119 @@ pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, bac
         return NotFound;
     }
     announce(state, account, row).await;
+    if background && local { retain_local_wake(state, row, local_evidence).await; }
     Woken
+}
+
+/// `wake_row` for a JMAP account (`uses_jmap`), on the account's session: the
+/// email in the holder whose Message-ID is the row's (the stored uid is
+/// preferred when that search confirms it), `$seen` removed, and unless the snooze was local one `mailboxIds`
+/// patch moving it back. No such email, or one the server no longer has:
+/// `NotFound`. Then the same sync and record as the IMAP wake.
+async fn wake_row_jmap(state: &Arc<DaemonState>, account: ImapConfig, row: &snooze::Snooze,
+    local_evidence: Option<crate::sync_observation::SourceKey>) -> snooze::WakeOutcome {
+    use snooze::WakeOutcome::*;
+    let local = row.snoozed_mailbox.is_empty();
+    let holder = if local { &row.from_mailbox } else { &row.snoozed_mailbox };
+    let woke = async {
+        let acct = state.jmap.get(&account).await.map_err(|e| e.to_string())?;
+        let boxes = acct.current().await.map_err(|e| e.to_string())?;
+        let Some(holder_id) = boxes.ids.get(holder.as_str()).cloned() else { return Ok(false) };
+        let found = crate::handlers::jmap_bridge::emails_with_message_id(&acct.client, Some(&holder_id), &row.message_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        // The stored uid wins when the Message-ID search confirms it (a
+        // duplicate copy of the same message may sit next to it), as
+        // `snooze::pick_uid` does for IMAP: its email id through the holder's
+        // ledger, re-checked to still be in the holder. Otherwise the newest.
+        let stored = match row.uid_in_snoozed {
+            Some(uid) => acct.uid_to_id(state, &row.account_id, holder, &[uid], true).await?.into_iter().find_map(|(_, id)| id),
+            None => None,
+        };
+        let Some(email_id) = stored.filter(|id| found.contains(id)).or_else(|| found.first().cloned()) else { return Ok(false) };
+        // The origin is resolved before the first write: a message must not
+        // be left unread in the holder because the move back cannot be made.
+        let from_id = if local {
+            None
+        } else {
+            Some(boxes.ids.get(&row.from_mailbox).cloned().ok_or_else(|| format!("E_JMAP_PROTOCOL: no mailbox {}", row.from_mailbox))?)
+        };
+        let unread = acct.client.set_keywords(&[(email_id.clone(), vec![("$seen".to_string(), false)])]).await.map_err(|e| e.to_string())?;
+        if !landed(&unread, &email_id)? {
+            return Ok(false);
+        }
+        if let Some(from_id) = from_id {
+            let back = acct
+                .client
+                .set_mailboxes(&[(email_id.clone(), vec![(holder_id, false), (from_id, true)])])
+                .await
+                .map_err(|e| e.to_string())?;
+            if !landed(&back, &email_id)? {
+                return Ok(false);
+            }
+        }
+        Ok::<bool, String>(true)
+    }
+    .await;
+    match woke {
+        Ok(true) => {
+            announce(state, account, row).await;
+            if local { retain_local_wake(state, row, local_evidence).await; }
+            Woken
+        }
+        Ok(false) => {
+            info!("[snooze] {} is no longer in {}; nothing to wake", row.id, holder);
+            NotFound
+        }
+        Err(e) => {
+            if state.net.note_failure(&e).await {
+                Transient(e)
+            } else {
+                Wait(e)
+            }
+        }
+    }
+}
+
+/// Did an `Email/set` apply to `email_id`? `false` when the server no longer
+/// has it (`notFound`); any other refusal is an error to retry.
+fn landed(out: &SetOutcome, email_id: &str) -> Result<bool, String> {
+    if out.ok.iter().any(|id| id == email_id) {
+        return Ok(true);
+    }
+    match out.failed.iter().find(|(id, _)| id == email_id) {
+        Some((_, kind)) if kind == "notFound" => Ok(false),
+        Some((_, kind)) => Err(format!("E_JMAP_METHOD: {kind}: the server refused the wake of {email_id}")),
+        None => Err("E_JMAP_PROTOCOL: Email/set did not answer for the email".to_string()),
+    }
 }
 
 /// Sync the destination and record the change as an IDLE arrival does, so the
 /// app's new-mail notification and list refresh fire through their usual path.
 async fn announce(state: &Arc<DaemonState>, account: ImapConfig, row: &snooze::Snooze) {
+    // A local snooze moved nothing: the app announces that wake itself off
+    // the `snooze` event's `woke`, so the sync must not count it too.
+    let jmap_moved = account.uses_jmap() && !row.snoozed_mailbox.is_empty();
     let sync_account = SyncAccount { id: row.account_id.clone(), email: account.email.clone(), imap_config: account };
     let result = state.sync_engine.sync_account(&sync_account, &row.from_mailbox).await;
     if result.success {
-        state.sync_engine.note_change(&row.account_id, &row.from_mailbox, result.arrivals, result.updated_flags);
+        publish_woken(&state.sync_engine, &row.account_id, &row.from_mailbox, &result, jmap_moved);
     } else {
         warn!("[snooze] woke {} but the sync of {} failed: {:?}", row.id, row.from_mailbox, result.error);
     }
+}
+
+/// Record a woken message's sync as a change. `sync_account` does not
+/// announce, but a JMAP sync publishes the arrivals itself (`announced`), so
+/// only the unannounced ones are noted here, as `idle_watch.rs` does.
+/// `jmap_moved`: the wake was a JMAP account's own move back (not a local
+/// snooze), which its sync does not see as an arrival.
+fn publish_woken(engine: &crate::sync_engine::SyncEngine, account_id: &str, mailbox: &str, result: &crate::sync_engine::SyncResult, jmap_moved: bool) {
+    // A JMAP wake is the daemon's own move, which its sync does not count as
+    // an arrival: when the sync announced nothing, the woken message is the
+    // one new-mail notification (an IMAP wake's sync sees the move itself).
+    let unannounced = if result.announced { 0 } else { result.arrivals.max(usize::from(jmap_moved)) };
+    engine.note_change(account_id, mailbox, unannounced, result.updated_flags);
 }
 
 #[cfg(test)]
@@ -296,7 +437,7 @@ mod tests {
                 .mailbox(Mailbox::new("Snoozed").push_msg(Message::new(0, raw).with_flags(&["\\Seen"]))),
         );
         let dir = app_dir();
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
         let creds = dir.join("credentials.json");
         let account = serde_json::json!({
             "id": "acct", "email": "user@example.com", "password": "hunter2",
@@ -339,7 +480,15 @@ mod tests {
             mock_imap::Scenario::new().mailbox(Mailbox::new("INBOX").push_msg(Message::new(0, raw).with_flags(&["\\Seen"]))),
         );
         let dir = app_dir();
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        // The wake proof rereads the authoritative source. Seed a complete
+        // stored account, not only the lifecycle ID used by older wake tests.
+        std::fs::write(dir.join("accounts.json"), json!([{
+            "id": "acct", "email": "user@example.com",
+            "imapHost": server.host(), "imapPort": server.port(),
+        }]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(
+            &mailvault_core::accounts_doc::shared(&dir)).unwrap());
         let creds = dir.join("credentials.json");
         let account = serde_json::json!({
             "id": "acct", "email": "user@example.com", "password": "hunter2",
@@ -390,13 +539,103 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            sent,
-            vec![
-                json!({"id": "l", "state": "woken", "woke": true}),
-                json!({"id": "gone", "state": "woken", "woke": false}),
-            ]
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1], json!({"id": "gone", "state": "woken", "woke": false}));
+        assert_eq!(sent[0]["id"], json!("l"));
+        assert_eq!(sent[0]["arrival"]["kind"], json!("local-wake"),
+            "only an actual timed local wake receives native proof: {sent:?}");
+        let reference = sent[0]["arrival"]["wakeRef"].clone();
+        assert_eq!(reference["instanceId"], json!(state.refresh.instance_id()));
+        let request = json!({"snoozeId":"l","wakeRef":reference,"rearm":true});
+        let fetches_before_notice = server.count_commands("FETCH");
+        let first = crate::test_support::handle_request_for_test(&state, "notify.arrival", request.clone()).await;
+        assert!(first.error.is_none(), "native wake route: {:?}", first.error);
+        let prepared = first.result.unwrap();
+        assert_eq!(prepared["status"], json!("prepared"), "real wake must resolve its own cached UID: {prepared:?}");
+        assert_eq!(prepared["notification"]["uids"], json!([uid]));
+        assert_eq!(prepared["notification"]["target"]["uid"], json!(uid));
+        assert_eq!(server.count_commands("FETCH"), fetches_before_notice,
+            "a local wake needs the exact cached UID and must not fetch a body for a new code");
+        let duplicate = crate::test_support::handle_request_for_test(&state, "notify.arrival", request).await;
+        assert_eq!(duplicate.result.unwrap(), json!({"status":"unavailable","reason":"consumed-proof"}),
+            "the same event/RPC cannot rearm twice");
+    }
+
+    /// The timed wake already happened, but its one-use proof must not be
+    /// promoted into a notice after the account endpoint is replaced.
+    #[tokio::test]
+    async fn a_local_wake_refuses_a_retired_original_source_without_a_notice() {
+        use mock_imap::state::{Mailbox, Message};
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let raw = "Message-ID: <retired-wake@example.com>\r\nFrom: a@example.com\r\nTo: user@example.com\r\nSubject: Later\r\nDate: Fri, 25 Sep 2026 10:00:00 +0000\r\n\r\nbody\r\n";
+        let server = mock_imap::MockImap::start(
+            mock_imap::Scenario::new().mailbox(Mailbox::new("INBOX")
+                .push_msg(Message::new(0, raw).with_flags(&["\\Seen"]))),
         );
+        let dir = app_dir();
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let account = json!({
+            "id":"acct", "email":"user@example.com",
+            "imapHost":server.host(), "imapPort":server.port(),
+        });
+        std::fs::write(dir.join("accounts.json"), json!([account]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(
+            &mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        let creds = dir.join("credentials.json");
+        let credential = json!({
+            "id":"acct", "email":"user@example.com", "password":"hunter2",
+            "imapHost":server.host(), "imapPort":server.port(),
+        }).to_string();
+        std::fs::write(&creds, json!({"acct":credential}).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        let sync_account: SyncAccount = serde_json::from_value(json!({
+            "id":"acct", "email":"user@example.com",
+            "imapConfig": {"email":"user@example.com", "password":"hunter2",
+                "imapHost":server.host(), "imapPort":server.port()},
+        })).unwrap();
+        assert!(state.sync_engine.sync_account(&sync_account, "INBOX").await.success);
+        let uid = server.state().find("INBOX").unwrap().messages[0].uid;
+        app_db::with(&dir, |c| snooze::insert(c, "retired", "acct", "INBOX", "",
+            Some(uid), "<retired-wake@example.com>", 1_000)).unwrap();
+        let mut events = state.events.subscribe();
+        let outcomes = pass(&state).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert_eq!(outcomes[0].1, WakeOutcome::Woken);
+        let mut wake_ref = None;
+        while let Ok(line) = events.try_recv() {
+            if let Some((name, payload)) = mailvault_core::daemon_ipc::parse_event(&line) {
+                if name == "snooze" && payload["id"] == "retired" {
+                    wake_ref = Some(payload["arrival"]["wakeRef"].clone());
+                }
+            }
+        }
+        let wake_ref = wake_ref.expect("actual timed local wake publishes a proof");
+        assert_eq!(wake_ref["instanceId"], json!(state.refresh.instance_id()));
+        // The settings account now names a different endpoint under the same
+        // ID. No replacement epoch can redeem the original wake proof.
+        std::fs::write(dir.join("accounts.json"), json!([{
+            "id":"acct", "email":"user@example.com",
+            "imapHost":"replacement.example.invalid", "imapPort":server.port(),
+        }]).to_string()).unwrap();
+        let request = json!({"snoozeId":"retired","wakeRef":wake_ref,"rearm":true});
+        let fetches = server.count_commands("FETCH");
+        let refusal = crate::test_support::handle_request_for_test(&state,
+            "notify.arrival", request.clone()).await;
+        assert!(refusal.error.is_none(), "local wake reply: {:?}", refusal.error);
+        assert_eq!(refusal.result.unwrap(), json!({"status":"unavailable","reason":"stale-source"}),
+            "W4S4_LOCAL_WAKE_SOURCE_RED: old proof cannot be announced under a replacement source");
+        assert_eq!(server.count_commands("FETCH"), fetches,
+            "a retired local wake performs no body read");
+        let repeat = crate::test_support::handle_request_for_test(&state,
+            "notify.arrival", request).await;
+        assert_eq!(repeat.result.unwrap(), json!({"status":"unavailable","reason":"consumed-proof"}));
+        while let Ok(line) = events.try_recv() {
+            if let Some((name, _)) = mailvault_core::daemon_ipc::parse_event(&line) {
+                assert_ne!(name, "notify", "a retired wake cannot emit a banner");
+                assert_ne!(name, "code-ready", "a retired wake cannot emit a code");
+            }
+        }
     }
 
     /// Locked keychain: the worker waits, the row is never marked failed.
@@ -410,5 +649,172 @@ mod tests {
         let r = row(&dir, "a");
         assert_eq!(r.state, "snoozed");
         assert_eq!(r.attempts, 0);
+    }
+
+    fn sync_result(arrivals: usize, announced: bool) -> crate::sync_engine::SyncResult {
+        crate::sync_engine::SyncResult {
+            account_id: "acct".into(),
+            mailbox: "INBOX".into(),
+            new_emails: arrivals,
+            arrivals,
+            updated_flags: 0,
+            total_emails: 10,
+            success: true,
+            error: None,
+            offline: false,
+            error_code: None,
+            arrival_uids: Vec::new(),
+            announced,
+        }
+    }
+
+    /// A JMAP sync has already published its arrivals (`announced`): the wake
+    /// must not publish them a second time. An IMAP sync (`announced` false)
+    /// still publishes them here.
+    #[tokio::test]
+    async fn a_woken_sync_publishes_each_arrival_once() {
+        let dir = app_dir();
+        let state = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let gen0 = state.sync_engine.change_gen();
+        // JMAP: already published by the sync, so the wake adds no arrivals.
+        publish_woken(&state.sync_engine, "acct", "INBOX", &sync_result(2, true), true);
+        // IMAP: the wake is the only publisher.
+        publish_woken(&state.sync_engine, "acct", "INBOX", &sync_result(3, false), false);
+        let (_, records) = state.sync_engine.wait_changes(gen0, 0).await;
+        let announced: usize = records.iter().map(|r| r.new_emails).sum();
+        assert_eq!(announced, 3, "{records:?}");
+    }
+
+    /// The wake of a JMAP account's own move is no arrival to its sync (the
+    /// daemon's ids do not count), so the sync announces nothing: the woken
+    /// message itself is the one new-mail notification. An IMAP wake whose sync
+    /// saw nothing adds none, and a JMAP sync that did announce adds none twice.
+    #[tokio::test]
+    async fn a_jmap_wake_with_nothing_announced_counts_the_woken_message_once() {
+        let dir = app_dir();
+        let state = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let gen0 = state.sync_engine.change_gen();
+        publish_woken(&state.sync_engine, "acct", "INBOX", &sync_result(0, false), true);
+        publish_woken(&state.sync_engine, "acct", "INBOX", &sync_result(0, false), false);
+        publish_woken(&state.sync_engine, "acct", "INBOX", &sync_result(1, true), true);
+        let (_, records) = state.sync_engine.wait_changes(gen0, 0).await;
+        let announced: usize = records.iter().map(|r| r.new_emails).sum();
+        assert_eq!(announced, 1, "{records:?}");
+    }
+
+    /// A JMAP account's wake (Task 9c): found in Snoozed by its Message-ID
+    /// (the stored uid is stale), `$seen` removed, moved back with one
+    /// `mailboxIds` patch, and no IMAP dialled. A message no longer there is
+    /// `NotFound`, not an error.
+    #[tokio::test]
+    async fn jmap_wake_row_moves_the_message_back_unread_by_mailbox_ids() {
+        use crate::jmap_test_support as support;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut scenario = support::scenario();
+        let mut later = support::email("s1", "later", "2026-10-03T10:00:00Z");
+        later.keywords = vec!["$seen".into()];
+        scenario.accounts[0].mailboxes.push(mock_jmap::ScenarioMailbox {
+            id: "mb-snoozed".into(),
+            name: "Snoozed".into(),
+            parent_id: None,
+            role: None,
+            emails: vec![later],
+        });
+        let m = mock_jmap::MockJmap::start(scenario);
+        let (trap, port) = support::imap_trap();
+        let dir = app_dir();
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let creds = dir.join("credentials.json");
+        std::fs::write(&creds, json!({ "acct1": support::account_json(&m, port).to_string() }).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+
+        app_db::with(&dir, |c| snooze::insert(c, "a", "acct1", "INBOX", "Snoozed", Some(99), "<s1@x>", 1_000)).unwrap();
+        let outcome = wake_row(&state, &row(&dir, "a"), true).await;
+        app_db::with(&dir, |c| snooze::insert(c, "b", "acct1", "INBOX", "Snoozed", Some(1), "<gone@x>", 1_000)).unwrap();
+        let gone = wake_row(&state, &row(&dir, "b"), true).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+
+        assert_eq!(outcome, WakeOutcome::Woken);
+        let s1 = m.read(|s| s.email("acc1", "s1").cloned()).expect("s1 still exists");
+        assert_eq!(s1.mailbox_ids, support::set(&["mb-inbox"]), "out of Snoozed, back in the inbox");
+        assert!(!s1.keywords.contains("$seen"), "unread");
+        assert_eq!(gone, WakeOutcome::NotFound);
+        assert!(trap.accept().is_err(), "no IMAP dial");
+    }
+
+    /// The JMAP wake with `snoozed` holding the given emails; a server, a
+    /// daemon state and credentials for `acct1`. The caller removes the env.
+    fn jmap_wake_setup(snoozed: Vec<mock_jmap::ScenarioEmail>) -> (mock_jmap::MockJmap, std::net::TcpListener, std::path::PathBuf, Arc<DaemonState>) {
+        use crate::jmap_test_support as support;
+        let mut scenario = support::scenario();
+        scenario.accounts[0].mailboxes.push(mock_jmap::ScenarioMailbox {
+            id: "mb-snoozed".into(),
+            name: "Snoozed".into(),
+            parent_id: None,
+            role: None,
+            emails: snoozed,
+        });
+        let m = mock_jmap::MockJmap::start(scenario);
+        let (trap, port) = support::imap_trap();
+        let dir = app_dir();
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let creds = dir.join("credentials.json");
+        std::fs::write(&creds, json!({ "acct1": support::account_json(&m, port).to_string() }).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        (m, trap, dir, state)
+    }
+
+    /// Two copies of one Message-ID sit in Snoozed: the wake takes the one
+    /// the row's stored uid names through the Snoozed ledger (as
+    /// `snooze::pick_uid` prefers the stored uid on IMAP), not the newest.
+    #[tokio::test]
+    async fn jmap_wake_row_prefers_the_stored_uid_over_the_newest_copy() {
+        use crate::jmap_test_support as support;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let copy = |id: &str, received: &str| {
+            let mut e = support::email(id, "dup", received);
+            e.raw = e.raw.replace(&format!("<{id}@x>"), "<dup@x>");
+            e.keywords = vec!["$seen".into()];
+            e
+        };
+        let (m, trap, dir, state) = jmap_wake_setup(vec![copy("old", "2026-10-03T10:00:00Z"), copy("new", "2026-10-04T10:00:00Z")]);
+        let ledger = crate::jmap_sessions::jmap_ledger_path(&dir, "acct1", "Snoozed");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        std::fs::write(&ledger, br#"{"5":"old","6":"new"}"#).unwrap();
+
+        app_db::with(&dir, |c| snooze::insert(c, "a", "acct1", "INBOX", "Snoozed", Some(5), "<dup@x>", 1_000)).unwrap();
+        let outcome = wake_row(&state, &row(&dir, "a"), true).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+
+        assert_eq!(outcome, WakeOutcome::Woken);
+        let old = m.read(|s| s.email("acc1", "old").cloned()).expect("old");
+        let new = m.read(|s| s.email("acc1", "new").cloned()).expect("new");
+        assert_eq!(old.mailbox_ids, support::set(&["mb-inbox"]), "the stored uid's copy went back");
+        assert!(!old.keywords.contains("$seen"));
+        assert_eq!(new.mailbox_ids, support::set(&["mb-snoozed"]), "the newer copy stayed");
+        assert!(new.keywords.contains("$seen"), "and stayed read");
+        assert!(trap.accept().is_err(), "no IMAP dial");
+    }
+
+    /// An origin mailbox the account no longer has: nothing is written. The
+    /// message is not left unread in Snoozed with no way back.
+    #[tokio::test]
+    async fn jmap_wake_row_with_a_missing_origin_writes_nothing() {
+        use crate::jmap_test_support as support;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut s1 = support::email("s1", "later", "2026-10-03T10:00:00Z");
+        s1.keywords = vec!["$seen".into()];
+        let (m, trap, dir, state) = jmap_wake_setup(vec![s1]);
+
+        app_db::with(&dir, |c| snooze::insert(c, "a", "acct1", "Deleted Folder", "Snoozed", None, "<s1@x>", 1_000)).unwrap();
+        let outcome = wake_row(&state, &row(&dir, "a"), true).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+
+        assert!(matches!(outcome, WakeOutcome::Transient(_) | WakeOutcome::Wait(_)), "{outcome:?}");
+        let s1 = m.read(|s| s.email("acc1", "s1").cloned()).expect("s1");
+        assert!(s1.keywords.contains("$seen"), "keywords untouched");
+        assert_eq!(s1.mailbox_ids, support::set(&["mb-snoozed"]), "still in Snoozed");
+        assert_eq!(m.count_calls("Email/set"), 0, "no write at all");
+        assert!(trap.accept().is_err(), "no IMAP dial");
     }
 }

@@ -42,6 +42,7 @@ pub(crate) fn start(
     config: SmtpScenario,
     stop: Arc<AtomicBool>,
     recorder: Arc<SmtpRecorder>,
+    check: Option<Arc<dyn crate::oauth::TokenCheck>>,
 ) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock smtp");
     let addr = listener.local_addr().expect("smtp local_addr");
@@ -52,9 +53,9 @@ pub(crate) fn start(
                 break;
             }
             let Ok(conn) = conn else { continue };
-            let (config, recorder) = (config.clone(), recorder.clone());
+            let (config, recorder, check) = (config.clone(), recorder.clone(), check.clone());
             std::thread::spawn(move || {
-                let _ = handle_conn(conn, config, recorder);
+                let _ = handle_conn(conn, config, recorder, check);
             });
         }
     });
@@ -66,6 +67,7 @@ fn handle_conn(
     conn: TcpStream,
     config: SmtpScenario,
     recorder: Arc<SmtpRecorder>,
+    check: Option<Arc<dyn crate::oauth::TokenCheck>>,
 ) -> std::io::Result<()> {
     conn.set_nodelay(true)?;
     let mut out = conn.try_clone()?;
@@ -100,13 +102,13 @@ fn handle_conn(
                     b"250-mock.test\r\n\
                       250-8BITMIME\r\n\
                       250-SMTPUTF8\r\n\
-                      250-AUTH PLAIN LOGIN\r\n\
+                      250-AUTH PLAIN LOGIN XOAUTH2\r\n\
                       250 HELP\r\n",
                 )?;
                 out.flush()?;
             }
             "HELO" => reply(&mut out, "250 mock.test")?,
-            "AUTH" => authenticate(&mut reader, &mut out, &rest, &recorder)?,
+            "AUTH" => authenticate(&mut reader, &mut out, &rest, &recorder, check.as_deref())?,
             "MAIL" => {
                 recipients.clear();
                 reply(&mut out, "250 2.1.0 Ok")?;
@@ -127,12 +129,19 @@ fn handle_conn(
                 }
                 reply(&mut out, "354 End data with <CR><LF>.<CR><LF>")?;
                 let message = read_message(&mut reader)?;
+                let drop_reply = config
+                    .drop_after_data
+                    .as_deref()
+                    .is_some_and(|needle| !needle.is_empty() && message.windows(needle.len()).any(|w| w == needle.as_bytes()));
                 let n = {
                     let mut accepted = recorder.accepted.lock().unwrap();
                     accepted.push(message);
                     accepted.len()
                 };
                 recipients.clear();
+                if drop_reply {
+                    return Ok(());
+                }
                 reply(&mut out, &format!("250 2.0.0 Ok: queued as MOCK{}", n))?;
             }
             "RSET" => {
@@ -157,10 +166,36 @@ fn authenticate(
     out: &mut TcpStream,
     rest: &str,
     recorder: &Arc<SmtpRecorder>,
+    check: Option<&dyn crate::oauth::TokenCheck>,
 ) -> std::io::Result<()> {
     let mut parts = rest.split_whitespace();
     let mechanism = parts.next().unwrap_or("").to_uppercase();
     let initial = parts.next();
+
+    // XOAUTH2: the initial response carries the bearer token. With a check on,
+    // only a token it accepts signs in (535 otherwise, as Gmail answers).
+    if mechanism == "XOAUTH2" {
+        let blob = match initial {
+            Some(b) => b.to_string(),
+            None => {
+                reply(out, "334 ")?;
+                match read_command(reader)? {
+                    Some(answer) => answer,
+                    None => return Ok(()),
+                }
+            }
+        };
+        let accepted = match (check, crate::oauth::parse_xoauth2(&blob)) {
+            (None, _) => true,
+            (Some(check), Some((user, token))) => check.check("smtp", &user, &token),
+            (Some(_), None) => false,
+        };
+        return if accepted {
+            reply(out, "235 2.7.0 Authentication successful")
+        } else {
+            reply(out, "535 5.7.8 Username and Password not accepted")
+        };
+    }
 
     let challenges = match mechanism.as_str() {
         // `AUTH PLAIN <blob>` is done in one line; a bare `AUTH PLAIN` needs one.
@@ -204,10 +239,9 @@ fn read_message(reader: &mut BufReader<TcpStream>) -> std::io::Result<Vec<u8>> {
         }
         let content = strip_crlf(&line);
         if content == b"." {
-            // The last line's CRLF belongs to the terminator, not the message.
-            if message.ends_with(b"\r\n") {
-                message.truncate(message.len() - 2);
-            }
+            // RFC 5321 §4.1.1.4: the CRLF before the dot ends the message's own
+            // last line, so it stays. (lettre before 0.11.24 sent an extra CRLF
+            // there, which an older version of this reader trimmed.)
             return Ok(message);
         }
         // RFC 5321 §4.5.2: a leading period the client doubled.
@@ -262,10 +296,25 @@ mod tests {
 
     #[test]
     fn refuses_matches_the_needle_case_insensitively() {
-        let config = SmtpScenario { refuse_recipient: Some("@Refused.test".into()) };
+        let config = SmtpScenario { refuse_recipient: Some("@Refused.test".into()), ..Default::default() };
         assert!(refuses(&config, "bounce@refused.TEST"));
         assert!(!refuses(&config, "partner@example.com"));
         assert!(!refuses(&SmtpScenario::default(), "bounce@refused.test"));
+    }
+
+    #[test]
+    fn data_keeps_the_last_lines_crlf_and_undoes_dot_stuffing() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            s.write_all(b"Subject: x\r\n\r\n..dot\r\nend\r\n.\r\n").unwrap();
+        });
+        let (server, _) = listener.accept().unwrap();
+        let got = read_message(&mut BufReader::new(server)).unwrap();
+        client.join().unwrap();
+        assert_eq!(got, b"Subject: x\r\n\r\n.dot\r\nend\r\n");
     }
 
     #[test]

@@ -5,36 +5,101 @@ import * as api from '../api';
 import { send } from '../transport';
 import { daemonCall } from '../daemonClient';
 import { binCaptureError } from '../../utils/binCapture';
+import { isImportUid } from '../../utils/importUid';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { ensureFreshToken } from '../authUtils';
-import { isGraphAccount, graphMessageToEmail } from '../graphConfig';
+import { isGraphAccount } from '../graphConfig';
+import { isJmapAccount } from '../providerKind';
 import { resolveGraphMessageId } from '../cacheManager';
-import { _resolveUnifiedContext, requireUnifiedContext, _selKey, _parseSelKey, spansMailboxes, resolveEmailLocation, emailKey, emailScopeKey, sameMessage, rowIdentity, selectionKey, pruneSelectedThread, nextAfterRemoval, vaultKey, vaultKeys } from '../../stores/slices/unifiedHelpers';
-import { filterUnread } from '../../utils/emailParser';
-import { retryOnce, isLocalMailbox } from './mailboxTree';
+import { _resolveUnifiedContext, requireUnifiedContext, _selKey, _parseSelKey, spansMailboxes, resolveEmailLocation, emailKey, emailScopeKey, sameMessage, rowIdentity, selectionKey, nextAfterRemoval, afterDeleteRule, viewId, vaultKey, vaultKeys } from '../../stores/slices/unifiedHelpers';
+import { pruneSelectedThread } from '../../stores/slices/readerThread';
+import { filterUnread, isUnread } from '../../utils/emailParser';
+import { isLocalMailbox } from './mailboxTree';
 import { forget as forgetHeaderMemo } from '../headerMemo';
 import { cancelPendingMarkRead } from './selectEmail';
 import {
   bumpFlagChangeCounter, addArchivedGroupUid, setArchivedGroup, getArchivedGroup, deriveArchivedUnion, mergeArchivedGroup,
 } from '../../stores/slices/messageListSlice';
 import { useConnectivityStore } from '../../stores/connectivityStore';
-import { shiftInbox, unreadEntries } from '../../stores/unreadCounts';
+import { shiftInbox } from '../../stores/unreadCounts';
 import { dismissFollowUpsAt } from '../../stores/followUpStore';
 import { withoutUids } from '../../stores/slices/serverUids';
 import { patchEverywhere, resolvePool, indexRows } from '../../stores/messageRows';
 import { mailboxLabel } from '../../utils/imapUtf7';
+import { formatPurgeEverywhereOutcome, splitChangedOutcome } from '../../utils/purgeOutcome';
+import { retainSelectionSnapshots, captureSelectionSnapshot, coherentNativeIdentity } from '../headerIdentity.js';
+import { captureBulkScope } from '../bulkSelection.js';
+import { bulkOperationManager, originalTargetId, groupBulkTargets } from '../BulkOperationManager.js';
+import { retryAfterResync } from './purgeResync.js';
+import { useMailStore as nativePurgeStore } from '../../stores/mailStore';
 // Aliased: this module binds `t` locally (tombstone loop vars), which
 // would shadow the catalog lookup inside those callbacks.
-import { t as tr } from '../../i18n/index.js';
+import { t as tr, tErr } from '../../i18n/index.js';
 
 
 /**
- * How long to wait before the one immediate re-send of a refused server
- * mutation. A dead pooled socket is the common case here and it fails fast, so
- * a short wait catches most of them inside the click the user already made.
- * Everything that survives it is the journal's problem (see replayOps).
+ * What the app still sends itself goes again quietly when it fails: five more
+ * tries, waiting 1, 2, 4, 8 and 16 seconds. That is a Graph account's delete
+ * (the daemon's queue cannot replay it) and a delete everywhere (purge) whose
+ * run could not finish a target. Unit tests run the same schedule with no
+ * wait. A queued delete has no such loop here: the daemon's delete queue
+ * retries it (src-daemon/src/delete_queue.rs).
  */
-export const SERVER_RETRY_MS = 1500;
+const QUIET_RETRY = {
+  retries: 5,
+  baseMs: import.meta.env?.MODE === 'test' ? 0 : 1000,
+};
+const quietRetryDelay = (retry) => QUIET_RETRY.baseMs * 2 ** retry;
+const _wait = (ms) => (ms > 0 ? new Promise(resolve => setTimeout(resolve, ms)) : Promise.resolve());
+
+async function _withQuietRetries(send) {
+  for (let retry = 0; ; retry++) {
+    try {
+      return await send();
+    } catch (error) {
+      if (retry >= QUIET_RETRY.retries) throw error;
+      await _wait(quietRetryDelay(retry));
+    }
+  }
+}
+
+// The one place a delete that is not queued (Graph, a local-only copy) and
+// failed, or one the queue refused for good, is said.
+async function _reportDeleteFailure(error) {
+  const { useMailStore } = await import('./boundStore');
+  useMailStore.setState({ error: tr('list.deleteFailed', { err: error?.message || String(error) }) });
+}
+
+// A bin capture's reason, in a sentence of its own for this warning. Not the
+// errors.E_BIN_CAPTURE_* copy: that one says "Try again" and "was not
+// deleted", which a row the user can no longer reach, and a delete MailVault
+// is still retrying, must not.
+const NOT_YET_BY_CAPTURE = {
+  fetch: 'list.deleteNotYet_fetch',
+  timeout: 'list.deleteNotYet_timeout',
+  busy: 'list.deleteNotYet_busy',
+  write: 'list.deleteNotYet_write',
+};
+
+// A queued delete the server refused on every round of its submit: the row
+// stays gone (the daemon keeps trying), and one warning says why the server
+// still has it. `reason` is the daemon's wire string: a bin capture's
+// `E_BIN_CAPTURE:<reason>: <detail>`, a catalog key, or the server's text.
+// Anything but a known capture reason goes in the generic sentence, which
+// supplies its own full stop.
+async function _reportNotDeletedYet(reason) {
+  const capture = binCaptureError(reason);
+  const key = capture instanceof Error ? NOT_YET_BY_CAPTURE[capture.reason] : undefined;
+  let message;
+  if (key) {
+    message = tr(key);
+  } else {
+    const why = String(capture instanceof Error ? capture.message : tErr(reason)).trim().replace(/[.。]+$/u, '');
+    message = tr('list.deleteNotYet', { reason: why });
+  }
+  const { useMailStore } = await import('./boundStore');
+  // `errorTypeFor` pins the warning tint to this exact message (utils/errorToast.js).
+  useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+}
 
 
 /**
@@ -58,7 +123,7 @@ export const SERVER_RETRY_MS = 1500;
  * same bug wearing a timer.
  */
 export async function reloadListInView() {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   // Every caller put mail back or moved it: the saved views hold other mail now.
   viewCountsStale();
@@ -67,7 +132,15 @@ export async function reloadListInView() {
   // carrying the uid the delete retired — the move back gave the message a new
   // one. The accounts have to be refetched for the row to be clickable.
   const { refreshCurrentView } = await import('./refreshAccounts');
-  return refreshCurrentView();
+  // A repaint, not the verb that asked for it: the delete, undo or move has
+  // already happened, and one account the refresh could not reach must not
+  // be reported as that verb failing ("Delete failed: Native refresh failed").
+  // refreshCurrentView has repainted from what did arrive.
+  try {
+    await refreshCurrentView();
+  } catch (error) {
+    console.warn('[reloadListInView] The accounts could not all be refreshed; the list shows what arrived:', error);
+  }
 }
 
 
@@ -162,7 +235,7 @@ export async function _pruneIfGone(error, uid, { accountId, mailbox, isUnified =
 // ── saveEmailLocally workflow ──
 
 export async function saveEmailLocally(uid) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const state = get();
@@ -261,7 +334,7 @@ export async function saveEmailLocally(uid) {
 // message under this uid.
 
 export async function saveEmailsLocally(rows) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const state = get();
@@ -301,7 +374,6 @@ async function _archiveGroup(useMailStore, { accountId, mailbox, uids }, tally) 
     tally.errors += uids.length;
     return;
   }
-  account = await ensureFreshToken(account);
 
   const base = { completed: tally.completed, errors: tally.errors };
   const paint = (completed, errors) => {
@@ -461,14 +533,14 @@ async function _foldVaultGroup(useMailStore, { accountId, mailbox, account }) {
 // ── saveSelectedLocally workflow ──
 
 export async function saveSelectedLocally() {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const state = get();
   const { selectedEmailIds } = state;
   if (selectedEmailIds.size === 0) return;
   const keys = Array.from(selectedEmailIds);
-  useMailStore.setState({ selectedEmailIds: new Set() });
+  useMailStore.setState({ selectedEmailIds: new Set(), selectedEmailSnapshots: new Map() });
   // Each key names its own account and folder (a full key), or the view's (a
   // bare uid) — the same reading every other selection workflow does.
   const emailMap = indexRows(resolvePool(state), e => selectionKey(e, state));
@@ -548,7 +620,7 @@ function _removalContext(state, uidOrKey, location) {
 }
 
 export async function removeLocalEmail(uidOrKey, location = null) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const context = _removalContext(useMailStore.getState(), uidOrKey, location);
   if (!context) return;
   const { uid, accountId, mailbox } = context;
@@ -573,7 +645,7 @@ export async function removeLocalEmail(uidOrKey, location = null) {
 // replaces paid a delete, a custody write, two vault reads and a publish per
 // message.
 export async function removeLocalEmails(targets) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const state = useMailStore.getState();
   const groups = new Map();
   for (const target of targets || []) {
@@ -698,12 +770,21 @@ async function _publishRemoval(useMailStore, { accountId, mailbox, uids }) {
 // `sortedEmails` still holds every loaded message, and selecting one of those
 // opens a row that is not on screen. Same reading as App.jsx's j/k step.
 // Called before the rows are removed, because the open row is what places the
-// cursor.
+// cursor. The setting names a direction and whether only unread mail counts;
+// "same account" matters in a list that spans accounts, and is the wish kept
+// longest (nextAfterRemoval gives the last one up first).
 function _openAfterDelete(state, isOpenRow, isRemoved) {
-  if (useSettingsStore.getState().afterDeleteSelect !== 'next') return null;
+  const settings = useSettingsStore.getState();
+  const rule = afterDeleteRule(settings.afterDeleteSelect);
+  if (!rule) return null;
   const keyOf = (e) => selectionKey(e, state);
   const visible = filterUnread(state.sortedEmails, state.unreadOnly, state.selectedEmailId, keyOf, state.unreadKeep);
-  return nextAfterRemoval(visible, isOpenRow, isRemoved);
+  const account = settings.afterDeleteSameAccount ? rowIdentity(visible.find(isOpenRow), state)?.accountId : null;
+  const prefer = [
+    ...(account ? [(e) => rowIdentity(e, state)?.accountId === account] : []),
+    ...(rule.unread ? [isUnread] : []),
+  ];
+  return nextAfterRemoval(visible, isOpenRow, isRemoved, { backward: rule.backward, prefer });
 }
 
 
@@ -730,14 +811,14 @@ const _rowId = (e, state) => {
 };
 // The view a row was deleted from. An undo puts it back only into that one;
 // any other view learns it from its reload.
-const _viewId = (s) => [s.activeAccountId, s.activeMailbox, s.mailboxScope?.root ?? '', s.unifiedFolder ?? ''].join('|');
+const _viewId = (s) => viewId(s);
 
 // ±1 on an account's INBOX badge per unread message leaving or coming back
 // (unreadCounts). Never a recount from `emails`: in All Inboxes that holds a
 // window of each account's cache, not its inbox. An INBOX list that IS the
 // whole inbox recounts in updateSortedEmails right after, which wins.
 function _shiftUnread(entries, sign) {
-  shiftInbox(unreadEntries(entries), sign);
+  void shiftInbox(entries, sign, 'unreadOnly');
 }
 
 // Switching unified folders repaints from this cache for five minutes; a row
@@ -748,6 +829,12 @@ function _dropUnifiedFolderCache(state) {
   import('./unifiedFolderCache')
     .then(({ clearUnifiedFolders }) => clearUnifiedFolders())
     .catch(error => console.warn('[messageMutations] Could not drop the unified folder cache:', error));
+}
+
+// The message a delete closed the reader on, with the view it was in.
+function _anchorOf(live, removed, isOpen, view) {
+  const email = removed.find(r => isOpen(r.row))?.row || live.selectedEmail || live.selectedThread?.lastEmail || null;
+  return email ? { view, email } : null;
 }
 
 // Take `targets` off every view that shows them, now. `keys` are selection
@@ -775,7 +862,11 @@ function _hideDeleted(useMailStore, targets, { keys = [] } = {}) {
     sentEmails: live.sentEmails.filter(e => !gone(e)),
     totalEmails: Math.max(0, (live.totalEmails || 0) - (live.emails.length - emails.length)),
     selectedEmailIds: new Set([...live.selectedEmailIds].filter(k => !dropKeys.has(k))),
+    selectedEmailSnapshots: retainSelectionSnapshots(live.selectedEmailSnapshots, [...live.selectedEmailIds].filter(k => !dropKeys.has(k))),
     ...(threadUpdate ?? (closes ? READER_CLOSED : {})),
+    // The place the reader left in the list, for a j/k with nothing open: the
+    // step goes on from the deleted message, not from the top again.
+    ...(closes ? { readerAnchor: openNext ? null : _anchorOf(live, removed, isOpen, view) } : {}),
   });
   _shiftUnread(removed, -1);
   _dropUnifiedFolderCache(live);
@@ -855,7 +946,22 @@ async function _keysAfterUndo(get, keys) {
 }
 
 
-// ── deleteEmailFromServer workflow ──
+// ── deleteMessages: the one app delete workflow ──
+//
+// deleteEmailFromServer (one message, from a row, the reader or a key) and
+// deleteSelectedFromServer (the ticked selection) both run this. They used to
+// be two near-copies of the same loop — journal first, hide the rows, send,
+// retry, reconcile — and drifted apart in the places they still differ. Those
+// differences are not unified here: each is a named field of the two option
+// sets below.
+//
+// The journal and the retries are the daemon's (src-daemon/src/delete_queue.rs):
+// one `delete_queue.submit` per (account, folder), which journals the delete
+// before it sends a thing, retries it on its own schedule, and answers each uid
+// `landed`, `queued` (still owed: its replay worker keeps sending it, with or
+// without a window, and `delete-queue-landed` says when it lands) or `dropped`
+// (refused for good). Only what the daemon cannot queue is sent from here: a
+// Graph account's delete and a local-only copy.
 
 // A local-only message's vault file. `bin`: it is the only copy, so the daemon
 // keeps it in the deleted-mail bin first, or refuses.
@@ -867,14 +973,222 @@ async function _deleteLocalOnly({ accountId, mailbox, uid }) {
   }
 }
 
-export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxOverride = null, accountId: explicitAccountId = null } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
-  const get = () => useMailStore.getState();
+// How the selection's delete runs (the default).
+const SELECTION_DELETE = Object.freeze({
+  tag: '[deleteSelectedFromServer]',
+  // `_resolveKeyContext` over search rows + emails + sentEmails, and the keys
+  // are the selection's: the hide unticks them.
+  resolve: 'selection',
+  // Offline no Graph delete is sent: its row stays hidden by its tombstone with
+  // nothing queued. (A queued delete is always submitted: the daemon's gate
+  // holds its send.)
+  offline: 'all',
+  // A refusal nothing will retry (Graph, or one the queue refused for good)
+  // puts its row back and says so in the store error; the call does not throw.
+  onFailure: 'report',
+  // A local-only delete that fails is warned and stays hidden.
+  onLocalFailure: 'keep',
+  // One prune per (account, folder), one list reload, then the surviving vault
+  // copies come back; the undo slot is always written.
+  reconcile: 'batch',
+  noGraphId: (uid) => tr('errors.noGraphIdForUid', { uid }),
+  // A Graph account's targets go as one journalled `graph_delete_messages`
+  // per (account, folder) (_sendGraphDeletes), not one call per message.
+  graphBatch: true,
+});
+
+// How deleteEmailFromServer's delete runs.
+const ONE_DELETE = Object.freeze({
+  tag: '[deleteEmail]',
+  // Explicit (account, folder) when the caller names one, else the key, else
+  // the view; a missing account logs and deletes nothing.
+  resolve: 'one',
+  // Offline a Graph delete is still sent.
+  offline: 'sent',
+  // A failure nothing will retry (Graph, local-only, refused for good) puts the
+  // row back — and the open thread, and reloads the folder — then throws.
+  onFailure: 'throw',
+  onLocalFailure: 'throw',
+  // applyServerRemoval per message; the undo slot only when something was
+  // deleted, and not under `skipRefresh`.
+  reconcile: 'each',
+  noGraphId: () => tr('errors.noGraphIdDelete'),
+  // One message, sent and answered here: a failure is thrown at the caller,
+  // so nothing is journalled to retry behind its back.
+  graphBatch: false,
+});
+
+const _where = ({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid });
+const OFFLINE = Symbol('offline');
+const LOCAL = Symbol('local');
+// A queued uid still owed after its submit answered.
+const QUEUED = Symbol('queued');
+// A queued uid the server no longer had: done, with nothing to undo.
+const GONE = Symbol('gone');
+// The drop reason the daemon gives a uid the user cancelled (Settings).
+const CANCELLED = 'cancelled';
+
+/**
+ * Delete `targets` from the server (or the vault, for a local-only copy).
+ *
+ * `targets` are `{ key }` — a uid or selection key — plus, for the one-message
+ * shape, an explicit `accountId`/`mailbox`. Waits for an undo still moving a
+ * message back and addresses the uid it has now (keyAfterUndo). Each (account,
+ * folder) is submitted to the daemon's delete queue before any row leaves the
+ * list; offline the daemon journals it and its replay worker sends it later.
+ * Returns the addressable outcomes, the records setDeleteUndo takes.
+ *
+ * `opts.skipRefresh`: the caller is deleting a set piecemeal and fills the
+ * undo slot itself. The rest of `opts` is SELECTION_DELETE / ONE_DELETE.
+ */
+export async function deleteMessages(targets, opts = {}) {
+  const how = { ...SELECTION_DELETE, ...opts };
+  const skipRefresh = !!opts.skipRefresh;
+  const { useMailStore } = await import('./boundStore');
 
   await _restoreInFlight;
-  uid = _restoredKey(uid, _restoredUids, explicitAccountId ?? get().activeAccountId,
-    mailboxOverride ?? get().activeMailbox, get().deleteTombstones);
-  const state = get();
+  const state = useMailStore.getState();
+  const isUnified = spansMailboxes(state);
+  const ctxs = await _resolveDeleteTargets(targets, state, how);
+  if (!ctxs.length) return { outcomes: [] };
+
+  // The daemon journals each group before it sends anything, so the request
+  // goes out before any row leaves the list: from the moment the app shows a
+  // completed delete, the daemon has it, or is about to answer that it cannot.
+  // The answer comes after the daemon's first send round: a uid it still
+  // retries is answered `queued` and lands later on `delete-queue-landed`, so
+  // one stuck uid never holds the rest of the batch.
+  const queued = ctxs.filter(c => c.queued);
+  const release = _holdSubmitted(queued.map(c => c.tombstone));
+  // The undo slot this call files, kept with each uid still owed so a late
+  // landing joins it rather than replacing it (onDeleteQueueLanded); one that
+  // lands before the slot is filed waits in `late` and is filed with it.
+  // `skipRefresh` callers file their own slot: theirs is not tracked.
+  const batch = skipRefresh ? null : { slotId: null, outcomes: [], filed: false, late: [] };
+  let hidden;
+  let sent;
+  let heldLandings = [];
+  // From the hold on, every exit lets go of it.
+  try {
+    const answers = _submitGroups(_deleteGroups(queued, state));
+
+    // Offline only what the daemon does not queue waits here (a Graph delete,
+    // under the selection's rules); nothing below may claim it happened.
+    const online = useConnectivityStore.getState().online;
+    const waitsOffline = () => !online && how.offline === 'all';
+
+    // Remove from the UI now. Live, not `state`: a message opened or a row
+    // ticked across the awaits above is the user's (_hideDeleted reads live),
+    // and a view switched to keeps its rows — rows are matched by where they
+    // live. The tombstone stops a stale header cache re-rendering the row.
+    hidden = _hideDeleted(useMailStore, ctxs.map(_where),
+      how.resolve === 'selection' ? { keys: ctxs.map(c => c.key) } : {});
+    // The result list is not `emails` — it needs telling separately.
+    await pruneSearchResults(ctxs.map(_where));
+
+    sent = await _sendDeletes(useMailStore, ctxs, { how, hidden, waitsOffline, isUnified, batch, answers: await answers });
+  } catch (error) {
+    if (batch) batch.filed = true;
+    throw error;
+  } finally {
+    heldLandings = release();
+  }
+  // A reconcile that throws still lets a late landing of this call settle on
+  // its own (`filed`), rather than wait for a slot that is never filed.
+  try {
+    // Landed while this call held them, after their answer said `queued`:
+    // settled now, before the slot is filed, so they join it.
+    // One that throws (its list reload) must not skip this call's own
+    // reconcile and undo below.
+    for (const payload of heldLandings) {
+      try {
+        await onDeleteQueueLanded(payload);
+      } catch (error) {
+        console.warn('[deleteMessages] Could not settle a delete that landed while it was sent:', error);
+      }
+    }
+    if (how.reconcile === 'each') {
+      for (const c of sent.settled) {
+        await applyServerRemoval(c.uid, {
+          accountId: c.accountId, mailbox: c.mailbox, isUnified, skipRefresh,
+          // The optimistic paint already took the row off the count.
+          counted: hidden.counted,
+          // Never over a message this delete just opened.
+          clearSelection: hidden.closes && !hidden.threadUpdate && !hidden.openNext,
+          // No server copy was ever there to delete: nothing to stamp gold.
+          deletedByUs: !c.localFolder,
+        });
+      }
+      // `skipRefresh` callers collect the outcomes and fill the slot once
+      // themselves. A delete still owed or refused settles nothing here, and an
+      // outcome exists exactly where something is addressable — never for a
+      // local-only row, a message already gone or a Graph delete (it lands in
+      // Deleted Items, so "deleted permanently" would be a false claim, and there
+      // is no uid to restore by).
+      if (!skipRefresh && (sent.settled.length || batch.late.length)) await _fileBatchUndo(batch, sent.outcomes);
+    } else {
+      await _reconcileBatch(useMailStore, state, { isUnified, prunes: sent.prunes, surviving: sent.surviving });
+      // One slot for the whole batch.
+      if (!skipRefresh) await _fileBatchUndo(batch, sent.outcomes);
+    }
+  } finally {
+    if (batch) batch.filed = true;
+  }
+
+  return { outcomes: sent.outcomes };
+}
+
+// Each target, placed: its uid, account and folder, the row that carries its
+// local-only proof, and whether the daemon's queue takes it. Re-pointed first at the uid
+// an undo gave a message it put back (keyAfterUndo).
+async function _resolveDeleteTargets(targets, state, how) {
+  const rekeyed = (t) => (_restoredUids.size
+    ? _restoredKey(t.key, _restoredUids, t.accountId ?? state.activeAccountId,
+      t.mailbox ?? state.activeMailbox, state.deleteTombstones)
+    : t.key);
+  let place;
+  if (how.resolve === 'one') {
+    place = (t) => _resolveOneDelete({ ...t, key: rekeyed(t) }, state);
+  } else {
+    const allEmails = [...(await _searchRows()), ...state.emails, ...state.sentEmails];
+    const emailMap = new Map(allEmails.map(e => [selectionKey(e, state), e]));
+    place = (t) => {
+      const { uid, accountId, mailbox, account, emailObj } = _resolveKeyContext(rekeyed(t), state, emailMap);
+      return { uid, accountId, mailbox, account, row: emailObj };
+    };
+  }
+  const ctxs = [];
+  for (const t of targets) {
+    const placed = place(t);
+    if (!placed) continue;
+    const { accountId, mailbox, account, row } = placed;
+    // Local-only messages (a sent copy that never reached the server, a staged
+    // row) live only in Maildir + local-index; a vault-only folder's message
+    // (an MBOX import) was never on a server either. Both go to the deleted
+    // bin, never to the server, which would error on the pseudo-uid while the
+    // entry re-hydrated on the next loadEmails.
+    const localFolder = isLocalMailbox(state.localFolders, accountId, mailbox);
+    const localOnly = row?.source === 'local-only' || row?._localStaged === true || localFolder;
+    ctxs.push({
+      ...placed,
+      key: t.key,
+      tombstone: `${accountId}|${mailbox}|${placed.uid}`,
+      localFolder,
+      localOnly,
+      // Graph is not queued (the daemon refuses it): its selection delete is
+      // journalled here with the Graph ids it is addressed by, and replayOps
+      // sends what is still owed (_sendGraphDeletes). A local-only row has no
+      // server delete to replay.
+      queued: !!account && !isGraphAccount(account) && !localOnly,
+    });
+  }
+  return ctxs;
+}
+
+// deleteEmailFromServer's placement of one key: an explicit (account, folder)
+// that must agree with the key, a unified key, a full key in a single folder's
+// list, else the view. Null (logged) when the account is unknown.
+function _resolveOneDelete({ key: uid, accountId: explicitAccountId = null, mailbox: mailboxOverride = null }, state) {
   const isUnified = spansMailboxes(state);
   const explicitScope = explicitAccountId != null;
   const parsedKey = explicitScope ? _parseSelKey(uid) : null;
@@ -885,10 +1199,10 @@ export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxO
     throw new Error(tr('errors.unresolvedUnifiedRow', { key: uid }));
   }
   const unified = !explicitScope && isUnified ? requireUnifiedContext(uid, state) : null;
-  // A single folder's list keys its own rows by bare uid and a message of
-  // another folder by its full key (selectionKey): a merged Sent copy, or a
-  // Sent message opened from a pinned follow-up reminder, whose key App.jsx's
-  // keyboard delete hands over as it is. Read as a bare uid, that key was
+  // Every list keys its rows by the full key (selectionKey), including a merged
+  // Sent copy or a Sent message opened from a pinned follow-up reminder, whose
+  // key App.jsx's keyboard delete hands over as it is. A bare uid (a legacy
+  // caller) means the open folder. Read as a bare uid, a full key was once
   // journalled as a delete in the open folder.
   const ownKey = !explicitScope && !isUnified ? _parseSelKey(uid) : null;
   const keyed = ownKey?.accountId && ownKey?.mailbox
@@ -896,8 +1210,8 @@ export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxO
   const accountId = explicitAccountId || unified?.accountId || keyed?.accountId || state.activeAccountId;
   const rawMb = mailboxOverride || unified?.mailbox || keyed?.mailbox || state.activeMailbox;
   const mailbox = rawMb === 'UNIFIED' ? 'INBOX' : rawMb;
-  let account = state.accounts.find(a => a.id === accountId);
-  if (!account) { console.error('[deleteEmail] No account found for', accountId); return; }
+  const account = state.accounts.find(a => a.id === accountId);
+  if (!account) { console.error('[deleteEmail] No account found for', accountId); return null; }
 
   // The uid the server knows. In a spanning view the argument is a whole
   // selection key ("acct:INBOX:7"), and everything below — the row lookup, the
@@ -905,190 +1219,667 @@ export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxO
   // message by number inside one (account, mailbox).
   const realUid = parsedKey?.uid ?? unified?.uid ?? keyed?.uid ?? uid;
 
-  // Local-only short-circuit: if this UID belongs to an email that only
-  // exists in Maildir + local-index (never confirmed server-side), route to
-  // the local delete path. Otherwise the server delete would error on the
-  // pseudo-UID and the entry would re-hydrate on next loadEmails.
-  // Matched by where the message lives (sameMessage): its uid, account and
-  // folder, the folder being the mailbox override when one aims the delete
-  // elsewhere than the view. Keyed by the raw argument it matches no row in a
-  // spanning view, and a bare uid matched any other folder's or account's row
-  // carrying that number — a staged Sent copy then made the delete of an INBOX
-  // message a vault delete.
-  const candidate = [...(state.emails || []), ...(state.sentEmails || []), ...(state.localEmails || [])]
+  // The row that proves a message local-only, matched by where it lives
+  // (sameMessage): its uid, account and folder, the folder being the mailbox
+  // override when one aims the delete elsewhere than the view. Keyed by the
+  // raw argument it matches no row in a spanning view, and a bare uid matched
+  // any other folder's or account's row carrying that number — a staged Sent
+  // copy then made the delete of an INBOX message a vault delete.
+  const row = [...(state.emails || []), ...(state.sentEmails || []), ...(state.localEmails || [])]
     .find(e => sameMessage(e, { accountId, mailbox, uid: realUid }, state));
-  // A message in a vault-only folder (an MBOX import kept on this computer)
-  // was never on a server either: same path, into the deleted bin.
-  const localFolder = isLocalMailbox(state.localFolders, accountId, mailbox);
-  const isLocalOnly = candidate?.source === 'local-only' || candidate?._localStaged === true || localFolder;
+  return { uid: realUid, accountId, mailbox, account, row };
+}
 
-  const invoke = window.__TAURI__?.core?.invoke;
-  // Where the message ended up, for a caller that wants to offer an undo.
-  // Stays undefined for the paths that have nothing to address: local-only,
-  // Graph (no uid the server would take back), and an offline journalled row.
-  let outcome;
+// The queued targets per (account, folder), each with the `arg` Settings lists
+// the entry by (subjects and senders, `_queuedList`) and the folder generation
+// its rows were read in (`_shownGeneration`).
+function _deleteGroups(ctxs, state) {
+  const groups = new Map();
+  for (const { uid, accountId, mailbox, row } of ctxs) {
+    const groupKey = `${accountId}|${mailbox}`;
+    if (!groups.has(groupKey)) groups.set(groupKey, { accountId, mailbox, uids: [], rows: [] });
+    groups.get(groupKey).uids.push(uid);
+    groups.get(groupKey).rows.push(row);
+  }
+  return [...groups.values()].map(({ rows, ...g }) => ({ ...g, arg: _queuedList(g, state), shownUidValidity: _shownGeneration(rows, g.accountId, g.mailbox) }));
+}
 
-  // Journal the intent first, and await it — same reason and same ordering as
-  // deleteSelectedFromServer: the row is about to vanish from the list, so a
-  // reload or quit before the server answers must leave something the next
-  // launch can finish (replayOps). Skipped for Graph (its delete is addressed
-  // by a per-session message id, not a replayable uid) and for local-only rows
-  // (no server delete to replay).
-  const journalled = !isLocalOnly && !isGraphAccount(account);
-  if (journalled) await db.queueOp({ op: 'delete', accountId, mailbox, uids: [realUid] });
-  // Offline the journal entry IS the delete: replayOps sends it when the link
-  // is back, and its completion path prunes the sidecar and stamps custody.
-  const offline = journalled && !useConnectivityStore.getState().online;
+// The one UIDVALIDITY every row of a group was read in, or null when a row
+// has none or they disagree. The daemon refuses a delete whose rows are from
+// another generation than its cache holds; it can never let one through.
+function _shownGeneration(rows, accountId, mailbox) {
+  if (!rows.length || rows.some(row => !row)) return null;
+  const v = coherentNativeIdentity(rows, accountId, mailbox)?.uidValidity;
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
 
-  // ── Optimistic removal ──
-  // Take the row out now. Everything below is a network round trip (pool
-  // checkout, STORE + EXPUNGE, or a Graph id lookup) and takes seconds; a list
-  // that sits there unchanged while a modal spins is the same UI the bulk
-  // paths already refuse to show (deleteSelectedFromServer, purgeEverywhere).
-  // The tombstone stops a stale header cache re-rendering the row in the
-  // meantime. A failed delete only lifts it again where nothing was journalled
-  // (Graph, local-only); a journalled one keeps the row gone and leaves the
-  // entry for replayOps — see the catch below.
-  const tombstone = `${accountId}|${mailbox}|${realUid}`;
-  // Read live, after the awaited journal write: a reader opened during it
-  // belongs to the user, and a view switched to during it keeps its rows —
-  // _hideDeleted matches rows by where they live, so the same uid in another
-  // account or folder is not this message.
-  const hidden = _hideDeleted(useMailStore, [{ accountId, mailbox, uid: realUid }]);
-  const { threadUpdate } = hidden;
-  // The result list is not `emails` — it needs telling separately.
-  await pruneSearchResults([{ accountId, mailbox, uid: realUid }]);
-
-  // Put the row back, with its count and badge, and let the reconcile
-  // re-derive it.
-  //
-  // ponytail: the search result evicted at the optimistic paint is NOT put
-  // back — `pruneSearchResults` is one-way for the run, same as the move path.
-  // Only the two unjournalled callers reach this now (Graph, local-only), and
-  // re-running the query brings the hit back.
-  const restoreRow = () => {
-    _reinsertRestored(useMailStore, hidden.removed);
-    const ts = new Set(get().deleteTombstones);
-    ts.delete(tombstone);
-    useMailStore.setState({ deleteTombstones: ts });
-    // Drop the journal entry too: the row is back on screen, so a replay at
-    // next launch would delete a message the app is currently showing as
-    // present. Same call the bulk path makes for its whole group.
-    if (journalled) db.clearOps({ op: 'delete', accountId, mailbox, uids: [realUid], arg: {} });
-    // The open thread was pruned optimistically too: put the message back, or
-    // the row the reload restores counts one more than the reader shows. Only
-    // while that pruned thread is still what is open — a reader the user has
-    // since moved on from is not this delete's to reopen.
-    const cur = get();
-    if (threadUpdate && cur.selectedThread === threadUpdate.selectedThread && cur.selectedEmailId === threadUpdate.selectedEmailId) {
-      useMailStore.setState({
-        selectedThread: hidden.before.selectedThread,
-        selectedEmailId: hidden.before.selectedEmailId,
-      });
-    }
-    if (!isUnified
-      && get().activeAccountId === accountId && get().activeMailbox === mailbox) get().loadEmails();
-  };
-
-  if (isLocalOnly) {
-    if (invoke) {
-      try {
-        await _deleteLocalOnly({ accountId, mailbox, uid: realUid });
-        await send('local_index_remove', { accountId, mailbox, uid: realUid });
-        console.log(`[deleteEmail] Local-only delete: UID ${realUid} (${accountId}/${mailbox})`);
-      } catch (err) {
-        console.error(`[deleteEmail] Local-only delete FAILED for UID ${realUid}:`, err);
-        restoreRow();
-        throw err;
-      }
-    }
-  } else {
-    // The row is already hidden by its tombstone, which is what the user was
-    // promised. Stop here: the journal entry carries the rest, and the replay's
-    // completion path owns the sidecar prune and the custody stamp — running
-    // applyServerRemoval now would claim a server delete that has not happened.
-    if (offline) {
-      console.log(`[deleteEmail] offline — UID ${realUid} journalled, replayOps will finish it`);
-      return undefined;
-    }
-    account = await ensureFreshToken(account);
-    // `realUid`, not the argument: in a spanning view the caller hands us a
-    // whole selection key ("acct:INBOX:7"), and the server takes a uid.
-    console.log(`[deleteEmail] Deleting UID ${realUid} from mailbox "${mailbox}" (account: ${account.email}, isGraph: ${isGraphAccount(account)}, override: ${mailboxOverride})`);
+// One submit per group, all at once. Resolves to each uid's answer by target
+// id: `{ landed }`, `{ queued: true, refused? }` (`refused`: the reason the
+// server gave its last send, when it was refused rather than unsent) or
+// `{ dropped }` (a reason, or the error of a submit that failed as a call: no
+// daemon, or one it refused before journalling, so nothing says it kept the
+// delete and the row comes back).
+async function _submitGroups(groups) {
+  const answers = new Map();
+  await Promise.all(groups.map(async (g) => {
+    const id = (uid) => _targetId({ ...g, uid });
+    // When the user asked: a slow reply must not make the delete look newer
+    // than an action taken while it was on its way.
+    const asked = Date.now();
+    let reply;
     try {
-      if (isGraphAccount(account)) {
-        const graphId = await resolveGraphMessageId(accountId, mailbox, realUid, {
-          row: candidate, token: account.oauth2AccessToken,
-        });
-        if (!graphId) throw new Error(tr('errors.noGraphIdDelete'));
-        await retryOnce(() => api.graphDeleteMessage(account.oauth2AccessToken, graphId, { accountId, mailbox, uid: realUid }), { delayMs: SERVER_RETRY_MS });
-      } else {
-        const res = await retryOnce(() => api.deleteEmail(account, realUid, mailbox), { delayMs: SERVER_RETRY_MS });
-        // Where it went, so a caller can offer an undo instead of a SEARCH:
-        // both null for a permanent delete, and for a server that reported no
-        // COPYUID — never a guessed uid.
-        outcome = {
-          account, accountId, mailbox, uid: realUid,
-          trash: res?.trash ?? null, trashUid: res?.trashUid ?? null,
-          // Its copy in the daemon's deleted-mail bin, when it kept one.
-          binId: res?.binId ?? null,
-          // The only handle left when the server reports no COPYUID — same
-          // fallback the move undo uses. See setDeleteUndo.
-          messageId: candidate?.messageId ?? null,
-          // What an undo puts back on screen before its move goes out.
-          row: hidden.removed[0]?.row ?? null, view: hidden.removed[0]?.view ?? null,
-        };
+      reply = await api.deleteQueueSubmit({ accountId: g.accountId, mailbox: g.mailbox, uids: g.uids },
+        { mode: 'auto', bin: true, arg: g.arg, ...(g.shownUidValidity ? { shownUidValidity: g.shownUidValidity } : {}) });
+    } catch (error) {
+      for (const uid of g.uids) answers.set(id(uid), { dropped: error });
+      return;
+    }
+    for (const landed of reply?.landed || []) answers.set(id(landed.uid), { landed });
+    for (const uid of reply?.queued || []) answers.set(id(uid), { queued: true, asked });
+    for (const { uid, reason } of reply?.refused || []) {
+      if (answers.get(id(uid))?.queued) answers.set(id(uid), { queued: true, asked, refused: reason });
+    }
+    for (const { uid, reason } of reply?.dropped || []) answers.set(id(uid), { dropped: reason });
+    // A uid the reply does not name is owed as far as anyone can tell.
+    for (const uid of g.uids) if (!answers.has(id(uid))) answers.set(id(uid), { queued: true, asked });
+  }));
+  return answers;
+}
+
+// Settle every target: the daemon's answer for a queued one, one direct send
+// for the rest. A queued uid still owed stays hidden; one refused for good, and
+// an unqueued delete that failed, comes back (`how.onFailure`).
+async function _sendDeletes(useMailStore, ctxs, { how, hidden, waitsOffline, isUnified, batch, answers }) {
+  const get = () => useMailStore.getState();
+  const invoke = window.__TAURI__?.core?.invoke;
+  const outcomes = [];
+  const settled = [];
+  // Batch reconcile only: server-deleted uids per (account, mailbox) for the
+  // header sidecar prune, and the tombstones to lift once the server delete
+  // landed AND the message still has a surviving local (archived) copy on
+  // disk — those rows must re-render as "Local only" rather than staying
+  // hidden for the rest of the session.
+  const prunes = new Map();
+  const surviving = new Set();
+  let lastError = null;
+  // The first reason a still-owed uid was refused for: said once, below.
+  let notYet = null;
+  // A Graph account's targets, all sent before the loop below settles them.
+  const graphAnswers = how.graphBatch
+    ? await _sendGraphDeletes(ctxs.filter(c => !c.queued && !c.localOnly && c.account && isGraphAccount(c.account)), { how, waitsOffline, state: get() })
+    : new Map();
+
+  for (const c of ctxs) {
+    try {
+      const answer = c.queued ? answers.get(c.tombstone) : undefined;
+      const graphAnswer = graphAnswers.get(c.tombstone);
+      // Journalled and refused: the replay sends it again. The row comes back
+      // meanwhile, and one warning says it is not deleted yet.
+      if (graphAnswer?.failed !== undefined) {
+        _putBack(useMailStore, hidden, c, { reopen: false, isUnified });
+        notYet ??= graphAnswer.failed;
+        continue;
       }
-      console.log(`[deleteEmail] Successfully deleted UID ${realUid} from "${mailbox}"`);
-    } catch (err) {
-      console.error(`[deleteEmail] FAILED to delete UID ${realUid} from "${mailbox}":`, err);
-      // A journalled delete is not lost when the server refuses it. The entry
-      // is still on disk, so this takes the same shape as a delete made
-      // offline: the row stays gone — which is what the user was shown and
-      // what the search results already assume — and replayOps re-sends it on
-      // the next reconnect, retry tick or launch. Restoring the row instead
-      // threw away a confirmed delete over a dead socket, and left the evicted
-      // search hit disagreeing with the list for the rest of the run.
-      //
-      // Only where there IS an entry: a Graph delete is addressed by a
-      // per-session message id and a local-only row has no server copy, so
-      // neither journals anything a later launch could finish. Those keep the
-      // restore-and-throw contract, or the row would vanish for good with
-      // nothing anywhere owed.
-      if (journalled) {
-        db.noteOpFailure({ op: 'delete', accountId, mailbox, uid: realUid }, String(err?.message || err));
-        console.log(`[deleteEmail] UID ${realUid} stays queued — replayOps will retry it`);
-        return undefined;
+      if (graphAnswer?.error) throw graphAnswer.error;
+      let result;
+      if (c.queued) result = _answered(c, answer, hidden, batch);
+      else if (graphAnswer) result = graphAnswer.offline ? OFFLINE : undefined;
+      else result = await _sendDirect(c, { how, waitsOffline, invoke });
+      if (result === QUEUED && answer?.refused && !_transientRefusal(answer.refused)) notYet ??= answer.refused;
+      if (result === OFFLINE || result === QUEUED) continue;
+      if (result && result !== LOCAL && result !== GONE) outcomes.push(result);
+      if (how.reconcile === 'each') {
+        settled.push(c);
+      } else if (result !== LOCAL) {
+        await _noteLandedForBatch(c, { prunes, surviving, isUnified, get });
       }
-      restoreRow();
-      throw err;
+    } catch (e) {
+      // A cancel the user made in Settings: the row is theirs again, quietly.
+      if (e?.reason === CANCELLED) {
+        _putBack(useMailStore, hidden, c, { reopen: false, isUnified });
+        continue;
+      }
+      console.error(`${how.tag} FAILED to delete UID ${c.uid} from "${c.mailbox}":`, e);
+      // Nothing anywhere will finish it (a Graph or local-only delete that
+      // failed, a delete the queue refused for good): the row comes back, or
+      // it would vanish for good with nothing owed.
+      _putBack(useMailStore, hidden, c, { reopen: how.onFailure === 'throw', isUnified });
+      if (how.onFailure === 'throw') throw e;
+      lastError = e;
     }
   }
+  // What nothing will finish is said first. A queued delete is retried by the
+  // daemon until it lands, and Settings lists it meanwhile; one the server
+  // refused says once why it is not deleted yet, never per uid.
+  if (lastError) _reportDeleteFailure(lastError);
+  else if (notYet) await _reportNotDeletedYet(notYet);
+  return { outcomes, settled, prunes, surviving };
+}
 
-  if (journalled) await db.clearOps({ op: 'delete', accountId, mailbox, uids: [realUid], arg: {} });
+// Graph ids per call: the daemon paces the messages of one call itself.
+const GRAPH_DELETE_CHUNK = 200;
 
-  await applyServerRemoval(realUid, {
-    accountId, mailbox, isUnified, skipRefresh,
-    // The optimistic paint already took the row off the count.
-    counted: hidden.counted,
-    // Never over a message this delete just opened.
-    clearSelection: hidden.closes && !threadUpdate && !hidden.openNext,
-    // No server copy was ever there to delete: nothing to stamp gold.
-    deletedByUs: !localFolder,
+// A Graph account's selection delete: one `graph_delete_messages` per
+// (account, folder), in chunks, each folder journalled first
+// (`arg: { graph, ids }`, the ids the replay addresses it by) and cleared by
+// its entry id as uids land. The daemon queue does not take Graph, so the
+// journal is the app's and replayOps sends what is still owed. Answers each
+// target by tombstone: `{ landed }`, `{ offline }` (journalled, nothing sent),
+// `{ failed: reason }` (journalled, still owed) or `{ error }` (no Graph id
+// online: nothing journalled, the delete did not happen).
+async function _sendGraphDeletes(ctxs, { how, waitsOffline, state }) {
+  const answers = new Map();
+  const groups = new Map();
+  for (const c of ctxs) {
+    const key = `${c.accountId}|${c.mailbox}`;
+    if (!groups.has(key)) groups.set(key, { accountId: c.accountId, mailbox: c.mailbox, account: c.account, ctxs: [] });
+    groups.get(key).ctxs.push(c);
+  }
+  await Promise.all([...groups.values()].map(async ({ accountId, mailbox, account, ctxs: group }) => {
+    const offline = waitsOffline(group[0]);
+    const ids = {};
+    for (const c of group) {
+      // Offline only what this computer already knows: a relist would go to
+      // the network. A uid journalled with no id is resolved at replay.
+      const graphId = await resolveGraphMessageId(accountId, mailbox, c.uid, offline ? { row: c.row } : { row: c.row, account });
+      if (graphId) ids[c.uid] = graphId;
+      // A Graph id we cannot establish means the delete did not happen:
+      // never reported as done, or the row went away and the message sat on
+      // the server until the next reload put it back.
+      else if (!offline) answers.set(c.tombstone, { error: new Error(how.noGraphId(c.uid)) });
+    }
+    const owed = group.filter(c => !answers.has(c.tombstone));
+    if (!owed.length) return;
+    const uids = owed.map(c => c.uid);
+    const entry = { op: 'delete', accountId, mailbox, uids, arg: { ..._queuedList({ accountId, mailbox, uids }, state), graph: true, ids } };
+    // Each entry's id names it to its own clear (another delete can share its arg).
+    const id = await db.queueOp(entry);
+    if (offline) {
+      for (const c of owed) answers.set(c.tombstone, { offline: true });
+      return;
+    }
+    for (let i = 0; i < owed.length; i += GRAPH_DELETE_CHUNK) {
+      const chunk = owed.slice(i, i + GRAPH_DELETE_CHUNK);
+      const items = chunk.map(c => ({ uid: c.uid, messageId: ids[c.uid] }));
+      let reply;
+      try {
+        // A call that fails as a whole (no daemon, no token yet) goes again
+        // quietly; what the daemon answered per message does not.
+        reply = await _withQuietRetries(() => api.graphDeleteMessages(account, { accountId, mailbox, items }));
+      } catch (error) {
+        const reason = error?.message || String(error);
+        for (const c of chunk) answers.set(c.tombstone, { failed: reason });
+        continue;
+      }
+      const done = new Set((reply?.done || []).map(Number));
+      const why = new Map((reply?.failed || []).map(f => [Number(f.uid), f.error]));
+      const landed = [];
+      for (const c of chunk) {
+        if (done.has(Number(c.uid))) {
+          landed.push(c.uid);
+          answers.set(c.tombstone, { landed: true });
+        } else {
+          // Not named as done: not done, whatever else the reply says.
+          answers.set(c.tombstone, { failed: String(why.get(Number(c.uid)) || 'errors.flagNotConfirmed') });
+        }
+      }
+      if (landed.length) await db.clearOps({ id, ...entry, uids: landed });
+    }
+  }));
+  return answers;
+}
+
+// A busy account passes on its own: the daemon's next round usually sends it,
+// and the reply comes after the first round, so it is not worth a warning.
+// So does a dropped socket (the pool's `is_connection_lost` wording): the next
+// round signs in again.
+const _transientRefusal = (reason) => /^E_BIN_CAPTURE:busy(:|$)/.test(String(reason))
+  || /connection (lost|reset|aborted|closed|was aborted)|os error 1005[34]|broken pipe|unexpected end of file|not connected/i.test(String(reason));
+
+// A queued target's answer: its undo record when it landed, GONE when the
+// server no longer had it, QUEUED while it is owed. Throws a refusal for good,
+// in the app's words (`reason` keeps the daemon's code).
+function _answered(c, answer = { queued: true }, hidden, batch = null) {
+  const shown = hidden.removed.find(r => _targetId(r) === c.tombstone);
+  const kept = { messageId: c.row?.messageId ?? null, row: shown?.row ?? null, view: shown?.view ?? null };
+  if (answer.dropped !== undefined) {
+    _owedIds.delete(c.tombstone);
+    const reason = answer.dropped instanceof Error ? answer.dropped.message : String(answer.dropped);
+    const error = new Error(tErr(reason));
+    error.reason = reason;
+    throw error;
+  }
+  const heldLanding = _landedWhileHeld.get(c.tombstone);
+  if (answer.queued) {
+    // The daemon's own later round, another submit or the replay worker landed
+    // it while this call still held it: that landing is its answer, settled
+    // here once (a second holder finds it used).
+    if (heldLanding) {
+      _owedIds.delete(c.tombstone);
+      // Nothing of it is owed now: an earlier submit's row must not let a
+      // repeat of the event file a second undo slot.
+      _owedRows.delete(c.tombstone);
+      const first = !heldLanding.used;
+      heldLanding.used = true;
+      if (!first || heldLanding.landed.kind !== 'deleted') return GONE;
+      return _landedOutcome(c, heldLanding.landed, kept);
+    }
+    // Owed: the row stays hidden by its tombstone until `delete-queue-landed`
+    // settles it, with what its undo needs kept until then.
+    _owedIds.add(c.tombstone);
+    // When this window asked (sent, not answered): a later landing never takes
+    // the undo slot from an action newer than the click.
+    _owedRows.set(c.tombstone, { ...kept, at: answer.asked ?? Date.now(), batch });
+    return QUEUED;
+  }
+  _owedIds.delete(c.tombstone);
+  // The reply's own landing: an event for it while held is this one.
+  if (heldLanding) heldLanding.used = true;
+  // Its `delete-queue-landed` travels on the event stream, not with this
+  // reply, and can come after it: that one is already settled here.
+  _settledByReply.set(c.tombstone, Date.now());
+  if (answer.landed.kind === 'gone') return GONE;
+  return _landedOutcome(c, answer.landed, kept);
+}
+
+// The undo record for a delete the daemon landed: where it went, so a caller
+// can offer an undo instead of a SEARCH — both null for a permanent delete,
+// and for a server that reported no COPYUID, never a guessed uid.
+function _landedOutcome({ account, accountId, mailbox, uid }, landed, { messageId, row, view }) {
+  return {
+    account, accountId, mailbox, uid,
+    trash: landed.trash ?? null, trashUid: landed.trashUid ?? null,
+    // Its copy in the daemon's deleted-mail bin, when it kept one.
+    binId: landed.binId ?? null,
+    // The only handle left when the server reports no COPYUID — same fallback
+    // the move undo uses. See setDeleteUndo.
+    messageId,
+    // What an undo puts back on screen before its move goes out.
+    row, view,
+  };
+}
+
+// What the daemon does not queue, sent from here: OFFLINE when it waits, LOCAL
+// for a vault-only copy, undefined for a Graph delete. A Graph refusal is
+// retried on QUIET_RETRY's schedule; what still fails is thrown, and the row
+// comes back.
+async function _sendDirect(c, { how, waitsOffline, invoke }) {
+  const { uid, accountId, mailbox, account } = c;
+  if (c.localOnly) {
+    if (invoke) {
+      try {
+        await _deleteLocalOnly({ accountId, mailbox, uid });
+        await send('local_index_remove', { accountId, mailbox, uid });
+      } catch (err) {
+        if (how.onLocalFailure === 'throw') throw err;
+        console.warn(`${how.tag} Local-only delete failed for UID ${uid}:`, err);
+      }
+    }
+    return LOCAL;
+  }
+  // The row is already hidden by its tombstone, with nothing queued.
+  if (waitsOffline(c)) return OFFLINE;
+  // A Graph id we cannot establish means the delete did not happen: thrown,
+  // never reported as done, or the row went away and the message sat on the
+  // server until the next reload put it back.
+  const graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row: c.row, account });
+  if (!graphId) throw new Error(how.noGraphId(uid));
+  await _withQuietRetries(() => api.graphDeleteMessage(account, graphId, { accountId, mailbox, uid }));
+  return undefined;
+}
+
+// ── the daemon's delete queue, as the app sees it ──
+//
+// The daemon owns every queued delete (src-daemon/src/delete_queue.rs). The
+// app keeps only what it needs to render: which rows the queue still owes
+// (their tombstones), what an undo needs for a delete that lands later, and
+// which uids a submit it is awaiting holds (that submit's own reply settles
+// them, so its events must not settle them twice).
+const _owedIds = new Set();        // target ids the queue owes, as last seen
+const _owedRows = new Map();       // target id -> { messageId, row, view, at } of this window's own queued submit
+const _held = new Map();           // target id -> awaited submits holding it
+// Held target ids an event said landed: `{ accountId, mailbox, landed, used }`.
+// The holder's own answer settles it from this payload (`_answered`), or, when
+// it was already answered `queued`, the hold's release does (`_holdSubmitted`).
+// `used`: one of them has settled it, so no other settles it twice.
+const _landedWhileHeld = new Map();
+// Target ids a submit's reply landed, until their own `delete-queue-landed`
+// (which can arrive after the reply) has been seen. A minute at most.
+const _settledByReply = new Map();
+const SETTLED_BY_REPLY_MS = 60_000;
+
+/** Test seam: forget what the window remembers about the queue. */
+export function __resetDeleteQueueForTests() {
+  _owedIds.clear();
+  _owedRows.clear();
+  _held.clear();
+  _landedWhileHeld.clear();
+  _settledByReply.clear();
+  _relisting = null;
+  _relistAgain = false;
+}
+
+function _wasSettledByReply(id) {
+  const now = Date.now();
+  for (const [key, at] of _settledByReply) if (now - at > SETTLED_BY_REPLY_MS) _settledByReply.delete(key);
+  return _settledByReply.delete(id);
+}
+
+function _holdSubmitted(ids) {
+  for (const id of ids) {
+    _held.set(id, (_held.get(id) || 0) + 1);
+    // A new submit of the id is what its next landing answers.
+    _settledByReply.delete(id);
+  }
+  // Lets go, and answers the landings that came for a uid this window had
+  // already been told was `queued` (it waits in `_owedRows`): nothing else will
+  // settle them, as their event was seen while held. `delete-queue-landed`
+  // payloads, for `onDeleteQueueLanded`.
+  return () => {
+    const late = new Map();
+    for (const id of ids) {
+      const n = (_held.get(id) || 1) - 1;
+      if (n > 0) {
+        _held.set(id, n);
+        continue;
+      }
+      _held.delete(id);
+      const landing = _landedWhileHeld.get(id);
+      _landedWhileHeld.delete(id);
+      if (!landing || landing.used || !_owedRows.has(id)) continue;
+      landing.used = true;
+      const key = `${landing.accountId}|${landing.mailbox}`;
+      if (!late.has(key)) late.set(key, { accountId: landing.accountId, mailbox: landing.mailbox, landed: [] });
+      late.get(key).landed.push(landing.landed);
+    }
+    return [...late.values()];
+  };
+}
+
+// File `outcomes` (and what of the batch landed before this) as one delete's
+// undo slot and remember it on `batch`, so a uid of that call landing later
+// can join the slot while it is still there.
+async function _fileBatchUndo(batch, outcomes) {
+  const all = [...outcomes, ...batch.late];
+  batch.filed = true;
+  batch.late = [];
+  // The slot setDeleteUndo set, as it set it: never one another action put
+  // there while this awaited.
+  const filed = await setDeleteUndo(all);
+  if (filed) {
+    batch.slotId = filed.id;
+    batch.outcomes = all;
+  }
+}
+
+// Whether the list on screen shows (account, folder).
+function _showsFolder(s, accountId, mailbox) {
+  if (s.activeMailbox === 'UNIFIED') return String(mailbox).toUpperCase() === 'INBOX';
+  if (s.activeAccountId !== accountId) return false;
+  const root = s.mailboxScope?.root;
+  return s.activeMailbox === mailbox || (!!root && (mailbox === root || String(mailbox).startsWith(`${root}/`) || String(mailbox).startsWith(`${root}.`)));
+}
+
+function _withoutTombstones(ids) {
+  const before = nativePurgeStore.getState().deleteTombstones;
+  if (![...ids].some(id => before.has(id))) return false;
+  nativePurgeStore.setState({ deleteTombstones: new Set([...before].filter(id => !ids.has(id))) });
+  return true;
+}
+
+/**
+ * `delete-queue-landed {accountId, mailbox, landed}`: the daemon deleted these
+ * (a submit's round, or its replay worker) and has already pruned their header
+ * rows and stamped custody. Their tombstones lift, a delete that lands after
+ * its submit answered `queued` gets its undo (joining the slot its own call
+ * filed for the rest of its batch, while that slot holds), and the folder on
+ * screen reloads. A uid a submit this app is still awaiting is left to that
+ * submit. The daemon answers a submit after its first round when a uid is
+ * still being retried, so one stuck uid lands here and never holds its batch.
+ */
+export async function onDeleteQueueLanded(payload) {
+  const { accountId, mailbox, landed = [] } = payload || {};
+  if (!accountId || !mailbox || !landed.length) return;
+  const mine = [];
+  for (const l of landed) {
+    const id = _targetId({ accountId, mailbox, uid: l.uid });
+    if (_held.has(id)) {
+      if (!_landedWhileHeld.has(id)) _landedWhileHeld.set(id, { accountId, mailbox, landed: l, used: false });
+    } else if (!_wasSettledByReply(id)) mine.push({ id, landed: l });
+  }
+  if (!mine.length) return;
+  const ids = new Set(mine.map(m => m.id));
+  for (const id of ids) _owedIds.delete(id);
+  _withoutTombstones(ids);
+  const account = nativePurgeStore.getState().accounts?.find(a => a.id === accountId) ?? null;
+  // The undo slot is the user's last action. Only a delete this window
+  // submitted and still remembers (used once: a repeated event finds nothing)
+  // may take it: never an earlier session's entry, the bulk tool's leftover,
+  // or over an action newer than the submit.
+  const slot = nativePurgeStore.getState().undo;
+  const newerAction = (asked) => !!slot && !String(slot.labelKey || '').startsWith('undo.deleted') && (slot.at ?? 0) >= asked;
+  // The slot the uid's own call filed for what landed with its reply, while
+  // it is still the slot: the late one joins it, or the undo of the rest of
+  // that batch would be gone.
+  const ownSlot = (kept) => (kept.batch?.slotId != null && kept.batch.slotId === slot?.id ? kept.batch : null);
+  let joins = null;
+  const outcomes = [];
+  for (const { id, landed: l } of mine) {
+    const kept = _owedRows.get(id);
+    _owedRows.delete(id);
+    if (!kept || l.kind !== 'deleted') continue;
+    const own = ownSlot(kept);
+    const unfiled = kept.batch && !kept.batch.filed;
+    if (!own && !unfiled && newerAction(kept.at)) continue;
+    const outcome = _landedOutcome({ account, accountId, mailbox, uid: l.uid }, l, kept);
+    // Only what an undo can address, or a delete that really was permanent: a
+    // move to Trash with no COPYUID and no Message-ID would otherwise read as
+    // "deleted permanently", which it is not.
+    const addressable = outcome.trashUid != null || (outcome.trash && outcome.messageId) || outcome.binId;
+    if (!addressable && outcome.trash != null) continue;
+    // Its call is still reconciling the reply: filed with that slot.
+    if (unfiled) {
+      kept.batch.late.push(outcome);
+      continue;
+    }
+    if (own) joins = own;
+    outcomes.push(outcome);
+  }
+  if (joins) await _fileBatchUndo(joins, [...joins.outcomes, ...outcomes]);
+  else if (outcomes.length) await setDeleteUndo(outcomes);
+  const s = nativePurgeStore.getState();
+  if (_showsFolder(s, accountId, mailbox)) await reloadListInView();
+  else s.updateSortedEmails?.();
+}
+
+/**
+ * `delete-queue-changed {}`: re-read what the queue owes. A row it owes now
+ * (another window's delete) hides; a row it owed and no longer does, without
+ * landing it (the replay worker dropped it: the account is gone, a Graph or
+ * vault-only folder), shows again. A tombstone the queue never listed is not
+ * the queue's to lift (a submit not journalled yet, a Graph delete offline).
+ */
+let _relisting = null;
+let _relistAgain = false;
+export function onDeleteQueueChanged() {
+  // One read at a time: a change that arrives during a read asks for one
+  // more after it, so an older answer can never land after a newer one.
+  if (_relisting) {
+    _relistAgain = true;
+    return _relisting;
+  }
+  _relisting = (async () => {
+    try {
+      do {
+        _relistAgain = false;
+        await _relistQueue();
+      } while (_relistAgain);
+    } finally {
+      _relisting = null;
+    }
+  })();
+  return _relisting;
+}
+
+async function _relistQueue() {
+  let list;
+  try {
+    list = await api.deleteQueueList();
+  } catch (error) {
+    console.warn('[deleteQueue] Could not re-read the delete queue:', error);
+    return;
+  }
+  const now = new Set(list.flatMap(entry => (entry.uids || []).map(uid => _targetId({ ...entry, uid }))));
+  const left = new Set([..._owedIds].filter(id => !now.has(id) && !_held.has(id)));
+  // A Graph delete is the app's own journal entry (_sendGraphDeletes), listed
+  // with the queue's: one whose row its live send put back is not hidden again.
+  const graphOwned = new Set(list.filter(entry => entry.arg?.graph)
+    .flatMap(entry => (entry.uids || []).map(uid => _targetId({ ...entry, uid }))));
+  const added = [...now].filter(id => !_owedIds.has(id) && !graphOwned.has(id));
+  for (const id of left) {
+    _owedIds.delete(id);
+    _owedRows.delete(id);
+  }
+  for (const id of added) _owedIds.add(id);
+  const before = nativePurgeStore.getState().deleteTombstones;
+  const fresh = added.filter(id => !before.has(id));
+  if (fresh.length) nativePurgeStore.setState({ deleteTombstones: new Set([...before, ...fresh]) });
+  if (left.size && _withoutTombstones(left)) {
+    await reloadListInView();
+    return;
+  }
+  if (fresh.length) nativePurgeStore.getState().updateSortedEmails?.();
+}
+
+/**
+ * `delete-queue-status {kept, refused, online}`, after every background pass
+ * (every five minutes, mostly all 0): the daily reminder, only for what a pass
+ * sent and the server refused, while the link is up. `kept` also holds the
+ * delete the user just made, still in flight, which is no reminder's business.
+ * Its 24 h guard is its own.
+ */
+export async function onDeleteQueueStatus(payload) {
+  const { refused = 0, online = true } = payload || {};
+  if (!refused || online === false) return false;
+  const { remindOfUnfinished } = await import('./pendingActionsReminder');
+  return remindOfUnfinished(refused);
+}
+
+// A batch delete that landed on the server: queue its sidecar prune, and stamp
+// custody — a surviving vault copy is gold because WE removed the server copy,
+// never because a uid set is missing it. See stores/slices/custody.js.
+async function _noteLandedForBatch({ uid, accountId, mailbox, tombstone }, { prunes, surviving, isUnified, get }) {
+  const groupKey = `${accountId}|${mailbox}`;
+  if (!prunes.has(groupKey)) prunes.set(groupKey, { accountId, mailbox, uids: [] });
+  prunes.get(groupKey).uids.push(uid);
+  if (!isUnified && get().archivedEmailIds.has(vaultKey(accountId, mailbox, uid))) surviving.add(tombstone);
+  await markServerDeleted(accountId, mailbox, uid);
+}
+
+// A delete nothing will finish (unqueued and failed, or refused for good): its
+// row back, with its count and badge, and its tombstone lifted, so the
+// reconcile re-derives it.
+//
+// `reopen` (one message): the open thread was pruned optimistically too, so
+// the message goes back into it — only while that pruned thread is still what
+// is open; a reader the user has since moved on from is not this delete's to
+// reopen — and the folder reloads now.
+//
+// ponytail: the search result evicted at the optimistic paint is NOT put back
+// — `pruneSearchResults` is one-way for the run, same as the move path.
+// Re-running the query brings the hit back.
+function _putBack(useMailStore, hidden, { accountId, mailbox, tombstone }, { reopen, isUnified }) {
+  const get = () => useMailStore.getState();
+  _reinsertRestored(useMailStore, hidden.removed.filter(r => _targetId(r) === tombstone));
+  const ts = new Set(get().deleteTombstones);
+  ts.delete(tombstone);
+  useMailStore.setState({ deleteTombstones: ts });
+  if (!reopen) return;
+  const { threadUpdate } = hidden;
+  const cur = get();
+  if (threadUpdate && cur.selectedThread === threadUpdate.selectedThread && cur.selectedEmailId === threadUpdate.selectedEmailId) {
+    useMailStore.setState({
+      selectedThread: hidden.before.selectedThread,
+      selectedEmailId: hidden.before.selectedEmailId,
+    });
+  }
+  if (!isUnified
+    && get().activeAccountId === accountId && get().activeMailbox === mailbox) get().loadEmails();
+}
+
+// The selection's reconcile: prune the header sidecar for every folder the
+// batch touched, reload the list, and lift the tombstones of vault copies that
+// survived.
+//
+// loadEmails() cannot prune for us: it derives `removedUids` by diffing the
+// emails it had before against what the server returns, and the optimistic
+// update already stripped these uids from `state.emails` — so they are absent
+// from both sides and never register as newly-gone. Left unpruned, the session
+// tombstone is the only thing hiding the row, and a reload (which wipes
+// tombstones — they are store state) repaints a message that is gone from the
+// server.
+//
+// Pin the identity: the uids were collected against the view that was active
+// when the delete started (`state`), and the user can switch view while the
+// server deletes run. Two halves, and BOTH matter:
+//   - the KEY and the uids always come from `state`, never from live state.
+//     Pruning the mailbox that happens to be on screen now, with uids from the
+//     one we deleted from, makes a row disappear from a mailbox nobody touched.
+//   - the prune still runs when the view HAS moved; only the count is dropped
+//     (a null total leaves the stored one untouched). Skipping the prune
+//     outright made a delete followed by an account switch never stick.
+//
+// Every folder the batch touched, in every view shape. All Inboxes and a
+// branch listing skipped this once, and their rows came straight back from the
+// header cache the next loadUnifiedInbox read — hidden only by a session
+// tombstone, which an undo then lifted.
+async function _reconcileBatch(useMailStore, state, { isUnified, prunes, surviving }) {
+  const get = () => useMailStore.getState();
+  const viewUnmoved = get().activeAccountId === state.activeAccountId && get().activeMailbox === state.activeMailbox;
+  for (const g of prunes.values()) {
+    // The count only for the single folder on screen: a spanning view's total
+    // is its own, never one folder's.
+    const ownFolder = !isUnified && viewUnmoved && g.accountId === state.activeAccountId && g.mailbox === state.activeMailbox;
+    // Same reasoning for the in-memory uid set: these uids are gone from the
+    // server and nothing downstream will take them out (see withoutUids).
+    if (ownFolder) useMailStore.setState({ serverUids: withoutUids(get().serverUids, new Set(g.uids)) });
+    // Rows are never written — the cache holds them already, and the list
+    // would serialise the whole mailbox for a prune.
+    await db.saveEmailHeaders(g.accountId, g.mailbox, [], ownFolder ? get().totalEmails : null, { removedUids: g.uids });
+  }
+
+  // No reload: the optimistic paint, the prune above and the uid set already
+  // carry the delete, and a reload dropped every row paged in below the first
+  // page. A delete that FAILED has its row put back (_reinsertRestored).
+  if (isUnified) return;
+
+  // Lift tombstones for messages whose local archive survived the server
+  // delete. The uid set above no longer holds them, so the row cannot flash
+  // back as "still on server".
+  if (!surviving.size) return;
+  const ts = new Set(get().deleteTombstones);
+  for (const t of surviving) ts.delete(t);
+  // The vault rows in memory were read before the delete, so they still say
+  // "also on the server". The index on disk is already stamped; carry the same
+  // fact into this paint rather than waiting for a cold read that only happens
+  // when localEmails is empty.
+  const survived = new Set([...surviving].map(t => Number(t.split('|')[2])));
+  useMailStore.setState({
+    deleteTombstones: ts,
+    localEmails: get().localEmails.map(e => (survived.has(Number(e.uid)) ? { ...e, serverDeleted: true } : e)),
   });
+  get().updateSortedEmails();
+}
 
-  // `skipRefresh` means a caller is deleting a set one message at a time (the
-  // row menu's thread delete): a slot per call would describe the last message
-  // and strand the rest, so those callers collect the outcomes and fill the
-  // slot once themselves.
-  //
-  // `outcome` exists exactly where something is addressable — never for a
-  // local-only row, a Graph delete (it lands in Deleted Items, so "deleted
-  // permanently" would be a false claim, and there is no uid to restore by) or
-  // an offline journalled one, which returns before here.
-  if (!skipRefresh) await setDeleteUndo(outcome ? [outcome] : []);
 
-  return outcome;
+// ── deleteEmailFromServer workflow ──
+
+// One message. Returns its undo record, or undefined where there is nothing to
+// address: local-only, Graph, already gone, or still owed (the daemon's queue
+// finishes it). `skipRefresh`: see deleteMessages.
+export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxOverride = null, accountId = null } = {}) {
+  const { outcomes } = await deleteMessages([{ key: uid, accountId, mailbox: mailboxOverride }], { ...ONE_DELETE, skipRefresh });
+  return outcomes[0];
 }
 
 /**
@@ -1097,7 +1888,8 @@ export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxO
  * Restorable wins over permanent: a mixed batch offers the undo for what CAN
  * come back rather than reporting the half that cannot and leaving the rest
  * stranded. An empty list sets nothing — a local-only, Graph or offline delete
- * has nothing addressable, and leaves the previous slot alone.
+ * has nothing addressable, and leaves the previous slot alone. Resolves to
+ * the slot it set, or null.
  *
  * Exported because the row menu deletes each copy of a thread row separately
  * (`skipRefresh`) and offers the whole row back in one go, and so does the
@@ -1105,6 +1897,18 @@ export async function deleteEmailFromServer(uid, { skipRefresh = false, mailboxO
  * messages are back, for a view the list reload does not repaint (the board);
  * one that fails is not a failed undo, the messages are back all the same.
  */
+// The delete undo running now, whole (its restore and its bin recover): a
+// Cmd+Z past the slot waits for it before it reads `_lastBinned`, or it sends
+// `deleted.recover` for bin copies this run is about to recover itself.
+let _deleteUndoRun = null;
+function _runDeleteUndo(work) {
+  const run = work();
+  _deleteUndoRun = run;
+  const done = () => { if (_deleteUndoRun === run) _deleteUndoRun = null; };
+  run.then(done, done);
+  return run;
+}
+
 export async function setDeleteUndo(outcomes, { afterRestore } = {}) {
   const repaint = async () => {
     try {
@@ -1113,118 +1917,133 @@ export async function setDeleteUndo(outcomes, { afterRestore } = {}) {
       console.warn('[undo] The messages are back; the view that asked could not repaint:', error);
     }
   };
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
+  // The slot this call set, read as it is set (null when it set none).
+  let filed = null;
+  const setUndo = (entry) => {
+    useMailStore.getState().setUndo(entry);
+    filed = useMailStore.getState().undo;
+  };
   // Addressable, not necessarily by uid. A server without UIDPLUS reports no
   // COPYUID, so `trashUid` is null for a message that is sitting in Trash and
   // is perfectly restorable — offering nothing there told the user their mail
   // was gone for good, under the word "permanently", and left it in the bin.
-  // The Message-ID is the handle in that case, exactly as it is for a move
-  // (see _resolveDestinationUids). Only a delete that resolved NO trash folder
-  // is truly permanent.
+  // The Message-ID is the handle in that case: the daemon finds the copy by
+  // it in Trash (`messages.restore`). Only a delete that resolved NO trash
+  // folder is truly permanent.
   const restorable = (outcomes || []).filter(o => o?.trashUid != null || (o?.trash && o?.messageId));
   // What only the daemon's deleted-mail bin still holds: a permanent delete
   // it kept a copy of. Recovered from there, back to the folder it left.
   const binned = (outcomes || []).filter(o => o?.binId && !restorable.includes(o)).map(o => o.binId);
   _lastBinned = (outcomes || []).map(o => o?.binId).filter(Boolean);
   if (restorable.length) {
-    useMailStore.getState().setUndo({
+    setUndo({
       // "Moved to Trash" only when all of it went there.
       labelKey: binned.length ? 'undo.deletedKept' : 'undo.deleted',
       labelParams: { count: restorable.length + binned.length },
-      run: async () => {
+      run: () => _runDeleteUndo(async () => {
         await _restoreFromTrash(restorable);
         if (binned.length) await recoverFromBin(binned);
         await repaint();
-      },
+      }),
     });
   } else if (binned.length) {
-    useMailStore.getState().setUndo({
+    setUndo({
       labelKey: 'undo.deletedKept',
       labelParams: { count: binned.length },
-      run: async () => {
+      run: () => _runDeleteUndo(async () => {
         await recoverFromBin(binned);
         await repaint();
-      },
+      }),
     });
   } else if (outcomes?.length) {
-    useMailStore.getState().setUndo({
+    setUndo({
       labelKey: 'undo.deletedPermanently',
       labelParams: { count: outcomes.length },
       canUndo: false,
     });
   }
+  return filed;
 }
 
-// Put the messages back where they were deleted from — one IMAP move per
-// (account, Trash, source folder), not one per message.
+// Put the messages back where they were deleted from: one `messages.restore`
+// for the whole undo. The daemon finds each Trash copy (the uid the delete
+// recorded, else its Message-ID in Trash: never a guessed uid, which would
+// move somebody else's message back), sends one MOVE per (account, Trash,
+// folder), APPENDs the bin copy of what Trash no longer holds, re-keys the
+// header cache and the vault copy, lifts the custody stamp and drops the bin
+// copy (src-daemon/src/handlers/deleted.rs). The app keeps what is on screen.
 //
 // The rows go back on screen FIRST, before any round trip: the user pressed
-// Undo, and a list that stays empty through a token refresh, a MOVE and a
-// reload reads as an undo that did nothing. The server follows. A move that
-// throws takes its rows back out, and runUndo says "Undo failed".
+// Undo, and a list that stays empty through a MOVE and a reload reads as an
+// undo that did nothing. The reply re-keys them to the uids the server gave.
+// What did not come back goes out again, and when nothing did, runUndo says
+// "Undo failed" around what this throws.
 async function _restoreFromTrash(outcomes) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const back = _reinsertRestored(useMailStore, outcomes);
   _restoredUids.clear();
   let settle;
   _restoreInFlight = new Promise((resolve) => { settle = resolve; });
 
-  const groups = new Map();
-  for (const o of outcomes) {
-    const k = `${o.accountId}|${o.trash}|${o.mailbox}`;
-    if (!groups.has(k)) groups.set(k, { ...o, trashUids: [], uids: [], messageIds: [], outcomes: [] });
-    groups.get(k).trashUids.push(o.trashUid);
-    groups.get(k).uids.push(o.uid);
-    groups.get(k).messageIds.push(o.messageId);
-    groups.get(k).outcomes.push(o);
-  }
   // A row this undo could not put back (another view is on screen now), or a
   // message whose new uid the server did not name, is repainted by a reload.
   let reload = back.length < outcomes.length;
   const moved = new Set();
+  // JMAP rows whose label came back under the uid they had: the ledger keeps
+  // every uid it issued, so nothing was retired and nothing is re-keyed.
+  const kept = new Set();
   try {
-    for (const g of groups.values()) {
-      const account = await ensureFreshToken(g.account);
-      // Without UIDPLUS the server named no destination uid, so find the copy
-      // by Message-ID in the folder it was moved to — never a guessed uid,
-      // which would move somebody else's message back.
-      // One lookup per message, so what comes back is known per message: the
-      // custody stamp and the rows left on screen follow the ones found.
-      const byCopyUid = g.trashUids.every(u => u != null);
-      const trashUids = [];
-      const found = [];
-      for (const [i, o] of g.outcomes.entries()) {
-        const hits = g.trashUids[i] != null ? [g.trashUids[i]] : await _resolveDestinationUids(account, g.trash, [o.messageId]);
-        if (!hits.length) continue;
-        trashUids.push(...hits);
-        found.push(o);
-      }
-      // Bare: runUndo already says "Undo failed: {{err}}" around whatever this
-      // throws, and saying it twice reads as a bug.
-      if (!trashUids.length) throw new Error(g.trash);
-      const res = await api.moveEmails(account, trashUids, g.trash, g.mailbox);
-      for (const o of found) moved.add(_targetId(o));
-      // Old uid -> new uid. COPYUID lists the destination uids in the order of
-      // the source set, which servers send ascending, and the trash uids came
-      // from COPYUIDs of their own. A Message-ID search gives no such pairing.
-      // ponytail: pairs by ascending trash uid; a server that reorders the set
-      // is not caught here, add a per-uid MOVE if one ever shows up.
-      const newUids = byCopyUid && Array.isArray(res?.newUids) && res.newUids.length === g.uids.length
-        ? [...res.newUids].sort((a, b) => a - b) : null;
-      if (!newUids) {
-        reload = true;
-        // The vault copy was stamped "we deleted the server copy" a moment
-        // ago; it is back, so custody must stop claiming it is the only copy.
-        for (const o of found) await stampVaultEntry(g.accountId, g.mailbox, o.uid, { serverDeleted: false });
-        continue;
-      }
-      const byTrash = g.uids.map((uid, i) => [g.trashUids[i], uid]).sort((a, b) => a[0] - b[0]);
-      await _rekeyRestored(useMailStore, g, byTrash.map(([, uid], i) => [uid, newUids[i]]));
+    let res;
+    try {
+      res = await api.restoreMessages(outcomes.map(o => ({
+        accountId: o.accountId, mailbox: o.mailbox, uid: o.uid,
+        trash: o.trash ?? null, trashUid: o.trashUid ?? null,
+        messageId: o.messageId ?? null, binId: o.binId ?? null,
+        // For the header cache when the bin holds no row of its own.
+        row: o.row ?? null,
+      })));
+    } catch (error) {
+      // No answer: the server may have some of it back. Out again, and the
+      // reload shows what is true.
+      reload = true;
+      throw error;
     }
-    // A message the lookup could not find in Trash stayed there.
-    const stranded = back.filter(r => !moved.has(_targetId(r)));
-    if (stranded.length) _hideDeleted(useMailStore, stranded);
+    const byId = new Map(outcomes.map(o => [_targetId(o), o]));
+    const groups = new Map();
+    for (const r of res?.restored || []) {
+      const id = _targetId(r);
+      const o = byId.get(id);
+      if (!o) continue;
+      moved.add(id);
+      if (r.newUid == null) { reload = true; continue; }
+      if (r.newUid === o.uid) { kept.add(id); continue; }
+      const k = `${o.accountId}|${o.mailbox}`;
+      if (!groups.has(k)) groups.set(k, { accountId: o.accountId, mailbox: o.mailbox, outcomes: [], pairs: [] });
+      groups.get(k).outcomes.push(o);
+      groups.get(k).pairs.push([o.uid, r.newUid]);
+    }
+    // The delete stamped the in-memory vault rows too; a copy back under the
+    // same uid must stop saying it is gone (re-keyed rows get the same
+    // treatment in _rekeyRestored).
+    if (kept.size) {
+      const now = get();
+      useMailStore.setState({
+        localEmails: now.localEmails.map((e) => (kept.has(_rowId(e, now)) ? { ...e, serverDeleted: false } : e)),
+      });
+    }
+    for (const g of groups.values()) _rekeyRestored(useMailStore, g, g.pairs);
+    // What did not come back stays where it is: off the list again.
+    const failed = back.filter(r => !moved.has(_targetId(r)));
+    if (failed.length) _hideDeleted(useMailStore, failed);
+    if (!moved.size && res?.failed?.length) {
+      // Bare: runUndo already says "Undo failed: {{err}}" around whatever
+      // this throws, and saying it twice reads as a bug. The daemon answers
+      // a catalog key.
+      throw new Error(String(res.failed[0]?.error || 'deletedBin.recoverFailed'));
+    }
+    if (res?.failed?.length) console.warn('[undo] Some messages did not come back:', res.failed);
   } catch (error) {
     // Only what did not move comes back out; what did is on the server again.
     const failed = back.filter(r => !moved.has(_targetId(r)));
@@ -1239,13 +2058,14 @@ async function _restoreFromTrash(outcomes) {
       // wrote back, a vault row filed under it) must not paint it. After the
       // reload, which is what replaces a row whose new uid nobody named.
       useMailStore.setState({
-        deleteTombstones: new Set([...get().deleteTombstones, ...outcomes.map(_targetId)]),
+        deleteTombstones: new Set([...get().deleteTombstones, ...outcomes.map(_targetId).filter(id => !kept.has(id))]),
       });
       get().updateSortedEmails();
       settle();
       _restoreInFlight = null;
-      // Back on the server: its bin copy would put a second one there.
-      _discardBinned(outcomes.filter(o => moved.has(_targetId(o))).map(o => o.binId).filter(Boolean));
+      // Back on the server: the daemon dropped its bin copy, and Cmd+Z must
+      // not offer it again.
+      _forgetBinned(outcomes.filter(o => moved.has(_targetId(o))).map(o => o.binId).filter(Boolean));
     }
   }
 }
@@ -1260,10 +2080,10 @@ async function _restoreFromTrash(outcomes) {
 // The bin copies of the last delete. Only the last, like the undo slot.
 let _lastBinned = [];
 
-function _discardBinned(ids) {
+// Bin copies that are spent: the daemon dropped them with the restore.
+function _forgetBinned(ids) {
   if (!ids.length) return;
   _lastBinned = _lastBinned.filter(id => !ids.includes(id));
-  daemonCall('deleted.discard', { ids }).catch(e => console.warn('[undo] Could not drop the bin copy:', e));
 }
 
 /**
@@ -1277,14 +2097,14 @@ export async function recoverFromBin(ids, target = 'server') {
   _lastBinned = _lastBinned.filter(id => !ids.includes(id));
   const res = await daemonCall('deleted.recover', { ids, target });
   if (res?.recovered?.length) {
-    const { useMailStore } = await import('../../stores/mailStore');
-    // A local recover keeps the uid the delete tombstoned; the server's
-    // gives a new one, and the retired uid stays hidden.
-    if (target === 'local') {
-      const ts = new Set(useMailStore.getState().deleteTombstones);
-      for (const r of res.recovered) ts.delete(_targetId(r));
-      useMailStore.setState({ deleteTombstones: ts });
-    }
+    const { useMailStore } = await import('./boundStore');
+    // A recover that answers the uid the delete tombstoned (a local one, or a
+    // JMAP label put back under its ledger uid) shows that row again. An IMAP
+    // server recover answers the new uid, so this deletes nothing there and
+    // the retired uid stays hidden.
+    const ts = new Set(useMailStore.getState().deleteTombstones);
+    for (const r of res.recovered) ts.delete(_targetId(r));
+    useMailStore.setState({ deleteTombstones: ts });
     if (useMailStore.getState().accounts?.length) await reloadListInView();
   }
   if (res?.failed?.length && !res?.recovered?.length) {
@@ -1299,36 +2119,48 @@ export async function recoverFromBin(ids, target = 'server') {
  * delete's bin copies, back on the server. False when there was nothing.
  */
 export async function undoLastAction() {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const state = useMailStore.getState();
   if (state.undo?.canUndo) return state.runUndo();
+  // A delete undo still running (the slot's own run, spent the moment it
+  // started) owns its bin copies: its restore's, and the permanent deletes'
+  // its own recover is about to send. Recovered alongside it, the bin's
+  // APPEND puts a second copy back, or its recover fails over mail that did
+  // come back. Wait for the whole run, then take only what it left.
+  if (_restoreInFlight) await _restoreInFlight;
+  if (_deleteUndoRun) await _deleteUndoRun.catch(() => {});
   if (!_lastBinned.length) return false;
   try {
     await recoverFromBin(_lastBinned);
     return true;
   } catch (e) {
-    useMailStore.setState({ error: tr('undo.failed', { err: e?.message || String(e) }) });
+    useMailStore.setState({ error: tr('undo.failed', { err: tErr(e) }) });
     return false;
   }
 }
 
-// Point the rows an undo put back at the uids the server gave them: on screen,
-// in the header cache, and in the vault. Best effort past the store write —
-// the message is already back on the server.
-async function _rekeyRestored(useMailStore, { accountId, mailbox, outcomes }, pairs) {
+// Point the rows an undo put back at the uids the server gave them, on screen
+// and in this window's vault sets. The daemon already re-keyed the header
+// cache, re-filed the vault copy and lifted its custody stamp
+// (`messages.restore`); what is left is the app's own memory of them.
+function _rekeyRestored(useMailStore, { accountId, mailbox }, pairs) {
   const get = () => useMailStore.getState();
   const newOf = new Map(pairs.map(([old, uid]) => [_targetId({ accountId, mailbox, uid: old }), uid]));
   for (const [id, uid] of newOf) _restoredUids.set(id, uid);
   const live = get();
   const moveRow = (e) => {
     const uid = e && newOf.get(_rowId(e, live));
-    return uid == null ? e : { ...e, uid };
+    if (uid == null) return e;
+    // COPYUID gives a new location, not native original-row identity proof.
+    const { _nativeIdentity, _nativeExpectedIdentity, ...unbound } = e;
+    return { ...unbound, uid };
   };
   const rekey = (k) => _restoredKey(k, newOf, live.activeAccountId, live.activeMailbox);
   useMailStore.setState({
     emails: live.emails.map(moveRow),
     sentEmails: live.sentEmails.map(moveRow),
     selectedEmailIds: new Set([...live.selectedEmailIds].map(rekey)),
+    selectedEmailSnapshots: new Map([...live.selectedEmailIds].map(key => [rekey(key), rekey(key) === key ? live.selectedEmailSnapshots?.get(key) ?? null : null])),
     ...(live.selectedEmailId != null
       ? { selectedEmailId: rekey(live.selectedEmailId), selectedEmail: moveRow(live.selectedEmail) }
       : {}),
@@ -1338,50 +2170,35 @@ async function _rekeyRestored(useMailStore, { accountId, mailbox, outcomes }, pa
   // retired uid's tombstone then hid.
   _refreshAfterFlagChange(useMailStore);
 
-  try {
-    // Under the new uid, the old one pruned: a reload paints this row from the
-    // cache, not the retired one.
-    const rows = outcomes.filter(o => o.row).map(o => ({ ...o.row, uid: newOf.get(_targetId(o)) }));
-    await db.saveEmailHeaders(accountId, mailbox, rows, null, { removedUids: pairs.map(([old]) => old) });
-  } catch (error) {
-    console.warn('[undo] Could not re-key the header cache:', error);
-  }
   // The header memo is stamped by counts (total, cached, modseq) and a re-key
   // keeps every one of them: the memo taken when this mailbox was left still
   // matches the cache and would paint the retired uid, which its tombstone then
   // hides. Nothing but the app's own write can swap a uid inside a count.
   forgetHeaderMemo(accountId, mailbox);
 
-  // The vault copy is filed under the uid the delete retired. Left there it
-  // renders next to the message it is a copy of, and a second delete stamps
-  // nothing on it — it stays on screen claiming to be on the server.
-  let rebound = [];
-  try {
-    rebound = (await api.vaultRebindUids(accountId, mailbox, pairs))?.rebound || [];
-  } catch (error) {
-    console.warn('[undo] Could not re-file the vault copy:', error);
-  }
-  if (!rebound.length) return;
-  // Stamped "we deleted the server copy" by the delete; it is back, so custody
-  // must stop claiming this is the only copy left. See stores/slices/custody.js.
-  for (const [, uid] of rebound) await stampVaultEntry(accountId, mailbox, uid, { serverDeleted: false });
+  // The vault copy is filed under the new uid now (the daemon re-filed it):
+  // this window's sets and rows follow, or it renders next to the message it
+  // is a copy of, still claiming to be on the server's old uid. A set that
+  // never held the old uid is left as it was.
   const swap = (set, keyOf = (uid) => uid) => {
     if (!set) return set;
     const out = new Set(set);
-    for (const [old, uid] of rebound) if (out.delete(keyOf(old))) out.add(keyOf(uid));
+    for (const [old, uid] of pairs) if (out.delete(keyOf(old))) out.add(keyOf(uid));
     return out;
   };
   // The group cache holds bare uids, the store's sets are keyed by folder.
   const swapKeyed = (set) => swap(set, (uid) => vaultKey(accountId, mailbox, uid));
-  setArchivedGroup(accountId, mailbox, swap(getArchivedGroup(accountId, mailbox)) ?? null);
+  const group = getArchivedGroup(accountId, mailbox);
+  if (group) setArchivedGroup(accountId, mailbox, swap(group));
   const now = get();
-  const localOf = new Map(rebound.map(([old, uid]) => [_targetId({ accountId, mailbox, uid: old }), uid]));
   useMailStore.setState({
     archivedEmailIds: swapKeyed(now.archivedEmailIds),
     savedEmailIds: swapKeyed(now.savedEmailIds),
     localEmails: now.localEmails.map((e) => {
-      const uid = localOf.get(_rowId(e, now));
-      return uid == null ? e : { ...e, uid, serverDeleted: false };
+      const uid = newOf.get(_rowId(e, now));
+      if (uid == null) return e;
+      const { _nativeIdentity, _nativeExpectedIdentity, ...unbound } = e;
+      return { ...unbound, uid, serverDeleted: false };
     }),
   });
   _refreshAfterFlagChange(useMailStore);
@@ -1414,7 +2231,7 @@ export async function stampVaultEntry(accountId, mailbox, uid, extra) {
     //
     // Only for a message the vault actually holds: writing an entry for one it
     // does not would put a row on screen with nothing behind it.
-    const { useMailStore } = await import('../../stores/mailStore');
+    const { useMailStore } = await import('./boundStore');
     const state = useMailStore.getState();
     if (!state.archivedEmailIds?.has(vaultKey(accountId, mailbox, uid))) return false;
     // The row of THIS message: found by where it lives, never by its bare uid.
@@ -1526,7 +2343,7 @@ export async function applyServerRemoval(uid, {
   accountId, mailbox, isUnified = false, skipRefresh = false, clearSelection = true,
   deletedByUs = false, counted = false,
 } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   // The server copy is gone now, not just hidden (_hideDeleted counted then).
   viewCountsStale();
@@ -1663,15 +2480,10 @@ export async function applyServerRemoval(uid, {
     );
   }
 
-  // Saving the sidecar is another await. The user may switch views while it
-  // runs, so validate the destination again before a reload can repaint the
-  // newly active mailbox.
-  const current = get();
-  if (!skipRefresh && !isUnified
-    && current.activeAccountId === accountId && current.activeMailbox === mailbox
-    && current.activeMailbox !== 'UNIFIED' && !current.mailboxScope) {
-    current.loadEmails();
-  }
+  // No reload here. The row, the count, the uid set and the header cache all
+  // took the removal above; a reload re-listed the newest page and dropped
+  // every row paged in below it (a long Graph list went back to one page on
+  // each delete). A delete that FAILED has its row put back (_reinsertRestored).
 }
 
 
@@ -1701,14 +2513,14 @@ function _flagRow(row, map) {
 export async function _setFlagOnServer(account, accountId, mailbox, uid, flags, action, row = null) {
   if (isGraphAccount(account)) {
     // The row's own `_graphId` first (cacheManager's ladder), then the map.
-    const graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row, token: account.oauth2AccessToken });
+    const graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row, account });
     if (!graphId) {
       console.warn('[setFlagOnServer] No Graph message ID for UID', uid);
       return;
     }
     const on = action === 'add';
-    if (flags.includes('\\Seen')) await api.graphSetRead(account.oauth2AccessToken, graphId, on);
-    if (flags.includes('\\Flagged')) await api.graphSetFlagged(account.oauth2AccessToken, graphId, on);
+    if (flags.includes('\\Seen')) await api.graphSetRead(account, graphId, on);
+    if (flags.includes('\\Flagged')) await api.graphSetFlagged(account, graphId, on);
     const rest = flags.filter(f => f !== '\\Seen' && f !== '\\Flagged');
     if (rest.length) console.log('[setFlagOnServer] Graph has no equivalent for', rest);
     return;
@@ -1790,7 +2602,9 @@ async function _persistVaultFlags(useMailStore, accountId, mailbox, uids, flag, 
     }
     if (!changes.length) return;
     const accountEmail = s.accounts?.find(a => a.id === accountId)?.email || null;
-    await api.vaultApplyFlags(accountId, mailbox, accountEmail, changes);
+    // Chained per folder, reserved now: a change and its undo write the same
+    // vault files, and the undo's must not land first.
+    await _chainOn(_vaultTails, [`${accountId}|${mailbox}`], () => api.vaultApplyFlags(accountId, mailbox, accountEmail, changes));
     // The index the views count from is patched with the vault copy, and the
     // count asked for at the repaint may have run before this landed.
     viewCountsStale();
@@ -1833,7 +2647,7 @@ export function applySeenLocally(useMailStore, { accountId, mailbox, uid, read, 
   // The badge moves by one, from the state the row had (unreadCounts); a list
   // that is the whole INBOX recounts over it in the refresh below.
   const prior = resolvePool(s).find(matches);
-  if (prior && !!prior.flags?.includes('\\Seen') !== read) shiftInbox([{ accountId, mailbox, row: prior }], read ? -1 : 1);
+  if (prior && !!prior.flags?.includes('\\Seen') !== read) void shiftInbox([{ accountId, mailbox, row: prior }], read ? -1 : 1, 'changedReadState');
   _refreshAfterFlagChange(useMailStore);
   _persistVaultSeen(useMailStore, accountId, mailbox, [uid], read);
 }
@@ -1842,7 +2656,7 @@ export function applySeenLocally(useMailStore, { accountId, mailbox, uid, read, 
 // ── markEmailReadStatus workflow ──
 
 export async function markEmailReadStatus(uid, read) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const state = get();
@@ -1879,7 +2693,7 @@ export async function markEmailReadStatus(uid, read) {
     // close button). Nothing reopens it either: the auto mark-as-read runs on
     // open, not on a flag write, so the message stays open and unread.
   } catch (error) {
-    useMailStore.setState({ error: tr('svc.messageMutations.couldChangeReadStatusServer', { error: error.message }) });
+    useMailStore.setState({ error: tr('svc.messageMutations.couldChangeReadStatusServer', { error: tErr(error) }) });
   }
 }
 
@@ -1887,7 +2701,7 @@ export async function markEmailReadStatus(uid, read) {
 // ── exportEmail workflow ──
 
 export async function exportEmail(uid, subject) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const state = get();
@@ -1902,19 +2716,168 @@ export async function exportEmail(uid, subject) {
 
 // ── the one flag workflow (read state, the star, \Answered, $Forwarded) ──
 
+// Graph has no batch flag write: each message is its own request, this many
+// at a time.
+const GRAPH_FLAG_CONCURRENCY = 4;
+
+async function _eachBounded(items, limit, run) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      await run(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+// The three halves of a flag change that reach the daemon, each chained per
+// (account, folder) so a change and its undo land in the order asked, while a
+// long bulk tail in one folder never holds up a single toggle in another:
+// - `_flagTails`: the server writes.
+// - `_journalTails`: the journal writes. Replay sends the oldest entry first,
+//   so the undo's entry must be written after the change's.
+// - `_vaultTails`: the vault writes, so the undo's never lands under the
+//   change's.
+// A slot is reserved synchronously, before the call's first await, so an undo
+// pressed while the change is still writing always queues behind it.
+const _flagTails = new Map();
+const _journalTails = new Map();
+const _vaultTails = new Map();
+
+// Run `run` once every earlier link of `folderKeys` in `tails` has settled
+// (resolved or failed: one failure never stalls the folder). With nothing
+// ahead it starts at once, synchronously, as an unchained call would.
+function _startNow(run) {
+  try {
+    return Promise.resolve(run());
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
+function _chainOn(tails, folderKeys, run) {
+  const ahead = folderKeys.map(k => tails.get(k)).filter(Boolean);
+  const link = ahead.length ? Promise.all(ahead).then(run) : _startNow(run);
+  const settled = link.catch(() => {});
+  for (const k of folderKeys) tails.set(k, settled);
+  settled.then(() => {
+    for (const k of folderKeys) if (tails.get(k) === settled) tails.delete(k);
+  });
+  return link;
+}
+
+const _chainFlagTail = (folderKeys, run) => _chainOn(_flagTails, folderKeys, run);
+
+/**
+ * Forget every chain, for tests only: a case that parks a daemon write for
+ * ever would otherwise hold every later case's writes to that folder.
+ */
+export function _resetFlagChains() {
+  _flagTails.clear();
+  _journalTails.clear();
+  _vaultTails.clear();
+}
+
+/** Resolves once every flag server half (and vault and journal write) started so far has finished. */
+export async function flagTailsSettled() {
+  // A server half waits on its journal write, so one pass can miss nothing
+  // started before this call; loop in case a settled link started another.
+  while (_flagTails.size || _journalTails.size || _vaultTails.size) {
+    await Promise.all([..._flagTails.values(), ..._journalTails.values(), ..._vaultTails.values()]);
+  }
+}
+
+// Send each group's flag change; clear what landed from the journal. Never
+// throws: resolves to the groups that did not land, `{ count, error, journalled }`.
+// Offline nothing is sent: the journal entries are replayOps' to finish.
+async function _sendFlagGroups(groups) {
+  const failed = [];
+  for (const g of groups) {
+    if (!useConnectivityStore.getState().online) continue;
+    const { account, accountId, mailbox, uids, rows, arg } = g;
+    if (g.graph) {
+      const landedAt = new Set();
+      let error = null;
+      let misses = 0;
+      await _eachBounded(uids, GRAPH_FLAG_CONCURRENCY, async (uid, i) => {
+        try {
+          await _setFlagOnServer(account, accountId, mailbox, uid, arg.flags, arg.action, rows[i]);
+          landedAt.add(i);
+        } catch (e) {
+          console.error(`[applyFlag] Graph ${arg.flags} ${arg.action} failed for ${accountId}/${mailbox}/${uid}, left in the journal:`, e);
+          error ??= e;
+          misses++;
+        }
+      });
+      const landed = uids.filter((_, i) => landedAt.has(i));
+      if (landed.length) await db.clearOps({ id: g.journalId, op: 'flag', accountId, mailbox, uids: landed, arg });
+      if (misses) failed.push({ count: misses, error, journalled: g.journalled });
+      continue;
+    }
+    try {
+      let answered = uids;
+      if (uids.length === 1) {
+        await _setFlagOnServer(account, accountId, mailbox, uids[0], arg.flags, arg.action, rows[0]);
+      } else {
+        const res = await api.updateEmailFlagsBatch(account, uids, arg.flags, arg.action, mailbox);
+        if (res && res.success === false) throw new Error(res.error || 'flag batch refused');
+        // `done` and `skipped` (import-range, never sent) are answered; a uid
+        // in neither stays owed, and is said as not changed yet.
+        if (Array.isArray(res?.done)) answered = [...res.done, ...(res.skipped || [])];
+      }
+      if (answered.length) await db.clearOps({ id: g.journalId, op: 'flag', accountId, mailbox, uids: answered, arg });
+      const said = new Set(answered.map(Number));
+      const owed = uids.filter(uid => !said.has(Number(uid)));
+      if (owed.length) {
+        console.warn(`[applyFlag] ${arg.flags} ${arg.action}: ${owed.length} of ${uids.length} not confirmed for ${accountId}/${mailbox}, left in the journal`);
+        failed.push({ count: owed.length, error: new Error('errors.flagNotConfirmed'), journalled: g.journalled });
+      }
+    } catch (e) {
+      console.error(`[applyFlag] ${arg.flags} ${arg.action} failed for ${accountId}/${mailbox} (${uids.length}), left in the journal:`, e);
+      failed.push({ count: uids.length, error: e, journalled: g.journalled });
+    }
+  }
+  return failed;
+}
+
+// One line for every flag write that did not land. A journalled one is still
+// owed and replayOps keeps sending it, so it is a warning, not a failure.
+function _reportFlagFailures(useMailStore, failed) {
+  if (!failed.length) return;
+  const { error } = failed[0];
+  if (failed.every(f => f.journalled)) {
+    const count = failed.reduce((n, f) => n + f.count, 0);
+    const why = String(tErr(error)).trim().replace(/[.。]+$/u, '');
+    const message = tr('svc.messageMutations.flagNotYet', { count, error: why });
+    useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+    return;
+  }
+  useMailStore.setState({ error: tr('svc.messageMutations.couldChangeFlagServer', { error: tErr(error) }) });
+}
+
 /**
  * Land one flag change for `targets` everywhere it renders, in the vault, in
  * the journal and on the server — in that order.
  *
  * Rows first because the user is watching them; the journal before the server,
  * because a reload between the two must not lose the intent; the server last,
- * and one message at a time.
+ * one journal entry and one write per (account, folder): a batch `UID STORE`
+ * on IMAP, at most four requests in flight on Graph (no batch there). An
+ * import-range uid (a local-only mbox import) is left out of both.
  *
  * Offline (the connectivity store's verdict) the journal entry is left in
  * place and the round-trip skipped — replayOps sends it once the link is back.
  * A server failure leaves the entry too: only success clears it, for the same
- * reason. Graph accounts are the exception at both ends — replayOps cannot
- * replay one, so those go straight out and are never journalled.
+ * reason, and says once that MailVault keeps trying. A Graph entry carries
+ * `graph: true`, which is how replayOps knows to send it through Graph.
+ *
+ * A change settles once the rows are painted and the journal is written; the
+ * vault write and the server half run behind it, and a server failure is still
+ * said in the error banner. Journal, vault and server writes of one folder each
+ * run one at a time, in order (flagTailsSettled), so a change and its undo
+ * cannot land in the wrong order anywhere, and a single toggle never waits on
+ * another call's bulk server half.
  *
  * `targets` are already-resolved locations: [{ account, accountId, mailbox, uid }].
  * A target with `named: true` names its folder from the vault itself (a Notes
@@ -1924,14 +2887,14 @@ export async function exportEmail(uid, subject) {
  * flags the user sets deliberately, and only over the rows this call actually
  * changes. The reverse itself passes false, or Cmd+Z would ping-pong.
  * `detachTail` is for a mark nobody asked for (the auto mark-read on open): the
- * call settles once the rows are painted, and the vault write, the journal, the
- * token check, the server and the journal clear run as a detached task behind
+ * call settles once the rows are painted, and the vault write, the journal,
+ * the server and the journal clear run as a detached task behind
  * it, off the click path that is waiting to show a body. Nothing in that task
  * raises into the caller or into the error banner: a failure is logged, and the
  * journal entry it leaves behind is what finishes the change (replayOps).
  */
 export async function applyFlagToTargets(targets, flag, on, { undoable = true, detachTail = false } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   if (_restoreInFlight || _restoredUids.size) {
@@ -1977,7 +2940,7 @@ export async function applyFlagToTargets(targets, flag, on, { undoable = true, d
     const moved = changed
       .map(t => ({ accountId: t.accountId, mailbox: t.mailbox, row: priorRows.get(`${t.accountId}-${t.mailbox}-${t.uid}`) }))
       .filter(e => e.row);
-    shiftInbox(moved, on ? -1 : 1);
+    void shiftInbox(moved, on ? -1 : 1, 'changedReadState');
   }
   _refreshAfterFlagChange(useMailStore);
 
@@ -2011,6 +2974,10 @@ export async function applyFlagToTargets(targets, flag, on, { undoable = true, d
     }
 
     const action = on ? 'add' : 'remove';
+    // The server half, one journal entry and one write per (account, folder):
+    // a bulk mark of 284 rows used to be 284 entries, 284 round trips and 284
+    // clears, serial, with the click waiting on all of them.
+    const groups = new Map();
     for (const t of targets) {
       // A vault-only row has no server copy, and its uid is a pseudo-uid the
       // server would refuse — journalling it files an op that can never be
@@ -2023,36 +2990,59 @@ export async function applyFlagToTargets(targets, flag, on, { undoable = true, d
       // has lost, an Insights note).
       if (t.serverless || t.emailObj?.source === 'local-only' || t.emailObj?._localStaged
         || isLocalMailbox(state.localFolders, t.accountId, t.mailbox)) continue;
-      if (isGraphAccount(t.account)) {
-        // A mark nobody asked for has nothing to say to the user, and offline
-        // there is no point trying: the next open of the message tries again.
-        if (detachTail && !useConnectivityStore.getState().online) {
-          console.warn('[applyFlag] Offline: the Graph %s for %s/%s/%s is not sent', flag, t.accountId, t.mailbox, t.uid);
-          continue;
-        }
-        try {
-          // The id the caller already resolved rides on the row, so the write
-          // does not look it up (and relist the folder) a second time.
-          const row = t.graphId ? { ...t.emailObj, _graphId: t.graphId } : t.emailObj;
-          await _setFlagOnServer(await ensureFreshToken(t.account), t.accountId, t.mailbox, t.uid, [flag], action, row);
-        } catch (e) {
-          // The one branch with no journal behind it — replayOps cannot replay a
-          // Graph op — so a failure here is the end of the road and has to say so.
-          console.error('[applyFlag] Graph write failed:', e);
-          if (!detachTail) useMailStore.setState({ error: tr('svc.messageMutations.couldChangeFlagServer', { error: e.message }) });
-        }
+      const graph = isGraphAccount(t.account);
+      // An import-range uid: a local-only mbox import re-filed into a server
+      // folder after a Graph to IMAP switch. No server holds it, and Outlook
+      // answers BAD for the whole set it is in. Its vault copy is the change.
+      if (!graph && isImportUid(t.uid)) {
+        console.log('[applyFlag] %s/%s/%s is a local-only import: vault only', t.accountId, t.mailbox, t.uid);
         continue;
       }
-      await db.queueOp({ op: 'flag', accountId: t.accountId, mailbox: t.mailbox, uids: [t.uid], arg: { flags: [flag], action } });
-      if (!useConnectivityStore.getState().online) continue;   // replayOps finishes it
-      try {
-        const account = await ensureFreshToken(t.account);
-        await _setFlagOnServer(account, t.accountId, t.mailbox, t.uid, [flag], action, t.emailObj);
-        await db.clearOps({ op: 'flag', accountId: t.accountId, mailbox: t.mailbox, uids: [t.uid], arg: { flags: [flag], action } });
-      } catch (e) {
-        console.error(`[applyFlag] ${flag} ${action} failed for ${t.accountId}/${t.mailbox}/${t.uid} — left in the journal:`, e);
+      const k = `${t.accountId}|${t.mailbox}`;
+      if (!groups.has(k)) {
+        groups.set(k, {
+          account: t.account, accountId: t.accountId, mailbox: t.mailbox, graph, uids: [], rows: [],
+          // `graph` is part of the entry's identity: replayOps sends it through
+          // the Graph write, and never mistakes it for an IMAP one.
+          arg: graph ? { flags: [flag], action, graph: true } : { flags: [flag], action },
+        });
       }
+      const g = groups.get(k);
+      g.uids.push(t.uid);
+      // The id the caller already resolved rides on the row, so the Graph
+      // write does not look it up (and relist the folder) a second time.
+      g.rows.push(t.graphId ? { ...t.emailObj, _graphId: t.graphId } : t.emailObj);
     }
+    if (!groups.size) return;
+
+    // Both slots are reserved here, before the first await, so an undo
+    // pressed while this change is still journalling queues behind it.
+    //
+    // The journal before the server: a reload between the two must not lose
+    // the intent, and only success clears it (replayOps sends whatever is
+    // left, offline or refused). Journal writes of one folder run one at a
+    // time, in order: replay sends the oldest entry first.
+    const keys = [...groups.keys()];
+    const journalled = _chainOn(_journalTails, keys, async () => {
+      for (const g of groups.values()) {
+        // The id names this entry to its clear: a later change with the same
+        // arg is another entry, and must keep its uids.
+        g.journalId = await db.queueOp({ op: 'flag', accountId: g.accountId, mailbox: g.mailbox, uids: g.uids, arg: g.arg });
+        g.journalled = g.journalId != null;
+      }
+    });
+    // One server half per folder at a time, in the order they were asked for:
+    // a change still in flight and its undo must not race to the server.
+    const tail = _chainFlagTail(keys, async () => {
+      await journalled;
+      return _sendFlagGroups([...groups.values()]);
+    });
+    const report = (failed) => { if (!detachTail) _reportFlagFailures(useMailStore, failed); };
+    // The call settles once its rows are painted and its journal written; the
+    // server half runs behind it and reports into the error banner. A single
+    // toggle too: it must not wait on another call's bulk tail in its folder.
+    tail.then(report).catch(e => console.warn('[applyFlag] server half failed:', e));
+    await journalled;
   };
 
   if (!detachTail) return finish();
@@ -2079,7 +3069,7 @@ export async function applyFlagToTargets(targets, flag, on, { undoable = true, d
  * unified list's does, is the real fix for that ambiguity.
  */
 export async function applyFlagToKeys(keys, flag, on, opts) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   if (_restoreInFlight || _restoredUids.size) keys = await _keysAfterUndo(get, keys);
   const state = get();
@@ -2092,7 +3082,13 @@ export async function applyFlagToKeys(keys, flag, on, opts) {
       console.warn('[applyFlag] skipped a row that names no account:', key);
       continue;
     }
-    targets.push({ key, ...ctx });
+    // A message whose row is not loaded (the bulk modal ticks a folder's whole
+    // cache) has no row to prove its folder to the vault write, and its key
+    // does: a full key names the folder, and a bare uid names the folder on
+    // screen (a merged Sent copy is always keyed in full, so it is never one).
+    // The server write goes to the same place.
+    const named = !ctx.emailObj && (!!_parseSelKey(key).mailbox || !spansMailboxes(state));
+    targets.push({ key, ...ctx, ...(named ? { named: true } : {}) });
   }
 
   // Same hold as applySeenLocally's: these rows stop matching the unread
@@ -2106,7 +3102,7 @@ export async function applyFlagToKeys(keys, flag, on, opts) {
   // so the selection is only cleared when these keys ARE the selection.
   const selected = state.selectedEmailIds;
   if (keys.length && new Set(keys).size === selected.size && keys.every(k => selected.has(k))) {
-    useMailStore.setState({ selectedEmailIds: new Set() });
+    useMailStore.setState({ selectedEmailIds: new Set(), selectedEmailSnapshots: new Map() });
   }
 
   return applyFlagToTargets(targets, flag, on, opts);
@@ -2116,7 +3112,7 @@ export async function applyFlagToKeys(keys, flag, on, opts) {
 // ── bulk mark read/unread workflow ──
 
 async function _markSelected(read) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const { selectedEmailIds } = useMailStore.getState();
   if (selectedEmailIds.size === 0) return;
   return applyFlagToKeys([...selectedEmailIds], '\\Seen', read);
@@ -2129,7 +3125,7 @@ export const markSelectedAsUnread = () => _markSelected(false);
 // ── star (\Flagged) ──
 
 export async function setSelectedFlagged(on) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const { selectedEmailIds } = useMailStore.getState();
   if (selectedEmailIds.size === 0) return;
   return applyFlagToKeys([...selectedEmailIds], '\\Flagged', on);
@@ -2155,7 +3151,7 @@ export async function setSelectedFlagged(on) {
  * folder, so the two agree on which way this message is going.
  */
 export async function toggleFlagged(key) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const state = useMailStore.getState();
   const sameKey = (e) => String(selectionKey(e, state)) === String(key);
   const row = resolvePool(state).find(sameKey);
@@ -2179,7 +3175,7 @@ export async function toggleFlagged(key) {
 // Not undoable — the user asked to send, not to set a flag.
 async function _flagRepliedTo(replyTo, flag) {
   if (!replyTo || typeof replyTo.uid !== 'number' || replyTo._localStaged || replyTo.source === 'local-only') return;
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const state = useMailStore.getState();
   const loc = resolveEmailLocation(replyTo, state);
   if (!loc) return;
@@ -2241,276 +3237,17 @@ function _resolveKeyContext(key, state, emailMap, { require = true } = {}) {
 
 // ── deleteSelectedFromServer workflow ──
 
-
+// The ticked selection, in one deleteMessages call. Returns `{ deleted }`, the
+// undo records of what reached Trash (or the bin).
 export async function deleteSelectedFromServer() {
-  const { useMailStore } = await import('../../stores/mailStore');
-  const get = () => useMailStore.getState();
-
+  const { useMailStore } = await import('./boundStore');
   // A ticked row an undo put back keeps its selection key through the rewrite
-  // to its new uid (_rekeyRestored), so waiting is all this path needs.
+  // to its new uid (_rekeyRestored), so the selection is read after the wait.
   await _restoreInFlight;
-  const state = get();
-  const { selectedEmailIds } = state;
-  const isUnified = spansMailboxes(state);
-  if (selectedEmailIds.size === 0) return { deleted: [] };
-
-  const keys = Array.from(selectedEmailIds);
-
-  const allEmails = [...(await _searchRows()), ...state.emails, ...state.sentEmails];
-  const emailMap = new Map(allEmails.map(e => [selectionKey(e, state), e]));
-  const contextOf = (key) => _resolveKeyContext(key, state, emailMap);
-
-  // Journal the intent BEFORE anything else, and await it.
-  //
-  // Everything below runs in the webview: reload or quit inside the loop and
-  // this context dies before the remaining commands are sent. The journal is
-  // what lets the next launch finish the job (see replayOps) — but only if it
-  // actually reached disk first, and it is an async IPC racing the very window
-  // it exists to cover.
-  //
-  // So it goes ahead of the optimistic update, not after it. That ordering is
-  // the guarantee: the rows do not disappear until the delete is durable, so
-  // from the moment the app shows the user a completed delete, it is one. The
-  // other order lost the race outright — the row vanished, the app was
-  // reloaded, and the write never landed.
-  //
-  // Graph accounts are skipped: their delete is addressed by a per-session
-  // message id, not a UID, so a journalled uid is not something a later launch
-  // could act on. Nothing is written rather than something unreplayable.
-  const journalGroups = new Map();
-  for (const key of keys) {
-    const { uid, accountId, mailbox, account, emailObj } = contextOf(key);
-    if (!account || isGraphAccount(account)) continue;
-    if (emailObj?.source === 'local-only' || emailObj?._localStaged === true) continue;
-    if (isLocalMailbox(state.localFolders, accountId, mailbox)) continue;
-    const groupKey = `${accountId}|${mailbox}`;
-    if (!journalGroups.has(groupKey)) journalGroups.set(groupKey, { accountId, mailbox, uids: [] });
-    journalGroups.get(groupKey).uids.push(uid);
-  }
-  await Promise.all([...journalGroups.values()].map(
-    (g) => db.queueOp({ op: 'delete', accountId: g.accountId, mailbox: g.mailbox, uids: g.uids }),
-  ));
-
-  // Offline the journal entries ARE the deletes: replayOps sends them when the
-  // link is back, and its completion path prunes the sidecar and stamps
-  // custody. So the rows go (their tombstones hold), but nothing below may
-  // claim a server delete that has not happened.
-  const offline = !useConnectivityStore.getState().online;
-
-  // Remove from the UI immediately — the server/maildir deletes below can take
-  // seconds (pool checkout + one round-trip per email). Live, not `state`: the
-  // journal write above is an await, and a message opened or a row ticked
-  // across it is the user's, not this batch's (_hideDeleted reads live).
-  const hidden = _hideDeleted(useMailStore, keys.map(contextOf), { keys });
-  await pruneSearchResults(keys.map(key => {
-    const { uid, accountId, mailbox } = contextOf(key);
-    return { accountId, mailbox, uid };
-  }));
-
-  const deletedRealUids = new Set();
-  // Server-deleted uids per (account, mailbox), for the header sidecar prune.
-  const prunes = new Map();
-  // Tombstones to lift once the server delete succeeds AND the message still
-  // has a surviving local (archived) copy on disk — those rows must re-render
-  // as "Local only" rather than staying hidden for the rest of the session.
-  // A message with no local copy keeps its tombstone forever (see the
-  // comment on the tombstone block above for why that half is load-bearing).
-  const survivingLocalTombstones = new Set();
-  // Where each deleted message went, so a caller can offer an undo instead of
-  // a SEARCH per uid. Same record shape as deleteEmailFromServer's.
-  const deleted = [];
-  // `accountId|mailbox|uid` for every message the server refused. Their journal
-  // entries survive the clear below — they are the delete now.
-  const stillQueued = new Set();
-
-  const invoke = window.__TAURI__?.core?.invoke;
-
-  for (const key of keys) {
-    try {
-      const { uid: realUid, accountId, mailbox, account: ctxAccount, emailObj, tombstone } = contextOf(key);
-
-      // Local-only messages (e.g. sent emails that never made it to server via
-      // IMAP APPEND) live only in Maildir + local-index. Route them through the
-      // local-delete path — otherwise the IMAP/Graph delete either errors or
-      // no-ops on the pseudo-UID and the entry re-hydrates on next loadEmails.
-      // A vault-only folder's message too: into the deleted bin, no server.
-      const isLocalOnly = emailObj?.source === 'local-only' || emailObj?._localStaged === true
-        || isLocalMailbox(state.localFolders, accountId, mailbox);
-      if (isLocalOnly) {
-        if (invoke) {
-          try {
-            await _deleteLocalOnly({ accountId, mailbox, uid: realUid });
-            await send('local_index_remove', { accountId, mailbox, uid: realUid });
-            console.log(`[deleteSelectedFromServer] Local-only delete: UID ${realUid} (${accountId}/${mailbox})`);
-          } catch (err) {
-            console.warn(`[deleteSelectedFromServer] Local-only delete failed for UID ${realUid}:`, err);
-          }
-        }
-        deletedRealUids.add(realUid);
-        continue;
-      }
-
-      // The row is already hidden by its tombstone; the journal entry carries
-      // the rest. Nothing below this line may run — the prune, the custody
-      // stamp and the clear all assert a delete that has not happened yet.
-      if (offline) {
-        console.log(`[deleteSelectedFromServer] offline — UID ${realUid} journalled, replayOps will finish it`);
-        continue;
-      }
-
-      const account = await ensureFreshToken(ctxAccount);
-
-      if (isGraphAccount(account)) {
-        // Not "skipping" — a Graph id we cannot establish means the delete did
-        // not happen, and falling through to `deletedRealUids.add()` below
-        // reported it as done: the row went away, the sidecar was pruned, and
-        // the message sat on the server until the next reload put it back.
-        // Throw into the catch, which lifts the tombstone and lets the
-        // reconcile restore the row — the same contract as any failed delete.
-        const graphId = await resolveGraphMessageId(accountId, mailbox, realUid, {
-          row: emailObj, token: account.oauth2AccessToken,
-        });
-        if (!graphId) throw new Error(tr('errors.noGraphIdForUid', { uid: realUid }));
-        await retryOnce(() => api.graphDeleteMessage(account.oauth2AccessToken, graphId, { accountId, mailbox, uid: realUid }), { delayMs: SERVER_RETRY_MS });
-      } else {
-        const res = await retryOnce(() => api.deleteEmail(account, realUid, mailbox), { delayMs: SERVER_RETRY_MS });
-        const shown = hidden.removed.find(r => _targetId(r) === tombstone);
-        deleted.push({
-          account, accountId, mailbox, uid: realUid,
-          trash: res?.trash ?? null, trashUid: res?.trashUid ?? null,
-          binId: res?.binId ?? null,
-          messageId: emailObj?.messageId ?? null,
-          row: shown?.row ?? null, view: shown?.view ?? null,
-        });
-      }
-      deletedRealUids.add(realUid);
-      const groupKey = `${accountId}|${mailbox}`;
-      if (!prunes.has(groupKey)) prunes.set(groupKey, { accountId, mailbox, uids: [] });
-      prunes.get(groupKey).uids.push(realUid);
-      if (!isUnified && get().archivedEmailIds.has(vaultKey(accountId, mailbox, realUid))) {
-        survivingLocalTombstones.add(tombstone);
-      }
-      // Same durable stamp the single delete writes — a surviving vault copy is
-      // gold because WE removed the server copy, never because a uid set is
-      // missing it. See stores/slices/custody.js.
-      await markServerDeleted(accountId, mailbox, realUid);
-    } catch (e) {
-      console.error(`Failed to delete email ${key}:`, e);
-      const { uid: failedUid, accountId: failedAccountId, mailbox: failedMailbox, account: failedAccount, emailObj: failedRow, tombstone } = contextOf(key);
-      const wasLocalOnly = failedRow?.source === 'local-only' || failedRow?._localStaged === true;
-      // Same bargain as the single-row path: where a journal entry exists the
-      // row stays gone and replayOps owns the retry. Where one does not
-      // (Graph, local-only) the tombstone comes off and the reconcile below
-      // restores the row.
-      if (failedAccount && !isGraphAccount(failedAccount) && !wasLocalOnly) {
-        db.noteOpFailure({ op: 'delete', accountId: failedAccountId, mailbox: failedMailbox, uid: failedUid }, String(e?.message || e));
-        stillQueued.add(`${failedAccountId}|${failedMailbox}|${failedUid}`);
-        continue;
-      }
-      _reinsertRestored(useMailStore, hidden.removed.filter(r => _targetId(r) === tombstone));
-      const ts = new Set(get().deleteTombstones);
-      ts.delete(tombstone);
-      useMailStore.setState({ deleteTombstones: ts });
-    }
-  }
-
-  // Every uid above has now been attempted — the loop's own catch is what makes
-  // that true even for the ones that failed. Clearing the whole batch (rather
-  // than a uid at a time) keeps this to one small write instead of one per
-  // message, and the only thing it gives up is that a crash mid-loop replays a
-  // few already-deleted uids at launch, which the replay is written to shrug off.
-  //
-  // Offline nothing was attempted, so nothing may be cleared: the entries are
-  // the whole delete until replayOps sends them.
-  if (!offline) {
-    await Promise.all([...journalGroups.values()].map((g) => {
-      // Minus whatever the server refused: those entries ARE the delete now,
-      // and clearing them would drop a confirmed delete whose row is already
-      // gone from the list.
-      const landed = g.uids.filter((uid) => !stillQueued.has(`${g.accountId}|${g.mailbox}|${uid}`));
-      return landed.length
-        ? db.clearOps({ op: 'delete', accountId: g.accountId, mailbox: g.mailbox, uids: landed, arg: {} })
-        : null;
-    }));
-  }
-
-  // Prune the header sidecar for the rows just deleted.
-  //
-  // loadEmails() below cannot do this for us: it derives `removedUids` by
-  // diffing the emails it had before against what the server returns, and the
-  // optimistic update above already stripped these uids from `state.emails` —
-  // so they are absent from both sides and never register as newly-gone. Left
-  // unpruned, the session tombstone is the only thing hiding the row, and a
-  // reload (which wipes tombstones — they are store state) repaints a message
-  // that is gone from the server. deleteEmailFromServer has always pruned like
-  // this for the single-row path; the bulk paths never did, which is why
-  // deleting one row and deleting a selection behaved differently on reload.
-  // Pin the identity: these uids were collected against the account/mailbox
-  // that was active when the loop started, but the per-message server deletes
-  // above take seconds and the user can switch view inside that window.
-  //
-  // Two halves, and BOTH matter:
-  //   - the KEY and the uids always come from `state`, never from live state.
-  //     Pruning the mailbox that happens to be on screen now, with uids from
-  //     the one we deleted from, makes a row disappear from a mailbox nobody
-  //     touched — uids are unique per mailbox, not globally.
-  //   - the prune still runs when the view HAS moved; only the count is
-  //     dropped (a null total leaves the stored one untouched). Skipping the prune outright was the
-  //     first fix and it was wrong: by the comment above, loadEmails() cannot
-  //     reconcile this later — the uid is absent from both sides of its diff —
-  //     so the sidecar keeps the header forever, the session tombstone is the
-  //     only thing hiding the row, and the next reload repaints a message that
-  //     is gone from the server. Deleting and then switching account made a
-  //     delete permanently fail to stick.
-  //
-  // Every folder the batch touched, in every view shape. All Inboxes and a
-  // branch listing skipped this once, and their rows came straight back from
-  // the header cache the next loadUnifiedInbox read — hidden only by a session
-  // tombstone, which an undo then lifted.
-  const viewUnmoved = get().activeAccountId === state.activeAccountId && get().activeMailbox === state.activeMailbox;
-  for (const g of prunes.values()) {
-    // The count only for the single folder on screen: a spanning view's total
-    // is its own, never one folder's.
-    const ownFolder = !isUnified && viewUnmoved && g.accountId === state.activeAccountId && g.mailbox === state.activeMailbox;
-    // Same reasoning as the sidecar prune, for the in-memory uid set: these
-    // uids are gone from the server and nothing downstream will take them out
-    // (see withoutUids).
-    if (ownFolder) useMailStore.setState({ serverUids: withoutUids(get().serverUids, new Set(g.uids)) });
-    // Rows are never written — the cache holds them already, and the list
-    // would serialise the whole mailbox for a prune.
-    await db.saveEmailHeaders(g.accountId, g.mailbox, [], ownFolder ? get().totalEmails : null, { removedUids: g.uids });
-  }
-
-  // Reconcile with the server: prunes the header cache and restores any email
-  // whose delete failed (resilient over silently wrong).
-  if (!isUnified) {
-    await get().loadEmails();
-
-    // Lift tombstones for messages whose local archive survived the server
-    // delete, now that loadEmails() has refreshed serverUids (and
-    // archivedEmailIds/localEmails, unchanged but re-confirmed) — lifting
-    // any earlier risks a brief flash as "still on server" before the next
-    // refresh corrects it.
-    if (survivingLocalTombstones.size > 0) {
-      const ts = new Set(get().deleteTombstones);
-      for (const t of survivingLocalTombstones) ts.delete(t);
-      // The vault rows in memory were read before the delete, so they still say
-      // "also on the server". The index on disk is already stamped; carry the
-      // same fact into this paint rather than waiting for a cold read that only
-      // happens when localEmails is empty.
-      const survived = new Set([...survivingLocalTombstones].map(t => Number(t.split('|')[2])));
-      useMailStore.setState({
-        deleteTombstones: ts,
-        localEmails: get().localEmails.map(e => (survived.has(Number(e.uid)) ? { ...e, serverDeleted: true } : e)),
-      });
-      get().updateSortedEmails();
-    }
-  }
-
-  // One slot for the whole batch.
-  await setDeleteUndo(deleted);
-
-  return { deleted };
+  const keys = Array.from(useMailStore.getState().selectedEmailIds);
+  if (keys.length === 0) return { deleted: [] };
+  const { outcomes } = await deleteMessages(keys.map(key => ({ key })));
+  return { deleted: outcomes };
 }
 
 
@@ -2526,271 +3263,536 @@ export async function deleteSelectedFromServer() {
 // the server is data loss the user never asked for; leaving a stale local copy
 // is merely untidy, and the next reconcile fixes it.
 
-export async function purgeEverywhere(keys, { onProgress } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
-  const get = () => useMailStore.getState();
+// Capture before even the store import/Undo wait can yield. Callers holding a
+// reader row pass its captured Scope; a selection uses its retained companion.
+export function purgeEverywhere(keys, opts = {}) {
+  const state = nativePurgeStore.getState();
+  const scope = opts.scope || captureBulkScope(keys, state, opts.rows);
+  return _nativePurge(scope, opts);
+}
 
-  if (_restoreInFlight || _restoredUids.size) keys = await _keysAfterUndo(get, keys);
-  const state = get();
-  const isUnified = spansMailboxes(state);
-  if (!keys?.length) return { deleted: 0, failed: 0, queuedBackup: 0, needsResync: 0 };
+// The native manager runs one operation at a time and throws for a second.
+// A delete clicked while another is on the wire has already left the list; it
+// queues here instead of throwing, so its row neither comes back nor rejects.
+let _purgeTail = Promise.resolve();
+function _purgeInTurn(run) {
+  const turn = _purgeTail.then(run);
+  _purgeTail = turn.catch(() => {});
+  return turn;
+}
 
-  // A purge destroys every copy — nothing here can be undone, and a stale
-  // "Moved 3 to Trash" left in the slot would offer to restore messages this
-  // call is about to erase.
-  get().clearUndo();
-
-  // Includes localEmails (unlike deleteSelectedFromServer's emailMap) because
-  // that's where a genuinely local-only row actually lives. localEmails goes
-  // FIRST: `new Map(...)` keeps the last entry on a uid collision, and a
-  // still-server-side archived row is a normal case in both `emails` and
-  // `localEmails` at once (the local archive read can land before the server
-  // window fills in). Provenance below already settles which *source* a uid
-  // has — it's looked up by (accountId, mailbox, uid), not read off whichever
-  // object wins this collision — but `_localStaged` is still read straight off
-  // the winning object. Emails/sentEmails must win the collision so a stale
-  // `_localStaged` duplicate sitting in `localEmails` can never masquerade as
-  // the server-backed row's verdict.
-  const allEmails = [...(await _searchRows()), ...state.localEmails, ...state.emails, ...state.sentEmails];
-  const emailMap = new Map(allEmails.map(e => [selectionKey(e, state), e]));
-
-  const contexts = keys.map(key => _resolveKeyContext(key, state, emailMap));
-
-  // Local-only is a claim about provenance, so prove it from provenance.
-  // `source` on a store object is derived from `serverUids`, which is
-  // window-derived on three load paths and empty during a restore paint — so
-  // "absent from it" means "not seen yet", never "not on the server". Getting
-  // this wrong in the local-only direction skips the server delete and destroys
-  // both local copies of a message the server still has.
-  // `'local'` in the index means archived FROM a server. Only `local_sent` /
-  // `local_draft` were created here. Anything unproven gets a server delete
-  // attempt, which is harmless when the UID is already gone: the permanent path
-  // is STORE \Deleted + UID EXPUNGE and no-ops.
-  const LOCALLY_CREATED = new Set(['local_sent', 'local_draft']);
-
-  // Read provenance once per distinct (accountId, mailbox) pair in the target
-  // set — this runs over bulk selections of thousands of uids, not once each.
-  const groupKey = (accountId, mailbox) => JSON.stringify([accountId, mailbox]);
-  const distinctGroups = new Map();
-  for (const c of contexts) distinctGroups.set(groupKey(c.accountId, c.mailbox), { accountId: c.accountId, mailbox: c.mailbox });
-  const provenanceByGroup = new Map(
-    await Promise.all([...distinctGroups.entries()].map(async ([gk, { accountId, mailbox }]) =>
-      [gk, await db.getLocalIndexProvenance(accountId, mailbox)]
-    ))
-  );
-
-  const targets = contexts.map(({ uid, accountId, mailbox, account, emailObj, tombstone }) => {
-    // `_localStaged` is sufficient proof on its own — the compose optimistic
-    // entry has no index row yet.
-    const provenance = provenanceByGroup.get(groupKey(accountId, mailbox))?.get(uid);
-    const localOnly = emailObj?._localStaged === true || LOCALLY_CREATED.has(provenance);
-    // `row` rides along for Graph: it carries `_graphId`, the only id stamped
-    // from the same listing that assigned this uid its position.
-    return { uid, accountId, mailbox, account, localOnly, tombstone, row: emailObj };
-  // A vault-only folder's message is refused: its vault copy is the only one,
-  // and a purge removes it with no deleted-bin copy kept. Delete is its way out.
-  }).filter(t => (t.account || t.localOnly) && !isLocalMailbox(state.localFolders, t.accountId, t.mailbox));
-
-  // Optimistic removal, same shape as deleteSelectedFromServer — the deletes
-  // below take seconds (now including a STATUS round trip) and the list must
-  // not sit there looking untouched. Must run before the UIDVALIDITY guard,
-  // not after: the guard is a network call and `state` here is a snapshot —
-  // running the guard first would widen the window in which a row the store
-  // gains mid-purge gets clobbered by the `emails: state.emails.filter(...)`
-  // write below.
-  // Live, not `state` — the provenance reads above are awaited, and a tick or
-  // a reader opened across them is not this purge's to drop.
-  _hideDeleted(useMailStore, targets, { keys });
-  await pruneSearchResults(targets.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid })));
-
-  // ── UIDVALIDITY guard ──
-  // Neither the vault nor the custody store carries a UIDVALIDITY stamp. After
-  // a server-side UID reissue (the change-server flow, or one the server
-  // initiates on its own), a uid this mailbox holds for a SERVER delete can
-  // now name an unrelated message: `t.uid` at the server-delete call below
-  // would be spent against whatever the server put there instead.
-  // headerMemo.js:131 and syncProbe.js:83 already refuse to trust a UID set
-  // across a reissue; this is the same refusal before a uid gets spent there.
-  //
-  // Only targets headed for a server delete are gated. A proven local-only
-  // target's purge touches local files under the uid it was archived/staged
-  // under — no server round trip, so no server UID space to have been
-  // reissued out from under it; gating it too would make deleting an
-  // offline-composed message a permanent failure for an operation that
-  // touches no server at all. Graph accounts are exempt outright: Graph
-  // deletes address messages by Graph id (resolveGraphMessageId), never by IMAP
-  // uid, so there is no UID space here to poison in the first place.
-  //
-  // One STATUS round trip per (accountId, mailbox) group, not per message.
-  const uvGroups = new Map();
-  for (const t of targets) {
-    if (t.localOnly) continue;
-    const gk = groupKey(t.accountId, t.mailbox);
-    if (!uvGroups.has(gk)) uvGroups.set(gk, { accountId: t.accountId, mailbox: t.mailbox, account: t.account, items: [] });
-    const g = uvGroups.get(gk);
-    g.items.push(t);
-    if (!g.account) g.account = t.account;
+async function _nativePurge(originalScope, { onProgress, panel = originalScope.keys.length > 1 } = {}) {
+  const store = nativePurgeStore;
+  const get = () => store.getState();
+  if (!originalScope.keys.length) return { deleted: 0, failed: 0, queuedBackup: 0, needsResync: 0 };
+  let scope = originalScope;
+  if (_restoreInFlight || _restoredUids.size) {
+    await _restoreInFlight;
+    const keys = originalScope.keys.map(key => keyAfterUndo(get, key, originalScope.accountId, originalScope.mailbox));
+    // A new UID needs its own proven Undo companion. Never transplant the old
+    // generation/provider evidence or repair it from today's visible rows.
+    const unchanged = new Set(keys.filter((key, i) => key === originalScope.keys[i]));
+    const hints = originalScope.targetHints.filter(hint => unchanged.has(hint.uid)
+      || unchanged.has(`${hint.accountId}:${hint.mailbox}:${hint.uid}`));
+    // COPYUID alone never proves a new original, and a current companion
+    // under that UID may belong to an unrelated selected replacement.
+    scope = { ...originalScope, keys, targetHints: hints };
   }
-
-  const untrustedTargets = new Set();
-  let needsResync = 0;
-  await Promise.all([...uvGroups.values()].map(async (g) => {
-    if (isGraphAccount(g.account)) return; // no UID space to poison — trusted without a STATUS call
-    let trusted = false;
+  const { useSearchStore } = await import('../../stores/searchStore');
+  const searchBefore = useSearchStore.getState();
+  const searchRowsBefore = [...(searchBefore.searchResults || [])];
+  get().clearUndo();
+  const sameHint = (row, hint, state) => {
+    const at = resolveEmailLocation(row, state);
+    const actual = at && captureSelectionSnapshot(row, at.accountId, at.mailbox);
+    return actual && originalTargetId({ ...actual, localIdentity: null }) === originalTargetId({ ...hint, localIdentity: null });
+  };
+  // Missing evidence on an archived duplicate is not evidence of a new
+  // message. Known conflicting identity vetoes the bound original.
+  const contradictsHint = (row, hint, state) => {
+    const at = resolveEmailLocation(row, state);
+    const actual = at && captureSelectionSnapshot(row, at.accountId, at.mailbox);
+    // A hint without native identity (a view's or a search's vault hit) is
+    // missing evidence too, not a conflict with the folder row's identity.
+    return actual && ((actual.nativeIdentity && hint.nativeIdentity && originalTargetId(actual.nativeIdentity) !== originalTargetId(hint.nativeIdentity))
+      || (actual.messageIdPresent && hint.messageIdPresent && actual.messageId !== hint.messageId)
+      || (actual.graphId && actual.graphId !== hint.graphId)
+      || (actual.jmapId && actual.jmapId !== hint.jmapId));
+  };
+  const live = get();
+  const pool = resolvePool(live);
+  const rowsById = new Map();
+  for (const row of pool) {
+    const id = _rowId(row, live);
+    if (!rowsById.has(id)) rowsById.set(id, []);
+    rowsById.get(id).push(row);
+  }
+  const hintsById = new Map(scope.targetHints.map(hint => [_targetId(hint), hint]));
+  // The row the user saw, for proving a message with no Message-ID (purgeResync).
+  const seenRow = hint => (rowsById.get(_targetId(hint)) || []).find(row => sameHint(row, hint, live));
+  // Keep offscreen originals eligible; a known replacement under the same
+  // numeric key must not be optimistically hidden.
+  const targets = scope.targetHints.filter(hint => {
+    const rows = rowsById.get(_targetId(hint)) || [];
+    return (!rows.length || rows.some(row => sameHint(row, hint, live)))
+      && !rows.some(row => contradictsHint(row, hint, live));
+  }).map(hint => ({ ...hint, tombstone: _targetId(hint) }));
+  const originalHints = new Set(scope.targetHints.map(originalTargetId));
+  const consumedKeys = scope.keys.filter(key => {
+    const snapshot = live.selectedEmailSnapshots?.get(key);
+    return snapshot && originalHints.has(originalTargetId(snapshot));
+  });
+  // The rows leave the list, and a view's hits, at the click: nothing on
+  // screen waits for a daemon round trip. Then the journal, before anything is
+  // sent, so a quit, a reload or a run that never lands leaves the purge owed
+  // (replayOps retries it, Settings › Unfinished server actions lists it),
+  // never dropped. Graph and vault-only folders are not journalled: replayOps
+  // cannot act on either, so those keep the restore-on-failure contract below.
+  const hidden = _hideDeleted(store, targets, { keys: consumedKeys });
+  await pruneSearchResults(targets.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid })));
+  const journal = _purgeJournal(targets.map(target => hintsById.get(_targetId(target))), live);
+  // Each entry's id names it to its own clear (another purge can share its arg).
+  const journalIds = await Promise.all(journal.map(entry => db.queueOp(entry)));
+  const journalled = new Set(journal.flatMap(entry => entry.uids.map(uid => _targetId({ ...entry, uid }))));
+  // The rows stay hidden through every try. A target the daemon could not
+  // finish (no proof, the server or local step not complete) or a run that
+  // failed outright goes again after QUIET_RETRY's wait, outside the queue
+  // turn so later deletes are not held behind the wait. A refused or skipped
+  // target is the daemon's answer, not a hiccup: it is not retried. Each
+  // outcome is filed under its original hint, the latest try winning.
+  const outcomes = new Map();
+  let result = null;
+  let failure;
+  let runScope = scope;
+  for (let retry = 0; ; retry++) {
+    let operation;
+    failure = undefined;
     try {
-      const account = g.account ? await ensureFreshToken(g.account) : null;
-      const [meta, status] = await Promise.all([
-        db.getEmailHeadersMeta(g.accountId, g.mailbox),
-        account ? api.checkMailboxStatus(account, g.mailbox) : Promise.resolve(null),
-      ]);
-      const cachedUV = meta?.uidValidity;
-      const liveUV = status?.uidValidity;
-      trusted = cachedUV != null && liveUV != null && cachedUV === liveUV;
-    } catch (e) {
-      console.warn(`[purgeEverywhere] UIDVALIDITY check failed for ${g.accountId}/${g.mailbox}:`, e);
+      operation = await _purgeInTurn(async () => {
+        // A quiet retry of the leftovers does not bring the corner panel back.
+        const run = await bulkOperationManager.start({ type: 'delete_everywhere', scope: runScope, panel: panel && !retry,
+          onProgress: op => onProgress?.({ ...op, phase: op.currentPhase }) });
+        // A row cached before native identity existed is refused as "needs resync":
+        // sync its mailbox, re-prove the row and run once more rather than drop the delete.
+        try { return await retryAfterResync(run, runScope, op => onProgress?.({ ...op, phase: op.currentPhase }), panel && !retry, seenRow); }
+        catch (error) { console.warn('[purgeEverywhere] retry after resync failed:', error); return run; }
+      });
+    } catch (error) { failure = error; }
+    for (const outcome of operation?.outcomes || []) outcomes.set(originalTargetId(outcome.hint), outcome.target);
+    const again = failure ? runScope.targetHints
+      : runScope.targetHints.filter(hint => _purgeRetriable(outcomes.get(originalTargetId(hint))));
+    if (operation?.result) result = _mergePurgeResult(result, operation.result, retry ? runScope.targetHints.length : 0);
+    if (!again.length || retry >= QUIET_RETRY.retries) break;
+    await _wait(quietRetryDelay(retry));
+    const ids = new Set(again.map(_targetId));
+    runScope = { ...runScope, targetHints: again, keys: runScope.keys.filter(key => {
+      const p = _parseSelKey(key);
+      return ids.has(_targetId({ accountId: p.accountId || scope.accountId, mailbox: p.accountId ? p.mailbox : scope.mailbox, uid: p.uid }));
+    }) };
+  }
+  const restore = new Set();
+  const replaced = new Set();
+  for (const target of targets) {
+    const outcome = outcomes.get(originalTargetId(hintsById.get(_targetId(target))));
+    // A count, finished frame or empty Active is never row-level evidence. A
+    // target the daemon found already deleted (a row that outlived the first
+    // delete) is the one skipped outcome that is proof: the row stays gone.
+    if (!outcome) restore.add(_targetId(target));
+    else if (outcome.alreadyGone) continue;
+    else if (outcome.refused || outcome.skipped || !outcome.proof
+        || (outcome.proof.kind === 'server' && outcome.server !== 'complete')
+        || (outcome.proof.kind === 'local' && outcome.local !== 'complete')) restore.add(_targetId(target));
+  }
+  const hintsByGroup = new Map();
+  for (const hint of scope.targetHints) {
+    const key = JSON.stringify([hint.accountId, hint.mailbox]);
+    if (!hintsByGroup.has(key)) hintsByGroup.set(key, []);
+    hintsByGroup.get(key).push(hint);
+  }
+  const groups = new Map();
+  for (const group of groupBulkTargets(scope.keys, scope).groups) groups.set(JSON.stringify([group.accountId, group.mailbox]), group);
+  for (const hint of groups.values()) {
+    const [vault, localEmails, meta] = await Promise.all([
+      db.getVaultUidSets(hint.accountId, hint.mailbox).catch(() => null),
+      db.getLocalEmails(hint.accountId, hint.mailbox).catch(() => null),
+      db.getEmailHeadersMeta(hint.accountId, hint.mailbox).catch(() => null),
+    ]);
+    const current = get();
+    setArchivedGroup(hint.accountId, hint.mailbox, vault?.archived ?? null);
+    if (current.activeAccountId === hint.accountId && current.activeMailbox === hint.mailbox) {
+      store.setState({ savedEmailIds: vaultKeys(hint.accountId, hint.mailbox, vault?.saved) ?? current.savedEmailIds,
+        archivedEmailIds: vaultKeys(hint.accountId, hint.mailbox, vault?.archived) ?? current.archivedEmailIds,
+        localEmails: localEmails ?? current.localEmails });
     }
-    if (!trusted) {
-      needsResync += g.items.length;
-      for (const t of g.items) untrustedTargets.add(t);
+    const native = meta?.nativeIdentity;
+    if (native) for (const original of hintsByGroup.get(JSON.stringify([hint.accountId, hint.mailbox])) || []) {
+      if (original.nativeIdentity && originalTargetId(native) !== originalTargetId(original.nativeIdentity)) {
+        restore.delete(_targetId(original));
+        replaced.add(_targetId(original));
+      }
+    }
+  }
+  const now = get();
+  const currentRows = new Map();
+  for (const row of resolvePool(now)) {
+    const id = _rowId(row, now);
+    if (!currentRows.has(id)) currentRows.set(id, []);
+    currentRows.get(id).push(row);
+  }
+  for (const hint of scope.targetHints) {
+    if ((currentRows.get(_targetId(hint)) || []).some(row => contradictsHint(row, hint, now))) replaced.add(_targetId(hint));
+  }
+  // Still owed after the last try: a journalled target the daemon could not
+  // finish, or every journalled target of a run that failed outright. Its row
+  // stays gone and its entry stays queued; nothing is said now (the daily
+  // reminder and Settings › Unfinished server actions are where it shows).
+  const queued = new Map();
+  for (const target of targets) {
+    const id = _targetId(target);
+    const outcome = outcomes.get(originalTargetId(hintsById.get(id)));
+    if (!journalled.has(id) || replaced.has(id)) continue;
+    if ((failure && !outcome) || _purgeQueueable(outcome, hintsById.get(id))) {
+      queued.set(id, outcome?.lastError || String(failure?.message || failure || 'errors.bulkWorkerUnavailable'));
+      restore.delete(id);
+    }
+  }
+  const safe = hidden.removed.filter(item => {
+    const hint = hintsById.get(_targetId(item));
+    return hint && restore.has(_targetId(item)) && sameHint(item.row, hint, hidden.before)
+      && !(currentRows.get(_targetId(hint)) || []).some(row => contradictsHint(row, hint, now));
+  });
+  _reinsertRestored(store, safe);
+  // Lift only this run's tombstones for unproved/refused outcomes, including
+  // offscreen rows. Restoring the row itself also checks its original identity.
+  const tombstones = new Set(get().deleteTombstones);
+  for (const target of targets) {
+    if (queued.has(_targetId(target))) continue;
+    const outcome = outcomes.get(originalTargetId(hintsById.get(_targetId(target))));
+    if (!outcome || restore.has(_targetId(target)) || replaced.has(_targetId(target)) || outcome.refused || (outcome.skipped && !outcome.alreadyGone) || outcome.local === 'conflict') tombstones.delete(_targetId(target));
+  }
+  store.setState({ deleteTombstones: tombstones });
+  // Everything not still owed is answered: landed, or refused and put back.
+  // A refused one keeps its reason (after the clear, which drops reasons) so
+  // Settings does not list it among the deleted while the rest are owed.
+  await Promise.all(journal.map(async (entry, i) => {
+    const answered = entry.uids.filter(uid => !queued.has(_targetId({ ...entry, uid })));
+    if (!answered.length) return;
+    await db.clearOps({ ...entry, id: journalIds[i], uids: answered });
+    for (const uid of answered) {
+      const outcome = outcomes.get(originalTargetId(hintsById.get(_targetId({ ...entry, uid }))));
+      if (!_purgeLanded(outcome)) db.noteOpFailure({ op: 'purge', accountId: entry.accountId, mailbox: entry.mailbox, uid }, outcome?.lastError || 'errors.bulkIdentityUncertain');
     }
   }));
-
-  // ── Phase 1: server ──
-  onProgress?.({ phase: 'delete', total: targets.length, completed: 0 });
-  const purgeable = [];
-  let failed = 0;
-
-  for (const t of targets) {
-    if (untrustedTargets.has(t)) {
-      // UIDVALIDITY guard tripped for this uid's group: skip the server
-      // delete AND the vault/backup purge below — never spend an untrusted
-      // uid on any of the three. Lift the tombstone so the reconcile
-      // restores the row, same contract as an ordinary failed server delete.
-      failed++;
-      const ts = new Set(get().deleteTombstones);
-      ts.delete(t.tombstone);
-      useMailStore.setState({ deleteTombstones: ts });
-    } else if (t.localOnly) {
-      purgeable.push(t);
-    } else {
-      try {
-        const account = await ensureFreshToken(t.account);
-        if (isGraphAccount(account)) {
-          const graphId = await resolveGraphMessageId(t.accountId, t.mailbox, t.uid, {
-            row: t.row, token: account.oauth2AccessToken,
-          });
-          if (!graphId) throw new Error(tr('errors.noGraphIdForUid', { uid: t.uid }));
-          await api.graphDeleteMessage(account.oauth2AccessToken, graphId);
-        } else {
-          // Every copy, by request: none kept in the deleted-mail bin either.
-          await api.deleteEmail(account, t.uid, t.mailbox, null, { bin: false });
-        }
-        purgeable.push(t);
-      } catch (e) {
-        console.error(`[purgeEverywhere] Server delete failed for ${t.uid}:`, e);
-        failed++;
-        // Lift the tombstone so the trailing reconcile restores this row, and
-        // leave its local copies alone — they are now the only copies but one.
-        const ts = new Set(get().deleteTombstones);
-        ts.delete(t.tombstone);
-        useMailStore.setState({ deleteTombstones: ts });
+  for (const [id, message] of queued) {
+    const [accountId, mailbox, uid] = id.split('|');
+    db.noteOpFailure({ op: 'purge', accountId, mailbox, uid: Number(uid) }, message);
+  }
+  const search = useSearchStore.getState();
+  if (search.searchActive && search.searchGeneration === searchBefore.searchGeneration
+      && search.searchQuery === searchBefore.searchQuery && search.searchFilters === searchBefore.searchFilters) {
+    const back = searchRowsBefore.filter(row => {
+      const hint = hintsById.get(_rowId(row, hidden.before));
+      return hint && restore.has(_targetId(hint)) && !replaced.has(_targetId(hint))
+        && sameHint(row, hint, hidden.before);
+    });
+    if (back.length) {
+      const { addFrameRows } = await import('../../stores/searchRows');
+      const current = useSearchStore.getState();
+      // The helper import yielded too: do not resurrect an earlier search.
+      if (current.searchGeneration === searchBefore.searchGeneration
+          && current.searchQuery === searchBefore.searchQuery && current.searchFilters === searchBefore.searchFilters) {
+        const excludedSearchCopies = new Set(current.excludedSearchCopies);
+        for (const row of back) excludedSearchCopies.delete(emailKey(row));
+        const keys = new Set(current.searchResults.map(emailKey));
+        useSearchStore.setState({ ...addFrameRows({ ...current, excludedSearchCopies }, back.filter(row => !keys.has(emailKey(row)))), excludedSearchCopies });
       }
-    }
-    onProgress?.({ phase: 'delete', total: targets.length, completed: purgeable.length });
-  }
-
-  // ── Phases 2 and 3: vault, then backup — batched per (account, mailbox) ──
-  const groups = new Map();
-  for (const t of purgeable) {
-    const gk = `${t.accountId}|${t.mailbox}`;
-    if (!groups.has(gk)) groups.set(gk, { accountId: t.accountId, mailbox: t.mailbox, account: t.account, uids: [] });
-    groups.get(gk).uids.push(t.uid);
-  }
-
-  let queuedBackup = 0;
-  for (const g of groups.values()) {
-    onProgress?.({ phase: 'vault', total: g.uids.length, completed: 0 });
-    try {
-      await api.maildirDeleteMany(g.accountId, g.mailbox, g.uids);
-    } catch (e) {
-      console.error('[purgeEverywhere] Vault purge failed:', e);
-    }
-
-    onProgress?.({ phase: 'backup', total: g.uids.length, completed: 0 });
-    try {
-      const email = g.account?.email || state.accounts.find(a => a.id === g.accountId)?.email;
-      if (email) {
-        const res = await api.backupPurgeUids(email, g.mailbox, g.uids);
-        queuedBackup += res?.queued || 0;
-      }
-    } catch (e) {
-      console.error('[purgeEverywhere] Backup purge failed:', e);
-    }
-  }
-
-  // savedEmailIds/archivedEmailIds/localEmails are single-mailbox-scoped store
-  // fields — refreshing more than one group would just have the last write
-  // clobber the rest, not "cover" every group. Refresh only the group that
-  // matches the currently active (account, mailbox); skip entirely if the
-  // active view wasn't touched by this purge.
-  const activeMailboxKey = state.activeMailbox === 'UNIFIED' ? 'INBOX' : state.activeMailbox;
-  const activeGroup = groups.get(`${state.activeAccountId}|${activeMailboxKey}`);
-  if (activeGroup) {
-    const [vault, localEmails] = await Promise.all([
-      db.getVaultUidSets(activeGroup.accountId, activeGroup.mailbox),
-      db.getLocalEmails(activeGroup.accountId, activeGroup.mailbox),
-    ]);
-    // I-5: keep the store's current value on a failed read instead of
-    // adopting "nothing is in the vault".
-    setArchivedGroup(activeGroup.accountId, activeGroup.mailbox, vault?.archived ?? null);
-    // The purge and these reads yielded: publish only onto the view it began in.
-    const live = get();
-    if (live.activeAccountId === state.activeAccountId && live.activeMailbox === state.activeMailbox) {
-      useMailStore.setState({
-        savedEmailIds: vaultKeys(activeGroup.accountId, activeGroup.mailbox, vault?.saved) ?? live.savedEmailIds,
-        archivedEmailIds: vaultKeys(activeGroup.accountId, activeGroup.mailbox, vault?.archived) ?? live.archivedEmailIds,
-        localEmails: localEmails ?? live.localEmails,
-      });
     }
   }
   get().updateSortedEmails();
+  // Refresh the view only if it still belongs to the frozen affected scopes.
+  if (groups.has(JSON.stringify([get().activeAccountId, get().activeMailbox]))) await get().loadEmails();
+  if (failure && !queued.size) throw failure;
+  const settled = splitChangedOutcome(result || { deleted: 0, failed: scope.keys.length, queuedBackup: 0, needsResync: scope.keys.length },
+    scope.targetHints.map(hint => outcomes.get(originalTargetId(hint))));
+  if (!queued.size) return settled;
+  // A queued target is owed, not failed, and its resync is the queue's to
+  // wait for: the toast counts both only over the targets that came back.
+  const resyncQueued = result
+    ? [...queued.keys()].filter(id => outcomes.get(originalTargetId(hintsById.get(id)))?.needsResync).length
+    : queued.size;
+  return { ...settled, failed: Math.max(0, (settled.failed || 0) - queued.size),
+    needsResync: Math.max(0, (settled.needsResync || 0) - resyncQueued), queued: queued.size };
+}
 
-  // Prune the header sidecar for the rows just purged — same reason as in
-  // deleteSelectedFromServer: the optimistic update already stripped these uids
-  // from `state.emails`, so loadEmails()'s prior-vs-server diff never sees them
-  // as newly-gone and leaves the sidecar entry behind. The session tombstone
-  // then hides the row only until a reload, after which a message purged from
-  // the server, the vault and the backup mirror reappears from cache.
-  //
-  // Only the active mailbox's group, and rows are never written: the cache
-  // holds them already, and the list would serialise the whole mailbox for a
-  // prune. The count written is the view's, which is the active mailbox's alone.
-  // Pin the identity: `activeGroup.uids` belongs to the mailbox this purge ran
-  // against, while `s.emails` is whatever is on screen NOW — the purge spans
-  // seconds of server, vault and backup awaits, and the user can switch account
-  // or folder inside that window. Writing one with the other hands a different
-  // account's cache a foreign uid list, and a row vanishes from a mailbox
-  // nobody deleted from (uids collide freely across accounts — they are only
-  // unique per mailbox).
-  //
-  // When the view HAS moved, drop the count but still prune: a null total
-  // leaves the stored one alone, so nothing foreign lands in this mailbox's
-  // cache — while the uids that were genuinely purged still go away. "Skip and let it reconcile later" was
-  // the first fix and it does not hold: per the paragraph above, loadEmails()
-  // never sees these uids as newly-gone, so the sidecar keeps them forever.
-  if (!isUnified && activeGroup?.uids.length) {
-    const s = get();
-    const viewUnmoved = s.activeAccountId === activeGroup.accountId && s.activeMailbox === activeGroup.mailbox;
-    await db.saveEmailHeaders(
-      activeGroup.accountId, activeGroup.mailbox, [],
-      viewUnmoved ? s.totalEmails : null,
-      { removedUids: [...activeGroup.uids] },
-    );
+// One journal entry per (account, folder) of a purge, carrying the proof each
+// message was captured with: a replay re-sends exactly that, never a guess
+// from what the cache holds later.
+function _purgeJournal(hints, state) {
+  const groups = new Map();
+  for (const hint of hints) {
+    if (!hint) continue;
+    const account = state.accounts?.find(a => a.id === hint.accountId);
+    if (!account || isGraphAccount(account) || isLocalMailbox(state.localFolders, hint.accountId, hint.mailbox)) continue;
+    const key = JSON.stringify([hint.accountId, hint.mailbox]);
+    if (!groups.has(key)) groups.set(key, { op: 'purge', accountId: hint.accountId, mailbox: hint.mailbox, uids: [], arg: { hints: [] } });
+    groups.get(key).uids.push(hint.uid);
+    groups.get(key).arg.hints.push(hint);
   }
+  return [...groups.values()].map(entry => ({ ...entry, arg: { ...entry.arg, ..._queuedList(entry, state) } }));
+}
 
-  if (!isUnified) get().loadEmails();
+// Which messages a queued delete names, for Settings › Unfinished server
+// actions: an entry's `uids` shrink as each one lands, and a landed message's
+// header row is pruned, so this is the only record left of what went. Written
+// once, when the delete is queued: the journal matches an entry by its arg.
+// Deleted = `messages` minus the `uids` still owed. A run past the cap keeps
+// the count alone, so the boot read of the journal stays small.
+const QUEUED_LIST_CAP = 200;
+function _queuedList({ accountId, mailbox, uids }, state) {
+  if (uids.length < 2) return {};
+  if (uids.length > QUEUED_LIST_CAP) return { total: uids.length };
+  const rows = new Map();
+  for (const row of resolvePool(state)) {
+    const id = _rowId(row, state);
+    if (id && !rows.has(id)) rows.set(id, row);
+  }
+  return {
+    total: uids.length,
+    messages: uids.map(uid => {
+      const row = rows.get(_targetId({ accountId, mailbox, uid }));
+      return {
+        uid,
+        subject: String(row?.subject || '').slice(0, 120),
+        from: String(row?.from?.name || row?.from?.address || '').slice(0, 80),
+      };
+    }),
+  };
+}
 
-  return { deleted: purgeable.length, failed, queuedBackup, needsResync };
+/**
+ * Run one journalled purge again (replayOps). The rows are already hidden;
+ * this only asks the daemon and says which uids landed and which are still
+ * owed. A uid whose proof the entry no longer holds cannot be proved again, so
+ * it counts as answered rather than owed forever.
+ */
+export async function replayPurge({ accountId, mailbox, uids, arg }) {
+  const owed = new Set(uids);
+  const hints = (arg?.hints || []).filter(hint => hint && owed.has(hint.uid)
+    && hint.accountId === accountId && hint.mailbox === mailbox);
+  const proved = new Set(hints.map(hint => hint.uid));
+  const landed = uids.filter(uid => !proved.has(uid));
+  if (!hints.length) return { landed, kept: [], error: null };
+  // A run is on the manager already (one this replay did not start: a delete
+  // re-attached at launch, an archive): that is not this purge failing, so it
+  // is neither tried nor counted. The next replay tries it.
+  if (bulkOperationManager.isRunning) return { landed, kept: [], busy: [...proved], error: null };
+  let operation;
+  try {
+    operation = await _purgeInTurn(() => bulkOperationManager.start({ type: 'delete_everywhere',
+      scope: { accountId, mailbox, spans: false, keys: hints.map(hint => hint.uid), targetHints: hints } }));
+  } catch (error) {
+    return { landed, kept: [...proved], error: String(error?.message || error) };
+  }
+  const byHint = new Map((operation?.outcomes || []).map(outcome => [originalTargetId(outcome.hint), outcome.target]));
+  const kept = [];
+  // Refused for good (the message changed, nothing to prove it by): no longer
+  // owed, and its row comes back.
+  const dropped = [];
+  let error = null;
+  for (const hint of hints) {
+    const target = byHint.get(originalTargetId(hint));
+    if (_purgeLanded(target)) landed.push(hint.uid);
+    else if (target && !_purgeQueueable(target, hint)) dropped.push({ uid: hint.uid, error: target.lastError || 'errors.bulkIdentityUncertain' });
+    else {
+      kept.push(hint.uid);
+      error = target?.lastError || error || 'errors.bulkWorkerUnavailable';
+    }
+  }
+  return { landed, kept, dropped, error };
+}
+
+// Still owed after the quick tries: a target the daemon could not finish, or
+// one it refused for want of proof (identity uncertain), which a resync or a
+// later replay can still prove (purgeResync). Not a message the daemon saw had
+// changed, one with no identity or Message-ID to prove it by, a skip, or one
+// already gone: those are its answer.
+const _purgeQueueable = (target, hint) => _purgeRetriable(target)
+  || (!!target?.refused && !target.skipped && !target.alreadyGone
+    && target.lastError !== 'errors.bulkIdentityChanged' && !!(hint?.nativeIdentity || hint?.messageId));
+
+// A target the daemon removed: deleted now, or by an earlier delete everywhere.
+const _purgeLanded = target => !!target && (target.alreadyGone
+  || (!target.refused && !target.skipped && !!target.proof && !_purgeRetriable(target)));
+
+// A target the daemon tried and could not finish. Refused and skipped are its
+// verdict; an already-deleted message is done.
+function _purgeRetriable(target) {
+  if (!target || target.alreadyGone || target.refused || target.skipped) return false;
+  return !target.proof
+    || (target.proof.kind === 'server' && target.server !== 'complete')
+    || (target.proof.kind === 'local' && target.local !== 'complete');
+}
+
+// One result for every try: a retry ran only over what the tries before it
+// counted as failed, so those come off the earlier count.
+function _mergePurgeResult(before, next, retried) {
+  if (!before) return next;
+  const keptLocal = (before.keptLocal || 0) + (next.keptLocal || 0);
+  return {
+    deleted: (before.deleted || 0) + (next.deleted || 0),
+    failed: Math.max(0, (before.failed || 0) - retried) + (next.failed || 0),
+    queuedBackup: (before.queuedBackup || 0) + (next.queuedBackup || 0),
+    needsResync: Math.max(before.needsResync || 0, next.needsResync || 0),
+    ...(keptLocal ? { keptLocal } : {}),
+  };
+}
+
+
+// The queues outlive the session; the tombstones that hide their rows do not.
+// Every delete or purge still owed hides its rows again, so a restart never
+// paints a message the user deleted while its server delete waits. Deletes are
+// the daemon's queue (`delete_queue.list`), read when no journal snapshot is
+// handed in (the launch, before the first list load); purges are the app's
+// journal, and every replay hands in the entries it read.
+const _hidesRows = (entry) => entry.op === 'delete' || entry.op === 'purge';
+export async function hideQueuedDeletes(ops) {
+  let journal = ops || [];
+  if (!ops) {
+    try {
+      journal = await db.readOps();
+    } catch (error) {
+      console.warn('[deleteQueue] Could not read the journal:', error);
+    }
+  }
+  const purges = (journal || []).filter(entry => entry.op === 'purge');
+  let deletes = [];
+  if (!ops) {
+    try {
+      deletes = await api.deleteQueueList();
+    } catch (error) {
+      console.warn('[deleteQueue] Could not read the delete queue:', error);
+    }
+  }
+  const owed = deletes.flatMap(entry => (entry.uids || []).map(uid => _targetId({ ...entry, uid })));
+  for (const id of owed) _owedIds.add(id);
+  const ids = [...owed, ...purges.flatMap(entry => entry.uids.map(uid => _targetId({ ...entry, uid })))];
+  const before = nativePurgeStore.getState().deleteTombstones;
+  if (!ids.length || ids.every(id => before.has(id))) return;
+  nativePurgeStore.setState({ deleteTombstones: new Set([...before, ...ids]) });
+  nativePurgeStore.getState().updateSortedEmails?.();
+}
+
+// The reverse, for an entry the user gave up on (Settings › Unfinished server
+// actions) or a purge a replay refused for good: the rows show again as
+// whatever is left of them.
+export async function showQueuedRows(entry, uids = entry.uids) {
+  // A move hides its rows too, until it lands: cancelled or refused, they show again.
+  if (!(_hidesRows(entry) || entry.op === 'move') || !uids?.length) return;
+  const ids = new Set(uids.map(uid => _targetId({ ...entry, uid })));
+  if (entry.op === 'delete') {
+    for (const id of ids) {
+      _owedIds.delete(id);
+      _owedRows.delete(id);
+    }
+  }
+  const before = nativePurgeStore.getState().deleteTombstones;
+  if (![...ids].some(id => before.has(id))) return;
+  nativePurgeStore.setState({ deleteTombstones: new Set([...before].filter(id => !ids.has(id))) });
+  await reloadListInView();
+}
+
+
+// The bulk tool's delete from the server is one native batch with no per-row
+// outcome, so it keeps the daemon's batching and its vault-only-folder skip.
+// Its loaded rows leave the list at the click, and the range is journalled
+// first like any server delete. A clean run clears the journal and lifts the
+// tombstones (the daemon has already taken what it deleted out of the header
+// cache). Anything else leaves the whole range owed: the run cannot say which
+// uids landed, and the daemon's replay worker re-sending one that did is a
+// no-op on the server.
+// The one UIDVALIDITY the scope's hints (`hintsById`, by `_targetId`) give
+// every uid of `entry`, or null when one has no hint, no generation, or they
+// disagree. One lookup per uid: a bulk delete can span a 50k-row list.
+function _hintedGeneration(hintsById, { accountId, mailbox, uids }) {
+  let generation = null;
+  for (const uid of uids) {
+    const hint = hintsById.get(_targetId({ accountId, mailbox, uid }));
+    const v = hint?.nativeIdentity?.uidValidity;
+    if (!Number.isInteger(v) || v <= 0 || (generation !== null && v !== generation)) return null;
+    generation = v;
+  }
+  return generation;
+}
+
+export async function bulkDeleteFromServer(scope) {
+  const store = nativePurgeStore;
+  const live = store.getState();
+  const targets = scope.targetHints.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid }));
+  const hintsById = new Map(scope.targetHints.map(hint => [_targetId(hint), hint]));
+  const journal = groupBulkTargets(scope.keys, scope).groups
+    .filter(g => !isLocalMailbox(live.localFolders, g.accountId, g.mailbox)
+      && !isGraphAccount(live.accounts?.find(a => a.id === g.accountId)))
+    .map(g => ({ op: 'delete', accountId: g.accountId, mailbox: g.mailbox, uids: g.uids }))
+    // `mode`: the bulk tool's delete is permanent, so the daemon's replay of
+    // what it leaves owed is too, whatever the folder (worker `replay_intent`).
+    // `uidValidity`: the generation the rows were read in, so that replay is
+    // sent only into it (`OpEntry::uid_validity`); none when unknown or mixed.
+    .map(entry => {
+      const generation = _hintedGeneration(hintsById, entry);
+      return { ...entry, arg: { ..._queuedList(entry, live), mode: 'permanent', ...(generation ? { uidValidity: generation } : {}) } };
+    });
+  // The rows, and a view's hits, leave at the click; then the journal.
+  _hideDeleted(store, targets, { keys: scope.keys });
+  await pruneSearchResults(targets);
+  // Each entry's id names it to its own clear (another purge can share its arg).
+  const journalIds = await Promise.all(journal.map(entry => db.queueOp(entry)));
+  let operation;
+  let failure;
+  try {
+    operation = await _purgeInTurn(() => bulkOperationManager.start({ type: 'delete', scope, panel: scope.keys.length > 1 }));
+  } catch (error) { failure = error; }
+  const run = operation || bulkOperationManager.operation;
+  const clean = !failure && run?.status === 'complete' && !run.errors;
+  // A run with errors names what it did remove (`deleted`, from its own
+  // durable row): those come off the queue and the entry keeps the rest, so
+  // Settings shows which went and which did not. No such record, nothing is
+  // taken as deleted.
+  const removed = new Set((!failure && run?.deleted || [])
+    .flatMap(g => g.uids.map(uid => _targetId({ ...g, uid }))));
+  const owedIds = new Set();
+  const message = String(failure?.message || failure || run?.lastError || 'errors.bulkWorkerUnavailable');
+  await Promise.all(journal.map((entry, i) => {
+    const landed = clean ? entry.uids : entry.uids.filter(uid => removed.has(_targetId({ ...entry, uid })));
+    for (const uid of entry.uids) {
+      if (landed.includes(uid)) continue;
+      owedIds.add(_targetId({ ...entry, uid }));
+      db.noteOpFailure({ ...entry, uid }, message);
+    }
+    return landed.length ? db.clearOps({ ...entry, id: journalIds[i], uids: landed }) : null;
+  }));
+  // Owed rows keep their tombstones; everything else shows again from the
+  // reload, which paints what the server kept.
+  const lift = new Set(targets.map(_targetId).filter(id => !owedIds.has(id)));
+  store.setState({ deleteTombstones: new Set([...store.getState().deleteTombstones].filter(id => !lift.has(id))) });
+  await store.getState().loadEmails();
+  if (failure && !journal.length) throw failure;
+  return run;
+}
+
+
+// For the callers with no list toast of their own (the reader, the row menu, the
+// selection bar): a purge that held rows back or was refused would otherwise look
+// like a click that did nothing. The bulk manager reports its own result and
+// calls purgeEverywhere directly.
+export async function purgeEverywhereReporting(keys, opts) {
+  const result = await purgeEverywhere(keys, opts);
+  const message = formatPurgeEverywhereOutcome(result);
+  if (message) {
+    const { useMailStore } = await import('./boundStore');
+    // `errorTypeFor` pins the warning tint to this exact message (utils/errorToast.js).
+    useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+  }
+  return result;
 }
 
 
@@ -2817,9 +3819,16 @@ export async function purgeEverywhere(keys, { onProgress } = {}) {
 // `dstUids` is null when the server reported none; `deferred` marks a group the
 // journal is still holding because the app is offline. Graph groups get no
 // record: their move is addressed by a per-session id, not a uid.
+// `skippedImport` counts import-range uids (local-only mbox imports no server
+// holds), left where they are; `notMoved` counts messages whose move the
+// server refused but the journal keeps, said once as "not moved yet".
+//
+// One folder failing does not undo the others: the groups that moved leave
+// the list and get their undo, and only then is a failure nothing will finish
+// (no journal entry, a Graph group) thrown.
 
 export async function moveEmails(keys, targetMailbox) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   if (_restoreInFlight || _restoredUids.size) keys = await _keysAfterUndo(get, keys);
@@ -2831,6 +3840,7 @@ export async function moveEmails(keys, targetMailbox) {
   // which is what an undo finds the moved copy by on a server with no UIDPLUS.
   const emailMap = indexRows(resolvePool(state), e => selectionKey(e, state));
   const groups = new Map();
+  let skippedImport = 0;
   for (const key of keys) {
     const ctx = _resolveKeyContext(key, state, emailMap, { require: false });
     if (!ctx) {
@@ -2843,6 +3853,14 @@ export async function moveEmails(keys, targetMailbox) {
     if (isLocalMailbox(state.localFolders, ctx.accountId, ctx.mailbox)
       || isLocalMailbox(state.localFolders, ctx.accountId, targetMailbox)) {
       console.warn('[moveEmails] refused a move out of or into a local folder:', key);
+      continue;
+    }
+    // An import-range uid: a local-only mbox import re-filed into a server
+    // folder after a Graph to IMAP switch. No server holds it to move, and
+    // Outlook answers BAD for the whole set it is in, so it stays where it is.
+    if (!isGraphAccount(ctx.account) && isImportUid(ctx.uid)) {
+      console.log('[moveEmails] %s/%s/%s is a local-only import: left where it is', ctx.accountId, ctx.mailbox, ctx.uid);
+      skippedImport++;
       continue;
     }
     const gk = `${ctx.accountId}|${ctx.mailbox}`;
@@ -2861,112 +3879,159 @@ export async function moveEmails(keys, targetMailbox) {
   const tally = { total: [...groups.values()].reduce((n, g) => n + g.uids.length, 0), completed: 0, errors: 0 };
   const paintMove = (active) => useMailStore.setState({ moveProgress: { ...tally, active, folder: targetMailbox } });
   if (groups.size) paintMove(true);
-  try {
-    for (const group of groups.values()) {
-      const account = await ensureFreshToken(group.account);
-      const record = (dstUids, extra) => ({
-        account, accountId: group.accountId, from: group.mailbox, to: targetMailbox,
-        srcUids: group.uids, dstUids, messageIds: group.rows.map(r => r?.messageId || null),
-        ...extra,
-      });
+  // The groups that moved (or were journalled offline): only their rows leave
+  // the list and get an undo. A group that failed keeps its rows on screen.
+  const doneGroups = [];
+  // A failure nothing will finish (no journal entry behind it, a Graph group)
+  // is thrown once the moved groups are settled; a journalled one is "not
+  // moved yet", since replayOps keeps sending it.
+  let thrown = null;
+  let notYet = null;
+  let notMoved = 0;
+  for (const group of groups.values()) {
+    const account = group.account;
+    const record = (dstUids, extra) => ({
+      account, accountId: group.accountId, from: group.mailbox, to: targetMailbox,
+      srcUids: group.uids, dstUids, messageIds: group.rows.map(r => r?.messageId || null),
+      ...extra,
+    });
+    let journalled = false;
+    let journalId = null;
+    try {
       if (isGraphAccount(account)) {
-        // Addressed by a per-session message id, not a replayable uid: a
-        // journalled entry is something no later launch could act on, and there
-        // is no destination uid to hand an undo either.
-        await _graphMoveGroup(state, account, group, targetMailbox);
-        tally.completed += group.uids.length;
+        // Journalled with the Graph ids it is addressed by (replayOps sends what
+        // is still owed). Live it has no undo: no destination uid comes back.
+        const moved = await _graphMoveGroup(state, account, group, targetMailbox, {
+          online: useConnectivityStore.getState().online,
+          onJournalled: () => { journalled = true; },
+        });
+        if (moved.deferred) {
+          console.log(`[moveEmails] offline — ${group.mailbox} → ${targetMailbox} journalled, replayOps will finish it`);
+          records.push(record(null, { deferred: true, journalId: moved.journalId, journalArg: moved.arg }));
+        }
+        if (moved.group.uids.length) doneGroups.push(moved.group);
+        tally.completed += moved.group.uids.length;
+        if (moved.failed.length) {
+          tally.errors += moved.failed.length;
+          notYet ??= moved.failed[0].error;
+          notMoved += moved.failed.length;
+        }
         paintMove(true);
         continue;
       }
       // Same ordering as every other mutation: the journal is written before the
       // round trip (the rows are about to leave the list, so a reload or a quit
       // in between must not lose the intent) and cleared only after it.
-      await db.queueOp({ op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
+      journalId = await db.queueOp({ op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
+      journalled = journalId != null;
       if (!useConnectivityStore.getState().online) {
         console.log(`[moveEmails] offline — ${group.mailbox} → ${targetMailbox} journalled, replayOps will finish it`);
-        records.push(record(null, { deferred: true }));
+        records.push(record(null, { deferred: true, journalId }));
+        doneGroups.push(group);
         tally.completed += group.uids.length;
         paintMove(true);
         continue;
       }
       const res = await api.moveEmails(account, group.uids, group.mailbox, targetMailbox);
-      await db.clearOps({ op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
+      await db.clearOps({ id: journalId, op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
       // Moved, so the uid a follow-up reminder pinned on it names nothing now.
       void dismissFollowUpsAt(group.uids.map(uid => ({ accountId: group.accountId, mailbox: group.mailbox, uid }))).catch(() => {});
       // Null when the server reported no COPYUID (no UIDPLUS) — never a guess.
       records.push(record(Array.isArray(res?.newUids) ? res.newUids : null));
+      doneGroups.push(group);
       tally.completed += group.uids.length;
       paintMove(true);
+    } catch (e) {
+      console.error(`[moveEmails] ${group.accountId}/${group.mailbox} → ${targetMailbox} failed${journalled ? ', left in the journal' : ''}:`, e);
+      tally.errors += group.uids.length;
+      if (journalled) {
+        notYet ??= e;
+        notMoved += group.uids.length;
+      } else {
+        thrown ??= e;
+      }
     }
-  } catch (e) {
-    // The dropdown reports the failure inline; a toast left mid-move would
-    // claim a run that is not happening and has no way to be dismissed.
-    useMailStore.setState({ moveProgress: null });
-    throw e;
   }
-  if (groups.size) paintMove(false);
+  // The dropdown reports a thrown failure inline; a toast left mid-move would
+  // claim a run that is not happening and has no way to be dismissed.
+  if (thrown) useMailStore.setState({ moveProgress: null });
+  else if (groups.size) paintMove(false);
 
-  // Resolved rows only. A key nothing could place named no folder, so nothing
-  // moved for it: taking its row off the list (or its tick off the selection)
-  // would show the user a move that did not happen. Clearing only the keys
-  // this move resolved — not the whole selectedEmailIds set — means a single
-  // row-menu move leaves an unrelated bulk selection intact.
-  const keySet = new Set([...groups.values()].flatMap(g => g.keys));
-  const filteredEmails = get().emails.filter(e => !keySet.has(selectionKey(e, state)));
-  const newTotal = Math.max(0, (get().totalEmails || 0) - (get().emails.length - filteredEmails.length));
-  const updates = {
-    emails: filteredEmails,
-    sentEmails: get().sentEmails.filter(e => !keySet.has(selectionKey(e, state))),
-    totalEmails: newTotal,
-    // Live, not the snapshot: the per-group network loop above is awaited, and
-    // a row ticked across it is the user's, not this move's to drop.
-    selectedEmailIds: new Set([...get().selectedEmailIds].filter(k => !keySet.has(k))),
-  };
+  if (doneGroups.length) {
+    // Rows of the groups that moved only. A key nothing could place named no
+    // folder, a group whose move failed, an import-range uid: nothing moved for
+    // those: taking its row off the list (or its tick off the selection)
+    // would show the user a move that did not happen. Clearing only the keys
+    // this move resolved — not the whole selectedEmailIds set — means a single
+    // row-menu move leaves an unrelated bulk selection intact.
+    const keySet = new Set(doneGroups.flatMap(g => g.keys));
+    const filteredEmails = get().emails.filter(e => !keySet.has(selectionKey(e, state)));
+    const newTotal = Math.max(0, (get().totalEmails || 0) - (get().emails.length - filteredEmails.length));
+    // The uid each moved message had is retired: the destination gave it another.
+    // A Sent fill's pages, read before the move, would put it back in the mirror.
+    const retired = doneGroups.flatMap(g => g.uids.map(uid => _targetId({ accountId: g.accountId, mailbox: g.mailbox, uid })));
+    const updates = {
+      emails: filteredEmails,
+      sentEmails: get().sentEmails.filter(e => !keySet.has(selectionKey(e, state))),
+      deleteTombstones: new Set([...get().deleteTombstones, ...retired]),
+      totalEmails: newTotal,
+      // Live, not the snapshot: the per-group network loop above is awaited, and
+      // a row ticked across it is the user's, not this move's to drop.
+      selectedEmailIds: new Set([...get().selectedEmailIds].filter(k => !keySet.has(k))),
+      selectedEmailSnapshots: retainSelectionSnapshots(get().selectedEmailSnapshots, [...get().selectedEmailIds].filter(k => !keySet.has(k))),
+    };
 
-  if (selectionStillNames(get, { keys: keySet })) {
-    updates.selectedEmailId = null;
-    updates.selectedEmail = null;
-    updates.selectedEmailSource = null;
-    updates.selectedThread = null;
+    if (selectionStillNames(get, { keys: keySet })) {
+      updates.selectedEmailId = null;
+      updates.selectedEmail = null;
+      updates.selectedEmailSource = null;
+      updates.selectedThread = null;
+    }
+    // Its unread messages leave the INBOX badge with it.
+    const movedOut = get().emails.filter(e => keySet.has(selectionKey(e, state)));
+    _shiftUnread(movedOut.map(row => ({ ...rowIdentity(row, get()), row })).filter(e => e.accountId), -1);
+    useMailStore.setState(updates);
+    // Drop the moved rows now — loadEmails() below is a server round-trip, and
+    // until it returns the list still renders what was moved away.
+    get().updateSortedEmails();
+
+    // A hit moved out of the results list stays gone: the results are not
+    // `emails`, and loadEmails() reloads the folder, not the search.
+    await pruneSearchResults(doneGroups.flatMap(group => group.uids.map(uid => ({
+      accountId: group.accountId,
+      mailbox: group.mailbox,
+      uid,
+    }))));
+
+    const { invalidateRestoreDescriptors: _invalidateRestore } = await import('../cacheManager');
+    // Only the view's own folder can name removed uids — the sidecar is per
+    // (account, mailbox), and a merged copy's uid belongs to another one.
+    //
+    // And no write at all when the list spans folders: `filteredEmails` then
+    // holds rows from every folder in the scope, while `activeMailbox` is the
+    // branch ROOT — a real folder ('INBOX' on bson73's INBOX-prefixed server,
+    // discussion #1), unlike the literal 'UNIFIED'. Writing the branch list and
+    // its total into that folder's cache is what the next single-folder load
+    // paints cache-first: mail that was moved away still in the inbox.
+    //
+    // The prune and the count only: the cache holds the remaining rows already,
+    // and re-sending the list serialised the whole mailbox for every move.
+    const own = doneGroups.find(g => g.accountId === activeAccountId && g.mailbox === activeMailbox);
+    if (!isUnified) {
+      await db.saveEmailHeaders(activeAccountId, activeMailbox, [], newTotal,
+        own ? { removedUids: own.uids } : undefined);
+    }
+    // Every other folder a moved row came from (a merged Sent row, a folder of
+    // All inboxes) loses just those uids from its own cache: a removal names the
+    // folder it is filed under, so it cannot reach the branch root's.
+    for (const g of doneGroups) {
+      if (isUnified || g !== own) await db.saveEmailHeaders(g.accountId, g.mailbox, [], null, { removedUids: g.uids });
+    }
+
+    _invalidateRestore(activeAccountId);
+
+    reloadListInView();
   }
-  // Its unread messages leave the INBOX badge with it.
-  const movedOut = get().emails.filter(e => keySet.has(selectionKey(e, state)));
-  _shiftUnread(movedOut.map(row => ({ ...rowIdentity(row, get()), row })).filter(e => e.accountId), -1);
-  useMailStore.setState(updates);
-  // Drop the moved rows now — loadEmails() below is a server round-trip, and
-  // until it returns the list still renders what was moved away.
-  get().updateSortedEmails();
-
-  // A hit moved out of the results list stays gone: the results are not
-  // `emails`, and loadEmails() reloads the folder, not the search.
-  await pruneSearchResults([...groups.values()].flatMap(group => group.uids.map(uid => ({
-    accountId: group.accountId,
-    mailbox: group.mailbox,
-    uid,
-  }))));
-
-  const { invalidateRestoreDescriptors: _invalidateRestore } = await import('../cacheManager');
-  // Only the view's own folder can name removed uids — the sidecar is per
-  // (account, mailbox), and a merged copy's uid belongs to another one.
-  //
-  // And no write at all when the list spans folders: `filteredEmails` then
-  // holds rows from every folder in the scope, while `activeMailbox` is the
-  // branch ROOT — a real folder ('INBOX' on bson73's INBOX-prefixed server,
-  // discussion #1), unlike the literal 'UNIFIED'. Writing the branch list and
-  // its total into that folder's cache is what the next single-folder load
-  // paints cache-first: mail that was moved away still in the inbox.
-  //
-  // The prune and the count only: the cache holds the remaining rows already,
-  // and re-sending the list serialised the whole mailbox for every move.
-  const own = groups.get(`${activeAccountId}|${activeMailbox}`);
-  if (!isUnified) {
-    await db.saveEmailHeaders(activeAccountId, activeMailbox, [], newTotal,
-      own ? { removedUids: own.uids } : undefined);
-  }
-
-  _invalidateRestore(activeAccountId);
-
-  reloadListInView();
 
   // Graph groups produce no record — no replayable uid, no COPYUID — so a
   // Graph-only move leaves the previous slot alone rather than offering an
@@ -2982,19 +4047,39 @@ export async function moveEmails(keys, targetMailbox) {
     });
   }
 
-  return { moved: records };
+  if (thrown) throw thrown;
+  if (notYet) {
+    const why = String(tErr(notYet)).trim().replace(/[.。]+$/u, '');
+    const message = tr('list.moveNotYet', { reason: why });
+    useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+  } else if (skippedImport) {
+    const message = tr('list.moveSkippedImported', { count: skippedImport });
+    useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+  }
+
+  return { moved: records, skippedImport, notMoved };
 }
 
 // Move the messages back. The destination uids came with COPYUID; without
 // UIDPLUS they are found by Message-ID in the destination folder.
+// A record's source uids are live again: the message never left, or came back
+// under the same uid.
+function _liftTombstones(useMailStore, { accountId, from, srcUids }) {
+  const lift = new Set(srcUids.map(uid => _targetId({ accountId, mailbox: from, uid })));
+  useMailStore.setState(s => ({ deleteTombstones: new Set([...s.deleteTombstones].filter(id => !lift.has(id))) }));
+}
+
 async function _undoMove(records) {
+  const { useMailStore } = await import('./boundStore');
   // A throw on the second record must still repaint what the first one moved.
   try {
     for (const r of records) {
       // Never sent: forgetting the journal entry IS the undo. The rows come back
       // through the reload below — they were only hidden locally.
       if (r.deferred) {
-        await db.clearOps({ op: 'move', accountId: r.accountId, mailbox: r.from, uids: r.srcUids, arg: { target: r.to } });
+        await db.clearOps({ id: r.journalId, op: 'move', accountId: r.accountId, mailbox: r.from, uids: r.srcUids, arg: r.journalArg ?? { target: r.to } });
+        // The message never left: its uid is live again.
+        _liftTombstones(useMailStore, r);
         continue;
       }
       const dst = r.dstUids ?? await _resolveDestinationUids(r.account, r.to, r.messageIds);
@@ -3002,6 +4087,9 @@ async function _undoMove(records) {
       // throws, and saying it twice reads as a bug.
       if (!dst.length) throw new Error(r.to);
       await api.moveEmails(r.account, dst, r.to, r.from);
+      // A JMAP message keeps its id, so its uid, through a move: it is back
+      // under the uid the move retired.
+      if (isJmapAccount(r.account)) _liftTombstones(useMailStore, r);
     }
   } finally {
     await reloadListInView();
@@ -3024,17 +4112,50 @@ async function _resolveDestinationUids(account, mailbox, messageIds) {
 }
 
 // One (account, mailbox) of a move on a Graph account: every uid must resolve
-// to a Graph message id, and the target must be a folder Graph knows.
-async function _graphMoveGroup(state, account, { accountId, mailbox, uids, rows }, targetMailbox) {
-  const messageIds = (await Promise.all(uids.map((uid, i) => resolveGraphMessageId(
-    accountId, mailbox, uid, { row: rows[i], token: account.oauth2AccessToken },
-  )))).filter(Boolean);
-  if (messageIds.length !== uids.length) {
+// to a Graph message id, and the target must be a folder Graph knows (both
+// thrown before anything is journalled). Then journalled like an IMAP move,
+// with the ids and the target folder id the replay addresses it by. Offline it
+// is `deferred`; live one call moves the whole group and its reply splits it:
+// `group` is what moved (or was gone already, an earlier move having landed)
+// and is cleared from the journal by the entry's id, `failed` stays journalled.
+async function _graphMoveGroup(state, account, group, targetMailbox, { online = true, onJournalled } = {}) {
+  const { accountId, mailbox, uids, rows, keys } = group;
+  const messageIds = await Promise.all(uids.map((uid, i) => resolveGraphMessageId(
+    accountId, mailbox, uid, { row: rows[i], account },
+  )));
+  if (messageIds.some(id => !id)) {
     throw new Error(tr('errors.noGraphIdMove'));
   }
   const targetFolder = state.mailboxes.find(m => m.path === targetMailbox || m.name === targetMailbox);
   if (!targetFolder || !targetFolder._graphFolderId) {
     throw new Error(tr('errors.moveTargetNotFound', { folder: targetMailbox }));
   }
-  await api.graphMoveEmails(account.oauth2AccessToken, messageIds, targetFolder._graphFolderId);
+  const targetFolderId = targetFolder._graphFolderId;
+  const ids = Object.fromEntries(uids.map((uid, i) => [uid, messageIds[i]]));
+  const arg = { target: targetMailbox, graph: true, ids, targetFolderId };
+  const entry = { op: 'move', accountId, mailbox, uids, arg };
+  const journalId = await db.queueOp(entry);
+  if (journalId != null) onJournalled?.();
+  if (!online) return { deferred: true, journalId, arg, group, failed: [] };
+
+  const res = await api.graphMoveEmails(account, messageIds, targetFolderId);
+  // A reply with no per-message lists (an older daemon) moved everything or threw.
+  const failedById = new Map((Array.isArray(res?.failed) ? res.failed : []).map(f => [f.messageId, f.error]));
+  const answered = Array.isArray(res?.done) || Array.isArray(res?.gone)
+    ? new Set([...(res.done || []), ...(res.gone || [])])
+    : null;
+  const leaves = (i) => (answered ? answered.has(messageIds[i]) : !failedById.has(messageIds[i]));
+  const moved = { ...group, uids: [], rows: [], keys: [] };
+  const failed = [];
+  uids.forEach((uid, i) => {
+    if (leaves(i)) {
+      moved.uids.push(uid);
+      moved.rows.push(rows[i]);
+      moved.keys.push(keys[i]);
+    } else {
+      failed.push({ uid, error: failedById.get(messageIds[i]) || 'errors.flagNotConfirmed' });
+    }
+  });
+  if (moved.uids.length) await db.clearOps({ id: journalId, ...entry, uids: moved.uids });
+  return { group: moved, failed, journalId, arg };
 }

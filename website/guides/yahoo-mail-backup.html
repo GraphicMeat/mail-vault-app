@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>How to Back Up Yahoo Mail to Your Computer — MailVault</title>
-  <meta name="description" content="Yahoo Mail doesn't support app passwords, which trips up most backup guides. Here's how to actually back up a Yahoo Mail account to your own computer without one.">
+  <meta name="description" content="Back up Yahoo Mail using an app password and IMAP. Save a local archive with MailVault and keep a second copy on another drive.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/guides/yahoo-mail-backup.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://mailvaultapp.com/guides/yahoo-mail-backup.html">
   <meta property="og:title" content="How to Back Up Yahoo Mail to Your Computer — MailVault">
-  <meta property="og:description" content="Yahoo Mail doesn't support app passwords, which trips up most backup guides. Here's how to actually back up a Yahoo Mail account to your own computer without one.">
+  <meta property="og:description" content="Back up Yahoo Mail using an app password and IMAP. Save a local archive with MailVault and keep a second copy on another drive.">
   <meta property="og:image:alt" content="MailVault: Fast search. Private mail. Yours to keep. Free for macOS, Windows and Linux, with a preview of the app.">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="How to Back Up Yahoo Mail to Your Computer — MailVault">
-  <meta name="twitter:description" content="Yahoo Mail doesn't support app passwords, which trips up most backup guides. Here's how to actually back up a Yahoo Mail account to your own computer without one.">
+  <meta name="twitter:description" content="Back up Yahoo Mail using an app password and IMAP. Save a local archive with MailVault and keep a second copy on another drive.">
   <meta name="twitter:image:alt" content="MailVault: Fast search. Private mail. Yours to keep. Free for macOS, Windows and Linux, with a preview of the app.">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -35,10 +35,10 @@
     "@context": "https://schema.org",
     "@type": "Article",
     "headline": "How to Back Up Yahoo Mail to Your Computer",
-    "description": "Yahoo Mail doesn't support app passwords, which trips up most backup guides. Here's how to actually back up a Yahoo Mail account to your own computer without one.",
+    "description": "Back up Yahoo Mail using an app password and IMAP. Save a local archive with MailVault and keep a second copy on another drive.",
     "url": "https://mailvaultapp.com/guides/yahoo-mail-backup.html",
     "datePublished": "2026-07-15",
-    "dateModified": "2026-07-15",
+    "dateModified": "2026-10-22",
     "author": {
       "@type": "Organization",
       "name": "MailVault"
@@ -66,7 +66,7 @@
         "name": "Does Yahoo Mail support app passwords?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. Yahoo Mail does not offer app-specific passwords the way Gmail or iCloud do. If a backup tool asks you to generate one specifically for Yahoo, that guidance is outdated &mdash; connect using your regular Yahoo sign-in through the client's standard IMAP connection flow instead."
+          "text": "Yes. For a mail app such as MailVault that does not use Yahoo’s branded sign-in page, generate an app password in Yahoo Account Security → External connections and use it instead of your normal password. Yahoo controls whether an account is eligible to create one."
         }
       },
       {
@@ -74,15 +74,15 @@
         "name": "What are Yahoo's IMAP settings?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "IMAP server imap.mail.yahoo.com on port 993 with SSL/TLS. For sending mail, SMTP server smtp.mail.yahoo.com on port 465 or 587 with SSL/TLS."
+          "text": "IMAP server imap.mail.yahoo.com on port 993 with SSL/TLS. For sending mail, SMTP server smtp.mail.yahoo.com on port 465 with SSL/TLS or port 587 with STARTTLS."
         }
       },
       {
         "@type": "Question",
-        "name": "Why would I back up Yahoo Mail if it already gives 1 TB of free storage?",
+        "name": "Why back up Yahoo Mail when the account already has online storage?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Storage limits aren't usually the issue with Yahoo. The common reasons are wanting an offline archive independent of any one provider, preparing to migrate to a different email service, or simply wanting peace of mind after Yahoo's history of ownership changes and past account security incidents."
+          "text": "Yahoo’s current help lists 20 GB of free storage, so check the allowance shown in your account. A local backup also gives you an offline archive independent of Yahoo and a copy to keep when moving to another provider."
         }
       },
       {
@@ -90,7 +90,7 @@
         "name": "Can I still use IMAP with Yahoo Mail in 2026?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Yahoo continues to support standard IMAP and SMTP access for third-party mail clients through its normal sign-in flow."
+          "text": "Yes. Yahoo continues to support standard IMAP and SMTP access for third-party mail clients using an app password in clients that do not use Yahoo’s branded sign-in."
         }
       }
     ]
@@ -151,8 +151,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/guides/yahoo-mail-backup.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/guides/yahoo-mail-backup.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Skip to content</a>
@@ -160,7 +161,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/" aria-label="MailVault home"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">by Graphic Meat</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/" aria-label="MailVault home"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">by Graphic Meat</a></div>
 <nav class="mv-navlinks" aria-label="Main navigation"><a href="/features.html">Features</a><a href="/pricing.html">Pricing</a><a href="/faq.html">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -200,7 +201,7 @@
 </div>
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
-  <main id="main" class="pt-24 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Help topics</summary><nav aria-label="Help center topics"><a href="/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault help</a><a href="/faq/getting-started.html">Getting Started</a><a href="/faq/storage-and-vault.html">Storage and Your Vault</a><a href="/faq/providers.html">Email Providers</a><a href="/faq/backup-and-restore.html">Backup and Restore</a><a href="/faq/explorer-and-insights.html">Explorer and Insights</a><a href="/faq/scheduled-send.html">Scheduled Send</a><a href="/faq/premium.html">Free and Premium</a><a href="/faq/your-questions.html">Your questions</a><a href="/faq/troubleshooting.html">Troubleshooting</a><a href="/docs.html#guides" class="mv-help-divider">Practical guides</a><a href="/docs.html#articles">Articles</a><a href="/features.html">Feature reference</a><a href="/changelog.html">Release notes</a></nav><div class="mv-help-version"><div>Version <span translate="no">2.25.0</span></div><div>Reviewed <time datetime="2026-10-22">22 October 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 
       <a href="/" class="inline-flex items-center gap-1 text-sm text-primary-500 hover:text-primary-600 transition-colors mb-8">
@@ -210,7 +211,7 @@
 
       <article>
         <header class="mb-8">
-          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">How to Back Up Yahoo Mail to Your Computer</h1>
+          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">How to Back Up Yahoo Mail to Your Computer</h1><!-- help-intro:start --><form class="mv-help-search" action="/docs.html" method="get" role="search"><label for="help-q">Search documentation, FAQ and articles</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Search every guide and answer" required><button type="submit">Search</button></div></form><!-- help-intro:end --><!-- help-contents:start --><!-- help-contents:end -->
           <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
             <span>6 min read</span>
           </div>
@@ -218,31 +219,23 @@
 
         <div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
 
-          <p>
-            Yahoo Mail has changed ownership and infrastructure several times over the years, and its account security options have shifted along with it. A lot of older backup tutorials tell you to generate an "app password" for Yahoo and use it to connect a mail client over IMAP. That advice is now out of date &mdash; <strong>Yahoo Mail does not support app-specific passwords</strong> the way Gmail or iCloud do. If a tool is asking you to generate one for Yahoo specifically, it's following an outdated flow that won't work for most accounts today.
-          </p>
+          <p>Yahoo supports app passwords for third-party mail clients. In Yahoo Account Security, open External connections and create an app password for MailVault. Copy it into the password field when adding your Yahoo account. See <a href="https://help.yahoo.com/kb/SLN15241.html" target="_blank" rel="noopener">Yahoo’s app-password instructions</a>.</p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">What actually works for Yahoo Mail</h3>
 
-          <p>
-            Yahoo still fully supports IMAP access for third-party mail clients &mdash; you just connect through Yahoo's standard sign-in flow instead of an app password. In practice, that means:
-          </p>
+          <p>MailVault connects to Yahoo over IMAP. Use these settings:</p>
 
           <ul class="list-disc pl-6 space-y-2">
             <li><strong>IMAP server</strong>: <code>imap.mail.yahoo.com</code>, port 993, SSL/TLS.</li>
-            <li><strong>SMTP server</strong> (if you're also sending): <code>smtp.mail.yahoo.com</code>, port 465 or 587, SSL/TLS.</li>
-            <li><strong>Sign-in</strong>: use your regular Yahoo account credentials through the client's normal connection flow. Depending on your account's security settings, Yahoo may prompt you to approve the new device or client the first time.</li>
+            <li><strong>SMTP server</strong>: <code>smtp.mail.yahoo.com</code>, port 465 with SSL/TLS or port 587 with STARTTLS.</li>
+            <li><strong>Sign-in</strong>: enter your full Yahoo email address and a Yahoo app password, not your normal account password.</li>
           </ul>
 
-          <p>
-            If your mail client specifically insists on an app password and Yahoo's account settings no longer offer a way to generate one, that client's Yahoo support may simply be broken or outdated &mdash; it's not something wrong with your account.
-          </p>
+          <p>If Yahoo does not let you create an app password, follow its account-security guidance. Do not substitute your normal password or disable two-step verification.</p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">Why back up Yahoo Mail at all</h3>
 
-          <p>
-            Yahoo gives free accounts a generous 1 TB of storage, so running out of space is rarely the reason people back up Yahoo Mail. The more common reasons are:
-          </p>
+          <p>A mailbox quota is not a backup. Keep a separate copy for these reasons:</p>
 
           <ul class="list-disc pl-6 space-y-2">
             <li>Yahoo has been sold and restructured multiple times, and product changes or account security incidents have made long-time users understandably cautious about relying on it as the only copy of their email history.</li>
@@ -252,17 +245,15 @@
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">Backing up Yahoo Mail with MailVault</h3>
 
-          <p>
-            MailVault is a free desktop email app for macOS, Windows and Linux that connects to Yahoo Mail through its standard IMAP connection flow &mdash; no app password required, no workaround needed. Add your Yahoo account, sign in normally, and MailVault downloads your mail as individual <code>.eml</code> files stored in a standard Maildir structure on your disk. Each email is its own file, so you can browse, search, and open your archive directly, or point another mail client at the same files later if you ever want to.
-          </p>
+          <p>In MailVault, add an account, choose Yahoo Mail and enter your email address and app password. Archive the folders you want to keep, then open saved messages and attachments offline to check the copy. Maildir, the default vault format, stores each message as an <code>.eml</code> file. Keep a second copy on another drive before deleting anything from Yahoo.</p>
 
           <p>
             Manual archiving of your full Yahoo mailbox is free and unlimited in MailVault. If you want your Yahoo backup to update itself automatically on a schedule rather than archiving in batches, that's part of MailVault Premium ($4/month or $25/year; 14-day free trial on yearly).
           </p>
 
           <div class="mt-8 p-6 rounded-xl bg-primary-50 dark:bg-primary-900/20 border border-primary-200 dark:border-primary-800">
-            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-3">Back up Yahoo Mail without an app password</p>
-            <p class="text-sm mb-4">MailVault connects to Yahoo through its standard sign-in flow and archives your mail as individual .eml files. Free, with the source live on GitHub.</p>
+            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-3">Back up Yahoo Mail with an app password</p>
+            <p class="text-sm mb-4">Connect Yahoo over IMAP with an app password and archive your mail locally. Manual backups are free, with the source live on GitHub.</p>
             <div class="flex flex-wrap gap-3">
               <a href="/#download" class="inline-flex lamp-bg text-white px-6 py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity">
                 Download MailVault
@@ -277,22 +268,22 @@
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Does Yahoo Mail support app passwords?</p>
-            <p>No. Yahoo Mail does not offer app-specific passwords the way Gmail or iCloud do. If a backup tool asks you to generate one specifically for Yahoo, that guidance is outdated &mdash; connect using your regular Yahoo sign-in through the client's standard IMAP connection flow instead.</p>
+            <p>Yes. For a mail app such as MailVault that does not use Yahoo’s branded sign-in page, generate an app password in Yahoo Account Security → External connections and use it instead of your normal password. Yahoo controls whether an account is eligible to create one.</p>
           </div>
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">What are Yahoo's IMAP settings?</p>
-            <p>IMAP server imap.mail.yahoo.com on port 993 with SSL/TLS. For sending mail, SMTP server smtp.mail.yahoo.com on port 465 or 587 with SSL/TLS.</p>
+            <p>IMAP server imap.mail.yahoo.com on port 993 with SSL/TLS. For sending mail, SMTP server smtp.mail.yahoo.com on port 465 with SSL/TLS or port 587 with STARTTLS.</p>
           </div>
 
           <div class="pt-2">
-            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Why would I back up Yahoo Mail if it already gives 1 TB of free storage?</p>
-            <p>Storage limits aren't usually the issue with Yahoo. The common reasons are wanting an offline archive independent of any one provider, preparing to migrate to a different email service, or simply wanting peace of mind after Yahoo's history of ownership changes and past account security incidents.</p>
+            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Why back up Yahoo Mail when the account already has online storage?</p>
+            <p>Yahoo’s current help lists 20 GB of free storage, so check the allowance shown in your account. A local backup also gives you an offline archive independent of Yahoo and a copy to keep when moving to another provider.</p>
           </div>
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Can I still use IMAP with Yahoo Mail in 2026?</p>
-            <p>Yes. Yahoo continues to support standard IMAP and SMTP access for third-party mail clients through its normal sign-in flow.</p>
+            <p>Yes. Yahoo continues to support standard IMAP and SMTP access for third-party mail clients using an app password in clients that do not use Yahoo’s branded sign-in.</p>
           </div>
 
           <p class="text-sm text-slate-500 dark:text-slate-400 mt-6">
@@ -303,16 +294,16 @@
       </article>
 
     </div>
-  </main>
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>See it in MailVault</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/en/manual-backup.webp"><img src="/assets/help-media/en/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="Back up all accounts and verify completion · MailVault version 2.20.0 en" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>Back up all accounts and verify completion</figcaption><video controls playsinline preload="none" poster="/assets/help-media/en/manual-backup.jpg" aria-label="Back up all accounts and verify completion · MailVault version 2.20.0 en" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/en/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/en/manual-backup.vtt" srclang="en" label="English" default></video></figure><details class="mv-help-contents"><summary>Video transcript</summary><p>Select Back up all accounts in Backup settings. Watch backup progress until the run finishes.</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Version <span translate="no">2.25.0</span></div><div>Reviewed <time datetime="2026-10-22">22 October 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">A Graphic Meat creation</p><h2 id="studio-title">Meet the people behind MailVault.</h2><p>We’re Graphic Meat, an independent product studio building useful software since 2013. MailVault is one of the things we make. Come meet us and explore what else we’re working on.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Meet Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visit Graphic Meat, the studio behind MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>More from Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Turn your photos into a print-ready book.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>A local workspace for notes and code.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Move your email to a new provider.</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>Read your mail. Keep your mail.</p>
 </div>
-<nav aria-label="Explore MailVault"><a href="/use-cases.html">Use cases</a><a href="/blog.html">Blog</a><a href="/changelog.html">What’s new</a><a href="/mentioned-in.html">Mentions</a><a href="/faq.html">FAQ</a><a href="/docs.html">Help</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Code on GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contact the team ↗</a>
+<nav aria-label="Explore MailVault"><a href="/use-cases.html">Use cases</a><a href="/blog.html">Blog</a><a href="/changelog.html">What’s new</a><a href="/mentioned-in.html">Mentions</a><a href="/faq.html">FAQ</a><a href="/docs.html">Help</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Code on GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contact the team ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -326,6 +317,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Product screenshot"><button type="button">Close screenshot</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

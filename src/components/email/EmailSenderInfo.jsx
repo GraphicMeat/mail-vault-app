@@ -1,4 +1,4 @@
-import React, { useState, memo } from 'react';
+import React, { useState, useRef, useLayoutEffect, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { formatDateTime } from '../../utils/dateFormat';
 import {
@@ -7,6 +7,7 @@ import {
   Info,
   Code,
   RefreshCw,
+  Wand2,
 } from 'lucide-react';
 import { SenderVerificationBadge } from './EmailHeaderComponent';
 import { SenderInfoPopover } from './SenderInfoPopover';
@@ -15,7 +16,9 @@ import { t, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { BimiLogo } from './BimiLogo';
+import { Avatar } from '../ui/Avatar';
 import { useUnsubscribeStore, unsubscribeTarget } from '../../stores/unsubscribeStore';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 /**
  * Shared sender info component with two variants: single and thread.
@@ -41,13 +44,41 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
   loadingRaw,
   showInsights,
   onToggleInsights,
+  // The view builder's toggle, beside Insights. Only a reader that can host
+  // the builder passes the handler; without it there is no button.
+  showViewBuilder = false,
+  onToggleViewBuilder,
   archivedEmailIds,
   // A reader with no actions (the compose pane's original): no Unsubscribe.
   readOnly = false,
 }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const [headerExpanded, setHeaderExpanded] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  // Single viewer: the chevron by the time IS the details toggle. A thread
+  // row's chevron folds the message, so there the details wait behind More.
+  const detailsOpen = variant === 'single' ? !!expanded : moreOpen;
+  // Recipients fold to one line; the toggle shows only when they overflow it.
+  // Each message opens folded: the viewer reuses this component across emails.
+  const recipientsRef = useRef(null);
+  const [recipientsOpen, setRecipientsOpen] = useState(false);
+  const [recipientsOverflow, setRecipientsOverflow] = useState(false);
+  const recipientsKey = `${email?._accountId ?? ''}:${email?._mailbox ?? ''}:${email?.uid ?? email?.id ?? ''}`;
+  const [shownKey, setShownKey] = useState(recipientsKey);
+  if (shownKey !== recipientsKey) {
+    setShownKey(recipientsKey);
+    setRecipientsOpen(false);
+  }
+  useLayoutEffect(() => {
+    const el = recipientsRef.current;
+    if (!el || recipientsOpen) return undefined;
+    const measure = () => setRecipientsOverflow(el.scrollWidth > el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [recipientsOpen, email?.to, email?.cc]);
   // Sender Details popover (parity with chat view) — anchored to the clicked element
   const [detailsAnchor, setDetailsAnchor] = useState(null);
   const openDetails = (e) => {
@@ -56,7 +87,6 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
   };
 
   const senderName = getSenderName(email);
-  const initial = senderName ? senderName[0].toUpperCase() : '?';
   const hasDistinctName = email?.from?.name && email.from.name !== email.from.address;
 
   // Compose to the sender. Dragging over the address to copy it ends in a
@@ -102,11 +132,11 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
       {/* Avatar — click opens Sender Details (parity with chat view) */}
       <button
         type="button" aria-label={t('email.sender.senderDetails')}
-        className="w-9 h-9 bg-mail-accent-tint text-mail-accent-text rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer"
+        className="flex-shrink-0 cursor-pointer"
         onClick={openDetails}
         title={t('email.sender.senderDetails')}
       >
-        <span className="font-semibold text-sm">{initial}</span>
+        <Avatar name={senderName} size={36} />
       </button>
 
       <div className="flex-1 min-w-0">
@@ -172,6 +202,21 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
             >
               <Info size={12} />
             </button>
+
+            {/* View builder: this email's words, into a saved view */}
+            {onToggleViewBuilder && (
+              <button
+                type="button"
+                data-testid="view-builder-toggle"
+                aria-pressed={!!showViewBuilder}
+                aria-expanded={!!showViewBuilder}
+                onClick={(e) => { e.stopPropagation(); onToggleViewBuilder(); }}
+                className={`p-1.5 rounded transition-colors flex-shrink-0 ${showViewBuilder ? 'text-mail-accent-text' : 'text-mail-text-muted hover:text-mail-text'}`}
+                title={t('viewBuilder.open')} aria-label={t('viewBuilder.open')}
+              >
+                <Wand2 size={12} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           {/* Timestamp + expand chevron */}
@@ -193,61 +238,79 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
           </div>
         </div>
 
-        {/* To/CC line. A thread row names its recipient without being opened —
-            "who was this sent to" is what a collapsed reply leaves unanswered.
-            The single-email header keeps it behind the expand, with More. */}
-        {(expanded || variant === 'thread') && (
-          <div className="text-xs text-mail-text-muted mt-1">
-            <div>
-              {t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
+        {/* To/CC line, always: who sent it to whom is never behind the
+            expand, in a thread row or the single viewer. Only the details
+            (date, message-id, source) wait: behind the chevron in the single
+            viewer, behind More in an open thread row. */}
+        <div className="text-xs text-mail-text-muted mt-1">
+          <div className="flex items-start gap-2">
+            {/* A list longer than one line folds to it, ellipsis at the end,
+                or sixty addresses push the message body off the screen. */}
+            <div
+              ref={recipientsRef}
+              data-testid="recipient-lines"
+              className={`min-w-0 flex-1 ${recipientsOpen ? '' : 'truncate'}`}
+            >
+              {t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}
               {email.cc?.length > 0 && (
-                <span className="ml-2">{t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}</span>
-              )}
-              {expanded && (
-                <button
-                  onClick={(e) => { e.stopPropagation(); setHeaderExpanded(!headerExpanded); }}
-                  className="ml-2 text-mail-accent-text hover:underline"
-                >
-                  {headerExpanded ? t('email.sender.less') : t('email.sender.more')}
-                </button>
+                <span className="ml-2">{t('email.header.cc', { cc: formatRecipientLine(email.cc, pa) })}</span>
               )}
             </div>
-
-            {/* Extended details */}
-            <AnimatePresence>
-              {headerExpanded && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="mt-1 space-y-0.5 overflow-hidden"
-                >
-                  <div>{t('email.header.date', { date: email.date ? formatDateTime(email.date) : t('settings.cleanup.unknown') })}</div>
-                  {email.messageId && <div className="break-all">{t('email.header.messageId', { messageId: email.messageId })}</div>}
-                  {email.replyTo?.length > 0 && (
-                    <div>{t('email.header.replyTo', { replyTo: email.replyTo.map(r => pa(r.address || r, 'email')).join(', ') })}</div>
-                  )}
-                  <button
-                    onClick={(e) => { e.stopPropagation(); onToggleRaw?.(); }}
-                    disabled={loadingRaw}
-                    className={`mt-2 flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors
-                               ${showRaw
-                                 ? 'bg-mail-accent-fill text-white'
-                                 : 'bg-mail-surface hover:bg-mail-surface-hover text-mail-text-muted'}
-                               disabled:opacity-50`}
-                  >
-                    {loadingRaw ? (
-                      <RefreshCw size={12} className="animate-spin" />
-                    ) : (
-                      <Code size={12} />
-                    )}
-                    {loadingRaw ? t('chat.bubble.loading') : showRaw ? t('email.sender.rendered') : t('email.sender.viewSource')}
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {(recipientsOpen || recipientsOverflow) && (
+              <button
+                type="button"
+                data-testid="recipients-toggle"
+                aria-expanded={recipientsOpen}
+                onClick={(e) => { e.stopPropagation(); setRecipientsOpen(!recipientsOpen); }}
+                className="flex-shrink-0 text-mail-accent-text hover:underline"
+              >
+                {recipientsOpen ? t('email.header.showFewerRecipients') : t('email.header.showAllRecipients')}
+              </button>
+            )}
+            {expanded && variant !== 'single' && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setMoreOpen(!moreOpen); }}
+                className="flex-shrink-0 text-mail-accent-text hover:underline"
+              >
+                {moreOpen ? t('email.sender.less') : t('email.sender.more')}
+              </button>
+            )}
           </div>
-        )}
+
+          {/* Extended details */}
+          <AnimatePresence>
+            {detailsOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="mt-1 space-y-0.5 overflow-hidden"
+              >
+                <div>{t('email.header.date', { date: email.date ? formatDateTime(email.date) : t('settings.cleanup.unknown') })}</div>
+                {email.messageId && <div className="break-all">{t('email.header.messageId', { messageId: email.messageId })}</div>}
+                {email.replyTo?.length > 0 && (
+                  <div>{t('email.header.replyTo', { replyTo: email.replyTo.map(r => pa(r.address || r, 'email')).join(', ') })}</div>
+                )}
+                <button
+                  onClick={(e) => { e.stopPropagation(); onToggleRaw?.(); }}
+                  disabled={loadingRaw}
+                  className={`mt-2 flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors
+                             ${showRaw
+                               ? 'bg-mail-accent-fill text-white'
+                               : 'bg-mail-surface hover:bg-mail-surface-hover text-mail-text-muted'}
+                             disabled:opacity-50`}
+                >
+                  {loadingRaw ? (
+                    <RefreshCw size={12} className="animate-spin" />
+                  ) : (
+                    <Code size={12} />
+                  )}
+                  {loadingRaw ? t('chat.bubble.loading') : showRaw ? t('email.sender.rendered') : t('email.sender.viewSource')}
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       {detailsAnchor && (

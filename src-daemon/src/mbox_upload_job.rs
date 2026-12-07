@@ -62,9 +62,11 @@
 //! folder names or credentials.
 
 use crate::handlers::common::blocking;
+use crate::job_support::{self, lock, now_ms, ProgressThrottle, Settled};
+use crate::account_lifecycle::{AccountStamp, OperationPermit};
 use crate::mbox::{for_each_mbox_span, Span};
 use crate::mbox_upload::{FailKind, MboxUpload, Outcome};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use crate::sync_engine::SyncAccount;
 use mailvault_core::custody::cache;
 use mailvault_core::imap::ImapConfig;
@@ -223,8 +225,7 @@ pub(crate) struct Job {
     wake: Condvar,
     /// Held with its journal checkpointed, or ended: what an app quit waits
     /// for (`pause_all_and_wait`).
-    settled: Mutex<bool>,
-    settled_wake: Condvar,
+    settled: Settled,
     /// `finish` ran (or the test crash stopped it dead): the worker's own
     /// last event is out, or deliberately none.
     ended: std::sync::atomic::AtomicBool,
@@ -241,10 +242,6 @@ pub(crate) struct Job {
     rehomed: Mutex<Vec<String>>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
-}
-
 impl Job {
     fn new(id: &str, account_id: &str) -> Self {
         Job {
@@ -252,8 +249,7 @@ impl Job {
             account_id: account_id.to_string(),
             ctl: Mutex::new(Ctl::Run),
             wake: Condvar::new(),
-            settled: Mutex::new(false),
-            settled_wake: Condvar::new(),
+            settled: Settled::default(),
             ended: Default::default(),
             view: Mutex::new(Value::Null),
             #[cfg(test)]
@@ -321,21 +317,12 @@ impl Job {
     }
 
     fn set_settled(&self, settled: bool) {
-        *lock(&self.settled) = settled;
-        self.settled_wake.notify_all();
+        self.settled.set(settled);
     }
 
     /// Whether the job held (its journal checkpointed) or ended by `until`.
     fn wait_settled(&self, until: Instant) -> bool {
-        let mut settled = lock(&self.settled);
-        while !*settled {
-            let now = Instant::now();
-            if now >= until {
-                return false;
-            }
-            settled = self.settled_wake.wait_timeout(settled, until - now).unwrap_or_else(|p| p.into_inner()).0;
-        }
-        true
+        self.settled.wait(until)
     }
 
     fn view(&self) -> Value {
@@ -472,21 +459,14 @@ impl Journal {
     }
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
-/// A job id names files: only what `uuid` writes gets through.
-pub(crate) fn is_job_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
+pub(crate) use crate::job_support::is_job_id;
 
 fn journal_dir(app_dir: &Path) -> PathBuf {
     app_dir.join(JOURNAL_DIR)
 }
 
 fn journal_path(app_dir: &Path, id: &str) -> PathBuf {
-    journal_dir(app_dir).join(format!("{id}.json"))
+    job_support::journal_file(&journal_dir(app_dir), id)
 }
 
 fn tail_path(app_dir: &Path, id: &str) -> PathBuf {
@@ -494,26 +474,18 @@ fn tail_path(app_dir: &Path, id: &str) -> PathBuf {
 }
 
 fn write_journal(app_dir: &Path, journal: &Journal) -> Result<(), String> {
-    std::fs::create_dir_all(journal_dir(app_dir)).map_err(|e| format!("Failed to create the upload journal dir: {e}"))?;
-    let bytes = serde_json::to_vec(journal).map_err(|e| e.to_string())?;
-    mailvault_core::fsx::write_atomic(&journal_path(app_dir, &journal.job_id), &bytes).map_err(|e| format!("Failed to write the upload journal: {e}"))
+    job_support::write_json(&journal_dir(app_dir), &journal.job_id, journal, "upload journal")
 }
 
 /// `None` for a journal this build cannot read (another version) or none.
 fn read_journal(app_dir: &Path, id: &str) -> Option<Journal> {
-    let raw = std::fs::read(journal_path(app_dir, id)).ok()?;
-    serde_json::from_slice::<Journal>(&raw).ok().filter(|j| j.version == JOURNAL_VERSION && j.job_id == id)
+    job_support::read_json::<Journal>(&journal_dir(app_dir), id).filter(|j| j.version == JOURNAL_VERSION && j.job_id == id)
 }
 
 /// The job id of every `*.json` in the journal dir. An atomic write's temp
 /// file starts with a dot and never ends in `.json`, so it is never one.
 fn journal_ids(app_dir: &Path) -> Vec<String> {
-    std::fs::read_dir(journal_dir(app_dir))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".json").filter(|id| is_job_id(id)).map(str::to_string))
-        .collect()
+    job_support::list_ids(&journal_dir(app_dir))
 }
 
 /// Every readable journal.
@@ -530,11 +502,7 @@ fn damaged_journals(app_dir: &Path) -> Vec<String> {
 
 fn remove_journal(app_dir: &Path, id: &str) {
     for path in [journal_path(app_dir, id), tail_path(app_dir, id)] {
-        if let Err(e) = std::fs::remove_file(&path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                warn!("[mbox_upload] job {id}: its journal was not removed: {e}");
-            }
-        }
+        job_support::remove_logged(&path, "mbox_upload", id);
     }
 }
 
@@ -703,19 +671,14 @@ fn backoff(level: u32, t: &Tuning) -> Duration {
     full.mul_f64(1.0 + rand::random::<f64>() / 2.0).min(t.backoff_max)
 }
 
-pub(crate) fn background_qos() {
-    #[cfg(target_os = "macos")]
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_BACKGROUND, 0);
-    }
-}
+pub(crate) use crate::job_support::background_qos;
 
 /// The account's credentials, read again by the worker itself (a token the
 /// app refreshed since): quietly, a background job never raises the
 /// keychain's prompt.
 #[cfg(not(test))]
-async fn quiet_config(_state: &DaemonState, account_id: &str) -> Result<ImapConfig, String> {
-    crate::credentials::resolve_account_credentials_quiet(account_id).await
+async fn quiet_config(state: &DaemonState, account_id: &str) -> Result<ImapConfig, String> {
+    crate::oauth_tokens::resolve(state, account_id, crate::oauth_tokens::Read::Quiet).await
 }
 
 #[cfg(test)]
@@ -743,8 +706,10 @@ fn not_found(id: &str) -> String {
 /// `E_MBOX_SERVER_GRAPH`), the file must open, the account must have no job
 /// in this daemon, and the file no journal for this account.
 pub(crate) async fn start(state: &Arc<DaemonState>, req: Request) -> Result<Value, String> {
+    let original = state.account_lifecycle.capture(&req.account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
     let config = crate::raw_message::account_config(state, &req.account_id).await.map_err(|e| format!("{E_MBOX_UPLOAD_SIGN_IN}: {e}"))?;
     let pipeline = MboxUpload::new(Arc::clone(state), config.clone(), req.account_id.clone(), req.fallback.clone(), req.use_labels)?;
+    let owner = state.account_lifecycle.try_operation(std::slice::from_ref(&original)).map_err(|_| "errors.keychainBusy".to_owned())?;
     let st = Arc::clone(state);
     blocking(move || {
         let (size, mtime_ms) = identity(&req.source_path)?;
@@ -796,7 +761,7 @@ pub(crate) async fn start(state: &Arc<DaemonState>, req: Request) -> Result<Valu
         for j in &old {
             remove_journal(&st.app_dir, &j.job_id);
         }
-        if let Err(e) = spawn(&st, &mut jobs, journal, pipeline, config, carried) {
+        if let Err(e) = spawn(&st, &mut jobs, journal, pipeline, config, carried, original, owner) {
             remove_journal(&st.app_dir, &id);
             return Err(e);
         }
@@ -831,8 +796,10 @@ pub(crate) async fn resume(state: &Arc<DaemonState>, job_id: String, source_path
         Ok(journal) => journal,
         Err(resumed) => return Ok(json!({"jobId": job_id, "resumed": resumed, "restarted": false})),
     };
+    let original = state.account_lifecycle.capture(&journal.account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
     let config = crate::raw_message::account_config(state, &journal.account_id).await.map_err(|e| format!("{E_MBOX_UPLOAD_SIGN_IN}: {e}"))?;
     let pipeline = MboxUpload::new(Arc::clone(state), config.clone(), journal.account_id.clone(), journal.fallback.clone(), journal.use_labels)?;
+    let owner = state.account_lifecycle.try_operation(std::slice::from_ref(&original)).map_err(|_| "errors.keychainBusy".to_owned())?;
     let st = Arc::clone(state);
     blocking(move || {
         let mut jobs = st.mbox_uploads.lock();
@@ -841,6 +808,7 @@ pub(crate) async fn resume(state: &Arc<DaemonState>, job_id: String, source_path
         }
         // Read again under the lock: a discard may have come in between.
         let mut journal = read_journal(&st.app_dir, &job_id).ok_or_else(|| not_found(&job_id))?;
+        if journal.account_id != original.id() { return Err("errors.keychainBusy".to_owned()); }
         let path = source_path.unwrap_or_else(|| PathBuf::from(&journal.source_path));
         let (size, mtime_ms) = identity(&path)?;
         let path = path.to_string_lossy().into_owned();
@@ -855,7 +823,7 @@ pub(crate) async fn resume(state: &Arc<DaemonState>, job_id: String, source_path
         journal.error = None;
         journal.updated_at = now_ms();
         write_journal(&st.app_dir, &journal)?;
-        spawn(&st, &mut jobs, journal, pipeline, config, done_before)?;
+        spawn(&st, &mut jobs, journal, pipeline, config, done_before, original, owner)?;
         Ok(json!({"jobId": job_id, "resumed": true, "restarted": restarted}))
     })
     .await
@@ -947,6 +915,19 @@ pub(crate) fn status(state: &DaemonState) -> Value {
 
 /// Registers the job and starts its worker. `jobs` is the registry, locked
 /// by the caller: the worker's own unregister waits for this insert.
+#[cfg(test)]
+static UPLOAD_DONE: crate::test_gates::Gates<std::path::PathBuf, std::sync::mpsc::Sender<()>> = crate::test_gates::Gates::new();
+#[cfg(test)]
+fn arm_upload_done(path: &std::path::Path) -> std::sync::mpsc::Receiver<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    UPLOAD_DONE.arm(path.to_path_buf(), tx);
+    rx
+}
+#[cfg(test)]
+fn upload_done(path: &std::path::Path) -> Option<crate::credentials::TestTaskDone> {
+    UPLOAD_DONE.take(path).map(crate::credentials::TestTaskDone)
+}
+
 fn spawn(
     state: &Arc<DaemonState>,
     jobs: &mut HashMap<String, Arc<Job>>,
@@ -954,6 +935,8 @@ fn spawn(
     pipeline: MboxUpload,
     config: ImapConfig,
     done_before: Finished,
+    original: AccountStamp,
+    owner: OperationPermit,
 ) -> Result<(), String> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -970,6 +953,8 @@ fn spawn(
         tuning,
         pipeline,
         config,
+        original,
+        owner,
         run_from: journal.offset,
         journal,
         tail: None,
@@ -977,7 +962,7 @@ fn spawn(
         handled: 0,
         since_checkpoint: 0,
         checkpointed: Instant::now(),
-        emitted: None,
+        throttle: ProgressThrottle::default(),
         eta: Eta::default(),
         throttled: false,
         changed: false,
@@ -990,6 +975,9 @@ fn spawn(
         .name("mbox-upload".into())
         .spawn(move || {
             background_qos();
+            #[cfg(test)]
+            let _done = upload_done(&runner.state.app_dir);
+            let _owner = runner.owner.clone();
             let _registered = Registered(Arc::clone(&runner.state), Arc::clone(&runner.job));
             runner.run();
         })
@@ -1009,6 +997,8 @@ struct Runner {
     tuning: Tuning,
     pipeline: MboxUpload,
     config: ImapConfig,
+    original: AccountStamp,
+    owner: OperationPermit,
     journal: Journal,
     /// The byte this run started at.
     run_from: u64,
@@ -1018,7 +1008,7 @@ struct Runner {
     handled: u64,
     since_checkpoint: u32,
     checkpointed: Instant,
-    emitted: Option<Instant>,
+    throttle: ProgressThrottle,
     eta: Eta,
     throttled: bool,
     /// The next event goes out whatever the rate: something changed.
@@ -1414,9 +1404,8 @@ impl Runner {
         };
         let payload = progress(&self.journal, true, state, self.throttled, self.hold_reason, eta);
         *lock(&self.job.view) = payload.clone();
-        if force || self.emitted.is_none_or(|at| at.elapsed() >= self.tuning.progress_every) {
+        if self.throttle.should_emit(force, self.tuning.progress_every, Instant::now()) {
             self.state.events.emit(EVENT, payload);
-            self.emitted = Some(Instant::now());
         }
     }
 
@@ -1565,15 +1554,15 @@ impl Runner {
         #[cfg(test)]
         lock(&self.job.rehomed).push(folder.to_string());
         if let Ok(root) = crate::handlers::common::vault_root(&self.state) {
-            if let Some(dir) = mailvault_core::vault_files::cur_path(&root, account_id, folder).parent() {
-                if let Err(e) = std::fs::remove_file(dir.join(mailvault_core::import_rehome::DONE_FILE)) {
-                    if e.kind() != std::io::ErrorKind::NotFound {
-                        return false;
-                    }
+            let dir = mailvault_core::message_store::mailbox_dir(&root, account_id, folder);
+            if let Err(e) = std::fs::remove_file(dir.join(mailvault_core::import_rehome::DONE_FILE)) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return false;
                 }
             }
         }
-        crate::handlers::custody::rehome_imports_for(&self.state, account_id, folder).is_ok()
+        if account_id != self.original.id() { return false; }
+        crate::handlers::custody::rehome_imports_for_owned(&self.state, &self.original, &self.owner, folder).is_ok()
     }
 }
 
@@ -1581,7 +1570,7 @@ impl Runner {
 /// otherwise kept as it is, in one custody unit: the app lists the folders
 /// again the next time it opens the account, and the ones the upload made
 /// appear.
-fn folder_list_stale(state: &DaemonState, account: &str) -> Result<(), String> {
+pub(crate) fn folder_list_stale(state: &DaemonState, account: &str) -> Result<(), String> {
     crate::custody::with_conn(state, |c| {
         let Some(data) = cache::load_mailboxes(c, account)? else { return Ok(()) };
         let mut listing: Value = serde_json::from_str(&data).map_err(|e| format!("the cached folder list does not parse: {e}"))?;
@@ -1595,7 +1584,7 @@ fn folder_list_stale(state: &DaemonState, account: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::ipc::RpcResponse;
-    use crate::server::handle_request_for_test;
+    use crate::test_support::handle_request_for_test;
     use mock_imap::{Action, Mailbox, Message, MockImap, Scenario, Trigger};
     use tokio::sync::broadcast;
 
@@ -1767,9 +1756,16 @@ mod tests {
     }
 
     pub(super) fn setup(scenario: Scenario, tuning: Tuning) -> Rig {
+        setup_with_accounts(scenario, tuning, &[])
+    }
+
+    pub(super) fn setup_with_accounts(scenario: Scenario, tuning: Tuning, extra: &[&str]) -> Rig {
         let server = MockImap::start(scenario);
         let (vault, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let s = DaemonState::for_test(vault.path().to_path_buf(), app.path().to_path_buf(), true);
+        let mut accounts = vec!["acct1", "other"];
+        accounts.extend_from_slice(extra);
+        s.seed_accounts_for_test(&accounts);
         s.raw_messages.accounts.lock().unwrap().insert("acct1".into(), config(&server));
         *lock(&s.mbox_uploads.tuning) = Some(tuning);
         let rx = s.events.subscribe();
@@ -2395,6 +2391,28 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn p4_retired_disk_resume_preserves_journal_and_provider() {
+        let rig = setup(gmail(), fast());
+        let file = mbox(&rig, &[msg("a@x", "one")]);
+        let journal = journal_for(&file, 0, PAUSED);
+        write_journal(&rig.s.app_dir, &journal).unwrap();
+        let path = journal_path(&rig.s.app_dir, &journal.job_id);
+        let before = std::fs::read(&path).unwrap();
+        let commands = rig.server.commands();
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acct1".to_owned()].into(), ..Default::default() });
+        let mut claim = rig.s.account_lifecycle.try_close(lease, "acct1").unwrap();
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        let reply = call(&rig.s, "mbox_upload_resume", json!({"jobId":journal.job_id})).await;
+        assert_eq!(reply.error.unwrap().message, "errors.keychainBusy");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "retired disk resume rewrote journal");
+        assert_eq!(rig.server.commands(), commands, "retired disk resume dialed provider");
+        assert!(rig.s.mbox_uploads.live(&journal.job_id).is_none());
+    }
+
     async fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
         for _ in 0..2000 {
             if ready() {
@@ -2545,7 +2563,10 @@ mod tests {
         assert_eq!((held["paused"].clone(), held["throttled"].clone(), held["state"].clone()), (json!(false), json!(true), json!(RUNNING)));
         assert_eq!((held["failedCount"].clone(), held["bytesDone"].clone()), (json!(4), json!(fifth)));
 
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while rig.server.count_commands("APPEND") <= 5 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         assert!(rig.server.count_commands("APPEND") > 5, "the fifth is tried again while held");
         let listed = status_of(&rig, &job).await;
         assert_eq!((listed["failedCount"].clone(), listed["bytesDone"].clone()), (json!(4), json!(fifth)), "nothing counted, nothing moved on");
@@ -2595,7 +2616,7 @@ mod tests {
     #[tokio::test]
     async fn a_quitting_daemon_holds_every_upload_at_a_checkpoint_within_its_limit() {
         let mut rig = setup(slow_appends(150), fast());
-        let messages: Vec<Vec<u8>> = (1..=5).map(|i| msg(&format!("z{i}@x"), &format!("z{i}"))).collect();
+        let messages: Vec<Vec<u8>> = (1..=20).map(|i| msg(&format!("z{i}@x"), &format!("z{i}"))).collect();
         let file = mbox(&rig, &messages);
         let job = start(&rig, &file, false).await;
         wait_until_uploaded(&rig, &job, 1).await;
@@ -2612,7 +2633,7 @@ mod tests {
 
         control(&rig, "mbox_upload_resume", &job).await;
         let last = until_done(&mut rig.rx).await.pop().unwrap();
-        assert_eq!(counts_of(&last), (json!(5), json!(0), json!(0)));
+        assert_eq!(counts_of(&last), (json!(20), json!(0), json!(0)));
     }
 
     /// I2: a quit never waits past its limit for an APPEND the server sits
@@ -2830,6 +2851,57 @@ mod tests {
 
     /// M8: while the job ends (its refresh signing in, held up here), every
     /// control answers false, and the job ends done as it said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p4_upload_final_refresh_owns_until_registered_drop() {
+        struct Drain { gate: Option<mock_imap::CommandPause>, done: Option<std::sync::mpsc::Receiver<()>> }
+        impl Drain {
+            fn finish(&mut self) {
+                self.gate.take().unwrap().release();
+                if self.done.as_ref().unwrap().recv_timeout(Duration::from_secs(10)).is_err() { std::process::abort(); }
+                self.done.take();
+            }
+        }
+        impl Drop for Drain {
+            fn drop(&mut self) {
+                if let Some(mut gate) = self.gate.take() { gate.release(); }
+                if let Some(done) = self.done.take() {
+                    if done.recv_timeout(Duration::from_secs(10)).is_err() { std::process::abort(); }
+                }
+            }
+        }
+        let mut rig = setup(gmail(), fast());
+        let gate = rig.server.pause_command_nth("LOGIN", 2);
+        let done = arm_upload_done(&rig.s.app_dir);
+        let file = mbox(&rig, &[msg("a@x", "one")]);
+        let job = start(&rig, &file, false).await;
+        let mut drain = Drain { gate: Some(gate), done: Some(done) };
+        let entered = drain.gate.as_ref().unwrap().entered(Duration::from_secs(10));
+        let uploaded_before = subjects(&rig.server, "INBOX").iter().any(|subject| subject == "one");
+        let journal_before = read_journal(&rig.s.app_dir, &job).is_some();
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acct1".to_owned()].into(), ..Default::default() });
+        let close = rig.s.account_lifecycle.try_close(lease, "acct1");
+        let busy = matches!(&close, Err(crate::account_lifecycle::LifecycleError::Busy));
+        if let Ok(mut claim) = close {
+            let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+            claim.mark_effects_started(drained).unwrap();
+            claim.finish_retired().unwrap();
+        }
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["other".to_owned()].into(), ..Default::default() });
+        let independent = rig.s.account_lifecycle.try_close(lease, "other").is_ok();
+        drain.gate.as_mut().unwrap().release();
+        let last = next(&mut rig.rx, |event| event["active"] == json!(false)).await;
+        drain.finish();
+        let journal_removed = read_journal(&rig.s.app_dir, &job).is_none();
+        assert!(entered && uploaded_before && journal_before && independent && last["state"] == DONE && journal_removed,
+            "real final refresh observation failed: entered={entered} uploaded={uploaded_before} journal={journal_before} independent={independent} last={last} removed={journal_removed}");
+        assert!(busy, "upload final refresh wrote after A retired");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acct1".to_owned()].into(), ..Default::default() });
+        assert!(rig.s.account_lifecycle.try_close(lease, "acct1").is_ok());
+    }
+
     #[tokio::test]
     async fn a_control_during_the_final_refresh_answers_false() {
         let slow_sign_in = Action::Delay(Duration::from_millis(800));
@@ -2896,6 +2968,61 @@ mod tests {
         assert_eq!(last["state"], json!(DONE));
         assert_eq!(*lock(&the_run(&rig, &job).rehomed), ["INBOX"]);
         assert_ne!(std::fs::read(&stamp).ok().as_deref(), Some(&b"from an earlier pass"[..]), "the old stamp went (a pass that ran writes a new, empty one)");
+    }
+
+    /// A JMAP account (Task 9b), end to end: a 3-message mbox goes up
+    /// through `Email/import` on the job's own runtime, nothing dials IMAP,
+    /// each vault copy is still at its ledger uid after the job's refresh
+    /// (sync, generation repair, rehome pass), and once the job's runtime is
+    /// gone the daemon's shared session still syncs, announcing nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn jmap_mbox_upload_job_uploads_a_three_message_mbox() {
+        let m = mock_jmap::MockJmap::start(crate::jmap_test_support::scenario());
+        let (trap, port) = crate::jmap_test_support::imap_trap();
+        let (vault, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let s = DaemonState::for_test(vault.path().to_path_buf(), app.path().to_path_buf(), true);
+        std::fs::write(app.path().join("accounts.json"), r#"[{"id":"acct1"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
+        s.raw_messages.accounts.lock().unwrap().insert("acct1".into(), crate::jmap_test_support::config(&m, port));
+        *lock(&s.mbox_uploads.tuning) = Some(fast());
+        let mut rx = s.events.subscribe();
+        let files = tempfile::tempdir().unwrap();
+        let file = files.path().join("takeout.mbox");
+        let messages = [labelled("a@x", "one", "Inbox,Opened"), labelled("b@x", "two", "Inbox,Unread"), labelled("c@x", "three", "Work,Opened")];
+        std::fs::write(&file, mbox_bytes(&messages)).unwrap();
+
+        let params = json!({
+            "sourcePath": file.to_string_lossy(), "accountId": "acct1", "mode": "server",
+            "mailbox": "INBOX", "useLabels": true, "fallbackMailbox": "INBOX",
+        });
+        assert_eq!(ok(call(&s, "import_mbox", params).await)["started"], json!(true));
+        let done = until_done(&mut rx).await.pop().unwrap();
+
+        assert_eq!(done["state"], json!(DONE), "{done}");
+        assert_eq!(counts_of(&done), (json!(3), json!(0), json!(0)));
+        assert_eq!(m.count_calls("Email/import"), 3);
+        assert!(trap.accept().is_err(), "a JMAP upload job never dials IMAP");
+        let inbox = crate::jmap_test_support::emails_in(&m, "mb-inbox");
+        let a = inbox.iter().find(|e| e.raw.contains("<a@x>")).expect("a@x in INBOX");
+        let ledger = mailvault_core::graph_ledger::load(&crate::jmap_sessions::jmap_ledger_path(vault.path(), "acct1", "INBOX")).unwrap();
+        let uid = ledger.iter().find(|(_, id)| **id == a.id).map(|(uid, _)| *uid).expect("a ledger uid for a@x");
+        let cur = mailvault_core::vault_files::cur_path(vault.path(), "acct1", "INBOX");
+        let copy = mailvault_core::maildir::find_by_uid(&cur, uid).expect("the vault copy survives the refresh");
+        assert!(std::fs::read_to_string(copy).unwrap().contains("<a@x>"));
+
+        // The job's thread and runtime end right after its last event.
+        let gone = Instant::now();
+        while s.mbox_uploads.lock().contains_key("acct1") && gone.elapsed() < Duration::from_secs(10) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let account: crate::sync_engine::SyncAccount = serde_json::from_value(json!({
+            "id": "acct1", "email": "alice@example.test", "imapConfig": crate::jmap_test_support::account_json(&m, port),
+        }))
+        .unwrap();
+        let r = s.sync_engine.sync_account(&account, "INBOX").await;
+        assert!(r.success, "{:?}", r.error);
+        assert_eq!(r.arrivals, 0, "the uploads are the daemon's own");
     }
 }
 

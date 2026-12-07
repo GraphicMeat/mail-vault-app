@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useMemo, memo } from 'react';
 import { Popover } from '../ui/Popover';
+import { Avatar } from '../ui/Avatar';
 import { Info } from 'lucide-react';
 import { SenderVerificationBadge } from './EmailHeaderComponent';
 import { ConnectedStateIcon } from './MessageStateIcon';
@@ -9,6 +10,7 @@ import { getSenderName } from '../../utils/emailParser';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 /**
  * Portal-based sender info popover for chat view.
@@ -28,7 +30,6 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
   const previousFocusRef = useRef(null);
 
   const senderName = getSenderName(email);
-  const initial = senderName ? senderName[0].toUpperCase() : '?';
   const hasDistinctName = email?.from?.name && email.from.name !== email.from.address;
   // The address prints here too, so it composes here too — same rule as the
   // header it was opened from. Surfaces that pass no `onReply` (chat view)
@@ -104,9 +105,7 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
 
         {/* Avatar + sender name + email row */}
         <div className="flex items-center gap-2 mb-2">
-          <div className="w-8 h-8 bg-mail-accent rounded-full flex items-center justify-center flex-shrink-0">
-            <span className="text-white font-semibold text-xs">{initial}</span>
-          </div>
+          <Avatar name={senderName} size={32} tint={false} />
           <div className="min-w-0">
             {hasDistinctName && (
               <div className="text-sm font-semibold text-mail-text truncate">
@@ -143,10 +142,10 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
         {/* To/CC */}
         <div className="text-xs text-mail-text-muted space-y-0.5">
           <div>
-            {t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
+            {t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}
           </div>
           {email.cc?.length > 0 && (
-            <div>{t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}</div>
+            <div>{t('email.header.cc', { cc: formatRecipientLine(email.cc, pa) })}</div>
           )}
         </div>
 

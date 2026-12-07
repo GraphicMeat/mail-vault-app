@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Solución de problemas — MailVault FAQ</title>
-  <meta name="description" content="Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux y una carpeta añadida en el servidor que todavía no aparece.">
+  <meta name="description" content="Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux, una carpeta añadida en el servidor que todavía no aparece y Outlook.com rechazando IMAP.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/es/faq/troubleshooting.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mailvaultapp.com/es/faq/troubleshooting.html">
   <meta property="og:title" content="Solución de problemas — MailVault FAQ">
-  <meta property="og:description" content="Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux y una carpeta añadida en el servidor que todavía no aparece.">
+  <meta property="og:description" content="Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux, una carpeta añadida en el servidor que todavía no aparece y Outlook.com rechazando IMAP.">
   <meta property="og:image:alt" content="MailVault: búsqueda rápida. Correo privado. Tuyo para siempre. Gratis para macOS, Windows y Linux, con un adelanto de la app.">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Solución de problemas — MailVault FAQ">
-  <meta name="twitter:description" content="Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux y una carpeta añadida en el servidor que todavía no aparece.">
+  <meta name="twitter:description" content="Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux, una carpeta añadida en el servidor que todavía no aparece y Outlook.com rechazando IMAP.">
   <meta name="twitter:image:alt" content="MailVault: búsqueda rápida. Correo privado. Tuyo para siempre. Gratis para macOS, Windows y Linux, con un adelanto de la app.">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -86,6 +86,14 @@
         "@type": "Answer",
         "text": "Cuando falla una conexión con un servidor de correo de una forma que apunta a la red, MailVault comprueba internet por sí mismo y solo muestra Sin conexión a internet si nada responde. Tu correo sigue legible desde este ordenador, la sincronización en segundo plano se pausa y el aviso desaparece solo en cuanto la comprobación funciona. Antes, la comprobación solo preguntaba a tres servidores DNS públicos en el puerto DNS, que muchas redes de empresa, VPN y proveedores de internet bloquean. Ahora también prueba esos servidores en el puerto 443 y tus propios servidores de correo, y con que uno responda estás en línea; los servidores de correo de este ordenador o de tu red local, como Proton Mail Bridge, quedan fuera. Si internet funciona pero un cortafuegos o una VPN bloquea el puerto que usa un servidor de correo, MailVault no dice que no hay internet: nombra el servidor y el puerto que no respondieron, por ejemplo imap.example.com, puerto 993, para que tu equipo de TI pueda permitirlo. Diga lo que diga el aviso, abrir o eliminar un mensaje sigue funcionando."
       }
+    },
+    {
+      "@type": "Question",
+      "name": "MailVault dice que Outlook rechazó IMAP (“User is authenticated but not connected”). ¿Cómo lo soluciono?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Outlook.com, Hotmail y Live.com tienen un ajuste web, Permitir que los dispositivos y las aplicaciones usen IMAP. Cuando está desactivado, Microsoft acepta tu inicio de sesión y el permiso de IMAP que pide MailVault, y después su servidor IMAP rechaza la conexión con User is authenticated but not connected. Tu contraseña es correcta y MailVault funciona. Para solucionarlo, abre Outlook en la web, ve a Configuración, Correo, Reenvío e IMAP, activa Permitir que los dispositivos y las aplicaciones usen IMAP en POP e IMAP y haz clic en Guardar. El enlace directo es https://outlook.live.com/mail/options/mail/forwarding. Después, vuelve a intentarlo en MailVault. Esto importa para una cuenta de Outlook.com que se conecta por IMAP, que es la opción predeterminada: una añadida con Conectar mediante en IMAP, o una cambiada de Microsoft Graph a IMAP en Ajustes, Cuentas, Conexión. Un cambio rechazado no modifica nada y la cuenta sigue en Microsoft Graph. Las cuentas en Microsoft Graph no necesitan este ajuste."
+      }
     }
   ]
 }
@@ -129,8 +137,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/troubleshooting.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/troubleshooting.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Saltar al contenido</a>
@@ -138,7 +147,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/es/" aria-label="Inicio de MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">por Graphic Meat</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/es/" aria-label="Inicio de MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">por Graphic Meat</a></div>
 <nav class="mv-navlinks" aria-label="Navegación principal"><a href="/es/features.html">Funciones</a><a href="/es/pricing.html">Precios</a><a href="/es/faq.html" aria-current="true">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -179,7 +188,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Temas de ayuda</summary><nav aria-label="Temas del centro de ayuda"><a href="/es/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Ayuda de MailVault</a><a href="/es/faq/getting-started.html">Primeros pasos</a><a href="/es/faq/storage-and-vault.html">Almacenamiento y tu bóveda</a><a href="/es/faq/providers.html">Proveedores de correo</a><a href="/es/faq/backup-and-restore.html">Copias de seguridad y restauración</a><a href="/es/faq/explorer-and-insights.html">Explorer e Estadísticas</a><a href="/es/faq/scheduled-send.html">Envío programado</a><a href="/es/faq/premium.html">Gratis y Premium</a><a href="/es/faq/your-questions.html">Tus preguntas</a><a href="/es/faq/troubleshooting.html" aria-current="page">Solución de problemas</a><a href="/es/docs.html#guides" class="mv-help-divider">Guías prácticas</a><a href="/es/docs.html#articles">Artículos</a><a href="/es/features.html">Referencia de funciones</a><a href="/changelog.html">Notas de la versión</a></nav><div class="mv-help-version"><div>Versión <span translate="no">2.25.0</span></div><div>Revisado el <time datetime="2026-10-22">22 de octubre de 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="Ruta de navegación" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -192,13 +201,13 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">Solución de problemas</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux y una carpeta añadida en el servidor que todavía no aparece.</p>
+      <h1 class="text-4xl font-bold mb-2">Solución de problemas</h1><!-- help-intro:start --><form class="mv-help-search" action="/es/docs.html" method="get" role="search"><label for="help-q">Buscar en la documentación, las preguntas frecuentes y los artículos</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Buscar en todas las guías y respuestas" required><button type="submit">Búsqueda</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>En esta página</summary><ul><li><a href="#help-section-1">¿Cuáles son los límites de ancho de banda de Gmail y qué pasa cuando una copia de seguridad los alcanza?</a></li><li><a href="#help-section-2">¿Por qué el corrector ortográfico no subraya nada en Linux?</a></li><li><a href="#help-section-3">He añadido una carpeta en el servidor — ¿cuándo la muestra MailVault?</a></li><li><a href="#help-section-4">MailVault dice “Sin conexión a internet”, pero mi internet funciona. ¿Por qué?</a></li><li><a href="#help-section-5">MailVault dice que Outlook rechazó IMAP (“User is authenticated but not connected”). ¿Cómo lo soluciono?</a></li></ul></details><!-- help-contents:end -->
+      <p class="text-slate-500 dark:text-slate-400 mb-10">Soluciones para los problemas más frecuentes: el límite diario de ancho de banda de Gmail, el corrector que no subraya nada en Linux, una carpeta añadida en el servidor que todavía no aparece y Outlook.com rechazando IMAP.</p>
 
       <div class="space-y-4">
 
         <article id="gmail-bandwidth-limits" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿Cuáles son los límites de ancho de banda de Gmail y qué pasa cuando una copia de seguridad los alcanza?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">¿Cuáles son los límites de ancho de banda de Gmail y qué pasa cuando una copia de seguridad los alcanza?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 Google limita cuántos datos de correo puede mover al día una misma cuenta de Gmail o Google Workspace. Los límites se aplican a la cuenta, no a la aplicación: Apple Mail, tu teléfono y MailVault beben todos del mismo presupuesto diario.
@@ -244,7 +253,7 @@
         </article>
 
         <article id="linux-spellcheck-dictionary" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿Por qué el corrector ortográfico no subraya nada en Linux?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">¿Por qué el corrector ortográfico no subraya nada en Linux?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 Porque no hay ningún diccionario ortográfico en la máquina. macOS y Windows traen uno con el sistema; en Linux el diccionario viene de tu distribución, y una instalación de escritorio mínima a menudo no trae ninguno. MailVault corrige la ortografía a través de WebKitGTK, que consulta las palabras mediante enchant y hunspell, así que solo puede subrayar cuando hay instalado un diccionario de hunspell.
@@ -269,7 +278,7 @@
         </article>
 
         <article id="folder-list-refresh" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">He añadido una carpeta en el servidor &mdash; ¿cuándo la muestra MailVault?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">He añadido una carpeta en el servidor &mdash; ¿cuándo la muestra MailVault?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>En menos de diez minutos.</strong> MailVault guarda una copia de tu lista de carpetas en el disco para que la barra lateral se llene en cuanto abres una cuenta, y vuelve a leer la lista del servidor como máximo una vez cada diez minutos. Crea, cambia el nombre o elimina una carpeta en el webmail o en otro cliente de correo, y MailVault detectará el cambio la próxima vez que abras esa cuenta o hagas clic en una carpeta de la barra lateral &mdash; cuando hayan pasado esos diez minutos.
@@ -287,7 +296,7 @@
         </article>
 
         <article id="no-internet-connection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVault dice “Sin conexión a internet”, pero mi internet funciona. ¿Por qué?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">MailVault dice “Sin conexión a internet”, pero mi internet funciona. ¿Por qué?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>Qué hace aparecer el aviso.</strong> Cuando falla una conexión con un servidor de correo de una forma que apunta a la red, MailVault comprueba internet por sí mismo y solo muestra <strong>Sin conexión a internet</strong> si nada responde. Mientras el aviso está visible, tu correo sigue ahí: MailVault muestra lo que ya está guardado en este ordenador, pausa la sincronización en segundo plano y quita el aviso solo en cuanto la comprobación funciona. <strong>Volver a comprobar</strong> lanza la comprobación al momento.
@@ -300,6 +309,32 @@
               </p>
               <p>
                 <strong>Nada de lo que pides queda retenido.</strong> Diga lo que diga el aviso, abrir o eliminar un mensaje sigue funcionando, porque un diagnóstico equivocado nunca debe dejarte fuera de tu propio correo.
+              </p>
+            </div>
+        </article>
+
+        <article id="outlook-imap-not-connected" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">MailVault dice que Outlook rechazó IMAP (“User is authenticated but not connected”). ¿Cómo lo soluciono?</h2>
+            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+              <p>
+                <strong>Qué significa.</strong> Outlook.com, Hotmail y Live.com tienen un ajuste web, <strong>Permitir que los dispositivos y las aplicaciones usen IMAP</strong>. Si está desactivado, Microsoft acepta tu inicio de sesión y el permiso de IMAP que pide MailVault, y después su servidor IMAP rechaza la conexión con este mensaje: <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">User is authenticated but not connected.</code> Tu contraseña es correcta y MailVault funciona: al activar el ajuste se soluciona al instante.
+              </p>
+              <p>
+                <strong>Cuándo aparece.</strong> Solo cuando una cuenta de Outlook.com se conecta por IMAP, que es la opción predeterminada: al añadir una con <strong>Conectar mediante</strong> en <strong>IMAP</strong>, o al cambiar una de Microsoft Graph a IMAP en <strong>Ajustes &rarr; Cuentas &rarr; Conexión &rarr; Conectar mediante</strong> con <strong>Cambiar e iniciar sesión de nuevo</strong>. Un cambio rechazado no modifica nada: la cuenta sigue en Microsoft Graph y MailVault muestra estos pasos y un enlace al ajuste.
+              </p>
+              <p class="font-medium text-slate-700 dark:text-slate-300">Activar IMAP en Outlook.com:</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>Abre <a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook en la web &rarr; Configuración &rarr; Correo &rarr; Reenvío e IMAP</a> con la misma cuenta de Microsoft.</li>
+                <li>En <strong>POP e IMAP</strong>, activa <strong>Permitir que los dispositivos y las aplicaciones usen IMAP</strong>.</li>
+                <li>Haz clic en <strong>Guardar</strong>.</li>
+                <li>De vuelta en MailVault, añade la cuenta otra vez o elige de nuevo <strong>Cambiar e iniciar sesión de nuevo</strong>.</li>
+              </ol>
+              <figure>
+                <a data-help-image="" aria-haspopup="dialog" href="/assets/help/outlook-imap-setting.webp"><img src="/assets/help/outlook-imap-setting.webp" alt="Configuración de Outlook.com, sección POP e IMAP, con Permitir que los dispositivos y las aplicaciones usen IMAP activado" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1210" height="250" loading="lazy" decoding="async"></a>
+                <figcaption class="text-sm mt-2">El ajuste en Outlook.com, activado.</figcaption>
+              </figure>
+              <p>
+                <strong>Microsoft Graph no necesita este ajuste.</strong> Una cuenta de Outlook.com conectada mediante Microsoft Graph no lo usa. Si prefieres Graph, elige <strong>Microsoft Graph</strong> en Conectar mediante y puedes dejarlo desactivado.
               </p>
             </div>
         </article>
@@ -323,16 +358,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versión <span translate="no">2.25.0</span></div><div>Revisado el <time datetime="2026-10-22">22 de octubre de 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creación de Graphic Meat</p><h2 id="studio-title">Conoce a las personas detrás de MailVault.</h2><p>Somos Graphic Meat, un estudio de productos independiente que crea software útil desde 2013. MailVault es una de las cosas que hacemos. Ven a conocernos y descubre en qué más estamos trabajando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conoce Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, el estudio detrás de MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Más de Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Convierte tus fotos en un libro listo para imprimir.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Un espacio de trabajo local para notas y código.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Mueve tu correo a un proveedor nuevo.</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/es/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/es/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>Lee tu correo. Conserva tu correo.</p>
 </div>
-<nav aria-label="Explora MailVault"><a href="/es/use-cases.html">Casos de uso</a><a href="/es/blog.html">Blog</a><a href="/changelog.html">Novedades</a><a href="/es/mentioned-in.html">Menciones</a><a href="/es/faq.html">FAQ</a><a href="/es/docs.html">Ayuda</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Código en GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Comunidad ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contacta con el equipo ↗</a>
+<nav aria-label="Explora MailVault"><a href="/es/use-cases.html">Casos de uso</a><a href="/es/blog.html">Blog</a><a href="/changelog.html">Novedades</a><a href="/es/mentioned-in.html">Menciones</a><a href="/es/faq.html">FAQ</a><a href="/es/docs.html">Ayuda</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Código en GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Comunidad ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contacta con el equipo ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -345,6 +380,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Captura del producto"><button type="button">Cerrar captura</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

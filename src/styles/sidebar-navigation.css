@@ -5,11 +5,13 @@
 .sidebar-section-heading { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 0 0 4px; padding-left: 8px; }
 .sidebar-section-heading h2 { font-size: 12px; line-height: 1.5; font-weight: 600; color: var(--mail-text-muted); }
 .sidebar-folder-section { margin-top: 20px; }
-.sidebar-account-row { --sidebar-avatar-size: 26px; --sidebar-row-bg: var(--mail-surface); position: relative; display: flex; align-items: center; width: 100%; min-width: 0; min-height: 44px; margin-bottom: 2px; border-radius: 8px; color: var(--mail-text); text-align: left; }
+.sidebar-account-row { --sidebar-avatar-size: 26px; --sidebar-row-bg: var(--mail-surface); position: relative; display: flex; align-items: center; width: 100%; min-width: 0; min-height: 48px; margin-bottom: 2px; border-radius: 8px; color: var(--mail-text); text-align: left; }
 .sidebar-insights-row { gap: 10px; padding: 7px 8px; }
 .sidebar-insights-row svg { flex-shrink: 0; }
+.sidebar-insights-row:not(.sidebar-account-selected) { color: var(--mail-text-muted); }
+.sidebar-insights-row:not(.sidebar-account-selected):hover { color: var(--mail-text); }
 .sidebar-insights-collapsed { width: auto; min-width: 36px; justify-content: center; }
-.sidebar-account-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 7px 8px; border-radius: 8px; color: inherit; text-align: left; }
+.sidebar-account-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 7px 8px; border-radius: 8px; color: inherit; text-align: left; }
 .sidebar-backup-status { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 28px; flex-shrink: 0; border-radius: 6px; }
 .sidebar-account-row > .sidebar-backup-status { margin-right: 4px; }
 .sidebar-backup-status[data-health="success"] { color: var(--mail-success); }
@@ -22,6 +24,7 @@
 .sidebar-collapsed-backup:empty { display: none; }
 .sidebar-collapsed-backup .sidebar-backup-status { min-width: 24px; min-height: 24px; background: var(--mail-surface); }
 .sidebar-account-row:hover { --sidebar-row-bg: var(--mail-surface-hover); background: var(--mail-surface-hover); }
+.sidebar-account-pointed:not(.sidebar-account-selected) { --sidebar-row-bg: var(--mail-surface-hover); background: var(--mail-surface-hover); box-shadow: inset 0 0 0 1px var(--mail-accent); }
 .sidebar-account-selected, .sidebar-account-selected:hover { --sidebar-row-bg: var(--mail-accent-tint); background: var(--mail-accent-tint); color: var(--mail-accent-text); }
 .sidebar-account-avatar { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%; color: white; font-size: 11px; font-weight: 600; }
 .sidebar-account-label { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
@@ -66,8 +69,8 @@
 .sidebar-navigation-scroll[data-sidebar-layout="switcher"] { display: flex; flex-direction: column; overflow: hidden; gap: 16px; scrollbar-gutter: auto; }
 .sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 76px; max-height: 35%; }
 .sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-list { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) .sidebar-folder-section { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0; }
-.sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) .sidebar-folder-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0; }
+.sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .sidebar-navigation-scroll .sidebar-section-heading, .sidebar-navigation-scroll .sidebar-source-filter, .sidebar-navigation-scroll .sidebar-find-field { flex-shrink: 0; }
 .sidebar-switcher-section { flex-shrink: 0; }
 .sidebar-account-switcher { display: flex; flex: 1; align-items: center; min-width: 0; width: 100%; min-height: 48px; gap: 8px; padding: 8px; border: 1px solid var(--mail-border); border-radius: 8px; color: var(--mail-text); text-align: left; }
@@ -118,10 +121,10 @@
 
 /* In exceptionally short browser windows, keep every folder reachable. */
 @media (max-height: 520px) {
-  .sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) { display: block; overflow-y: auto; }
+  .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) { display: block; overflow-y: auto; }
   .sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-section { max-height: 160px; }
-  .sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) .sidebar-folder-section { margin-top: 16px; }
-  .sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) .sidebar-folder-list { flex: none; overflow: visible; }
+  .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { margin-top: 16px; }
+  .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-list { flex: none; overflow: visible; }
 }
 
 /* Density changes spacing without changing the account/folder arrangement.
@@ -134,7 +137,7 @@
 [data-sidebar-density="compact"] .sidebar-section-heading { min-height: 24px; margin-bottom: 2px; }
 [data-sidebar-density="compact"] .sidebar-folder-section > .sidebar-section-heading { min-height: 28px; }
 [data-sidebar-density="compact"] .sidebar-folder-section { margin-top: 8px; }
-[data-sidebar-density="compact"] .sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) .sidebar-folder-section { margin-top: 0; }
+[data-sidebar-density="compact"] .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { margin-top: 0; }
 [data-sidebar-density="compact"] .sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-section { min-height: 60px; }
 [data-sidebar-density="compact"] .sidebar-account-row { --sidebar-avatar-size: 22px; min-height: 32px; margin-bottom: 0; border-radius: 6px; }
 [data-sidebar-density="compact"] .sidebar-account-open { min-height: 32px; gap: 8px; padding: 4px 8px; border-radius: 6px; }
@@ -164,7 +167,7 @@
 [data-sidebar-density="compact"] .sidebar-footer { padding: 4px 8px 6px; }
 
 @media (max-height: 520px) {
-  [data-sidebar-density="compact"] .sidebar-navigation-scroll:not([data-sidebar-layout="stacked"]) .sidebar-folder-section { margin-top: 8px; }
+  [data-sidebar-density="compact"] .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { margin-top: 8px; }
 }
 
 /* The unread filter went on in a folder that holds no unread mail: the open
@@ -182,3 +185,54 @@
   0%, 100% { opacity: 0; }
   50% { opacity: 0.35; }
 }
+
+.sidebar-group-label { color: var(--mail-text-muted); font-size: 11px; padding-left: 8px; margin: 8px 0 2px; }
+[data-sidebar-density="compact"] .sidebar-group-label { margin-top: 4px; }
+.sidebar-group-toggle { display: grid; place-items: center; flex: none; align-self: stretch; width: 34px; margin-inline-start: 8px; color: var(--mail-text-muted); cursor: pointer; }
+.sidebar-group-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.sidebar-group-open { display: flex; align-items: center; gap: 10px; flex: 1; align-self: stretch; min-width: 0; padding: 7px 8px 7px 0; color: inherit; text-align: left; }
+.sidebar-group-open .sidebar-group-label { flex: 1; min-width: 0; margin: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: inherit; }
+.sidebar-collapsed-group[aria-current="true"] { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
+.sidebar-collapsed-group { position: relative; display: grid; place-items: center; flex: none; width: 36px; min-height: 32px; margin: 2px auto; border-radius: 8px; color: var(--mail-text-muted); font-size: 11px; font-weight: 700; }
+.sidebar-collapsed-group-count { position: absolute; inset-block-start: -3px; inset-inline-end: -5px; padding: 1px 3px; border-radius: 8px; background: var(--mail-accent-tint); color: var(--mail-accent-text); font-size: 9px; }
+.sidebar-collapsed-divider { width: 24px; height: 1px; background: var(--mail-border); margin: 4px auto; flex: none; }
+
+/* Folders under the selected account: the selector sits in the account list,
+   full width, between the selected row and the next one. */
+.sidebar-folder-selector-nested { margin: 6px 0 10px; }
+.sidebar-folder-selector-nested .sidebar-folder-list { overflow: visible; }
+[data-sidebar-density="compact"] .sidebar-folder-selector-nested { margin: 4px 0 6px; }
+.sidebar-find-row { display: flex; flex-shrink: 0; align-items: flex-start; gap: 4px; }
+.sidebar-find-row .sidebar-find-field { flex: 1; }
+.sidebar-find-row > button { margin-top: 3px; flex-shrink: 0; }
+
+/* Customize Sidebar (sidebar/SidebarCustomize.jsx): the More menu's rules, edit mode, and the chip
+   row that keeps live state on screen once the bottom bar is hidden. */
+.sidebar-menu-separator { height: 1px; margin: 4px 0; background: var(--mail-border); }
+.sidebar-header-tools .is-active { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
+.sidebar-edit-bar { display: flex; align-items: center; gap: 8px; margin: 12px 12px 4px; padding: 8px 10px; border-radius: 8px; background: var(--mail-accent-tint); color: var(--mail-text-on-tint, var(--mail-text)); font-size: 12px; line-height: 1.4; }
+.sidebar-edit-bar > span { flex: 1; min-width: 0; }
+.sidebar-edit-panel { display: flex; flex-direction: column; gap: 4px; }
+.sidebar-edit-group { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.sidebar-edit-position.segmented-choice { display: flex; column-gap: 0; border: 1px solid var(--mail-border-strong); border-radius: 7px; overflow: hidden; margin: 0 4px; }
+.sidebar-edit-position.segmented-choice > button { flex: 1; min-height: 28px; padding: 4px 6px; font-size: 12px; border-bottom: 0; }
+.sidebar-edit-position.segmented-choice > button[aria-checked="true"] { background: var(--mail-accent-tint); color: var(--mail-text); }
+.sidebar-edit-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 7px; color: var(--mail-text-muted); font-size: 13px; }
+.sidebar-edit-row.is-hidden { opacity: 0.5; }
+.sidebar-edit-row.is-hidden .sidebar-edit-name { text-decoration: line-through; }
+.sidebar-edit-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sidebar-edit-eye { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 6px; color: var(--mail-text-muted); }
+.sidebar-edit-eye:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
+.sidebar-edit-eye:focus-visible, .sidebar-edit-arrows > button:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
+.sidebar-edit-account { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; min-height: 40px; padding-right: 2px; color: var(--mail-text); font-size: 13px; }
+.sidebar-edit-arrows { display: flex; flex-direction: column; flex-shrink: 0; }
+.sidebar-edit-arrows > button { display: grid; place-items: center; width: 24px; height: 18px; border-radius: 4px; color: var(--mail-text-muted); }
+.sidebar-edit-arrows > button:hover:not(:disabled) { color: var(--mail-text); background: var(--mail-surface-hover); }
+.sidebar-edit-arrows > button:disabled { opacity: 0.3; }
+.sidebar-status-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 4px; color: var(--mail-text-muted); font-size: 11px; line-height: 1.4; }
+.sidebar-status-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--mail-accent-tint); color: var(--mail-text-on-tint, var(--mail-text)); }
+.sidebar-status-chip-button { padding-left: 0; }
+.sidebar-status-chip-button > button { min-width: 22px; min-height: 22px; padding: 2px; }
+.sidebar-status-fill { flex-basis: 100%; }
+.sidebar-items-choices { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.sidebar-items-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--mail-text); }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>トラブルシューティング — MailVault FAQ</title>
-  <meta name="description" content="多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題です。">
+  <meta name="description" content="多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題、Outlook.com が IMAP を拒否する問題です。">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/ja/faq/troubleshooting.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mailvaultapp.com/ja/faq/troubleshooting.html">
   <meta property="og:title" content="トラブルシューティング — MailVault FAQ">
-  <meta property="og:description" content="多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題です。">
+  <meta property="og:description" content="多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題、Outlook.com が IMAP を拒否する問題です。">
   <meta property="og:image:alt" content="MailVault：すばやい検索。プライベートなメール。手元に残る。macOS・Windows・Linux 向けに無料。アプリのプレビュー付き。">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="トラブルシューティング — MailVault FAQ">
-  <meta name="twitter:description" content="多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題です。">
+  <meta name="twitter:description" content="多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題、Outlook.com が IMAP を拒否する問題です。">
   <meta name="twitter:image:alt" content="MailVault：すばやい検索。プライベートなメール。手元に残る。macOS・Windows・Linux 向けに無料。アプリのプレビュー付き。">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -86,6 +86,14 @@
         "@type": "Answer",
         "text": "メールサーバーへの接続がネットワークの問題を示す形で失敗すると、MailVault は自分でインターネットを確認し、何も応答しない場合にだけ「インターネットに接続していません」と表示します。メールはこのコンピューター上で読めるままで、バックグラウンドの同期は一時停止し、確認が成功すればバナーは自動的に消えます。以前の確認は 3 つの公開 DNS サーバーに DNS ポートでしか問い合わせておらず、このポートは多くの企業ネットワーク、VPN、インターネットプロバイダーでブロックされています。現在はそれらのサーバーにポート 443 でも接続を試み、あなた自身のメールサーバーにも試します。どれか 1 つが応答すればオンラインです。このコンピューターやローカルネットワーク上のメールサーバー (Proton Mail Bridge など) は対象外です。インターネットは使えるのにファイアウォールや VPN が特定のメールサーバーのポートをブロックしている場合、MailVault はインターネットが切れたとは言わず、応答しなかったサーバーとポート (例: imap.example.com のポート 993) を示すので、IT 担当者に許可を依頼できます。バナーの表示にかかわらず、メッセージを開く操作や削除する操作はそのまま実行されます。"
       }
+    },
+    {
+      "@type": "Question",
+      "name": "Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Outlook.com、Hotmail、Live.com には、デバイスとアプリで IMAP を使用できるようにするという Web 上の設定があります。これがオフだと、Microsoft はサインインと MailVault が求める IMAP の権限を受け入れたうえで、IMAP サーバーが User is authenticated but not connected という応答で接続を拒否します。パスワードは正しく、MailVault も正常に動いています。直すには、Outlook on the web を開き、設定、メール、転送と IMAP の順に進み、POP と IMAP の「デバイスとアプリで IMAP を使用できるようにする」をオンにして、保存をクリックします。直接のリンクは https://outlook.live.com/mail/options/mail/forwarding です。そのあと MailVault でもう一度お試しください。これは、既定である IMAP で接続する Outlook.com アカウント、つまり接続方法を IMAP にして追加したアカウントや、設定のアカウント、接続で Microsoft Graph から IMAP に切り替えたアカウントに関係します。拒否された切り替えでは何も変わらず、アカウントは Microsoft Graph のままです。Microsoft Graph のアカウントにはこの設定は不要です。"
+      }
     }
   ]
 }
@@ -129,8 +137,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/troubleshooting.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/troubleshooting.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">本文へ移動</a>
@@ -138,7 +147,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/ja/" aria-label="MailVault ホーム"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat による</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/ja/" aria-label="MailVault ホーム"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat による</a></div>
 <nav class="mv-navlinks" aria-label="メインナビゲーション"><a href="/ja/features.html">機能</a><a href="/ja/pricing.html">料金</a><a href="/ja/faq.html" aria-current="true">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -179,7 +188,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html" aria-current="page">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="パンくずリスト" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -192,13 +201,13 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">トラブルシューティング</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題です。</p>
+      <h1 class="text-4xl font-bold mb-2">トラブルシューティング</h1><!-- help-intro:start --><form class="mv-help-search" action="/ja/docs.html" method="get" role="search"><label for="help-q">ドキュメント、よくある質問、記事を検索</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="すべてのガイドと回答を検索" required><button type="submit">検索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>このページの内容</summary><ul><li><a href="#help-section-1">Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？</a></li><li><a href="#help-section-2">Linuxでスペルチェックの下線が表示されないのはなぜですか？</a></li><li><a href="#help-section-3">サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？</a></li><li><a href="#help-section-4">MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？</a></li><li><a href="#help-section-5">Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？</a></li></ul></details><!-- help-contents:end -->
+      <p class="text-slate-500 dark:text-slate-400 mb-10">多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題、Outlook.com が IMAP を拒否する問題です。</p>
 
       <div class="space-y-4">
 
         <article id="gmail-bandwidth-limits" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 Googleは、1つのGmailまたはGoogle Workspaceのアカウントが1日に転送できるメールデータの量に上限を設けています。上限はアプリではなくアカウントに対するものなので、Apple Mail、スマートフォン、MailVaultはすべて同じ1日分の枠を使います。
@@ -244,7 +253,7 @@
         </article>
 
         <article id="linux-spellcheck-dictionary" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">Linuxでスペルチェックの下線が表示されないのはなぜですか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">Linuxでスペルチェックの下線が表示されないのはなぜですか？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 そのマシンにスペル辞書がないからです。macOSとWindowsはシステムに辞書が同梱されていますが、Linuxでは辞書はディストリビューションから提供され、最小構成のデスクトップにはないことがよくあります。MailVaultはWebKitGTKを通じてスペルチェックを行い、WebKitGTKはenchantとhunspellを使って単語を調べます。そのため、hunspellの辞書が入っていないと下線を引けません。
@@ -269,7 +278,7 @@
         </article>
 
         <article id="folder-list-refresh" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>10 分以内です。</strong> MailVault はフォルダー一覧をディスクに保存するため、アカウントを開くとすぐにサイドバーに表示されます。サーバーからの再読み込みは最大でも 10 分に 1 回です。Web メールや別のメールクライアントでフォルダーを作成、名前変更、削除すると、10 分経過後にそのアカウントを開くかサイドバーのフォルダーをクリックした時点で MailVault が変更を取得します。
@@ -287,7 +296,7 @@
         </article>
 
         <article id="no-internet-connection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>バナーが出る条件。</strong> メールサーバーへの接続がネットワークの問題を示す形で失敗すると、MailVault は自分でインターネットを確認し、何も応答しない場合にだけ<strong>インターネットに接続していません</strong>と表示します。バナーが出ている間もメールはそこにあります。MailVault はこのコンピューターに保存済みの内容を表示し、バックグラウンドの同期を一時停止して、確認が成功すればバナーを自動的に消します。<strong>再確認</strong>を押すとすぐに確認します。
@@ -300,6 +309,32 @@
               </p>
               <p>
                 <strong>あなたが求めた操作は止められません。</strong> バナーの表示にかかわらず、メッセージを開く操作や削除する操作はそのまま実行されます。判定が間違っていても、自分のメールから締め出されることがあってはならないからです。
+              </p>
+            </div>
+        </article>
+
+        <article id="outlook-imap-not-connected" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？</h2>
+            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+              <p>
+                <strong>意味。</strong> Outlook.com、Hotmail、Live.com には<strong>デバイスとアプリで IMAP を使用できるようにする</strong>という Web 上の設定があります。これがオフだと、Microsoft はサインインと MailVault が求める IMAP の権限を受け入れたうえで、IMAP サーバーが次のメッセージで接続を拒否します。<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">User is authenticated but not connected.</code> パスワードは正しく、MailVault も正常に動いています。設定をオンにすればすぐに直ります。
+              </p>
+              <p>
+                <strong>起こる場面。</strong>Outlook.com アカウントを IMAP で接続するとき、つまり既定の動作のときだけです。<strong>接続方法</strong>を<strong>IMAP</strong>にしてアカウントを追加したとき、または<strong>設定 &rarr; アカウント &rarr; 接続 &rarr; 接続方法</strong>で Microsoft Graph から IMAP に<strong>切り替えて再サインイン</strong>したときに起こります。拒否された切り替えでは何も変わりません。アカウントは Microsoft Graph のままで、MailVault はこの手順と設定へのリンクを表示します。
+              </p>
+              <p class="font-medium text-slate-700 dark:text-slate-300">Outlook.com で IMAP をオンにする手順:</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>同じ Microsoft アカウントでサインインした状態で、<a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook on the web &rarr; 設定 &rarr; メール &rarr; 転送と IMAP</a> を開きます。</li>
+                <li><strong>POP と IMAP</strong> で<strong>デバイスとアプリで IMAP を使用できるようにする</strong>をオンにします。</li>
+                <li><strong>保存</strong>をクリックします。</li>
+                <li>MailVault に戻り、アカウントをもう一度追加するか、<strong>切り替えて再サインイン</strong>をもう一度選びます。</li>
+              </ol>
+              <figure>
+                <a data-help-image="" aria-haspopup="dialog" href="/assets/help/outlook-imap-setting.webp"><img src="/assets/help/outlook-imap-setting.webp" alt="Outlook.com の設定の POP と IMAP セクションで、デバイスとアプリで IMAP を使用できるようにするがオンになっている画面" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1210" height="250" loading="lazy" decoding="async"></a>
+                <figcaption class="text-sm mt-2">Outlook.com の設定をオンにした状態です。</figcaption>
+              </figure>
+              <p>
+                <strong>Microsoft Graph にはこの設定は不要です。</strong>Microsoft Graph で接続した Outlook.com アカウントは、この設定を使いません。Graph のほうがよい場合は、接続方法で<strong>Microsoft Graph</strong>を選べば、オフのままで構いません。
               </p>
             </div>
         </article>
@@ -323,16 +358,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat の作品</p><h2 id="studio-title">MailVault を作る人々をご紹介します。</h2><p>私たちは Graphic Meat です。2013 年から役に立つソフトウェアを作る独立系プロダクトスタジオです。MailVault もその一つです。私たちと、ほかに取り組んでいることをご覧ください。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat について <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="MailVault を制作したスタジオ、Graphic Meat を見る"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat のほかの製品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>写真を印刷用の本にします。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>メモとコードのためのローカルワークスペース。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>メールを新しいプロバイダーへ移します。</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/ja/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/ja/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>メールを読む。メールを残す。</p>
 </div>
-<nav aria-label="MailVault を見る"><a href="/ja/use-cases.html">利用例</a><a href="/ja/blog.html">ブログ</a><a href="/changelog.html">新着情報</a><a href="/ja/mentioned-in.html">掲載情報</a><a href="/ja/faq.html">FAQ</a><a href="/ja/docs.html">ヘルプ</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub のコード ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">コミュニティ ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">チームに連絡 ↗</a>
+<nav aria-label="MailVault を見る"><a href="/ja/use-cases.html">利用例</a><a href="/ja/blog.html">ブログ</a><a href="/changelog.html">新着情報</a><a href="/ja/mentioned-in.html">掲載情報</a><a href="/ja/faq.html">FAQ</a><a href="/ja/docs.html">ヘルプ</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub のコード ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">コミュニティ ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">チームに連絡 ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -345,6 +380,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="製品スクリーンショット"><button type="button">スクリーンショットを閉じる</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

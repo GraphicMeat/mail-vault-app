@@ -1,0 +1,317 @@
+/* The optional desk palettes over tokens.css, shared by both apps. */
+
+/* Graphite is an optional desk palette. Custody and status keep their meaning. */
+[data-theme="dark"][data-palette="graphite"] {
+  --mail-bg: #121313;
+  --mail-surface: #1b1d1c;
+  --mail-surface-hover: #252826;
+  --mail-border: #373b38;
+  --mail-border-strong: #747b75;
+  --mail-input-bg: #151716;
+  --mail-text: #edece7;
+  --mail-text-muted: #a3aaa4;
+  --mail-accent: #9b8ade;
+  --mail-accent-text: #cebefa;
+  --mail-accent-fill: #6351a8;
+  --mail-accent-hover: #705eb5;
+  --mail-accent-tint: #39304e;
+  --mail-row-selected: #343c37;
+  --mail-row-related: #292e2b;
+}
+[data-theme="light"][data-palette="graphite"] {
+  --mail-bg: #f4f3ee;
+  --mail-surface: #fffefa;
+  --mail-surface-hover: #eaece5;
+  --mail-border: #d8dcd3;
+  --mail-border-strong: #7c847d;
+  --mail-input-bg: #fffefa;
+  --mail-text: #252c27;
+  --mail-text-muted: #566057;
+  --mail-accent: #7160b6;
+  --mail-accent-text: #5a4597;
+  --mail-accent-fill: #6351a8;
+  --mail-accent-hover: #53428f;
+  --mail-accent-tint: #e3dcf1;
+  --mail-row-selected: #d7ddd3;
+  --mail-row-related: #e7ebe2;
+}
+
+/* Teal is the third desk palette, cut from the teal app icon: ink cast toward teal in
+   dark, cream paper in light, deep-teal controls. Its accent is held a little
+   bluer than the icon's own fill so it stays clear of Vault Emerald and Server
+   Blue; paletteSeparation.test.js keeps that margin. Custody and status keep
+   their meaning. */
+[data-theme="dark"][data-palette="teal"] {
+  --mail-bg: #0a1517;
+  --mail-surface: #111f22;
+  --mail-surface-hover: #19292d;
+  --mail-border: #26393d;
+  --mail-border-strong: #5d8590;
+  --mail-input-bg: #0d191c;
+  --mail-text: #e6f1f2;
+  --mail-text-muted: #9db5b9;
+  --mail-accent: #2fb0c0;
+  --mail-accent-text: #86dfe9;
+  --mail-accent-fill: #0b6f80;
+  --mail-accent-hover: #0d7d90;
+  --mail-accent-tint: #0f3a45;
+  --mail-text-on-tint: #c7dadd;
+  --mail-row-selected: #25393d;
+  --mail-row-related: #1b2c30;
+  --chat-sent-bg: #07535c;
+  --chat-received-bg: #19292d;
+  --chat-received-text: #e6f1f2;
+  --chat-received-border: #26393d;
+}
+[data-theme="light"][data-palette="teal"] {
+  --mail-bg: #f4f1e8;
+  --mail-surface: #fffdf8;
+  --mail-surface-hover: #ebe7db;
+  --mail-border: #dbd7c9;
+  --mail-border-strong: #7a8a86;
+  --mail-input-bg: #fffdf8;
+  --mail-text: #14282b;
+  --mail-text-muted: #52666a;
+  --mail-accent: #0b7384;
+  --mail-accent-text: #08596b;
+  --mail-accent-fill: #07535c;
+  --mail-accent-hover: #064048;
+  --mail-accent-tint: #c9e3ee;
+  --mail-text-on-tint: #3f5559;
+  --mail-row-selected: #dfe2d6;
+  --mail-row-related: #e9e8dc;
+  --chat-sent-bg: #07535c;
+  --chat-received-bg: #fffdf8;
+  --chat-received-text: #14282b;
+  --chat-received-border: #dbd7c9;
+}
+
+/* The muted palettes (Mono, Slate, Stone, Sage, Clay): grey desks with a quiet accent, for anyone who
+   wants the chrome to recede. Contrast and custody separation are held by paletteContrast.test.js
+   and paletteSeparation.test.js; chat bubbles take the accent fill. Custody and status keep their
+   meaning. */
+/* Mono is plain neutral grey, no cast: graphite ink and paper, charcoal controls. */
+[data-theme="dark"][data-palette="mono"] {
+  --mail-bg: #111111;
+  --mail-surface: #1a1a1a;
+  --mail-surface-hover: #242424;
+  --mail-border: #323232;
+  --mail-border-strong: #707070;
+  --mail-input-bg: #141414;
+  --mail-text: #ececec;
+  --mail-text-muted: #a6a6a6;
+  --mail-accent: #9a9a9a;
+  --mail-accent-text: #e2e2e2;
+  --mail-accent-fill: #4d4d4d;
+  --mail-accent-hover: #5a5a5a;
+  --mail-accent-tint: #2e2e2e;
+  --mail-text-on-tint: #d0d0d0;
+  --mail-row-selected: #333333;
+  --mail-row-related: #242424;
+  --chat-sent-bg: #4d4d4d;
+  --chat-received-bg: #242424;
+  --chat-received-text: #ececec;
+  --chat-received-border: #323232;
+}
+[data-theme="light"][data-palette="mono"] {
+  --mail-bg: #f3f3f3;
+  --mail-surface: #ffffff;
+  --mail-surface-hover: #ececec;
+  --mail-border: #dcdcdc;
+  --mail-border-strong: #7a7a7a;
+  --mail-input-bg: #ffffff;
+  --mail-text: #1d1d1d;
+  --mail-text-muted: #5c5c5c;
+  --mail-accent: #5e5e5e;
+  --mail-accent-text: #3a3a3a;
+  --mail-accent-fill: #3d3d3d;
+  --mail-accent-hover: #2a2a2a;
+  --mail-accent-tint: #e2e2e2;
+  --mail-text-on-tint: #4a4a4a;
+  --mail-row-selected: #dedede;
+  --mail-row-related: #ebebeb;
+  --chat-sent-bg: #3d3d3d;
+  --chat-received-bg: #ffffff;
+  --chat-received-text: #1d1d1d;
+  --chat-received-border: #dcdcdc;
+}
+/* Slate is cool blue-grey: ink and paper with a faint steel cast, slate controls. */
+[data-theme="dark"][data-palette="slate"] {
+  --mail-bg: #101317;
+  --mail-surface: #191d23;
+  --mail-surface-hover: #22272f;
+  --mail-border: #303741;
+  --mail-border-strong: #6a7585;
+  --mail-input-bg: #13171c;
+  --mail-text: #e6e9ee;
+  --mail-text-muted: #9fa8b5;
+  --mail-accent: #8593a6;
+  --mail-accent-text: #c5cdd8;
+  --mail-accent-fill: #4a5668;
+  --mail-accent-hover: #566377;
+  --mail-accent-tint: #2a313c;
+  --mail-text-on-tint: #cbd2dc;
+  --mail-row-selected: #2f3641;
+  --mail-row-related: #22272f;
+  --chat-sent-bg: #4a5668;
+  --chat-received-bg: #22272f;
+  --chat-received-text: #e6e9ee;
+  --chat-received-border: #303741;
+}
+[data-theme="light"][data-palette="slate"] {
+  --mail-bg: #f1f3f5;
+  --mail-surface: #fcfdfe;
+  --mail-surface-hover: #e8ebef;
+  --mail-border: #d6dbe1;
+  --mail-border-strong: #76808d;
+  --mail-input-bg: #fcfdfe;
+  --mail-text: #1e242c;
+  --mail-text-muted: #56606c;
+  --mail-accent: #5f6b7b;
+  --mail-accent-text: #465260;
+  --mail-accent-fill: #465260;
+  --mail-accent-hover: #36404c;
+  --mail-accent-tint: #dfe4ea;
+  --mail-text-on-tint: #47505b;
+  --mail-row-selected: #d9dee5;
+  --mail-row-related: #e7eaee;
+  --chat-sent-bg: #465260;
+  --chat-received-bg: #fcfdfe;
+  --chat-received-text: #1e242c;
+  --chat-received-border: #d6dbe1;
+}
+/* Stone is warm grey-beige: ink and paper with a faint taupe cast, umber controls. */
+[data-theme="dark"][data-palette="stone"] {
+  --mail-bg: #141311;
+  --mail-surface: #1d1b19;
+  --mail-surface-hover: #272522;
+  --mail-border: #383531;
+  --mail-border-strong: #78726a;
+  --mail-input-bg: #171614;
+  --mail-text: #ece8e2;
+  --mail-text-muted: #aaa39a;
+  --mail-accent: #a39582;
+  --mail-accent-text: #d6cbbb;
+  --mail-accent-fill: #635848;
+  --mail-accent-hover: #716555;
+  --mail-accent-tint: #342e27;
+  --mail-text-on-tint: #d6cec3;
+  --mail-row-selected: #36322d;
+  --mail-row-related: #272522;
+  --chat-sent-bg: #635848;
+  --chat-received-bg: #272522;
+  --chat-received-text: #ece8e2;
+  --chat-received-border: #383531;
+}
+[data-theme="light"][data-palette="stone"] {
+  --mail-bg: #f3f1ed;
+  --mail-surface: #fcfbf8;
+  --mail-surface-hover: #ebe8e2;
+  --mail-border: #dcd7cf;
+  --mail-border-strong: #81796f;
+  --mail-input-bg: #fcfbf8;
+  --mail-text: #2a2622;
+  --mail-text-muted: #615a52;
+  --mail-accent: #7a6b59;
+  --mail-accent-text: #5d5143;
+  --mail-accent-fill: #5d5143;
+  --mail-accent-hover: #4a4035;
+  --mail-accent-tint: #e7e0d5;
+  --mail-text-on-tint: #544a40;
+  --mail-row-selected: #e0dbd2;
+  --mail-row-related: #ece9e3;
+  --chat-sent-bg: #5d5143;
+  --chat-received-bg: #fcfbf8;
+  --chat-received-text: #2a2622;
+  --chat-received-border: #dcd7cf;
+}
+/* Sage is grey with a faint green cast and an olive-grey accent, held well clear of Vault Emerald. */
+[data-theme="dark"][data-palette="sage"] {
+  --mail-bg: #121411;
+  --mail-surface: #1b1e1a;
+  --mail-surface-hover: #242823;
+  --mail-border: #343a32;
+  --mail-border-strong: #727c6d;
+  --mail-input-bg: #151714;
+  --mail-text: #e7ebe4;
+  --mail-text-muted: #a2aa9d;
+  --mail-accent: #97a184;
+  --mail-accent-text: #cdd4bf;
+  --mail-accent-fill: #555e48;
+  --mail-accent-hover: #626c53;
+  --mail-accent-tint: #2f3428;
+  --mail-text-on-tint: #d0d6c8;
+  --mail-row-selected: #323830;
+  --mail-row-related: #242823;
+  --chat-sent-bg: #555e48;
+  --chat-received-bg: #242823;
+  --chat-received-text: #e7ebe4;
+  --chat-received-border: #343a32;
+}
+[data-theme="light"][data-palette="sage"] {
+  --mail-bg: #f2f3ef;
+  --mail-surface: #fcfdfa;
+  --mail-surface-hover: #e9ebe4;
+  --mail-border: #d8dcd1;
+  --mail-border-strong: #7a8172;
+  --mail-input-bg: #fcfdfa;
+  --mail-text: #232820;
+  --mail-text-muted: #5a6153;
+  --mail-accent: #6a7356;
+  --mail-accent-text: #4f5741;
+  --mail-accent-fill: #4f5741;
+  --mail-accent-hover: #3e4533;
+  --mail-accent-tint: #e3e6d8;
+  --mail-text-on-tint: #4a5040;
+  --mail-row-selected: #dce0d4;
+  --mail-row-related: #e9ebe3;
+  --chat-sent-bg: #4f5741;
+  --chat-received-bg: #fcfdfa;
+  --chat-received-text: #232820;
+  --chat-received-border: #d8dcd1;
+}
+/* Clay is grey with a faint terracotta cast and a muted clay accent. */
+[data-theme="dark"][data-palette="clay"] {
+  --mail-bg: #151312;
+  --mail-surface: #1f1b1a;
+  --mail-surface-hover: #292423;
+  --mail-border: #3b3431;
+  --mail-border-strong: #80716b;
+  --mail-input-bg: #181514;
+  --mail-text: #eee7e4;
+  --mail-text-muted: #ada09b;
+  --mail-accent: #b08c7e;
+  --mail-accent-text: #dfc4b8;
+  --mail-accent-fill: #734f42;
+  --mail-accent-hover: #825b4d;
+  --mail-accent-tint: #3b2c27;
+  --mail-text-on-tint: #e0d0c9;
+  --mail-row-selected: #3a3230;
+  --mail-row-related: #292423;
+  --chat-sent-bg: #734f42;
+  --chat-received-bg: #292423;
+  --chat-received-text: #eee7e4;
+  --chat-received-border: #3b3431;
+}
+[data-theme="light"][data-palette="clay"] {
+  --mail-bg: #f5f1ef;
+  --mail-surface: #fdfbfa;
+  --mail-surface-hover: #eee7e3;
+  --mail-border: #e0d6d1;
+  --mail-border-strong: #877570;
+  --mail-input-bg: #fdfbfa;
+  --mail-text: #2c2321;
+  --mail-text-muted: #66564f;
+  --mail-accent: #92675a;
+  --mail-accent-text: #764f42;
+  --mail-accent-fill: #734f42;
+  --mail-accent-hover: #5e3f34;
+  --mail-accent-tint: #efdfd8;
+  --mail-text-on-tint: #5e4a43;
+  --mail-row-selected: #e6dcd7;
+  --mail-row-related: #efe9e5;
+  --chat-sent-bg: #734f42;
+  --chat-received-bg: #fdfbfa;
+  --chat-received-text: #2c2321;
+  --chat-received-border: #e0d6d1;
+}

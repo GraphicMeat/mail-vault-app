@@ -1,17 +1,22 @@
+import { refreshDraftProjection, projectDraftRows, projectDraftUids, projectDraftKeyedUids } from '../draftProjection';
 // ── loadEmails workflow — email list loading, Graph API path, sent headers ──
 
 import * as db from '../db';
 import * as api from '../api';
 import { useConnectivityStore } from '../../stores/connectivityStore';
-import { ensureFreshToken, hasValidCredentials, resolveServerAccount } from '../authUtils';
+import { hasValidCredentials, resolveServerAccount } from '../authUtils';
+import { oauthErrorState } from '../oauthErrors';
 import { isGraphAccount, graphFoldersToMailboxes, graphMessageToEmail } from '../graphConfig';
+import { pickGraphCursor, graphCursorAfter, graphPageArgs } from '../graphCursor';
+import { syncNow, waitForSync, getSyncStatus, toSyncAccount } from '../syncService';
 import { adoptGraphFolderKeysFromListing } from './adoptGraphFolderKeys';
 import { saveRestoreDescriptor as _saveRestore, listGraphMessages as _listGraphMessages, getGraphMessageId, restoreGraphIdMap as _restoreGraphIdMap, getAccountCacheMailboxes } from '../cacheManager';
-import { _buildRestoreDescriptor, rebaseFlags, vaultKey, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
+import { _buildRestoreDescriptor, ensureIdentity, rebaseFlags, vaultKey, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
 import { paintMovedFlags } from '../../stores/messageRows';
 import { serverUids } from '../../stores/slices/serverUids';
 import { serverVerifiedPatch, refuseEmptyOnce, clearEmptyRefusals, EMPTY_REVERIFY_MS } from '../../stores/slices/syncSlice';
 import { createPerfTrace } from '../../utils/perfTrace';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { waitForSentMailboxPath, sentMailboxPathFor, mergesSentIntoThreads } from '../../utils/sentFolder';
 import { takeForcedMailboxRefetch } from './helpers/mailboxRefetch';
 import { isLocalMailbox } from './mailboxTree';
@@ -25,6 +30,7 @@ import {
   bumpFlagChangeCounter, invalidateChatAndThreadCaches, setArchivedGroup,
 } from '../../stores/slices/messageListSlice';
 import { t } from '../../i18n/index.js';
+import { normalizeMessageId } from '../../utils/emailParser';
 
 
 /**
@@ -44,7 +50,7 @@ import { t } from '../../i18n/index.js';
  * reply), and never writes over a view that moved on during the round trip.
  */
 export async function proveServerUidsIfUnproven(account, mailbox, serverTotal) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const { activeAccountId, activeMailbox, serverUids: current } = get();
   if (current.complete || activeMailbox !== mailbox) return;
@@ -91,12 +97,15 @@ function isSuspiciousEmptyEmailResult(serverTotal, cachedHeaders, savedEmailIds)
  * `isCurrent` lets the caller's own abort stop a paint as well.
  */
 export async function loadLocalFolder(accountId, mailbox, { isCurrent = () => true } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
-  const here = () => isCurrent() && get().activeAccountId === accountId && get().activeMailbox === mailbox;
+  const generation = bumpLoadEmailsGeneration();
+  const draftFrame = await refreshDraftProjection();
+  const here = () => getLoadEmailsGeneration() === generation && isCurrent() && get().activeAccountId === accountId && get().activeMailbox === mailbox;
   const settle = { loading: false, loadingMore: false, restoring: false, hasMoreEmails: false };
 
-  const vault = await db.getVaultUidSets(accountId, mailbox);
+  if (!here()) return;
+  const vault = await db.getVaultUidSets(accountId, mailbox, draftFrame);
   if (!here()) return;
   if (!vault) {
     console.warn('[loadLocalFolder] vault unreadable for %s/%s, keeping the rows shown', accountId, mailbox);
@@ -108,10 +117,14 @@ export async function loadLocalFolder(accountId, mailbox, { isCurrent = () => tr
   // Painted per batch: a large import is read in pages.
   const paint = (rows) => {
     if (!here()) return;
-    useMailStore.setState({ localEmails: rows, totalEmails: vault.archived.size, ...settle });
+    const archived = projectDraftUids(vault.archived, accountId, mailbox, draftFrame);
+    setArchivedGroup(accountId, mailbox, archived);
+    useMailStore.setState({ localEmails: projectDraftRows(rows, accountId, mailbox, draftFrame), totalEmails: archived.size,
+      savedEmailIds: vaultKeys(accountId, mailbox, projectDraftUids(vault.saved, accountId, mailbox, draftFrame)),
+      archivedEmailIds: vaultKeys(accountId, mailbox, archived), ...settle });
     get().updateSortedEmails();
   };
-  paint(await db.getArchivedEmails(accountId, mailbox, vault.archived, paint) || []);
+  paint(await db.getArchivedEmails(accountId, mailbox, vault.archived, paint, draftFrame) || []);
 }
 
 
@@ -121,7 +134,7 @@ export async function loadLocalFolder(accountId, mailbox, { isCurrent = () => tr
 // device) into the cache and the mailbox's modseq with it, so no exit below
 // sees a difference. The store's rows take their flags from the cache.
 export async function loadEmails({ rereadFlags = false } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const { activeAccountId, accounts, activeMailbox, mailboxScope } = get();
@@ -173,6 +186,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
 
   // Bump generation
   const generation = bumpLoadEmailsGeneration();
+  const draftFrame = await refreshDraftProjection();
 
   const isStale = () => get().activeAccountId !== activeAccountId || get().activeMailbox !== activeMailbox || getLoadEmailsGeneration() !== generation;
 
@@ -195,13 +209,11 @@ export async function loadEmails({ rereadFlags = false } = {}) {
   }, 20000);
 
   try {
-    account = await ensureFreshToken(account);
-    if (isStale()) return;
     loadTrace.mark('token-ready', { email: account.email });
 
     // ── Graph API path ──
     if (isGraphAccount(account)) {
-      return await _loadEmailsViaGraph(account, activeAccountId, activeMailbox, generation);
+      return await _loadEmailsViaGraph(account, activeAccountId, activeMailbox, generation, draftFrame);
     }
 
     const invoke = window.__TAURI__?.core?.invoke;
@@ -218,7 +230,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
     } else {
       let vault;
       [vault, cachedHeaders] = await Promise.all([
-        db.getVaultUidSets(activeAccountId, activeMailbox),
+        db.getVaultUidSets(activeAccountId, activeMailbox, draftFrame),
         db.getEmailHeadersMeta(activeAccountId, activeMailbox),
       ]);
       // I-5: `null` means "could not read" — keep the store's current values
@@ -235,6 +247,8 @@ export async function loadEmails({ rereadFlags = false } = {}) {
       savedCount: savedEmailIds?.size || 0,
       archivedCount: archivedEmailIds?.size || 0,
     });
+    savedEmailIds = projectDraftKeyedUids(savedEmailIds, activeAccountId, activeMailbox, draftFrame);
+    archivedEmailIds = projectDraftKeyedUids(archivedEmailIds, activeAccountId, activeMailbox, draftFrame);
     useMailStore.setState({ savedEmailIds, archivedEmailIds });
 
     // Fire-and-forget: load archived email headers from disk in background
@@ -242,12 +256,12 @@ export async function loadEmails({ rereadFlags = false } = {}) {
       const archivedAccount = activeAccountId;
       (async () => {
         try {
-          let localEmails = await db.readLocalEmailIndex(activeAccountId, activeMailbox);
+          let localEmails = await db.readLocalEmailIndex(activeAccountId, activeMailbox, draftFrame);
           if (!localEmails) {
-            localEmails = await db.getArchivedEmails(activeAccountId, activeMailbox, vaultUids(archivedEmailIds, activeAccountId, activeMailbox));
+            localEmails = await db.getArchivedEmails(activeAccountId, activeMailbox, vaultUids(archivedEmailIds, activeAccountId, activeMailbox), undefined, draftFrame);
           }
-          if (get().activeAccountId !== archivedAccount || loadSignal.aborted) return;
-          useMailStore.setState({ localEmails });
+          if (isStale() || get().activeAccountId !== archivedAccount || loadSignal.aborted) return;
+          useMailStore.setState({ localEmails: projectDraftRows(localEmails, activeAccountId, activeMailbox, draftFrame) });
           get().updateSortedEmails();
         } catch (e) {
           console.warn('[loadEmails] archived emails failed:', e);
@@ -311,7 +325,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
         // have committed rows while the cache read was in flight.
         const current = get();
         const loadedUids = new Set(current.emails.map(e => e.uid));
-        const fresh = drained.emails.filter(e => !loadedUids.has(e.uid));
+        const fresh = ensureIdentity(drained.emails.filter(e => !loadedUids.has(e.uid)), activeAccountId, activeMailbox);
         const widenedServerUids = new Set(current.serverUids.uids);
         for (const e of drained.emails) widenedServerUids.add(e.uid);
         useMailStore.setState({
@@ -333,7 +347,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
 
       if (partialHeaders && partialHeaders.emails.length > 0) {
         useMailStore.setState({
-          emails: partialHeaders.emails,
+          emails: projectDraftRows(partialHeaders.emails, activeAccountId, activeMailbox, draftFrame),
           loadedRanges: [{ start: 0, end: partialHeaders.emails.length }],
           totalEmails: cachedHeaders.totalEmails,
           loading: false,
@@ -619,9 +633,12 @@ export async function loadEmails({ rereadFlags = false } = {}) {
         useMailStore.setState({ serverUids: serverUids(foundUids, { complete: true }) });
         const storeUidSet = new Set(existingEmails.map(e => e.uid));
 
-        const newUids = cachedUidNext
-          ? serverUidList.filter(uid => uid >= cachedUidNext)
-          : serverUidList.filter(uid => !storeUidSet.has(uid));
+        // The list may already hold a uid at or past cachedUidNext: the daemon
+        // writes a sidecar before it bumps the cache's uidNext, and the drain
+        // above can land the row in between. Treating it as new prepends a
+        // second copy of the message.
+        const newUids = serverUidList.filter(uid =>
+          !storeUidSet.has(uid) && (!cachedUidNext || uid >= cachedUidNext));
         const deletedUids = existingEmails.filter(e => !foundUids.has(e.uid)).map(e => e.uid);
         prunedUids = deletedUids;
 
@@ -783,7 +800,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
 
     setLoadEmailsRetried(false);
     useMailStore.setState({
-      emails: mergedEmails,
+      emails: projectDraftRows(mergedEmails, activeAccountId, activeMailbox, draftFrame),
       loadedRanges: [{ start: 0, end: mergedEmails.length }],
       connectionStatus: 'connected',
       connectionError: null,
@@ -823,19 +840,17 @@ export async function loadEmails({ rereadFlags = false } = {}) {
 
     let errorType = 'serverError';
     let errorMessage = error.message;
+    const oauthState = oauthErrorState(error);
 
-    if (error.message?.includes('authenticated but not connected') || error.message?.includes('Command Error. 12')) {
+    if (oauthState) {
+      ({ errorType, errorMessage } = oauthState);
+    } else if (error.message?.includes('authenticated but not connected') || error.message?.includes('Command Error. 12')) {
       errorType = 'outlookOAuth';
       errorMessage = 'Microsoft IMAP connection failed. This is a known Microsoft server issue affecting personal Outlook.com accounts with OAuth2. See FAQ for details.';
     } else if (error.message?.includes('XOAUTH2 auth failed')) {
       errorType = 'oauthExpired';
-      const { isPersonalMicrosoftEmail: isPersonalMs } = await import('../graphConfig');
-      const activeAccount = get().accounts.find(a => a.id === get().activeAccountId);
-      if (isPersonalMs(activeAccount?.email)) {
-        errorMessage = 'This Outlook account uses Graph API. Please reconnect with Microsoft in Settings to fix authentication.';
-      } else {
-        errorMessage = 'OAuth2 authentication failed. Please reconnect your account in Settings.';
-      }
+      const { oauthSignInFailedMessage } = await import('../graphConfig');
+      errorMessage = oauthSignInFailedMessage(get().accounts.find(a => a.id === get().activeAccountId));
     } else if (error.message?.includes('password') || error.message?.includes('authentication') || error.message?.includes('No password') || error.message?.includes('Login failed') || error.message?.includes('auth failed')) {
       errorType = 'passwordMissing';
       errorMessage = 'Authentication failed. Please check your password in Settings.';
@@ -866,6 +881,96 @@ export async function loadEmails({ rereadFlags = false } = {}) {
 }
 
 
+// ── Graph tail revalidation ──
+
+// A reload lists the newest page and keeps the older rows already paged in. Those
+// were not listed, so nothing says a message in them was deleted elsewhere, read
+// elsewhere or came back from another client. This walks the stretch between the
+// page and the oldest kept row, in the background, and applies what it finds.
+// Once per folder per few minutes: it is a listing of everything the user paged
+// through, and Microsoft throttles by the request.
+const _graphRevalidations = new Map();
+const REVALIDATE_EVERY_MS = 5 * 60 * 1000;
+const REVALIDATE_RETRY_MS = 60 * 1000;
+const REVALIDATE_PAUSE_MS = 100;
+/** The running revalidation of a folder (resolved when none runs). */
+export const _graphRevalidationFor = (key) => _graphRevalidations.get(key)?.running ?? Promise.resolve();
+export const _resetGraphRevalidation = () => _graphRevalidations.clear();
+
+function _revalidateGraphTail({ account, accountId, mailbox, folderId, from, floorMoment, pageUids, pageOldestMs }) {
+  const key = `${accountId}:${mailbox}`;
+  const entry = _graphRevalidations.get(key) || {};
+  // A walk that failed (a 429 most likely) waits a minute, not five, but it waits.
+  if (entry.running || (entry.at && Date.now() - entry.at < (entry.ok ? REVALIDATE_EVERY_MS : REVALIDATE_RETRY_MS))) return;
+  _graphRevalidations.set(key, entry);
+  entry.running = (async () => {
+    try {
+      const { useMailStore } = await import('./boundStore');
+      const get = () => useMailStore.getState();
+      const base = get().emails;
+      const listed = new Map();
+      let cursor = from;
+      let reachedEnd = false;
+      // Every moment a page ended on, and the page edge this walk started at:
+      // Graph orders same-second mail arbitrarily, so a row tied with one of
+      // them may merely have been left off a page. It is never taken for gone.
+      const edges = new Set([from.before]);
+      for (;;) {
+        const page = await _listGraphMessages(accountId, mailbox, account, folderId, graphPageArgs(cursor, key, 200));
+        const rows = page.headers || [];
+        for (const r of rows) listed.set(r.uid, r);
+        cursor = graphCursorAfter(key, rows, cursor);
+        edges.add(cursor.before);
+        if (!rows.length || !page.nextLink) { reachedEnd = true; break; }
+        // Past the oldest kept row: everything newer than it is listed.
+        if (floorMoment && cursor.before && cursor.before <= floorMoment) break;
+        await new Promise(resolve => setTimeout(resolve, REVALIDATE_PAUSE_MS));
+      }
+      const lowMs = reachedEnd || !floorMoment ? -Infinity : Date.parse(floorMoment);
+
+      // Read and committed in one tick: nothing here awaits between them.
+      const cur = get();
+      const stillThere = cur.activeAccountId === accountId && cur.activeMailbox === mailbox;
+      const present = (uid) => listed.has(uid) || pageUids.has(uid);
+      const goneUids = new Set((stillThere ? cur.emails : base)
+        // Strictly inside the stretch: Graph orders same-second mail arbitrarily, so a
+        // row tied with either edge may simply have been left off a page.
+        .filter(e => e.source !== 'local' && !present(e.uid) && !edges.has(e.date)
+          && _headerDateMs(e) > lowMs && _headerDateMs(e) < pageOldestMs)
+        .map(e => e.uid));
+      const incoming = rebaseFlags(base, cur.emails, [...listed.values()], cur);
+      if (stillThere) {
+        const held = new Map(cur.emails.map(e => [e.uid, e]));
+        // Not a message the user deleted while the walk ran: its tombstone says so.
+        const deleted = cur.deleteTombstones;
+        const fresh = incoming.filter(r => !deleted?.has(`${accountId}|${mailbox}|${r.uid}`)).map(r => ({
+          ...r, source: 'server',
+          isLocal: held.get(r.uid)?.isLocal ?? cur.savedEmailIds.has(vaultKey(accountId, mailbox, r.uid)),
+        }));
+        const byUid = new Map(fresh.map(r => [r.uid, r]));
+        const kept = cur.emails.filter(e => !goneUids.has(e.uid)).map(e => byUid.get(e.uid) ?? e);
+        const added = ensureIdentity(fresh.filter(r => !held.has(r.uid)), accountId, mailbox);
+        const uids = new Set(cur.serverUids.uids);
+        for (const r of fresh) uids.add(r.uid);
+        for (const uid of goneUids) uids.delete(uid);
+        useMailStore.setState({
+          emails: [...kept, ...added],
+          serverUids: serverUids(uids, { complete: cur.serverUids.complete }),
+        });
+        get().updateSortedEmails();
+      }
+      await db.saveEmailHeaders(accountId, mailbox, incoming, null, { removedUids: [...goneUids] });
+      entry.ok = true;
+    } catch (e) {
+      entry.ok = false;
+      console.warn('[loadEmailsViaGraph] Could not re-check the older rows:', e);
+    } finally {
+      entry.at = Date.now();
+      entry.running = null;
+    }
+  })();
+}
+
 // ── _loadEmailsViaGraph workflow ──
 
 /** A header's received time in ms, or NaN when it carries no parseable date. */
@@ -873,8 +978,9 @@ function _headerDateMs(email) {
   return Date.parse(email?.internalDate || email?.date || '');
 }
 
-export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbox, generation) {
-  const { useMailStore } = await import('../../stores/mailStore');
+export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbox, generation, draftFrame) {
+  draftFrame ||= await refreshDraftProjection();
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const isStale = () => get().activeAccountId !== activeAccountId || get().activeMailbox !== activeMailbox || getLoadEmailsGeneration() !== generation;
@@ -882,7 +988,7 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
   await _restoreGraphIdMap(activeAccountId, activeMailbox);
   if (isStale()) return;
 
-  const vault = await db.getVaultUidSets(activeAccountId, activeMailbox);
+  const vault = await db.getVaultUidSets(activeAccountId, activeMailbox, draftFrame);
   if (isStale()) return;
   // I-5: keep the store's current values on a failed read instead of
   // adopting "nothing is in the vault".
@@ -894,10 +1000,10 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
   if (archivedEmailIds.size > 0 && (get().localEmails || []).length === 0) {
     const archivedAccount = activeAccountId;
     db.getArchivedEmails(activeAccountId, activeMailbox, vaultUids(archivedEmailIds, activeAccountId, activeMailbox), (batchEmails) => {
-      if (get().activeAccountId !== archivedAccount) return;
-      useMailStore.setState({ localEmails: batchEmails });
+      if (isStale() || get().activeAccountId !== archivedAccount) return;
+      useMailStore.setState({ localEmails: projectDraftRows(batchEmails, activeAccountId, activeMailbox, draftFrame) });
       get().updateSortedEmails();
-    }).catch(e => console.warn('[loadEmailsViaGraph] getArchivedEmails failed:', e));
+    }, draftFrame).catch(e => console.warn('[loadEmailsViaGraph] getArchivedEmails failed:', e));
   }
 
   useMailStore.setState({ loading: get().emails.length === 0, loadingMore: true, error: null });
@@ -924,10 +1030,12 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
       return isMailboxCacheFresh(entry?.fetchedAt) && isMailboxTreeComplete(entry?.mailboxes);
     };
 
-    const shouldRefreshMailboxes = takeForcedMailboxRefetch(activeAccountId) || !shouldUseFreshMailboxCacheLocal(cachedMailboxEntry) || !cachedTarget;
+    // A list cached before folders carried a count cannot say how long this
+    // folder is, however young: the total below would be the page's length.
+    const shouldRefreshMailboxes = takeForcedMailboxRefetch(activeAccountId) || !shouldUseFreshMailboxCacheLocal(cachedMailboxEntry) || cachedTarget?._graphTotal == null;
 
     if (shouldRefreshMailboxes) {
-      const graphFolders = await api.graphListFolders(account.oauth2AccessToken);
+      const graphFolders = await api.graphListFolders(account);
       await adoptGraphFolderKeysFromListing(account, graphFolders);
       if (isStale()) return;
       mailboxes = graphFoldersToMailboxes(graphFolders);
@@ -945,7 +1053,7 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
     }
 
     const result = await _listGraphMessages(
-      activeAccountId, activeMailbox, account.oauth2AccessToken, targetFolder._graphFolderId
+      activeAccountId, activeMailbox, account, targetFolder._graphFolderId
     );
     if (isStale()) return;
 
@@ -961,21 +1069,58 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
     // user wrote while it was on the wire.
     mergedEmails = rebaseFlags(priorEmails, get().emails, mergedEmails, get());
 
-    const serverTotal = mergedEmails.length;
     const hasMoreEmails = !!result.nextLink;
+    const key = `${activeAccountId}:${activeMailbox}`;
+    const heldCursor = get()._graphCursor;
+    const pageCursor = graphCursorAfter(key, headers, null);
+    const picked = pickGraphCursor(heldCursor, key, headers);
+
+    const graphUids = new Set(mergedEmails.map(e => e.uid));
+    const pageDates = mergedEmails.map(_headerDateMs).filter(Number.isFinite);
+    const pageOldestMs = pageDates.length ? Math.min(...pageDates) : Infinity;
+
+    // A reload lists the newest page. The older rows already paged in stay:
+    // dropping them cut a long list back to one page, and the scroll position
+    // with it. Only when the held cursor vouches for them and nothing can sit
+    // between them and this page: the folder is longer than a page, the held
+    // cursor reaches further back than the page does, and the page meets the
+    // rows held (one of its messages is already listed). A page that does not
+    // meet them (mail arrived while the app was away, or came back from another
+    // folder) leaves a stretch no cursor covers, so the held rows go and paging
+    // lists it. Rows tied with the page's oldest moment stay: `<=`. NaN fails
+    // the comparison, so a row with no date is not kept on a guess.
+    const heldServer = get().emails.filter(e => e.source !== 'local');
+    const meetsHeld = heldServer.some(e => graphUids.has(e.uid));
+    const vouched = hasMoreEmails && picked === heldCursor && meetsHeld;
+    const cursor = vouched ? heldCursor : pageCursor;
+    const kept = vouched
+      ? heldServer.filter(e => !graphUids.has(e.uid) && _headerDateMs(e) <= pageOldestMs)
+      : [];
+    const listed = kept.length ? [...mergedEmails, ...kept] : mergedEmails;
+    // The uid set says what the SERVER listed: the page, and kept rows it
+    // already vouched for (not the rows a cache paint added).
+    const confirmed = get().serverUids.uids;
+    const confirmedUids = kept.length
+      ? [...graphUids, ...kept.map(e => e.uid).filter(uid => confirmed.has(uid))]
+      : [...graphUids];
+
+    // One page is not the folder: with a next page behind it the total is the
+    // folder's own count, or load-more has nothing to count toward.
+    const serverTotal = hasMoreEmails ? Math.max(listed.length, targetFolder._graphTotal || 0) : mergedEmails.length;
 
     useMailStore.setState({
-      emails: mergedEmails,
-      loadedRanges: [{ start: 0, end: mergedEmails.length }],
+      emails: projectDraftRows(listed, activeAccountId, activeMailbox, draftFrame),
+      loadedRanges: [{ start: 0, end: listed.length }],
       connectionStatus: 'connected',
       connectionError: null,
       connectionErrorType: null,
       currentPage: 1,
+      _graphCursor: cursor,
       hasMoreEmails,
       totalEmails: serverTotal,
       loading: false,
       loadingMore: false,
-      serverUids: serverUids(mergedEmails.map(e => e.uid), { complete: !hasMoreEmails }),
+      serverUids: serverUids(confirmedUids, { complete: !hasMoreEmails }),
     });
 
     get().updateSortedEmails();
@@ -991,26 +1136,35 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
     // all — uid 1 is on page 1 of every mailbox, which made the old
     // `uid >= lowestGraphUid` test true for every prior row and let a
     // 200-message page delete the rest of a warm cache as server-expunged.
-    const graphUids = new Set(mergedEmails.map(e => e.uid));
-    const pageDates = mergedEmails.map(_headerDateMs).filter(Number.isFinite);
-    const pageOldestMs = pageDates.length ? Math.min(...pageDates) : Infinity;
     // NaN fails every comparison, so a row we can't date is never inside the
     // window and never deleted on a guess.
     const removedUids = priorEmails
-      .filter(e => !graphUids.has(e.uid) && _headerDateMs(e) >= pageOldestMs)
+      .filter(e => !graphUids.has(e.uid) && _headerDateMs(e) > pageOldestMs)
       .map(e => e.uid);
 
     // Descriptor saved on switch-away, not after every load
     db.saveEmailHeaders(activeAccountId, activeMailbox, mergedEmails, serverTotal, { removedUids })
       .catch(e => console.warn('[loadEmailsViaGraph] Failed to cache headers:', e));
 
+    // The older rows this reload kept were not listed: check them against the
+    // server in the background (gone elsewhere, flags changed, restored mail).
+    if (kept.length) {
+      _revalidateGraphTail({
+        account, accountId: activeAccountId, mailbox: activeMailbox, folderId: targetFolder._graphFolderId,
+        from: pageCursor, floorMoment: heldCursor.before, pageUids: graphUids, pageOldestMs,
+      });
+    }
+
   } catch (error) {
     console.error('[loadEmailsViaGraph] Failed:', error);
 
     let errorType = 'serverError';
     let errorMessage = error.message;
+    const oauthState = oauthErrorState(error);
 
-    if (error.message?.includes('network') || error.message?.includes('timeout')) {
+    if (oauthState) {
+      ({ errorType, errorMessage } = oauthState);
+    } else if (error.message?.includes('network') || error.message?.includes('timeout')) {
       errorType = 'offline';
     } else if (error.message?.includes('401') || error.message?.includes('Unauthorized')) {
       errorType = 'passwordMissing';
@@ -1045,11 +1199,11 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
 // account's view `sentEmails` is that account's alone, as it always was.
 function _mergeOptimisticSent(fresh, existing, accountId, accountEmail, sentPath, keepOthers) {
   const freshMessageIds = new Set(
-    fresh.map(e => e.messageId).filter(Boolean)
+    fresh.map(e => normalizeMessageId(e.messageId)).filter(Boolean)
   );
   const others = keepOthers ? (existing || []).filter(e => e._accountId !== accountId) : [];
   const pendingOptimistic = (existing || []).filter(
-    e => e._optimistic && e._accountId === accountId && !freshMessageIds.has(e.messageId)
+    e => e._optimistic && e._accountId === accountId && !freshMessageIds.has(normalizeMessageId(e.messageId))
   );
   return [
     ...others,
@@ -1058,6 +1212,41 @@ function _mergeOptimisticSent(fresh, existing, accountId, accountEmail, sentPath
       ...e, _accountId: accountId, _accountEmail: accountEmail, _mailbox: sentPath, _fromSentFolder: true,
     })),
   ];
+}
+
+function reconcileOpenSent(state, next, accountId, sentPath) {
+  if (state.activeAccountId !== accountId || state.activeMailbox !== sentPath) return null;
+  const arrived = new Map(next.filter(e => !e._optimistic && e._accountId === accountId && e.messageId)
+    .map(e => [normalizeMessageId(e.messageId), e]));
+  const serverCopy = e => e._optimistic && e._accountId === accountId
+    ? arrived.get(normalizeMessageId(e.messageId)) : null;
+  if (![...(state.emails || []), ...(state.localEmails || [])].some(serverCopy)) return null;
+  const emails = state.emails || [];
+  return {
+    emails: emails.flatMap(e => {
+      const copy = serverCopy(e);
+      return copy ? (emails.some(row => row !== e && row.uid === copy.uid && row._accountId === accountId) ? [] : [copy]) : [e];
+    }),
+    localEmails: (state.localEmails || []).filter(e => !serverCopy(e)),
+  };
+}
+
+/** Run `body` as the account's background Sent fill, unless one runs or it is not due. */
+function _fillSent(accountId, key, body) {
+  if (_sentFills.has(accountId)) return;
+  const last = _sentFillAt.get(key);
+  if (last && (last.ok || Date.now() - last.at < SENT_FILL_RETRY_MS)) return;
+  const run = (async () => {
+    let ok = false;
+    try {
+      await body();
+      ok = true;
+    } catch (e) {
+      console.warn('[loadSentHeaders:fill_fail]', { accountId, error: e.message });
+    }
+    _sentFillAt.set(key, { at: Date.now(), ok });
+  })().finally(() => _sentFills.delete(accountId));
+  _sentFills.set(accountId, run);
 }
 
 // Cache-only reads already running, per account. All inboxes asks every account
@@ -1103,13 +1292,89 @@ export function loadSentHeaders(accountId, { cacheOnly = false } = {}) {
 // staged reply blinking out).
 const _sentFullMerges = new Map();
 
+// The background fill of each account's Sent mirror, one at a time. A second
+// load while one runs shares it instead of filling twice; a folder is filled
+// once per session (a failed fill is tried again after a few minutes), because
+// the server's count and the cache's never agree to the row (unparseable rows,
+// mail deleted elsewhere) and a gate on them would fill on every load.
+const _sentFills = new Map();
+const _sentFillAt = new Map();
+// The newest rows the mirror always holds, and the size of one slice of a cache read.
+const SENT_PAGE = 200;
+const SENT_FILL_RETRY_MS = 5 * 60 * 1000;
+export const _sentTimings = { pollMs: 1000 };
+// The cache each account's mirror last merged (`path|rows|lastSynced`): a
+// cache-only read of an unchanged cache is not read again.
+const _sentCacheSeen = new Map();
+// How far back each account's mirror reaches: the oldest moment it was asked to
+// cover (Infinity: only the newest 200), and whether it holds the whole cache.
+// The mirror is a window onto the folder: the folder can be tens of thousands of
+// rows and the daemon owns all of them; the app keeps what the list can show.
+const _sentReach = new Map();
+/** The running fill of an account's Sent mirror (resolved when none runs). */
+export const _sentFillFor = (accountId) => _sentFills.get(accountId) ?? Promise.resolve();
+// Bumped when a fill adds its rows: a load that began before then holds an older
+// read of the cache and must not put it over them.
+const _sentFillGen = new Map();
+export const _resetSentFills = () => { _sentFills.clear(); _sentFillAt.clear(); _sentCacheSeen.clear(); _sentFillGen.clear(); _sentReach.clear(); };
+
+/**
+ * How far back the list can use `accountId`'s Sent mail: the moment of the last
+ * dated row of that account in the loaded list (the list is newest first, so
+ * its tail is its oldest; one stray old row up the list, a message moved back
+ * to the INBOX, does not set it). Infinity when nothing is loaded, or when the
+ * list on screen does not thread Sent in.
+ */
+function _sentNeedMs(state, accountId) {
+  if (!mergesSentIntoThreads(state)) return Infinity;
+  const rows = state.emails || [];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const e = rows[i];
+    if ((e._accountId || e._srcAccountId || state.activeAccountId) !== accountId) continue;
+    const ms = _headerDateMs(e);
+    if (ms === ms) return ms; // not NaN
+  }
+  return Infinity;
+}
+
+/**
+ * The cached Sent rows back to `reachMs`, never fewer than the newest 200: one
+ * daemon read BY DATE, whatever order the folder is kept in (an IMAP cache is
+ * by uid, and a message moved in long after it was sent holds the top uid).
+ * Null when the read failed: the caller leaves the mirror as it is.
+ */
+async function _readSentWindow(accountId, sentPath, reachMs) {
+  const since = Number.isFinite(reachMs) ? reachMs : (reachMs > 0 ? Number.MAX_SAFE_INTEGER : -1);
+  const read = await db.getEmailHeadersWindow(accountId, sentPath, since, SENT_PAGE);
+  if (!read) return null;
+  return { rows: read.emails, whole: read.emails.length >= read.totalCached, totalCached: read.totalCached };
+}
+
+/**
+ * The INBOX list reached further back: the Sent mirror follows it. It adds the
+ * rows the list now reaches and reads nothing when the mirror already covers it.
+ */
+export async function extendSentWindows() {
+  const { useMailStore } = await import('./boundStore');
+  const state = useMailStore.getState();
+  if (!mergesSentIntoThreads(state)) return;
+  const hidden = useSettingsStore.getState()?.hiddenAccounts || {};
+  const live = new Set((state.accounts || []).filter(a => !hidden[a.id]).map(a => a.id));
+  const ids = state.activeMailbox === 'UNIFIED' ? [..._sentReach.keys()].filter(id => live.has(id)) : [state.activeAccountId];
+  await Promise.all(ids.filter((id) => {
+    const reach = _sentReach.get(id);
+    return reach && _sentNeedMs(state, id) < reach.reachMs;
+  }).map((id) => loadSentHeaders(id, { cacheOnly: true })));
+}
+
 // What a row shows, for "did this read change anything".
 const _sentRowSig = (e) => `${e.uid}|${e.messageId}|${(e.flags || []).join(',')}|${e._mailbox}|${e._optimistic ? 1 : 0}`;
 
 async function _loadSentHeaders(accountId, cacheOnly) {
   // Read before the first await, so it names the cache this read will see.
   const startMerges = _sentFullMerges.get(accountId) || 0;
-  const { useMailStore } = await import('../../stores/mailStore');
+  const startFillGen = _sentFillGen.get(accountId) || 0;
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const isActive = () => get().activeAccountId === accountId;
   const spansAccounts = () => get().activeMailbox === 'UNIFIED';
@@ -1152,29 +1417,111 @@ async function _loadSentHeaders(accountId, cacheOnly) {
     return;
   }
 
-  const merge = (fresh) => {
-    if (cacheOnly && (_sentFullMerges.get(accountId) || 0) !== startMerges) return;
+  const publishSent = next => {
+    const openSent = reconcileOpenSent(get(), next, accountId, sentPath);
+    useMailStore.setState({ sentEmails: next, ...openSent });
+    if (openSent) get().updateSortedEmails();
+    invalidateChatAndThreadCaches();
+  };
+
+  // True when the mirror now reflects the read (applied, or nothing to change);
+  // false when a newer write won and the read was dropped.
+  const merge = (read) => {
+    if (cacheOnly && (_sentFullMerges.get(accountId) || 0) !== startMerges) return false;
+    // A fill added its rows since this load read the cache: its rows are newer.
+    if ((_sentFillGen.get(accountId) || 0) !== startFillGen) return false;
     if (!cacheOnly) _sentFullMerges.set(accountId, (_sentFullMerges.get(accountId) || 0) + 1);
+    // A message moved or deleted since the cache was read stays out.
+    const tombstones = get().deleteTombstones;
+    const fresh = tombstones?.size ? read.filter(e => !tombstones.has(`${accountId}|${sentPath}|${e.uid}`)) : read;
     const accountEmail = (get().accounts || []).find(a => a.id === accountId)?.email;
     const current = get().sentEmails || [];
     const next = _mergeOptimisticSent(fresh, current, accountId, accountEmail, sentPath, spansAccounts());
     // All Inboxes re-reads every account on each load; an unchanged read must
     // not rebuild the rows and every thread built from them.
     const mine = (rows) => rows.filter(e => e._accountId === accountId).map(_sentRowSig).join('\n');
-    if (next.length === current.length && mine(next) === mine(current)) return;
-    useMailStore.setState({ sentEmails: next });
-    invalidateChatAndThreadCaches();
+    if (next.length === current.length && mine(next) === mine(current)) return true;
+    publishSent(next);
+    return true;
   };
 
-  const cached = await db.getEmailHeadersPartial(accountId, sentPath, 200);
+  // The window: the cache from the newest row back to the oldest loaded INBOX row
+  // (never fewer than 200), not the whole folder.
+  const cacheMeta = await db.getEmailHeadersMeta(accountId, sentPath).catch(() => null);
+  const cachedCount = cacheMeta?.totalCached || 0;
+  // The rows and the server's count, not the sync stamp: the daemon stamps every
+  // sync, empty ones too, and a flag-only write moves neither.
+  const cacheSig = `${sentPath}|${cachedCount}|${cacheMeta?.totalEmails ?? ''}`;
+  const mine = () => (get().sentEmails || []).filter(e => e._accountId === accountId);
+  const reach = mine().length > 0 ? _sentReach.get(accountId) : null;
+  const need = _sentNeedMs(get(), accountId);
+  // A cache the mirror already merged is not read again: this runs on every
+  // refresh tick and every account switch. A cache-only load has nothing else to
+  // do; a full load still asks the server for page one and ADDS what it brings.
+  // A staged reply is the exception: it waits to be replaced by its server copy.
+  const mirrorCurrent = !!reach && _sentCacheSeen.get(accountId) === cacheSig;
+  const staged = mine().some(e => e._optimistic);
+  // `whole` holds only for the cache it was read from: a fill that grows it
+  // makes it a window again.
+  const covered = !!reach && (reach.reachMs <= need || (reach.whole && mirrorCurrent));
+  const alreadyMerged = mirrorCurrent && !staged && covered;
+  if (alreadyMerged && reach.reachMs > need) _sentReach.set(accountId, { ...reach, reachMs: need });
+  if (cacheOnly && alreadyMerged) return;
+  // Rows join a mirror that is current; they replace one only when the cache
+  // moved. Either way a read never reaches back less far than the mirror does.
+  const adding = mirrorCurrent && !staged;
+  // A mirror that is current only gains rows; one the cache moved past is
+  // rebuilt to exactly what the list reaches now, so a deep window the list has
+  // left is let go.
+  const readReach = adding ? Math.min(need, reach.reachMs) : need;
+  const cached = alreadyMerged ? null : await _readSentWindow(accountId, sentPath, readReach);
+  // A failed read says nothing about the folder: the mirror stays as it is.
+  if (!alreadyMerged && !cached) return;
   if (!wanted()) return;
+  // Every row known so far, by uid: a server page adds to it, never replaces it.
+  const held = new Map((cached?.rows || []).map(e => [e.uid, e]));
+  const heldRows = () => [...held.values()];
+  const hold = (rows) => { for (const e of rows) held.set(e.uid, e); };
+
+  // The end of a background fill: rows ADDED to the mirror as it is now (a reply
+  // sent or a message deleted or moved while the fill ran is not undone: a
+  // tombstoned row is not brought back, and a server copy takes the place of its
+  // staged reply), and the rows `gone` taken out. One rebuild of the threads.
+  const addSent = (rows, gone = [], { fill = false } = {}) => {
+    if (!wanted()) return false;
+    const accountEmail = (get().accounts || []).find(a => a.id === accountId)?.email;
+    const current = get().sentEmails || [];
+    const have = new Set(current.filter(e => e._accountId === accountId).map(e => e.uid));
+    const tombstones = get().deleteTombstones;
+    const added = rows
+      .filter(e => !have.has(e.uid) && !tombstones?.has(`${accountId}|${sentPath}|${e.uid}`))
+      .map(e => ({ ...e, _accountId: accountId, _accountEmail: accountEmail, _mailbox: sentPath, _fromSentFolder: true }));
+    const arrived = new Set(added.map(e => normalizeMessageId(e.messageId)).filter(Boolean));
+    const drop = new Set(gone);
+    const kept = current.filter(e => e._accountId !== accountId
+      || !((e._optimistic && e.messageId && arrived.has(normalizeMessageId(e.messageId))) || (!e._optimistic && drop.has(e.uid))));
+    if (!added.length && kept.length === current.length) return true;
+    // Only a fill's end outranks a load that began before it.
+    if (fill) _sentFillGen.set(accountId, (_sentFillGen.get(accountId) || 0) + 1);
+    publishSent([...kept, ...added]);
+    return true;
+  };
+  // Page one of the server: replaces the mirror's rows from a cold read, adds to
+  // them when the mirror is current.
+  const publishPage = (rows) => (adding ? addSent(rows) : merge(heldRows()));
+
   console.log('[loadSentHeaders:cache]', {
     accountId,
     sentPath,
-    cachedCount: cached?.emails?.length || 0,
-    firstCachedMessageIds: (cached?.emails || []).slice(0, 3).map(e => e.messageId),
+    cachedCount: cached?.rows?.length || 0,
+    firstCachedMessageIds: (cached?.rows || []).slice(0, 3).map(e => e.messageId),
   });
-  if (cached?.emails?.length > 0) merge(cached.emails);
+  // What the mirror holds is only recorded as read when the read landed.
+  const landed = !cached?.rows?.length || (adding ? addSent(cached.rows) : merge(cached.rows));
+  if (landed) {
+    _sentCacheSeen.set(accountId, cacheSig);
+    if (cached) _sentReach.set(accountId, { reachMs: readReach, whole: cached.whole });
+  }
   if (cacheOnly) return;
 
   const { accounts, connectionStatus } = get();
@@ -1184,14 +1531,58 @@ async function _loadSentHeaders(accountId, cacheOnly) {
     return;
   }
 
+  // The rest of the folder: the daemon syncs it, fills the cache with every row
+  // the provider has and prunes the ones it no longer lists (sync.now, complete),
+  // for IMAP, JMAP and Graph alike. The mirror reads its window again when that
+  // is done, and only ever ADDS: it takes out just the rows the daemon pruned.
+  const fillFromDaemon = () => _fillSent(accountId, `${accountId}:${sentPath}`, async () => {
+    const { ticket } = await syncNow(toSyncAccount(account, accountId), sentPath, { complete: true });
+    await waitForSync(ticket);
+    // The ticket resolves before the daemon marks the backfill as running, so one
+    // "not backfilling" read proves nothing: two in a row, a poll apart, do. The
+    // flag is the account's, any folder's backfill holds it.
+    let idle = 0;
+    for (let polls = 0; polls < 300 && idle < 2; polls += 1) {
+      await new Promise(resolve => setTimeout(resolve, _sentTimings.pollMs));
+      if (!get().accounts.some(a => a.id === accountId)) return; // removed meanwhile
+      idle = (await getSyncStatus(accountId))?.backfilling ? 0 : idle + 1;
+    }
+    const meta = await db.getEmailHeadersMeta(accountId, sentPath).catch(() => null);
+    const now = _sentReach.get(accountId);
+    // The rows the mirror held before the read: only those can be pruned, never
+    // one that arrived (a reply sent) while the read was on the wire.
+    const heldBefore = new Set(mine().filter(e => !e._optimistic).map(e => e.uid));
+    const rereadReach = Math.min(_sentNeedMs(get(), accountId), now?.reachMs ?? Infinity);
+    const reread = await _readSentWindow(accountId, sentPath, rereadReach);
+    if (!reread) throw new Error('the Sent cache could not be read');
+    const readUids = new Set(reread.rows.map(e => e.uid));
+    let oldestRead = Infinity;
+    for (const e of reread.rows) {
+      const ms = _headerDateMs(e);
+      if (ms < oldestRead) oldestRead = ms;
+    }
+    // A row of the window the cache no longer holds was pruned; one at or older
+    // than the oldest row read may simply not be in the slice.
+    const floor = reread.whole ? -Infinity : oldestRead;
+    const gone = mine()
+      .filter(e => heldBefore.has(e.uid) && !readUids.has(e.uid) && (reread.whole || _headerDateMs(e) > floor))
+      .map(e => e.uid);
+    if (addSent(reread.rows, gone, { fill: true })) {
+      _sentCacheSeen.set(accountId, `${sentPath}|${meta?.totalCached || 0}|${meta?.totalEmails ?? ''}`);
+      _sentReach.set(accountId, { reachMs: rereadReach, whole: reread.whole });
+    }
+    // Still backfilling after the wait: what is there is shown, and the fill
+    // counts as failed, so it is tried again later.
+    if (idle < 2) throw new Error('the Sent backfill is still running');
+  });
+
   try {
     if (isGraphAccount(account)) {
       const sentFolder = (isActive() ? get().mailboxes : folderList).find(m => m.path === sentPath);
       if (sentFolder?._graphFolderId) {
-        const freshAccount = await ensureFreshToken(account);
         console.log('[loadSentHeaders:graph_fetch_start]', { accountId, folderId: sentFolder._graphFolderId });
         const result = await _listGraphMessages(
-          accountId, sentPath, freshAccount.oauth2AccessToken, sentFolder._graphFolderId
+          accountId, sentPath, account, sentFolder._graphFolderId
         );
         if (!wanted()) return;
         const sentHeaders = result.headers || [];
@@ -1208,14 +1599,28 @@ async function _loadSentHeaders(accountId, cacheOnly) {
           // count mismatch on every sync. null = leave the cached total alone.
           await db.saveEmailHeaders(accountId, sentPath, sentHeaders, result.nextLink ? null : sentHeaders.length);
           if (!wanted()) return;
-          merge(sentHeaders);
+          hold(sentHeaders);
+          publishPage(sentHeaders);
+          if (!result.nextLink) {
+            // One page is the whole folder: a cached row it does not list is gone.
+            if (!adding) {
+              const listed = new Set(sentHeaders.map(e => e.uid));
+              const gone = heldRows().filter(e => !listed.has(e.uid)).map(e => e.uid);
+              if (gone.length) {
+                await db.saveEmailHeaders(accountId, sentPath, [], null, { removedUids: gone });
+                if (wanted()) addSent([], gone);
+              }
+            }
+          } else if (!sentFolder._graphTotal || cachedCount !== sentFolder._graphTotal) {
+            fillFromDaemon();
+          }
         }
       } else {
         console.warn('[loadSentHeaders:graph_no_folder_id]', { accountId, sentPath });
       }
     } else {
       console.log('[loadSentHeaders:imap_fetch_start]', { accountId, sentPath });
-      const result = await api.fetchEmails(account, sentPath, 1, 200);
+      const result = await api.fetchEmails(account, sentPath, 1, SENT_PAGE);
       if (!wanted()) return;
       console.log('[loadSentHeaders:imap_fetch_ok]', {
         accountId,
@@ -1230,7 +1635,8 @@ async function _loadSentHeaders(accountId, cacheOnly) {
         await db.saveEmailHeaders(accountId, sentPath, result.emails, result.total);
         if (!wanted()) return;
         const existingOptimistic = (get().sentEmails || []).filter(e => e._optimistic && e._accountId === accountId);
-        merge(result.emails);
+        hold(result.emails);
+        publishPage(result.emails);
         const merged = get().sentEmails || [];
         const optimisticSurvivors = merged.filter(e => e._optimistic && e._accountId === accountId);
         console.log('[loadSentHeaders:merge_done]', {
@@ -1243,6 +1649,7 @@ async function _loadSentHeaders(accountId, cacheOnly) {
             .map(e => e.messageId),
           merged_count: merged.length,
         });
+        if (cachedCount !== (result.total || 0)) fillFromDaemon();
       }
     }
   } catch (e) {

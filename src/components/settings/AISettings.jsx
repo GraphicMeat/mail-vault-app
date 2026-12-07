@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { useLearningStore } from '../../stores/learningStore';
 import { useAccountStore } from '../../stores/accountStore';
-import { exportRules, previewImport, importRules } from '../../services/ruleExporter';
+import { exportRules, importRulesFile } from '../../services/learningApi';
 import * as classificationService from '../../services/classificationService';
 import { PremiumFeaturesLink } from '../PremiumFeaturesLink';
 import {
@@ -40,8 +40,7 @@ export function AISettings() {
   const handleExportRules = async () => {
     if (!activeAccountId) return;
     try {
-      const payload = await exportRules(activeAccountId);
-      const json = JSON.stringify(payload, null, 2);
+      const { json } = await exportRules(activeAccountId);
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -60,23 +59,11 @@ export function AISettings() {
       const file = e.target.files?.[0];
       if (!file) return;
       const text = await file.text();
-      const preview = previewImport(text);
-      if (!preview.valid) { setError(preview.error); return; }
       try {
-        await importRules(
-          activeAccountId,
-          preview.rules,
-          async (aid) => {
-            const { daemonCall } = await import('../../services/daemonClient');
-            return daemonCall('learning.load', { accountId: aid });
-          },
-          async (aid, feedback) => {
-            const { daemonCall } = await import('../../services/daemonClient');
-            return daemonCall('learning.save', { accountId: aid, feedback });
-          },
-        );
+        const result = await importRulesFile(activeAccountId, text);
+        if (!result.valid) { setError(result.error); return; }
         if (activeAccountId) loadRules(activeAccountId);
-        setError(null);
+        setError(result.error);
       } catch (e) { setError(e.message); }
     };
     input.click();
@@ -261,7 +248,8 @@ export function AISettings() {
                           category: editForm.category || rule.category,
                           action: editForm.action || rule.action,
                         };
-                        await saveRule(activeAccountId, updated);
+                        const result = await saveRule(activeAccountId, updated);
+                        if (result?.error) { setError(result.error); return; }
                         setEditingRuleId(null);
                       }}
                       className="flex items-center gap-1 px-3 py-1 text-[11px] rounded-lg bg-mail-accent-fill text-white hover:bg-mail-accent/90 transition-colors"
@@ -329,8 +317,9 @@ export function AISettings() {
               source: 'manual',
               createdAt: new Date().toISOString(),
             };
-            await saveRule(activeAccountId, rule);
-            classificationService.reclassifyAll(activeAccountId).catch(() => {});
+            const result = await saveRule(activeAccountId, rule);
+            if (result?.error) setError(result.error);
+            else if (result?.saved) classificationService.reclassifyAll(activeAccountId).catch(() => {});
           }
 
           input.value = '';

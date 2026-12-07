@@ -14,6 +14,7 @@
 //   windowid --info             → every candidate window, for debugging
 import CoreGraphics
 import Foundation
+import AppKit
 
 let arg = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "MailVault"
 
@@ -21,6 +22,16 @@ if arg == "--check-permission" {
     let granted = CGPreflightScreenCaptureAccess()
     print(granted ? "granted" : "denied")
     exit(granted ? 0 : 2)
+}
+
+if arg == "--activate" {
+    guard let raw = ProcessInfo.processInfo.environment["MAILVAULT_WINDOW_PID"],
+          let pid = Int32(raw),
+          let app = NSRunningApplication(processIdentifier: pid),
+          app.activate(options: [])
+    else { exit(1) }
+    print("ok")
+    exit(0)
 }
 
 func windows(_ options: CGWindowListOption) -> [[String: Any]] {
@@ -40,6 +51,7 @@ struct Candidate {
 }
 
 let owner = arg == "--info" ? "mailvault" : arg
+let minWidth = ProcessInfo.processInfo.environment["MAILVAULT_MIN_WINDOW_WIDTH"].flatMap { Double($0) } ?? 400
 
 // A MailVault the user already has open matches the owner name just as well as
 // the one this run launched, and the rule below takes the LARGEST match — which
@@ -71,7 +83,7 @@ if arg == "--info" {
 // A real app window is on screen and taller than any toolbar or panel; among
 // those, the biggest one is the document window.
 let best = candidates
-    .filter { $0.onScreen && $0.height > 300 && $0.width > 400 }
+    .filter { $0.onScreen && $0.height > 300 && $0.width > min(minWidth, 300) }
     .max(by: { $0.width * $0.height < $1.width * $1.height })
 
 if let best {

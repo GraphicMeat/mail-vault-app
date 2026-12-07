@@ -55,7 +55,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -104,7 +103,9 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
+const { flagTailsSettled } = await import('../messageMutations');
 import { _selKey, selectionKey } from '../../../stores/slices/unifiedHelpers';
 
 const ACCOUNT = { id: 'acct1', email: 'me@mock.test' };
@@ -145,6 +146,7 @@ function primeUnifiedVault(flags = []) {
     emailCache: new Map(),
     loadEmails: vi.fn(),
     _sortedEmailsFingerprint: '',
+    error: null,
   });
   invalidateChatAndThreadCaches();
   useMailStore.getState().updateSortedEmails();
@@ -218,9 +220,12 @@ describe('marking a vault-only row read from the unified list', () => {
     mockUpdateEmailFlags.mockRejectedValueOnce(new Error('no such message'));
 
     await useMailStore.getState().markSelectedAsRead();
+    await flagTailsSettled();
 
     expect(rowSeen()).toBe(true);
     expect(mockVaultApplyFlags).toHaveBeenCalled();
+    // Still journalled, so it is said as owed, not as lost.
+    expect(useMailStore.getState().error).toMatch(/keeps trying/);
   });
 
   // Whether the vault holds the message is Rust's question now — it has the

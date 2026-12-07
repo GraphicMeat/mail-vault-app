@@ -20,14 +20,17 @@
 //! Secrets: an access token lives in `AbdState.tokens`, in memory only. It is
 //! never in `job.json`, a frame, an RPC result, a plan file or a log line.
 
+use mailvault_core::imap::Transport;
 use crate::abd_local::DaemonLocal;
+use crate::account_lifecycle::{AccountStamp, OperationPermit};
 use crate::credentials;
 use crate::handlers::common;
 use crate::imap::ImapConfig;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use futures::FutureExt;
 use mailvault_core::abd::graph_ops::{GraphOps, LeaseStore, TokenLease, LEASE_MARGIN_MS};
 use mailvault_core::abd::imap_ops::{build_preview, ImapOps};
+use mailvault_core::abd::jmap_ops::JmapOps;
 use mailvault_core::abd::state as jobfile;
 use mailvault_core::abd::{
     plan_job, progress_frame, run, AllMailMap, Control, Env, FolderPlan, FrameInfo, JobFile, JobStatus, Mode,
@@ -46,7 +49,6 @@ use tracing::{error, info, warn};
 
 pub(crate) const PROGRESS_EVENT: &str = "abd-progress";
 pub(crate) const PREVIEW_EVENT: &str = "abd-preview";
-pub(crate) const TOKEN_EVENT: &str = "abd-token-needed";
 
 /// A dry-run listing is good for this long.
 pub(crate) const PREVIEW_TTL: Duration = Duration::from_secs(30 * 60);
@@ -62,6 +64,9 @@ const VAULT_RETRY: Duration = Duration::from_secs(15);
 const DRIVE_PROBE: Duration = Duration::from_secs(30);
 /// A password IMAP account refused at sign-in is tried again this rarely.
 const SIGN_IN_RETRY: Duration = Duration::from_secs(10 * 60);
+/// A Graph job whose token could not be renewed tries the daemon's renewal
+/// again this often (`oauth_tokens` keeps its own cooldown under it).
+const TOKEN_RETRY: Duration = Duration::from_secs(2 * 60);
 /// The keychain (locked) and a removed account are looked at this often.
 const CREDENTIAL_POLL: Duration = Duration::from_secs(60);
 
@@ -229,13 +234,41 @@ impl LeaseStore for AccountLease {
         self.state.abd.tokens.get(&self.account_id)
     }
     fn drop_lease(&self) {
+        // Graph refused it: the daemon's token source must not hand it out again.
+        if let Some(lease) = self.state.abd.tokens.get(&self.account_id) {
+            self.state.tokens.rejected(&self.account_id, &lease.token);
+        }
         self.state.abd.tokens.drop_lease(&self.account_id);
     }
+}
+
+/// When a token comes with no expiry on record, how long a lease built from
+/// it is trusted.
+const UNKNOWN_EXPIRY_LEASE_MS: i64 = 10 * 60 * 1000;
+
+/// Lease the daemon's own token (`oauth_tokens`) to an OAuth job, refreshing
+/// it first when it is about to expire. `true` when a lease with a token
+/// other than `stale` is now in place. The app's `abd.set_token` push is only
+/// a fallback for a refresh that failed.
+pub(crate) async fn lease_daemon_token(state: &Arc<DaemonState>, account_id: &str, stale: Option<&str>) -> bool {
+    let Ok(Some(token)) = crate::oauth_tokens::access_token(state, account_id, crate::oauth_tokens::Read::Quiet).await else {
+        return false;
+    };
+    if stale == Some(token.as_str()) {
+        return false;
+    }
+    let held = state.tokens.expires_at(account_id).filter(|e| *e > 0);
+    let expires_at_ms = held.unwrap_or_else(|| state.clock.now_ms() + UNKNOWN_EXPIRY_LEASE_MS);
+    if state.abd.tokens.get(account_id).map_or(true, |l| l.token != token || l.expires_at_ms != expires_at_ms) {
+        state.abd.tokens.set(account_id, TokenLease { token, expires_at_ms });
+    }
+    true
 }
 
 /// The dry-run listing of one account, and the local counts worked out for it.
 pub(crate) struct PreviewEntry {
     pub preview_id: String,
+    pub original: AccountStamp,
     pub listing: Arc<PreviewListing>,
     pub email: String,
     pub host: String,
@@ -252,12 +285,15 @@ pub(crate) struct CachedCounts {
 }
 
 pub(crate) enum WorkerCmd {
-    Preview { account_id: String, preview_id: String },
-    Start { job: Box<JobFile>, preview: Arc<PreviewListing>, handle: Arc<JobHandle> },
+    Preview { account_id: String, preview_id: String, original: AccountStamp },
+    Start { job: Box<JobFile>, preview: Arc<PreviewListing>, handle: Arc<JobHandle>, original: AccountStamp, owner: OperationPermit },
+    BootstrapReady,
     /// Test only: stop the worker where it stands, jobs and all, as a killed
     /// daemon would (nothing settles, nothing is saved).
     #[cfg(test)]
     Shutdown,
+    #[cfg(test)]
+    Barrier(std::sync::mpsc::Sender<()>),
 }
 
 #[cfg(test)]
@@ -290,6 +326,14 @@ impl AbdState {
         lock(&self.jobs).get(account).cloned()
     }
 
+    /// The app wrote credentials (a new sign-in, maybe): every job waiting for
+    /// a token looks again now rather than at its next retry.
+    pub(crate) fn wake_token_waits(&self) {
+        for handle in lock(&self.jobs).values() {
+            handle.wake_if_parked(Parked::Token);
+        }
+    }
+
     pub(crate) fn mirror(&self, account: &str) -> Option<String> {
         lock(&self.mirrors).get(account).cloned()
     }
@@ -317,6 +361,13 @@ impl AbdState {
     #[cfg(test)]
     pub(crate) fn stop_worker_for_test(&self) {
         let _ = self.send(WorkerCmd::Shutdown);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn barrier_for_test(&self) {
+        let (done, rx) = std::sync::mpsc::channel();
+        self.send(WorkerCmd::Barrier(done)).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).expect("ABD worker barrier");
     }
 }
 
@@ -355,20 +406,34 @@ pub(crate) fn start(state: Arc<DaemonState>) {
     }
 }
 
+/// Successful authoritative bootstrap calls this after releasing its admission lease.
+pub(crate) fn bootstrap_ready(state: &Arc<DaemonState>) {
+    let _ = state.abd.send(WorkerCmd::BootstrapReady);
+}
+
 async fn worker_loop(state: Arc<DaemonState>, mut rx: UnboundedReceiver<WorkerCmd>, resume: bool) {
-    if resume {
+    let mut adopted = false;
+    if resume && state.account_lifecycle.is_ready() {
         adopt_existing(&state);
+        adopted = true;
     }
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            WorkerCmd::Preview { account_id, preview_id } => {
-                tokio::task::spawn_local(do_preview(Arc::clone(&state), account_id, preview_id));
+            WorkerCmd::Preview { account_id, preview_id, original } => {
+                tokio::task::spawn_local(do_preview(Arc::clone(&state), account_id, preview_id, original));
             }
-            WorkerCmd::Start { job, preview, handle } => {
-                tokio::task::spawn_local(run_job(Arc::clone(&state), handle, *job, Some(preview)));
+            WorkerCmd::Start { job, preview, handle, original, owner } => {
+                tokio::task::spawn_local(run_job(Arc::clone(&state), handle, *job, Some(preview), original, owner));
             }
+            WorkerCmd::BootstrapReady if resume && !adopted && state.account_lifecycle.is_ready() => {
+                adopt_existing(&state);
+                adopted = true;
+            }
+            WorkerCmd::BootstrapReady => {}
             #[cfg(test)]
             WorkerCmd::Shutdown => break,
+            #[cfg(test)]
+            WorkerCmd::Barrier(done) => { let _ = done.send(()); }
         }
     }
 }
@@ -384,13 +449,36 @@ fn adopt_existing(state: &Arc<DaemonState>) {
         if !dir.is_dir() {
             continue;
         }
+        // abd.start registers in this same map before its first save. Hold the
+        // per-account decision through any interrupted-planning rewrite and
+        // insertion, so a live in-process start cannot be adopted a second time.
+        let mut jobs = lock(&state.abd.jobs);
+        if jobs.contains_key(&account_id) {
+            continue;
+        }
         match jobfile::load_job(&dir) {
             Ok(None) => {}
             Err(e) => {
                 warn!("abd: {account_id}: {e}");
-                lock(&state.abd.jobs).insert(account_id.clone(), JobHandle::unreadable(&account_id, &e, now));
+                jobs.insert(account_id.clone(), JobHandle::unreadable(&account_id, &e, now));
             }
             Ok(Some(mut job)) => {
+                if job.account_id != account_id {
+                    warn!("abd: job directory/account mismatch for {account_id}");
+                    continue;
+                }
+                let Ok(original) = state.account_lifecycle.capture(&account_id) else {
+                    // Status can still read the file; a retired or missing account cannot run it.
+                    continue;
+                };
+                let owner = if job.status.is_finished() {
+                    None
+                } else {
+                    match state.account_lifecycle.try_operation(&[original.clone()]) {
+                        Ok(owner) => Some(owner),
+                        Err(_) => continue,
+                    }
+                };
                 if !job.status.is_finished() && job.folders.is_empty() {
                     // Killed while it was being prepared: the dry run is gone, so it cannot go on.
                     job.status = JobStatus::Failed { error: INTERRUPTED_WHILE_PLANNING.to_string() };
@@ -401,7 +489,8 @@ fn adopt_existing(state: &Arc<DaemonState>) {
                     }
                 }
                 let handle = JobHandle::new(&job);
-                lock(&state.abd.jobs).insert(account_id.clone(), Arc::clone(&handle));
+                jobs.insert(account_id.clone(), Arc::clone(&handle));
+                drop(jobs);
                 if job.status.is_finished() {
                     continue;
                 }
@@ -413,7 +502,7 @@ fn adopt_existing(state: &Arc<DaemonState>) {
                     handle.ctl.pause.store(true, SeqCst);
                 }
                 info!("abd: resuming the job of {account_id}");
-                tokio::task::spawn_local(run_job(Arc::clone(state), handle, job, None));
+                tokio::task::spawn_local(run_job(Arc::clone(state), handle, job, None, original, owner.expect("unfinished job was admitted")));
             }
         }
     }
@@ -599,8 +688,9 @@ impl Env for DaemonEnv {
 // ── Ops the daemon drives ──────────────────────────────────────────────────
 
 /// What the driver needs from an ops object beyond `ServerOps`.
-trait JobOps: ServerOps {
-    /// Before every run: fresh credentials (IMAP) or the plan's uid -> Graph id map.
+pub(crate) trait JobOps: ServerOps {
+    /// Before every run: fresh credentials (IMAP), the plan's uid -> Graph id
+    /// map (Graph), or both (JMAP).
     fn prepare(&mut self, plans: &PlanStore, cfg: &ImapConfig);
 }
 
@@ -620,7 +710,18 @@ impl JobOps for GraphOps {
     }
 }
 
-fn new_imap_ops(state: &Arc<DaemonState>, cfg: ImapConfig) -> ImapOps {
+impl JobOps for JmapOps {
+    fn prepare(&mut self, plans: &PlanStore, cfg: &ImapConfig) {
+        self.set_config(cfg.clone());
+        for name in plans.names() {
+            if let Some(p) = plans.get(&name) {
+                self.remember_plan(p);
+            }
+        }
+    }
+}
+
+pub(crate) fn new_imap_ops(state: &Arc<DaemonState>, cfg: ImapConfig) -> ImapOps {
     let ops = ImapOps::new(Arc::clone(&state.imap_pool), cfg);
     #[cfg(test)]
     if let Some(g) = *lock(&state.abd.test.gmail_host) {
@@ -629,32 +730,39 @@ fn new_imap_ops(state: &Arc<DaemonState>, cfg: ImapConfig) -> ImapOps {
     ops
 }
 
-fn new_graph_ops(state: &Arc<DaemonState>, email: &str, account_id: &str) -> GraphOps {
+pub(crate) fn new_graph_ops(state: &Arc<DaemonState>, email: &str, account_id: &str) -> GraphOps {
     let leases: Arc<dyn LeaseStore> = Arc::new(AccountLease { state: Arc::clone(state), account_id: account_id.to_string() });
     let st = Arc::clone(state);
     GraphOps::new(email, leases).with_clock(Arc::new(move || st.clock.now_ms()))
 }
 
+/// A JMAP account's ops: its own session, from the keychain's credentials
+/// (`JobOps::prepare` hands it the latest before every run).
+pub(crate) fn new_jmap_ops(cfg: &ImapConfig) -> JmapOps {
+    JmapOps::new(cfg.clone())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind {
+pub(crate) enum Kind {
     Password,
     ImapOauth,
     Graph,
+    /// Keychain credentials like `Password`, sent over JMAP.
+    Jmap,
 }
 
-fn kind_of(cfg: &ImapConfig) -> Kind {
-    if cfg.oauth2_transport.as_deref() == Some("graph") {
-        Kind::Graph
-    } else if cfg.is_oauth2() {
-        Kind::ImapOauth
-    } else {
-        Kind::Password
+pub(crate) fn kind_of(cfg: &ImapConfig) -> Kind {
+    match cfg.transport() {
+        Transport::Jmap => Kind::Jmap,
+        Transport::Graph => Kind::Graph,
+        Transport::Imap if cfg.is_oauth2() => Kind::ImapOauth,
+        Transport::Imap => Kind::Password,
     }
 }
 
 /// The config a connection is made with: an OAuth IMAP account uses the
 /// lease the app pushed while it is good, else what the keychain holds.
-fn with_lease(state: &Arc<DaemonState>, mut cfg: ImapConfig, account_id: &str) -> (ImapConfig, u64) {
+pub(crate) fn with_lease(state: &Arc<DaemonState>, mut cfg: ImapConfig, account_id: &str) -> (ImapConfig, u64) {
     let mut seq = 0;
     if kind_of(&cfg) == Kind::ImapOauth {
         if let Some(l) = state.abd.tokens.fresh(account_id, state.clock.now_ms()) {
@@ -667,9 +775,9 @@ fn with_lease(state: &Arc<DaemonState>, mut cfg: ImapConfig, account_id: &str) -
 
 // ── One job ─────────────────────────────────────────────────────────────────
 
-async fn run_job(state: Arc<DaemonState>, handle: Arc<JobHandle>, job: JobFile, preview: Option<Arc<PreviewListing>>) {
+async fn run_job(state: Arc<DaemonState>, handle: Arc<JobHandle>, job: JobFile, preview: Option<Arc<PreviewListing>>, original: AccountStamp, owner: OperationPermit) {
     let email = job.account_email.clone();
-    let task = job_main(Arc::clone(&state), Arc::clone(&handle), job, preview);
+    let task = job_main(Arc::clone(&state), Arc::clone(&handle), job, preview, original, owner.clone());
     let outcome = std::panic::AssertUnwindSafe(mailvault_core::net_activity::with_account(email, task))
         .catch_unwind()
         .await;
@@ -677,6 +785,7 @@ async fn run_job(state: Arc<DaemonState>, handle: Arc<JobHandle>, job: JobFile, 
         error!("abd: the job task of {} panicked; it stays resumable", handle.account_id);
     }
     handle.finished.store(true, SeqCst);
+    drop(owner);
 }
 
 struct Rt {
@@ -687,9 +796,15 @@ struct Rt {
     kind: Kind,
     /// The token generation the current connection config was built with.
     used_seq: Cell<u64>,
+    /// When the daemon last renewed the token for a sign-in pause.
+    renewed_at: Cell<Option<Instant>>,
 }
 
-async fn job_main(state: Arc<DaemonState>, handle: Arc<JobHandle>, mut job: JobFile, preview: Option<Arc<PreviewListing>>) {
+/// How often a sign-in pause may be answered by the daemon's own renewal
+/// before it waits for the app instead.
+const DAEMON_RENEWAL_EVERY: Duration = Duration::from_secs(60);
+
+async fn job_main(state: Arc<DaemonState>, handle: Arc<JobHandle>, mut job: JobFile, preview: Option<Arc<PreviewListing>>, original: AccountStamp, owner: OperationPermit) {
     let account_id = job.account_id.clone();
     // The kind is known only once the credentials are read; the Env needs it for
     // the token check, so it starts as a password account and is set below.
@@ -717,10 +832,15 @@ async fn job_main(state: Arc<DaemonState>, handle: Arc<JobHandle>, mut job: JobF
     };
     let kind = kind_of(&cfg);
     let env = DaemonEnv { graph: kind == Kind::Graph, ..env };
-    let local = DaemonLocal::new(Arc::clone(&state), &account_id, &job.account_email);
-    let rt = Rt { state: Arc::clone(&state), handle: Arc::clone(&handle), env, local, kind, used_seq: Cell::new(0) };
+    let local = DaemonLocal::new(Arc::clone(&state), &account_id, &job.account_email)
+        .with_owner(original, owner)
+        .with_jmap(kind == Kind::Jmap);
+    let rt = Rt { state: Arc::clone(&state), handle: Arc::clone(&handle), env, local, kind, used_seq: Cell::new(0), renewed_at: Cell::new(None) };
     if kind == Kind::Graph {
         let mut ops = new_graph_ops(&state, &cfg.email, &account_id);
+        rt.drive(&mut job, &mut plans, &mut ops, preview, &cfg).await;
+    } else if kind == Kind::Jmap {
+        let mut ops = new_jmap_ops(&cfg);
         rt.drive(&mut job, &mut plans, &mut ops, preview, &cfg).await;
     } else {
         let (effective, seq) = with_lease(&state, cfg.clone(), &account_id);
@@ -742,7 +862,7 @@ async fn resolve_config(
         if handle.ctl.cancel.load(SeqCst) {
             return None;
         }
-        match credentials::resolve_account_credentials_quiet(&job.account_id).await {
+        match crate::oauth_tokens::resolve(state, &job.account_id, crate::oauth_tokens::Read::Quiet).await {
             Ok(c) => return Some(c),
             Err(_) => {
                 job.status = if credentials::GATE.is_blocked() {
@@ -793,7 +913,7 @@ impl Rt {
 
     /// The config for the next run: the keychain's latest, with the lease over it.
     async fn next_config(&self, fallback: &ImapConfig) -> ImapConfig {
-        let base = match credentials::resolve_account_credentials_quiet(&self.env.account_id).await {
+        let base = match crate::oauth_tokens::resolve(&self.state, &self.env.account_id, crate::oauth_tokens::Read::Quiet).await {
             Ok(c) => c,
             Err(_) => fallback.clone(),
         };
@@ -815,6 +935,10 @@ impl Rt {
         let mut planned = preview.is_none();
         let mut first = true;
         loop {
+            // The lease is what `with_lease` and `GraphOps` read.
+            if matches!(self.kind, Kind::Graph | Kind::ImapOauth) {
+                lease_daemon_token(&self.state, &self.env.account_id, None).await;
+            }
             let effective = if first { with_lease(&self.state, cfg.clone(), &self.env.account_id).0 } else { self.next_config(cfg).await };
             first = false;
             if let Some(m) = self.state.abd.mirror(&job.account_id) {
@@ -904,14 +1028,31 @@ impl Rt {
         let st = &self.state;
         match reason {
             PauseReason::SignInNeeded => {
-                if self.kind != Kind::Password {
-                    let provider = if self.kind == Kind::Graph { "graph" } else { "imap_oauth" };
-                    st.events.emit(TOKEN_EVENT, json!({"accountId": account, "jobId": job.job_id, "provider": provider}));
+                // The daemon renews the token itself first (Graph and OAuth
+                // IMAP); after a renewal that failed the job waits for a new
+                // sign-in (native credential completion wakes it) or its retry.
+                // Password and JMAP accounts sign in with what the keychain holds.
+                if matches!(self.kind, Kind::Graph | Kind::ImapOauth) {
+                    let refused = st.abd.tokens.get(&account).map(|l| l.token);
+                    if let Some(token) = refused.as_deref() {
+                        st.tokens.rejected(&account, token);
+                    }
+                    // At most once a minute: a token the server refuses
+                    // right after every renewal must not spin the job.
+                    let recent = self.renewed_at.get().is_some_and(|t| t.elapsed() < DAEMON_RENEWAL_EVERY);
+                    if !recent && lease_daemon_token(st, &account, refused.as_deref()).await {
+                        self.renewed_at.set(Some(Instant::now()));
+                        *lock(&self.handle.parked) = None;
+                        return;
+                    }
+
                 }
                 let used = self.used_seq.get();
                 match self.kind {
+                    // Back to the top of `drive` now and then, which renews the
+                    // token itself: nobody pushes one any more.
                     Kind::Graph => {
-                        self.wait_until(min, None, || st.abd.tokens.fresh(&account, st.clock.now_ms()).is_some()).await
+                        self.wait_until(min, Some(TOKEN_RETRY), || st.abd.tokens.fresh(&account, st.clock.now_ms()).is_some()).await
                     }
                     Kind::ImapOauth => {
                         self.wait_until(min, Some(SIGN_IN_RETRY), || {
@@ -919,7 +1060,7 @@ impl Rt {
                         })
                         .await
                     }
-                    Kind::Password => self.wait_until(min, Some(SIGN_IN_RETRY), || false).await,
+                    Kind::Password | Kind::Jmap => self.wait_until(min, Some(SIGN_IN_RETRY), || false).await,
                 }
             }
             PauseReason::DriveUnavailable => {
@@ -968,7 +1109,7 @@ pub(crate) fn finish_unsaved_for_test(state: &Arc<DaemonState>, account: &str, e
     let env = DaemonEnv::new(state, &handle, &job, false).expect("job dir");
     env.save(&job).expect("the last good save");
     let local = DaemonLocal::new(Arc::clone(state), account, email);
-    let rt = Rt { state: Arc::clone(state), handle, env, local, kind: Kind::Password, used_seq: Cell::new(0) };
+    let rt = Rt { state: Arc::clone(state), handle, env, local, kind: Kind::Password, used_seq: Cell::new(0), renewed_at: Cell::new(None) };
     rt.finish(&mut job, RunExit::Failed("could not save the job: disk full".to_string()));
     let dir = jobfile::job_dir(&state.app_dir, account).expect("job dir");
     jobfile::load_job(&dir).expect("readable").expect("still there")
@@ -984,10 +1125,14 @@ fn emit_preview(state: &Arc<DaemonState>, account_id: &str, preview_id: &str, st
     state.events.emit(PREVIEW_EVENT, p);
 }
 
-async fn do_preview(state: Arc<DaemonState>, account_id: String, preview_id: String) {
+async fn do_preview(state: Arc<DaemonState>, account_id: String, preview_id: String, original: AccountStamp) {
     emit_preview(&state, &account_id, &preview_id, "listing", None, 0, None);
-    match preview_inner(&state, &account_id, &preview_id).await {
+    match preview_inner(&state, &account_id, &preview_id, original).await {
         Ok(entry) => {
+            if state.account_lifecycle.capture(&account_id).map_or(true, |now| now.epoch() != entry.original.epoch()) {
+                emit_preview(&state, &account_id, &preview_id, "failed", None, 0, Some("The account changed during the preview"));
+                return;
+            }
             let total: usize = entry.listing.folders.iter().map(|f| f.2.len()).sum::<usize>()
                 + entry.listing.all_mail.as_ref().map_or(0, |a| a.2.len());
             {
@@ -1004,9 +1149,9 @@ async fn do_preview(state: Arc<DaemonState>, account_id: String, preview_id: Str
     }
 }
 
-async fn preview_inner(state: &Arc<DaemonState>, account_id: &str, preview_id: &str) -> Result<Arc<PreviewEntry>, String> {
+async fn preview_inner(state: &Arc<DaemonState>, account_id: &str, preview_id: &str, original: AccountStamp) -> Result<Arc<PreviewEntry>, String> {
     jobfile::job_dir(&state.app_dir, account_id)?;
-    let cfg = credentials::resolve_account_credentials_quiet(account_id).await?;
+    let cfg = crate::oauth_tokens::resolve(state, account_id, crate::oauth_tokens::Read::Quiet).await?;
     let (email, host) = (cfg.email.clone(), cfg.host.clone());
     let now = state.clock.now_ms();
     let listing = {
@@ -1015,7 +1160,11 @@ async fn preview_inner(state: &Arc<DaemonState>, account_id: &str, preview_id: &
             if kind_of(&cfg) == Kind::Graph {
                 let mut ops = new_graph_ops(state, &cfg.email, account_id);
                 let p = build_preview(&mut ops, preview_id, now, &mut progress).await.map_err(|e| e.text())?;
-                fill_graph_uids(state, account_id, p).await
+                fill_graph_uids(state, account_id, p, false).await
+            } else if kind_of(&cfg) == Kind::Jmap {
+                let mut ops = new_jmap_ops(&cfg);
+                let p = build_preview(&mut ops, preview_id, now, &mut progress).await.map_err(|e| e.text())?;
+                fill_graph_uids(state, account_id, p, true).await
             } else {
                 let (effective, _) = with_lease(state, cfg.clone(), account_id);
                 let mut ops = new_imap_ops(state, effective);
@@ -1028,6 +1177,7 @@ async fn preview_inner(state: &Arc<DaemonState>, account_id: &str, preview_id: &
     };
     Ok(Arc::new(PreviewEntry {
         preview_id: preview_id.to_string(),
+        original,
         listing: Arc::new(listing),
         email,
         host,
@@ -1036,18 +1186,18 @@ async fn preview_inner(state: &Arc<DaemonState>, account_id: &str, preview_id: &
     }))
 }
 
-/// A Graph listing has no uids. For the "already archived" count only, give
-/// the messages the ledger already knows their uid. Read-only: a dry run never
-/// writes the ledger (the plan freeze allocates).
-async fn fill_graph_uids(state: &Arc<DaemonState>, account_id: &str, mut p: PreviewListing) -> Result<PreviewListing, String> {
+/// A Graph or JMAP listing has no uids. For the "already archived" count
+/// only, give the messages the ledger already knows their uid: Outlook's
+/// `graph_id_map.json`, or with `jmap` the `jmap_id_map.json` the bridge and
+/// the sync allocate from. Read-only: a dry run never writes the ledger (the
+/// plan freeze allocates).
+pub(crate) async fn fill_graph_uids(state: &Arc<DaemonState>, account_id: &str, mut p: PreviewListing, jmap: bool) -> Result<PreviewListing, String> {
     let Ok(root) = common::vault_root(state) else { return Ok(p) };
     let account = account_id.to_string();
     common::blocking(move || {
         for (info, _, msgs) in p.folders.iter_mut() {
-            let path = root
-                .join("email_cache")
-                .join(header_cache::cache_base_name(&account, &info.path))
-                .join(graph_ledger::LEDGER_FILE);
+            // Matches on `graph_id`: the Outlook message id or the JMAP email id.
+            let path = graph_ledger::ledger_path(&header_cache::sidecar_dir(&root, &account, &info.path), jmap);
             let Ok(ledger) = graph_ledger::load(&path) else { continue };
             let by_id: HashMap<&str, u32> = ledger.iter().map(|(uid, id)| (id.as_str(), *uid)).collect();
             for m in msgs.iter_mut() {
@@ -1059,4 +1209,92 @@ async fn fill_graph_uids(state: &Arc<DaemonState>, account_id: &str, mut p: Prev
         p
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mailvault_core::abd::{Caps, FolderInfo, FolderRole, ListedMsg, LocalStore, Provider};
+    use mailvault_core::vault_files;
+
+    fn config(v: Value) -> ImapConfig {
+        serde_json::from_value(v).expect("an account config")
+    }
+
+    #[test]
+    fn a_jmap_account_is_its_own_kind_whatever_else_it_says() {
+        let jmap = config(json!({
+            "email": "a@example.test", "imapHost": "jmap.example.test", "password": "tok",
+            "jmapSessionUrl": "https://jmap.example.test/.well-known/jmap", "jmapAuth": "bearer",
+            "authType": "oauth2", "oauth2Transport": "graph",
+        }));
+        assert_eq!(kind_of(&jmap), Kind::Jmap, "the session URL decides before any OAuth field");
+        let graph = config(json!({"email": "a@outlook.test", "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph"}));
+        assert_eq!(kind_of(&graph), Kind::Graph);
+        let blank = config(json!({"email": "a@example.test", "imapHost": "imap.example.test", "password": "pw", "jmapSessionUrl": "  "}));
+        assert_eq!(kind_of(&blank), Kind::Password, "a blank session URL is not a JMAP account");
+    }
+
+    /// The plan freeze of a JMAP job takes its uids from the ledger the
+    /// bridge and the sync use, and never adopts a vault file's uid by
+    /// Message-ID (`AccountJmap::ids_to_uids` passes none either).
+    #[tokio::test]
+    async fn a_jmap_plan_takes_its_uids_from_the_jmap_ledger_without_adoption() {
+        let vault = tempfile::tempdir().unwrap();
+        let app = tempfile::tempdir().unwrap();
+        let state = DaemonState::for_test(vault.path().to_path_buf(), app.path().to_path_buf(), true);
+        let sidecar = header_cache::sidecar_dir(vault.path(), "acc", "INBOX");
+        std::fs::create_dir_all(&sidecar).unwrap();
+        std::fs::write(sidecar.join(graph_ledger::JMAP_LEDGER_FILE), br#"{"7":"e2"}"#).unwrap();
+        // An archived vault file no ledger row owns, carrying e9's Message-ID:
+        // the Outlook allocation would hand e9 its uid 3.
+        let cur = vault_files::cur_path(vault.path(), "acc", "INBOX");
+        std::fs::create_dir_all(&cur).unwrap();
+        std::fs::write(cur.join(vault_files::build_maildir_filename(3, &["archived".to_string()])), b"Message-ID: <e9@x>\r\n\r\nbody")
+            .unwrap();
+
+        let local = DaemonLocal::new(Arc::clone(&state), "acc", "a@example.test").with_jmap(true);
+        let listed = vec![("e2".to_string(), Some("e2@x".to_string())), ("e9".to_string(), Some("e9@x".to_string()))];
+        let uids = local.graph_uids("INBOX", &listed).await.expect("allocated");
+        assert_eq!(uids, vec![7, 8], "e2 keeps the bridge's uid; e9 gets a new one, not the vault file's 3");
+        let ledger = graph_ledger::load(&sidecar.join(graph_ledger::JMAP_LEDGER_FILE)).unwrap();
+        assert_eq!(ledger.get(&7).map(String::as_str), Some("e2"));
+        assert_eq!(ledger.get(&8).map(String::as_str), Some("e9"));
+        assert!(!sidecar.join(graph_ledger::LEDGER_FILE).exists(), "a JMAP account never writes the Outlook ledger");
+    }
+
+    /// The dry run's "already archived" count reads the JMAP ledger for a
+    /// JMAP account, and only for one.
+    #[tokio::test]
+    async fn the_dry_run_finds_jmap_uids_in_the_jmap_ledger() {
+        let vault = tempfile::tempdir().unwrap();
+        let app = tempfile::tempdir().unwrap();
+        let state = DaemonState::for_test(vault.path().to_path_buf(), app.path().to_path_buf(), true);
+        let sidecar = header_cache::sidecar_dir(vault.path(), "acc", "INBOX");
+        std::fs::create_dir_all(&sidecar).unwrap();
+        std::fs::write(sidecar.join(graph_ledger::JMAP_LEDGER_FILE), br#"{"7":"e2"}"#).unwrap();
+        let info = FolderInfo {
+            path: "INBOX".to_string(),
+            name: "INBOX".to_string(),
+            role: FolderRole::Normal,
+            graph_id: Some("mb-inbox".to_string()),
+            selectable: true,
+        };
+        let row = |id: &str| ListedMsg { graph_id: Some(id.to_string()), ..Default::default() };
+        let listing = PreviewListing {
+            preview_id: "p1".to_string(),
+            provider: Provider::Jmap,
+            caps: Caps::default(),
+            trash: None,
+            folders: vec![(info, None, vec![row("e2"), row("e5")])],
+            all_mail: None,
+            listed_at_ms: 0,
+        };
+        let uids = |p: &PreviewListing| p.folders[0].2.iter().map(|m| m.uid).collect::<Vec<u32>>();
+        let filled = fill_graph_uids(&state, "acc", listing.clone(), true).await.unwrap();
+        assert_eq!(uids(&filled), vec![7, 0], "e2 is known, e5 is not");
+        let outlook = fill_graph_uids(&state, "acc", listing, false).await.unwrap();
+        assert_eq!(uids(&outlook), vec![0, 0], "the Outlook ledger is not read for JMAP ids");
+        assert!(!sidecar.join(graph_ledger::LEDGER_FILE).exists(), "a dry run writes no ledger");
+    }
 }

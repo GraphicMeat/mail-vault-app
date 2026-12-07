@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { useAccountStore } from '../stores/accountStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { getOAuth2AuthUrl, exchangeOAuth2Code, testConnection, resolveEmailSettings } from '../services/api';
@@ -9,12 +10,23 @@ import { isPersonalMicrosoftEmail } from '../services/graphConfig';
 import { motion } from 'framer-motion';
 import { X, Mail, Lock, Server, Eye, EyeOff, Check, AlertCircle, Loader, Wand2, Shield, ChevronRight } from 'lucide-react';
 import { describeConnectionError } from '../utils/connectionError';
-import { normalizeEmailIdentity } from '../utils/emailIdentity';
+import { OutlookImapHelp, OutlookImapHint } from './OutlookImapHelp';
 import { formatCount } from '../utils/formatCount';
 import { t as tr, t, useT   } from '../i18n/index.js';
 import { Private } from './privacy/Private';
+import { InfoPopover } from './ui/InfoPopover';
+import { ExternalLink } from './ui/ExternalLink';
 import { usePrivateAttr, usePrivateInputClass } from '../hooks/usePrivacy';
 import { appLink } from '../services/appLink.js';
+import { jmapSessionHost } from '../services/providerKind';
+import { JmapFields, EMPTY_JMAP, jmapReady } from './account/JmapFields';
+
+// Where the password is made. Apple's how-to page (support.apple.com/en-us/102654) is linked from the guide.
+const APPLE_APP_PASSWORD_URL = 'https://account.apple.com';
+const ICLOUD_GUIDE_URL = appLink('https://mailvaultapp.com/guides/add-icloud-mail-to-mailvault.html', 'icloud_app_password');
+
+// An address placeholder, the same in every language.
+const EXAMPLE_ADDRESS = 'you@example.com';
 
 // Common email provider configurations
 export const PROVIDER_CONFIGS = () => ({
@@ -58,8 +70,8 @@ export const PROVIDER_CONFIGS = () => ({
     imapPort: 993,
     smtpHost: 'smtp.mail.me.com',
     smtpPort: 587,
-    note: 'iCloud requires an App-Specific Password',
-    helpUrl: 'https://support.apple.com/en-us/102654',
+    note: tr('account.icloudRequiresAppPassword'),
+    helpUrl: APPLE_APP_PASSWORD_URL,
     helpLabel: tr('account.generateAppSpecificPassword')
   },
   aol: {
@@ -101,9 +113,61 @@ export const PROVIDER_CONFIGS = () => ({
     imapPort: 993,
     smtpHost: 'smtp.fastmail.com',
     smtpPort: 587,
-    note: tr('account.useAppPasswordSignFastmail')
+    note: tr('account.useAppPasswordSignFastmail'),
+    // New adds speak JMAP with an API token: an app password does not sign
+    // in to JMAP. "Use IMAP with an app password instead" keeps the path
+    // above, and existing IMAP accounts are never converted.
+    jmapSessionUrl: 'https://api.fastmail.com/jmap/session',
+    jmapAuth: 'bearer',
+    jmapHelpUrl: 'https://www.fastmail.help/hc/en-us/articles/5254602856719'
   }
 });
+
+// The JMAP form state a provider preset starts from. A token-only preset
+// (Fastmail) hides the token switch and links to where tokens are made.
+function presetJmap(config) {
+  return {
+    ...EMPTY_JMAP,
+    sessionUrl: config.jmapSessionUrl,
+    auth: config.jmapAuth === 'bearer' ? 'bearer' : 'basic',
+    lockedAuth: config.jmapAuth === 'bearer',
+    host: jmapSessionHost(config.jmapSessionUrl),
+    helpUrl: config.jmapHelpUrl || null,
+    discovered: true,
+  };
+}
+
+/**
+ * The account a JMAP add saves (Task 3's shape). `imapHost` holds the session
+ * host, read off the URL as it is at submit time (Advanced may have changed
+ * it), so `accountLogicalKey` needs no JMAP branch; '' when the URL is not
+ * https. The secret, password or token, lives in `password`. `jmapUsername`
+ * only when a Basic login differs from the address.
+ */
+export function jmapAccountData(form, jmap) {
+  const jmapSessionUrl = String(jmap?.sessionUrl || '').trim();
+  const jmapAuth = jmap?.auth === 'bearer' ? 'bearer' : 'basic';
+  const login = String(jmap?.username || '').trim();
+  const data = {
+    name: form.name,
+    email: form.email,
+    password: form.password,
+    authType: 'password',
+    jmapSessionUrl,
+    jmapAuth,
+    imapHost: jmapSessionHost(jmapSessionUrl),
+  };
+  if (jmapAuth === 'basic' && login && login.toLowerCase() !== String(form.email || '').trim().toLowerCase()) {
+    data.jmapUsername = login;
+  }
+  return data;
+}
+
+function openExternal(url) {
+  import('@tauri-apps/plugin-shell')
+    .then(({ open }) => open(url))
+    .catch(() => window.open(url, '_blank'));
+}
 
 // Try to detect provider from email domain
 export function detectProvider(email) {
@@ -123,7 +187,10 @@ export function detectProvider(email) {
 // so its forms call the field what it is. Matched on the IMAP host (shared
 // by custom-domain logins); the domain check covers the add form before a
 // host is filled in.
-export function isFastmailAccount({ email = '', imapHost = '' } = {}) {
+export function isFastmailAccount({ email = '', imapHost = '', jmapSessionUrl = '' } = {}) {
+  // A JMAP account signs in at its session host, with a token or a password
+  // for the address: its host (api.fastmail.com) is no IMAP login.
+  if (typeof jmapSessionUrl === 'string' && jmapSessionUrl.trim() !== '') return false;
   return /(^|\.)fastmail\.com$/i.test(imapHost) || detectProvider(email)?.key === 'fastmail';
 }
 
@@ -164,6 +231,13 @@ export function AccountModal({ onClose, onSuccess }) {
   const [detectedProvider, setDetectedProvider] = useState(null);
   const [showManualConfig, setShowManualConfig] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  // Microsoft only: 'imap' (the default) or 'graph'.
+  const [msTransport, setMsTransport] = useState('imap');
+  // 'imap' | 'jmap'. JMAP is on offer for a preset that has it (Fastmail),
+  // after autodetect found a session, and on "Other" for a URL typed by hand.
+  const [protocol, setProtocol] = useState('imap');
+  const [jmap, setJmap] = useState(EMPTY_JMAP);
+  const patchJmap = (patch) => setJmap(prev => ({ ...prev, ...patch }));
 
   // OAuth2 state
   const [authType, setAuthType] = useState('password'); // 'password' | 'oauth2'
@@ -181,6 +255,9 @@ export function AccountModal({ onClose, onSuccess }) {
     return () => { live = false; };
   }, [isGoogleProvider, googleClients]);
   const [oauthConnected, setOauthConnected] = useState(false);
+  // A Google sign-in whose address differs from the typed one in a way the
+  // daemon cannot judge (see `emailMaybeAlias`): held until the user decides.
+  const [aliasConfirm, setAliasConfirm] = useState(null);
   const oauthAbortRef = useRef(null);
 
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -188,6 +265,7 @@ export function AccountModal({ onClose, onSuccess }) {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    fromEmail: '',
     password: '',
     imapHost: '',
     imapPort: 993,
@@ -248,6 +326,14 @@ export function AccountModal({ onClose, onSuccess }) {
       setAuthType('password');
     }
 
+    if (config.jmapSessionUrl) {
+      setProtocol('jmap');
+      setJmap(presetJmap(config));
+    } else {
+      setProtocol('imap');
+      setJmap(EMPTY_JMAP);
+    }
+
     if (key === 'custom') {
       setShowManualConfig(false);
     }
@@ -301,6 +387,13 @@ export function AccountModal({ onClose, onSuccess }) {
       return;
     }
 
+    // A bare user name has no domain to look anything up by.
+    if (!formData.email.includes('@')) {
+      setError(null);
+      setShowManualConfig(true);
+      return;
+    }
+
     setAutoDetecting(true);
     setError(null);
 
@@ -315,6 +408,10 @@ export function AccountModal({ onClose, onSuccess }) {
         smtpHost: detected.config.smtpHost,
         smtpPort: detected.config.smtpPort
       }));
+      if (detected.config.jmapSessionUrl) {
+        setProtocol('jmap');
+        setJmap(presetJmap(detected.config));
+      }
       setDetectedProvider(detected);
       setAutoDetecting(false);
       return;
@@ -326,6 +423,23 @@ export function AccountModal({ onClose, onSuccess }) {
       if (domain) {
         console.log('[AccountModal] Trying DNS resolution for %s', domain);
         const dnsResult = await resolveEmailSettings(domain);
+        // JMAP discovery rides along with the IMAP answer, and can be the
+        // only answer (source "jmap", no IMAP fields), so it is read before
+        // the IMAP guard below. An SRV-only hit is offered with IMAP still
+        // preselected; a preset or well-known hit preselects JMAP. The
+        // Fastmail session (by MX, for a custom domain) gets the token preset.
+        const jmapFound = !!dnsResult?.jmapSessionUrl;
+        if (jmapFound) {
+          const fastmail = PROVIDER_CONFIGS().fastmail;
+          setJmap(dnsResult.jmapSessionUrl === fastmail.jmapSessionUrl ? presetJmap(fastmail) : {
+            ...EMPTY_JMAP,
+            sessionUrl: dnsResult.jmapSessionUrl,
+            host: dnsResult.jmapHost || jmapSessionHost(dnsResult.jmapSessionUrl),
+            needsHostConfirmation: !!dnsResult.jmapNeedsHostConfirmation,
+            discovered: true,
+          });
+          setProtocol(dnsResult.jmapSource === 'srv' ? 'imap' : 'jmap');
+        }
         if (dnsResult && (dnsResult.imapHost || dnsResult.smtpHost)) {
           console.log('[AccountModal] DNS resolved: %s (source: %s)', dnsResult.imapHost, dnsResult.source);
           setFormData(prev => ({
@@ -336,6 +450,14 @@ export function AccountModal({ onClose, onSuccess }) {
             smtpPort: dnsResult.smtpPort || prev.smtpPort,
           }));
           setDetectedProvider({ key: 'custom', config: { name: dnsResult.provider || domain } });
+          setAutoDetecting(false);
+          return;
+        }
+        if (jmapFound) {
+          // JMAP only: no IMAP guessing with the password. The IMAP fields
+          // stay one click away on the protocol row.
+          setDetectedProvider({ key: 'custom', config: { name: dnsResult.provider || domain } });
+          setShowManualConfig(true);
           setAutoDetecting(false);
           return;
         }
@@ -415,6 +537,7 @@ export function AccountModal({ onClose, onSuccess }) {
   const handleOAuth2SignIn = async () => {
     setOauthLoading(true);
     setError(null);
+    setAliasConfirm(null);
 
     // Create an abort signal so the user can cancel the waiting state
     let cancelled = false;
@@ -425,8 +548,10 @@ export function AccountModal({ onClose, onSuccess }) {
 
     const currentProvider = providerConfig?.oauth2Provider || 'microsoft';
 
-    // Detect personal Microsoft accounts — these need Graph API scopes (IMAP OAuth broken)
-    const isPersonalMs = currentProvider === 'microsoft' && isPersonalMicrosoftEmail(userEnteredEmail);
+    // IMAP is the default for every Microsoft account (Outlook.com and Hotmail
+    // included): it gives a better experience than Graph, which stays one pick
+    // away. The address never decides the transport.
+    const isPersonalMs = currentProvider === 'microsoft' && msTransport === 'graph';
 
     try {
       // Step 1: Get the auth URL from the server (pass email as login_hint + provider)
@@ -449,49 +574,34 @@ export function AccountModal({ onClose, onSuccess }) {
       }
 
       // Step 3: Wait for the callback — exchange endpoint blocks until user completes sign-in
-      const tokenData = await exchangeOAuth2Code(state);
+      const tokenData = await exchangeOAuth2Code(state, userEnteredEmail);
 
       if (cancelled) return; // User cancelled while waiting
 
       // Google's id_token carries the `email` claim once `openid email` is
       // requested (src-core/src/oauth2.rs); Microsoft returns no id_token
-      // today, so tokenData.email is undefined there and this check is
-      // skipped — a typo'd Microsoft address has no guard yet (Track B, Q3
-      // concern). A mismatch means the user signed into a different mailbox
-      // than the one they typed: stop before the account is ever saved,
-      // and don't store these tokens under the typed (wrong) address.
+      // today, so the daemon has no `emailMatches` answer there and this
+      // check is skipped: a typo'd Microsoft address has no guard yet (Track
+      // B, Q3 concern). A mismatch means the user signed into a different
+      // mailbox than the one they typed: stop before the account is ever
+      // saved, and don't store these tokens under the typed (wrong) address.
       //
-      // The claim is always Gmail's canonical (dot-free) address, but a
-      // real Gmail sign-in is compared against whatever the user actually
-      // typed — dots, a `+tag`, or googlemail.com vs gmail.com all point at
-      // the same inbox there, so a byte comparison would reject correct
-      // sign-ins (review: task-B2-review.md, "Important"). Fix round 1.
-      if (tokenData.email && normalizeEmailIdentity(tokenData.email) !== normalizeEmailIdentity(userEnteredEmail)) {
+      // The daemon compares by identity, not bytes (`normalize_identity`):
+      // dots, a `+tag`, or googlemail.com vs gmail.com all point at the same
+      // Gmail inbox, and the claim is always the canonical dot-free address.
+      if (tokenData.emailMatches === false) {
+        // Gmail's address change: Google keeps handing apps the OLD address,
+        // and the daemon could not look the typed one up as an alias. Show
+        // both and let the user continue as typed; any other mismatch is final.
+        if (tokenData.emailMaybeAlias) {
+          setAliasConfirm({ typed: userEnteredEmail, signedIn: tokenData.email, tokenData, currentProvider, isPersonalMs });
+          return;
+        }
         setError(t('account.oauthEmailMismatch', { typed: pa(userEnteredEmail, 'email'), signedIn: pa(tokenData.email, 'email') }));
         return;
       }
 
-      // Step 4: Update form data with the OAuth2 tokens and finish the add
-      // ourselves — no extra click needed. `next` is handed straight to
-      // submitAccount instead of being read back out of `formData`, which
-      // React has not applied yet at this point in the same tick.
-      // The tokens travel with the OAuth client that issued them
-      // (oauth2ClientId), so a later refresh goes out as the same client.
-      const next = withOAuth2Exchange({
-        ...formData,
-        authType: 'oauth2',
-        oauth2Provider: currentProvider,
-        oauth2Transport: isPersonalMs ? 'graph' : 'imap',
-        password: '' // Clear password — not needed for OAuth2
-      }, tokenData);
-      setFormData(next);
-      setOauthConnected(true);
-
-      // Fire-and-forget: submitAccount owns its own testing/success/error
-      // state, and the "Add Account" button (enabled now that oauthConnected
-      // is true, using the same tokens via `formData`) stays as a manual
-      // fallback if this fails.
-      submitAccount(next);
+      finishOAuthAdd(tokenData, userEnteredEmail, currentProvider, isPersonalMs);
     } catch (err) {
       if (cancelled) return; // User cancelled — don't show error
       console.error('[AccountModal] OAuth2 sign-in failed:', err);
@@ -503,10 +613,41 @@ export function AccountModal({ onClose, onSuccess }) {
     }
   };
 
+  // The tail of a finished sign-in: the exchange matched (or the user
+  // confirmed the address), so fill in the tokens and add the account.
+  const finishOAuthAdd = (tokenData, userEnteredEmail, currentProvider, isPersonalMs) => {
+      // Step 4: Update form data with the OAuth2 tokens and finish the add
+      // ourselves — no extra click needed. `next` is handed straight to
+      // submitAccount instead of being read back out of `formData`, which
+      // React has not applied yet at this point in the same tick.
+      // The tokens travel with the OAuth client that issued them
+      // (oauth2ClientId), so a later refresh goes out as the same client.
+      const next = withOAuth2Exchange({
+        ...formData,
+        authType: 'oauth2',
+        oauth2Provider: currentProvider,
+        oauth2Transport: isPersonalMs ? 'graph' : 'imap',
+        // Outlook.com over IMAP sends through Outlook.com's SMTP host, not
+        // Microsoft 365's (Microsoft's published Outlook.com settings).
+        ...(currentProvider === 'microsoft' && !isPersonalMs && isPersonalMicrosoftEmail(userEnteredEmail)
+          ? { smtpHost: 'smtp-mail.outlook.com', smtpPort: 587 } : {}),
+        password: '' // Clear password — not needed for OAuth2
+      }, tokenData);
+      setFormData(next);
+      setOauthConnected(true);
+
+      // Fire-and-forget: submitAccount owns its own testing/success/error
+      // state, and the "Add Account" button (enabled now that oauthConnected
+      // is true, using the same tokens via `formData`) stays as a manual
+      // fallback if this fails.
+      submitAccount(next);
+  };
+
   const handleOAuth2Cancel = () => {
     if (oauthAbortRef.current) oauthAbortRef.current();
     setOauthLoading(false);
     setError(null);
+    setAliasConfirm(null);
   };
 
   // Split out of handleSubmit (Track B) so a completed OAuth sign-in can
@@ -516,10 +657,21 @@ export function AccountModal({ onClose, onSuccess }) {
   const submitAccount = async (formDataToSubmit) => {
     console.log('[AccountModal] submitAccount called');
     setError(null);
+    const jmapAccount = protocol === 'jmap' ? jmapAccountData(formDataToSubmit, jmap) : null;
+    // The button is disabled until the foreign host is ticked, but a submit
+    // that skips the button (Enter in a field) must not carry the secret there.
+    if (jmapAccount && !jmapReady(jmap)) return;
+    if (jmapAccount && !jmapAccount.imapHost) {
+      setError(t('account.jmapSessionUrlInvalid'));
+      return;
+    }
     setTesting(true);
 
     try {
-      const accountData = { ...formDataToSubmit };
+      const accountData = jmapAccount || { ...formDataToSubmit };
+      // The send-from address only exists for a bare user name login.
+      const fromEmail = String(accountData.email || '').includes('@') ? '' : String(accountData.fromEmail || '').trim();
+      delete accountData.fromEmail;
 
       // Set the auth type properly
       if (authType === 'oauth2') {
@@ -537,6 +689,13 @@ export function AccountModal({ onClose, onSuccess }) {
       });
       const added = await addAccount(accountData);
       console.log('[AccountModal] addAccount completed successfully');
+      // Compose sends from the default From, so the send-from address is an
+      // alias picked as the default (Settings > Accounts > Aliases).
+      if (fromEmail && added?.id) {
+        const { addAlias } = await import('../services/aliases');
+        const alias = await addAlias({ id: added.id, email: accountData.email }, { address: fromEmail });
+        if (alias?.ok) useSettingsStore.getState().setSendAsAddress(added.id, fromEmail);
+      }
       setConnectionCheck(added?.connectionCheck || null);
       setSuccess(true);
       setTimeout(() => {
@@ -564,6 +723,24 @@ export function AccountModal({ onClose, onSuccess }) {
   const providerConfig = provider && PROVIDER_CONFIGS()[provider];
   const showOAuth2Option = providerConfig?.supportsOAuth2;
   const isFastmail = provider === 'fastmail' || isFastmailAccount(formData);
+  const isJmap = protocol === 'jmap';
+  // Other / Custom over IMAP may sign in with a bare user name (Dovecot with
+  // system users); every named provider signs in with an address.
+  const allowsUsername = provider === 'custom' && !isJmap;
+  const loginIsUsername = allowsUsername && !!formData.email.trim() && !formData.email.includes('@');
+  const loginLabel = isFastmail ? t('account.loginAddress') : allowsUsername ? t('account.emailOrUsername') : t('account.emailAddress');
+  const jmapOffered = !!providerConfig?.jmapSessionUrl
+    || (provider === 'custom' && (showManualConfig || !!detectedProvider));
+  const protocolOption = (value, label) => (
+    <label
+      className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer transition-all
+                  ${protocol === value ? 'border-mail-accent bg-mail-accent/10 text-mail-text' : 'border-mail-border text-mail-text-muted hover:text-mail-text'}`}
+    >
+      <input type="radio" name="account-protocol" value={value} checked={protocol === value}
+        onChange={() => { setProtocol(value); setError(null); }} className="sr-only" />
+      {label}
+    </label>
+  );
 
   return (
     <Dialog
@@ -604,7 +781,7 @@ export function AccountModal({ onClose, onSuccess }) {
                   </div>
                   <div className="min-w-0">
                     <div className="font-medium text-mail-text text-sm">{config.name}</div>
-                    <div className="text-xs text-mail-text-muted truncate">{config.imapHost}</div>
+                    <div className="text-xs text-mail-text-muted truncate">{config.jmapSessionUrl ? jmapSessionHost(config.jmapSessionUrl) : config.imapHost}</div>
                   </div>
                 </button>
               ))}
@@ -628,7 +805,7 @@ export function AccountModal({ onClose, onSuccess }) {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Provider Note */}
-              {provider && providerConfig?.note && (
+              {provider && providerConfig?.note && !isJmap && (
                 <div className="flex items-start gap-3 p-3 bg-mail-accent/10 rounded-lg text-sm">
                   <AlertCircle size={16} className="text-mail-accent-text mt-0.5 flex-shrink-0" />
                   <div className="text-mail-text">
@@ -648,6 +825,23 @@ export function AccountModal({ onClose, onSuccess }) {
                         {providerConfig.helpLabel || 'Learn more'} &rarr;
                       </button>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {/* JMAP token note (Fastmail): which scopes, and where tokens are made */}
+              {isJmap && jmap.helpUrl && (
+                <div className="flex items-start gap-3 p-3 bg-mail-accent/10 rounded-lg text-sm" data-testid="jmap-token-note">
+                  <AlertCircle size={16} className="text-mail-accent-text mt-0.5 flex-shrink-0" />
+                  <div className="text-mail-text">
+                    <span>{t('account.jmapFastmailToken')}</span>
+                    <button
+                      type="button"
+                      className="ml-2 text-mail-accent-text hover:underline font-medium"
+                      onClick={() => openExternal(jmap.helpUrl)}
+                    >
+                      {t('account.jmapTokenHelp')} &rarr;
+                    </button>
                   </div>
                 </div>
               )}
@@ -751,6 +945,19 @@ export function AccountModal({ onClose, onSuccess }) {
                   {/* Advanced (Corporate) section for Microsoft OAuth2 */}
                   {authType === 'oauth2' && providerConfig?.oauth2Provider === 'microsoft' && (
                     <div className="mt-2">
+                      <label className="flex items-center justify-between gap-2 mb-2 text-xs text-mail-text-muted">
+                        {t('account.msTransport')}
+                        <select
+                          value={msTransport}
+                          onChange={e => setMsTransport(e.target.value)}
+                          disabled={oauthLoading || oauthConnected}
+                          className="px-2 py-1 text-xs bg-mail-bg border border-mail-border rounded text-mail-text"
+                        >
+                          <option value="imap">{t('account.msTransportImap')}</option>
+                          <option value="graph">{t('account.msTransportGraph')}</option>
+                        </select>
+                      </label>
+                      {msTransport === 'imap' && <div className="mb-2"><OutlookImapHint /></div>}
                       <button
                         type="button"
                         onClick={() => setShowAdvanced(!showAdvanced)}
@@ -799,6 +1006,14 @@ export function AccountModal({ onClose, onSuccess }) {
                 </div>
               )}
 
+              {/* Protocol: JMAP or IMAP, wherever JMAP is on offer */}
+              {jmapOffered && (
+                <div role="radiogroup" aria-label={t('account.protocol')} className="flex gap-2" data-testid="account-protocol">
+                  {protocolOption('jmap', t('account.protocolJmap'))}
+                  {protocolOption('imap', t('account.protocolImap'))}
+                </div>
+              )}
+
               {/* Display Name — always shown */}
               <div>
                 <label className="block text-sm text-mail-text-muted mb-1.5">
@@ -821,17 +1036,20 @@ export function AccountModal({ onClose, onSuccess }) {
               {!(showOAuth2Option && authType === 'oauth2') && (
                 <div>
                   <label className="block text-sm text-mail-text-muted mb-1.5">
-                    {isFastmail ? t('account.loginAddress') : t('account.emailAddress')} *
+                    {loginLabel} *
                   </label>
                   <div className="relative">
                     <Mail size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-mail-text-muted" />
-                    <input aria-label={isFastmail ? t('account.loginAddress') : t('account.emailAddress') + "*"}
-                      type="email"
+                    <input aria-label={isFastmail || allowsUsername ? loginLabel : loginLabel + "*"}
+                      type={allowsUsername ? 'text' : 'email'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       name="email"
                       autoFocus
                       value={formData.email}
                       onChange={handleInputChange}
-                      placeholder={isFastmail ? 'you@fastmail.com' : 'you@example.com'}
+                      placeholder={isFastmail ? 'you@fastmail.com' : EXAMPLE_ADDRESS}
                       required
                       className={`${privateInput} w-full pl-10 pr-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
                                 text-mail-text placeholder-mail-text-muted
@@ -842,15 +1060,50 @@ export function AccountModal({ onClose, onSuccess }) {
                 </div>
               )}
 
+              {loginIsUsername && (
+                <div>
+                  <label className="block text-sm text-mail-text-muted mb-1.5">
+                    {t('account.sendFromAddressOptional')}
+                  </label>
+                  <input aria-label={t('account.sendFromAddressOptional')}
+                    type="email"
+                    name="fromEmail"
+                    value={formData.fromEmail}
+                    onChange={handleInputChange}
+                    placeholder={EXAMPLE_ADDRESS}
+                    className={`${privateInput} w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
+                              text-mail-text placeholder-mail-text-muted
+                              focus:border-mail-accent focus:ring-1 focus:ring-mail-accent
+                              transition-all`}
+                  />
+                  <p className="text-xs text-mail-text-muted mt-1">{t('account.sendFromAddressHint')}</p>
+                </div>
+              )}
+
               {/* Password — only show for password auth */}
               {authType === 'password' && (
                 <div>
-                  <label className="block text-sm text-mail-text-muted mb-1.5">
-                    {t('account.passwordRequired')}
-                  </label>
+                  <div className="flex items-center gap-1 mb-1.5">
+                    <label className="block text-sm text-mail-text-muted">
+                      {isJmap && jmap.auth === 'bearer' ? <>{t('account.jmapApiToken')} *</> : t('account.passwordRequired')}
+                    </label>
+                    {provider === 'icloud' && (
+                      <InfoPopover label={t('account.appleAppPasswordInfoLabel')} data-testid="icloud-app-password-info">
+                        <p className="text-mail-text-muted mb-3">{t('account.appleAppPasswordInfoSteps')}</p>
+                        <div className="flex flex-col gap-1.5">
+                          <ExternalLink href={APPLE_APP_PASSWORD_URL} className="text-mail-accent-text hover:underline font-medium">
+                            {t('account.appleAppPasswordInfoCreate')} &rarr;
+                          </ExternalLink>
+                          <ExternalLink href={ICLOUD_GUIDE_URL} className="text-mail-accent-text hover:underline font-medium">
+                            {t('account.appleAppPasswordInfoGuide')} &rarr;
+                          </ExternalLink>
+                        </div>
+                      </InfoPopover>
+                    )}
+                  </div>
                   <div className="relative">
                     <Lock size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-mail-text-muted" />
-                    <input aria-label={t('account.passwordRequired')}
+                    <input aria-label={isJmap && jmap.auth === 'bearer' ? t('account.jmapApiToken') : t('account.passwordRequired')}
                       type={showPassword ? 'text' : 'password'}
                       name="password"
                       value={formData.password}
@@ -873,7 +1126,17 @@ export function AccountModal({ onClose, onSuccess }) {
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
+                  {isJmap && jmap.lockedAuth && (
+                    <Button variant="link" size="sm" className="mt-1.5" onClick={() => { setProtocol('imap'); setError(null); }}>
+                      <ChevronRight size={14} />{t('account.jmapUseImapInstead')}
+                    </Button>
+                  )}
                 </div>
+              )}
+
+              {/* JMAP: token switch, host confirmation, session URL and login */}
+              {isJmap && (
+                <JmapFields value={jmap} onChange={patchJmap} email={formData.email} />
               )}
 
               {/* Auto-detect button for custom provider */}
@@ -907,7 +1170,7 @@ export function AccountModal({ onClose, onSuccess }) {
               )}
 
               {/* Server Settings (for custom provider or after auto-detect) */}
-              {(provider === 'custom' && (showManualConfig || detectedProvider)) && (
+              {(provider === 'custom' && !isJmap && (showManualConfig || detectedProvider)) && (
                 <>
                   <div className="border-t border-mail-border pt-4 mt-4">
                     <h3 className="text-sm font-medium text-mail-text mb-3 flex items-center gap-2">
@@ -1016,6 +1279,25 @@ export function AccountModal({ onClose, onSuccess }) {
                   </div>
                 </motion.div>
               )}
+              {error?.outlookImap && <OutlookImapHelp />}
+
+              {aliasConfirm && (
+                <div className="p-3 bg-mail-warning/10 border border-mail-warning/20 rounded-lg text-sm text-mail-text">
+                  <p>{t('account.oauthEmailAlias', { typed: pa(aliasConfirm.typed, 'email'), signedIn: pa(aliasConfirm.signedIn, 'email') })}</p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => {
+                      const held = aliasConfirm;
+                      setAliasConfirm(null);
+                      finishOAuthAdd(held.tokenData, held.typed, held.currentProvider, held.isPersonalMs);
+                    }}
+                  >
+                    {t('account.oauthEmailAliasContinue', { typed: pa(aliasConfirm.typed, 'email') })}
+                  </Button>
+                </div>
+              )}
 
               {/* Success Message */}
               {success && (
@@ -1055,6 +1337,8 @@ export function AccountModal({ onClose, onSuccess }) {
                     setAuthType('password');
                     setOauthConnected(false);
                     setOauthLoading(false);
+                    setProtocol('imap');
+                    setJmap(EMPTY_JMAP);
                   }}
                   className="px-4 py-2.5 text-mail-text-muted hover:text-mail-text
                             transition-colors"
@@ -1066,7 +1350,7 @@ export function AccountModal({ onClose, onSuccess }) {
                   variant="primary"
                   size="lg"
                   className="flex-1"
-                  disabled={testing || success || (authType === 'oauth2' && !oauthConnected)}
+                  disabled={testing || success || (authType === 'oauth2' && !oauthConnected) || (isJmap && !jmapReady(jmap))}
                   loading={testing}
                 >
                   {testing ? t('account.testingConnection') : success ? (

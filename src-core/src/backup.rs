@@ -22,7 +22,9 @@
 //! The Graph/Outlook backup path (`run_graph_account`, ported from
 //! `run_graph_backup`, `src-tauri/src/backup.rs:1131-1404`) followed in Task 2,
 //! reusing this file's shared uid-scanning helpers below. Its own header
-//! comment (above `run_graph_account`) covers what that port changed.
+//! comment (above `run_graph_account`) covers what that port changed. A JMAP
+//! account runs `run_jmap_account`, the same shape over the JMAP ledger and
+//! blob downloads (its header comment says what differs).
 //!
 //! The read-state catch-up this run does once per folder
 //! (`backup.rs:850-886`'s `vault_apply_flags` daemon-RPC bridge) is now an
@@ -230,6 +232,65 @@ fn terminal_backup_progress(
     }
 }
 
+/// The three counters every runner keeps for one run, and the two shapes they
+/// are reported in: the per-folder `active: true` frame and the final
+/// `BackupResult`. Each runner still owns and updates its own locals (their
+/// update sites differ); it builds this from them where it reports.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RunCounters {
+    backed_up: usize,
+    errors: usize,
+    ext_failures: usize,
+}
+
+impl RunCounters {
+    /// The mid-run frame after a folder: always `active: true`, nothing has
+    /// failed the run yet (only the terminal frame's `success` is ever read).
+    fn folder_progress(self, account_id: &str, folder: String, total_folders: usize, completed_folders: usize) -> BackupProgress {
+        BackupProgress {
+            account_id: account_id.to_string(),
+            folder,
+            total_folders,
+            completed_folders,
+            total_emails: self.backed_up + self.errors,
+            completed_emails: self.backed_up,
+            errors: self.errors,
+            active: true,
+            last_error: None,
+            missing_in_folder: 0,
+            cancelled: false,
+            success: true,
+            external_copy_ok: self.ext_failures == 0,
+            external_copy_error: None,
+            external_copy_failed_count: self.ext_failures,
+            stop_reason: None,
+            limit_bytes: None,
+            resume_after_ms: None,
+        }
+    }
+
+    /// The run's result. `success` is `!cancelled`: a message the server
+    /// refused is a partial result, not a failed run.
+    fn into_result(self, duration_secs: f64, cancelled: bool, error_message: Option<String>, completed_folders: usize) -> BackupResult {
+        BackupResult {
+            emails_backed_up: self.backed_up,
+            errors: self.errors,
+            duration_secs,
+            success: !cancelled,
+            error_message,
+            cancelled,
+            completed_folders,
+            external_copy_ok: self.ext_failures == 0,
+            external_copy_error: if self.ext_failures > 0 {
+                Some(format!("{} emails failed to copy to external backup", self.ext_failures))
+            } else {
+                None
+            },
+            external_copy_failed_count: self.ext_failures,
+        }
+    }
+}
+
 // ── Injected context ─────────────────────────────────────────────────────────
 
 /// Everything one account's IMAP backup run needs beyond what the caller
@@ -243,9 +304,9 @@ fn terminal_backup_progress(
 ///   checkpoint a caller feeds back in as this on the next run
 ///   (`backup.rs:642,738-741`) — the struct that produces it needs an input
 ///   side or it's write-only.
-/// - `account_id`/`account_json`: `archive::run_with_backup` takes the raw
-///   JSON string and reparses it itself; re-serializing `account` here would
-///   risk not round-tripping identically (e.g. post credential-resolution).
+/// - `account_id`/`account`: the existing archive implementation receives
+///   the resolved typed config. `account_json` is a retained compatibility
+///   field for older context builders and is not read by these runners.
 #[derive(Clone)]
 pub struct BackupRunContext {
     pub account_id: String,
@@ -285,23 +346,48 @@ pub struct BackupRunContext {
 
 // ── Core backup runner ───────────────────────────────────────────────────────
 
+// Shared batch join boundary. The callback keeps successful folder accounting
+// in the provider runner while this function owns joining spawned work.
+async fn join_backup_batch<T: Send + 'static>(
+    tasks: &mut tokio::task::JoinSet<Result<T, String>>,
+    cancel: &AtomicBool,
+    mut completed: impl FnMut(T),
+) -> Result<(), String> {
+    let mut first_error = None;
+    while let Some(result) = tasks.join_next().await {
+        match result
+            .map_err(|e| format!("backup folder worker panicked: {e}"))
+            .and_then(|r| r)
+        {
+            Ok(outcome) => completed(outcome),
+            Err(error) => {
+                cancel.store(true, Ordering::SeqCst);
+                first_error.get_or_insert(error);
+                // Do not drop or abort the set. Its other folder tasks may be
+                // awaiting blocking mirror writes, which abort cannot stop.
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
 pub async fn run_imap_account(ctx: BackupRunContext) -> Result<BackupResult, String> {
     let start = std::time::Instant::now();
 
     if let Some(ref root) = ctx.mirror_root {
         info!("backup: using external path: {:?}", root);
-        // Drain BEFORE any mirroring work — a run that copies first would put
-        // back the very files the queue is about to delete.
-        drain_purge_queue(&ctx.app_dir, Path::new(root));
     }
-    mirror_local_folders_blocking(&ctx).await;
+    backup_prelude(&ctx, true).await?;
 
     // Every IMAP connection this run opens shows as "backup" on Network
     // Activity (the folder workers below are spawned: scoped again there).
     net_activity::with_purpose("backup", run_imap_backup_inner(ctx, start)).await
 }
 
-async fn run_imap_backup_inner(ctx: BackupRunContext, start: std::time::Instant) -> Result<BackupResult, String> {
+async fn run_imap_backup_inner(
+    ctx: BackupRunContext,
+    start: std::time::Instant,
+) -> Result<BackupResult, String> {
     let pool: &ImapPool = &ctx.archive_ctx.pool;
     let account = &ctx.account;
     let account_id = &ctx.account_id;
@@ -311,26 +397,29 @@ async fn run_imap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
     if let Some(limit) = ctx.limit.as_ref() {
         let spent = {
             let limit = limit.clone();
-            tokio::task::spawn_blocking(move || limit.check()).await.map_err(|e| format!("daily limit check panicked: {e}"))?
+            tokio::task::spawn_blocking(move || limit.check())
+                .await
+                .map_err(|e| format!("daily limit check panicked: {e}"))?
         };
         if spent.is_some() {
-            info!("backup: {} — daily download limit already spent, not starting", account.email);
+            info!(
+                "backup: {}: daily download limit already spent, not starting",
+                account.email
+            );
             (ctx.on_progress)(stopped_at_limit(
-                terminal_backup_progress(account_id, true, ctx.skip_folders, ctx.skip_folders, 0, 0, 0, None),
+                terminal_backup_progress(
+                    account_id,
+                    true,
+                    ctx.skip_folders,
+                    ctx.skip_folders,
+                    0,
+                    0,
+                    0,
+                    None,
+                ),
                 limit,
             ));
-            return Ok(BackupResult {
-                emails_backed_up: 0,
-                errors: 0,
-                duration_secs: start.elapsed().as_secs_f64(),
-                success: false,
-                error_message: None,
-                cancelled: true,
-                completed_folders: ctx.skip_folders,
-                external_copy_ok: true,
-                external_copy_error: None,
-                external_copy_failed_count: 0,
-            });
+            return Ok(RunCounters::default().into_result(start.elapsed().as_secs_f64(), true, None, ctx.skip_folders));
         }
     }
 
@@ -348,7 +437,11 @@ async fn run_imap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
         "backup: {} — {} total mailboxes from LIST, names: [{}]",
         account.email,
         all_flat.len(),
-        all_flat.iter().map(|m| format!("{}(noselect={})", m.path, m.noselect)).collect::<Vec<_>>().join(", ")
+        all_flat
+            .iter()
+            .map(|m| format!("{}(noselect={})", m.path, m.noselect))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     let selectable: Vec<_> = all_flat.into_iter().filter(|m| !m.noselect).collect();
 
@@ -360,42 +453,68 @@ async fn run_imap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
     // The server's words for the last message that could not be fetched. A
     // count alone leaves the user with "something failed" and nowhere to look.
     let mut last_message_error: Option<String> = None;
+    // Folders that could not be listed: nothing of theirs was fetched.
+    let mut unlisted = 0usize;
+    let mut first_unlisted: Option<String> = None;
 
-    info!("backup: starting for {} ({} selectable folders)", account.email, total_folders);
+    info!(
+        "backup: starting for {} ({} selectable folders)",
+        account.email, total_folders
+    );
 
     let mut cancelled = false;
     let mut bandwidth_limited = false;
 
-    let work = selectable.into_iter().enumerate().skip(completed_folders)
-        .map(|(index, mailbox)| (index, mailbox.path.clone())).collect::<Vec<_>>();
+    let work = selectable
+        .into_iter()
+        .enumerate()
+        .skip(completed_folders)
+        .map(|(index, mailbox)| (index, mailbox.path.clone()))
+        .collect::<Vec<_>>();
     let mut done = vec![false; work.len()];
     for batch in work.chunks(ctx.mailbox_concurrency.clamp(1, 5)) {
-        if ctx.cancel.load(Ordering::Relaxed) { cancelled = true; break; }
+        if ctx.cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            break;
+        }
         let mut tasks = tokio::task::JoinSet::new();
         for (index, mailbox) in batch.iter().cloned() {
             let ctx = ctx.clone();
-            tasks.spawn(net_activity::with_purpose("backup", async move { backup_imap_folder(ctx, index, mailbox).await }));
+            tasks.spawn(net_activity::with_purpose("backup", async move {
+                backup_imap_folder(ctx, index, mailbox).await
+            }));
         }
-        while let Some(result) = tasks.join_next().await {
-            let outcome = result.map_err(|e| format!("backup folder worker panicked: {e}"))??;
+        join_backup_batch(&mut tasks, &ctx.cancel, |outcome| {
             let slot = outcome.index.saturating_sub(ctx.skip_folders);
-            if slot < done.len() { done[slot] = outcome.completed; }
+            if slot < done.len() {
+                done[slot] = outcome.completed;
+            }
             total_backed_up += outcome.backed_up;
             total_errors += outcome.errors;
             total_ext_failures += outcome.external_failures;
             bandwidth_limited |= outcome.bandwidth_limited;
-            if outcome.last_error.is_some() { last_message_error = outcome.last_error; }
-            completed_folders = contiguous_completed_checkpoint(ctx.skip_folders, &done).min(total_folders);
-            (ctx.on_progress)(BackupProgress {
-                account_id: account_id.clone(), folder: outcome.mailbox, total_folders, completed_folders,
-                total_emails: total_backed_up + total_errors, completed_emails: total_backed_up, errors: total_errors,
-                active: true, last_error: None, missing_in_folder: 0, cancelled: false, success: true,
-                external_copy_ok: total_ext_failures == 0, external_copy_error: None,
-                external_copy_failed_count: total_ext_failures,
-                stop_reason: None, limit_bytes: None, resume_after_ms: None,
-            });
+            if let Some(why) = outcome.unlisted {
+                unlisted += 1;
+                first_unlisted.get_or_insert(why);
+            }
+            if outcome.last_error.is_some() {
+                last_message_error = outcome.last_error;
+            }
+            completed_folders =
+                contiguous_completed_checkpoint(ctx.skip_folders, &done).min(total_folders);
+            let counters = RunCounters { backed_up: total_backed_up, errors: total_errors + unlisted, ext_failures: total_ext_failures };
+            (ctx.on_progress)(counters.folder_progress(account_id, outcome.mailbox, total_folders, completed_folders));
+        })
+        .await?;
+        if ctx.cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            break;
         }
-        if ctx.cancel.load(Ordering::Relaxed) { cancelled = true; break; }
+    }
+
+    // Not one folder could be read: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == done.len() {
+        return Err(first_unlisted.unwrap_or_default());
     }
 
     // Built here rather than inline in the `BackupResult` below, so the
@@ -404,8 +523,13 @@ async fn run_imap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
     let error_message = if bandwidth_limited {
         Some("Daily download limit reached for this provider. Backup stopped — it will pick up where it left off after the limit resets (usually within 1 hour, up to 24 hours).".to_string())
     } else {
-        partial_error_message(total_errors, total_backed_up, last_message_error.as_deref())
+        let messages = partial_error_message(total_errors, total_backed_up, last_message_error.as_deref());
+        match (first_unlisted, messages) {
+            (Some(folder), Some(messages)) => Some(format!("{folder}. {messages}")),
+            (folder, messages) => folder.or(messages),
+        }
     };
+    let total_errors = total_errors + unlisted;
 
     // Emit final completion/cancelled event (single event per account). Now
     // carries the same completion data (`cancelled`, `external_copy_*`,
@@ -436,111 +560,34 @@ async fn run_imap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
     let duration = start.elapsed().as_secs_f64();
     info!(
         "backup: {} for {} — {} new emails backed up, {} errors, {:.1}s{} (folders: {}/{})",
-        if stopped_by_limit { "stopped at the daily limit" } else if cancelled { "cancelled" } else { "completed" },
+        if stopped_by_limit {
+            "stopped at the daily limit"
+        } else if cancelled {
+            "cancelled"
+        } else {
+            "completed"
+        },
         account.email,
         total_backed_up,
         total_errors,
         duration,
-        if let Some(ref p) = ctx.mirror_root { format!(" (copied to {})", p) } else { String::new() },
+        if let Some(ref p) = ctx.mirror_root {
+            format!(" (copied to {})", p)
+        } else {
+            String::new()
+        },
         completed_folders,
         total_folders
     );
     if total_ext_failures > 0 {
-        warn!("backup: {} external copy failures for {}", total_ext_failures, account.email);
+        warn!(
+            "backup: {} external copy failures for {}",
+            total_ext_failures, account.email
+        );
     }
 
-    Ok(BackupResult {
-        emails_backed_up: total_backed_up,
-        errors: total_errors,
-        duration_secs: duration,
-        // A message the server refused is a partial result, not a failed run:
-        // the other N-1 are on disk and re-running is what fixes the one.
-        success: !cancelled,
-        error_message,
-        cancelled,
-        completed_folders,
-        external_copy_ok: total_ext_failures == 0,
-        external_copy_error: if total_ext_failures > 0 {
-            Some(format!("{} emails failed to copy to external backup", total_ext_failures))
-        } else {
-            None
-        },
-        external_copy_failed_count: total_ext_failures,
-    })
-}
-
-/// A backup of exactly `plan`'s uids, folder by folder: Phase 5's "Save them
-/// now", for the messages the vault is missing. No LIST, no server listing,
-/// no flag catch-up, no mirror or local-folder work, no resume checkpoint: the
-/// plan is recomputed on every run. The same per-message step as
-/// `run_imap_account` (`archive::run_with_backup`, "backup" operation, on the
-/// pool's background lane) and the same `backup-progress` frames: one as each
-/// folder starts (`missing_in_folder`: what it will fetch there), then the one
-/// terminal frame. `ctx.mirror_root`, `skip_folders`, `mailbox_concurrency`
-/// and `apply_flags` are not read.
-pub async fn run_imap_uids(ctx: BackupRunContext, plan: Vec<(String, Vec<u32>)>) -> Result<BackupResult, String> {
-    let start = std::time::Instant::now();
-    net_activity::with_purpose("backup", async move {
-        let total_folders = plan.len();
-        let (mut completed_folders, mut backed_up, mut errors, mut ext_failures) = (0, 0, 0, 0);
-        let (mut bandwidth_stop, mut last_error, mut cancelled) = (None, None, false);
-        for (mailbox, uids) in plan {
-            if ctx.cancel.load(Ordering::Relaxed) {
-                cancelled = true;
-                break;
-            }
-            (ctx.on_progress)(BackupProgress {
-                account_id: ctx.account_id.clone(), folder: mailbox.clone(), total_folders, completed_folders,
-                total_emails: backed_up + errors, completed_emails: backed_up, errors, active: true, last_error: None,
-                missing_in_folder: uids.len(), cancelled: false, success: true, external_copy_ok: ext_failures == 0,
-                external_copy_error: None, external_copy_failed_count: ext_failures,
-                stop_reason: None, limit_bytes: None, resume_after_ms: None,
-            });
-            let archived = archive::run_with_backup(
-                Arc::clone(&ctx.archive_ctx), ctx.account_id.clone(), ctx.account_json.clone(), mailbox, uids,
-                Arc::clone(&ctx.cancel), None, None, false, "backup", true,
-                // Graph traffic is not wire-counted, so the daily limit does not govern it.
-                None,
-            ).await?;
-            backed_up += archived.completed;
-            errors += archived.errors;
-            ext_failures += archived.external_copy_failures;
-            // A provider's bandwidth stop sets the cancel flag too, as in
-            // `run_imap_account`, and the archive run's `last_error` is then
-            // the backup's own words for it: the terminal frame carries them.
-            if archived.bandwidth_limited {
-                bandwidth_stop = archived.last_error;
-            } else if archived.errors > 0 {
-                last_error = archived.last_error;
-            }
-            if ctx.cancel.load(Ordering::Relaxed) {
-                cancelled = true;
-                break;
-            }
-            completed_folders += 1;
-        }
-        let error_message = bandwidth_stop.or_else(|| partial_error_message(errors, backed_up, last_error.as_deref()));
-        (ctx.on_progress)(terminal_backup_progress(
-            &ctx.account_id, cancelled, total_folders, completed_folders, backed_up, errors, ext_failures, error_message.clone(),
-        ));
-        info!(
-            "backup(uids): {} for {}: {} saved, {} errors (folders: {}/{})",
-            if cancelled { "cancelled" } else { "completed" }, ctx.account.email, backed_up, errors, completed_folders, total_folders
-        );
-        Ok(BackupResult {
-            emails_backed_up: backed_up,
-            errors,
-            duration_secs: start.elapsed().as_secs_f64(),
-            success: !cancelled,
-            error_message,
-            cancelled,
-            completed_folders,
-            external_copy_ok: ext_failures == 0,
-            external_copy_error: (ext_failures > 0).then(|| format!("{} emails failed to copy to external backup", ext_failures)),
-            external_copy_failed_count: ext_failures,
-        })
-    })
-    .await
+    Ok(RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures }
+        .into_result(duration, cancelled, error_message, completed_folders))
 }
 
 fn contiguous_completed_checkpoint(start: usize, completed: &[bool]) -> usize {
@@ -556,73 +603,182 @@ struct ImapFolderOutcome {
     external_failures: usize,
     bandwidth_limited: bool,
     last_error: Option<String>,
+    /// Why this folder could not be listed. The run goes on without it.
+    unlisted: Option<String>,
 }
 
-async fn backup_imap_folder(ctx: BackupRunContext, index: usize, mailbox: String) -> Result<ImapFolderOutcome, String> {
+async fn backup_imap_folder(
+    ctx: BackupRunContext,
+    index: usize,
+    mailbox: String,
+) -> Result<ImapFolderOutcome, String> {
     let pool = &ctx.archive_ctx.pool;
     let account = &ctx.account;
     if ctx.cancel.load(Ordering::Relaxed) {
-        return Ok(ImapFolderOutcome { index, mailbox, completed: false, backed_up: 0, errors: 0, external_failures: 0, bandwidth_limited: false, last_error: None });
+        return Ok(ImapFolderOutcome {
+            index,
+            mailbox,
+            completed: false,
+            backed_up: 0,
+            errors: 0,
+            external_failures: 0,
+            bandwidth_limited: false,
+            last_error: None,
+            unlisted: None,
+        });
     }
     // The daily limit, before this folder's listing (a 100k-message All Mail
     // is ~4 MB of flags before a single body): a day already spent by the
     // folders before it ends the run here.
     if let Some(limit) = ctx.limit.clone() {
         let spent = tokio::task::spawn_blocking(move || limit.check())
-            .await.map_err(|e| format!("daily limit check panicked: {e}"))?;
+            .await
+            .map_err(|e| format!("daily limit check panicked: {e}"))?;
         if spent.is_some() {
             ctx.cancel.store(true, Ordering::Relaxed);
-            return Ok(ImapFolderOutcome { index, mailbox, completed: false, backed_up: 0, errors: 0, external_failures: 0, bandwidth_limited: false, last_error: None });
+            return Ok(ImapFolderOutcome {
+                index,
+                mailbox,
+                completed: false,
+                backed_up: 0,
+                errors: 0,
+                external_failures: 0,
+                bandwidth_limited: false,
+                last_error: None,
+                unlisted: None,
+            });
         }
     }
-    let server_flags = {
-        let mut guard = pool.get_background(account).await?;
-        let result = imap::bounded(
-            &format!("UID FETCH 1:* {mailbox}"), 600,
-            imap::search_all_uid_flags(&mut guard.session, &mailbox),
-        ).await;
-        match &result {
-            Ok(_) => pool.return_background(account, guard).await,
-            Err(_) => pool.discard(account, guard).await,
+    // Read-only, so a socket that died is asked again on a new one.
+    let listed = pool
+        .run_read(account, false, |mut session| {
+            let path = mailbox.clone();
+            async move {
+                let flags = imap::bounded(
+                    &format!("UID FETCH 1:* {path}"),
+                    600,
+                    imap::search_all_uid_flags(&mut session, &path),
+                )
+                .await?;
+                Ok((flags, session, Some(path)))
+            }
+        })
+        .await;
+    let server_flags = match listed {
+        Ok(flags) => flags,
+        // One folder the server will not give up must not cost the folders
+        // listed after it.
+        Err(e) => {
+            warn!("backup: {}: not listed, going on with the next folder: {}", mailbox, e);
+            return Ok(ImapFolderOutcome {
+                index,
+                unlisted: Some(format!("{mailbox} was not backed up: {e}")),
+                mailbox,
+                completed: false,
+                backed_up: 0,
+                errors: 0,
+                external_failures: 0,
+                bandwidth_limited: false,
+                last_error: None,
+            });
         }
-        result?
     };
     let server_uids = server_flags.iter().map(|(uid, _)| *uid).collect::<Vec<_>>();
     let local_uids = {
-        let cur = crate::vault_files::cur_path(&ctx.archive_ctx.root, &ctx.account_id, &mailbox);
-        let mirror = ctx.mirror_root.as_ref().map(|root| PathBuf::from(root).join(&account.email).join(&mailbox).join("cur"));
-        let (registry, account_id, mbox) = (Arc::clone(&ctx.archive_ctx.registry), ctx.account_id.clone(), mailbox.clone());
-        tokio::task::spawn_blocking(move || vault_uids_after_presync(&registry, &account_id, &mbox, &cur, mirror.as_deref()))
-            .await.map_err(|e| format!("pre-sync panicked: {e}"))??
+        let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(
+            &ctx.archive_ctx.root,
+            &ctx.account_id,
+            &mailbox,
+        ));
+        let mirror = ctx
+            .mirror_root
+            .as_ref()
+            .map(|root| crate::maildir::mirror_cur(Path::new(root), &account.email, &mailbox))
+            .transpose()?;
+        let (registry, account_id, mbox) = (
+            Arc::clone(&ctx.archive_ctx.registry),
+            ctx.account_id.clone(),
+            mailbox.clone(),
+        );
+        let mirror_root = ctx.mirror_root.clone();
+        tokio::task::spawn_blocking(move || {
+            vault_uids_after_presync_at(
+                &registry,
+                &account_id,
+                &mbox,
+                &cur,
+                mirror_root.as_deref().map(Path::new),
+                mirror.as_deref(),
+            )
+        })
+        .await
+        .map_err(|e| format!("pre-sync panicked: {e}"))??
     };
-    let missing = server_uids.iter().filter(|uid| !local_uids.contains(uid)).copied().collect::<Vec<_>>();
-    info!("backup: {} — server={} local={} missing={}", mailbox, server_uids.len(), local_uids.len(), missing.len());
+    let missing = server_uids
+        .iter()
+        .filter(|uid| !local_uids.contains(uid))
+        .copied()
+        .collect::<Vec<_>>();
+    info!(
+        "backup: {}: server={} local={} missing={}",
+        mailbox,
+        server_uids.len(),
+        local_uids.len(),
+        missing.len()
+    );
     let mut out = ImapFolderOutcome {
-        index, mailbox: mailbox.clone(), completed: false, backed_up: 0, errors: 0,
-        external_failures: 0, bandwidth_limited: false, last_error: None,
+        index,
+        mailbox: mailbox.clone(),
+        completed: false,
+        backed_up: 0,
+        errors: 0,
+        external_failures: 0,
+        bandwidth_limited: false,
+        last_error: None,
+        unlisted: None,
     };
     if !missing.is_empty() {
-        let archived = archive::run_with_backup(
-            Arc::clone(&ctx.archive_ctx), ctx.account_id.clone(), ctx.account_json.clone(), mailbox.clone(), missing,
-            Arc::clone(&ctx.cancel), ctx.mirror_root.clone(), Some(account.email.clone()), false, "backup", false,
+        let archived = archive::run_with_backup_config(
+            Arc::clone(&ctx.archive_ctx),
+            ctx.account_id.clone(),
+            ctx.account.clone(),
+            mailbox.clone(),
+            missing,
+            Arc::clone(&ctx.cancel),
+            ctx.mirror_root.clone(),
+            Some(account.email.clone()),
+            false,
+            "backup",
+            true,
             ctx.limit.clone(),
-        ).await?;
+            None,
+        )
+        .await?
+        .0;
         out.backed_up = archived.completed;
         out.errors = archived.errors;
         out.external_failures = archived.external_copy_failures;
         out.bandwidth_limited = archived.bandwidth_limited;
-        if archived.errors > 0 && !archived.bandwidth_limited { out.last_error = archived.last_error; }
+        if archived.errors > 0 && !archived.bandwidth_limited {
+            out.last_error = archived.last_error;
+        }
     }
-    if ctx.cancel.load(Ordering::Relaxed) { return Ok(out); }
+    if ctx.cancel.load(Ordering::Relaxed) {
+        return Ok(out);
+    }
     let changes = catch_up_changes(&server_flags, &local_uids);
     if !changes.is_empty() {
         let apply = Arc::clone(&ctx.apply_flags);
         let name = mailbox.clone();
         let result = tokio::task::spawn_blocking(move || (apply)(&name, &changes))
-            .await.map_err(|e| format!("flag catch-up panicked: {e}"))?;
+            .await
+            .map_err(|e| format!("flag catch-up panicked: {e}"))?;
         let applied = map_flag_catchup_outcome(result, &ctx.account_id, &mailbox);
         if applied.total() > 0 {
-            info!("backup: {} — flags caught up on {} vault, {} mirror, {} custody", mailbox, applied.renamed, applied.mirrored, applied.index_patched);
+            info!(
+                "backup: {}: flags caught up on {} vault, {} mirror, {} custody",
+                mailbox, applied.renamed, applied.mirrored, applied.index_patched
+            );
         }
     }
     out.completed = true;
@@ -658,17 +814,14 @@ pub async fn run_graph_account(ctx: BackupRunContext) -> Result<BackupResult, St
 
     if let Some(ref root) = ctx.mirror_root {
         info!("backup(graph): using external path: {:?}", root);
-        // Same ordering rule as the IMAP runner: drain BEFORE any mirroring
-        // work touches the files the queue is about to delete.
-        drain_purge_queue(&ctx.app_dir, Path::new(root));
     }
-    mirror_local_folders_blocking(&ctx).await;
+    backup_prelude(&ctx, true).await?;
 
     run_graph_backup_inner(ctx, start).await
 }
 
 async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant) -> Result<BackupResult, String> {
-    use crate::maildir::{copies_to_write, mirror_file_map, uid_file_map, CopiesToWrite};
+    use crate::maildir::{copies_to_write, mirror_file_map, CopiesToWrite};
 
     let account = &ctx.account;
     let account_id = &ctx.account_id;
@@ -697,6 +850,8 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
     // resumed run skips folders by position, so its checkpoint must not pass
     // this one, and these are the words the user needs to read.
     let mut refused: Option<(usize, String)> = None;
+    // Folders that could not be listed: nothing of theirs was fetched.
+    let (mut unlisted, mut first_unlisted) = (0usize, None);
 
     info!(
         "backup(graph): starting for {} ({} folders, skipping first {})",
@@ -727,7 +882,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         let mirror_dir = ctx
             .mirror_root
             .as_ref()
-            .map(|root| PathBuf::from(root).join(&account.email).join(&mailbox_path).join("cur"));
+            .map(|root| crate::maildir::mirror_cur(Path::new(root), &account.email, &mailbox_path)).transpose()?;
 
         // List the whole folder before numbering any of it — see
         // `graph_ledger`'s own doc comment for why filing by listing position
@@ -735,27 +890,43 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         let mut listed: Vec<crate::graph::GraphMessage> = Vec::new();
         let mut skip = 0u32;
         let page_size = 100u32;
-        loop {
-            if ctx.cancel.load(Ordering::Relaxed) {
-                break;
+        let listing: Result<(), String> = async {
+            loop {
+                if ctx.cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let (messages, next_link) = client.list_messages(&folder.id, page_size, skip).await?;
+                let page_len = messages.len();
+                listed.extend(messages);
+                if page_len == 0 || next_link.is_none() || page_len < page_size as usize {
+                    break;
+                }
+                skip += page_size;
             }
-            let (messages, next_link) = client.list_messages(&folder.id, page_size, skip).await?;
-            let page_len = messages.len();
-            listed.extend(messages);
-            if page_len == 0 || next_link.is_none() || page_len < page_size as usize {
-                break;
-            }
-            skip += page_size;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = listing {
+            let why = graph_unlisted(&mailbox_path, e)?;
+            total_errors += 1;
+            unlisted += 1;
+            refused.get_or_insert((folder_idx, why.clone()));
+            first_unlisted.get_or_insert((folder_idx, why));
+            completed_folders += 1;
+            let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+            (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
+            continue;
         }
 
         // Get local UIDs, after the pre-sync with the mirror, as the IMAP
         // runner does: a message restored here is not downloaded only to be
         // skipped. Off the runtime workers for the same reason too.
         let local_uids = {
-            let vault_cur_dir = crate::vault_files::cur_path(&ctx.archive_ctx.root, account_id, &mailbox_path);
+            let vault_cur_dir = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(&ctx.archive_ctx.root, account_id, &mailbox_path));
             let mirror_dir = mirror_dir.clone();
             let (registry, account, mailbox) = (Arc::clone(&ctx.archive_ctx.registry), account_id.clone(), mailbox_path.clone());
-            tokio::task::spawn_blocking(move || vault_uids_after_presync(&registry, &account, &mailbox, &vault_cur_dir, mirror_dir.as_deref()))
+            let mirror_root = ctx.mirror_root.clone();
+            tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account, &mailbox, &vault_cur_dir, mirror_root.as_deref().map(Path::new), mirror_dir.as_deref()))
                 .await
                 .map_err(|e| format!("pre-sync panicked: {}", e))??
         };
@@ -766,10 +937,10 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         // listing, and this run writes its own beside it — the rescan this
         // replaced had that race too, only narrower.
         let (mut in_vault, mut in_mirror) = {
-            let cur_dir = crate::vault_files::cur_path(&ctx.archive_ctx.root, account_id, &mailbox_path);
+            let mailbox_dir = crate::message_store::mailbox_dir(&ctx.archive_ctx.root, account_id, &mailbox_path);
             let mirror_dir = mirror_dir.clone();
             tokio::task::spawn_blocking(move || {
-                let in_vault: HashSet<u32> = uid_file_map(&cur_dir).into_keys().collect();
+                let in_vault: HashSet<u32> = crate::message_store::raw_paths_at(&mailbox_dir).into_keys().collect();
                 let in_mirror: Option<HashSet<u32>> = mirror_dir.map(|dir| mirror_file_map(&dir).into_keys().collect());
                 (in_vault, in_mirror)
             })
@@ -780,13 +951,14 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
             let entries: Vec<(String, Option<String>)> =
                 listed.iter().map(|m| (m.id.clone(), m.internet_message_id.clone())).collect();
+            // Graph-only: the Outlook backup listing; a JMAP mailbox's ledger is `JMAP_LEDGER_FILE`.
             let ledger_path = ctx
                 .archive_ctx
                 .root
                 .join("email_cache")
                 .join(crate::header_cache::cache_base_name(account_id, &mailbox_path))
                 .join(crate::graph_ledger::LEDGER_FILE);
-            let cur_dir = crate::vault_files::cur_path(&ctx.archive_ctx.root, account_id, &mailbox_path);
+            let (ledger_root, ledger_account, ledger_mailbox) = (ctx.archive_ctx.root.clone(), account_id.clone(), mailbox_path.clone());
             let local = local_uids.clone();
             // Directory scan, header reads and a file write, on whatever
             // drive the vault is on — and, in-process now, under the same
@@ -796,7 +968,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
             let plan: Result<Vec<(usize, u32)>, String> = tokio::task::spawn_blocking(move || {
                 let mut planned: Result<Vec<(usize, u32)>, String> = Ok(Vec::new());
                 let gated = gate(&mut || {
-                    planned = crate::graph_ledger::plan_fetch(&ledger_path, &cur_dir, &entries, &local);
+                    planned = crate::graph_ledger::plan_fetch_in(&ledger_path, &ledger_root, &ledger_account, &ledger_mailbox, &entries, &local);
                     Ok(())
                 });
                 match gated {
@@ -831,8 +1003,9 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
                                     CopiesToWrite::Vault => None,
                                     CopiesToWrite::VaultAndMirror => mirror_dir.clone(),
                                 };
-                                let cur_dir = crate::vault_files::cur_path(&ctx.archive_ctx.root, account_id, &mailbox_path);
-                                let filename = crate::vault_files::build_maildir_filename(uid, &["archived".to_string()]);
+                                let root = ctx.archive_ctx.root.clone();
+                                let flags = vec!["archived".to_string()];
+                                let filename = crate::maildir::mirror_filename(uid, &flags);
                                 // Each write held under the same gate the
                                 // per-file archive write uses (once each, off
                                 // the runtime workers): a stalled
@@ -845,37 +1018,28 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
                                 let gate = Arc::clone(&ctx.archive_ctx.gate);
                                 let registry = Arc::clone(&ctx.archive_ctx.registry);
                                 let (account, mailbox) = (account_id.clone(), mailbox_path.clone());
+                                let mirror_root = ctx.mirror_root.clone();
                                 let mirror_write: Option<Result<(), String>> = tokio::task::spawn_blocking(
                                     move || -> Result<Option<Result<(), String>>, String> {
                                         // Mailbox lock, then the gate (lock order);
                                         // the row lands right after the vault write.
                                         registry.serialized(&account, &mailbox, || gate(&mut || {
-                                            std::fs::create_dir_all(&cur_dir).map_err(|e| format!("mkdir: {}", e))?;
-                                            let written = cur_dir.join(&filename);
-                                            if let Err(e) = std::fs::write(&written, &raw_bytes) {
-                                                // A failed plain write can leave a partial file.
-                                                registry.invalidate(&account, &mailbox);
-                                                return Err(format!("write .eml: {}", e));
-                                            }
+                                            crate::message_store::create_messages_dir(&root, &account, &mailbox).map_err(|e| format!("mkdir: {}", e))?;
+                                            let written = match crate::message_store::write_new(&root, &account, &mailbox, uid, &raw_bytes, &flags, false) {
+                                                Ok(written) => written,
+                                                Err(e) => {
+                                                    // A failed plain write can leave a partial file.
+                                                    registry.invalidate(&account, &mailbox);
+                                                    return Err(format!("write .eml: {}", e));
+                                                }
+                                            };
                                             registry.upsert(&account, &mailbox, uid, &written);
                                             Ok(())
                                         }))?;
-                                        // The mirror under a gate of its own, outside
-                                        // the mailbox lock: a slow external drive must
-                                        // not hold up the folder's other writers. A
-                                        // refusal is a failed mirror write, counted.
+                                        // Local scopes have returned. Only the mirror
+                                        // root guard spans this external mutation.
                                         Ok(mirror_to.as_ref().map(|dir| {
-                                            let mut written: Result<(), String> = Ok(());
-                                            let gated = gate(&mut || {
-                                                written = std::fs::create_dir_all(dir)
-                                                    .map_err(|e| format!("external mkdir failed: {}", e))
-                                                    .and_then(|()| {
-                                                        std::fs::write(dir.join(&filename), &raw_bytes)
-                                                            .map_err(|e| format!("external write failed: {}", e))
-                                                    });
-                                                Ok(())
-                                            });
-                                            gated.and(written)
+                                            write_direct_mirror(mirror_root.as_deref(), dir, &filename, &raw_bytes)
                                         }))
                                     },
                                 )
@@ -928,26 +1092,13 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         // twin shape: this used to compute `completed_folders < total_folders`
         // and so never fired `active: false` on a cancel-`break` or a
         // zero-folder account (Problem 2 this task fixes).
-        (ctx.on_progress)(BackupProgress {
-            account_id: account_id.clone(),
-            folder: mailbox_path,
-            total_folders,
-            completed_folders,
-            total_emails: total_backed_up + total_errors,
-            completed_emails: total_backed_up,
-            errors: total_errors,
-            active: true,
-            last_error: None,
-            missing_in_folder: 0,
-            cancelled: false,
-            // Mid-run: nothing has failed the run yet. Only the terminal
-            // frame's value is ever read for completion.
-            success: true,
-            external_copy_ok: total_ext_failures == 0,
-            external_copy_error: None,
-            external_copy_failed_count: total_ext_failures,
-            stop_reason: None, limit_bytes: None, resume_after_ms: None,
-        });
+        let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+        (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
+    }
+
+    // Not one folder could be listed: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == total_folders.saturating_sub(ctx.skip_folders) {
+        return Err(first_unlisted.map(|(_, why)| why).unwrap_or_default());
     }
 
     // Emit final completion/cancelled event (single event per account),
@@ -966,7 +1117,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
     // refused — which stored nothing. Task 7a emitted the raw count here;
     // inert then because nothing read the frame, load-bearing the moment
     // Task 7b made it the source of truth.
-    let checkpoint = graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled);
+    let checkpoint = unlisted_checkpoint(graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled), first_unlisted.as_ref());
     let error_message = refused
         .as_ref()
         .map(|(_, why)| why.clone())
@@ -994,25 +1145,11 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         total_folders
     );
 
-    Ok(BackupResult {
-        emails_backed_up: total_backed_up,
-        errors: total_errors,
-        duration_secs: duration,
-        success: !cancelled,
-        error_message,
-        cancelled,
-        // What the scheduler resumes from after a cancel. A folder the
-        // ledger refused stored nothing, and a resumed run would skip it.
-        // Same value the terminal frame above carries, by construction.
-        completed_folders: checkpoint,
-        external_copy_ok: total_ext_failures == 0,
-        external_copy_error: if total_ext_failures > 0 {
-            Some(format!("{} emails failed to copy to external backup", total_ext_failures))
-        } else {
-            None
-        },
-        external_copy_failed_count: total_ext_failures,
-    })
+    // `completed_folders` is what the scheduler resumes from after a cancel.
+    // A folder the ledger refused stored nothing, and a resumed run would skip
+    // it: the same checkpoint the terminal frame above carries, by construction.
+    Ok(RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures }
+        .into_result(duration, cancelled, error_message, checkpoint))
 }
 
 struct GraphFolderOutcome {
@@ -1024,6 +1161,8 @@ struct GraphFolderOutcome {
     external_failures: usize,
     last_error: Option<String>,
     refused: Option<String>,
+    /// Why this folder could not be listed (also in `refused`).
+    unlisted: Option<String>,
 }
 
 async fn run_graph_backup_parallel(
@@ -1033,58 +1172,83 @@ async fn run_graph_backup_parallel(
 ) -> Result<BackupResult, String> {
     let total_folders = folders.len();
     let skip = ctx.skip_folders.min(total_folders);
-    let work = folders.into_iter().enumerate().skip(skip).collect::<Vec<_>>();
+    let work = folders
+        .into_iter()
+        .enumerate()
+        .skip(skip)
+        .collect::<Vec<_>>();
     let mut done = vec![false; work.len()];
     let (mut backed, mut errors, mut external_failures) = (0, 0, 0);
     let mut last_error = None;
     let mut refused: Option<(usize, String)> = None;
+    let (mut unlisted, mut first_unlisted) = (0usize, None);
     for batch in work.chunks(ctx.mailbox_concurrency.clamp(1, 5)) {
-        if ctx.cancel.load(Ordering::Relaxed) { break; }
+        if ctx.cancel.load(Ordering::Relaxed) {
+            break;
+        }
         let mut tasks = tokio::task::JoinSet::new();
         for (index, folder) in batch {
             let folder = crate::graph::GraphMailFolder {
-                id: folder.id.clone(), display_name: folder.display_name.clone(), total_item_count: folder.total_item_count,
-                unread_item_count: folder.unread_item_count, child_folder_count: folder.child_folder_count,
-                well_known_name: folder.well_known_name.clone(), storage_key: folder.storage_key.clone(),
+                id: folder.id.clone(),
+                display_name: folder.display_name.clone(),
+                total_item_count: folder.total_item_count,
+                unread_item_count: folder.unread_item_count,
+                child_folder_count: folder.child_folder_count,
+                well_known_name: folder.well_known_name.clone(),
+                storage_key: folder.storage_key.clone(),
             };
             let ctx = ctx.clone();
             let index = *index;
             tasks.spawn(async move { backup_graph_folder(ctx, index, folder).await });
         }
-        while let Some(result) = tasks.join_next().await {
-            let out = result.map_err(|e| format!("graph backup worker panicked: {e}"))??;
-            if let Some(why) = out.refused.clone() { refused.get_or_insert((out.index, why)); }
+        join_backup_batch(&mut tasks, &ctx.cancel, |out| {
+            if let Some(why) = out.refused.clone() {
+                refused.get_or_insert((out.index, why));
+            }
+            if let Some(why) = out.unlisted.clone() {
+                unlisted += 1;
+                first_unlisted.get_or_insert(why);
+            }
             let slot = out.index.saturating_sub(skip);
-            if slot < done.len() { done[slot] = out.completed; }
+            if slot < done.len() {
+                done[slot] = out.completed;
+            }
             backed += out.backed_up;
             errors += out.errors;
             external_failures += out.external_failures;
-            if out.last_error.is_some() { last_error = out.last_error; }
+            if out.last_error.is_some() {
+                last_error = out.last_error;
+            }
             let completed = contiguous_completed_checkpoint(skip, &done).min(total_folders);
-            (ctx.on_progress)(BackupProgress {
-                account_id: ctx.account_id.clone(), folder: out.mailbox, total_folders, completed_folders: completed,
-                total_emails: backed + errors, completed_emails: backed, errors, active: true, last_error: None,
-                missing_in_folder: 0, cancelled: false, success: true, external_copy_ok: external_failures == 0,
-                external_copy_error: None, external_copy_failed_count: external_failures,
-                stop_reason: None, limit_bytes: None, resume_after_ms: None,
-            });
-        }
+            let counters = RunCounters { backed_up: backed, errors, ext_failures: external_failures };
+            (ctx.on_progress)(counters.folder_progress(&ctx.account_id, out.mailbox, total_folders, completed));
+        })
+        .await?;
+    }
+    // Not one folder could be listed: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == done.len() {
+        return Err(first_unlisted.unwrap_or_default());
     }
     let cancelled = ctx.cancel.load(Ordering::Relaxed);
     let completed = contiguous_completed_checkpoint(skip, &done).min(total_folders);
     let checkpoint = graph_completed_folders_checkpoint(completed, refused.as_ref(), cancelled);
-    let error_message = refused.as_ref().map(|(_, why)| why.clone())
+    let error_message = refused
+        .as_ref()
+        .map(|(_, why)| why.clone())
         .or_else(|| partial_error_message(errors, backed, last_error.as_deref()));
     (ctx.on_progress)(terminal_backup_progress(
-        &ctx.account_id, cancelled, total_folders, checkpoint, backed, errors, external_failures, error_message.clone(),
+        &ctx.account_id,
+        cancelled,
+        total_folders,
+        checkpoint,
+        backed,
+        errors,
+        external_failures,
+        error_message.clone(),
     ));
     let duration = start.elapsed().as_secs_f64();
-    Ok(BackupResult {
-        emails_backed_up: backed, errors, duration_secs: duration, success: !cancelled, error_message, cancelled,
-        completed_folders: checkpoint, external_copy_ok: external_failures == 0,
-        external_copy_error: (external_failures > 0).then(|| format!("{} emails failed to copy to external backup", external_failures)),
-        external_copy_failed_count: external_failures,
-    })
+    Ok(RunCounters { backed_up: backed, errors, ext_failures: external_failures }
+        .into_result(duration, cancelled, error_message, checkpoint))
 }
 
 async fn backup_graph_folder(
@@ -1092,46 +1256,56 @@ async fn backup_graph_folder(
     index: usize,
     folder: crate::graph::GraphMailFolder,
 ) -> Result<GraphFolderOutcome, String> {
-    use crate::maildir::{copies_to_write, mirror_file_map, uid_file_map, CopiesToWrite};
+    use crate::maildir::{copies_to_write, mirror_file_map, CopiesToWrite};
     let token = ctx.account.access_token.as_deref().ok_or("Missing OAuth2 access token for Graph account")?;
     let client = crate::graph::GraphClient::for_purpose(token, "backup").for_account(&ctx.account.email);
     let mailbox = folder.storage_key;
-    let mirror_dir = ctx.mirror_root.as_ref().map(|root| PathBuf::from(root).join(&ctx.account.email).join(&mailbox).join("cur"));
+    let mirror_dir = ctx.mirror_root.as_ref().map(|root| crate::maildir::mirror_cur(Path::new(root), &ctx.account.email, &mailbox)).transpose()?;
     let mut listed = Vec::new();
     let mut offset = 0;
     loop {
         if ctx.cancel.load(Ordering::Relaxed) { break; }
-        let (messages, next) = client.list_messages(&folder.id, 100, offset).await?;
+        let (messages, next) = match client.list_messages(&folder.id, 100, offset).await {
+            Ok(page) => page,
+            Err(e) => {
+                let why = graph_unlisted(&mailbox, e)?;
+                let refused = Some(why.clone());
+                // Not backed up: the checkpoint stops here, as an unlisted IMAP folder's does.
+                return Ok(GraphFolderOutcome { index, mailbox, completed: false, backed_up: 0, errors: 1, external_failures: 0, last_error: None, refused, unlisted: Some(why) });
+            }
+        };
         let len = messages.len();
         listed.extend(messages);
         if len == 0 || next.is_none() || len < 100 { break; }
         offset += 100;
     }
     let local_uids = {
-        let cur = crate::vault_files::cur_path(&ctx.archive_ctx.root, &ctx.account_id, &mailbox);
+        let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(&ctx.archive_ctx.root, &ctx.account_id, &mailbox));
         let mirror = mirror_dir.clone();
         let (registry, account_id, mbox) = (Arc::clone(&ctx.archive_ctx.registry), ctx.account_id.clone(), mailbox.clone());
-        tokio::task::spawn_blocking(move || vault_uids_after_presync(&registry, &account_id, &mbox, &cur, mirror.as_deref()))
+        let mirror_root = ctx.mirror_root.clone();
+        tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account_id, &mbox, &cur, mirror_root.as_deref().map(Path::new), mirror.as_deref()))
             .await.map_err(|e| format!("pre-sync panicked: {e}"))??
     };
     let (mut in_vault, mut in_mirror) = {
-        let cur = crate::vault_files::cur_path(&ctx.archive_ctx.root, &ctx.account_id, &mailbox);
+        let mailbox_dir = crate::message_store::mailbox_dir(&ctx.archive_ctx.root, &ctx.account_id, &mailbox);
         let mirror = mirror_dir.clone();
         tokio::task::spawn_blocking(move || {
-            (uid_file_map(&cur).into_keys().collect::<HashSet<_>>(), mirror.map(|d| mirror_file_map(&d).into_keys().collect::<HashSet<_>>()))
+            (crate::message_store::raw_paths_at(&mailbox_dir).into_keys().collect::<HashSet<_>>(), mirror.map(|d| mirror_file_map(&d).into_keys().collect::<HashSet<_>>()))
         }).await.map_err(|e| format!("folder listing panicked: {e}"))?
     };
-    let mut out = GraphFolderOutcome { index, mailbox: mailbox.clone(), completed: false, backed_up: 0, errors: 0, external_failures: 0, last_error: None, refused: None };
+    let mut out = GraphFolderOutcome { index, mailbox: mailbox.clone(), completed: false, backed_up: 0, errors: 0, external_failures: 0, last_error: None, refused: None, unlisted: None };
     if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
         let entries = listed.iter().map(|m| (m.id.clone(), m.internet_message_id.clone())).collect::<Vec<_>>();
+        // Graph-only: the Outlook backup listing; a JMAP mailbox's ledger is `JMAP_LEDGER_FILE`.
         let ledger = ctx.archive_ctx.root.join("email_cache")
             .join(crate::header_cache::cache_base_name(&ctx.account_id, &mailbox)).join(crate::graph_ledger::LEDGER_FILE);
-        let cur = crate::vault_files::cur_path(&ctx.archive_ctx.root, &ctx.account_id, &mailbox);
+        let (ledger_root, ledger_account, ledger_mailbox) = (ctx.archive_ctx.root.clone(), ctx.account_id.clone(), mailbox.clone());
         let local = local_uids.clone();
         let gate = Arc::clone(&ctx.archive_ctx.gate);
         let plan = tokio::task::spawn_blocking(move || {
             let mut planned = Ok(Vec::new());
-            gate(&mut || { planned = crate::graph_ledger::plan_fetch(&ledger, &cur, &entries, &local); Ok(()) })?;
+            gate(&mut || { planned = crate::graph_ledger::plan_fetch_in(&ledger, &ledger_root, &ledger_account, &ledger_mailbox, &entries, &local); Ok(()) })?;
             planned
         }).await.map_err(|e| format!("graph ledger panicked: {e}"))?;
         match plan {
@@ -1147,36 +1321,32 @@ async fn backup_graph_folder(
                             CopiesToWrite::Vault => None,
                             CopiesToWrite::VaultAndMirror => mirror_dir.clone(),
                         };
-                        let cur = crate::vault_files::cur_path(&ctx.archive_ctx.root, &ctx.account_id, &mailbox);
-                        let filename = crate::vault_files::build_maildir_filename(uid, &["archived".to_string()]);
+                        let root = ctx.archive_ctx.root.clone();
+                        let flags = vec!["archived".to_string()];
+                        let filename = crate::maildir::mirror_filename(uid, &flags);
                         let gate = Arc::clone(&ctx.archive_ctx.gate);
                         let registry = Arc::clone(&ctx.archive_ctx.registry);
                         let (account, mbox) = (ctx.account_id.clone(), mailbox.clone());
-                        let mirror_write = tokio::task::spawn_blocking(move || -> Result<Option<Result<(), String>>, String> {
+                        let mirror_root = ctx.mirror_root.clone();
+                                let mirror_write = tokio::task::spawn_blocking(move || -> Result<Option<Result<(), String>>, String> {
                             // Mailbox lock, then the gate (lock order); the row
                             // lands right after the vault write.
                             registry.serialized(&account, &mbox, || gate(&mut || {
-                                std::fs::create_dir_all(&cur).map_err(|e| format!("mkdir: {e}"))?;
-                                let written = cur.join(&filename);
-                                if let Err(e) = std::fs::write(&written, &raw) {
-                                    // A failed plain write can leave a partial file.
-                                    registry.invalidate(&account, &mbox);
-                                    return Err(format!("write .eml: {e}"));
-                                }
+                                crate::message_store::create_messages_dir(&root, &account, &mbox).map_err(|e| format!("mkdir: {e}"))?;
+                                let written = match crate::message_store::write_new(&root, &account, &mbox, uid, &raw, &flags, false) {
+                                    Ok(written) => written,
+                                    Err(e) => {
+                                        // A failed plain write can leave a partial file.
+                                        registry.invalidate(&account, &mbox);
+                                        return Err(format!("write .eml: {e}"));
+                                    }
+                                };
                                 registry.upsert(&account, &mbox, uid, &written);
                                 Ok(())
                             }))?;
-                            // The mirror under a gate of its own, outside the
-                            // mailbox lock; a refusal is a failed mirror write.
+                            // No local lock spans the mirror unit.
                             Ok(mirror_to.as_ref().map(|dir| {
-                                let mut written: Result<(), String> = Ok(());
-                                let gated = gate(&mut || {
-                                    written = std::fs::create_dir_all(dir)
-                                        .map_err(|e| format!("external mkdir failed: {e}"))
-                                        .and_then(|()| std::fs::write(dir.join(&filename), &raw).map_err(|e| format!("external write failed: {e}")));
-                                    Ok(())
-                                });
-                                gated.and(written)
+                                            write_direct_mirror(mirror_root.as_deref(), dir, &filename, &raw)
                             }))
                         }).await.map_err(|e| format!("message write panicked: {e}"))??;
                         in_vault.insert(uid);
@@ -1195,6 +1365,40 @@ async fn backup_graph_folder(
     Ok(out)
 }
 
+/// A folder whose listing failed: skipped and reported with the words the user
+/// reads, as `backup_imap_folder` does, so one folder the server will not list
+/// does not cost the folders after it. A failed sign-in, throttling or a
+/// dropped connection fails every folder after it too: that ends the run
+/// (`Err`).
+fn unlisted_folder(mailbox: &str, error: String, fatal: bool) -> Result<String, String> {
+    if fatal {
+        return Err(error);
+    }
+    warn!("backup: {mailbox}: not listed, going on with the next folder: {error}");
+    Ok(format!("{mailbox} was not backed up: {error}"))
+}
+
+/// Graph: a refused token, throttling (429) and a request that got no answer
+/// stay fatal: the run is retried whole, as before folders were skipped.
+fn graph_unlisted(mailbox: &str, error: String) -> Result<String, String> {
+    use crate::graph::GraphClient;
+    let fatal = GraphClient::is_token_expired(&error) || GraphClient::is_rate_limited(&error) || error.contains(" request failed: ");
+    unlisted_folder(mailbox, error, fatal)
+}
+
+/// JMAP: the same three, as its client names them.
+fn jmap_unlisted(mailbox: &str, error: crate::jmap::types::JmapError) -> Result<String, String> {
+    use crate::jmap::types::JmapError;
+    let fatal = matches!(error, JmapError::Unauthorized | JmapError::RateLimited { .. } | JmapError::Transport(_));
+    unlisted_folder(mailbox, error.to_string(), fatal)
+}
+
+/// A serial runner's checkpoint, stopped at the first folder that could not
+/// be listed: nothing of it was backed up, so a resumed run starts there.
+fn unlisted_checkpoint(checkpoint: usize, first_unlisted: Option<&(usize, String)>) -> usize {
+    first_unlisted.map_or(checkpoint, |(idx, _)| checkpoint.min(*idx))
+}
+
 /// The resume checkpoint a Graph run reports: `completed_folders`, clamped to
 /// the first folder the uid ledger refused when the run was cancelled at or
 /// after that point. Extracted out of `run_graph_backup_inner`'s final
@@ -1211,6 +1415,350 @@ fn graph_completed_folders_checkpoint(completed_folders: usize, refused: Option<
     }
 }
 
+// ── JMAP backup runner ───────────────────────────────────────────────────────
+//
+// The Graph runner's shape (`run_graph_backup_inner`): one listing per
+// folder, the uid ledger plans what is missing, each message written to the
+// vault and the mirror under the same gates (`write_backup_copy`). What
+// differs:
+// - One `JmapClient` for the whole run, connected under the "backup"
+//   purpose. The folders are `mailbox_tree`'s flat list, filed by path
+//   ("INBOX", "Work/Sub"): the paths the bridge and the sync file under.
+// - The ledger is the mailbox's JMAP ledger (`jmap_id_map.json`,
+//   `graph_ledger::ledger_path(.., true)`), handed the ids oldest first with
+//   no Message-ID adoption, as `AccountJmap::ids_to_uids` hands them: a uid
+//   names the same email here, in the bridge and in the sync.
+// - The bytes are the email's blob (`download`), with one `Email/get` per
+//   folder for the blob ids and keywords; the file name carries `archived`
+//   plus the read, flagged, answered and draft state the keywords say.
+// - Folders run one after another on the one session, whatever
+//   `mailbox_concurrency` asks: there is no parallel runner.
+// - No daily limit, as for Graph: JMAP traffic is not wire-counted.
+pub async fn run_jmap_account(ctx: BackupRunContext) -> Result<BackupResult, String> {
+    let start = std::time::Instant::now();
+
+    if let Some(ref root) = ctx.mirror_root {
+        info!("backup(jmap): using external path: {:?}", root);
+    }
+    backup_prelude(&ctx, false).await?;
+
+    run_jmap_backup_inner(ctx, start).await
+}
+
+/// The account's JMAP session for a backup run or a status check, every
+/// request shown as "backup" on Network Activity. No credentials is
+/// `E_JMAP_AUTH` before anything leaves the machine.
+async fn jmap_backup_client(account: &ImapConfig) -> Result<crate::jmap::JmapClient, String> {
+    let auth = account
+        .jmap_auth()
+        .ok_or_else(|| format!("E_JMAP_AUTH: there is no password or API token for {} to back up with", account.email))?;
+    let url = account.jmap_session_url.as_deref().unwrap_or_default().trim().to_string();
+    net_activity::with_purpose("backup", crate::jmap::JmapClient::connect(&url, auth, &account.email))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// A JMAP email's backup file flags: `archived`, plus `seen`, `flagged`,
+/// `replied` and `draft` as its keywords say (any case).
+fn jmap_file_flags(email: &serde_json::Value) -> Vec<String> {
+    let on = |keyword: &str| {
+        email["keywords"]
+            .as_object()
+            .is_some_and(|m| m.iter().any(|(k, v)| k.eq_ignore_ascii_case(keyword) && v.as_bool() == Some(true)))
+    };
+    let mut flags = vec!["archived".to_string()];
+    for (keyword, word) in [("$seen", "seen"), ("$flagged", "flagged"), ("$answered", "replied"), ("$draft", "draft")] {
+        if on(keyword) {
+            flags.push(word.to_string());
+        }
+    }
+    flags
+}
+
+/// One backup copy of `uid` in `mailbox` under `flags`, as the Graph runner
+/// writes it: the vault file under the mailbox lock and then the gate (lock
+/// order), its registry row right after; with `mirror_to`, the mirror file
+/// (its Maildir name, `maildir::mirror_filename`) under a gate of its own
+/// outside the mailbox lock, so a slow external drive never holds up the
+/// folder's other writers. A failed vault write is `Err` and ends the run; the
+/// mirror's outcome comes back for the caller to count. Runs off the runtime
+/// workers. In a JMAP-format vault the record keeps `ids`, the server's ids
+/// of the message (Plan A Task 14), set before its registry row is filed.
+fn write_direct_mirror(root: Option<&str>, dir: &Path, filename: &str, raw: &[u8]) -> Result<(), String> {
+    let root = root.ok_or("Backup folder unavailable")?;
+    crate::mirror_mutation::mutate_at(Path::new(root), dir, |dir| {
+        std::fs::create_dir_all(dir).map_err(|e| format!("external mkdir failed: {e}"))?;
+        std::fs::write(dir.join(filename), raw).map_err(|e| format!("external write failed: {e}"))
+    })
+}
+
+async fn write_backup_copy(
+    ctx: &BackupRunContext,
+    mailbox: &str,
+    uid: u32,
+    flags: Vec<String>,
+    raw: Vec<u8>,
+    ids: crate::jmap_store::record::ServerIds,
+    mirror_to: Option<PathBuf>,
+) -> Result<Option<Result<(), String>>, String> {
+    let root = ctx.archive_ctx.root.clone();
+    let filename = crate::maildir::mirror_filename(uid, &flags);
+    let gate = Arc::clone(&ctx.archive_ctx.gate);
+    let registry = Arc::clone(&ctx.archive_ctx.registry);
+    let (account, mailbox) = (ctx.account_id.clone(), mailbox.to_string());
+    let mirror_root = ctx.mirror_root.clone();
+    tokio::task::spawn_blocking(move || -> Result<Option<Result<(), String>>, String> {
+        registry.serialized(&account, &mailbox, || {
+            gate(&mut || {
+                crate::message_store::create_messages_dir(&root, &account, &mailbox).map_err(|e| format!("mkdir: {e}"))?;
+                let written = match crate::message_store::write_new(&root, &account, &mailbox, uid, &raw, &flags, false) {
+                    Ok(written) => written,
+                    Err(e) => {
+                        // A failed plain write can leave a partial file.
+                        registry.invalidate(&account, &mailbox);
+                        return Err(format!("write .eml: {e}"));
+                    }
+                };
+                if crate::message_store::vault_format(&root) == crate::message_store::Format::Jmap {
+                    if let Err(e) = crate::message_store::set_server_ids(&root, &account, &mailbox, uid, ids.clone()) {
+                        warn!("backup(jmap): server ids of uid {} in {} not recorded: {}", uid, mailbox, e);
+                    }
+                }
+                registry.upsert(&account, &mailbox, uid, &written);
+                Ok(())
+            })
+        })?;
+        Ok(mirror_to.as_ref().map(|dir| {
+            write_direct_mirror(mirror_root.as_deref(), dir, &filename, &raw)
+        }))
+    })
+    .await
+    .map_err(|e| format!("message write panicked: {e}"))?
+}
+
+async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant) -> Result<BackupResult, String> {
+    use crate::maildir::{copies_to_write, mirror_file_map, CopiesToWrite};
+
+    let account = &ctx.account;
+    let account_id = &ctx.account_id;
+    let client = jmap_backup_client(account).await?;
+    let (list, _) = client.mailboxes().await.map_err(|e| e.to_string())?;
+    let (folders, mailbox_ids) = crate::jmap::mailbox_map::mailbox_tree(&list);
+
+    let total_folders = folders.len();
+    let mut completed_folders = 0usize;
+    let mut total_backed_up = 0usize;
+    let mut total_errors = 0usize;
+    let mut total_ext_failures = 0usize;
+    let mut last_message_error: Option<String> = None;
+    // The first folder the uid ledger refused, and why: it stored nothing,
+    // so a resumed run's checkpoint must not pass it (Graph's rule).
+    let mut refused: Option<(usize, String)> = None;
+    let mut cancelled = false;
+    // Folders that could not be listed: nothing of theirs was fetched.
+    let (mut unlisted, mut first_unlisted) = (0usize, None);
+
+    info!(
+        "backup(jmap): starting for {} ({} folders, skipping first {})",
+        account.email, total_folders, ctx.skip_folders
+    );
+
+    for (folder_idx, folder) in folders.iter().enumerate() {
+        if ctx.cancel.load(Ordering::Relaxed) {
+            warn!("backup(jmap): cancelled for {} at folder {}/{}", account.email, completed_folders, total_folders);
+            cancelled = true;
+            break;
+        }
+        if folder_idx < ctx.skip_folders {
+            completed_folders += 1;
+            continue;
+        }
+
+        let mailbox_path = folder.path.clone();
+        let Some(mailbox_id) = mailbox_ids.get(&mailbox_path).cloned() else {
+            completed_folders += 1;
+            continue;
+        };
+        let mirror_dir = ctx
+            .mirror_root
+            .as_ref()
+            .map(|root| crate::maildir::mirror_cur(Path::new(root), &account.email, &mailbox_path)).transpose()?;
+
+        // Oldest first: the order the ledger takes a listing in.
+        let mut listed = match client.all_email_ids(&mailbox_id).await {
+            Ok(listed) => listed,
+            Err(e) => {
+                let why = jmap_unlisted(&mailbox_path, e)?;
+                total_errors += 1;
+                unlisted += 1;
+                refused.get_or_insert((folder_idx, why.clone()));
+                first_unlisted.get_or_insert((folder_idx, why));
+                completed_folders += 1;
+                let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+                (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
+                continue;
+            }
+        };
+        listed.reverse();
+
+        // Local uids after the pre-sync with the mirror, off the runtime
+        // workers, as the other runners take them.
+        let local_uids = {
+            let vault_cur_dir = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(&ctx.archive_ctx.root, account_id, &mailbox_path));
+            let mirror_dir = mirror_dir.clone();
+            let (registry, account, mailbox) = (Arc::clone(&ctx.archive_ctx.registry), account_id.clone(), mailbox_path.clone());
+            let mirror_root = ctx.mirror_root.clone();
+            tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account, &mailbox, &vault_cur_dir, mirror_root.as_deref().map(Path::new), mirror_dir.as_deref()))
+                .await
+                .map_err(|e| format!("pre-sync panicked: {}", e))??
+        };
+        let (mut in_vault, mut in_mirror) = {
+            let mailbox_dir = crate::message_store::mailbox_dir(&ctx.archive_ctx.root, account_id, &mailbox_path);
+            let mirror_dir = mirror_dir.clone();
+            tokio::task::spawn_blocking(move || {
+                let in_vault: HashSet<u32> = crate::message_store::raw_paths_at(&mailbox_dir).into_keys().collect();
+                let in_mirror: Option<HashSet<u32>> = mirror_dir.map(|dir| mirror_file_map(&dir).into_keys().collect());
+                (in_vault, in_mirror)
+            })
+            .await
+            .map_err(|e| format!("folder listing panicked: {}", e))?
+        };
+
+        if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
+            let entries: Vec<(String, Option<String>)> = listed.iter().map(|id| (id.clone(), None)).collect();
+            let ledger_path = crate::graph_ledger::ledger_path(
+                &crate::header_cache::sidecar_dir(&ctx.archive_ctx.root, account_id, &mailbox_path),
+                true,
+            );
+            let (ledger_root, ledger_account, ledger_mailbox) = (ctx.archive_ctx.root.clone(), account_id.clone(), mailbox_path.clone());
+            let local = local_uids.clone();
+            // Allocation under the vault gate, on a blocking thread, never
+            // under `with_ledger_lock` (the Graph runner's rule).
+            let gate = Arc::clone(&ctx.archive_ctx.gate);
+            let plan: Result<Vec<(usize, u32)>, String> = tokio::task::spawn_blocking(move || {
+                let mut planned: Result<Vec<(usize, u32)>, String> = Ok(Vec::new());
+                gate(&mut || {
+                    planned = crate::graph_ledger::plan_fetch_in(&ledger_path, &ledger_root, &ledger_account, &ledger_mailbox, &entries, &local);
+                    Ok(())
+                })?;
+                planned
+            })
+            .await
+            .map_err(|e| format!("jmap ledger panicked: {}", e))?;
+
+            match plan {
+                Err(e) => {
+                    warn!("backup(jmap): {} not backed up: {}", mailbox_path, e);
+                    total_errors += 1;
+                    refused.get_or_insert((folder_idx, format!("{} was not backed up: {}", mailbox_path, e)));
+                }
+                Ok(plan) => {
+                    let wanted: Vec<String> = plan.iter().map(|(idx, _)| listed[*idx].clone()).collect();
+                    let got = client.get_emails(&wanted, &["id", "blobId", "keywords", "threadId"]).await.map_err(|e| e.to_string())?;
+                    let by_id: std::collections::HashMap<String, serde_json::Value> =
+                        got.list.into_iter().filter_map(|e| e["id"].as_str().map(str::to_string).map(|id| (id, e))).collect();
+                    for (idx, uid) in plan {
+                        if ctx.cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        // Gone since the listing: nothing left to keep.
+                        let Some(email) = by_id.get(&listed[idx]) else { continue };
+                        let Some(blob_id) = email["blobId"].as_str() else { continue };
+                        match client.download(blob_id).await {
+                            Ok(raw_bytes) => {
+                                let mirror_to = match copies_to_write(uid, &in_vault, in_mirror.as_ref()) {
+                                    CopiesToWrite::Nothing => continue,
+                                    CopiesToWrite::Vault => None,
+                                    CopiesToWrite::VaultAndMirror => mirror_dir.clone(),
+                                };
+                                let ids = crate::jmap_store::record::ServerIds {
+                                    email_id: listed[idx].clone(),
+                                    blob_id: blob_id.to_string(),
+                                    thread_id: email["threadId"].as_str().map(str::to_string),
+                                };
+                                let mirror_write = write_backup_copy(&ctx, &mailbox_path, uid, jmap_file_flags(email), raw_bytes, ids, mirror_to).await?;
+                                in_vault.insert(uid);
+                                match mirror_write {
+                                    Some(Ok(())) => {
+                                        if let Some(mirrored) = in_mirror.as_mut() {
+                                            mirrored.insert(uid);
+                                        }
+                                    }
+                                    Some(Err(e)) => {
+                                        warn!("backup(jmap): {}", e);
+                                        total_ext_failures += 1;
+                                    }
+                                    None => {}
+                                }
+                                total_backed_up += 1;
+                            }
+                            Err(e) => {
+                                warn!("backup(jmap): failed to fetch email {} in {}: {}", listed[idx], mailbox_path, e);
+                                total_errors += 1;
+                                last_message_error = Some(e.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // A cancel mid-folder: counting the folder would have the next run
+        // skip what it never fetched.
+        if ctx.cancel.load(Ordering::Relaxed) {
+            warn!(
+                "backup(jmap): cancelled for {} inside {} ({}/{} folders done)",
+                account.email, mailbox_path, completed_folders, total_folders
+            );
+            cancelled = true;
+            break;
+        }
+
+        completed_folders += 1;
+
+        let counters = RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures };
+        (ctx.on_progress)(counters.folder_progress(account_id, mailbox_path, total_folders, completed_folders));
+    }
+
+    // Not one folder could be listed: the run failed, and is retried as one.
+    if unlisted > 0 && unlisted == total_folders.saturating_sub(ctx.skip_folders) {
+        return Err(first_unlisted.map(|(_, why)| why).unwrap_or_default());
+    }
+
+    // One terminal frame on every path out of the loop, sharing its values
+    // with the result (the Graph runner's rule, checkpoint clamped alike).
+    let checkpoint = unlisted_checkpoint(graph_completed_folders_checkpoint(completed_folders, refused.as_ref(), cancelled), first_unlisted.as_ref());
+    let error_message = refused
+        .as_ref()
+        .map(|(_, why)| why.clone())
+        .or_else(|| partial_error_message(total_errors, total_backed_up, last_message_error.as_deref()));
+    (ctx.on_progress)(terminal_backup_progress(
+        account_id,
+        cancelled,
+        total_folders,
+        checkpoint,
+        total_backed_up,
+        total_errors,
+        total_ext_failures,
+        error_message.clone(),
+    ));
+
+    let duration = start.elapsed().as_secs_f64();
+    info!(
+        "backup(jmap): {} for {}: {} emails backed up, {} errors, {:.1}s (folders: {}/{})",
+        if cancelled { "cancelled" } else { "completed" },
+        account.email,
+        total_backed_up,
+        total_errors,
+        duration,
+        completed_folders,
+        total_folders
+    );
+
+    Ok(RunCounters { backed_up: total_backed_up, errors: total_errors, ext_failures: total_ext_failures }
+        .into_result(duration, cancelled, error_message, checkpoint))
+}
+
 // ── Backup status comparison ─────────────────────────────────────────────────
 //
 // Ported from `backup.rs:59-461` (`FolderBackupStatus`/`AccountBackupStatus`,
@@ -1218,9 +1766,9 @@ fn graph_completed_folders_checkpoint(completed_folders: usize, refused: Option<
 // `build_folder_status`), minus the bookmark resolution and app-handle
 // plumbing — see the module doc's "What did NOT move here" note.
 // `scan_local_uids` did not port as its own function: it was a one-line
-// `scan_cur_uids(&maildir_cur_path(...)?)` wrapper, and `crate::vault_files::
-// cur_path` + `scan_cur_uids` (both already in this file) inline the same
-// thing at each call site below without an extra indirection.
+// wrapper of `scan_cur_uids` over the app's Maildir folder path, and each call
+// site below inlines the same thing (the store's mailbox directory, then
+// `scan_cur_uids`) without an extra indirection.
 
 #[derive(Serialize, Clone)]
 pub struct FolderBackupStatus {
@@ -1272,27 +1820,24 @@ async fn build_folder_status(
     mirror_root: Option<&Path>,
     email: &str,
     children: Vec<FolderBackupStatus>,
-) -> FolderBackupStatus {
+) -> Result<FolderBackupStatus, String> {
     let (app_count, external_count) = {
-        let vault_cur_dir = crate::vault_files::cur_path(vault_root, account_id, path);
+        let vault_cur_dir = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(vault_root, account_id, path));
         let mirror_root = mirror_root.map(|p| p.to_path_buf());
         let email = email.to_string();
         let path_owned = path.to_string();
         tokio::task::spawn_blocking(move || {
             let app_count = scan_cur_uids(&vault_cur_dir).unwrap_or_default().len();
             let external_count = match mirror_root {
-                Some(root) => scan_external_uids(&root, &email, &path_owned).len(),
+                Some(root) => scan_external_uids(&root, &email, &path_owned)?.len(),
                 None => 0,
             };
-            (app_count, external_count)
+            Ok::<_, String>((app_count, external_count))
         })
         .await
-        .unwrap_or_else(|e| {
-            warn!("build_folder_status: folder scan panicked: {}", e);
-            (0, 0)
-        })
+        .map_err(|e| format!("folder scan panicked: {e}"))??
     };
-    FolderBackupStatus {
+    Ok(FolderBackupStatus {
         path: path.to_string(),
         name: name.to_string(),
         server_count,
@@ -1301,7 +1846,7 @@ async fn build_folder_status(
         children,
         folder_alias: path.to_string(),
         local_count_alias: app_count,
-    }
+    })
 }
 
 /// IMAP backup status with folder hierarchy. Ported from `backup.rs:366-470`.
@@ -1379,28 +1924,32 @@ async fn get_imap_backup_status(
                 continue;
             }
 
-            let server_uids = {
-                let mut guard = pool.get_background(account).await?;
-                let r = imap::bounded(
-                    &format!("UID SEARCH {}", mbox.path),
-                    60,
-                    imap::search_all_uids(&mut guard.session, &mbox.path, false),
-                )
-                .await;
-                // A failed command can leave unread bytes on the session — never re-pool it.
-                match &r {
-                    Ok(_) => pool.return_background(account, guard).await,
-                    Err(_) => pool.discard(account, guard).await,
-                }
-                r.unwrap_or_default()
-            };
-            let sc = server_uids.len();
+            // The count the SELECT answers with: listing every message to count
+            // them took longer than its bound on a 100k-message All Mail.
+            let sc = pool
+                .run_read(account, false, |mut session| {
+                    let path = mbox.path.clone();
+                    async move {
+                        let what = format!("SELECT {path}");
+                        match imap::bounded(&what, 60, imap::check_mailbox_status(&mut session, &path, false)).await {
+                            Ok((exists, ..)) => Ok((exists as usize, session, Some(path))),
+                            // The server's own answer: nothing there to back up.
+                            Err(e) if imap::select_refused(&e, &path) => Ok((0, session, None)),
+                            Err(e) => Err(e),
+                        }
+                    }
+                })
+                .await
+                .map_err(|e| {
+                    warn!("backup status: {}: {}", mbox.path, e);
+                    format!("errors.backupFolderUnreadable: {}", mbox.path)
+                })?;
 
             let status = build_folder_status(
                 &mbox.path, &mbox.name, sc,
                 vault_root, account_id, mirror_root, &account.email,
                 children,
-            ).await;
+            ).await?;
 
             *total_server += sc;
             *total_app += status.app_count;
@@ -1470,10 +2019,10 @@ async fn get_graph_backup_status(
             for gf in &graph_folders {
                 let mailbox_path = gf.storage_key.clone();
                 let sc = gf.total_item_count.max(0) as usize;
-                let cur_dir = crate::vault_files::cur_path(&vault_root, &account_id, &mailbox_path);
+                let cur_dir = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(&vault_root, &account_id, &mailbox_path));
                 let app_count = scan_cur_uids(&cur_dir).unwrap_or_default().len();
                 let ext_count = match mirror_root.as_deref() {
-                    Some(root) => scan_external_uids(root, &email, &mailbox_path).len(),
+                    Some(root) => scan_external_uids(root, &email, &mailbox_path)?.len(),
                     None => 0,
                 };
 
@@ -1494,10 +2043,10 @@ async fn get_graph_backup_status(
                     });
                 }
             }
-            (folders, total_server, total_app, total_external)
+            Ok::<_, String>((folders, total_server, total_app, total_external))
         })
         .await
-        .map_err(|e| format!("graph folder scan panicked: {}", e))?
+        .map_err(|e| format!("graph folder scan panicked: {}", e))??
     };
 
     let external_available = mirror_root.is_some();
@@ -1509,6 +2058,70 @@ async fn get_graph_backup_status(
         total_app,
         total_external,
         external_available,
+        external_status: None,
+        external_error: None,
+    })
+}
+
+/// JMAP backup status: each mailbox's `totalEmails`, flat and by path
+/// (`mailbox_tree`), against the vault and mirror counts.
+async fn get_jmap_backup_status(
+    account_id: &str,
+    account: &ImapConfig,
+    vault_root: &Path,
+    mirror_root: Option<&Path>,
+) -> Result<AccountBackupStatus, String> {
+    let client = jmap_backup_client(account).await?;
+    let (list, _) = client.mailboxes().await.map_err(|e| e.to_string())?;
+    let (infos, mailbox_ids) = crate::jmap::mailbox_map::mailbox_tree(&list);
+    let counts: std::collections::HashMap<String, usize> = list.iter().map(|m| (m.id.clone(), m.total_emails as usize)).collect();
+    let email = account.email.clone();
+
+    // Every read_dir on the blocking pool, as the Graph status does.
+    let (folders, total_server, total_app, total_external) = {
+        let vault_root = vault_root.to_path_buf();
+        let account_id = account_id.to_string();
+        let mirror_root = mirror_root.map(|p| p.to_path_buf());
+        tokio::task::spawn_blocking(move || {
+            let mut folders = Vec::new();
+            let (mut total_server, mut total_app, mut total_external) = (0usize, 0usize, 0usize);
+            for info in &infos {
+                let sc = mailbox_ids.get(&info.path).and_then(|id| counts.get(id)).copied().unwrap_or(0);
+                let cur_dir = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(&vault_root, &account_id, &info.path));
+                let app_count = scan_cur_uids(&cur_dir).unwrap_or_default().len();
+                let ext_count = match mirror_root.as_deref() {
+                    Some(root) => scan_external_uids(root, &email, &info.path)?.len(),
+                    None => 0,
+                };
+                total_server += sc;
+                total_app += app_count;
+                total_external += ext_count;
+                if sc > 0 || app_count > 0 || ext_count > 0 {
+                    folders.push(FolderBackupStatus {
+                        path: info.path.clone(),
+                        name: info.name.clone(),
+                        server_count: sc,
+                        app_count,
+                        external_count: ext_count,
+                        children: vec![],
+                        folder_alias: info.path.clone(),
+                        local_count_alias: app_count,
+                    });
+                }
+            }
+            Ok::<_, String>((folders, total_server, total_app, total_external))
+        })
+        .await
+        .map_err(|e| format!("jmap folder scan panicked: {}", e))??
+    };
+
+    Ok(AccountBackupStatus {
+        folders,
+        total_server,
+        total_local: total_app,
+        total_app,
+        total_external,
+        external_available: mirror_root.is_some(),
         external_status: None,
         external_error: None,
     })
@@ -1531,10 +2144,12 @@ pub async fn get_backup_status(
     external_status: Option<String>,
     external_error: Option<String>,
 ) -> Result<AccountBackupStatus, String> {
-    let mut status = if account.oauth2_transport.as_deref() == Some("graph") {
-        get_graph_backup_status(account_id, account, vault_root, mirror_root).await?
-    } else {
-        net_activity::with_purpose("backup", get_imap_backup_status(pool, account_id, account, vault_root, mirror_root)).await?
+    let mut status = match account.transport() {
+        crate::imap::Transport::Jmap => get_jmap_backup_status(account_id, account, vault_root, mirror_root).await?,
+        crate::imap::Transport::Graph => get_graph_backup_status(account_id, account, vault_root, mirror_root).await?,
+        crate::imap::Transport::Imap => {
+            net_activity::with_purpose("backup", get_imap_backup_status(pool, account_id, account, vault_root, mirror_root)).await?
+        }
     };
 
     status.external_status = external_status;
@@ -1555,22 +2170,23 @@ pub async fn get_backup_status(
 /// copy off a slow external drive must not block the folder's reads), so a
 /// restore into the vault is not recorded row by row: the folder is
 /// invalidated once, which needs no lock, and its next read lists it again.
-fn vault_uids_after_presync(
+fn vault_uids_after_presync_at(
     reg: &VaultRegistry,
     account_id: &str,
     mailbox: &str,
     vault_cur_dir: &Path,
+    mirror_root: Option<&Path>,
     mirror_dir: Option<&Path>,
 ) -> Result<HashSet<u32>, String> {
-    if let Some(mirror_dir) = mirror_dir {
+    if let (Some(root), Some(mirror_dir)) = (mirror_root, mirror_dir) {
         // An old import the vault moved out of the server's uid range is
         // still at U in the backup folder, and the copy by uid below would
         // bring it straight back: the vault's ledger goes to both sides first.
         let replayed = match (vault_cur_dir.parent(), mirror_dir.parent()) {
-            (Some(vault), Some(mirror)) => crate::import_rehome::replay(vault, mirror),
+            (Some(vault), Some(mirror)) => crate::import_rehome::replay_at(vault, root, mirror),
             _ => false,
         };
-        let (synced, vault_touched) = sync_locations(vault_cur_dir, mirror_dir);
+        let (synced, vault_touched) = sync_locations_at(root, vault_cur_dir, mirror_dir);
         if replayed || vault_touched {
             reg.invalidate(account_id, mailbox);
         }
@@ -1581,30 +2197,44 @@ fn vault_uids_after_presync(
     scan_cur_uids(vault_cur_dir)
 }
 
+/// The pre-sync of one folder with its backup folder (`replay`, then the
+/// copy both ways), for a caller that re-files the folder next: a Graph/IMAP
+/// switch (`transport_switch`) must see the uids only the mirror still holds,
+/// or the mirror copies them back under the old numbering afterwards.
+pub fn presync_folder(reg: &VaultRegistry, root: &Path, account_id: &str, email: &str, mailbox: &str, mirror_root: &Path) -> Result<(), String> {
+    let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(root, account_id, mailbox));
+    let mirror = crate::maildir::mirror_cur(mirror_root, email, mailbox)?;
+    vault_uids_after_presync_at(reg, account_id, mailbox, &cur, Some(mirror_root), Some(&mirror)).map(|_| ())
+}
+
+/// The folder's rehome ledger replayed onto its backup folder now, rather
+/// than at the next backup run's pre-sync.
+pub fn replay_folder(root: &Path, account_id: &str, email: &str, mailbox: &str, mirror_root: &Path) -> Result<(), String> {
+    let mirror = crate::maildir::mirror_cur(mirror_root, email, mailbox)?;
+    if let Some(mirror_mailbox) = mirror.parent() {
+        crate::import_rehome::replay_at(&crate::message_store::mailbox_dir(root, account_id, mailbox), mirror_root, mirror_mailbox);
+    }
+    Ok(())
+}
+
+/// Every uid a file in the vault's Maildir message directory `cur_dir`
+/// carries, by the mirror's loose rule (`message_store::loose_uids_in`).
 fn scan_cur_uids(cur_dir: &Path) -> Result<HashSet<u32>, String> {
-    if !cur_dir.exists() {
-        return Ok(HashSet::new());
-    }
-
-    let mut uids = HashSet::new();
-    let entries = std::fs::read_dir(cur_dir).map_err(|e| format!("Failed to read Maildir cur dir: {}", e))?;
-
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        // Filename format: "<uid>:<flags>.eml" or "<uid>.eml" or "<uid>_<flags>.eml"
-        if let Some(uid) = crate::maildir::mirror_filename_uid(&name) {
-            uids.insert(uid);
-        }
-    }
-
-    Ok(uids)
+    crate::message_store::loose_uids_in(cur_dir)
 }
 
 /// Which uids of `<email>/<mailbox>` are present in an external backup
 /// directory. Ported from `backup.rs:143-153`.
-fn scan_external_uids(backup_path: &Path, email: &str, mailbox: &str) -> HashSet<u32> {
-    let cur_dir = backup_path.join(email).join(mailbox).join("cur");
-    crate::maildir::mirror_file_map(&cur_dir).into_keys().collect()
+fn scan_external_uids(backup_path: &Path, email: &str, mailbox: &str) -> Result<HashSet<u32>, String> {
+    let cur_dir = crate::maildir::mirror_cur(backup_path, email, mailbox)?;
+    if !backup_path.is_dir() {
+        return Err("errors.E_ABD_NO_BACKUP_DRIVE".to_string());
+    }
+    match crate::message_store::mirror_uids_in(&cur_dir) {
+        Ok(uids) => Ok(uids),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && backup_path.is_dir() => Ok(HashSet::new()),
+        Err(_) => Err("errors.E_ABD_NO_BACKUP_DRIVE".to_string()),
+    }
 }
 
 /// Which uids of `<email>/<mailbox>` are present in the external mirror.
@@ -1621,7 +2251,7 @@ fn scan_external_uids(backup_path: &Path, email: &str, mailbox: &str) -> HashSet
 /// the module doc's Global Constraint note.
 pub fn scan_uids(mirror_root: Option<&Path>, email: &str, mailbox: &str) -> Option<Vec<u32>> {
     let root = mirror_root?;
-    Some(scan_external_uids(root, email, mailbox).into_iter().collect())
+    Some(scan_external_uids(root, email, mailbox).ok()?.into_iter().collect())
 }
 
 /// Sync files between the vault Maildir and the backup location (bidirectional).
@@ -1634,103 +2264,92 @@ pub fn scan_uids(mirror_root: Option<&Path>, email: &str, mailbox: &str) -> Opti
 ///   re-imports a message the generation repair already set aside.
 /// Returns total files synced, and whether any copy INTO the vault was
 /// attempted (the caller's vault registry then lists the folder again).
-fn sync_locations(vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
-    use crate::maildir::{mirror_filename_uid, uid_file_map};
+fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
     use std::fs;
     let mut vault_touched = false;
 
     // Ensure both dirs exist; if backup dir can't be created (disconnected drive), skip
     let _ = fs::create_dir_all(vault_cur_dir);
-    if fs::create_dir_all(backup_dir).is_err() {
+    if crate::mirror_mutation::mutate_at(root, backup_dir, |dir| fs::create_dir_all(dir).map_err(|e| e.to_string())).is_err() {
         return (0, false); // Backup location not available — skip sync, backup to the vault only
     }
 
-    let mut synced = copy_to_backup(vault_cur_dir, backup_dir, &mut |_| true);
+    let mut synced = copy_to_backup_at(root, vault_cur_dir, backup_dir, &mut |_| true);
 
     // Backup → Vault: copy backup .eml files that don't exist in the vault,
     // restoring flags from the backup filename (legacy `<uid>.eml` has none).
-    let mut in_vault: HashSet<u32> = uid_file_map(vault_cur_dir).into_keys().collect();
+    let mut in_vault: HashSet<u32> = crate::message_store::raw_paths_in(vault_cur_dir).into_keys().collect();
     let mut orphaned_ids: Option<HashSet<String>> = None;
-    if let Ok(entries) = fs::read_dir(backup_dir) {
-        for entry in entries.flatten() {
-            if entry.path().is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".eml") {
-                continue;
-            }
-            let Some(uid) = mirror_filename_uid(&name) else { continue };
-            if in_vault.contains(&uid) {
-                continue;
-            }
-            // The mirror is keyed by uid and carries no generation of its own, so
-            // a uid it holds is only as good as the generation that wrote it.
-            // `orphaned/` is the one local record of which messages this
-            // generation does NOT have — see orphaned_message_ids.
-            let ids = orphaned_ids.get_or_insert_with(|| orphaned_message_ids(vault_cur_dir));
-            if !ids.is_empty() {
-                if let Some(id) = crate::maildir::read_message_id(&entry.path()) {
-                    if ids.contains(&id) {
-                        warn!("backup: not restoring {} — the generation repair set this message aside", name);
-                        continue;
-                    }
+    for (uid, name, path) in crate::maildir::mirror_files(backup_dir) {
+        if path.is_dir() {
+            continue;
+        }
+        if !name.ends_with(".eml") {
+            continue;
+        }
+        if in_vault.contains(&uid) {
+            continue;
+        }
+        // The mirror is keyed by uid and carries no generation of its own, so
+        // a uid it holds is only as good as the generation that wrote it.
+        // `orphaned/` is the one local record of which messages this
+        // generation does NOT have — see orphaned_message_ids.
+        let ids = orphaned_ids.get_or_insert_with(|| orphaned_message_ids(vault_cur_dir));
+        if !ids.is_empty() {
+            if let Some(id) = crate::maildir::read_message_id(&path) {
+                if ids.contains(&id) {
+                    warn!("backup: not restoring {} — the generation repair set this message aside", name);
+                    continue;
                 }
             }
-            let mut flags = crate::vault_eml::parse_flags_from_filename(&name);
-            flags.push("archived".to_string());
-            let dst = vault_cur_dir.join(crate::vault_files::build_maildir_filename(uid, &flags));
-            // Even a failed copy can leave a partial file behind.
-            vault_touched = true;
-            if fs::copy(entry.path(), &dst).is_ok() {
-                synced += 1;
-                in_vault.insert(uid);
-            }
+        }
+        let mut flags = crate::maildir::mirror_flags(&name);
+        flags.push("archived".to_string());
+        // Even a failed copy can leave a partial file behind.
+        vault_touched = true;
+        if crate::message_store::copy_in(vault_cur_dir, uid, &flags, &path).is_ok() {
+            synced += 1;
+            in_vault.insert(uid);
         }
     }
 
     (synced, vault_touched)
 }
 
+#[cfg(test)]
+fn sync_locations(vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
+    // Test fixtures explicitly create their own mirror root.
+    std::fs::create_dir_all(backup_dir).unwrap();
+    sync_locations_at(backup_dir, vault_cur_dir, backup_dir)
+}
+
 /// Vault → backup, the first half of `sync_locations`: copies every vault file
 /// whose uid the backup does not hold, keeping the Maildir name so the flag
 /// suffix travels with the message. `keep_going` is asked before each copy,
 /// with the count so far. Returns how many files were copied.
-fn copy_to_backup(vault_cur_dir: &Path, backup_dir: &Path, keep_going: &mut dyn FnMut(usize) -> bool) -> usize {
-    use crate::maildir::{mirror_file_map, mirror_filename_uid};
-    use std::fs;
+fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_going: &mut dyn FnMut(usize) -> bool) -> usize {
+    let Ok(handle) = crate::mirror_mutation::MirrorRoot::resolve(root) else { return 0 };
+    let Ok(backup_dir) = handle.rebase(root, backup_dir) else { return 0 };
     let mut copied = 0;
-
-    // One listing per side instead of rescanning the other side per file,
-    // which on the external drive was n²/2 directory entries every backup. A
-    // copy counts in the set, as the rescan used to find the file it had just
-    // written. Each side keeps its own uid rule.
-    // ponytail: a writer landing the same uid mid-sync can leave it twice under
-    // two flag names; the rescan had that race too, only narrower.
-    let mut in_backup: HashSet<u32> = mirror_file_map(backup_dir).into_keys().collect();
-
-    if let Ok(entries) = fs::read_dir(vault_cur_dir) {
-        for entry in entries.flatten() {
-            if entry.path().is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            let Some(uid) = mirror_filename_uid(&name) else { continue };
-            if in_backup.contains(&uid) {
-                continue;
-            }
-            if !keep_going(copied) {
-                break;
-            }
-            let dst_name = if name.ends_with(".eml") { name.clone() } else { format!("{}.eml", name) };
-            if fs::copy(entry.path(), backup_dir.join(&dst_name)).is_ok() {
-                copied += 1;
-                in_backup.insert(uid);
-            }
-        }
+    let mut listing = MirrorListing::new();
+    for (uid, name, path) in crate::message_store::mirror_sources_in(vault_cur_dir) {
+        if !keep_going(copied) { break; }
+        // Recheck current UID presence inside exclusion, including flag renames.
+        let wrote = handle.mutate_versioned(|_, revision| {
+            listing.ensure_current(&handle, &backup_dir, revision);
+            if listing.contains(uid) { return false; }
+            if std::fs::create_dir_all(&backup_dir).is_err() { return false; }
+            let name = if name.ends_with(".eml") { name } else { format!("{name}.eml") };
+            let dst = backup_dir.join(name);
+            if std::fs::copy(&path, &dst).is_ok() {
+                listing.files.insert(uid, dst); true
+            } else { false }
+        });
+        copied += usize::from(wrote.unwrap_or(false));
     }
     copied
 }
+
 
 /// The mirror folder of a vault-only folder (`local_folder`): its directory
 /// plus the marker's creation stamp. A folder deleted and then imported again
@@ -1776,8 +2395,9 @@ fn mirror_local_folders(ctx: &BackupRunContext) {
         if cancelled() {
             return;
         }
-        let cur = account_dir.join(&dir).join("cur");
-        if !cur.is_dir() {
+        let cur = crate::message_store::maildir_messages_dir(&account_dir.join(&dir));
+        // A folder holding JMAP records only has mail too.
+        if !matches!(crate::message_store::has_message_dir(&account_dir.join(&dir)), Ok(true)) {
             continue;
         }
         let frame = || BackupProgress {
@@ -1801,12 +2421,14 @@ fn mirror_local_folders(ctx: &BackupRunContext) {
             resume_after_ms: None,
         };
         (ctx.on_progress)(frame());
-        let backup_dir = Path::new(mirror_root).join(&ctx.account.email).join(local_mirror_name(&dir, &marker)).join("cur");
-        if let Err(e) = std::fs::create_dir_all(&backup_dir) {
-            warn!("backup: local folder {} not mirrored, {:?} cannot be made: {}", dir, backup_dir, e);
-            continue;
-        }
-        let copied = copy_to_backup(&cur, &backup_dir, &mut |done| {
+        let backup_dir = match crate::maildir::mirror_cur(Path::new(mirror_root), &ctx.account.email, &local_mirror_name(&dir, &marker)) {
+            Ok(dir) => dir,
+            Err(e) => {
+                warn!("backup: local mirror refused: {}", e);
+                continue;
+            }
+        };
+        let copied = copy_to_backup_at(Path::new(mirror_root), &cur, &backup_dir, &mut |done| {
             if done > 0 && done % PROGRESS_EVERY == 0 {
                 (ctx.on_progress)(frame());
             }
@@ -1820,10 +2442,67 @@ fn mirror_local_folders(ctx: &BackupRunContext) {
 
 /// `mirror_local_folders` off the runtime workers: directory listings and file
 /// copies on whatever drive the vault and the backup are on.
+/// What every runner does before it lists a folder. Drain BEFORE any
+/// mirroring work: a run that copies first would put back the very files the
+/// queue is about to delete. The contacts copy is IMAP's and Graph's only
+/// (`mirror_contacts`): the JMAP runner has none.
+async fn backup_prelude(ctx: &BackupRunContext, mirror_contacts: bool) -> Result<(), String> {
+    if ctx.mirror_root.is_some() {
+        drain_purge_queue_blocking(ctx).await?;
+    }
+    mirror_local_folders_blocking(ctx).await;
+    if mirror_contacts {
+        mirror_contacts_blocking(ctx).await;
+    }
+    Ok(())
+}
+
 async fn mirror_local_folders_blocking(ctx: &BackupRunContext) {
     let ctx = ctx.clone();
     if let Err(e) = tokio::task::spawn_blocking(move || mirror_local_folders(&ctx)).await {
         warn!("backup: the local folder pass panicked: {}", e);
+    }
+}
+
+/// `mirror_contacts` off the runtime workers, for the vault and the backup drive.
+async fn mirror_contacts_blocking(ctx: &BackupRunContext) {
+    let Some(mirror_root) = ctx.mirror_root.clone() else { return };
+    let (root, gate) = (ctx.archive_ctx.root.clone(), Arc::clone(&ctx.archive_ctx.gate));
+    let done = tokio::task::spawn_blocking(move || mirror_contacts(&root, Path::new(&mirror_root), &gate)).await;
+    match done {
+        Ok(Err(e)) => warn!("backup: the contacts copy failed: {}", e),
+        Err(e) => warn!("backup: the contacts pass panicked: {}", e),
+        Ok(Ok(())) => {}
+    }
+}
+
+/// The contacts safety copy (`Contacts/contacts.vcf`, written by the daemon's
+/// people snapshot) rides along with the mail. Vault to backup whenever the
+/// bytes differ: custody is the truth, so the vault copy always wins. Backup to
+/// vault only when the vault has no copy at all (a restored or fresh vault);
+/// that write runs under the vault gate like every other vault write.
+fn mirror_contacts(vault_root: &Path, mirror_root: &Path, gate: &crate::archive::ArchiveGate) -> Result<(), String> {
+    if !mirror_root.is_dir() { return Err("Backup folder unavailable".into()); }
+    let rel = Path::new("Contacts").join("contacts.vcf");
+    let (vault, mirror) = (vault_root.join(&rel), mirror_root.join(&rel));
+    let put = |dst: &Path, bytes: &[u8]| -> Result<(), String> {
+        if let Some(dir) = dst.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        write_durable(dst, bytes).map_err(|e| e.to_string())
+    };
+    match std::fs::read(&vault) {
+        Ok(bytes) => {
+            if std::fs::read(&mirror).map_or(true, |held| held != bytes) {
+                put(&mirror, &bytes)?;
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match std::fs::read(&mirror) {
+            Ok(bytes) => gate(&mut || put(&vault, &bytes)),
+            Err(_) => Ok(()),
+        },
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -1929,49 +2608,46 @@ fn flatten_mailboxes(mailboxes: &[imap::MailboxInfo]) -> Vec<&imap::MailboxInfo>
 // and `purge_uids` (the full `backup_purge_uids` decision: purge now vs queue
 // for later vs no-op when nothing is configured) below `purge_backup_files`.
 
+#[cfg(test)]
 fn read_purge_queue(data_dir: &Path) -> std::collections::BTreeMap<String, Vec<u32>> {
     // A store that will not open must not brick delete-everywhere; start over
     // rather than error, the same thing the JSON reader did with a corrupt file.
     crate::app_db::with(data_dir, |conn| Ok(crate::app_db::ops::purge_read(conn))).unwrap_or_default()
 }
 
+#[cfg(test)]
 fn write_purge_queue(data_dir: &Path, q: &std::collections::BTreeMap<String, Vec<u32>>) -> Result<(), String> {
     crate::app_db::with(data_dir, |conn| crate::app_db::ops::purge_write(conn, q))
 }
 
 /// Delete every mirror file under `<root>/<email>/<mailbox>/cur/` whose uid is
 /// in `uids`. Returns how many files were removed.
-fn purge_backup_files(root: &Path, email: &str, mailbox: &str, uids: &HashSet<u32>) -> usize {
-    let cur = root.join(email).join(mailbox).join("cur");
-    if !cur.exists() {
-        return 0;
-    }
-    let mut removed = 0usize;
-    if let Ok(entries) = std::fs::read_dir(&cur) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            match crate::maildir::mirror_filename_uid(&name) {
-                Some(uid) if uids.contains(&uid) => {}
-                _ => continue,
+fn purge_backup_files(root: &Path, email: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<usize, String> {
+    let handle = crate::mirror_mutation::MirrorRoot::resolve(root)?;
+    let cur = crate::maildir::mirror_cur(handle.path(), email, mailbox)?;
+    let wanted = uids.iter().copied().collect::<Vec<_>>();
+    let mut removed = 0;
+    for chunk in wanted.chunks(100) {
+        handle.mutate(|_| {
+            for (uid, _, path) in crate::maildir::mirror_files(&cur) {
+                if !chunk.contains(&uid) { continue; }
+                match std::fs::remove_file(&path) {
+                    Ok(()) => removed += 1,
+                    Err(e) => warn!("backup purge: failed to remove {:?}: {}", path, e),
+                }
             }
-            match std::fs::remove_file(entry.path()) {
-                Ok(()) => removed += 1,
-                Err(e) => warn!("backup purge: failed to remove {:?}: {}", entry.path(), e),
-            }
-        }
+            Ok(())
+        })?;
     }
-    removed
+    Ok(removed)
 }
 
 /// Queue `uids` of `<email>/<mailbox>` for purge next time the mirror is
 /// reachable. Ported from `backup.rs:214-226`.
 fn queue_purge(data_dir: &Path, email: &str, mailbox: &str, uids: &[u32]) -> Result<(), String> {
-    let mut q = read_purge_queue(data_dir);
-    let entry = q.entry(format!("{}|{}", email, mailbox)).or_default();
-    entry.extend_from_slice(uids);
-    entry.sort_unstable();
-    entry.dedup();
-    write_purge_queue(data_dir, &q)
+    crate::maildir::mirror_cur(Path::new("."), email, mailbox)?;
+    crate::app_db::with(data_dir, |conn| crate::app_db::ops::purge_append_legacy(conn,
+        &std::collections::BTreeMap::from([(format!("{}|{}",email,mailbox),uids.to_vec())])))
 }
 
 /// What `purge_uids` did: files removed now, or uids queued for the next
@@ -2002,6 +2678,9 @@ pub fn purge_uids(
     mailbox: &str,
     uids: &[u32],
 ) -> Result<PurgeOutcome, String> {
+    if mirror_root.is_some() || external_status.unwrap_or("not_configured") != "not_configured" {
+        crate::maildir::mirror_cur(mirror_root.unwrap_or_else(|| Path::new(".")), email, mailbox)?;
+    }
     if uids.is_empty() {
         return Ok(PurgeOutcome { removed: 0, queued: 0 });
     }
@@ -2016,43 +2695,149 @@ pub fn purge_uids(
     };
 
     let uid_set: HashSet<u32> = uids.iter().copied().collect();
-    let removed = purge_backup_files(root, email, mailbox, &uid_set);
+    let removed = purge_backup_files(root, email, mailbox, &uid_set)?;
     info!("backup purge: removed {} mirror files for {}/{}", removed, email, mailbox);
     Ok(PurgeOutcome { removed, queued: 0 })
 }
 
-/// Apply every queued purge against a now-reachable backup root.
-/// Entries are dropped as they are applied; anything left in the map stays
-/// queued for the next run.
-fn drain_purge_queue(data_dir: &Path, root: &Path) -> usize {
-    let q = read_purge_queue(data_dir);
-    if q.is_empty() {
-        return 0;
-    }
-    let mut removed_total = 0usize;
-    let mut leftover: std::collections::BTreeMap<String, Vec<u32>> = Default::default();
+/// Native protected purge outcomes are per target. Queued means a durable
+/// protected offline obligation; an online partial failure stays unresolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MirrorPurgeIssue {
+    MissingProof, InvalidProof, Conflict, Unavailable, Listing, Read,
+    Mismatch, Remove, Storage, Acknowledgement,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProvedPurgeOutcome {
+    Removed { files: usize },
+    Queued,
+    Unconfigured,
+    Unresolved { removed: usize, reason: MirrorPurgeIssue },
+}
 
-    for (key, uids) in q {
-        let Some((email, mailbox)) = key.split_once('|') else {
-            continue; // malformed key — drop it, nothing can act on it
+/// One target, fresh complete fallible listing, every same-UID candidate.
+/// Called off runtime workers with no DB/vault/coordinator lock. Native
+/// replacement stays excluded from byte read through actual unlink.
+fn purge_proved_files(root: &Path, proof: &crate::app_db::ops::MirrorPurgeProof) -> (usize, Option<MirrorPurgeIssue>) {
+    let Ok(handle) = crate::mirror_mutation::MirrorRoot::resolve(root) else { return (0,Some(MirrorPurgeIssue::Unavailable)); };
+    let target = proof.target();
+    let result = handle.mutate(|root| {
+        let cur = crate::maildir::mirror_cur(root,&target.email,&target.mailbox)?;
+        // Collect before deleting anything so an incomplete listing cannot
+        // masquerade as confirmed absence or first-entry-only success.
+        let candidates = match crate::maildir::try_mirror_files(&cur) {
+            Ok(entries) => entries,
+            Err(_) => return Ok((0,Some(MirrorPurgeIssue::Listing))),
         };
-        let uid_set: HashSet<u32> = uids.iter().copied().collect();
-        let mirror = root.join(email).join(mailbox).join("cur");
-        if !mirror.exists() {
-            // Folder not mirrored (yet). Keep the entry rather than declare success.
-            leftover.insert(key.clone(), uids);
-            continue;
+        let mut removed = 0;
+        let mut issue = None;
+        for (uid, _, path) in candidates {
+            if uid != target.uid { continue; }
+            let raw = match std::fs::read(&path) {
+                Ok(raw) => raw,
+                Err(_) => { issue.get_or_insert(MirrorPurgeIssue::Read); continue; }
+            };
+            if crate::bulk_worker::bytes_hash(&raw) != proof.sha256() {
+                issue.get_or_insert(MirrorPurgeIssue::Mismatch);
+                continue;
+            }
+            #[cfg(test)]
+            tests::protected_before_unlink();
+            match std::fs::remove_file(&path) {
+                Ok(()) => removed += 1,
+                Err(_) => { issue.get_or_insert(MirrorPurgeIssue::Remove); }
+            }
         }
-        removed_total += purge_backup_files(root, email, mailbox, &uid_set);
-    }
+        Ok((removed,issue))
+    });
+    result.unwrap_or((0,Some(MirrorPurgeIssue::Unavailable)))
+}
 
-    if let Err(e) = write_purge_queue(data_dir, &leftover) {
-        warn!("drain_purge_queue: failed to rewrite queue: {}", e);
+/// Synchronous native capability: callers run the entire call on blocking
+/// execution and hold external access until it returns. Proof comes from an
+/// already native-validated original artifact, never a frontend digest.
+/// Persist before immediate effects so legacy/conflicting obligations refuse
+/// before unlink. No DB lock crosses root resolution, guard waiting or IO.
+pub fn purge_proved(
+    data_dir: &Path, mirror_root: Option<&Path>, external_status: Option<&str>,
+    target: &crate::app_db::ops::MirrorPurgeTarget,
+    proof: Option<&crate::app_db::ops::MirrorPurgeProof>,
+) -> ProvedPurgeOutcome {
+    use crate::app_db::ops::{self,PurgeEnqueue};
+    use ProvedPurgeOutcome::{Unconfigured,Unresolved,Queued,Removed};
+    if mirror_root.is_none() && external_status.unwrap_or("not_configured") == "not_configured" { return Unconfigured; }
+    let Some(proof) = proof else { return Unresolved{removed:0,reason:MirrorPurgeIssue::MissingProof}; };
+    if proof.target() != target { return Unresolved{removed:0,reason:MirrorPurgeIssue::InvalidProof}; }
+    let queued = crate::app_db::with(data_dir, |conn| {
+        if ops::purge_enqueue_proved(conn,proof)? == PurgeEnqueue::Conflict { return Ok(None); }
+        let item = ops::purge_get(conn,target)?;
+        Ok(item.filter(|item| item.proved().as_ref() == Ok(proof)))
+    });
+    let item = match queued {
+        Ok(Some(item)) => item,
+        Ok(None) => return Unresolved{removed:0,reason:MirrorPurgeIssue::Conflict},
+        Err(_) => return Unresolved{removed:0,reason:MirrorPurgeIssue::Storage},
+    };
+    let Some(root) = mirror_root else { return Queued; };
+    let (removed,issue) = purge_proved_files(root,proof);
+    if let Some(reason) = issue { return Unresolved{removed,reason}; }
+    match crate::app_db::with(data_dir, |conn| ops::purge_ack(conn,&item)) {
+        Ok(true) => Removed{files:removed},
+        _ => Unresolved{removed,reason:MirrorPurgeIssue::Acknowledgement},
     }
-    if removed_total > 0 {
-        info!("drain_purge_queue: removed {} queued mirror files", removed_total);
+}
+
+/// Keep queue IO, canonicalization and root-guard waits off runtime workers.
+/// The caller awaits completion before any account mirroring begins.
+async fn drain_purge_queue_blocking(ctx: &BackupRunContext) -> Result<(), String> {
+    let Some(root) = ctx.mirror_root.as_ref().map(PathBuf::from) else { return Ok(()) };
+    let data_dir = ctx.app_dir.clone();
+    let cancel = ctx.cancel.clone();
+    tokio::task::spawn_blocking(move || drain_purge_queue_cancelled(&data_dir, &root, &cancel))
+        .await
+        .map_err(|e| format!("backup purge panicked: {e}"))?;
+    Ok(())
+}
+
+/// Snapshot evidence, release app.db, perform one bounded mirror target,
+/// release root exclusion, then conditionally acknowledge that exact payload.
+fn drain_purge_queue_cancelled(data_dir: &Path, root: &Path, cancel: &AtomicBool) -> usize {
+    use crate::app_db::ops;
+    let items = match crate::app_db::with(data_dir,ops::purge_items) {
+        Ok(items) => items,
+        Err(e) => { warn!("backup purge: queue snapshot failed: {e}"); return 0; }
+    };
+    let mut removed_total = 0;
+    for item in items {
+        if cancel.load(Ordering::Relaxed) { break; }
+        let (removed,complete) = if item.proof_json.is_some() {
+            let Ok(proof) = item.proved() else { continue; };
+            let (removed,issue) = purge_proved_files(root,&proof);
+            (removed,issue.is_none())
+        } else {
+            // Explicit compatibility policy only. Legacy rows never acquire
+            // native proof from today's mirror and never authorize new work.
+            let Some((email,mailbox)) = item.scope.split_once('|') else { continue; };
+            let Ok(cur) = crate::maildir::mirror_cur(root,email,mailbox) else { continue; };
+            if !cur.exists() { continue; }
+            match purge_backup_files(root,email,mailbox,&HashSet::from([item.uid])) {
+                Ok(removed) => (removed,true),
+                Err(_) => continue,
+            }
+        };
+        removed_total += removed;
+        if complete {
+            if let Err(e) = crate::app_db::with(data_dir,|conn| ops::purge_ack(conn,&item)) {
+                warn!("backup purge: item acknowledgement failed: {e}");
+            }
+        }
     }
     removed_total
+}
+
+#[cfg(test)]
+fn drain_purge_queue(data_dir: &Path, root: &Path) -> usize {
+    drain_purge_queue_cancelled(data_dir,root,&AtomicBool::new(false))
 }
 
 // ── On-demand mirror copy ─────────────────────────────────────────────────────
@@ -2085,6 +2870,8 @@ pub struct MirrorListing {
     dir: Option<PathBuf>,
     files: std::collections::HashMap<u32, PathBuf>,
     loads: usize,
+    root: Option<crate::mirror_mutation::MirrorRoot>,
+    revision: Option<u64>,
 }
 
 impl MirrorListing {
@@ -2106,14 +2893,20 @@ impl MirrorListing {
     pub fn invalidate(&mut self) {
         self.dir = None;
         self.files.clear();
+        self.root = None;
+        self.revision = None;
     }
 
-    fn ensure(&mut self, cur_dir: &Path) {
-        if self.dir.as_deref() != Some(cur_dir) {
+    pub(crate) fn ensure_current(&mut self, root: &crate::mirror_mutation::MirrorRoot, cur_dir: &Path, revision: u64) {
+        if self.dir.as_deref() != Some(cur_dir)
+            || !self.root.as_ref().is_some_and(|old| old.same_guard(root))
+            || self.revision != Some(revision) {
             self.files = crate::maildir::mirror_file_map(cur_dir);
             self.dir = Some(cur_dir.to_path_buf());
             self.loads += 1;
+            self.root = Some(root.clone());
         }
+        self.revision = Some(revision.wrapping_add(1));
     }
 }
 
@@ -2165,7 +2958,7 @@ pub fn copy_uids_to_mirror(
 ///   back and compared the same way; a copy that fails the check is removed and
 ///   reported `failed`.
 ///
-/// `Err` only when the mirror root is not there or its folder cannot be made:
+/// `Err` when the names are unsafe, the mirror root is not there, or its folder cannot be made:
 /// the caller treats that as "backup unreachable" for the whole batch. The root
 /// itself is never created, so an unplugged drive cannot be replaced by a folder
 /// on the internal disk.
@@ -2178,15 +2971,15 @@ pub fn copy_uids_to_mirror_listed(
     uids: &[u32],
     listing: &mut MirrorListing,
 ) -> Result<MirrorCopyOutcome, String> {
+    crate::maildir::mirror_cur(mirror_root, email, mailbox)?;
     if uids.is_empty() {
         return Ok(MirrorCopyOutcome::default());
     }
     if !mirror_root.is_dir() {
         return Err("Backup folder unavailable".to_string());
     }
-    let vault_cur = crate::vault_files::cur_path(vault_root, account_id, mailbox);
     let wanted: HashSet<u32> = uids.iter().copied().collect();
-    let sources = vault_sources(&vault_cur, &wanted);
+    let sources = crate::message_store::archived_first_paths(vault_root, account_id, mailbox, &wanted);
     copy_uids_to_mirror_from(vault_root, mirror_root, account_id, email, mailbox, uids, listing, &sources)
 }
 
@@ -2206,18 +2999,51 @@ pub fn copy_uids_to_mirror_from(
     listing: &mut MirrorListing,
     sources: &std::collections::HashMap<u32, PathBuf>,
 ) -> Result<MirrorCopyOutcome, String> {
-    let mut out = MirrorCopyOutcome::default();
-    if uids.is_empty() {
-        return Ok(out);
-    }
-    if !mirror_root.is_dir() {
-        return Err("Backup folder unavailable".to_string());
-    }
-    let mirror_cur = mirror_root.join(email).join(mailbox).join("cur");
-    std::fs::create_dir_all(&mirror_cur).map_err(|e| format!("Backup folder unavailable: {e}"))?;
-    listing.ensure(&mirror_cur);
+    copy_uids_to_mirror_checked(vault_root,mirror_root,account_id,email,mailbox,uids,listing,sources,None)
+}
 
-    let vault_cur = crate::vault_files::cur_path(vault_root, account_id, mailbox);
+/// User bulk copying uses the exact bytes proved by its archive/store result.
+/// Legacy backup callers retain their existing Message-ID/length comparison.
+pub fn copy_uids_to_mirror_proved(
+    vault_root: &Path,
+    mirror_root: &Path,
+    account_id: &str,
+    email: &str,
+    mailbox: &str,
+    uids: &[u32],
+    sources: &std::collections::HashMap<u32, PathBuf>,
+    expected: &std::collections::HashMap<u32, String>,
+) -> Result<MirrorCopyOutcome, String> {
+    copy_uids_to_mirror_checked(
+        vault_root,
+        mirror_root,
+        account_id,
+        email,
+        mailbox,
+        uids,
+        &mut MirrorListing::new(),
+        sources,
+        Some(expected),
+    )
+}
+
+fn copy_uids_to_mirror_checked(
+    vault_root: &Path,
+    mirror_root: &Path,
+    account_id: &str,
+    email: &str,
+    mailbox: &str,
+    uids: &[u32],
+    listing: &mut MirrorListing,
+    sources: &std::collections::HashMap<u32, PathBuf>,
+    expected: Option<&std::collections::HashMap<u32, String>>,
+) -> Result<MirrorCopyOutcome, String> {
+    crate::maildir::mirror_cur(mirror_root, email, mailbox)?;
+    if uids.is_empty() { return Ok(MirrorCopyOutcome::default()); }
+    let handle = crate::mirror_mutation::MirrorRoot::resolve(mirror_root)?;
+    let mirror_cur = crate::maildir::mirror_cur(handle.path(), email, mailbox)?;
+    let mut out = MirrorCopyOutcome::default();
+
     let mut seen: HashSet<u32> = HashSet::new();
     let wanted: Vec<u32> = uids.iter().copied().filter(|u| seen.insert(*u)).collect();
 
@@ -2226,7 +3052,21 @@ pub fn copy_uids_to_mirror_from(
             out.missing.push(uid);
             continue;
         };
-        match copy_one_to_mirror(&vault_cur, uid, src, &mirror_cur, listing) {
+        let result = handle.mutate_versioned(|_, revision| {
+            if std::fs::create_dir_all(&mirror_cur).is_err() { return CopyOne::Failed; }
+            listing.ensure_current(&handle, &mirror_cur, revision);
+            copy_one_to_mirror(
+            vault_root,
+            account_id,
+            mailbox,
+            uid,
+            src,
+            &mirror_cur,
+            listing,
+            expected.and_then(|expected| expected.get(&uid).map(String::as_str)),
+        )
+        }).unwrap_or(CopyOne::Failed);
+        match result {
             CopyOne::Copied => {
                 out.copied.push(uid);
                 out.verified.push(uid);
@@ -2253,30 +3093,6 @@ pub fn copy_uids_to_mirror_from(
     Ok(out)
 }
 
-/// The vault file to copy per wanted uid, from one pass over `cur/`. An archived
-/// copy wins over a working-cache copy of the same uid.
-fn vault_sources(cur_dir: &Path, wanted: &HashSet<u32>) -> std::collections::HashMap<u32, PathBuf> {
-    let mut found: std::collections::HashMap<u32, (PathBuf, bool)> = std::collections::HashMap::new();
-    let Ok(entries) = std::fs::read_dir(cur_dir) else { return Default::default() };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let Some(uid) = crate::maildir::vault_filename_uid(&name) else { continue };
-        if !wanted.contains(&uid) {
-            continue;
-        }
-        let archived = crate::maildir::carries_archived(&name);
-        // Keep what is held unless this file is archived and the held one is not.
-        let keep = match found.get(&uid) {
-            Some((_, held_archived)) => *held_archived || !archived,
-            None => false,
-        };
-        if !keep {
-            found.insert(uid, (entry.path(), archived));
-        }
-    }
-    found.into_iter().map(|(uid, (path, _))| (uid, path)).collect()
-}
-
 enum CopyOne {
     Copied,
     Present,
@@ -2285,29 +3101,86 @@ enum CopyOne {
     Failed,
 }
 
+/// Copies `uid`'s vault file to the mirror and checks the copy. The source is
+/// the store's raw file for the uid (`message_store::raw_path_listed`): the
+/// listed path while it is there, else the uid found once more.
 fn copy_one_to_mirror(
-    vault_cur: &Path,
+    vault_root: &Path,
+    account_id: &str,
+    mailbox: &str,
     uid: u32,
     listed_src: &Path,
     mirror_cur: &Path,
     listing: &mut MirrorListing,
+    expected: Option<&str>,
 ) -> CopyOne {
     // A flag change renames the vault file after the listing: resolve by uid
     // once more before calling it gone.
-    let src = match crate::maildir::find_listed_by_uid(vault_cur, uid, listed_src) {
-        Some(p) => p,
-        None => return CopyOne::VaultGone,
+    let src = if expected.is_some() {
+        // Receipt paths come from a current targeted registry read. A rename
+        // after that read is unproved; do not relist a mailbox per source.
+        crate::message_store::listed_message(listed_src)
+            .map(|(_, blob, _)| blob)
+            .unwrap_or_else(|| listed_src.to_path_buf())
+    } else {
+        match crate::message_store::raw_path_listed(
+            vault_root, account_id, mailbox, uid, listed_src,
+        ) {
+            Some(path) => path,
+            None => return CopyOne::VaultGone,
+        }
     };
-    let Some(name) = src.file_name().map(|n| n.to_string_lossy().to_string()) else {
+    // The vault file's name, or for a JMAP record's blob the Maildir name of
+    // its uid under its flags: the mirror always holds `.eml` files.
+    let Some(name) = crate::message_store::copy_name(vault_root, account_id, mailbox, uid, &src)
+    else {
         return CopyOne::Failed;
     };
-    let dst_name = if name.ends_with(".eml") { name } else { format!("{name}.eml") };
+    let dst_name = if name.ends_with(".eml") {
+        name
+    } else {
+        format!("{name}.eml")
+    };
     let dst = mirror_cur.join(&dst_name);
 
     // What the drive already holds for this uid: the listing's entry if it is
     // still there, else a file under the exact destination name (a writer the
     // listing has not seen).
-    let existing = listing.files.get(&uid).filter(|p| p.exists()).cloned().or_else(|| dst.exists().then(|| dst.clone()));
+    let existing = listing
+        .files
+        .get(&uid)
+        .filter(|p| p.exists())
+        .cloned()
+        .or_else(|| dst.exists().then(|| dst.clone()));
+    if let Some(expected) = expected {
+        let bytes = match std::fs::read(&src) {
+            Ok(bytes) => bytes,
+            Err(_) => return CopyOne::VaultGone,
+        };
+        if crate::bulk_worker::bytes_hash(&bytes) != expected {
+            return CopyOne::Mismatch;
+        }
+        if let Some(existing) = existing {
+            if std::fs::read(&existing)
+                .is_ok_and(|bytes| crate::bulk_worker::bytes_hash(&bytes) == expected)
+            {
+                listing.files.insert(uid, existing);
+                return CopyOne::Present;
+            }
+            return CopyOne::Mismatch;
+        }
+        if write_durable(&dst, &bytes).is_err() {
+            return CopyOne::Failed;
+        }
+        if !std::fs::read(&dst)
+            .is_ok_and(|bytes| crate::bulk_worker::bytes_hash(&bytes) == expected)
+        {
+            let _ = std::fs::remove_file(&dst);
+            return CopyOne::Failed;
+        }
+        listing.files.insert(uid, dst);
+        return CopyOne::Copied;
+    }
     if let Some(existing) = existing {
         return if same_message(&src, &existing) {
             listing.files.insert(uid, existing);
@@ -2326,18 +3199,22 @@ fn copy_one_to_mirror(
             return CopyOne::Failed;
         }
     };
-    // ponytail: the exists() check above and the rename below are not one atomic
-    // step; a second writer landing this exact name in between is replaced. The
-    // only other writers are this app's own archive and backup runs, which write
-    // the same bytes under the same name.
+    // The caller's root guard spans the current-name check, durable write,
+    // readback and any failed-copy unlink.
     // Durable, not just atomic: the server copy is deleted on the strength of
     // this file, so it must be on the drive, not in the page cache.
     if let Err(e) = write_durable(&dst, &bytes) {
-        warn!("backup copy: write to the backup folder failed for uid {}: {}", uid, e);
+        warn!(
+            "backup copy: write to the backup folder failed for uid {}: {}",
+            uid, e
+        );
         return CopyOne::Failed;
     }
     if !same_message(&src, &dst) {
-        warn!("backup copy: the copy of uid {} did not read back the same, removing it", uid);
+        warn!(
+            "backup copy: the copy of uid {} did not read back the same, removing it",
+            uid
+        );
         let _ = std::fs::remove_file(&dst);
         return CopyOne::Failed;
     }
@@ -2489,6 +3366,163 @@ mod tests {
         assert_eq!(paths, vec!["INBOX", "Archive", "Archive/2024"]);
     }
 
+    #[test]
+    fn mirror_exclusion_legacy_drain_does_not_block_runtime() {
+        use crate::mirror_mutation::MirrorRoot;
+        use std::sync::mpsc;
+        let vault = tempfile::tempdir().unwrap();
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        std::fs::write(cur.join("7.eml"), b"legacy queued copy").unwrap();
+        queue_purge(app.path(), "me@test", "INBOX", &[7]).unwrap();
+        let account = serde_json::json!({"email":"me@test", "imapHost":"127.0.0.1", "imapPort":1, "password":"pw"});
+        let ctx = BackupRunContext {
+            account_id: "acct".into(), account_json: account.to_string(),
+            account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
+            mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
+            skip_folders: 0, mailbox_concurrency: 1, limit: None,
+            on_progress: Arc::new(|_| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            archive_ctx: Arc::new(ArchiveCtx {
+                root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
+                gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
+                sinks: crate::archive::ArchiveSinks { emit: Arc::new(|_, _| {}), custody_append: Arc::new(|_, _, _| Ok(0)) },
+            }),
+        };
+        let root = MirrorRoot::resolve(mirror.path()).unwrap();
+        let (responsive_tx, responsive_rx) = mpsc::channel();
+        std::thread::scope(|threads| {
+            root.mutate(|_| {
+                threads.spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                    runtime.block_on(async {
+                        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+                        let backup = tokio::spawn(async move {
+                            entered_tx.send(()).unwrap();
+                            // This task must yield its only runtime thread while
+                            // the actual queued purge waits for root exclusion.
+                            run_imap_account(ctx).await
+                        });
+                        entered_rx.await.unwrap();
+                        let _ = responsive_tx.send(());
+                        backup.abort();
+                        let _ = backup.await;
+                    });
+                    // Runtime drop joins the already-started blocking drain.
+                });
+                responsive_rx.recv_timeout(std::time::Duration::from_secs(2))
+                    .expect("actual backup drain blocked the current-thread runtime on the mirror guard");
+                Ok(())
+            }).unwrap();
+        });
+        assert!(!cur.join("7.eml").exists());
+        assert!(read_purge_queue(app.path()).is_empty());
+    }
+
+    #[test]
+    fn mirror_exclusion_direct_writer_cannot_replace_checked_bytes() {
+        use crate::mirror_mutation::MirrorRoot;
+        use std::sync::mpsc;
+        let vault = tempfile::tempdir().unwrap();
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let root = MirrorRoot::resolve(mirror.path()).unwrap();
+        let cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "Projects/Sub").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        let checked = cur.join(crate::maildir::mirror_filename(7, &["archived".into()]));
+        std::fs::write(&checked, b"checked A").unwrap();
+        let account = serde_json::json!({"email":"me@test", "imapHost":"mock", "password":"pw"});
+        let ctx = BackupRunContext {
+            account_id: "acct".into(), account_json: account.to_string(),
+            account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
+            mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
+            skip_folders: 0, mailbox_concurrency: 1, limit: None,
+            on_progress: Arc::new(|_| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            archive_ctx: Arc::new(ArchiveCtx {
+                root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
+                gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
+                sinks: crate::archive::ArchiveSinks { emit: Arc::new(|_, _| {}), custody_append: Arc::new(|_, _, _| Ok(0)) },
+            }),
+        };
+        let (attempt_tx, attempt_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            root.mutate(|_| {
+                assert_eq!(std::fs::read(&checked).unwrap(), b"checked A");
+                scope.spawn(move || {
+                    attempt_tx.send(()).unwrap();
+                    let result = tokio::runtime::Runtime::new().unwrap().block_on(write_backup_copy(
+                        &ctx, "Projects/Sub", 7, vec!["archived".into()], b"replacement B".to_vec(),
+                        crate::jmap_store::record::ServerIds { email_id: "e7".into(), blob_id: "b7".into(), thread_id: None }, Some(cur),
+                    ));
+                    done_tx.send(result).unwrap();
+                });
+                attempt_rx.recv().unwrap();
+                assert!(done_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(),
+                    "actual direct writer replaced bytes between check and unlink");
+                std::fs::remove_file(&checked).unwrap();
+                Ok(())
+            }).unwrap();
+            assert!(done_rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap().unwrap().unwrap().is_ok());
+        });
+        assert_eq!(std::fs::read(checked).unwrap(), b"replacement B");
+    }
+
+    #[test]
+    fn mirror_exclusion_presync_refuses_root_removed_between_units() {
+        let vault = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let cur = mirror.path().join("me@test/Projects/Sub/cur");
+        for uid in [1, 2] { std::fs::write(vault.path().join(format!("{uid}.eml")), b"message").unwrap(); }
+        let copied = copy_to_backup_at(mirror.path(), vault.path(), &cur, &mut |done| {
+            if done == 1 { std::fs::remove_dir_all(mirror.path()).unwrap(); }
+            true
+        });
+        assert_eq!(copied, 1, "a removed root must refuse the next bounded unit");
+        assert!(!mirror.path().exists(), "a later unit must not recreate the drive root");
+    }
+
+    #[test]
+    fn mirror_exclusion_presync_writer_waits_for_checked_unlink() {
+        use crate::mirror_mutation::MirrorRoot;
+        use std::sync::mpsc;
+        let vault = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let root = MirrorRoot::resolve(mirror.path()).unwrap();
+        let cur = mirror.path().join("me@test/Projects/Sub/cur");
+        std::fs::create_dir_all(&cur).unwrap();
+        let source = vault.path().join("cur");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("7.eml"), b"replacement B").unwrap();
+        let checked = cur.join("7.eml");
+        std::fs::write(&checked, b"checked A").unwrap();
+        let (attempt_tx, attempt_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            root.mutate(|_| {
+                assert_eq!(std::fs::read(&checked).unwrap(), b"checked A");
+                // Model the checked path becoming the absent destination of a
+                // real native writer; its fresh check must wait for this unit.
+                std::fs::remove_file(&checked).unwrap();
+                let cur = &cur;
+                let source = &source;
+                let mirror_root = mirror.path();
+                scope.spawn(move || {
+                    attempt_tx.send(()).unwrap();
+                    let copied = copy_to_backup_at(mirror_root, source, cur, &mut |_| true);
+                    done_tx.send(copied).unwrap();
+                });
+                attempt_rx.recv().unwrap();
+                assert!(done_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(),
+                    "actual presync writer entered a checked-unlink unit");
+                Ok(())
+            }).unwrap();
+            assert_eq!(done_rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap(), 1);
+        });
+        assert_eq!(std::fs::read(checked).unwrap(), b"replacement B");
+    }
+
     // ── vault_uids_after_presync / scan_cur_uids ────────────────────────────
 
     fn write_vault_file(dir: &Path, uid: u32, flags: &[&str]) {
@@ -2520,7 +3554,7 @@ mod tests {
         write_vault_file(mirror.path(), 42, &[]);
 
         let (_app, reg) = test_registry(vault.path());
-        let uids = vault_uids_after_presync(&reg, "acct", "INBOX", vault.path(), Some(mirror.path())).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", vault.path(), Some(mirror.path()), Some(mirror.path())).unwrap();
 
         assert!(uids.contains(&42), "the pre-sync must restore the mirror-only uid into the vault before scanning");
     }
@@ -2541,7 +3575,7 @@ mod tests {
         crate::import_rehome::apply(vault_cur.parent().unwrap(), &plan).unwrap();
 
         let (_app, reg) = test_registry(vault.path());
-        let uids = vault_uids_after_presync(&reg, "acct", "INBOX", &vault_cur, Some(&mirror_cur)).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &vault_cur, Some(mirror.path()), Some(&mirror_cur)).unwrap();
 
         let b = crate::maildir::IMPORT_UID_BASE;
         assert_eq!(uids, HashSet::from([b]), "U stays free for the server's own message");
@@ -2570,14 +3604,544 @@ mod tests {
         assert_eq!(crate::import_rehome::apply(vault_cur.parent().unwrap(), &plan).unwrap().set_aside, vec![b]);
 
         let (_app, reg) = test_registry(vault.path());
-        let uids = vault_uids_after_presync(&reg, "acct", "INBOX", &vault_cur, Some(&mirror_cur)).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &vault_cur, Some(mirror.path()), Some(&mirror_cur)).unwrap();
 
         assert_eq!(uids, HashSet::from([5]), "the import copy stays out of the vault");
         assert_eq!(crate::maildir::mirror_file_map(&mirror_cur).into_keys().collect::<HashSet<_>>(), HashSet::from([5]));
         assert!(mirror.path().join("INBOX").join(crate::maildir::ORPHAN_DIR).read_dir().unwrap().next().is_some(), "set aside in the mirror, not deleted");
     }
 
+    // ── RunCounters ──────────────────────────────────────────────────────────
+
+    #[test]
+    fn run_counters_into_result_maps_every_field() {
+        let c = RunCounters { backed_up: 7, errors: 2, ext_failures: 3 };
+        let r = c.into_result(1.5, false, Some("why".into()), 4);
+        assert_eq!((r.emails_backed_up, r.errors, r.completed_folders, r.external_copy_failed_count), (7, 2, 4, 3));
+        assert!(r.success && !r.cancelled && !r.external_copy_ok);
+        assert_eq!(r.duration_secs, 1.5);
+        assert_eq!(r.error_message.as_deref(), Some("why"));
+        assert_eq!(r.external_copy_error.as_deref(), Some("3 emails failed to copy to external backup"));
+        let r = c.into_result(0.0, true, None, 1);
+        assert!(!r.success && r.cancelled, "success is the inverse of cancelled");
+        let clean = RunCounters::default().into_result(0.0, false, None, 0);
+        assert!(clean.external_copy_ok && clean.external_copy_error.is_none() && clean.success);
+    }
+
+    #[test]
+    fn run_counters_folder_progress_is_an_active_success_frame() {
+        let c = RunCounters { backed_up: 5, errors: 1, ext_failures: 2 };
+        let p = c.folder_progress("acct", "INBOX".into(), 9, 3);
+        assert_eq!((p.account_id.as_str(), p.folder.as_str(), p.total_folders, p.completed_folders), ("acct", "INBOX", 9, 3));
+        assert_eq!((p.total_emails, p.completed_emails, p.errors, p.external_copy_failed_count), (6, 5, 1, 2));
+        assert!(p.active && p.success && !p.cancelled && !p.external_copy_ok);
+        assert!(p.last_error.is_none() && p.external_copy_error.is_none() && p.stop_reason.is_none());
+        assert_eq!(p.missing_in_folder, 0);
+    }
+
+    // ── contacts safety copy ─────────────────────────────────────────────────
+
+    fn open_gate() -> crate::archive::ArchiveGate {
+        Arc::new(|f: &mut dyn FnMut() -> Result<(), String>| f())
+    }
+
+    fn contacts_file(root: &Path) -> PathBuf {
+        root.join("Contacts").join("contacts.vcf")
+    }
+
+    #[test]
+    fn contacts_vcf_round_trips_through_the_backup_mirror() {
+        let vault = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(vault.path().join("Contacts")).unwrap();
+        std::fs::write(contacts_file(vault.path()), b"BEGIN:VCARD\nFN:Al\nEND:VCARD\n").unwrap();
+
+        mirror_contacts(vault.path(), mirror.path(), &open_gate()).unwrap();
+        assert_eq!(std::fs::read(contacts_file(mirror.path())).unwrap(), b"BEGIN:VCARD\nFN:Al\nEND:VCARD\n");
+
+        // A changed vault copy replaces the drive copy: custody is the truth.
+        std::fs::write(contacts_file(vault.path()), b"BEGIN:VCARD\nFN:Bo\nEND:VCARD\n").unwrap();
+        mirror_contacts(vault.path(), mirror.path(), &open_gate()).unwrap();
+        assert_eq!(std::fs::read(contacts_file(mirror.path())).unwrap(), b"BEGIN:VCARD\nFN:Bo\nEND:VCARD\n");
+
+        // A fresh vault with no copy gets the drive copy back, and keeps it afterwards.
+        let fresh = tempfile::tempdir().unwrap();
+        mirror_contacts(fresh.path(), mirror.path(), &open_gate()).unwrap();
+        assert_eq!(std::fs::read(contacts_file(fresh.path())).unwrap(), b"BEGIN:VCARD\nFN:Bo\nEND:VCARD\n");
+        std::fs::write(contacts_file(fresh.path()), b"BEGIN:VCARD\nFN:Cy\nEND:VCARD\n").unwrap();
+        mirror_contacts(fresh.path(), mirror.path(), &open_gate()).unwrap();
+        assert_eq!(std::fs::read(contacts_file(mirror.path())).unwrap(), b"BEGIN:VCARD\nFN:Cy\nEND:VCARD\n");
+    }
+
+    #[test]
+    fn mirror_exclusion_contacts_cannot_recreate_an_absent_drive() {
+        let vault = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let missing = parent.path().join("absent-drive");
+        std::fs::create_dir_all(vault.path().join("Contacts")).unwrap();
+        std::fs::write(vault.path().join("Contacts/contacts.vcf"), b"contacts").unwrap();
+        let gate: crate::archive::ArchiveGate = std::sync::Arc::new(|work| work());
+        assert!(mirror_contacts(vault.path(), &missing, &gate).is_err());
+        assert!(!missing.exists(), "contacts must not make an internal replacement for an absent drive");
+    }
+
+    #[test]
+    fn contacts_mirror_does_nothing_when_neither_side_has_a_copy() {
+        let vault = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        mirror_contacts(vault.path(), mirror.path(), &open_gate()).unwrap();
+        assert!(!vault.path().join("Contacts").exists());
+        assert!(!mirror.path().join("Contacts").exists());
+    }
+
+    fn unsafe_mirror_fixture(email: &str, mailbox: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("mirror");
+        std::fs::create_dir_all(root.join(MAIL)).unwrap();
+        let cur = root.join(email).join(mailbox).join("cur");
+        std::fs::create_dir_all(&cur).unwrap();
+        let sentinel = cur.join(crate::maildir::mirror_filename(42, &[]));
+        std::fs::write(&sentinel, b"outside mail must survive").unwrap();
+        (temp, root, sentinel)
+    }
+
+    #[test]
+    fn purge_uids_rejects_unsafe_mirror_names() {
+        for (email, mailbox) in [(MAIL, "../../outside"), ("../outside", BOX)] {
+            let (temp, root, sentinel) = unsafe_mirror_fixture(email, mailbox);
+            let data = temp.path().join("data");
+            assert!(purge_uids(&data, Some(&root), Some("available"), email, mailbox, &[42]).is_err());
+            assert_eq!(std::fs::read(&sentinel).unwrap(), b"outside mail must survive");
+            assert!(purge_uids(&data, None, Some("unavailable"), email, mailbox, &[42]).is_err());
+            assert!(read_purge_queue(&data).is_empty());
+        }
+    }
+
+    #[test]
+    fn mirror_copy_rejects_unsafe_mirror_names_before_creating_dirs() {
+        for (email, mailbox) in [(MAIL, "../../outside"), ("../outside", BOX)] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().join("mirror");
+            std::fs::create_dir_all(&root).unwrap();
+            let outcome = copy_uids_to_mirror(temp.path(), &root, ACCT, email, mailbox, &[42]);
+            assert!(outcome.is_err(), "unsafe destination must fail before copy");
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+            assert!(!temp.path().join("outside").exists());
+        }
+    }
+
+    #[test]
+    fn scan_uids_does_not_read_unsafe_mirror_names_outside_mirror() {
+        for (email, mailbox) in [(MAIL, "../../outside"), ("../outside", BOX)] {
+            let (_temp, root, sentinel) = unsafe_mirror_fixture(email, mailbox);
+            assert_eq!(scan_uids(Some(&root), email, mailbox), None);
+            assert_eq!(std::fs::read(sentinel).unwrap(), b"outside mail must survive");
+        }
+    }
+
+    #[test]
+    fn drain_purge_queue_does_not_touch_unsafe_mirror_names_escaped_mail() {
+        for (email, mailbox) in [(MAIL, "../../outside"), ("../outside", BOX)] {
+            let (temp, root, sentinel) = unsafe_mirror_fixture(email, mailbox);
+            let data = temp.path().join("data");
+            let valid_cur = root.join(MAIL).join(BOX).join("cur");
+            std::fs::create_dir_all(&valid_cur).unwrap();
+            let valid = valid_cur.join(crate::maildir::mirror_filename(7, &[]));
+            std::fs::write(&valid, b"valid queued mail").unwrap();
+            let bad_key = format!("{email}|{mailbox}");
+            let queue = std::collections::BTreeMap::from([(bad_key.clone(), vec![42]), (format!("{MAIL}|{BOX}"), vec![7])]);
+            write_purge_queue(&data, &queue).unwrap();
+            assert_eq!(drain_purge_queue(&data, &root), 1);
+            assert_eq!(std::fs::read(sentinel).unwrap(), b"outside mail must survive");
+            assert!(!valid.exists());
+            assert_eq!(read_purge_queue(&data), std::collections::BTreeMap::from([(bad_key, vec![42])]));
+        }
+    }
+
+    #[test]
+    fn scan_uids_does_not_confirm_a_missing_mirror_is_empty() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(scan_uids(Some(&temp.path().join("unplugged")), MAIL, BOX), None);
+    }
+
+    #[tokio::test]
+    async fn mirror_status_rejects_unsafe_names_instead_of_reporting_zero() {
+        let temp = tempfile::tempdir().unwrap();
+        for (email, mailbox) in [(MAIL, "../outside"), ("../outside", BOX)] {
+            assert_eq!(build_folder_status(mailbox, "outside", 1, temp.path(), ACCT, Some(temp.path()), email, vec![]).await.err().as_deref(), Some("errors.backupUnsafePath"));
+        }
+        let safe = build_folder_status(BOX, BOX, 1, temp.path(), ACCT, Some(temp.path()), MAIL, vec![]).await.unwrap();
+        assert_eq!(safe.external_count, 0);
+    }
+
     // ── purge queue ──────────────────────────────────────────────────────────
+
+    fn protected_offline_replacement_case(original: &[u8], replacement: &[u8]) {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let native = tempfile::tempdir().unwrap();
+        let source = native.path().join("7.eml");
+        std::fs::write(&source, original).unwrap();
+        // A native artifact selected before deletion supplies the exact proof.
+        let proof = crate::bulk_worker::StoredProof {
+            uid: 7, name: "7.eml".into(),
+            sha256: crate::bulk_worker::bytes_hash(&std::fs::read(&source).unwrap()),
+        };
+        assert_ne!(proof.sha256, crate::bulk_worker::bytes_hash(replacement));
+        let bound = crate::app_db::ops::MirrorPurgeProof::server("me@test", &crate::bulk::Group {
+            account_id:"account".into(),mailbox:"INBOX".into(),uids:vec![7],
+        }, &"a".repeat(64), &crate::bulk_worker::Identity::Imap {validity:19,message_ids:Default::default()}, &proof).unwrap();
+        let queued = purge_proved(app.path(),None,Some("unavailable"),bound.target(),Some(&bound));
+        assert_eq!(queued,ProvedPurgeOutcome::Queued);
+        std::fs::remove_file(source).unwrap();
+        let cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        let candidate = cur.join(crate::maildir::mirror_filename(7, &[]));
+        std::fs::write(&candidate, replacement).unwrap();
+        let removed = drain_purge_queue(app.path(), mirror.path());
+        assert!(candidate.exists(), "queued original A must never erase replacement B");
+        assert_eq!(std::fs::read(candidate).unwrap(), replacement);
+        assert_eq!(removed, 0);
+        let items = protected_items(app.path());
+        assert_eq!(items.len(),1);
+        assert_eq!(items[0].proved().unwrap(),bound);
+    }
+
+    #[test]
+    fn protected_purge_offline_replacement_preserves_new_bytes() {
+        protected_offline_replacement_case(b"Message-ID: <A@test>\r\n\r\noriginal", b"Message-ID: <B@test>\r\n\r\nreplacement");
+    }
+
+    #[test]
+    fn protected_purge_same_mid_same_length_replacement_preserves_new_bytes() {
+        let a = b"Message-ID: <same@test>\r\n\r\nbody A";
+        let b = b"Message-ID: <same@test>\r\n\r\nbody B";
+        assert_eq!(a.len(), b.len());
+        protected_offline_replacement_case(a, b);
+    }
+
+
+    fn protected_native_proof(uid: u32, raw: &[u8]) -> crate::app_db::ops::MirrorPurgeProof {
+        crate::app_db::ops::MirrorPurgeProof::server("me@test", &crate::bulk::Group {
+            account_id: "account".into(), mailbox: "INBOX".into(), uids: vec![uid],
+        }, &"a".repeat(64), &crate::bulk_worker::Identity::Imap {
+            validity: 19, message_ids: Default::default(),
+        }, &crate::bulk_worker::StoredProof {uid, name:format!("{uid}.eml"), sha256:crate::bulk_worker::bytes_hash(raw)}).unwrap()
+    }
+
+    fn protected_items(app: &Path) -> Vec<crate::app_db::ops::PurgeItem> {
+        crate::app_db::with(app, crate::app_db::ops::purge_items).unwrap()
+    }
+
+    fn protected_seed(app: &Path, proof: &crate::app_db::ops::MirrorPurgeProof) {
+        assert_eq!(purge_proved(app, None, Some("unavailable"), proof.target(), Some(proof)), ProvedPurgeOutcome::Queued);
+    }
+
+    #[test]
+    fn protected_purge_exact_and_flag_renamed_duplicates_drain_after_reopen() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7, b"A");
+        // Use independent SQLite connections across the persisted handoff.
+        { let c = crate::app_db::db::open(app.path()).unwrap(); crate::app_db::ops::purge_enqueue_proved(&c, &proof).unwrap(); }
+        let c = crate::app_db::db::open(app.path()).unwrap();
+        assert_eq!(crate::app_db::ops::purge_items(&c).unwrap()[0].proved().unwrap(), proof);
+        drop(c);
+        let cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        for name in ["7.eml", "7_S.eml", "7;2,F.eml"] { std::fs::write(cur.join(name), b"A").unwrap(); }
+        std::fs::rename(cur.join("7_S.eml"), cur.join("7_F.eml")).unwrap();
+        assert_eq!(drain_purge_queue(app.path(), mirror.path()), 3);
+        assert!(protected_items(app.path()).is_empty());
+        assert_eq!(drain_purge_queue(app.path(), mirror.path()), 0);
+        assert_eq!(std::fs::read_dir(cur).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn protected_purge_immediate_and_delayed_check_every_same_uid_candidate() {
+        for online in [true,false] {
+            let app = tempfile::tempdir().unwrap();
+            let mirror = tempfile::tempdir().unwrap();
+            let proof = protected_native_proof(7,b"A");
+            let cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
+            std::fs::create_dir_all(&cur).unwrap();
+            for name in ["7.eml", "7_S.eml"] { std::fs::write(cur.join(name), b"A").unwrap(); }
+            std::fs::write(cur.join("7_F.eml"), b"B").unwrap();
+            std::fs::write(cur.join("8.eml"), b"A").unwrap();
+            if online {
+                assert_eq!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+                    ProvedPurgeOutcome::Unresolved{removed:2,reason:MirrorPurgeIssue::Mismatch});
+            } else {
+                protected_seed(app.path(),&proof);
+                assert_eq!(drain_purge_queue(app.path(), mirror.path()),2);
+            }
+            assert!(!cur.join("7.eml").exists());
+            assert!(!cur.join("7_S.eml").exists());
+            assert_eq!(std::fs::read(cur.join("7_F.eml")).unwrap(),b"B");
+            assert!(cur.join("8.eml").exists());
+            assert_eq!(protected_items(app.path()).len(),1);
+        }
+    }
+
+    #[test]
+    fn protected_purge_empty_listing_completes_but_missing_or_failed_listing_does_not() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
+        protected_seed(app.path(),&proof);
+        assert_eq!(drain_purge_queue(app.path(),mirror.path()),0);
+        assert_eq!(protected_items(app.path()).len(),1);
+        std::fs::create_dir_all(cur.parent().unwrap()).unwrap();
+        std::fs::write(&cur,b"not a directory").unwrap();
+        assert!(matches!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+            ProvedPurgeOutcome::Unresolved{reason:MirrorPurgeIssue::Listing,..}));
+        assert_eq!(protected_items(app.path()).len(),1);
+        std::fs::remove_file(&cur).unwrap();
+        std::fs::create_dir(&cur).unwrap();
+        assert_eq!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+            ProvedPurgeOutcome::Removed{files:0});
+        assert!(protected_items(app.path()).is_empty());
+    }
+
+    #[test]
+    fn protected_purge_unreadable_candidate_preserves_unresolved_obligation() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(cur.join("7.eml")).unwrap();
+        assert_eq!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+            ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::Read});
+        assert!(cur.join("7.eml").is_dir());
+        assert_eq!(protected_items(app.path()).len(),1);
+    }
+
+    #[test]
+    fn protected_purge_missing_proof_and_unconfigured_never_claim_queue() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        assert_eq!(purge_proved(app.path(),None,Some("not_configured"),proof.target(),Some(&proof)),ProvedPurgeOutcome::Unconfigured);
+        assert_eq!(purge_proved(app.path(),None,None,proof.target(),None),ProvedPurgeOutcome::Unconfigured);
+        for root in [None,Some(mirror.path())] {
+            assert_eq!(purge_proved(app.path(),root,Some("unavailable"),proof.target(),None),
+                ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::MissingProof});
+        }
+        assert!(protected_items(app.path()).is_empty());
+        assert_eq!(purge_proved(app.path(),Some(&mirror.path().join("missing")),Some("unavailable"),proof.target(),Some(&proof)),
+            ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::Unavailable});
+        assert_eq!(protected_items(app.path()).len(),1);
+    }
+
+    #[test]
+    fn protected_purge_failed_persistence_never_claims_queued() {
+        let app = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let original = b"unreadable database evidence";
+        std::fs::write(app.path().join("app.db"),original).unwrap();
+        assert_eq!(purge_proved(app.path(),None,Some("unavailable"),proof.target(),Some(&proof)),
+            ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::Storage});
+        assert_eq!(std::fs::read(app.path().join("app.db")).unwrap(),original);
+    }
+
+    #[test]
+    fn protected_purge_legacy_overlap_and_conflicting_proof_refuse_before_unlink() {
+        for legacy in [true,false] {
+            let app = tempfile::tempdir().unwrap();
+            let mirror = tempfile::tempdir().unwrap();
+            let proof = protected_native_proof(7,b"A");
+            let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+            std::fs::create_dir_all(&cur).unwrap();
+            std::fs::write(cur.join("7.eml"),b"A").unwrap();
+            if legacy { queue_purge(app.path(),"me@test","INBOX",&[7]).unwrap(); }
+            else { protected_seed(app.path(),&protected_native_proof(7,b"B")); }
+            let before = protected_items(app.path());
+            assert_eq!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+                ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::Conflict});
+            assert_eq!(std::fs::read(cur.join("7.eml")).unwrap(),b"A");
+            assert_eq!(protected_items(app.path()),before);
+        }
+    }
+
+    fn protected_nested_unknown_case(nested: &str) {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let mut value = serde_json::to_value(&proof).unwrap();
+        let boundary = if nested == "artifact" { &mut value["artifact"] } else { &mut value["provenance"]["identity"] };
+        boundary["futureConstraint"] = serde_json::json!("opaque original evidence");
+        let raw = value.to_string();
+        crate::app_db::with(app.path(),|c| c.execute(
+            "INSERT INTO pending_backup_purge(scope,uid,proof_json) VALUES ('me@test|INBOX',7,?1)",[&raw]
+        ).map(|_|()).map_err(|e|e.to_string())).unwrap();
+        let before = protected_items(app.path());
+        let interpreted = before[0].proved();
+        let enqueued = crate::app_db::with(app.path(),|c| crate::app_db::ops::purge_enqueue_proved(c,&proof)).unwrap();
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        let candidate = cur.join("7.eml");
+        std::fs::write(&candidate,b"A").unwrap();
+        // Exercise every real path before asserting, so RED captures the
+        // unsafe interpretation, enqueue match, unlink and lost raw evidence.
+        let removed = drain_purge_queue(app.path(),mirror.path());
+        let remaining = protected_items(app.path());
+        let surviving = std::fs::read(candidate).ok();
+        assert!(interpreted.is_err(), "unknown {nested} accepted: enqueue={enqueued:?}, removed={removed}, remaining={remaining:?}, surviving={surviving:?}");
+        assert_eq!(enqueued,crate::app_db::ops::PurgeEnqueue::Conflict);
+        assert_eq!(removed,0);
+        assert_eq!(surviving.as_deref(),Some(b"A".as_slice()));
+        assert_eq!(remaining,before);
+        assert_eq!(remaining[0].proof_json.as_deref(),Some(raw.as_str()));
+    }
+
+    #[test]
+    fn protected_nested_artifact_unknown_field_preserves_raw_obligation() {
+        protected_nested_unknown_case("artifact");
+    }
+
+    #[test]
+    fn protected_nested_identity_unknown_field_preserves_raw_obligation() {
+        protected_nested_unknown_case("identity");
+    }
+
+    #[test]
+    fn protected_purge_malformed_future_and_wrong_binding_stay_inspectable() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let mut future = serde_json::to_value(&proof).unwrap();
+        future["version"] = serde_json::json!(999);
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        std::fs::write(cur.join("7.eml"),b"A").unwrap();
+        for raw in ["{broken".into(),future.to_string(),serde_json::to_string(&protected_native_proof(8,b"A")).unwrap()] {
+            crate::app_db::with(app.path(),|c| c.execute("INSERT OR REPLACE INTO pending_backup_purge(scope,uid,proof_json) VALUES ('me@test|INBOX',7,?1)",[&raw]).map(|_|()).map_err(|e|e.to_string())).unwrap();
+            assert_eq!(drain_purge_queue(app.path(),mirror.path()),0);
+            assert_eq!(protected_items(app.path())[0].proof_json.as_deref(),Some(raw.as_str()));
+            assert_eq!(std::fs::read(cur.join("7.eml")).unwrap(),b"A");
+        }
+    }
+
+    thread_local! {
+        static BEFORE_PROVED_UNLINK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+    }
+    pub(super) fn protected_before_unlink() {
+        BEFORE_PROVED_UNLINK.with(|hook| { if let Some(work) = hook.borrow_mut().take() { work(); } });
+    }
+
+    #[test]
+    fn protected_purge_real_drain_excludes_native_writer_through_unlink() {
+        use std::sync::mpsc;
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        protected_seed(app.path(),&proof);
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        let name = crate::maildir::mirror_filename(7,&[]);
+        let candidate = cur.join(&name);
+        std::fs::write(&candidate,b"A").unwrap();
+        let root = mirror.path().to_str().unwrap().to_string();
+        let db_dir = app.path().to_path_buf();
+        let (attempt_tx,attempt_rx) = mpsc::channel();
+        let (done_tx,done_rx) = mpsc::channel();
+        let writer = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let keep_writer = writer.clone();
+        BEFORE_PROVED_UNLINK.with(|hook| *hook.borrow_mut() = Some(Box::new(move || {
+            // Reaching app.db here proves the mirror phase released its DB snapshot.
+            let (db_tx,db_rx) = mpsc::channel();
+            std::thread::spawn(move || db_tx.send(crate::app_db::with(&db_dir,crate::app_db::ops::purge_items)).unwrap());
+            assert_eq!(db_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap().unwrap().len(),1);
+            *keep_writer.borrow_mut() = Some(std::thread::spawn(move || {
+                attempt_tx.send(()).unwrap();
+                let result = write_direct_mirror(Some(&root),&cur,&name,b"B");
+                let _ = done_tx.send(());
+                result
+            }));
+            attempt_rx.recv().unwrap();
+            assert!(done_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(),
+                "real native writer replaced checked bytes before actual purge unlink");
+        })));
+        assert_eq!(drain_purge_queue(app.path(),mirror.path()),1);
+        writer.borrow_mut().take().unwrap().join().unwrap().unwrap();
+        assert_eq!(std::fs::read(candidate).unwrap(),b"B");
+        assert!(protected_items(app.path()).is_empty());
+    }
+
+    #[test]
+    fn protected_purge_stale_ack_retains_changed_and_concurrent_queue_evidence() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        std::fs::write(cur.join("7.eml"),b"A").unwrap();
+        let app_dir = app.path().to_path_buf();
+        BEFORE_PROVED_UNLINK.with(|hook| *hook.borrow_mut() = Some(Box::new(move || {
+            crate::app_db::with(&app_dir,|c| {
+                c.execute("UPDATE pending_backup_purge SET proof_json='changed future proof' WHERE uid=7",[]).map_err(|e|e.to_string())?;
+                crate::app_db::ops::purge_append_legacy(c,&std::collections::BTreeMap::from([("other|Sent".into(),vec![9])]))
+            }).unwrap();
+        })));
+        assert_eq!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+            ProvedPurgeOutcome::Unresolved{removed:1,reason:MirrorPurgeIssue::Acknowledgement});
+        let rows = protected_items(app.path());
+        assert_eq!(rows.len(),2);
+        assert_eq!(rows.iter().find(|r|r.uid==7).unwrap().proof_json.as_deref(),Some("changed future proof"));
+        assert!(rows.iter().any(|r|r.uid==9 && r.proof_json.is_none()));
+    }
+
+    #[test]
+    fn protected_purge_cancel_stops_between_targets_and_retains_next_item() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        for uid in [7,8] {
+            protected_seed(app.path(),&protected_native_proof(uid,b"A"));
+            std::fs::write(cur.join(format!("{uid}.eml")),b"A").unwrap();
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signal = cancel.clone();
+        BEFORE_PROVED_UNLINK.with(|hook| *hook.borrow_mut() = Some(Box::new(move || signal.store(true,Ordering::Relaxed))));
+        assert_eq!(drain_purge_queue_cancelled(app.path(),mirror.path(),&cancel),1);
+        assert!(!cur.join("7.eml").exists());
+        assert!(cur.join("8.eml").exists());
+        assert_eq!(protected_items(app.path()).iter().map(|r|r.uid).collect::<Vec<_>>(),vec![8]);
+    }
+
+    #[test]
+    fn protected_purge_failed_unlink_preserves_file_and_obligation() {
+        let app = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let proof = protected_native_proof(7,b"A");
+        let cur = crate::maildir::mirror_cur(mirror.path(),"me@test","INBOX").unwrap();
+        std::fs::create_dir_all(&cur).unwrap();
+        let candidate = cur.join("7.eml");
+        std::fs::write(&candidate,b"A").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let old = std::fs::metadata(&cur).unwrap().permissions();
+            std::fs::set_permissions(&cur,std::fs::Permissions::from_mode(0o500)).unwrap();
+            let out = purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof));
+            std::fs::set_permissions(&cur,old).unwrap();
+            assert_eq!(out,ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::Remove});
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&candidate).unwrap();
+            assert_eq!(purge_proved(app.path(),Some(mirror.path()),Some("ready"),proof.target(),Some(&proof)),
+                ProvedPurgeOutcome::Unresolved{removed:0,reason:MirrorPurgeIssue::Remove});
+            drop(held);
+        }
+        assert_eq!(std::fs::read(candidate).unwrap(),b"A");
+        assert_eq!(protected_items(app.path()).len(),1);
+        assert_eq!(drain_purge_queue(app.path(),mirror.path()),1);
+        assert!(protected_items(app.path()).is_empty());
+    }
 
     #[test]
     fn drain_purge_queue_removes_files_and_leaves_unreachable_entries_queued() {
@@ -2761,6 +4325,33 @@ mod tests {
     // skipped by a resumed run, matching `backup.rs:1394-1397`'s behavior
     // today.
 
+    /// Graph has no seam for a whole run: the mapping its runners apply to a
+    /// folder whose listing failed. A refused token ends the run; anything
+    /// else skips the folder with the words the user reads.
+    #[test]
+    fn a_folder_that_will_not_list_is_skipped_unless_the_sign_in_failed() {
+        assert_eq!(
+            graph_unlisted("Archive", "Graph list_messages failed (500) busy".into()),
+            Ok("Archive was not backed up: Graph list_messages failed (500) busy".into())
+        );
+        assert_eq!(graph_unlisted("Archive", "Graph list_messages failed (401) expired".into()), Err("Graph list_messages failed (401) expired".into()));
+        // Throttling and a request that never got an answer end the run too:
+        // it is retried, as before folders were skipped.
+        for fatal in ["Graph list_messages failed (429:retry_after=30) slow down", "Graph list_messages request failed: connection reset"] {
+            assert_eq!(graph_unlisted("Archive", fatal.into()), Err(fatal.into()));
+        }
+        use crate::jmap::types::JmapError;
+        assert_eq!(jmap_unlisted("Work", JmapError::Unauthorized), Err("E_JMAP_AUTH: authentication failed".into()));
+        for fatal in [JmapError::RateLimited { retry_after: Some(5) }, JmapError::Transport("reset".into())] {
+            assert_eq!(jmap_unlisted("Work", fatal.clone()), Err(fatal.to_string()));
+        }
+        let busy = JmapError::Method { kind: "serverFail".into(), description: None };
+        assert_eq!(jmap_unlisted("Work", busy.clone()), Ok(format!("Work was not backed up: {busy}")));
+        // The checkpoint stops at the first folder that did not list.
+        let unlisted = (2usize, "Archive was not backed up: busy".to_string());
+        assert_eq!((unlisted_checkpoint(5, Some(&unlisted)), unlisted_checkpoint(1, Some(&unlisted)), unlisted_checkpoint(5, None)), (2, 1, 5));
+    }
+
     #[test]
     fn graph_completed_folders_checkpoint_stops_at_the_refused_folder_when_cancelled() {
         let refused = (2usize, "Refused Folder was not backed up: ledger busy".to_string());
@@ -2915,14 +4506,14 @@ mod tests {
         std::fs::write(cur.join("13_S.eml"), b"c").unwrap();
         std::fs::write(cur.join("not-a-uid.eml"), b"d").unwrap();
 
-        let uids = scan_external_uids(tmp.path(), "luke@mock.test", "INBOX");
+        let uids = scan_external_uids(tmp.path(), "luke@mock.test", "INBOX").unwrap();
         assert_eq!(uids.len(), 3);
         for uid in [11u32, 12, 13] {
             assert!(uids.contains(&uid), "missing uid {}", uid);
         }
 
         // A mailbox with no mirror directory is empty, not an error.
-        assert!(scan_external_uids(tmp.path(), "luke@mock.test", "Sent").is_empty());
+        assert!(scan_external_uids(tmp.path(), "luke@mock.test", "Sent").unwrap().is_empty());
     }
 
     /// `sync_locations` before its one-pass listings, verbatim but for paths:
@@ -3117,11 +4708,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let app = tmp.path().join("INBOX").join("cur");
         let (_app, reg) = test_registry(tmp.path());
-        assert!(vault_uids_after_presync(&reg, "acct", "INBOX", &app, None).unwrap().is_empty());
+        assert!(vault_uids_after_presync_at(&reg, "acct", "INBOX", &app, None, None).unwrap().is_empty());
 
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join(format!("5{}S.eml", crate::maildir::INFO_PREFIX)), eml("in-the-vault@mock.test")).unwrap();
-        assert_eq!(vault_uids_after_presync(&reg, "acct", "INBOX", &app, None).unwrap(), HashSet::from([5]));
+        assert_eq!(vault_uids_after_presync_at(&reg, "acct", "INBOX", &app, None, None).unwrap(), HashSet::from([5]));
     }
 
     /// A registry for the vault at `root`, its file in a tempdir of its own.
@@ -3146,12 +4737,12 @@ mod tests {
         write_vault_file(&mirror, 42, &[]);
         assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![], vec![])));
 
-        vault_uids_after_presync(&reg, "acct", "INBOX", &cur, Some(&mirror)).unwrap();
+        vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror)).unwrap();
         assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![42], vec![42])), "restored copies carry `A`");
         assert_eq!(reg.listing_count(), 2);
 
         crate::vault_files::store(&reg, root, "acct", "INBOX", 7, b"seven", &[], true).unwrap();
-        vault_uids_after_presync(&reg, "acct", "INBOX", &cur, Some(&mirror)).unwrap();
+        vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror)).unwrap();
         assert!(mirror.join(format!("7{}.eml", crate::maildir::INFO_PREFIX)).exists(), "the vault-only uid went to the mirror");
         assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![7, 42], vec![42])));
         assert_eq!(reg.listing_count(), 2, "a mirror-only copy leaves the folder verified");
@@ -3176,7 +4767,7 @@ mod tests {
         ]);
 
         let uids: HashSet<u32> = [101u32, 102, 103].into_iter().collect();
-        let removed = purge_backup_files(root, "me@x.test", "INBOX.Spam", &uids);
+        let removed = purge_backup_files(root, "me@x.test", "INBOX.Spam", &uids).unwrap();
 
         let cur = root.join("me@x.test").join("INBOX.Spam").join("cur");
         assert_eq!(removed, 3);
@@ -3191,7 +4782,7 @@ mod tests {
     fn purge_backup_files_on_a_missing_mirror_dir_removes_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let uids: HashSet<u32> = [1u32].into_iter().collect();
-        assert_eq!(purge_backup_files(tmp.path(), "me@x.test", "INBOX", &uids), 0);
+        assert_eq!(purge_backup_files(tmp.path(), "me@x.test", "INBOX", &uids).unwrap(), 0);
     }
 
     #[test]
@@ -3222,7 +4813,7 @@ mod tests {
     }
 
     #[test]
-    fn drain_drops_malformed_key_but_still_drains_valid_entries() {
+    fn drain_retains_malformed_key_but_still_drains_valid_entries() {
         let tmp = tempfile::tempdir().unwrap();
         let dd = tmp.path().join("data");
         let root = tmp.path().join("mirror");
@@ -3238,9 +4829,10 @@ mod tests {
 
         assert_eq!(removed, 1, "the well-formed entry must still drain");
         assert!(!root.join("me@x.test").join("INBOX").join("cur").join(format!("4{}S.eml", crate::maildir::INFO_PREFIX)).exists());
-        assert!(
-            !read_purge_queue(&dd).contains_key("malformed-no-pipe"),
-            "a key with no '|' separator must be dropped, not left queued forever"
+        assert_eq!(
+            read_purge_queue(&dd),
+            std::collections::BTreeMap::from([("malformed-no-pipe".to_string(), vec![1, 2])]),
+            "unresolved evidence stays exact while the valid queue entry is removed"
         );
     }
 
@@ -3497,6 +5089,21 @@ mod tests {
     }
 
     #[test]
+    fn mirror_exclusion_native_writer_invalidates_a_cached_listing() {
+        let fx = CopyFx::new();
+        fx.vault_msg(1, "first@test", "first");
+        fx.vault_msg(2, "mine@test", "mine");
+        let mut listing = MirrorListing::new();
+        copy_uids_to_mirror_listed(fx.vault.path(), fx.mirror.path(), ACCT, MAIL, BOX, &[1], &mut listing).unwrap();
+        write_direct_mirror(Some(fx.mirror.path().to_str().unwrap()), &fx.mirror_cur(), "2.eml", &mail_bytes("other@test", "replacement")).unwrap();
+        let out = copy_uids_to_mirror_listed(fx.vault.path(), fx.mirror.path(), ACCT, MAIL, BOX, &[2], &mut listing).unwrap();
+        assert_eq!(out.mismatched, vec![2]);
+        assert!(out.copied.is_empty());
+        assert_eq!(listing.loads(), 2);
+        assert_eq!(std::fs::read(fx.mirror_cur().join("2.eml")).unwrap(), mail_bytes("other@test", "replacement"));
+    }
+
+    #[test]
     fn a_listing_for_another_folder_is_read_again() {
         let fx = CopyFx::new();
         fx.vault_msg(1, "a@x", "first");
@@ -3587,5 +5194,108 @@ mod tests {
         assert_eq!(out.copied, vec![1], "a stale listing entry is not proof the drive holds the message");
         assert_eq!(out.verified, vec![1]);
         assert_eq!(listing.loads(), 1);
+    }
+
+    // ── Task 7b: a JMAP vault's mirror stays `.eml` ──
+
+    #[test]
+    fn mirror_stays_eml_in_jmap_vault() {
+        let fx = CopyFx::new();
+        crate::message_store::set_vault_format(fx.vault.path(), crate::message_store::Format::Jmap).unwrap();
+        let archived = ["archived".to_string(), "seen".to_string()];
+        crate::message_store::write(fx.vault.path(), ACCT, BOX, 1, &mail_bytes("a@x", "first body"), &archived).unwrap();
+        crate::message_store::write(fx.vault.path(), ACCT, BOX, 2, &mail_bytes("b@x", "second body"), &["flagged".to_string()]).unwrap();
+        assert!(!fx.vault_cur().exists(), "the vault holds records only");
+
+        let out = fx.copy(&[1, 2]).unwrap();
+        assert_eq!((out.copied.clone(), out.verified.clone()), (vec![1, 2], vec![1, 2]), "{out:?}");
+        let names = fx.mirror_names();
+        assert_eq!(names, vec![format!("1{}AS.eml", crate::maildir::INFO_PREFIX), format!("2{}F.eml", crate::maildir::INFO_PREFIX)]);
+        assert_eq!(std::fs::read(fx.mirror_cur().join(&names[0])).unwrap(), mail_bytes("a@x", "first body"), "identical bytes");
+        assert_eq!(std::fs::read(fx.mirror_cur().join(&names[1])).unwrap(), mail_bytes("b@x", "second body"));
+        assert!(!names.iter().any(|n| n.ends_with(".json")));
+        assert_eq!(fx.copy(&[1, 2]).unwrap().verified, vec![1, 2], "already there: verified, not copied");
+    }
+
+    /// The pre-sync in a JMAP vault: a record goes to the mirror as an `.eml`
+    /// under its flags, a mirror-only file comes into the vault as a record.
+    #[test]
+    fn a_presync_in_a_jmap_vault_copies_records_out_as_eml_and_files_in_as_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, crate::message_store::Format::Jmap).unwrap();
+        let (_app, reg) = test_registry(root);
+        let cur = crate::vault_files::cur_path(root, "acct", "INBOX");
+        let mirror = root.join("mirror").join("me@mock.test").join("INBOX").join("cur");
+        std::fs::create_dir_all(&mirror).unwrap();
+        write_vault_file(&mirror, 42, &[]);
+        crate::vault_files::store(&reg, root, "acct", "INBOX", 7, b"Subject: seven\r\n\r\nbody", &["seen".to_string()], true).unwrap();
+
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror)).unwrap();
+        assert_eq!(uids, HashSet::from([7, 42]));
+        assert_eq!(std::fs::read(mirror.join(format!("7{}S.eml", crate::maildir::INFO_PREFIX))).unwrap(), b"Subject: seven\r\n\r\nbody");
+        let restored = crate::message_store::find(root, "acct", "INBOX", 42).unwrap();
+        assert_eq!(restored.name, "42.json", "restored as a record");
+        assert!(restored.flags.contains(&"archived".to_string()));
+        assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![7, 42], vec![42])));
+        assert_eq!(scan_cur_uids(&cur).unwrap(), HashSet::from([7, 42]), "the status count holds records");
+    }
+}
+
+#[cfg(test)]
+mod backup_batch_drain_tests {
+    use super::*;
+    // Err and JoinError must both wait for an already-running blocking mirror
+    // unit and preserve its successful folder accounting. Dropping JoinSet
+    // aborts its async owner but cannot stop that blocking unit.
+    async fn held_sibling(panic: bool) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(async move {
+            tokio::task::spawn_blocking(move || {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            })
+            .await
+            .unwrap();
+            Ok(7usize)
+        });
+        entered_rx.await.unwrap();
+        tasks.spawn(async move {
+            if panic {
+                panic!("deliberate folder failure");
+            }
+            Err("folder failed".to_string())
+        });
+        let held = cancel.clone();
+        let join = tokio::spawn(async move {
+            let mut accounted = 0;
+            let result = join_backup_batch(&mut tasks, &held, |n| accounted += n).await;
+            (result, accounted)
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let premature = join.is_finished();
+        release_tx.send(()).unwrap();
+        let (result, accounted) = join.await.unwrap();
+        assert!(
+            !premature,
+            "batch released admission before blocking sibling drained"
+        );
+        assert!(
+            cancel.load(Ordering::SeqCst),
+            "error did not cancel owned sibling work"
+        );
+        assert!(result.is_err());
+        assert_eq!(accounted, 7, "successful sibling accounting was discarded");
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn backup_batch_error_waits_for_blocking_sibling() {
+        held_sibling(false).await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn backup_batch_panic_waits_for_blocking_sibling() {
+        held_sibling(true).await;
     }
 }

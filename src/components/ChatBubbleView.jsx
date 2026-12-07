@@ -16,6 +16,7 @@ import {
 } from '../utils/emailParser';
 import { useChatBodyLoader, emailKey } from '../hooks/useChatBodyLoader';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../hooks/useBodyPrivacy';
+import { useFrameEffect } from '../hooks/useFrameEffect';
 import { useMailFonts } from '../hooks/useMailFonts';
 import { resolveEmailLocation, selectionKey, emailScopeKey, inLocalFolder } from '../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../utils/quickActionFacts';
@@ -36,27 +37,117 @@ import { getRealAttachments, replaceCidUrls } from '../services/attachmentUtils'
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../utils/iframeQuoteFolding';
 import { splitQuotedContent } from '../utils/quoteFolding';
 import { splitSignature } from '../utils/signatureFolding';
-import { useSettingsStore, isTrackerBlockingActive } from '../stores/settingsStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore, selectTheme } from '../stores/themeStore';
-import { scanEmailLinks, checkLinkAlert } from '../utils/linkSafety';
+import { LINK_ALERT_STYLE, refusalHead } from '../services/bodyScan';
+import { ExternalContentBar } from './email/ExternalContentBar';
 import { linkifyHtml } from '../utils/linkify';
-import { summarizeTrackers } from '../utils/trackerDetect';
-import { frameBody } from '../stores/netActivityStore';
-import { recordTrackerSummary } from '../services/trackerVerdicts';
+import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
 import { LinkSafetyModal } from './LinkSafetyModal';
-import { getEmailColors } from '../utils/mailChrome';
-import { neutralizeEmailDarkScheme, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
-import { openMailtoCompose } from '../utils/mailto';
+import { getEmailColors, getChatLinkColors } from '../utils/mailChrome';
+import { neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
+import { attachImageGestures } from '../utils/emailImageGestures';
+import { useAltBodyRenderer } from './email/bodyRendererRegistry';
+import { useEmailLinks } from '../hooks/useEmailLinks';
 import { AddressText } from './email/AddressText';
 import { TagChips } from './TagChips';
 import { MoveToFolderDropdown } from './MoveToFolderDropdown';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { useDeleteConfirmation } from '../hooks/useDeleteConfirmation';
 import { useExportStore } from '../stores/exportStore';
-import { describePurge, describeReaderDelete } from '../utils/custodyCopy';
+import { describeReaderPurge, describeReaderDelete } from '../utils/custodyCopy';
+import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { isOutgoingMailboxName } from '../utils/sentFolder';
 import { isBackedUp as isEmailBackedUp } from './email/MessageStateIcon';
-import { applyFlagToKeys, purgeEverywhere } from '../services/workflows/messageMutations';
+import { applyFlagToKeys, purgeEverywhereReporting } from '../services/workflows/messageMutations';
+import { captureBulkScope } from '../services/bulkSelection.js';
 import { startThreadReadTimer, cancelThreadReadTimers } from '../services/workflows/threadReadTimer';
+
+// The bubble's own document: transparent, tinted per side, no Dark Reader.
+// Exported so the alternative renderer and the parity harness draw this exact
+// document (overview amendment A1).
+// It carries the same CSP as buildEmailIframeHtml: script-src 'nonce-...' as
+// the first head element, and the fold scripts carry that nonce. The mail's
+// own script and inline handlers get no nonce and are blocked.
+// `refusal`: what the frame must keep out (services/bodyScan refusalHead).
+export function buildChatBubbleDocument({ bodyHtml, fromUser, theme, palette, indicatorStyle, privacy, signatureDisplay, nonce = emailScriptNonce(), refusal = '' }) {
+  // srcDoc is an isolated document and cannot inherit the app's CSS
+  // variables. Resolve the active palette here so light chat bubbles keep
+  // readable text after an Appearance change.
+  const textColor = fromUser ? '#ffffff' : getEmailColors(theme, palette).text;
+  const chatLinks = getChatLinkColors(palette, theme);
+  const linkColor = fromUser ? chatLinks.sent : chatLinks.received;
+  const quoteColor = fromUser ? 'rgba(255,255,255,0.6)' : '#6b7280';
+  const quoteBorder = fromUser ? 'rgba(255,255,255,0.3)' : '#d1d5db';
+  return `
+      <!DOCTYPE html>
+      <html${privacy ? PRIVACY_HTML_ATTR : ''}>
+        <head>
+          <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">${refusal}
+          <meta charset="UTF-8">
+          <base target="_blank">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            * { box-sizing: border-box; }
+            html, body {
+              margin: 0;
+              padding: 8px;
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+              font-size: 14px;
+              line-height: 1.5;
+              word-wrap: break-word;
+              overflow-wrap: break-word;
+              background-color: transparent !important;
+              color: ${textColor};
+            }
+            img {
+              max-width: 100%;
+              height: auto;
+            }
+            a {
+              color: ${linkColor};
+            }
+            table {
+              max-width: 100%;
+              border-collapse: collapse;
+            }
+            pre, code {
+              white-space: pre-wrap;
+              word-wrap: break-word;
+              max-width: 100%;
+              overflow-x: auto;
+            }
+            blockquote {
+              border-left: 3px solid ${quoteBorder};
+              margin: 8px 0;
+              padding-left: 12px;
+              color: ${quoteColor};
+            }
+            ${indicatorStyle}
+          </style>
+          ${privacy ? PRIVACY_FRAME_HEAD : ''}
+        </head>
+        <body>${keepImageProportions(neutralizeEmailDarkScheme(bodyHtml))}${getQuoteFoldingScript(nonce)}${getSignatureFoldingScript(signatureDisplay, nonce)}</body>
+      </html>
+    `;
+}
+
+// The iframe's own intrinsic width: an <iframe> with no width attribute is 300 CSS
+// px wide, and `w-full` resolves against that.
+export const BUBBLE_FRAME_WIDTH = 300;
+// The Blitz body must size like the iframe in a shrink-to-fit bubble: the iframe is
+// `w-full` with an intrinsic 300 px, so it makes the bubble's max-content at least
+// 300 px (a longer sibling, such as an attachment name, makes it wider) and then fills
+// whatever width the bubble ends up with. A fixed 300 px wrapper stayed narrow when a
+// sibling widened the bubble. Here the wrapper fills the bubble (`w-full`, which is also
+// the definite width BlitzBody's open gate measures: in the open state the wrapper
+// carries only the class) and contributes nothing of its own to the bubble's intrinsic
+// width (`contain: inline-size`, so the tiles' px-wide layer cannot pin the bubble
+// wide). The 300 px comes from a zero-height strut instead: a width that is not a
+// percentage contributes to max-content, and `max-width: 100%` clamps it once laid out,
+// so a bubble capped narrower than 300 px (max-w-[80%]) still fits its parent.
+const BUBBLE_FRAME_CLASS = 'w-full [contain:inline-size]';
+const BUBBLE_STRUT_STYLE = { width: BUBBLE_FRAME_WIDTH, maxWidth: '100%', height: 0 };
 
 export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail, onBack, onReply }) {
   const t = useT();
@@ -283,14 +374,18 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
 const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avatarColor, initials, isOriginalVisible, onToggleOriginal, onReply, onReplyAll, onForward, onOpenFullView, bodiesMapRef, registerListener }) {
   const t = useT();
   const iframeRef = useRef(null);
+  // The alternative renderer drawing this bubble's body, or null for the iframe.
+  const Alt = useAltBodyRenderer('bubble');
   const [quotesExpanded, setQuotesExpanded] = useState(false);
   const [sigExpanded, setSigExpanded] = useState(false);
-  const [linkSafetyAlert, setLinkSafetyAlert] = useState(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const menuOpenRef = useRef(false);
   const setQuickActionMenuOpen = useCallback(open => { menuOpenRef.current = open; }, []);
-  const [pendingDelete, setPendingDelete] = useState(null);
+  // While the confirm is up the bubble keeps its hover bar, as for a menu.
+  const deleteConfirmation = useDeleteConfirmation({ onOpenChange: setQuickActionMenuOpen });
+  const pendingDelete = deleteConfirmation.pending;
+  const setPendingConfirmation = deleteConfirmation.request;
   const [showMoveDropdown, setShowMoveDropdown] = useState(false);
   const moveButtonRef = useRef(null);
   const [senderPopover, setSenderPopover] = useState(null);
@@ -301,11 +396,10 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const backupConfigured = useMailStore(s => s.backupConfigured);
   const signatureDisplay = useSettingsStore(s => s.signatureDisplay);
   const privacyOn = usePrivacyFrameGate();
-  const linkSafetyEnabled = useSettingsStore(s => s.linkSafetyEnabled);
-  const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
-  const linkSafetyClickConfirm = useSettingsStore(s => s.linkSafetyClickConfirm);
   const theme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
 
@@ -321,18 +415,10 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const isRead = !!email.flags?.includes('\\Seen');
   const backupScan = { backedUpKeys, backedUpScopes, backupConfigured, activeAccountId, activeMailbox };
   const isBackedUp = isEmailBackedUp(scopedEmail, backupScan) === true;
-  const purgeDescription = emailLocation && describePurge({
+  const purgeDescription = emailLocation && describeReaderPurge({
     server: !isLocalOnly, vault: isArchived || isLocalOnly, backup: isBackedUp,
   }, 1);
 
-  const setPendingConfirmation = pending => {
-    menuOpenRef.current = true;
-    setPendingDelete(pending);
-  };
-  const closePendingConfirmation = () => {
-    menuOpenRef.current = false;
-    setPendingDelete(null);
-  };
   const requestDelete = (target = email) => {
     const location = resolveEmailLocation(target, useMailStore.getState());
     if (!location) return;
@@ -351,6 +437,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
         title: t('viewer.deleteEmail'),
         description: describeReaderDelete({
           localOnly, localFolder: inLocalFolder(target, useMailStore.getState()), archived: isRowArchived(target, useMailStore.getState(), archivedEmailIds),
+          disposition: serverDeleteDispositionOf([location], useMailStore.getState()),
         }),
         confirmLabel: t('common.delete'),
       },
@@ -382,7 +469,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     if (!location) return;
     const scopedTarget = { ...target, _accountId: location.accountId, _mailbox: location.mailbox };
     const localOnly = target.source === 'local-only' || target._origin === 'local-only';
-    const copy = describePurge({
+    const copy = describeReaderPurge({
       server: !localOnly,
       vault: isRowArchived(target, state, archivedEmailIds) || localOnly || isArchived,
       backup: isEmailBackedUp(scopedTarget, {
@@ -392,8 +479,9 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     }, 1);
     if (!copy) return;
     const key = selectionKey(scopedTarget, state);
+    const purgeScope = captureBulkScope([key], state, [scopedTarget]);
     setPendingConfirmation({
-      executor: () => purgeEverywhere([key]),
+      executor: () => purgeEverywhereReporting([key], { scope: purgeScope }),
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
     });
   };
@@ -477,6 +565,9 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const handleDoubleClick = (e) => {
     // Don't trigger on text selection
     if (window.getSelection()?.toString()) return;
+    // The iframe swallowed a double-click inside the mail body; a Blitz body is part of this DOM and would
+    // let it bubble up here (on an image or blank space), so it is ignored the same way.
+    if (e?.target?.closest?.('[data-renderer="blitz"]')) return;
     onOpenFullView?.();
   };
 
@@ -487,99 +578,43 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   };
 
   // Build HTML content for iframe with theme-aware colors
+  // Chat bubbles render the same body a third time: blocking has to hold here
+  // too, or switching to Chat view undoes it. Scanned either way: the verdict
+  // below paints the row's glyph, and a free user reading in chat view
+  // deserves the same warning. Linkified here: this frame is built without
+  // getEmailBodyContent.
+  const chatScopeKey = emailScopeKey(email, useMailStore.getState());
+  const chatBody = useMemo(
+    () => (mergedEmail.html ? linkifyHtml(replaceCidUrls(mergedEmail.html, mergedEmail.attachments)) : ''),
+    [mergedEmail.html, mergedEmail.attachments],
+  );
+  const { scan: chatScan, onLink, onFrameClick, linkSafetyModal } = useEmailLinks(chatBody, { key: chatScopeKey, accountId: mergedEmail?._accountId });
+
   const iframeContent = useMemo(() => {
-    if (!mergedEmail.html) return '';
-
-    // Use appropriate text color based on bubble type
-    // srcDoc is an isolated document and cannot inherit the app's CSS
-    // variables. Resolve the active palette here so light chat bubbles keep
-    // readable text after an Appearance change.
-    const textColor = fromUser ? '#ffffff' : getEmailColors(theme, palette).text;
-    const linkColor = fromUser ? '#c7d2fe' : '#6366f1';
-    const quoteColor = fromUser ? 'rgba(255,255,255,0.6)' : '#6b7280';
-    const quoteBorder = fromUser ? 'rgba(255,255,255,0.3)' : '#d1d5db';
-
-    // Linkified here: this frame is built without getEmailBodyContent.
-    const rawBody = linkifyHtml(replaceCidUrls(mergedEmail.html, mergedEmail.attachments));
-    const chatScopeKey = emailScopeKey(email, useMailStore.getState());
-    // Chat bubbles render the same body a third time — blocking has to hold
-    // here too, or switching to Chat view undoes it.
-    // Scan either way — the verdict below is what paints the row's glyph, and
-    // a free user reading in chat view deserves the same warning.
-    const { scan: trackerScan, body: framed } = frameBody(rawBody, chatScopeKey, trackerBlocking);
-    let scannedBody = framed;
-    let indicatorStyle = '';
-    let chatAlertLevel = null;
-    if (linkSafetyEnabled) {
-      const scan = scanEmailLinks(scannedBody, chatScopeKey);
-      scannedBody = scan.modifiedBodyHtml;
-      indicatorStyle = scan.indicatorStyle;
-      chatAlertLevel = scan.maxAlertLevel;
-    }
-
-    // Chat bubbles build their own document (transparent bg, per-bubble tint),
-    // so they carry the same CSP as buildEmailIframeHtml: script-src 'nonce-…'
-    // as the first head element, and the fold scripts carry that nonce. The
-    // mail's own script and inline handlers get no nonce and are blocked.
-    const nonce = emailScriptNonce();
-    const builtHtml = `
-      <!DOCTYPE html>
-      <html${privacyOn ? PRIVACY_HTML_ATTR : ''}>
-        <head>
-          <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">
-          <meta charset="UTF-8">
-          <base target="_blank">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <style>
-            * { box-sizing: border-box; }
-            html, body {
-              margin: 0;
-              padding: 8px;
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-              font-size: 14px;
-              line-height: 1.5;
-              word-wrap: break-word;
-              overflow-wrap: break-word;
-              background-color: transparent !important;
-              color: ${textColor};
-            }
-            img {
-              max-width: 100%;
-              height: auto;
-            }
-            a {
-              color: ${linkColor};
-            }
-            table {
-              max-width: 100%;
-              border-collapse: collapse;
-            }
-            pre, code {
-              white-space: pre-wrap;
-              word-wrap: break-word;
-              max-width: 100%;
-              overflow-x: auto;
-            }
-            blockquote {
-              border-left: 3px solid ${quoteBorder};
-              margin: 8px 0;
-              padding-left: 12px;
-              color: ${quoteColor};
-            }
-            ${indicatorStyle}
-          </style>
-          ${privacyOn ? PRIVACY_FRAME_HEAD : ''}
-        </head>
-        <body>${neutralizeEmailDarkScheme(scannedBody)}${getQuoteFoldingScript(nonce)}${getSignatureFoldingScript(signatureDisplay, nonce)}</body>
-      </html>
-    `;
-    return { html: builtHtml, alertLevel: chatAlertLevel, trackerSummary: summarizeTrackers(trackerScan.trackers), scopeKey: chatScopeKey };
-  }, [mergedEmail.html, fromUser, signatureDisplay, linkSafetyEnabled, trackerBlocking, theme, palette, privacyOn]);
+    if (!mergedEmail.html || !chatScan) return '';
+    const indicatorStyle = chatScan.alerts.length > 0 ? LINK_ALERT_STYLE : '';
+    // Chat bubbles build their own document (transparent bg, per-bubble tint).
+    const builtHtml = buildChatBubbleDocument({ bodyHtml: chatScan.html, fromUser, theme, palette, indicatorStyle, privacy: privacyOn, signatureDisplay, refusal: refusalHead(chatScan) });
+    return { html: builtHtml, alertLevel: chatScan.maxAlertLevel, trackerSummary: chatScan.summary, scopeKey: chatScopeKey };
+  }, [mergedEmail.html, chatScan, chatScopeKey, fromUser, signatureDisplay, theme, palette, customKey, privacyOn]);
 
   // iframeContent useMemo now returns { html, alertLevel } — extract for srcDoc and alert
   const iframeHtmlContent = iframeContent?.html || '';
   // One ref for both frames (original and cleaned): the hook follows whichever is mounted.
   useBodyPrivacy(iframeRef, iframeHtmlContent, { message: mergedEmail });
+  // Blitz draws the very document the iframe gets (the privacy gate included: its
+  // pre-pass releases it when privacy is inactive), always light, on a transparent canvas.
+  // The alternative renderer fetches images itself: an unscanned body takes the
+  // iframe, whose CSP refuses remote images.
+  const altProps = Alt && iframeHtmlContent && chatScan?.scanned ? {
+    surface: 'bubble', messageKey: iframeContent.scopeKey, documentHtml: iframeHtmlContent,
+    plainText, theme: { dark: false, palette }, signatureDisplay, foldQuotes: true,
+    privacy: privacyOn, message: mergedEmail, accountId: mergedEmail?._accountId,
+    onLink,
+    sizing: { collapsedMax: 400 },
+    className: BUBBLE_FRAME_CLASS,
+    allowRemote: !chatScan.holding,
+  } : null;
   const chatScanAlert = iframeContent?.alertLevel || null;
   const chatTrackerSummary = iframeContent?.trackerSummary || null;
 
@@ -593,12 +628,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   useEffect(() => {
     if (chatScanAlert && !email._linkAlert) {
       email._linkAlert = chatScanAlert;
-      const scopeKey = emailScopeKey(email, useMailStore.getState());
-      useMailStore.setState(state => ({
-        emails: state.emails.map(e => scopeKey && emailScopeKey(e, state) === scopeKey ? { ...e, _linkAlert: chatScanAlert } : e),
-        sortedEmails: state.sortedEmails.map(e => scopeKey && emailScopeKey(e, state) === scopeKey ? { ...e, _linkAlert: chatScanAlert } : e),
-      }));
-      useSettingsStore.getState().setLinkAlert(scopeKey, chatScanAlert);
+      recordLinkAlert(emailScopeKey(email, useMailStore.getState()), chatScanAlert);
     }
   }, [chatScanAlert, email.uid]);
 
@@ -610,65 +640,44 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
       }
     };
     window.addEventListener('message', handleMessage);
-
-    if (iframeRef.current && mergedEmail.html) {
-      const iframe = iframeRef.current;
-
-      const resizeIframe = () => {
-        try {
-          const doc = iframe.contentDocument || iframe.contentWindow?.document;
-          if (doc && doc.body) {
-            const height = Math.max(
-              doc.body.scrollHeight,
-              doc.body.offsetHeight,
-              50
-            );
-            iframe.style.height = Math.min(height + 16, 400) + 'px';
-          }
-        } catch (e) {
-          console.error('Failed to resize iframe:', e);
-        }
-      };
-
-      iframe.onload = () => {
-        resizeIframe();
-        setTimeout(resizeIframe, 200);
-        // Prevent native context menu, intercept links, and apply dark mode overrides
-        try {
-          const doc = iframe.contentDocument || iframe.contentWindow?.document;
-          if (doc) {
-            doc.addEventListener('contextmenu', (e) => e.preventDefault());
-            doc.addEventListener('click', (e) => {
-              const link = e.target.closest('a');
-              if (!link || !link.href) return;
-              // An address in the body composes here instead of waking the OS mail
-              // client, which is not the vault this message lives in.
-              if (link.href.startsWith('mailto:')) {
-                e.preventDefault();
-                e.stopPropagation();
-                openMailtoCompose(link.href, mergedEmail?._accountId);
-                return;
-              }
-              if (link.href.startsWith('cid:') || link.href.startsWith('tel:') || link.href.startsWith('#')) return;
-              e.preventDefault();
-              if (linkSafetyEnabled && linkSafetyClickConfirm) {
-                const alert = checkLinkAlert(link);
-                if (alert) { setLinkSafetyAlert(alert); return; }
-              }
-              import('@tauri-apps/plugin-shell').then(({ open }) => {
-                open(link.href);
-              }).catch(() => {
-                window.open(link.href, '_blank');
-              });
-            });
-          }
-        } catch (e) { /* iframe access error */ }
-      };
-
-      setTimeout(resizeIframe, 100);
-    }
-
     return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
+  // The frame element is tracked by useFrameEffect: View Original and the
+  // alternative body both mount a fresh iframe on the same html, and it needs
+  // its handlers.
+  useFrameEffect(iframeRef, (iframe) => {
+    const resizeIframe = () => {
+      try {
+        const doc = iframe.contentDocument || iframe.contentWindow?.document;
+        if (doc && doc.body) {
+          const height = Math.max(
+            doc.body.scrollHeight,
+            doc.body.offsetHeight,
+            50
+          );
+          iframe.style.height = Math.min(height + 16, 400) + 'px';
+        }
+      } catch (e) {
+        console.error('Failed to resize iframe:', e);
+      }
+    };
+
+    iframe.onload = () => {
+      resizeIframe();
+      setTimeout(resizeIframe, 200);
+      // Prevent native context menu, intercept links, and apply dark mode overrides
+      try {
+        const doc = iframe.contentDocument || iframe.contentWindow?.document;
+        if (doc) {
+          doc.addEventListener('contextmenu', (e) => e.preventDefault());
+          attachImageGestures(doc, () => mergedEmail?.attachments);
+          doc.addEventListener('click', onFrameClick);
+        }
+      } catch (e) { /* iframe access error */ }
+    };
+
+    setTimeout(resizeIframe, 100);
   }, [mergedEmail.html]);
 
   // The mail's own Google Fonts, from the daemon. They change the text's
@@ -768,15 +777,20 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
               <div className="text-xs opacity-70 font-medium pb-1 border-b border-current/20">
                 {t('chat.bubble.originalMessage')}
               </div>
+              {mergedEmail.html && <ExternalContentBar scan={chatScan} />}
               {mergedEmail.html ? (
-                <iframe
-                  ref={iframeRef}
-                  srcDoc={iframeHtmlContent}
-                  className="w-full border-0 rounded"
-                  style={{ minHeight: '100px', maxHeight: '400px' }}
-                  sandbox="allow-same-origin allow-popups allow-scripts"
-                  title={t('chat.bubble.emailContent')}
-                />
+                altProps ? (
+                  <div><div aria-hidden="true" data-bubble-strut style={BUBBLE_STRUT_STYLE} /><Alt {...altProps} style={{ width: '100%', maxWidth: '100%', minHeight: 100 }} /></div>
+                ) : (
+                  <iframe
+                    ref={iframeRef}
+                    srcDoc={iframeHtmlContent}
+                    className="w-full border-0 rounded"
+                    style={{ minHeight: '100px', maxHeight: '400px' }}
+                    sandbox="allow-same-origin allow-popups allow-scripts"
+                    title={t('chat.bubble.emailContent')}
+                  />
+                )
               ) : (
                 <div className="whitespace-pre-wrap break-words text-sm">
                   <AddressText text={mergedEmail.text || mergedEmail.textBody || '(No text content)'} accountId={mergedEmail?._accountId} />
@@ -785,14 +799,19 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
             </div>
           ) : hasHtml ? (
             <div className="overflow-hidden">
-              <iframe
-                ref={iframeRef}
-                srcDoc={iframeHtmlContent}
-                className="w-full border-0"
-                style={{ minHeight: '50px', maxHeight: '400px' }}
-                sandbox="allow-same-origin allow-popups allow-scripts"
-                title={t('chat.bubble.emailContent')}
-              />
+              <ExternalContentBar scan={chatScan} className="m-2" />
+              {altProps ? (
+                <div><div aria-hidden="true" data-bubble-strut style={BUBBLE_STRUT_STYLE} /><Alt {...altProps} style={{ width: '100%', maxWidth: '100%', minHeight: 50 }} /></div>
+              ) : (
+                <iframe
+                  ref={iframeRef}
+                  srcDoc={iframeHtmlContent}
+                  className="w-full border-0"
+                  style={{ minHeight: '50px', maxHeight: '400px' }}
+                  sandbox="allow-same-origin allow-popups allow-scripts"
+                  title={t('chat.bubble.emailContent')}
+                />
+              )}
             </div>
           ) : hasDisplayableContent ? (
             <div className="px-4 py-2.5 whitespace-pre-wrap break-words text-sm">
@@ -970,16 +989,8 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
         />
       )}
 
-      <LinkSafetyModal
-        alert={linkSafetyAlert}
-        onCancel={() => setLinkSafetyAlert(null)}
-        onOpenAnyway={() => {
-          const url = linkSafetyAlert.actualUrl;
-          setLinkSafetyAlert(null);
-          import('@tauri-apps/plugin-shell').then(({ open }) => open(url)).catch(() => window.open(url, '_blank'));
-        }}
-      />
-      <DeleteConfirmModal pending={pendingDelete} onClose={closePendingConfirmation} />
+      <LinkSafetyModal {...linkSafetyModal} />
+      <DeleteConfirmModal {...deleteConfirmation.modalProps} />
     </motion.div>
   );
 });

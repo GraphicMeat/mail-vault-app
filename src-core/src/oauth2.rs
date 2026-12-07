@@ -9,6 +9,7 @@ use tokio::sync::{oneshot, Mutex};
 use tracing::{info, error};
 
 use crate::net_activity::{Direction, NetEvent, Pending, Protocol};
+use crate::provider::Provider;
 
 // ── OAuth2 Provider Configuration ──────────────────────────────────────────
 
@@ -34,6 +35,44 @@ pub const GOOGLE_THUNDERBIRD_CLIENT_SECRET: &str = "kSmqreRr0qwBWJgbf5Y-PjSU";
 // them (tests, local dev) cannot offer it at all.
 const GOOGLE_OWN_CLIENT_ID: Option<&str> = option_env!("MAILVAULT_GOOGLE_OAUTH_CLIENT_ID");
 const GOOGLE_OWN_CLIENT_SECRET: Option<&str> = option_env!("MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET");
+
+/// A stored access token is refreshed once it has less than this left. Both apps.
+pub const REFRESH_MARGIN_MS: i64 = 5 * 60 * 1000;
+
+/// Why [`OAuth2Manager::refresh_token`] failed, as both apps act on it: only `Revoked` needs a
+/// new sign-in; the other two are retried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshError {
+    /// The provider said no (`invalid_grant`, a client this build cannot pair, an answer with no
+    /// token): no retry will change it.
+    Revoked,
+    /// The provider answered, but not with a token response, or said it is down for now
+    /// (`temporarily_unavailable`, `server_error`).
+    Transient,
+    /// The request never got an answer (offline, DNS, a timeout).
+    Network,
+}
+
+impl RefreshError {
+    /// The class of a `refresh_token` error text. Anything not recognisably unanswered is a
+    /// refusal (the daemon's rule since the app's).
+    pub fn of(failure: &str) -> RefreshError {
+        if failure.starts_with("Refresh request failed") {
+            RefreshError::Network
+        } else if failure.starts_with("Refresh response parse failed")
+            || failure.contains("temporarily_unavailable")
+            || failure.contains("server_error")
+        {
+            RefreshError::Transient
+        } else {
+            RefreshError::Revoked
+        }
+    }
+
+    pub fn is_revoked(self) -> bool {
+        self == RefreshError::Revoked
+    }
+}
 
 /// A Google client id with the secret it was issued with. Always a matched pair.
 type GoogleClient = (String, String);
@@ -167,7 +206,17 @@ fn resolve_token_endpoint(default: &str, env_var: &str) -> String {
     let Some(raw) = raw.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return default.to_string();
     };
-    let loopback = reqwest::Url::parse(raw).ok().is_some_and(|url| {
+    if is_loopback_http(raw) {
+        raw.to_string()
+    } else {
+        default.to_string()
+    }
+}
+
+/// A plain-http URL on this machine, with no credentials in it: the only
+/// kind of token endpoint a test override may name.
+fn is_loopback_http(raw: &str) -> bool {
+    reqwest::Url::parse(raw).ok().is_some_and(|url| {
         url.scheme() == "http"
             && url.username().is_empty()
             && url.password().is_none()
@@ -179,12 +228,7 @@ fn resolve_token_endpoint(default: &str, env_var: &str) -> String {
                         .parse::<std::net::IpAddr>()
                         .is_ok_and(|ip| ip.is_loopback())
             })
-    });
-    if loopback {
-        raw.to_string()
-    } else {
-        default.to_string()
-    }
+    })
 }
 
 fn get_provider_config(provider: &str, google: GoogleClientChoice<'_>) -> Result<ProviderConfig, String> {
@@ -198,8 +242,8 @@ fn get_provider_config_with(
     google: GoogleClientChoice<'_>,
     compiled: Option<(&str, &str)>,
 ) -> Result<ProviderConfig, String> {
-    match provider {
-        "microsoft" => {
+    match Provider::from_tag(provider) {
+        Some(Provider::Microsoft) => {
             let client_id = std::env::var("MAILVAULT_MS_CLIENT_ID")
                 .ok()
                 .filter(|s| !s.is_empty() && s != "undefined")
@@ -223,7 +267,7 @@ fn get_provider_config_with(
                 ],
             })
         }
-        "google" => {
+        Some(Provider::Google) => {
             let (client_id, client_secret) = match google {
                 GoogleClientChoice::NewSignIn(preference) => google_client_for_new_sign_in(preference, compiled)?,
                 GoogleClientChoice::Issued(stamp) => google_client_for_stamp(stamp, compiled)?,
@@ -398,7 +442,15 @@ fn issued_flow_config(
 pub struct OAuth2Manager {
     pending: Arc<Mutex<HashMap<String, PendingOAuth>>>,
     callback_running: Arc<Mutex<bool>>,
+    /// The accept loop's task, so [`OAuth2Manager::shutdown_callback_server`]
+    /// can end it and free the port. Desktop never shuts it down.
+    callback_task: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
     senders: SenderMap,
+    /// Debug builds only: a loopback token endpoint this manager posts to
+    /// instead of the provider's, set by a test for its own manager (the env
+    /// overrides are process-wide). A release build has no such field.
+    #[cfg(debug_assertions)]
+    token_endpoint: std::sync::Mutex<Option<String>>,
 }
 
 impl OAuth2Manager {
@@ -406,8 +458,28 @@ impl OAuth2Manager {
         Self {
             pending: Arc::new(Mutex::new(HashMap::new())),
             callback_running: Arc::new(Mutex::new(false)),
+            callback_task: Arc::new(Mutex::new(None)),
             senders: Arc::new(Mutex::new(HashMap::new())),
+            #[cfg(debug_assertions)]
+            token_endpoint: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Debug builds only: post this manager's token requests to `origin`, a
+    /// loopback http URL (anything else is ignored). Tests only.
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    pub fn set_token_endpoint_for_tests(&self, origin: Option<String>) {
+        *self.token_endpoint.lock().unwrap_or_else(|e| e.into_inner()) = origin.filter(|o| is_loopback_http(o));
+    }
+
+    /// The endpoint to post to: the provider's, or a test's in a debug build.
+    fn token_endpoint(&self, provider: String) -> String {
+        #[cfg(debug_assertions)]
+        if let Some(origin) = self.token_endpoint.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return origin;
+        }
+        provider
     }
 
     pub async fn generate_auth_url(
@@ -419,6 +491,25 @@ impl OAuth2Manager {
         use_graph: bool,
         google_client: Option<&str>,
     ) -> Result<AuthUrlResponse, String> {
+        self.generate_auth_url_scoped(login_hint, provider, custom_client_id, tenant_id, use_graph, google_client, None).await
+    }
+
+    /// [`OAuth2Manager::generate_auth_url`] asking for `extra_scope` (space
+    /// separated) beside the provider's scopes. The mobile engine asks for
+    /// Microsoft's `User.Read`, so Graph `/me` can name the signed-in address;
+    /// the refresh keeps asking for the provider's scopes only (a subset of
+    /// the grant, which the token endpoint accepts).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn generate_auth_url_scoped(
+        &self,
+        login_hint: Option<String>,
+        provider: Option<String>,
+        custom_client_id: Option<String>,
+        tenant_id: Option<String>,
+        use_graph: bool,
+        google_client: Option<&str>,
+        extra_scope: Option<&str>,
+    ) -> Result<AuthUrlResponse, String> {
         let provider_name = provider.as_deref().unwrap_or("microsoft");
         // Chosen once here (`google_client`: "thunderbird" or "mailvault",
         // Google only); the exchange reuses the id stored below.
@@ -426,7 +517,8 @@ impl OAuth2Manager {
         apply_overrides(&mut config, custom_client_id.as_deref(), tenant_id.as_deref());
 
         // For personal Microsoft accounts, request Graph API scopes instead of IMAP scopes
-        if use_graph && provider_name == "microsoft" {
+        let parsed = Provider::from_tag(provider_name);
+        if use_graph && parsed == Some(Provider::Microsoft) {
             config.scopes = "offline_access Mail.ReadWrite Mail.Send".to_string();
         }
 
@@ -436,8 +528,11 @@ impl OAuth2Manager {
         // `refresh_token` reuses that value, and every Google account
         // authorized before this change was granted without openid/email;
         // widening the refresh request risks `invalid_scope` for all of them.
-        if provider_name == "google" {
+        if parsed == Some(Provider::Google) {
             config.scopes = format!("{} openid email", config.scopes);
+        }
+        if let Some(extra) = extra_scope.map(str::trim).filter(|e| !e.is_empty()) {
+            config.scopes = format!("{} {}", config.scopes, extra);
         }
 
         let code_verifier = generate_code_verifier();
@@ -570,7 +665,7 @@ impl OAuth2Manager {
         // refresh instead of hanging it (Track B: Google add-account timeout).
         let client = crate::net_activity::http_client("sign-in", Some(Duration::from_secs(30)));
         let resp = client
-            .send(client.post(config.token_endpoint).form(&params))
+            .send(client.post(self.token_endpoint(config.token_endpoint)).form(&params))
             .await
             .map_err(|e| format!("Token request failed: {}", e))?;
 
@@ -591,13 +686,13 @@ impl OAuth2Manager {
             .as_str()
             .ok_or("No access_token in response")?
             .to_string();
+        // What the provider granted, not what was asked: a sign-in that later
+        // fails over IMAP or Graph is a missing scope or a server refusal.
+        info!("[OAuth2] Granted scopes ({}): {}", provider_name, data["scope"].as_str().unwrap_or("(none listed)"));
         let refresh_token = data["refresh_token"].as_str().map(|s| s.to_string());
         let email = data["id_token"].as_str().and_then(id_token_email);
         let expires_in = data["expires_in"].as_u64().unwrap_or(3600);
-        let expires_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64
+        let expires_at = crate::clock::now_ms_u64()
             + (expires_in * 1000);
 
         self.pending.lock().await.remove(state);
@@ -634,7 +729,7 @@ impl OAuth2Manager {
         let used_client_id = config.client_id.clone();
 
         // Graph accounts were authorized with Graph scopes — must refresh with the same scopes
-        if use_graph && provider_name == "microsoft" {
+        if use_graph && Provider::from_tag(provider_name) == Some(Provider::Microsoft) {
             config.scopes = "offline_access Mail.ReadWrite Mail.Send".to_string();
         }
 
@@ -653,7 +748,7 @@ impl OAuth2Manager {
         // refresh instead of hanging it (Track B: Google add-account timeout).
         let client = crate::net_activity::http_client("sign-in", Some(Duration::from_secs(30)));
         let resp = client
-            .send(client.post(config.token_endpoint).form(&params))
+            .send(client.post(self.token_endpoint(config.token_endpoint)).form(&params))
             .await
             // With its causes: "error sending request" alone says nothing of
             // why, and the causes are what the network gate recognises.
@@ -681,10 +776,7 @@ impl OAuth2Manager {
             .map(|s| s.to_string())
             .or_else(|| Some(refresh_token.to_string()));
         let expires_in = data["expires_in"].as_u64().unwrap_or(3600);
-        let expires_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64
+        let expires_at = crate::clock::now_ms_u64()
             + (expires_in * 1000);
 
         Ok(TokenResponse {
@@ -719,15 +811,64 @@ impl OAuth2Manager {
         let senders = Arc::clone(&self.senders);
         let running_flag = Arc::clone(&self.callback_running);
 
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             if let Err(e) = run_callback_server(senders).await {
                 error!("OAuth callback server error: {}", e);
                 // Reset flag so next OAuth attempt can retry
                 *running_flag.lock().await = false;
             }
         });
+        *self.callback_task.lock().await = Some(task);
 
         info!("OAuth callback server started on port {}", CALLBACK_PORT);
+    }
+
+    /// Binds the loopback callback listener now, unless it is running, and
+    /// says whether the bind worked (`ensure_callback_server`, which
+    /// `generate_auth_url` calls, only logs a failed bind). The mobile engine
+    /// calls it before `generate_auth_url`, whose own start is then a no-op.
+    pub async fn start_callback_server(&self) -> Result<(), String> {
+        let mut running = self.callback_running.lock().await;
+        if *running {
+            return Ok(());
+        }
+        let listener = TcpListener::bind(format!("127.0.0.1:{}", CALLBACK_PORT))
+            .await
+            .map_err(|e| format!("Failed to bind callback server: {}", e))?;
+        let senders = Arc::clone(&self.senders);
+        let running_flag = Arc::clone(&self.callback_running);
+        let task = tokio::spawn(async move {
+            if let Err(e) = serve_callbacks(listener, senders).await {
+                error!("OAuth callback server error: {}", e);
+                *running_flag.lock().await = false;
+            }
+        });
+        *self.callback_task.lock().await = Some(task);
+        *running = true;
+        info!("OAuth callback server started on port {}", CALLBACK_PORT);
+        Ok(())
+    }
+
+    /// Ends the callback listener and waits until its socket is closed, so
+    /// the port is free when this returns. A later `generate_auth_url` or
+    /// `start_callback_server` binds it again. The desktop never calls it.
+    pub async fn shutdown_callback_server(&self) {
+        let mut running = self.callback_running.lock().await;
+        if let Some(task) = self.callback_task.lock().await.take() {
+            task.abort();
+            let _ = task.await;
+        }
+        *running = false;
+    }
+
+    /// Forgets the flow `state` and fails a pending `exchange_code` on it at
+    /// once ("OAuth callback error: OAuth flow cancelled"). Unknown states
+    /// are ignored.
+    pub async fn cancel_flow(&self, state: &str) {
+        self.pending.lock().await.remove(state);
+        if let Some(tx) = self.senders.lock().await.remove(state) {
+            let _ = tx.send(Err("OAuth flow cancelled".to_string()));
+        }
     }
 }
 
@@ -844,8 +985,152 @@ async fn handle_callback(stream: &mut tokio::net::TcpStream, senders: &SenderMap
     };
 }
 
+// ── Revocation on account removal ─────────────────────────────
+
+const GOOGLE_REVOKE_ENDPOINT: &str = "https://oauth2.googleapis.com/revoke";
+
+/// The token to revoke with Google when an account is removed, or `None`.
+///
+/// Only a grant issued to MailVault's own Google client is revoked. Google
+/// revokes the whole grant (user + client), so revoking a token issued to
+/// Thunderbird's shared public client would also sign the user out of their
+/// own Thunderbird. Those grants are left for the user to remove at
+/// myaccount.google.com/permissions. The refresh token is preferred: revoking
+/// it ends every access token derived from it.
+pub fn google_revocation_token(client_id: Option<&str>, refresh: Option<&str>, access: Option<&str>) -> Option<String> {
+    revocation_token_for(own_google_client_id(), client_id, refresh, access)
+}
+
+fn revocation_token_for(own: Option<&str>, client_id: Option<&str>, refresh: Option<&str>, access: Option<&str>) -> Option<String> {
+    let own = own.filter(|id| !id.is_empty())?;
+    if client_id.map(str::trim) != Some(own) {
+        return None;
+    }
+    [refresh, access].into_iter().flatten().map(str::trim).find(|t| !t.is_empty()).map(str::to_owned)
+}
+
+/// Revokes `token` with Google (RFC 7009). Best effort: the caller has
+/// already deleted the token locally, so a failure (offline, already revoked)
+/// is logged, never surfaced. The token never enters a log line.
+pub async fn revoke_google_token(token: &str) -> Result<(), String> {
+    revoke_at(GOOGLE_REVOKE_ENDPOINT, token).await
+}
+
+async fn revoke_at(endpoint: &str, token: &str) -> Result<(), String> {
+    let client = crate::net_activity::http_client("sign-in", Some(Duration::from_secs(15)));
+    let resp = client
+        .send(client.post(endpoint).form(&[("token", token)]))
+        .await
+        .map_err(|e| format!("Revoke request failed: {}", crate::net_activity::error_chain(&e)))?;
+    let status = resp.status();
+    // 400 invalid_token: already revoked or expired, which is the goal.
+    if status.is_success() || status.as_u16() == 400 {
+        info!("[OAuth2] Google grant revoked ({})", status.as_u16());
+        Ok(())
+    } else {
+        Err(format!("Revoke refused: HTTP {}", status.as_u16()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_grants_of_our_own_google_client_are_revoked() {
+        use super::revocation_token_for as pick;
+        let own = Some("own.apps.googleusercontent.com");
+        // Our client: refresh preferred, access as fallback.
+        assert_eq!(pick(own, own, Some("r"), Some("a")).as_deref(), Some("r"));
+        assert_eq!(pick(own, own, None, Some("a")).as_deref(), Some("a"));
+        assert_eq!(pick(own, own, Some(" "), Some("a")).as_deref(), Some("a"));
+        assert_eq!(pick(own, own, None, None), None);
+        // Thunderbird's shared client, a missing stamp, Microsoft: never.
+        assert_eq!(pick(own, Some(super::GOOGLE_THUNDERBIRD_CLIENT_ID), Some("r"), None), None);
+        assert_eq!(pick(own, None, Some("r"), None), None);
+        assert_eq!(pick(own, Some(super::MS_MAILVAULT_CLIENT_ID), Some("r"), None), None);
+        // A build without our client revokes nothing.
+        assert_eq!(pick(None, own, Some("r"), None), None);
+        assert_eq!(pick(Some(""), Some(""), Some("r"), None), None);
+    }
+
+    /// The revoke call posts the token as a form field (RFC 7009) and treats
+    /// 200 and 400 (already revoked) as done, anything else as a failure.
+    #[tokio::test]
+    async fn revoke_posts_the_token_and_accepts_already_revoked() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for (status, ok) in [("200 OK", true), ("400 Bad Request", true), ("503 Service Unavailable", false)] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/revoke", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let mut got = String::new();
+                while !got.contains("token=") {
+                    let n = s.read(&mut buf).await.unwrap();
+                    if n == 0 { break; }
+                    got.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                s.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+                got
+            });
+            let result = super::revoke_at(&url, "tok-123").await;
+            let request = server.await.unwrap();
+            assert!(request.starts_with("POST /revoke"), "{request}");
+            assert!(request.contains("token=tok-123"), "{request}");
+            assert_eq!(result.is_ok(), ok, "{status}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn refresh_failures_are_classified_once() {
+        use super::*;
+        use RefreshError::*;
+        for (e, want) in [
+            ("Token refresh failed: \"invalid_grant\" — Token has been expired or revoked.", Revoked),
+            ("Token refresh failed: \"invalid_client\" — x", Revoked),
+            ("Token refresh failed: \"unauthorized_client\" — x", Revoked),
+            ("No access_token in refresh response", Revoked),
+            ("This Google account was connected with a Google client this build does not include (x). Reconnect the account to fix it.", Revoked),
+            ("the refresh returned no token", Revoked),
+            ("Token refresh failed: \"temporarily_unavailable\" — busy", Transient),
+            ("Token refresh failed: \"server_error\" — x", Transient),
+            ("Refresh response parse failed: expected value at line 1 column 1", Transient),
+            ("Refresh request failed: error sending request: client error (Connect): tcp connect error: deadline has elapsed", Network),
+        ] {
+            assert_eq!(RefreshError::of(e), want, "{e}");
+        }
+        assert!(Revoked.is_revoked() && !Transient.is_revoked() && !Network.is_revoked());
+    }
+
+    #[test]
+    fn the_refresh_margin_is_five_minutes() {
+        use super::*;
+        assert_eq!(REFRESH_MARGIN_MS, 300_000);
+    }
+
+    /// A release build ignores every token endpoint override: the env vars
+    /// read as unset, and `set_token_endpoint_for_tests` does not exist (it
+    /// would not compile here). Runs only as `cargo test --release`.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_builds_ignore_every_token_endpoint_override() {
+        std::env::set_var("MAILVAULT_MS_TOKEN_ENDPOINT", "http://127.0.0.1:9");
+        std::env::set_var("MAILVAULT_GOOGLE_TOKEN_ENDPOINT", "http://127.0.0.1:9");
+        use super::*;
+        assert_eq!(resolve_token_endpoint(MS_TOKEN_ENDPOINT, "MAILVAULT_MS_TOKEN_ENDPOINT"), MS_TOKEN_ENDPOINT);
+        assert_eq!(resolve_token_endpoint(GOOGLE_TOKEN_ENDPOINT, "MAILVAULT_GOOGLE_TOKEN_ENDPOINT"), GOOGLE_TOKEN_ENDPOINT);
+        assert_eq!(OAuth2Manager::new().token_endpoint("https://provider.example/token".to_string()), "https://provider.example/token");
+    }
+
+    /// The per-manager seam takes a loopback http URL only.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_test_token_endpoint_takes_loopback_http_only() {
+        let m = super::OAuth2Manager::new();
+        m.set_token_endpoint_for_tests(Some("https://login.example.com/token".to_string()));
+        assert_eq!(m.token_endpoint("provider".to_string()), "provider");
+        m.set_token_endpoint_for_tests(Some("http://127.0.0.1:4321".to_string()));
+        assert_eq!(m.token_endpoint("provider".to_string()), "http://127.0.0.1:4321");
+    }
     use super::{
         get_provider_config_with, google_client_for_new_sign_in, google_client_for_stamp, html_escape,
         id_token_email, issued_flow_config, own_google_pair, GoogleClientChoice, DEFAULT_NEW_GOOGLE_CLIENT,

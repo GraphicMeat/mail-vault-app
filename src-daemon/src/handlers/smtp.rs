@@ -21,14 +21,17 @@
 //! ...)` picks this up unchanged — same payload shape, same event name, no
 //! JS change needed for the event itself.
 use crate::imap::{self, ImapConfig};
+use crate::account_lifecycle::OperationPermit;
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
+use mailvault_core::send::classify::{classify_failure, SendVerdict};
+use mailvault_core::send::sent_policy::{sent_copy_policy, SentCopy};
 use mailvault_core::smtp;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tracing::info;
 
-fn account_arg(id: &Value, params: &Value) -> Result<ImapConfig, RpcResponse> {
+pub(crate) fn account_arg(id: &Value, params: &Value) -> Result<ImapConfig, RpcResponse> {
     params
         .get("account")
         .and_then(|v| serde_json::from_value::<ImapConfig>(v.clone()).ok())
@@ -37,7 +40,7 @@ fn account_arg(id: &Value, params: &Value) -> Result<ImapConfig, RpcResponse> {
 
 /// serde's own reason rides along ("missing field `content`"): without it a
 /// malformed payload read only as "Missing or invalid email".
-fn email_arg(id: &Value, params: &Value) -> Result<smtp::OutgoingEmail, RpcResponse> {
+pub(crate) fn email_arg(id: &Value, params: &Value) -> Result<smtp::OutgoingEmail, RpcResponse> {
     let invalid = |why: String| RpcResponse::error(id.clone(), ipc::INVALID_PARAMS, why);
     let email = params.get("email").ok_or_else(|| invalid("Missing email".to_string()))?;
     serde_json::from_value::<smtp::OutgoingEmail>(email.clone()).map_err(|e| invalid(format!("Invalid email: {e}")))
@@ -51,14 +54,7 @@ fn built_mime_json(built: smtp::BuiltMime, account: &ImapConfig, tag: &str) -> V
     use base64::Engine;
     let raw_base64 = base64::engine::general_purpose::STANDARD.encode(&built.raw_rfc2822);
 
-    let message_id = {
-        let text = String::from_utf8_lossy(&built.raw_rfc2822);
-        text.lines()
-            .take_while(|line| !line.is_empty())
-            .find(|line| line.to_lowercase().starts_with("message-id:"))
-            .map(|line| line.splitn(2, ':').nth(1).unwrap_or("").trim().to_string())
-            .filter(|s| !s.is_empty())
-    };
+    let message_id = bracketed_message_id(&built.raw_rfc2822);
 
     // `tag` tells the two callers apart: compose autosaves a draft build (own
     // Message-ID, never sent) on every pause, so one user send logs a
@@ -73,6 +69,17 @@ fn built_mime_json(built: smtp::BuiltMime, account: &ImapConfig, tag: &str) -> V
         "messageId": message_id,
         "rawSize": built.raw_rfc2822.len(),
     })
+}
+
+/// The Message-ID header of built bytes, angle brackets kept: what a staged
+/// local copy is matched by (see `built_mime_json`).
+pub(crate) fn bracketed_message_id(raw: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(raw);
+    text.lines()
+        .take_while(|line| !line.is_empty())
+        .find(|line| line.to_lowercase().starts_with("message-id:"))
+        .map(|line| line.splitn(2, ':').nth(1).unwrap_or("").trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// UID of the message carrying `message_id` (brackets stripped) in the Sent
@@ -176,7 +183,277 @@ const SENT_RECHECK_SECS: u64 = 15;
 /// The wait between two of the re-check's looks.
 const SENT_RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// One message the transport took, and the Message-ID header it went out
+/// under (brackets stripped: see `send_logged`).
+pub(crate) struct Sent {
+    pub result: smtp::SendResult,
+    pub message_id_header: Option<String>,
+}
+
+/// A send that did not go through: the transport's own words, and what they
+/// mean for the message (core `send::classify`). `MayHaveSent` means the
+/// connection broke after the server may have taken it: never sent again
+/// on its own.
+#[derive(Debug)]
+pub(crate) struct SendFailed {
+    pub message: String,
+    pub verdict: SendVerdict,
+}
+
+impl SendFailed {
+    /// The reply for a failed send RPC. One that may have gone out is not an
+    /// RPC error: it answers `{success: false, mayHaveSent: true, error}`, so
+    /// the app keeps it as uncertain and never resends it on its own (the
+    /// shell passes only an error's message on). Anything else is the error
+    /// it always was, the transport's own words.
+    pub(crate) fn reply(self, id: Value) -> RpcResponse {
+        if self.verdict.is_uncertain() {
+            RpcResponse::success(id, json!({"success": false, "mayHaveSent": true, "error": self.message}))
+        } else {
+            RpcResponse::error(id, ipc::INTERNAL_ERROR, self.message)
+        }
+    }
+}
+
+/// Build and send (SMTP, Graph or JMAP, by account) with the `[send:*]` log
+/// lines every send writes, or send the bytes the caller holds already
+/// (`staged`). Both go through core's phased send, so a connection cut after
+/// the server may have taken the message is told apart from one that sent
+/// nothing. `smtp_send_email` and `compose.send` both come through here, so
+/// the log reads the same for either.
+pub(crate) async fn send_logged(account: &ImapConfig, email: &smtp::OutgoingEmail, staged: Option<Vec<u8>>, _operation: OperationPermit) -> Result<Sent, SendFailed> {
+    let account_id_for_log = account.email.clone();
+    info!("[send:smtp_start] account={} staged={}", account_id_for_log, staged.is_some());
+
+    let sent = match staged {
+        Some(raw) => smtp::send_staged_phased(account, email, raw).await,
+        None => match smtp::build_mime(account, email) {
+            Ok(built) => smtp::send_built_phased(account, email, built).await,
+            Err(message) => Err(smtp::PhasedSendError { phase: smtp::SendPhase::NotSent, permanent: false, message }),
+        },
+    };
+    let result = match sent {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::error!("[send:smtp_fail] account={} error={}", account_id_for_log, e.message);
+            // `permanent` is not read: on desktop the words decide what is
+            // final, as they always did.
+            let verdict = classify_failure(e.phase, false, &e.message);
+            if verdict.is_uncertain() {
+                tracing::warn!("[send:may_have_sent] account={} the server may have the message; not sent again on its own", account_id_for_log);
+            }
+            return Err(SendFailed { message: e.message, verdict });
+        }
+    };
+
+    info!(
+        "[send:smtp_ok] account={} messageId={} raw_bytes={}",
+        account_id_for_log, result.message_id, result.raw_rfc2822.len()
+    );
+
+    // To/Cc and Subject: Verbose logs only.
+    tracing::debug!("[send:raw_headers]\n{}", header_preview(&result.raw_rfc2822));
+
+    // Message-ID header, brackets stripped (unlike built_mime_json
+    // above): SEARCH HEADER matches a substring of the field value,
+    // so the bare id hits `<id>` on servers that store the brackets
+    // and on those that don't. Verbatim from commands.rs.
+    let message_id_header: Option<String> = {
+        let text = String::from_utf8_lossy(&result.raw_rfc2822);
+        let header_block = match text.find("\r\n\r\n") {
+            Some(idx) => &text[..idx],
+            None => match text.find("\n\n") {
+                Some(idx) => &text[..idx],
+                None => &text,
+            },
+        };
+        header_block
+            .lines()
+            .find(|line| line.to_lowercase().starts_with("message-id"))
+            .and_then(|line| {
+                let after_colon = line.splitn(2, ':').nth(1)?;
+                let stripped: String = after_colon.trim().trim_start_matches('<').trim_end_matches('>').to_string();
+                if stripped.is_empty() { None } else { Some(stripped) }
+            })
+    };
+
+    info!("[send:messageid_header] account={} extracted={:?}", account_id_for_log, message_id_header);
+    Ok(Sent { result, message_id_header })
+}
+
+/// What becomes of the server's Sent copy of a message that went out, and
+/// the `send-server-append-complete` event that reports it. `landed` runs
+/// first, told whether the server holds the copy (compose drops its staged
+/// local copy there); `extra` joins the event's payload.
+///
+/// Microsoft Graph filed its own copy in Sent Items when it took the message
+/// (202), and a JMAP server filed it in Sent when the submission was created
+/// (`onSuccessUpdateEmail`); neither account has IMAP to APPEND over. So the
+/// event comes now, naming this message, before the caller answers. Waiting
+/// to see the copy in Sent Items instead could wait for good: Exchange may
+/// rewrite the Message-ID.
+///
+/// Otherwise a best-effort APPEND to `sent_mailbox` runs in the background
+/// and never holds up the caller: a dedicated no-compress session, never the
+/// daemon's pooled ImapPool (the Hostinger APPEND hang `commands.rs`
+/// documented). No mailbox, no APPEND, no event, and `landed` never runs.
+pub(crate) async fn report_sent_copy<F, Fut>(
+    state: &Arc<DaemonState>,
+    account: &ImapConfig,
+    sent_mailbox: Option<String>,
+    sent: &Sent,
+    operation: OperationPermit,
+    extra: Value,
+    landed: F,
+) where
+    F: FnOnce(bool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let account_id_for_log = account.email.clone();
+    let result = &sent.result;
+    let with_extra = move |mut payload: Value| {
+        if let (Some(map), Some(more)) = (payload.as_object_mut(), extra.as_object()) {
+            map.extend(more.clone());
+        }
+        payload
+    };
+
+    // Core's Sent copy rule (both apps): Graph and JMAP filed it, anything
+    // else that went out over SMTP is appended here, Gmail included.
+    if sent_copy_policy(account, result) == SentCopy::ServerFiled {
+        let payload = json!({
+            "accountId": account_id_for_log,
+            "mailbox": sent_mailbox,
+            "messageId": result.message_id,
+            "messageIdHeader": sent.message_id_header,
+            "ok": true,
+            "verify": {"serverSaved": true},
+        });
+        info!("[send:server_saved_sent] account={} the server filed the Sent copy, no APPEND", account_id_for_log);
+        landed(true).await;
+        state.events.emit("send-server-append-complete", with_extra(payload));
+        return;
+    }
+
+    // Two distinct skip reasons, kept apart (not collapsed into one
+    // `filter`) so the `[send:server_append_skip]` log line still says which
+    // one happened: this repo has needed exact `[send:...]` log shapes to
+    // diagnose before.
+    let sent_mailbox_present = sent_mailbox.is_some();
+    if let Some(mailbox) = sent_mailbox.filter(|m| !m.is_empty()) {
+        let raw_bytes: Vec<u8> = result.raw_rfc2822.clone();
+        let account_clone = account.clone();
+        let state_clone = Arc::clone(state);
+        let account_id_bg = account_id_for_log.clone();
+        let message_id_bg = result.message_id.clone();
+        let message_id_header_bg = sent.message_id_header.clone();
+        tokio::spawn(async move {
+            let _actual_owner = operation;
+            #[cfg(test)]
+            let _append_done = tests::append_pause(&state_clone.app_dir).await;
+            #[cfg(test)]
+            tests::append_unwind(&state_clone.app_dir);
+            let mailbox_for_log = mailbox.clone();
+            info!(
+                "[send:server_append_start] account={} mailbox={} bytes={} messageId_header={:?}",
+                account_id_bg, mailbox_for_log, raw_bytes.len(), message_id_header_bg
+            );
+            let account_id_inner = account_id_bg.clone();
+            info!("[send:dedicated_session_start] account={} mailbox={} — using fresh no-compress session to avoid Hostinger APPEND hang", account_id_inner, mailbox_for_log);
+            let mid_for_closure = message_id_header_bg.clone();
+            let mailbox_for_closure = mailbox.clone();
+            let verified_result: Result<Result<(u32, u32, Option<u32>), String>, tokio::time::error::Elapsed> = tokio::time::timeout(
+                std::time::Duration::from_secs(60),
+                async {
+                    let mut session = imap::create_imap_session_no_compress(&account_clone, &state_clone.imap_pool).await
+                        .map_err(|e| format!("dedicated session create failed: {}", e))?;
+                    info!("[send:dedicated_session_ok] account={} — calling append_email_verified", account_id_inner);
+                    let res = imap::append_email_verified(
+                        &mut session,
+                        &mailbox_for_closure,
+                        &raw_bytes,
+                        "\\Seen",
+                        mid_for_closure.as_deref(),
+                        // The Sent copy was written this instant — "now" is its real date.
+                        None,
+                    ).await;
+                    let _ = session.logout().await;
+                    info!("[send:dedicated_session_logout] account={}", account_id_inner);
+                    res
+                },
+            ).await;
+            let (mut ok, mut verify_payload) = match verified_result {
+                Ok(Ok((before, after, found_uid))) => {
+                    let delta = after as i64 - before as i64;
+                    info!(
+                        "[send:server_append_ok] account={} mailbox={} messageId={} messageId_header={:?} exists_before={} exists_after={} delta={} searched_uid={:?}",
+                        account_id_bg, mailbox_for_log, message_id_bg, message_id_header_bg, before, after, delta, found_uid
+                    );
+                    if delta <= 0 {
+                        tracing::warn!(
+                            "[send:server_append_no_delta] account={} mailbox={} server reports no change in EXISTS — APPEND may have been silently rejected or routed elsewhere",
+                            account_id_bg, mailbox_for_log
+                        );
+                    }
+                    if found_uid.is_none() && message_id_header_bg.is_some() {
+                        tracing::warn!(
+                            "[send:server_append_search_miss] account={} mailbox={} Message-ID {:?} not found via UID SEARCH HEADER — server may not index Message-ID or email is in a different folder",
+                            account_id_bg, mailbox_for_log, message_id_header_bg
+                        );
+                    }
+                    (true, json!({"existsBefore": before, "existsAfter": after, "delta": delta, "foundUid": found_uid}))
+                }
+                Ok(Err(e)) => {
+                    tracing::warn!("[send:server_append_fail] account={} mailbox={} error={}", account_id_bg, mailbox_for_log, e);
+                    (false, json!({"error": e}))
+                }
+                Err(_) => {
+                    tracing::warn!("[send:server_append_timeout] account={} mailbox={} timeout=60s", account_id_bg, mailbox_for_log);
+                    (false, json!({"error": "timeout"}))
+                }
+            };
+            // A client that gave up is not a server that refused: a
+            // slow server keeps an APPEND the client timed out on
+            // (Hostinger went silent 15s+ and still filed it). Ask it.
+            // A failure reported for a message it holds left the
+            // staged local copy beside the server's for good.
+            #[cfg(test)]
+            let mut _recovery_done = None;
+            if !ok {
+                #[cfg(test)]
+                { _recovery_done = tests::recovery_pause(&state_clone.app_dir).await; }
+                if let Some(mid) = message_id_header_bg.as_deref() {
+                    if let Some(uid) = sent_copy_uid(&state_clone.imap_pool, &account_clone, &mailbox_for_log, mid).await {
+                        info!(
+                            "[send:server_append_recovered] account={} mailbox={} uid={} — the APPEND reported failure but the server holds the message",
+                            account_id_bg, mailbox_for_log, uid
+                        );
+                        ok = true;
+                        verify_payload = json!({"recovered": true, "error": verify_payload["error"].clone(), "foundUid": uid});
+                    }
+                }
+            }
+            let payload = with_extra(json!({
+                "accountId": account_id_bg,
+                "mailbox": mailbox_for_log,
+                "messageId": message_id_bg,
+                "messageIdHeader": message_id_header_bg,
+                "ok": ok,
+                "verify": verify_payload,
+            }));
+            landed(ok).await;
+            info!("[send:server_append_event_emit] payload={}", payload);
+            state_clone.events.emit("send-server-append-complete", payload);
+        });
+    } else if sent_mailbox_present {
+        tracing::warn!("[send:server_append_skip] account={} reason=empty_sent_mailbox", account_id_for_log);
+    } else {
+        tracing::warn!("[send:server_append_skip] account={} reason=no_sent_mailbox_passed", account_id_for_log);
+    }
+}
+
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
+    if let Some(resp) = crate::handlers::jmap_bridge::intercept(state, method, &id, params).await { return Some(resp); }
     Some(match method {
         "smtp_test_connection" => {
             let account = match account_arg(&id, params) {
@@ -196,10 +473,10 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let (host, port) = (account.smtp_host.as_deref().unwrap_or(""), account.smtp_port.unwrap_or(587));
             match outcome {
                 Ok(Ok(())) => RpcResponse::success(id, json!({"success": true, "message": "SMTP connection successful"})),
-                Ok(Err(e)) => RpcResponse::success(id, super::failed_connection_test(&e, host, port)),
+                Ok(Err(e)) => RpcResponse::success(id, super::common::failed_connection_test(&e, None, host, port)),
                 Err(_) => RpcResponse::success(
                     id,
-                    super::failed_connection_test(&format!("SMTP connection test timed out for {}", account.email), host, port),
+                    super::common::failed_connection_test(&format!("SMTP connection test timed out for {}", account.email), None, host, port),
                 ),
             }
         }
@@ -213,7 +490,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Ok(e) => e,
                 Err(resp) => return Some(resp),
             };
-            match smtp::build_mime_staged(&account, &email) {
+            match smtp::build_mime(&account, &email) {
                 Ok(built) => RpcResponse::success(id, built_mime_json(built, &account, "build_mime")),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
@@ -244,186 +521,17 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Err(resp) => return Some(resp),
             };
             let sent_mailbox = params.get("sentMailbox").and_then(Value::as_str).map(str::to_owned);
-
-            let account_id_for_log = account.email.clone();
-            info!("[send:smtp_start] account={}", account_id_for_log);
-
-            let result = match smtp::send_email(&account, &email).await {
-                Ok(r) => r,
-                Err(e) => {
-                    tracing::error!("[send:smtp_fail] account={} error={}", account_id_for_log, e);
-                    return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
-                }
+            let operation = match state.account_lifecycle.try_unscoped_operation() {
+                Ok(permit) => permit,
+                Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
             };
-
-            info!(
-                "[send:smtp_ok] account={} messageId={} raw_bytes={}",
-                account_id_for_log, result.message_id, result.raw_rfc2822.len()
-            );
-
-            // To/Cc and Subject: Verbose logs only.
-            tracing::debug!("[send:raw_headers]\n{}", header_preview(&result.raw_rfc2822));
-
-            let message_id_for_response = result.message_id.clone();
-
-            // Message-ID header, brackets stripped (unlike built_mime_json
-            // above): SEARCH HEADER matches a substring of the field value,
-            // so the bare id hits `<id>` on servers that store the brackets
-            // and on those that don't. Verbatim from commands.rs.
-            let message_id_header: Option<String> = {
-                let text = String::from_utf8_lossy(&result.raw_rfc2822);
-                let header_block = match text.find("\r\n\r\n") {
-                    Some(idx) => &text[..idx],
-                    None => match text.find("\n\n") {
-                        Some(idx) => &text[..idx],
-                        None => &text,
-                    },
-                };
-                header_block
-                    .lines()
-                    .find(|line| line.to_lowercase().starts_with("message-id"))
-                    .and_then(|line| {
-                        let after_colon = line.splitn(2, ':').nth(1)?;
-                        let stripped: String = after_colon.trim().trim_start_matches('<').trim_end_matches('>').to_string();
-                        if stripped.is_empty() { None } else { Some(stripped) }
-                    })
+            let sent = match send_logged(&account, &email, None, operation.clone()).await {
+                Ok(sent) => sent,
+                Err(failed) => return Some(failed.reply(id)),
             };
-
-            info!("[send:messageid_header] account={} extracted={:?}", account_id_for_log, message_id_header);
-
-            // Microsoft Graph filed its own copy in Sent Items when it took
-            // the message (202), and a Graph account has no IMAP to APPEND
-            // over. Compose drops its staged local copy on this event, so it
-            // comes now, naming this message. Waiting to see the copy in Sent
-            // Items instead could wait for good: Exchange may rewrite the
-            // Message-ID.
-            if result.server_saved_sent {
-                let payload = json!({
-                    "accountId": account_id_for_log,
-                    "mailbox": sent_mailbox,
-                    "messageId": result.message_id,
-                    "messageIdHeader": message_id_header,
-                    "ok": true,
-                    "verify": {"serverSaved": true},
-                });
-                info!("[send:server_saved_sent] account={} Graph filed the Sent copy, no APPEND", account_id_for_log);
-                state.events.emit("send-server-append-complete", payload);
-                return Some(RpcResponse::success(id, json!({"success": true, "messageId": message_id_for_response})));
-            }
-
-            // Background: best-effort APPEND to the server Sent folder. Never
-            // blocks the RPC response. Uses a dedicated no-compress session,
-            // never the daemon's pooled ImapPool — same reasoning
-            // `commands.rs` documented (Hostinger APPEND hang).
-            //
-            // Two distinct skip reasons, kept apart (not collapsed into one
-            // `filter`) so the `[send:server_append_skip]` log line still
-            // says which one happened — verbatim from `commands.rs`, which
-            // this repo has needed exact `[send:...]` log shapes to diagnose
-            // before.
-            let sent_mailbox_present = sent_mailbox.is_some();
-            if let Some(mailbox) = sent_mailbox.filter(|m| !m.is_empty()) {
-                let raw_bytes: Vec<u8> = result.raw_rfc2822.clone();
-                let account_clone = account.clone();
-                let state_clone = Arc::clone(state);
-                let account_id_bg = account_id_for_log.clone();
-                let message_id_bg = result.message_id.clone();
-                let message_id_header_bg = message_id_header.clone();
-                tokio::spawn(async move {
-                    let mailbox_for_log = mailbox.clone();
-                    info!(
-                        "[send:server_append_start] account={} mailbox={} bytes={} messageId_header={:?}",
-                        account_id_bg, mailbox_for_log, raw_bytes.len(), message_id_header_bg
-                    );
-                    let account_id_inner = account_id_bg.clone();
-                    info!("[send:dedicated_session_start] account={} mailbox={} — using fresh no-compress session to avoid Hostinger APPEND hang", account_id_inner, mailbox_for_log);
-                    let mid_for_closure = message_id_header_bg.clone();
-                    let mailbox_for_closure = mailbox.clone();
-                    let verified_result: Result<Result<(u32, u32, Option<u32>), String>, tokio::time::error::Elapsed> = tokio::time::timeout(
-                        std::time::Duration::from_secs(60),
-                        async {
-                            let mut session = imap::create_imap_session_no_compress(&account_clone, &state_clone.imap_pool).await
-                                .map_err(|e| format!("dedicated session create failed: {}", e))?;
-                            info!("[send:dedicated_session_ok] account={} — calling append_email_verified", account_id_inner);
-                            let res = imap::append_email_verified(
-                                &mut session,
-                                &mailbox_for_closure,
-                                &raw_bytes,
-                                "\\Seen",
-                                mid_for_closure.as_deref(),
-                                // The Sent copy was written this instant — "now" is its real date.
-                                None,
-                            ).await;
-                            let _ = session.logout().await;
-                            info!("[send:dedicated_session_logout] account={}", account_id_inner);
-                            res
-                        },
-                    ).await;
-                    let (mut ok, mut verify_payload) = match verified_result {
-                        Ok(Ok((before, after, found_uid))) => {
-                            let delta = after as i64 - before as i64;
-                            info!(
-                                "[send:server_append_ok] account={} mailbox={} messageId={} messageId_header={:?} exists_before={} exists_after={} delta={} searched_uid={:?}",
-                                account_id_bg, mailbox_for_log, message_id_bg, message_id_header_bg, before, after, delta, found_uid
-                            );
-                            if delta <= 0 {
-                                tracing::warn!(
-                                    "[send:server_append_no_delta] account={} mailbox={} server reports no change in EXISTS — APPEND may have been silently rejected or routed elsewhere",
-                                    account_id_bg, mailbox_for_log
-                                );
-                            }
-                            if found_uid.is_none() && message_id_header_bg.is_some() {
-                                tracing::warn!(
-                                    "[send:server_append_search_miss] account={} mailbox={} Message-ID {:?} not found via UID SEARCH HEADER — server may not index Message-ID or email is in a different folder",
-                                    account_id_bg, mailbox_for_log, message_id_header_bg
-                                );
-                            }
-                            (true, json!({"existsBefore": before, "existsAfter": after, "delta": delta, "foundUid": found_uid}))
-                        }
-                        Ok(Err(e)) => {
-                            tracing::warn!("[send:server_append_fail] account={} mailbox={} error={}", account_id_bg, mailbox_for_log, e);
-                            (false, json!({"error": e}))
-                        }
-                        Err(_) => {
-                            tracing::warn!("[send:server_append_timeout] account={} mailbox={} timeout=60s", account_id_bg, mailbox_for_log);
-                            (false, json!({"error": "timeout"}))
-                        }
-                    };
-                    // A client that gave up is not a server that refused: a
-                    // slow server keeps an APPEND the client timed out on
-                    // (Hostinger went silent 15s+ and still filed it). Ask it.
-                    // A failure reported for a message it holds left the
-                    // staged local copy beside the server's for good.
-                    if !ok {
-                        if let Some(mid) = message_id_header_bg.as_deref() {
-                            if let Some(uid) = sent_copy_uid(&state_clone.imap_pool, &account_clone, &mailbox_for_log, mid).await {
-                                info!(
-                                    "[send:server_append_recovered] account={} mailbox={} uid={} — the APPEND reported failure but the server holds the message",
-                                    account_id_bg, mailbox_for_log, uid
-                                );
-                                ok = true;
-                                verify_payload = json!({"recovered": true, "error": verify_payload["error"].clone(), "foundUid": uid});
-                            }
-                        }
-                    }
-                    let payload = json!({
-                        "accountId": account_id_bg,
-                        "mailbox": mailbox_for_log,
-                        "messageId": message_id_bg,
-                        "messageIdHeader": message_id_header_bg,
-                        "ok": ok,
-                        "verify": verify_payload,
-                    });
-                    info!("[send:server_append_event_emit] payload={}", payload);
-                    state_clone.events.emit("send-server-append-complete", payload);
-                });
-            } else if sent_mailbox_present {
-                tracing::warn!("[send:server_append_skip] account={} reason=empty_sent_mailbox", account_id_for_log);
-            } else {
-                tracing::warn!("[send:server_append_skip] account={} reason=no_sent_mailbox_passed", account_id_for_log);
-            }
-
-            RpcResponse::success(id, json!({"success": true, "messageId": message_id_for_response}))
+            let message_id_for_response = sent.result.message_id.clone();
+            report_sent_copy(state, &account, sent_mailbox, &sent, operation.clone(), json!({}), |_| async {}).await;
+            RpcResponse::success(id, json!({"success": true, "mayHaveSent": false, "messageId": message_id_for_response}))
         }
 
         _ => return None,
@@ -431,14 +539,170 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use mock_imap::{MockImap, Scenario};
+
+    static APPEND_GATES: crate::test_gates::Gates<std::path::PathBuf, crate::test_gates::AsyncDoneGate> = crate::test_gates::Gates::new();
+    fn append_unwinds() -> &'static std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> {
+        static PATHS: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>>> = std::sync::OnceLock::new();
+        PATHS.get_or_init(Default::default)
+    }
+    pub(super) fn append_unwind(path: &std::path::Path) {
+        if append_unwinds().lock().unwrap().remove(path) {
+            panic!("injected actual Sent APPEND child unwind");
+        }
+    }
+    pub(super) async fn append_pause(path: &std::path::Path) -> Option<crate::credentials::TestTaskDone> {
+        APPEND_GATES.pause_done(path).await
+    }
+    static RECOVERY_GATES: crate::test_gates::Gates<std::path::PathBuf, crate::test_gates::AsyncDoneGate> = crate::test_gates::Gates::new();
+    pub(super) async fn recovery_pause(path: &std::path::Path) -> Option<crate::credentials::TestTaskDone> {
+        RECOVERY_GATES.pause_done(path).await
+    }
+    pub(crate) struct AppendPause {
+        release: Option<tokio::sync::oneshot::Sender<()>>,
+        entered: std::sync::mpsc::Receiver<()>,
+        done: Option<std::sync::mpsc::Receiver<()>>,
+    }
+    impl AppendPause {
+        pub(crate) fn arm(state: &Arc<DaemonState>) -> Self {
+            let (notice, release, finished) = APPEND_GATES.hold_done(state.app_dir.clone());
+            Self { release: Some(release), entered: notice, done: Some(finished) }
+        }
+        fn arm_recovery(state: &Arc<DaemonState>) -> Self {
+            let (notice, release, finished) = RECOVERY_GATES.hold_done(state.app_dir.clone());
+            Self { release: Some(release), entered: notice, done: Some(finished) }
+        }
+        pub(crate) fn entered(&self) { self.entered.recv_timeout(std::time::Duration::from_secs(5)).expect("actual append child entered"); }
+        pub(crate) fn release(&mut self) { let _ = self.release.take().unwrap().send(()); }
+        pub(crate) fn done(&mut self) {
+            self.done.take().unwrap().recv_timeout(std::time::Duration::from_secs(10)).expect("actual append child completed");
+        }
+        fn finish(&mut self) { self.release(); self.done(); }
+    }
+    impl Drop for AppendPause {
+        fn drop(&mut self) {
+            if let Some(release) = self.release.take() { let _ = release.send(()); }
+            if let Some(done) = self.done.take() {
+                if done.recv_timeout(std::time::Duration::from_secs(10)).is_err() { std::process::abort(); }
+            }
+        }
+    }
+
+    fn lifecycle_lease(id: &str) -> crate::account_workflows::AccountLease {
+        crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [id.to_owned()].into(), ..Default::default() },
+        )
+    }
 
     fn st(mail_dir_ok: bool) -> Arc<DaemonState> {
         let dir = std::env::temp_dir().join(format!("mv-smtp-handler-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        DaemonState::for_test(dir.clone(), dir, mail_dir_ok)
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"a"},{"id":"b"}]"#).unwrap();
+        let s = DaemonState::for_test(dir.clone(), dir, mail_dir_ok);
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
+        s
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p3_unscoped_legacy_send_excludes_closing_in_both_orders() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        let mut pause = AppendPause::arm(&s);
+        let mut rx = s.events.subscribe();
+        let sent = call(&s, "smtp_send_email", json!({
+            "account": account_json(&server), "email": outgoing_email("partner@example.com"), "sentMailbox":"Sent",
+        })).await;
+        assert!(sent.result.is_some(), "actual SMTP transport accepted: {:?}", sent.error);
+        pause.entered();
+        assert_eq!(server.sent_messages().len(), 1, "one actual SMTP send");
+        let a = s.account_lifecycle.try_close(lifecycle_lease("a"), "a");
+        let b = s.account_lifecycle.try_close(lifecycle_lease("b"), "b");
+        let excluded_while_append = a.is_err() && b.is_err();
+        drop(a);
+        drop(b);
+        pause.finish();
+        let line = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        let (event, payload) = mailvault_core::daemon_ipc::parse_event(&line).unwrap();
+        assert_eq!(event, "send-server-append-complete");
+        assert_eq!(payload["ok"], json!(true), "{payload}");
+        assert_eq!(server.state().find("Sent").unwrap().messages.len(), 1);
+        let first = s.account_lifecycle.try_close(lifecycle_lease("a"), "a").unwrap();
+        let denied = call(&s, "smtp_send_email", json!({
+            "account": account_json(&server), "email": outgoing_email("again@example.com"),
+        })).await;
+        let close_first_refused = denied.error.is_some() && server.sent_messages().len() == 1;
+        drop(first);
+        assert!(excluded_while_append && close_first_refused,
+            "legacy send ownership failed: excluded_while_append={excluded_while_append} close_first_refused={close_first_refused} sent_count={} response={denied:?}",
+            server.sent_messages().len());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p3_append_recovery_and_event_keep_actual_owner() {
+        plaintext();
+        let server = MockImap::start(
+            Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent"))
+                .fault(mock_imap::Trigger::on("APPEND"), mock_imap::Action::Respond("NO".into(), "Try again later".into())),
+        );
+        let s = st(true);
+        let mut recovery = AppendPause::arm_recovery(&s);
+        let mut rx = s.events.subscribe();
+        let mut email = outgoing_email("partner@example.com");
+        email["messageId"] = json!("<p3.recovered@mock.test>");
+        let sent = call(&s, "smtp_send_email", json!({
+            "account": account_json(&server), "email": email, "sentMailbox":"Sent",
+        })).await;
+        assert!(sent.result.is_some(), "accepted transport: {:?}", sent.error);
+        recovery.entered();
+        assert_eq!(server.sent_messages().len(), 1);
+        assert_eq!(server.state().find("Sent").unwrap().messages.len(), 1, "APPEND happened before the lost answer");
+        let a = s.account_lifecycle.try_close(lifecycle_lease("a"), "a");
+        let b = s.account_lifecycle.try_close(lifecycle_lease("b"), "b");
+        let excluded = a.is_err() && b.is_err();
+        drop(a);
+        drop(b);
+        recovery.finish();
+        let line = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        let (event, payload) = mailvault_core::daemon_ipc::parse_event(&line).unwrap();
+        assert_eq!(event, "send-server-append-complete");
+        assert_eq!(payload["ok"], json!(true), "{payload}");
+        assert_eq!(payload["verify"]["recovered"], json!(true), "{payload}");
+        assert!(payload["verify"]["foundUid"].as_u64().is_some(), "{payload}");
+        assert!(excluded, "append recovery child released closing exclusion before recovered UID and event");
+        assert!(s.account_lifecycle.try_close(lifecycle_lease("a"), "a").is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p3_append_unwind_releases_unscoped_owner() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let s = st(true);
+        append_unwinds().lock().unwrap().insert(s.app_dir.clone());
+        let mut pause = AppendPause::arm(&s);
+        let mut rx = s.events.subscribe();
+        let sent = call(&s, "smtp_send_email", json!({
+            "account": account_json(&server), "email": outgoing_email("partner@example.com"), "sentMailbox":"Sent",
+        })).await;
+        assert!(sent.result.is_some(), "transport accepted before append child: {:?}", sent.error);
+        pause.entered();
+        assert_eq!(server.sent_messages().len(), 1);
+        assert!(matches!(s.account_lifecycle.try_close(lifecycle_lease("a"), "a"), Err(crate::account_lifecycle::LifecycleError::Busy)));
+        pause.finish();
+        // The pause guard drops during unwinding, before the spawned task
+        // releases its operation owner. Observe the actual owner release.
+        let a_close = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Ok(claim) = s.account_lifecycle.try_close(lifecycle_lease("a"), "a") { break claim; }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("actual unwound child released A");
+        drop(a_close);
+        assert!(s.account_lifecycle.try_close(lifecycle_lease("b"), "b").is_ok(), "actual unwound child released B");
+        assert!(server.state().find("Sent").unwrap().messages.is_empty(), "APPEND panicked before server effect");
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv()).await.is_err(), "unwound append must not emit false success");
     }
 
     async fn call(s: &Arc<DaemonState>, method: &str, params: Value) -> RpcResponse {
@@ -566,6 +830,26 @@ mod tests {
         assert_eq!(sent.len(), 1, "commands: {:?}", server.smtp_commands());
     }
 
+    /// Cut off after DATA, `smtp_send_email` answers like `compose.send`:
+    /// a reply (not an RPC error) with `success: false, mayHaveSent: true`
+    /// and the transport's words. `api.sendEmail` turns that into a thrown
+    /// error with the flag, so no caller reads it as accepted.
+    #[tokio::test]
+    async fn send_email_cut_off_after_data_answers_may_have_sent() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().smtp_drop_after_data("SEND-EMAIL-CUT-AFTER-DATA"));
+        let s = st(true);
+        let mut email = outgoing_email("partner@example.com");
+        email["text"] = json!("SEND-EMAIL-CUT-AFTER-DATA");
+
+        let resp = call(&s, "smtp_send_email", json!({"account": account_json(&server), "email": email})).await;
+        let result = resp.result.expect("a reply, not an RPC error");
+        assert_eq!(result["success"], json!(false), "{result}");
+        assert_eq!(result["mayHaveSent"], json!(true), "{result}");
+        assert!(result["error"].as_str().is_some_and(|e| !e.is_empty()), "{result}");
+        assert_eq!(server.sent_messages().len(), 1, "the server took it once");
+    }
+
     /// Compose's two calls: `smtp_build_mime` stages the local Sent copy, then
     /// `smtp_send_email` sends under that id. The server must receive the staged
     /// bytes, so its copy is the local copy (same Date, same everything).
@@ -587,7 +871,10 @@ mod tests {
 
         let sent = server.sent_messages();
         assert_eq!(sent.len(), 1, "commands: {:?}", server.smtp_commands());
-        assert_eq!(sent[0], staged);
+        // DATA's closing CRLF is the message's last line ending (RFC 5321 §4.1.1.4).
+        let mut stored = staged.clone();
+        if !stored.ends_with(b"\r\n") { stored.extend_from_slice(b"\r\n"); }
+        assert_eq!(sent[0], stored);
     }
 
     #[tokio::test]
@@ -862,6 +1149,98 @@ mod tests {
         let err = resp.error.expect("a 401 must fail the send").message;
         assert!(err.contains("Sign in to this account again"), "{err}");
         assert!(!err.contains("Authentication failed for"), "{err}");
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(300), rx.recv()).await.is_err(), "no event for a failed send");
+    }
+
+    /// A JMAP mock with Inbox, Drafts and Sent, sending as `me@example.test`.
+    fn jmap_send_mock() -> mock_jmap::MockJmap {
+        mailvault_core::jmap::base::allow_loopback_for_tests();
+        let mailbox = |id: &str, name: &str, role: &str| mock_jmap::ScenarioMailbox {
+            id: id.into(),
+            name: name.into(),
+            parent_id: None,
+            role: Some(role.into()),
+            emails: vec![],
+        };
+        mock_jmap::MockJmap::start(mock_jmap::Scenario {
+            accounts: vec![mock_jmap::ScenarioAccount {
+                username: "me@example.test".into(),
+                password: "pw".into(),
+                token: None,
+                identities: vec![("me@example.test".into(), "Me".into())],
+                mailboxes: vec![
+                    mailbox("mb-inbox", "Inbox", "inbox"),
+                    mailbox("mb-drafts", "Drafts", "drafts"),
+                    mailbox("mb-sent", "Sent", "sent"),
+                ],
+            }],
+            ..Default::default()
+        })
+    }
+
+    /// The carry from Task 5a: `smtp_send_email` for a JMAP account used to
+    /// reach the SMTP arm. It sends through `EmailSubmission/set`, the server
+    /// files the Sent copy, and the completion event compose waits for comes
+    /// at once with `serverSaved`. Its IMAP host is a live mock: nothing
+    /// dials it, so there is no Sent APPEND.
+    #[tokio::test]
+    async fn a_jmap_send_submits_through_jmap_and_reports_the_sent_copy_without_imap() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent")));
+        let m = jmap_send_mock();
+        let s = st(true);
+        let mut rx = s.events.subscribe();
+        let account = json!({
+            "email": "me@example.test",
+            "password": "pw",
+            "imapHost": server.host(),
+            "imapPort": server.port(),
+            "authType": "password",
+            "jmapSessionUrl": m.session_url(),
+            "jmapAuth": "basic",
+        });
+        let mut email = outgoing_email("partner@example.com");
+        email["messageId"] = json!("<jmap.7@example.test>");
+
+        let resp = call(&s, "smtp_send_email", json!({"account": account, "email": email, "sentMailbox": "Sent"})).await;
+        let result = resp.result.unwrap_or_else(|| panic!("the JMAP send failed: {:?}", resp.error));
+        assert_eq!(result["success"], json!(true));
+        assert_eq!(m.submitted().len(), 1, "one submission");
+        assert_eq!(m.count_calls("EmailSubmission/set"), 1);
+        assert_eq!(m.read(|st| st.emails_in("acc1", "mb-sent")).len(), 1, "the server holds the Sent copy");
+
+        let line = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("send-server-append-complete must be emitted")
+            .unwrap();
+        let (name, payload) = mailvault_core::daemon_ipc::parse_event(&line).expect("a valid event line");
+        assert_eq!(name, "send-server-append-complete");
+        assert_eq!(payload["accountId"], json!("me@example.test"));
+        assert_eq!(payload["ok"], json!(true), "{payload}");
+        assert_eq!(payload["verify"], json!({"serverSaved": true}), "{payload}");
+        assert_eq!(payload["messageIdHeader"], json!("jmap.7@example.test"), "{payload}");
+
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(server.commands().is_empty(), "IMAP was dialled: {:?}", server.commands());
+        assert!(server.state().find("Sent").unwrap().messages.is_empty(), "a Sent APPEND ran");
+    }
+
+    /// A refused JMAP submission is an RPC error carrying its code, and no
+    /// completion event: the staged copy is all the user has.
+    #[tokio::test]
+    async fn a_refused_jmap_send_is_an_error_and_emits_nothing() {
+        let m = jmap_send_mock();
+        m.mutate(|st| st.faults.push(mock_jmap::Fault::SubmissionRejected));
+        let s = st(true);
+        let mut rx = s.events.subscribe();
+        let account = json!({
+            "email": "me@example.test", "password": "pw", "imapHost": "127.0.0.1", "authType": "password",
+            "jmapSessionUrl": m.session_url(), "jmapAuth": "basic",
+        });
+
+        let resp = call(&s, "smtp_send_email", json!({"account": account, "email": outgoing_email("partner@example.com")})).await;
+        let err = resp.error.expect("a refused submission must fail the send").message;
+        assert!(err.starts_with("E_JMAP_SUBMIT:forbiddenFrom"), "{err}");
         assert!(tokio::time::timeout(std::time::Duration::from_millis(300), rx.recv()).await.is_err(), "no event for a failed send");
     }
 

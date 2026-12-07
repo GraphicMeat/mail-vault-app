@@ -57,6 +57,7 @@ vi.mock('../../stores/selectionStore', () => ({
 }));
 
 import { MoveToFolderDropdown } from '../MoveToFolderDropdown';
+import { useSettingsStore } from '../../stores/settingsStore';
 
 const options = () => [...document.querySelectorAll('[data-testid="move-folder-option"]')];
 const paths = () => options().map(o => o.getAttribute('data-path'));
@@ -71,6 +72,30 @@ const search = (text) => fireEvent.change(
   document.querySelector('[data-testid="move-folder-search"]'), { target: { value: text } });
 
 afterEach(cleanup);
+
+describe('Move to folder icons', () => {
+  const iconOf = (path) => options().find(o => o.getAttribute('data-path') === path).querySelector('[data-icon]');
+  afterEach(() => {
+    useSettingsStore.setState({ folderIconStyle: 'colorful', folderIconColors: {} });
+    accountState = { mailboxes: MAILBOXES, activeMailbox: 'INBOX' };
+  });
+
+  it('draws each folder with the sidebar glyph and its role colour', () => {
+    accountState = { ...accountState, activeMailbox: 'INBOX.Privat' };
+    open();
+    expect(iconOf('INBOX').getAttribute('data-icon')).toBe('Inbox');
+    expect(iconOf('INBOX').style.color).toBe('rgb(59, 130, 246)');
+    expect(iconOf('INBOX.Kunden').getAttribute('data-icon')).toBe('Folder');
+  });
+
+  it('follows the theme look and a colour picked for one folder', () => {
+    accountState = { ...accountState, activeAccountId: 'acc' };
+    useSettingsStore.setState({ folderIconStyle: 'theme', folderIconColors: { 'acc|INBOX.Privat': '#ec4899' } });
+    open();
+    expect(iconOf('INBOX.Kunden').style.color).toBe('var(--mail-accent-text)');
+    expect(iconOf('INBOX.Privat').style.color).toBe('rgb(236, 72, 153)');
+  });
+});
 
 describe('Move to folder, on a nested server', () => {
   it('indents each level past the one above it', () => {

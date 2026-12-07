@@ -8,6 +8,7 @@ import { useTagStore, tagRowKey } from './tagStore';
 import { flattenMailboxes } from './slices/unifiedHelpers';
 import { registerRows, patchEverywhere } from './messageRows';
 import { compareNames } from '../utils/collation';
+import { workflowPort } from './workflowPorts';
 
 /// The columns the daemon files an untagged note into, in board order. A
 /// `#tag` column comes before them, A to Z.
@@ -103,10 +104,12 @@ export const useNotesStore = create((set, get) => ({
     set({ isOpen: false, status: 'idle', cards: [], filter: '', detailOpen: false, openKey: null });
   },
 
-  load: async () => {
+  /// `quiet`: a list the board asks for by itself (scheduleNotesReload). No
+  /// spinner, and a failure keeps the board as it is.
+  load: async ({ quiet = false } = {}) => {
     const mine = ++generation;
     offBoard = new Set();
-    set({ status: 'loading' });
+    if (!quiet) set({ status: 'loading' });
     try {
       // The daemon names each copy's folder from these lists, so they are
       // complete before it is asked.
@@ -119,7 +122,7 @@ export const useNotesStore = create((set, get) => ({
     } catch (error) {
       if (mine !== generation) return;
       console.warn('[notes] could not list notes:', error?.message || error);
-      set({ status: 'error' });
+      if (!quiet) set({ status: 'error' });
     }
   },
 
@@ -166,8 +169,7 @@ export const useNotesStore = create((set, get) => ({
     const before = get().cards.find(other => other.key === card.key);
     get().applyCopyFlag(targets, '\\Flagged', starred);
     try {
-      const { applyFlagToTargets } = await import('../services/workflows/messageMutations');
-      await applyFlagToTargets(targets, '\\Flagged', starred);
+      await workflowPort('applyFlagToTargets')(targets, '\\Flagged', starred);
     } catch (error) {
       if (before) set({ cards: get().cards.map(other => (other.key === card.key ? before : other)) });
       throw error;
@@ -227,42 +229,52 @@ export const useNotesStore = create((set, get) => ({
   /// refusal leaves the card holding the copies not yet deleted and is
   /// rethrown for the confirm dialog's error toast.
   ///
-  /// One copy at a time (`skipRefresh`), and one undo for all of them: a slot
+  /// The board answers at once, as a list delete does: the copies the server
+  /// is about to be asked for leave the card now (the card with them when
+  /// that is all of them), and a refusal puts back what did not go, where it
+  /// was.
+  ///
+  /// Every copy at once (`skipRefresh`), and one undo for all of them: a slot
   /// per copy put back only the last. The undo brings the card back too; the
   /// restored copies carry new uids, which only a fresh list knows.
   deleteCard: card => guarded(card, async () => {
     const copies = serverCopies(card, get().accounts);
     if (!copies.length) return { deleted: 0, kept: (card.copies || []).length };
-    const { deleteEmailFromServer, setDeleteUndo } = await import('../services/workflows/messageMutations');
     const gone = new Set();
     const outcomes = [];
-    const keep = () => {
-      const left = (card.copies || []).filter(copy => !gone.has(copy));
-      if (!left.length) offBoard.add(card.key);
-      set({ cards: left.length
-        ? get().cards.map(other => (other.key === card.key ? { ...other, copies: left } : other))
-        : get().cards.filter(other => other.key !== card.key) });
+    const index = get().cards.findIndex(other => other.key === card.key);
+    const paint = left => {
+      if (left.length) offBoard.delete(card.key);
+      else offBoard.add(card.key);
+      const shown = get().cards.find(other => other.key === card.key) || card;
+      const rest = get().cards.filter(other => other.key !== card.key);
+      if (left.length) rest.splice(index < 0 ? rest.length : Math.min(index, rest.length), 0, { ...shown, copies: left });
+      set({ cards: rest });
       return left.length;
     };
-    const offerUndo = tagged => setDeleteUndo(outcomes.filter(Boolean), {
+    const offerUndo = async tagged => workflowPort('setDeleteUndo')(outcomes.filter(Boolean), {
       afterRestore: async () => {
         if (tagged) await daemonCall('notes.set_done', { copies: card.copies, done: false });
         if (get().isOpen) await get().load();
       },
     });
-    try {
-      for (const copy of copies) {
-        outcomes.push(await deleteEmailFromServer(copy.uid, { accountId: copy.accountId, mailboxOverride: copy.mailbox, skipRefresh: true }));
-        gone.add(copy);
-      }
-    } catch (error) {
-      if (gone.size) {
-        keep();
-        await offerUndo(false);
-      }
-      throw error;
+    const kept = paint((card.copies || []).filter(copy => !copies.includes(copy)));
+    const deleteEmailFromServer = workflowPort('deleteEmailFromServer');
+    // Every copy at once: a refused one retries for up to half a minute, and
+    // the others must not wait behind it.
+    const settled = await Promise.allSettled(copies.map(copy =>
+      deleteEmailFromServer(copy.uid, { accountId: copy.accountId, mailboxOverride: copy.mailbox, skipRefresh: true })));
+    settled.forEach((result, i) => {
+      if (result.status !== 'fulfilled') return;
+      outcomes.push(result.value);
+      gone.add(copies[i]);
+    });
+    const refused = settled.find(result => result.status === 'rejected');
+    if (refused) {
+      paint((card.copies || []).filter(copy => !gone.has(copy)));
+      if (gone.size) await offerUndo(false);
+      throw refused.reason;
     }
-    const kept = keep();
     // The board lists the vault's copies, and a server delete leaves those:
     // tag the note Done so it does not come back with the next list.
     const tagged = !kept && await daemonCall('notes.set_done', { copies: card.copies, done: true }).then(() => true, () => false);
@@ -283,6 +295,24 @@ async function tagChanged(copies) {
 }
 
 /// Runs one action for a card unless one is already running for it.
+const RELOAD_DELAY_MS = 2000;
+let reloadTimer = null;
+
+/// A sync changed a folder: list the open board again, once per burst. A new
+/// note shows up, and a copy custody now proves gone from the server leaves
+/// (`notes.list`). A star, Done or delete still running owns its card, so the
+/// list waits for it.
+export function scheduleNotesReload() {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => {
+    reloadTimer = null;
+    const { isOpen, busy } = useNotesStore.getState();
+    if (!isOpen) return;
+    if (Object.keys(busy).length) return scheduleNotesReload();
+    useNotesStore.getState().load({ quiet: true });
+  }, RELOAD_DELAY_MS);
+}
+
 function guarded(card, action) {
   const { busy } = useNotesStore.getState();
   if (busy[card.key]) return Promise.resolve(undefined);

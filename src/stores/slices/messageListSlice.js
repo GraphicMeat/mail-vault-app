@@ -1,19 +1,16 @@
 // ── messageListSlice — email list, sorting, pagination, loading ──
 // Large async orchestration functions are extracted to src/services/workflows/.
-// This slice contains state, pure synchronous derivations, and passthrough wrappers.
+// This slice contains state, pure synchronous derivations, and unbound stubs for workflow actions.
 
+import { projectDraftUids } from '../../services/draftProjection';
 import * as api from '../../services/api';
 import { useSettingsStore } from '../settingsStore';
-import { buildThreads } from '../../utils/emailParser';
-import { annotateRowAlerts } from './rowAlerts';
+import { accountsInScope } from '../../services/accountGroups';
+import { buildThreads, normalizeMessageId } from '../../utils/emailParser';
+import { annotateRowAlerts } from '../../services/rowVerdicts';
 import { NO_SERVER_UIDS } from './serverUids';
 import { custodySource } from './custody';
-import {
-  loadEmails as _loadEmails,
-  _loadEmailsViaGraph,
-  loadSentHeaders as _loadSentHeaders,
-} from '../../services/workflows/loadEmails';
-import { loadMoreEmails as _loadMoreEmails } from '../../services/workflows/loadMoreEmails';
+import { unboundAction } from './unboundAction';
 import { sentMailboxPathFor } from '../../utils/sentFolder';
 import { _resolveMailboxPath, rowIdentity, vaultHas, vaultKey } from './unifiedHelpers';
 import { getAccountCacheMailboxes } from '../../services/cacheManager';
@@ -22,6 +19,7 @@ import { rowVisibility } from '../../utils/rowVisibility';
 import { useTagStore, requestRowTags } from '../tagStore';
 import { useAutoTagStore } from '../autoTagStore';
 import { useSnoozeStore, localSnoozeKeys } from '../snoozeStore';
+import { useViewHideStore } from '../viewHideStore';
 import { recountInbox } from '../unreadCounts';
 
 // Module-level flag change counter — used in updateSortedEmails fingerprint
@@ -30,10 +28,12 @@ let _flagChangeCounter = 0;
 // Module-level cache for getChatEmails() — avoids calling set() during render
 let _chatEmailsCache = [];
 let _chatEmailsFingerprint = '';
+let _chatEmailsInputs = null;
 
 // Module-level cache for getThreads() — avoids rebuilding threads on every call
 let _threadsCache = new Map();
 let _threadsFingerprint = '';
+let _threadsInput = null;
 
 // The exact input collections the last updateSortedEmails() ran on, compared by
 // identity. The string fingerprint below can only summarise a Set or an array
@@ -61,11 +61,13 @@ const _groupKey = (accountId, mailbox) => `${accountId} ${mailbox}`;
 // wiping it, the same I-5 rule the old per-call-site fallbacks encoded, now
 // enforced once, here.
 export function setArchivedGroup(accountId, mailbox, ids) {
-  if (ids != null) _archivedIdsByGroup.set(_groupKey(accountId, mailbox), ids);
+  const existing = _archivedIdsByGroup.get(_groupKey(accountId, mailbox));
+  if (ids != null || existing != null) _archivedIdsByGroup.set(_groupKey(accountId, mailbox), projectDraftUids(ids ?? existing, accountId, mailbox));
 }
 
 export function getArchivedGroup(accountId, mailbox) {
-  return _archivedIdsByGroup.get(_groupKey(accountId, mailbox));
+  const ids = _archivedIdsByGroup.get(_groupKey(accountId, mailbox));
+  return projectDraftUids(ids, accountId, mailbox);
 }
 
 // Add one uid to a group without a full re-read (the archive-progress painter).
@@ -75,7 +77,7 @@ export function addArchivedGroupUid(accountId, mailbox, uid) {
   if (existing?.has(uid)) return;
   const updated = existing ? new Set(existing) : new Set();
   updated.add(uid);
-  _archivedIdsByGroup.set(key, updated);
+  _archivedIdsByGroup.set(key, projectDraftUids(updated, accountId, mailbox));
 }
 
 // The union of exactly these (accountId, mailbox) pairs, never every group
@@ -92,7 +94,7 @@ export function deriveArchivedUnion(currentSet, pairs) {
   const union = new Set();
   let anyKnown = false;
   for (const [accountId, mailbox] of pairs) {
-    const ids = _archivedIdsByGroup.get(_groupKey(accountId, mailbox));
+    const ids = getArchivedGroup(accountId, mailbox);
     if (ids) { anyKnown = true; for (const uid of ids) union.add(vaultKey(accountId, mailbox, uid)); }
   }
   // None of the groups in view has ever gone through this map (e.g. this
@@ -112,7 +114,7 @@ export function deriveArchivedUnion(currentSet, pairs) {
 // existing union rather than re-deriving the whole thing, with the same
 // identity discipline as deriveArchivedUnion.
 export function mergeArchivedGroup(currentSet, accountId, mailbox) {
-  const ids = _archivedIdsByGroup.get(_groupKey(accountId, mailbox));
+  const ids = getArchivedGroup(accountId, mailbox);
   if (!ids) return currentSet;
   for (const uid of ids) {
     if (currentSet.has(vaultKey(accountId, mailbox, uid))) continue;
@@ -181,8 +183,26 @@ export function bumpFlagChangeCounter() { _flagChangeCounter++; }
 export function invalidateChatAndThreadCaches() {
   _chatEmailsCache = [];
   _chatEmailsFingerprint = '';
+  _chatEmailsInputs = null;
   _threadsCache = new Map();
   _threadsFingerprint = '';
+  _threadsInput = null;
+}
+
+function uniqueRows(rows, keyOf) {
+  const seen = new Set();
+  let dropped = 0;
+  const out = rows.filter((e) => {
+    // A row without a uid (a local draft placeholder) names no server message.
+    if (e?.uid == null) return true;
+    const key = keyOf(e);
+    if (seen.has(key)) { dropped++; return false; }
+    seen.add(key);
+    return true;
+  });
+  if (!dropped) return rows;
+  console.warn('[messageList] dropped %d duplicate row(s)', dropped);
+  return out;
 }
 
 /**
@@ -223,6 +243,9 @@ export function deriveDisplayRows({
   // snoozeStore's localSnoozeKeys: messages a local snooze holds out of the
   // folder they are still in.
   localSnoozes = null,
+  // "Hide mail views hold": the daemon's `account|mailbox|uid` keys of every
+  // message a saved view holds, or null (setting off, answer unknown).
+  viewHidden = null,
 }) {
   // In unified inbox, UIDs collide across accounts — use compound key for dedup
   const uidKey = unifiedInbox
@@ -238,6 +261,14 @@ export function deriveDisplayRows({
     const id = rowIdentity(e, view);
     return id ? vaultKey(id.accountId, id.mailbox, id.uid) : null;
   };
+
+  // One row per message, whatever wrote `emails`. Several paths merge rows into
+  // it (cache drain, delta sync, page fetch, load more, undo) and each one that
+  // forgot to check the live list once showed the same message two or three
+  // times. The first copy wins: merges prepend the fresher row.
+  // Keyed by where the message lives, so a scoped view spanning folders or
+  // accounts keeps two different messages that share a uid.
+  emails = uniqueRows(emails, (e) => vaultKeyOf(e) ?? `uid:${uidKey(e)}`);
 
   let result = [];
 
@@ -281,11 +312,12 @@ export function deriveDisplayRows({
   }
 
   // What the list holds back (\Deleted-not-expunged, auto-tag hidden, deleted
-  // and not yet reconciled, locally snoozed) is one rule set, rowVisibility:
+  // and not yet reconciled, locally snoozed, held by a saved view) is one rule
+  // set, rowVisibility:
   // the Bulk Operations pool asks the same predicate of the cache.
   result = result.filter(rowVisibility({
     activeAccountId, activeMailbox, unifiedInbox, archivedEmailIds,
-    deleteTombstones, hiddenTagIds, tagsByRow, localSnoozes,
+    deleteTombstones, hiddenTagIds, tagsByRow, localSnoozes, viewHidden,
   }));
 
   // Sort by date descending (newest first)
@@ -347,6 +379,7 @@ export const createMessageListSlice = (set, get) => ({
 
   // Pagination
   currentPage: 1,
+  _graphCursor: null, // { key: `account:mailbox`, skip }: where the next Graph page starts
   hasMoreEmails: true,
   totalEmails: 0,
 
@@ -403,6 +436,12 @@ export const createMessageListSlice = (set, get) => ({
     // The rows live in snoozeStore; mailStore.js re-derives when they change.
     const snoozeRows = useSnoozeStore.getState().rows;
     const localSnoozes = localSnoozeKeys(snoozeRows);
+    // "Hide mail views hold": the gated value is the input, so the setting
+    // going off reads as a changed input even while the store still holds
+    // its last answer. Never `inView` here: a saved view and a search put
+    // their own rows on screen (searchStore), so whenever these rows are on
+    // screen, they are a folder's. mailStore.js re-derives on a new answer.
+    const viewHidden = useSettingsStore.getState().hideViewMail ? useViewHideStore.getState().keys : null;
     const sameInputs = _sortedInputs !== null
       && _sortedInputs.emails === emails
       && _sortedInputs.localEmails === localEmails
@@ -411,17 +450,18 @@ export const createMessageListSlice = (set, get) => ({
       && _sortedInputs.serverUids === serverUids
       && _sortedInputs.deleteTombstones === deleteTombstones
       && _sortedInputs.tagsByRow === tagsByRow
-      && _sortedInputs.snoozeRows === snoozeRows;
+      && _sortedInputs.snoozeRows === snoozeRows
+      && _sortedInputs.viewHidden === viewHidden;
     const hiddenTagKey = hiddenTagIds.size ? [...hiddenTagIds].sort().join(',') : '';
-    const fp = `${activeAccountId}-${activeMailbox}-${viewMode}-${emails.length}-${emails[0]?.uid || 0}-${emails[emails.length - 1]?.uid || 0}-${localEmails.length}-${archivedEmailIds.size}-${savedEmailIds.size}-${serverUids.uids.size}-${serverUids.complete}-${_flagChangeCounter}-${deleteTombstones?.size || 0}-${hiddenTagKey}-${localSnoozes.size}`;
+    const fp = `${activeAccountId}-${activeMailbox}-${viewMode}-${emails.length}-${emails[0]?.uid || 0}-${emails[emails.length - 1]?.uid || 0}-${localEmails.length}-${archivedEmailIds.size}-${savedEmailIds.size}-${serverUids.uids.size}-${serverUids.complete}-${_flagChangeCounter}-${deleteTombstones?.size || 0}-${hiddenTagKey}-${localSnoozes.size}-${viewHidden ? viewHidden.size : -1}`;
     if (fp === _sortedEmailsFingerprint && sameInputs) return;
 
     const result = deriveDisplayRows({
       emails, localEmails, viewMode, savedEmailIds, archivedEmailIds, serverUids,
-      unifiedInbox, activeAccountId, activeMailbox, deleteTombstones, hiddenTagIds, tagsByRow, localSnoozes,
+      unifiedInbox, activeAccountId, activeMailbox, deleteTombstones, hiddenTagIds, tagsByRow, localSnoozes, viewHidden,
     });
 
-    annotateRowAlerts(result, get(), useSettingsStore.getState());
+    annotateRowAlerts(result, get());
 
     // ── the sidebar's unread badge ──
     //
@@ -441,12 +481,12 @@ export const createMessageListSlice = (set, get) => ({
     // shifted by whoever removed it. A message a local snooze holds out of the
     // list is not counted either.
     if (activeAccountId && !unifiedInbox && !mailboxScope && activeMailbox === 'INBOX') {
-      recountInbox(activeAccountId, { emails, totalEmails: get().totalEmails });
+      void recountInbox(activeAccountId, { emails, totalEmails: get().totalEmails });
     }
 
     _chatEmailsFingerprint = '';
     _threadsFingerprint = '';
-    _sortedInputs = { emails, localEmails, archivedEmailIds, savedEmailIds, serverUids, deleteTombstones, tagsByRow, snoozeRows };
+    _sortedInputs = { emails, localEmails, archivedEmailIds, savedEmailIds, serverUids, deleteTombstones, tagsByRow, snoozeRows, viewHidden };
     set({ sortedEmails: result, _sortedEmailsFingerprint: fp });
   },
 
@@ -460,13 +500,13 @@ export const createMessageListSlice = (set, get) => ({
       if (generation === _backedUpGeneration) set({ backedUpKeys, backedUpScopes, backupConfigured });
     };
 
-    const { activeAccountId, activeMailbox, unifiedInbox, accounts, unifiedFolder } = get();
+    const { activeAccountId, activeMailbox, unifiedInbox, accounts, unifiedFolder, unifiedGroup } = get();
     const targets = unifiedInbox
       // Per account, through the SAME resolver loadUnifiedInbox stamps its rows
       // with. A unified Sent view is 'Sent' to the picker and '[Gmail]/Sent
       // Mail' to one of the accounts in it; scanning the picker's name would
       // read a folder no row claims to be in.
-      ? (accounts || []).flatMap(a => {
+      ? accountsInScope(accounts, { group: unifiedGroup, accountGroups: useSettingsStore.getState().accountGroups }).flatMap(a => {
           const mailbox = _resolveMailboxPath(getAccountCacheMailboxes(a.id) || [], unifiedFolder || 'INBOX');
           // All inboxes threads each account's Sent copies into its INBOX
           // rows, so that account's Sent mirror is read too — at ITS path.
@@ -525,12 +565,12 @@ export const createMessageListSlice = (set, get) => ({
     commit(keys, scopes);
   },
 
-  // ── Passthrough wrappers to workflow functions ──
+  // ── Actions implemented by workflows (bound in bindStoreActions) ──
 
-  loadEmails: (opts) => _loadEmails(opts),
-  _loadEmailsViaGraph: (account, activeAccountId, activeMailbox, generation) => _loadEmailsViaGraph(account, activeAccountId, activeMailbox, generation),
-  loadMoreEmails: () => _loadMoreEmails(),
-  loadSentHeaders: (accountId, opts) => _loadSentHeaders(accountId, opts),
+  loadEmails: unboundAction('loadEmails'),
+  _loadEmailsViaGraph: unboundAction('_loadEmailsViaGraph'),
+  loadMoreEmails: unboundAction('loadMoreEmails'),
+  loadSentHeaders: unboundAction('loadSentHeaders'),
 
   // ── Pure synchronous derivations (stay inline) ──
 
@@ -563,13 +603,16 @@ export const createMessageListSlice = (set, get) => ({
   getChatEmails: () => {
     const { sortedEmails, sentEmails, archivedEmailIds, viewMode } = get();
 
-    const { activeAccountId, activeMailbox, unifiedFolder } = get();
+    const { activeAccountId, activeMailbox, unifiedFolder, unifiedGroup, accounts } = get();
     // Hidden accounts decide which Sent rows All inboxes merges, so they are
     // part of the key: hiding one must drop its replies at once.
-    const { hiddenAccounts } = useSettingsStore.getState() || {};
+    const { hiddenAccounts, accountGroups } = useSettingsStore.getState() || {};
+    const scopedIds = new Set(accountsInScope(accounts, { hiddenAccounts, accountGroups, group: unifiedGroup }).map(account => account.id));
     const hiddenKey = Object.keys(hiddenAccounts || {}).filter(id => hiddenAccounts[id]).sort().join(',');
-    const fp = `${activeAccountId}-${activeMailbox}-${unifiedFolder}-${hiddenKey}-${viewMode}-${sortedEmails.length}-${sortedEmails[0]?.uid || 0}-${sortedEmails[sortedEmails.length - 1]?.uid || 0}-${sentEmails.length}-${sentEmails[0]?.uid || 0}-${_flagChangeCounter}-${archivedEmailIds.size}`;
-    if (fp === _chatEmailsFingerprint && _chatEmailsCache.length > 0) return _chatEmailsCache;
+    const fp = `${activeAccountId}-${activeMailbox}-${unifiedFolder}-${unifiedGroup}-${hiddenKey}-${viewMode}-${sortedEmails.length}-${sortedEmails[0]?.uid || 0}-${sortedEmails[sortedEmails.length - 1]?.uid || 0}-${sentEmails.length}-${sentEmails[0]?.uid || 0}-${_flagChangeCounter}-${archivedEmailIds.size}`;
+    if (fp === _chatEmailsFingerprint && _chatEmailsCache.length > 0
+      && _chatEmailsInputs?.sortedEmails === sortedEmails && _chatEmailsInputs?.sentEmails === sentEmails) return _chatEmailsCache;
+    _chatEmailsInputs = { sortedEmails, sentEmails };
 
     // Stamp the folder each message came from. This list mixes two mailboxes,
     // and UIDs only identify a message within one — without the tag, readers
@@ -597,7 +640,7 @@ export const createMessageListSlice = (set, get) => ({
     const merged = [];
 
     for (const email of sortedEmails) {
-      if (email.messageId) seen.add(email.messageId);
+      if (email.messageId) seen.add(normalizeMessageId(email.messageId));
       merged.push(email);
     }
 
@@ -607,9 +650,9 @@ export const createMessageListSlice = (set, get) => ({
     const spans = activeMailbox === 'UNIFIED';
     for (const email of sentEmails) {
       const foreign = activeAccountId && email._accountId && email._accountId !== activeAccountId;
-      if (spans ? hiddenAccounts?.[email._accountId] : foreign) continue;
-      if (email.messageId && seen.has(email.messageId)) continue;
-      if (email.messageId) seen.add(email.messageId);
+      if (spans ? !scopedIds.has(email._accountId) : foreign) continue;
+      if (email.messageId && seen.has(normalizeMessageId(email.messageId))) continue;
+      if (email.messageId) seen.add(normalizeMessageId(email.messageId));
       email._fromSentFolder = true;
       // The active account's path fits the active account's rows only.
       if (!email._mailbox && sentPath && !foreign) email._mailbox = sentPath;
@@ -631,12 +674,13 @@ export const createMessageListSlice = (set, get) => ({
     const chatEmails = get().getChatEmails();
     const { viewMode } = get();
     const fp = `${viewMode}-${chatEmails.length}-${chatEmails[0]?.uid || 0}-${chatEmails[chatEmails.length - 1]?.uid || 0}-${_flagChangeCounter}`;
-    if (fp === _threadsFingerprint && _threadsCache.size > 0) {
+    if (fp === _threadsFingerprint && _threadsInput === chatEmails && _threadsCache.size > 0) {
       return _threadsCache;
     }
     const threads = buildThreads(chatEmails);
     _threadsCache = threads;
     _threadsFingerprint = fp;
+    _threadsInput = chatEmails;
     return threads;
   },
 });

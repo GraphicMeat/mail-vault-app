@@ -1,12 +1,14 @@
 [package]
 name = "mailvault"
-version = "2.19.2"
+version = "2.26.2"
 description = "A reactive email client with local storage"
 authors = ["MailVault"]
 edition = "2021"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# build.rs reads src-daemon/methods.json (src/reply_budgets.rs).
+serde_json = "1.0"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
@@ -29,18 +31,11 @@ tracing-appender = "0.2"
 chrono = "0.4"
 base64 = "0.22"
 dirs = "5"
-mailparse = "0.15"
 mailvault-core = { path = "../src-core" }
-walkdir = "2"
-zip = "2"
 uuid = { version = "1", features = ["v4"] }
 hostname = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["sync", "net", "io-util", "time", "rt", "macros"] }
-async-imap = { version = "0.11", features = ["compress"] }
-imap-proto = "0.16"
-futures = "0.3"
-rand = "0.9"
 url = "2"
 tauri-plugin-webdriver-automation = { version = "0.1", optional = true }
 
@@ -62,6 +57,8 @@ block2 = "0.6"
 # New-mail banners through UNUserNotificationCenter, so a click can open the
 # message (notification_open.rs). The plugin's banner reports no click.
 objc2-user-notifications = "0.3"
+# Copy & delete on a code banner copies the code natively (notification_open.rs).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Already in the tree through tauri-plugin-shell, with this feature on: it
@@ -89,6 +86,9 @@ tauri-plugin-updater = "2"
 # Lists MailVault under Settings > Default apps (mailto.rs). Already in the
 # lock through tauri, so no new crate is downloaded.
 windows-registry = "0.6"
+# The toast itself: notify-rust drops the icon on Windows, this crate (already
+# in the tree through tauri-plugin-notification) sets the toast's app logo.
+tauri-winrt-notification = "0.7"
 
 [dev-dependencies]
 tempfile = "3"
@@ -96,13 +96,15 @@ tempfile = "3"
 mock-imap = { path = "../src-mock-imap" }
 
 [features]
-default = ["custom-protocol", "sparkle"]
+default = ["custom-protocol", "sparkle", "blitz-render"]
 custom-protocol = ["tauri/custom-protocol"]
 webdriver = ["tauri-plugin-webdriver-automation"]
 # Developer ID / non-MAS macOS builds use Sparkle for auto-updates.
 sparkle = ["dep:tauri-plugin-sparkle-updater"]
 # Mac App Store build: drops Sparkle, enables StoreKit IAP for paid features.
 appstore = ["dep:objc2-store-kit"]
+# Blitz reader tiles: the `mvrender://` scheme (blitz_tiles.rs). Off = module absent.
+blitz-render = []
 
 [profile.release]
 panic = "abort"

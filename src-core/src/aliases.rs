@@ -9,7 +9,9 @@
 //! Parsing and ranking live here; `handlers::aliases` in the daemon does the
 //! store reads and calls `fetch_gmail_send_as`.
 
-use crate::maildir::{uid_file_map, IMPORT_UID_BASE};
+use crate::imap::ImapConfig;
+use crate::jmap::Identity;
+use crate::message_store;
 use crate::net_activity;
 use crate::vault_eml::parse_address_str;
 use serde::Serialize;
@@ -18,8 +20,11 @@ use std::io::{BufRead, Read};
 use std::path::Path;
 use std::time::Duration;
 
+/// The rules for an account's stored alias list (add, remove, merge).
+pub mod list;
+
 /// The Network Activity purpose of the provider lookup.
-pub const PURPOSE: &str = "alias lookup";
+pub const PURPOSE: &str = crate::net_activity::ALIAS_LOOKUP_PURPOSE;
 /// How many of a folder's newest messages detection reads.
 pub const SCAN_LIMIT: usize = 300;
 /// At most this many suggestions per source.
@@ -102,8 +107,60 @@ pub fn is_gmail_oauth(account: &Value) -> bool {
     if text("authType") != "oauth2" || text("oauth2Transport") == "graph" {
         return false;
     }
-    let host = text("imapHost");
-    text("oauth2Provider") == "google" || host == "imap.gmail.com" || host == "imap.googlemail.com"
+    crate::provider::Provider::Google.owns_account(account)
+}
+
+/// A JMAP account (`jmapSessionUrl` set, the app's `isJmapAccount`). Its
+/// server lists the addresses it may send as (`Identity/get`), so those are
+/// the provider's answer and the account's mail is not mined for more.
+pub fn is_jmap(account: &Value) -> bool {
+    account.get("jmapSessionUrl").and_then(Value::as_str).is_some_and(|u| !u.trim().is_empty())
+}
+
+/// JMAP identities as provider aliases, in the server's order, each address
+/// once (the first identity's name). A wildcard identity (`*@domain`) names
+/// no one address to offer and is left out. The login's own identity is the
+/// primary entry. The server only lists what it lets the account send as, so
+/// every entry is verified.
+pub fn aliases_from_identities(identities: &[Identity], login: &str) -> Vec<ProviderAlias> {
+    let own = crate::notes_to_self::normalize_identity(login);
+    let mut out: Vec<ProviderAlias> = Vec::new();
+    for identity in identities {
+        if identity.email.contains('*') {
+            continue;
+        }
+        let Some(address) = clean_address(&identity.email) else { continue };
+        if out.iter().any(|a| a.address == address) {
+            continue;
+        }
+        out.push(ProviderAlias {
+            is_primary: crate::notes_to_self::normalize_identity(&address) == own,
+            address,
+            name: identity.name.trim().to_string(),
+            verified: true,
+        });
+    }
+    out
+}
+
+/// Ask a JMAP server for the account's identities. Credentials it will not
+/// take, or a token without the Submission scope, are `denied`; anything else
+/// that fails is an `error`. One connection, shown on Network Activity as
+/// this account's "alias lookup".
+pub async fn fetch_jmap_aliases(account: &ImapConfig) -> ProviderAliases {
+    match crate::smtp::jmap_identities(account).await {
+        Ok(identities) => {
+            ProviderAliases { status: ProviderStatus::Ok, aliases: aliases_from_identities(&identities, &account.email) }
+        }
+        Err(e) if e.starts_with("E_JMAP_AUTH") || e.starts_with("E_JMAP_NO_SUBMISSION") => {
+            tracing::info!("[aliases] JMAP identities refused: {e}");
+            ProviderAliases::empty(ProviderStatus::Denied)
+        }
+        Err(e) => {
+            tracing::warn!("[aliases] JMAP identities lookup failed: {e}");
+            ProviderAliases::empty(ProviderStatus::Error)
+        }
+    }
 }
 
 /// A `users.settings.sendAs.list` answer. Every entry comes back, the primary
@@ -138,7 +195,23 @@ pub fn gmail_status(code: u16) -> ProviderStatus {
 /// Ask Gmail for the account's send-as addresses. One recorded request, shown
 /// on Network Activity as this account's "alias lookup".
 pub async fn fetch_gmail_send_as(access_token: &str, account_email: &str) -> ProviderAliases {
-    fetch_send_as_at(GMAIL_SEND_AS_URL, access_token, account_email).await
+    fetch_send_as_at(&gmail_send_as_url(), access_token, account_email).await
+}
+
+/// Debug builds only: `MAILVAULT_GMAIL_API_BASE`, a loopback http origin, so
+/// an e2e run with a mock Gmail account never sends its mock token to Google.
+/// A release build always asks Google.
+fn gmail_send_as_url() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(base) = std::env::var("MAILVAULT_GMAIL_API_BASE") {
+        let loopback = reqwest::Url::parse(&base).ok().is_some_and(|u| {
+            u.scheme() == "http" && u.host_str().is_some_and(|h| h == "127.0.0.1" || h.eq_ignore_ascii_case("localhost"))
+        });
+        if loopback {
+            return format!("{}/gmail/v1/users/me/settings/sendAs", base.trim_end_matches('/'));
+        }
+    }
+    GMAIL_SEND_AS_URL.to_string()
 }
 
 /// `fetch_gmail_send_as` against `url`. No override reaches this from outside
@@ -166,21 +239,25 @@ async fn fetch_send_as_at(url: &str, access_token: &str, account_email: &str) ->
     }
 }
 
-// ── Detection ───────────────────────────────────────────────────────────────
-
-/// The address as one mailbox: Gmail ignores dots and a `+tag` in the local
-/// part, and googlemail.com is gmail.com. Every other domain compares by
-/// case only. Mirrors `src/utils/emailIdentity.js`; used to drop the login
-/// address, never to merge two different aliases.
-pub fn mailbox_identity(address: &str) -> String {
-    let lower = address.trim().to_lowercase();
-    let Some((local, domain)) = lower.rsplit_once('@') else { return lower };
-    if domain != "gmail.com" && domain != "googlemail.com" {
-        return lower;
-    }
-    let local = local.split('+').next().unwrap_or_default().replace('.', "");
-    format!("{local}@gmail.com")
+/// Whether `addr` is a gmail.com or googlemail.com address.
+pub fn is_gmail_family(addr: &str) -> bool {
+    addr.trim().rsplit_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty() && matches!(domain.to_ascii_lowercase().as_str(), "gmail.com" | "googlemail.com")
+    })
 }
+
+/// Whether the account's send-as list names `typed`, by Gmail identity.
+/// `None` when the lookup gave no answer (refused, offline), so a caller never
+/// reads a failed lookup as "not listed".
+pub fn typed_is_listed(typed: &str, lookup: &ProviderAliases) -> Option<bool> {
+    if lookup.status != ProviderStatus::Ok {
+        return None;
+    }
+    let want = crate::notes_to_self::normalize_identity(typed);
+    Some(lookup.aliases.iter().any(|a| crate::notes_to_self::normalize_identity(&a.address) == want))
+}
+
+// ── Detection ───────────────────────────────────────────────────────────────
 
 /// A bare `local@domain.tld`, lowercased; `None` for anything else.
 fn clean_address(raw: &str) -> Option<String> {
@@ -219,7 +296,9 @@ pub fn extract_delivery_addresses(header_block: &str) -> Vec<String> {
 /// other mailbox.
 pub fn senders_of_rows(rows: &[Value]) -> Vec<Seen> {
     rows.iter()
-        .filter(|row| row.get("uid").and_then(Value::as_u64).map_or(true, |uid| uid < IMPORT_UID_BASE as u64))
+        .filter(|row| {
+            row.get("uid").and_then(Value::as_u64).map_or(true, |uid| u32::try_from(uid).is_ok_and(|uid| !message_store::is_import_uid(uid)))
+        })
         .filter_map(|row| {
             let from = row.get("from")?;
             Some(Seen {
@@ -235,11 +314,11 @@ pub fn senders_of_rows(rows: &[Value]) -> Vec<Seen> {
 /// dropped, Gmail's dot and `+tag` spellings of it too. The name is the
 /// newest non-empty one.
 pub fn rank(source: Source, seen: &[Seen], login: &str) -> Vec<DetectedAlias> {
-    let own = mailbox_identity(login);
+    let own = crate::notes_to_self::normalize_identity(login);
     let mut out: Vec<DetectedAlias> = Vec::new();
     for s in seen {
         let Some(address) = clean_address(&s.address) else { continue };
-        if mailbox_identity(&address) == own {
+        if crate::notes_to_self::normalize_identity(&address) == own {
             continue;
         }
         let name = s.name.trim();
@@ -323,14 +402,15 @@ pub fn read_head(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// The delivery addresses of a vault folder's newest `limit` messages (by uid;
-/// mbox imports skipped, their headers belong to another mailbox), one
-/// `Seen` per message and address, newest first. One directory pass and no
-/// lock; `between_batches` runs after every `SCAN_BATCH` files so the caller
-/// can yield to the user.
-pub fn scan_delivery_addresses(cur_dir: &Path, limit: usize, mut between_batches: impl FnMut()) -> Vec<Seen> {
-    let files = uid_file_map(cur_dir);
-    let mut uids: Vec<u32> = files.keys().copied().filter(|&uid| uid < IMPORT_UID_BASE).collect();
+/// The delivery addresses of the newest `limit` messages of the vault folder
+/// at `mailbox_dir` (`message_store::mailbox_dir`; by uid, mbox imports
+/// skipped, their headers belong to another mailbox), one `Seen` per message
+/// and address, newest first. One directory pass and no lock;
+/// `between_batches` runs after every `SCAN_BATCH` files so the caller can
+/// yield to the user.
+pub fn scan_delivery_addresses(mailbox_dir: &Path, limit: usize, mut between_batches: impl FnMut()) -> Vec<Seen> {
+    let files = message_store::raw_paths_at(mailbox_dir);
+    let mut uids: Vec<u32> = files.keys().copied().filter(|&uid| !message_store::is_import_uid(uid)).collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
     uids.truncate(limit);
     let mut out = Vec::new();
@@ -347,6 +427,7 @@ pub fn scan_delivery_addresses(cur_dir: &Path, limit: usize, mut between_batches
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maildir::IMPORT_UID_BASE;
     use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -417,6 +498,37 @@ mod tests {
         for code in [400, 429, 500, 502, 503] {
             assert_eq!(gmail_status(code), ProviderStatus::Error, "{code}");
         }
+    }
+
+    // ── JMAP identities ────────────────────────────────────────────────
+
+    #[test]
+    fn a_jmap_account_is_one_with_a_session_url() {
+        assert!(is_jmap(&json!({"email": "a@x.test", "jmapSessionUrl": "https://api.x.test/jmap/session"})));
+        assert!(!is_jmap(&json!({"email": "a@x.test", "jmapSessionUrl": "  "})));
+        assert!(!is_jmap(&json!({"email": "a@x.test", "imapHost": "imap.x.test"})));
+    }
+
+    #[test]
+    fn jmap_identities_become_provider_aliases_without_wildcards_or_repeats() {
+        let identity = |id: &str, email: &str, name: &str| Identity { id: id.into(), email: email.into(), name: name.into(), may_delete: false };
+        let got = aliases_from_identities(
+            &[
+                identity("id1", "Alice@Example.test", " Alice "),
+                identity("id2", "sales@example.test", "Sales"),
+                identity("id3", "*@example.test", "Anyone"),
+                identity("id4", "SALES@example.test", "Second"),
+                identity("id5", "not an address", "Broken"),
+            ],
+            "alice@example.test",
+        );
+        assert_eq!(
+            got,
+            vec![
+                ProviderAlias { address: "alice@example.test".into(), name: "Alice".into(), is_primary: true, verified: true },
+                ProviderAlias { address: "sales@example.test".into(), name: "Sales".into(), is_primary: false, verified: true },
+            ]
+        );
     }
 
     #[test]
@@ -676,7 +788,8 @@ mod tests {
     #[test]
     fn the_scan_reads_the_newest_messages_skips_imports_and_yields_between_batches() {
         let dir = tempfile::tempdir().unwrap();
-        let cur = dir.path();
+        let cur = &dir.path().join("cur");
+        std::fs::create_dir_all(cur).unwrap();
         for uid in 1..=120 {
             write_eml(cur, uid, &format!("Delivered-To: n{uid}@example.test\r\nSubject: s\r\n\r\nbody"));
         }
@@ -684,7 +797,7 @@ mod tests {
         std::fs::write(cur.join("stray.txt"), "Delivered-To: stray@example.test\r\n\r\n").unwrap();
 
         let mut yields = 0;
-        let got = scan_delivery_addresses(cur, 110, || yields += 1);
+        let got = scan_delivery_addresses(dir.path(), 110, || yields += 1);
         assert_eq!(got.len(), 110);
         assert_eq!(got[0], seen("n120@example.test", ""), "newest first");
         assert_eq!(got[109].address, "n11@example.test");
@@ -696,5 +809,39 @@ mod tests {
     fn a_missing_folder_scans_to_nothing() {
         let dir = tempfile::tempdir().unwrap();
         assert!(scan_delivery_addresses(&dir.path().join("nope"), SCAN_LIMIT, || {}).is_empty());
+    }
+
+    // A Gmail address change leaves the old address as the sign-in claim
+    // while the new one is a send-as of the same account.
+    fn listed(status: ProviderStatus, addrs: &[&str]) -> ProviderAliases {
+        ProviderAliases {
+            status,
+            aliases: addrs
+                .iter()
+                .map(|a| ProviderAlias { address: (*a).into(), name: String::new(), is_primary: false, verified: true })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_typed_address_is_judged_against_the_send_as_list_by_identity() {
+        let list = listed(ProviderStatus::Ok, &["old.name@gmail.com", "newname@gmail.com"]);
+        assert_eq!(typed_is_listed("NewName+x@googlemail.com", &list), Some(true));
+        assert_eq!(typed_is_listed("other@gmail.com", &list), Some(false));
+    }
+
+    #[test]
+    fn an_unanswered_send_as_lookup_judges_nothing() {
+        for status in [ProviderStatus::Denied, ProviderStatus::Error, ProviderStatus::Unsupported] {
+            assert_eq!(typed_is_listed("newname@gmail.com", &listed(status, &["newname@gmail.com"])), None);
+        }
+    }
+
+    #[test]
+    fn only_gmail_family_addresses_are_gmail() {
+        assert!(is_gmail_family("a.b@gmail.com"));
+        assert!(is_gmail_family("a@googlemail.com"));
+        assert!(!is_gmail_family("a@example.com"));
+        assert!(!is_gmail_family("not-an-address"));
     }
 }

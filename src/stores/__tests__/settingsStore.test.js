@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // Mock safeStorage (localStorage substitute)
 vi.mock('../safeStorage', () => {
@@ -15,6 +15,7 @@ vi.mock('../safeStorage', () => {
 const {
   useSettingsStore,
   isTrackerBlockingActive,
+  refusesMailFontDownloads,
   DEFAULT_SHORTCUTS,
   _mergePersistedSettings,
   effectiveSearchMailboxConcurrency,
@@ -23,6 +24,39 @@ const {
   normalizeBackupMailboxConcurrency,
   DEFAULT_AI_SETTINGS,
 } = await import('../settingsStore');
+
+describe('ask before loading external content', () => {
+  const PREMIUM = { hasSubscription: true, status: 'active', premiumAccess: true };
+  const FREE = { hasSubscription: false };
+  afterEach(() => useSettingsStore.getState().resetSettings());
+
+  it('is off by default: mail keeps loading as it always did, and a reset returns there', () => {
+    useSettingsStore.setState({ holdExternalContent: true });
+    useSettingsStore.getState().resetSettings();
+    expect(useSettingsStore.getState().holdExternalContent).toBe(false);
+  });
+
+  it('survives a relaunch: the persisted choice wins over the default', () => {
+    const merged = _mergePersistedSettings({ holdExternalContent: true }, useSettingsStore.getInitialState());
+    expect(merged.holdExternalContent).toBe(true);
+    expect(_mergePersistedSettings({}, useSettingsStore.getInitialState()).holdExternalContent).toBe(false);
+  });
+
+  it('is not a Premium switch: a free account can turn it on', () => {
+    useSettingsStore.setState({ billingProfile: FREE, shareGrant: null, holdExternalContent: false });
+    useSettingsStore.getState().setHoldExternalContent(true);
+    expect(useSettingsStore.getState().holdExternalContent).toBe(true);
+  });
+
+  it('refuses a mail font download, which is a request a mail would cause', () => {
+    useSettingsStore.setState({ billingProfile: FREE, shareGrant: null, trackerBlockingEnabled: true, holdExternalContent: false });
+    expect(refusesMailFontDownloads()).toBe(false);
+    useSettingsStore.setState({ holdExternalContent: true });
+    expect(refusesMailFontDownloads()).toBe(true);
+    useSettingsStore.setState({ billingProfile: PREMIUM, shareGrant: null, holdExternalContent: false });
+    expect(refusesMailFontDownloads()).toBe(true);
+  });
+});
 
 describe('settingsStore defaults', () => {
   it('has cacheLimitMB default of 128', () => {
@@ -326,6 +360,14 @@ describe('afterDeleteSelect', () => {
     expect(useSettingsStore.getState().afterDeleteSelect).toBe('next');
   });
 
+  it('same-account is off by default, set by its setter and reset with the rest', () => {
+    expect(useSettingsStore.getState().afterDeleteSameAccount).toBe(false);
+    useSettingsStore.getState().setAfterDeleteSameAccount(true);
+    expect(useSettingsStore.getState().afterDeleteSameAccount).toBe(true);
+    useSettingsStore.getState().resetSettings();
+    expect(useSettingsStore.getState().afterDeleteSameAccount).toBe(false);
+  });
+
   it('resetSettings restores none', () => {
     useSettingsStore.getState().setAfterDeleteSelect('next');
     useSettingsStore.getState().resetSettings();
@@ -411,6 +453,18 @@ describe('_mergePersistedSettings (persist merge for keyboardShortcuts)', () => 
     const merged = _mergePersistedSettings(undefined, current);
 
     expect(merged.keyboardShortcuts).toEqual(DEFAULT_SHORTCUTS);
+  });
+});
+
+describe('emailRenderer', () => {
+  it('emailRenderer defaults to web, normalizes junk, survives an old persisted blob', () => {
+    const current = useSettingsStore.getState();
+    expect(current.emailRenderer).toBe('web');
+    expect(_mergePersistedSettings({ theme: 'dark' }, current).emailRenderer).toBe('web');
+    expect(_mergePersistedSettings({ emailRenderer: 'bogus' }, current).emailRenderer).toBe('web');
+    expect(_mergePersistedSettings({ emailRenderer: 'blitz' }, current).emailRenderer).toBe('blitz');
+    useSettingsStore.getState().setEmailRenderer('nope');
+    expect(useSettingsStore.getState().emailRenderer).toBe('web');
   });
 });
 
@@ -595,5 +649,42 @@ describe('search index reindex offer', () => {
       expect(migrateSettings({ searchIndexReindexOffer: false }, version).searchIndexReindexOffer).toBe(true);
       expect(migrateSettings({}, version).searchIndexReindexOffer).toBe(true);
     }
+  });
+});
+
+describe('folder icon colours persistence', () => {
+  it('defaults to colourful with no custom colours', () => {
+    const st = useSettingsStore.getInitialState();
+    expect(st.folderIconStyle).toBe('colorful');
+    expect(st.folderIconColors).toEqual({});
+  });
+
+  it('saves, restores on hydration, resets', async () => {
+    const { safeStorage } = await import('../safeStorage');
+    const s = useSettingsStore.getState();
+    s.setFolderIconStyle('theme');
+    s.setFolderIconColor('a1', 'INBOX', '#AABBCC');
+    const persisted = JSON.parse(safeStorage.getItem('mailvault-settings'));
+    expect(persisted.state.folderIconStyle).toBe('theme');
+    const merged = _mergePersistedSettings(persisted.state, useSettingsStore.getInitialState());
+    expect(merged.folderIconStyle).toBe('theme');
+    expect(Object.values(merged.folderIconColors)).toEqual(['#aabbcc']);
+    useSettingsStore.getState().setFolderIconColor('a1', 'INBOX', null);
+    expect(useSettingsStore.getState().folderIconColors).toEqual({});
+    useSettingsStore.getState().resetSettings();
+    expect(useSettingsStore.getState().folderIconStyle).toBe('colorful');
+  });
+
+  it('rejects invalid values', () => {
+    const cur = useSettingsStore.getInitialState();
+    expect(_mergePersistedSettings({ folderIconStyle: 'x', folderIconColors: { k: 'red' } }, cur))
+      .toMatchObject({ folderIconStyle: 'colorful', folderIconColors: {} });
+    useSettingsStore.getState().setFolderIconColor('a1', 'INBOX', 'red');
+    expect(useSettingsStore.getState().folderIconColors).toEqual({});
+  });
+
+  it('travels in a transfer file', async () => {
+    const { GLOBAL_SETTINGS_ALLOWLIST } = await import('../../services/transfer/settingsTransfer');
+    expect(GLOBAL_SETTINGS_ALLOWLIST).toContain('folderIconStyle');
   });
 });

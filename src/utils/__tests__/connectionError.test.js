@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describeConnectionError, connectionFailureStatus } from '../connectionError';
 import { t } from '../../i18n';
 
@@ -146,5 +148,62 @@ describe('connectionFailureStatus (the sidebar notice)', () => {
     expect(connectionFailureStatus('other', account)).toBeNull();
     expect(connectionFailureStatus(null, account)).toBeNull();
     expect(connectionFailureStatus(undefined, account)).toBeNull();
+  });
+});
+
+// A JMAP account's failures, by the daemon's code (a failed connection test)
+// or the code a message starts with (everything else).
+describe('describeConnectionError on a JMAP account', () => {
+  const fail = (message, errorCode) => Object.assign(new Error(message), { errorCode, host: 'api.fastmail.com', port: 443 });
+
+  it('names a refused token by its code, not as the IMAP app-password problem', () => {
+    const { message, detail } = describeConnectionError(fail('E_JMAP_AUTH: authentication failed', 'E_JMAP_AUTH'));
+    expect(message).toBe(t('errors.jmapAuthFailed'));
+    expect(message).not.toMatch(/app password/i);
+    expect(detail).toBe('E_JMAP_AUTH: authentication failed');
+  });
+
+  it('maps each connection-test code', () => {
+    expect(describeConnectionError(fail('E_JMAP_TRANSPORT: connect timed out', 'E_JMAP_TRANSPORT')).message).toBe(t('errors.jmapConnect'));
+    expect(describeConnectionError(fail('E_JMAP_FOREIGN_HOST: evil.example', 'E_JMAP_FOREIGN_HOST')).message).toBe(t('errors.jmapForeignHost'));
+  });
+
+  it('reads the code off the message when there is no errorCode', () => {
+    expect(describeConnectionError('E_JMAP_NO_SUBMISSION: the server does not let a@x send').message).toBe(t('errors.jmapNoSubmission'));
+  });
+
+  it('points at no form: the generic message also shows as the main window toast', () => {
+    for (const locale of ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'zh-Hans']) {
+      const text = JSON.parse(readFileSync(resolve(process.cwd(), `src/i18n/locales/${locale}.json`), 'utf8'))['errors.conn.couldConnectMailServerCheck'];
+      expect(text, locale).not.toMatch(/\babove\b|\boben\b|de arriba|ci-dessus|qui sopra|上の|위의|acima|上方/);
+    }
+  });
+
+  it('leaves a JMAP code it has no words for to the generic rules', () => {
+    const { message } = describeConnectionError(fail('E_JMAP_PROTOCOL: no apiUrl', 'E_JMAP_PROTOCOL'));
+    expect(message).toBe(t('errors.conn.couldConnectMailServerCheck'));
+  });
+});
+
+// Outlook.com accepts the Microsoft sign-in, then refuses the mailbox while
+// "Let devices and apps use IMAP" is off. That is not a wrong password.
+describe('describeConnectionError: Outlook.com with IMAP turned off', () => {
+  const RAW_OFF = 'XOAUTH2 auth failed for me@outlook.com: no response: code: None, info: Some("User is authenticated but not connected.")';
+
+  it('says to turn IMAP on, not to check the password, and flags the Outlook help', () => {
+    const got = describeConnectionError(RAW_OFF);
+    expect(got.message).toBe(`${t('errors.conn.problem.outlookImapOff')} ${t('errors.conn.recovery.turnOnOutlookImap')}`);
+    expect(got.outlookImap).toBe(true);
+    expect(got.detail).toBe(RAW_OFF);
+  });
+
+  it('the daemon\'s imap_disabled code reads the same, raw text or not', () => {
+    const got = describeConnectionError(Object.assign(new Error('errors.conn.couldReachMailServerCheck'), { errorCode: 'imap_disabled' }));
+    expect(got.message).toBe(`${t('errors.conn.problem.outlookImapOff')} ${t('errors.conn.recovery.turnOnOutlookImap')}`);
+    expect(got.outlookImap).toBe(true);
+  });
+
+  it('a wrong password is not flagged', () => {
+    expect(describeConnectionError(RAW.auth).outlookImap).toBeUndefined();
   });
 });

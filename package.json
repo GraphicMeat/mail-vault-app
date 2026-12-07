@@ -1,6 +1,6 @@
 {
   "name": "mailvault",
-  "version": "2.19.2",
+  "version": "2.26.2",
   "description": "A reactive email client with local storage capabilities",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "update:demo-preview": "node scripts/update-demo-preview.mjs",
     "build:website-css": "tailwindcss -c website/tailwind.config.js -i website/src/tailwind.css -o website/assets/tailwind.css --minify",
     "build:search-index": "node scripts/build-search-index.mjs",
+    "build:help-center": "node scripts/build-help-center.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
@@ -34,7 +35,12 @@
     "test:e2e": "npm run build:e2e && wdio run wdio.conf.js",
     "test:e2e:ui": "wdio run wdio.conf.js --suite ui-headless",
     "test:e2e:connected": "wdio run wdio.conf.js --suite connected-ci",
-    "test:e2e:local": "wdio run wdio.conf.js --suite local-manual"
+    "test:e2e:local": "wdio run wdio.conf.js --suite local-manual",
+    "test:e2e:jmap": "npm run build:e2e && wdio run wdio.jmap.conf.js",
+    "mobile:tauri": "TAURI_APP_PATH=src-tauri-mobile tauri",
+    "mobile:build:web": "vite build --config vite.mobile.config.js",
+    "mobile:ios": "bash scripts/mobile-run.sh ios",
+    "mobile:android": "bash scripts/mobile-run.sh android"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.13.18",
@@ -59,13 +65,13 @@
     "zustand": "^4.4.7"
   },
   "devDependencies": {
-    "@tauri-apps/api": "^2.11.1",
-    "@tauri-apps/cli": "^2.11.4",
+    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/cli": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-fs": "^2",
     "@tauri-apps/plugin-process": "^2",
     "@tauri-apps/plugin-shell": "^2",
-    "@tauri-apps/plugin-updater": "^2",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/react": "^18.2.43",
@@ -77,19 +83,27 @@
     "@wdio/spec-reporter": "^9.24.0",
     "@wdio/visual-service": "^9.2.0",
     "autoprefixer": "^10.4.16",
+    "esbuild": "^0.25.12",
     "imapflow": "^1.7.8",
     "jsdom": "^29.0.0",
     "mailparser": "^3.9.33",
-    "nodemailer": "^10.0.13",
+    "nodemailer": "^10.3.1",
     "postcss": "^8.4.32",
     "tailwindcss": "^3.3.6",
     "vite": "^6.4.1",
-    "vitest": "^4.0.18",
+    "vitest": "^4.1.12",
     "webdriverio": "^9.24.0"
   },
   "overrides": {
-    "serialize-javascript": "^7.0.5",
+    "@wdio/config": {
+      "glob": "14.0.7"
+    },
+    "archiver-utils": {
+      "glob": "14.0.7"
+    },
+    "serialize-javascript": "^7.1.3",
     "@puppeteer/browsers": "^3.2.1",
-    "nodemailer": "$nodemailer"
+    "nodemailer": "$nodemailer",
+    "postcss-selector-parser": "^7.1.6"
   }
 }

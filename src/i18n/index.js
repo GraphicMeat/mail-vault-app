@@ -1,5 +1,7 @@
 import en from './locales/en.json';
+import { interpolate, lookup } from './core.js';
 import { useSettingsStore } from '../stores/settingsStore';
+import { jmapErrorKey } from '../utils/jmapErrors.js';
 
 /**
  * The active catalog is module state, not React state, so `t()` works from
@@ -10,8 +12,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 let _locale = 'en';
 let _catalog = en;
 
-const _interp = (s, vars) =>
-  vars ? s.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : s;
+const _interp = interpolate;
 
 /**
  * `_locale` is always one of our nine hardcoded codes, never `navigator.language`
@@ -19,30 +20,16 @@ const _interp = (s, vars) =>
  * `reference_webkitgtk_c_locale_intl_crash` for why that distinction matters.
  */
 function _resolve(key, vars) {
-  if (vars && typeof vars.count === 'number') {
-    const cat = new Intl.PluralRules(_locale).select(vars.count);
-    const hit = _catalog[`${key}_${cat}`] ?? en[`${key}_${cat}`]
-             ?? _catalog[`${key}_other`] ?? en[`${key}_other`];
-    if (hit !== undefined) return hit;
-  }
-  return _catalog[key] ?? en[key] ?? key;
+  return lookup(_catalog, en, _locale, key, vars);
 }
 
 export function t(key, vars) {
   return _interp(_resolve(key, vars), vars);
 }
 
-export const LOCALES = [
-  { code: 'en',      flag: '🇬🇧', native: 'English',             english: 'English' },
-  { code: 'es',      flag: '🇪🇸', native: 'Español',             english: 'Spanish' },
-  { code: 'fr',      flag: '🇫🇷', native: 'Français',            english: 'French' },
-  { code: 'it',      flag: '🇮🇹', native: 'Italiano',            english: 'Italian' },
-  { code: 'de',      flag: '🇩🇪', native: 'Deutsch',             english: 'German' },
-  { code: 'pt-BR',   flag: '🇧🇷', native: 'Português (Brasil)',  english: 'Portuguese (Brazil)' },
-  { code: 'ja',      flag: '🇯🇵', native: '日本語',                english: 'Japanese' },
-  { code: 'ko',      flag: '🇰🇷', native: '한국어',                english: 'Korean' },
-  { code: 'zh-Hans', flag: '🇨🇳', native: '简体中文',              english: 'Chinese (Simplified)' },
-];
+// The nine languages live in their own module so the mobile page can list them without this
+// file's desktop settings store.
+export { LOCALES } from './languages.js';
 
 // Static map, not `import(`./locales/${code}.json`)` — Vite needs the literal
 // specifiers to emit one chunk per locale.
@@ -64,14 +51,30 @@ const MENU_IDS = [
   'check_updates', 'open_settings', 'report_bug', 'export_logs', 'logs_submenu',
   'open_website', 'open_blog', 'open_more_apps', 'open_shortcuts', 'quit_app', 'file_submenu',
   'tray_compose', 'show', 'tray_view_logs', 'quit',
+  // Not menu items: the shell's native update dialogs read these (`native_text`).
+  'dlg_updates_title', 'dlg_update_error_title', 'dlg_no_updates_title', 'dlg_portable',
+  'dlg_snap', 'dlg_unsupported_install', 'dlg_dev_mode', 'dlg_check_failed_site',
+  'dlg_check_failed_retry', 'dlg_latest',
 ];
+
+// Native window titles, keyed by the id the shell reads (`native_text`), over the
+// catalog key that already holds the same words.
+const WINDOW_TITLE_KEYS = {
+  win_new_message: 'compose.newMessage',
+  win_settings: 'sidebar.settings',
+  win_export_message: 'export.dialog.exportMessageTitle',
+  win_original_message: 'compose.originalMessage',
+};
 
 async function _pushMenuLabels() {
   if (typeof window === 'undefined' || !window.__TAURI__) return;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('apply_menu_labels', {
-      labels: Object.fromEntries(MENU_IDS.map(id => [id, t(`menu.${id}`)])),
+      labels: {
+        ...Object.fromEntries(MENU_IDS.map(id => [id, t(`menu.${id}`)])),
+        ...Object.fromEntries(Object.entries(WINDOW_TITLE_KEYS).map(([id, key]) => [id, t(key)])),
+      },
     });
   } catch {
     // A menu that stays English is not worth failing a language switch over.
@@ -151,6 +154,16 @@ const _E_CODE = /^(E_[A-Z0-9_]+):\s*([\s\S]*)$/;
  */
 export function tErr(input, vars) {
   const raw = typeof input === 'string' ? input : String(input?.message ?? input);
+  // A JMAP failure reads in the app's own words in every locale, English too:
+  // its Rust tail is protocol talk ("E_JMAP_METHOD: mailboxHasEmail: …").
+  const jmapKey = jmapErrorKey(raw);
+  if (jmapKey) {
+    const english = _interp(en[jmapKey], vars);
+    const localized = _locale === 'en' ? undefined : _catalog[jmapKey];
+    if (localized === undefined) return english;
+    const l = _interp(localized, vars);
+    return l === english ? english : `${l} (${english})`;
+  }
   const m = _E_CODE.exec(raw);
   const key = m ? `errors.${m[1]}` : raw;
   const english = m ? m[2] : (en[key] ?? raw);

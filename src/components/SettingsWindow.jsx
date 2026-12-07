@@ -111,8 +111,8 @@ export function SettingsWindow() {
         });
         unsubscribeTheme = useThemeStore.subscribe((state, previous) => {
           if (suppressRelay) return;
-          if (state.theme !== previous.theme || state.palette !== previous.palette) {
-            void emit('settings-window-change', { token, theme: { theme: state.theme, palette: state.palette } });
+          if (state.theme !== previous.theme || state.palette !== previous.palette || state.customPalette !== previous.customPalette) {
+            void emit('settings-window-change', { token, theme: { theme: state.theme, palette: state.palette, customPalette: state.customPalette } });
           }
         });
         unsubscribeMail = useMailStore.subscribe((state, previous) => {
@@ -136,7 +136,8 @@ export function SettingsWindow() {
     <SettingsPage initialTab={initial.tab} initialAccountId={initial.accountId} initialSection={initial.section}
       onClose={close}
       onAddAccount={() => handoff('add-account')}
-      /* Export and import run in the main window only (components/transfer/ explains why). */
+      /* Phone set-up, export and import run in the main window only (components/transfer/ explains why). */
+      onSetupPhone={() => handoff('setup-phone')}
       onExportAccounts={() => handoff('export-accounts')}
       onImportAccounts={() => handoff('import-accounts')}
       onReportBug={() => handoff('report-bug')} />

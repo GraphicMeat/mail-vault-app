@@ -19,6 +19,7 @@ import { useThemeStore } from '../../../stores/themeStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { FullViewEmailModal } from '../FullViewEmailModal';
 import { cancelSelection, getSelectionGeneration, selectEmail as realSelectEmail } from '../../../services/workflows/selectEmail';
+import '../../../services/workflows/bindStoreActions';
 
 const actionMutations = vi.hoisted(() => ({
   applyFlagToKeys: vi.fn().mockResolvedValue(undefined),
@@ -28,7 +29,7 @@ vi.mock('../../../services/workflows/messageMutations', async importOriginal => 
   const actual = await importOriginal();
   return { ...actual,
     applyFlagToKeys: (...args) => actionMutations.applyFlagToKeys(...args),
-    purgeEverywhere: (...args) => actionMutations.purgeEverywhere(...args),
+    purgeEverywhereReporting: (...args) => actionMutations.purgeEverywhere(...args),
   };
 });
 
@@ -109,13 +110,13 @@ describe('FullViewEmailModal initial fetch, spanning vs. single-folder', () => {
     expect(mockSelectEmail.mock.calls[0][1]).toBe('local');
   });
 
-  it('keeps sending the bare uid in a single-folder view (unchanged today)', () => {
+  it('sends the same full selection key in a single-folder view', () => {
     const mockSelectEmail = vi.fn();
     useMailStore.setState({ activeMailbox: 'INBOX', mailboxScope: null });
     renderModal(mockSelectEmail);
 
     expect(mockSelectEmail).toHaveBeenCalledTimes(1);
-    expect(mockSelectEmail.mock.calls[0][0]).toBe(282);
+    expect(mockSelectEmail.mock.calls[0][0]).toBe('acct-1:Sent:282');
     expect(mockSelectEmail.mock.calls[0][1]).toBe('local');
   });
 
@@ -137,9 +138,7 @@ describe('FullViewEmailModal initial fetch, spanning vs. single-folder', () => {
   it('clears loading for its own pending body fetch on close', async () => {
     const api = await import('../../../services/api');
     const db = await import('../../../services/db');
-    const auth = await import('../../../services/authUtils');
     let release;
-    vi.spyOn(auth, 'ensureFreshToken').mockImplementation(async account => account);
     vi.spyOn(db, 'getLocalEmailLight').mockResolvedValue(null);
     vi.spyOn(api, 'fetchEmailLight').mockImplementation(() => new Promise(resolve => { release = resolve; }));
     useMailStore.setState({ activeMailbox: 'Sent', mailboxScope: null, emailCache: new Map() });
@@ -154,16 +153,16 @@ describe('FullViewEmailModal initial fetch, spanning vs. single-folder', () => {
   });
 
   it('closes its own selection before the body request publishes an ID', async () => {
-    const auth = await import('../../../services/authUtils');
-    let releaseToken;
-    vi.spyOn(auth, 'ensureFreshToken').mockImplementation(() => new Promise(resolve => { releaseToken = resolve; }));
+    const db = await import('../../../services/db');
+    let releaseLocal;
+    vi.spyOn(db, 'getLocalEmailLight').mockImplementation(() => new Promise(resolve => { releaseLocal = resolve; }));
     useMailStore.setState({ activeMailbox: 'Sent', mailboxScope: null, emailCache: new Map() });
     const view = renderModal(realSelectEmail);
-    await waitFor(() => expect(releaseToken).toBeTypeOf('function'));
+    await waitFor(() => expect(releaseLocal).toBeTypeOf('function'));
 
     fireEvent.click(view.getByRole('button', { name: 'Close', exact: true }));
     expect(useMailStore.getState().loadingEmail).toBe(false);
-    releaseToken({ id: 'acct-1', email: 'sender@example.test' });
+    releaseLocal(null);
     await Promise.resolve();
     expect(useMailStore.getState().selectedEmailId).toBeNull();
   });
@@ -267,7 +266,7 @@ describe('FullViewEmailModal actions', () => {
 
     fireEvent.click(view.getByTestId('reader-action-deleteEverywhere'));
     await confirmDelete();
-    await waitFor(() => expect(actionMutations.purgeEverywhere).toHaveBeenCalledWith(['acct-a:INBOX:83']));
+    await waitFor(() => expect(actionMutations.purgeEverywhere).toHaveBeenCalledWith(['acct-a:INBOX:83'], { scope: expect.objectContaining({ keys: ['acct-a:INBOX:83'], targetHints: [expect.objectContaining({ uid: 83, accountId: ACCOUNT_A.id, mailbox: 'INBOX' })] }) }));
     useMailStore.setState({ selectedEmailIds: new Set(['new-selection']) });
     releasePurge({ deleted: 1, failed: 0 });
 
@@ -287,15 +286,22 @@ describe('FullViewEmailModal actions', () => {
     expect(screen.queryByRole('heading', { name: 'First body' })).toBeNull();
   });
 
-  it('uses backup scope/configuration before offering Delete everywhere', () => {
+  // No backup drive: stale backup keys prove nothing, so the purge names the
+  // server alone. The reader offers it whatever the custody (2026-10-13: it
+  // was hidden here and a dead click in the main reader).
+  it('uses backup scope/configuration to name what Delete everywhere reaches', async () => {
     configureReaderActions(readerAction('deleteEverywhere'));
     const target = fullMessage({ uid: 76, isArchived: false, _accountId: ACCOUNT_B.id, _mailbox: 'Sent' });
     const key = `${ACCOUNT_B.id}:Sent:76`;
-    renderModal(vi.fn(), vi.fn(), target, spanningState({
+    const view = renderModal(vi.fn(), vi.fn(), target, spanningState({
       backedUpKeys: new Set([key]), backedUpScopes: new Set([`${ACCOUNT_B.id}:Sent`]), backupConfigured: false,
     }));
 
-    expect(screen.queryByTestId('reader-action-deleteEverywhere')).toBeNull();
+    fireEvent.click(view.getByTestId('reader-action-deleteEverywhere'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getAllByRole('button').at(-1).textContent.trim()).toBe('Delete from server');
+    await confirmDelete();
+    await waitFor(() => expect(actionMutations.purgeEverywhere).toHaveBeenCalledWith([key], { scope: expect.objectContaining({ keys: [key], targetHints: [expect.objectContaining({ accountId: ACCOUNT_B.id, mailbox: 'Sent' })] }) }));
   });
 
   it('offers backup-backed purge and waits for its portal confirmation', async () => {
@@ -310,7 +316,7 @@ describe('FullViewEmailModal actions', () => {
     fireEvent.click(view.getByTestId('reader-action-deleteEverywhere'));
     expect(actionMutations.purgeEverywhere).not.toHaveBeenCalled();
     await confirmDelete();
-    await waitFor(() => expect(actionMutations.purgeEverywhere).toHaveBeenCalledWith([key]));
+    await waitFor(() => expect(actionMutations.purgeEverywhere).toHaveBeenCalledWith([key], { scope: expect.objectContaining({ keys: [key], targetHints: [expect.objectContaining({ accountId: ACCOUNT_B.id, mailbox: 'Sent' })] }) }));
     expect(useMailStore.getState().selectedEmailIds).toEqual(new Set(['unrelated']));
   });
 

@@ -1,17 +1,17 @@
-import { Button } from "./ui/Button";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useSelectionStore } from "../stores/selectionStore";
 import { useMessageListStore } from "../stores/messageListStore";
 import { useSearchStore } from "../stores/searchStore";
-import { X } from "lucide-react";
 import { MoveToFolderDropdown } from "./MoveToFolderDropdown";
 import { SnoozePicker } from "./SnoozePicker";
-import { vaultClause, describeReaderDelete } from "../utils/custodyCopy";
+import { serverDeleteClause, describeReaderDelete } from "../utils/custodyCopy";
+import { serverDeleteDispositionOf } from "../utils/deleteDisposition";
 import { useTagStore } from '../stores/tagStore';
 import { useMailStore } from "../stores/mailStore";
 import { useExportStore } from "../stores/exportStore";
 import { QuickActions } from "./QuickActions";
+import { SelectionBarFrame } from "./SelectionBarFrame";
 import { useQuickActionConfiguration } from "../hooks/useQuickActionConfiguration";
 import { useSettingsStore } from "../stores/settingsStore";
 import {
@@ -19,12 +19,29 @@ import {
   selectionKey,
 } from "../stores/slices/unifiedHelpers";
 import { isRowArchived, savedMailboxes, selectionFacts } from "../utils/quickActionFacts";
+import { resolveSelection } from "../stores/selectionRows";
 import { describeQuickAction } from "../utils/quickActionCatalog";
+import { runMessageAction } from "../utils/messageActions";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { useDeleteConfirmation } from "../hooks/useDeleteConfirmation";
 import { isBackedUp, useBackupScan } from "./email/MessageStateIcon";
 import { t, useT } from "../i18n/index.js";
+import { DockSlot } from "./ui/ToastDock";
 
 const EMPTY_ARRAY = Object.freeze([]);
+
+// The lists the bar already reads, ahead of the registry's pool: the mail
+// store's own containers register where the store is created.
+function loadedRows() {
+  const s = useMailStore.getState();
+  return [
+    ...(s.sortedEmails || []),
+    ...(s.emails || []),
+    ...(s.localEmails || []),
+    ...(s.sentEmails || []),
+    ...(useSearchStore.getState().searchResults || []),
+  ];
+}
 
 export function SelectionActionBar() {
   const t = useT();
@@ -56,24 +73,25 @@ export function SelectionActionBar() {
   const searchResults = useSearchStore((s) => s.searchResults);
   const backupScan = useBackupScan();
 
-  // Which delete was requested — 'server' or 'everywhere' — so a single
-  // popover can show the right confirmation copy for whichever button
-  // triggered it. null means the popover is closed.
-  const [deleteMode, setDeleteMode] = useState(null);
+  // Which confirm was requested ('server', 'everywhere' or 'unarchive'), as
+  // `{ mode }`: one modal shows the copy of whichever button raised it, read
+  // from the selection as it stands. null means the modal is closed.
+  const deleteConfirmation = useDeleteConfirmation();
+  const deleteMode = deleteConfirmation.pending?.mode ?? null;
+  const setDeleteMode = mode => deleteConfirmation.request({ mode });
   const [showMoveDropdown, setShowMoveDropdown] = useState(false);
   const [snoozeRect, setSnoozeRect] = useState(null);
   const [moveLeft, setMoveLeft] = useState(0);
   const moveButtonRef = useRef(null);
   const barRef = useRef(null);
   const selectionLabelRef = useRef(null);
-  const confirmationReturnRef = useRef(null);
   const [inlineAvailableWidth, setInlineAvailableWidth] = useState(null);
 
   const hasSelection = selectedEmailIds.size > 0;
 
   // Dismiss delete confirmation when selection changes
   useEffect(() => {
-    setDeleteMode(null);
+    deleteConfirmation.dismiss();
   }, [selectedEmailIds]);
 
   const summary = useMemo(() => {
@@ -82,32 +100,48 @@ export function SelectionActionBar() {
   }, [hasSelection, selectedEmailIds, getSelectionSummary]);
 
   // The bar holds selection KEYS, not messages, so the rows are resolved back
-  // out of the store — by the same key the checkbox wrote. Matching on uid
-  // alone would pull a second account's message into a unified selection.
-  // A key the render window cannot resolve is simply not in the list, and the
-  // dialog's own heading counts what it is actually about to export.
+  // by the same key the checkbox wrote (resolveSelection), over every pool a
+  // row lives in: a saved view's or a search's rows are in no folder list.
+  // Matching on uid alone would pull a second account's message into a
+  // unified selection. A key no row holds cannot be exported (the exporter
+  // needs the row), and the dialog's own heading counts what it is actually
+  // about to export. Nothing at all says so rather than doing nothing.
   const exportSelected = () => {
     const state = useMailStore.getState();
-    const { sortedEmails = [] } = state;
-    const messages = sortedEmails.filter((e) =>
-      selectedEmailIds.has(selectionKey(e, state))
-    );
+    const messages = resolveSelection(selectedEmailIds, state, { rows: loadedRows() })
+      .resolved.filter((row) => !row.offScreen).map((row) => row.email);
     if (messages.length) useExportStore.getState().openExport({ messages });
+    else useMailStore.setState({ error: t("selection.exportNothing") });
   };
 
-  // `report` for the actions that destroy a message: those refuse a row they
-  // cannot place (which account, which folder) rather than guess, and the
-  // whole selection stays put. Console-only, that reads as a button that does
-  // nothing. Mark and save skip such a row instead, so they keep the log line.
-  const handleAction = async (action, { report = false } = {}) => {
+  // Every selected key, loaded or not: a tag needs only where the message is.
+  const tagSelected = async (tagId) => {
+    const state = useMailStore.getState();
+    const { resolved } = resolveSelection(selectedEmailIds, state, { rows: loadedRows() });
+    let tagged = false;
+    try {
+      tagged = await applyTagToRows(
+        resolved.map(({ email, location, offScreen }) => (offScreen ? { email, location, offScreen } : { email, location })),
+        tagId,
+      );
+    } catch (e) {
+      console.error("Selection tag failed:", e);
+    }
+    if (!tagged) useMailStore.setState({ error: t("selection.tagFailed") });
+  };
+
+  // `report` (the catalog key of the failure text) for the actions that
+  // destroy or move a message: those refuse a row they cannot place (which
+  // account, which folder) rather than guess, and the whole selection stays
+  // put. Console-only, that reads as a button that does nothing. Mark and save
+  // skip such a row instead, so they keep the log line.
+  const handleAction = async (action, { report = null } = {}) => {
     try {
       await action();
     } catch (e) {
       console.error("Selection action failed:", e);
       if (report) {
-        useMailStore.setState({
-          error: t("list.deleteFailed", { err: e?.message || e }),
-        });
+        useMailStore.setState({ error: t(report, { err: e?.message || e }) });
       }
     }
   };
@@ -148,13 +182,13 @@ export function SelectionActionBar() {
 
   const confirmDelete = () => {
     const mode = deleteMode;
-    setDeleteMode(null);
-    if (mode === "unarchive") handleAction(handleUnarchive, { report: true });
+    deleteConfirmation.dismiss();
+    if (mode === "unarchive") handleAction(handleUnarchive, { report: "list.unarchiveFailed" });
     else {handleAction(
         mode === "everywhere"
           ? purgeSelectedEverywhere
           : deleteSelectedFromServer,
-        { report: true },
+        { report: "list.deleteFailed" },
       );}
   };
 
@@ -165,11 +199,8 @@ export function SelectionActionBar() {
       .filter((email) => isRowArchived(email, state))
       .map((email) => ({ uid: email.uid, location: resolveEmailLocation(email, state) }))
       .filter((target) => target.location);
-    try {
-      if (targets.length) await removeLocalEmails(targets);
-    } catch (e) {
-      console.error("Failed to unarchive the selection:", e);
-    }
+    // A refusal reaches handleAction, which reports it; the selection stays.
+    if (targets.length) await removeLocalEmails(targets);
     clearSelection();
   };
 
@@ -215,22 +246,22 @@ export function SelectionActionBar() {
       count: summary.threads,
     });
 
+  // The messages behind the selection, in selection order: the rows a pool
+  // holds, and the ones only the selection's snapshot names (a view selected
+  // past the rows it renders, the bulk modal's range), so the bar's actions
+  // stay live over a selection the list never rendered. A key with no
+  // evidence behind it leaves the selection unresolved, as before.
   const selectedRows = useMemo(() => {
     const state = useMailStore.getState();
-    const allRows = [
+    const rows = [
       ...(sortedEmails || []),
       ...(serverEmails || []),
       ...(localEmails || []),
       ...(sentEmails || []),
       ...(searchResults || []),
     ];
-    const seen = new Set();
-    return allRows.filter((email) => {
-      const key = selectionKey(email, state);
-      if (!selectedEmailIds.has(key) || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return resolveSelection(selectedEmailIds, state, { rows })
+      .resolved.filter((row) => !row.keyOnly).map((row) => row.email);
   }, [selectedEmailIds, sortedEmails, serverEmails, localEmails, sentEmails, searchResults]);
   const allSelectionRows = useMemo(
     () => [
@@ -264,65 +295,74 @@ export function SelectionActionBar() {
   } = facts;
   const hasUnread = facts.has.markRead;
   const selectionKeys = [...selectedEmailIds];
-  // What a button does. Which buttons are on offer is the view's.
-  const runAction = async (entry, event) => {
-    if (entry.action === "snooze") {
-      setSnoozeRect(event.currentTarget.getBoundingClientRect());
-    } else if (entry.action === "markRead") await handleAction(markSelectedAsRead);
-    else if (entry.action === "markUnread") {
-      await handleAction(markSelectedAsUnread);
-    } else if (entry.action === "toggleRead") {
-      await handleAction(
-        hasUnread ? markSelectedAsRead : markSelectedAsUnread,
-      );
-    } else if (entry.action === "archive") {
-      await handleAction(saveSelectedLocally);
-    } else if (entry.action === "unarchive") handleDeleteUnarchive();
-    else if (entry.action === "delete" || entry.action === "deleteServer") {
-      handleDelete();
-    } else if (entry.action === "deleteEverywhere") {
-      handleDeleteEverywhere();
-    } else if (entry.action === "export") exportSelected();
-    else if (entry.action === "move" && entry.params?.mailbox) {
-      await handleAction(
-        () =>
-          useMailStore.getState().moveEmails(
-            selectionKeys,
-            entry.params.mailbox,
+  // What a button does on the selection, for runMessageAction. Which
+  // buttons are on offer is the view's.
+  const actionCtx = {
+    hasUnread,
+    pickSnooze: event => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
+    setRead: read => handleAction(read ? markSelectedAsRead : markSelectedAsUnread),
+    archive: () => handleAction(saveSelectedLocally),
+    unarchive: handleDeleteUnarchive,
+    delete: handleDelete,
+    deleteServer: handleDelete,
+    deleteEverywhere: handleDeleteEverywhere,
+    export: exportSelected,
+    moveTo: mailbox => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, mailbox), { report: "list.moveFailed" }),
+    pickFolder: toggleMoveDropdown,
+    spam: () => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, selectionJunkPath), { report: "list.spamFailed" }),
+    setFlagged: flagged => handleAction(() => useMailStore.getState().setSelectedFlagged(flagged)),
+    tag: tagSelected,
+  };
+  const runAction = (entry, event) => runMessageAction(entry, actionCtx, event);
+
+  // What each confirm says, by the button that raised it.
+  const serverLabel = localFolder ? t("common.delete") : t("rowMenu.deleteServer");
+  const confirmCopy = {
+    unarchive: () => ({
+      title: t("viewer.unarchiveEmail"),
+      description: selectedRows.some((email) =>
+          isRowArchived(email, useMailStore.getState()) &&
+          (email.source === "local-only" || email._origin === "local-only"))
+        ? t("viewer.emailOnlyExistsLocalArchive")
+        : t("viewer.cachedCopyRemovedEmailStill"),
+      confirmLabel: t("rowMenu.unarchive"),
+    }),
+    everywhere: () => ({
+      title: t("rowMenu.deleteEverywhere"),
+      description: t("selection.deleteServerVaultBackupDrive", { deleteScope }),
+      confirmLabel: t("rowMenu.deleteEverywhere"),
+    }),
+    server: () => ({
+      title: serverLabel,
+      description: localFolder
+        ? describeReaderDelete({ localFolder })
+        : t("selection.deleteServer2", {
+          deleteScope,
+          vaultClause: serverDeleteClause(
+            totalCount,
+            archivedCount,
+            serverDeleteDispositionOf(
+              locations.filter((_, i) => selectedRows[i]?.source !== "local-only"),
+              useMailStore.getState(),
+            ),
           ),
-        { report: true },
-      );
-    } else if (entry.action === "move") toggleMoveDropdown();
-    else if (entry.action === "spam") {
-      await handleAction(() =>
-        useMailStore.getState().moveEmails(
-          selectionKeys,
-          selectionJunkPath,
-        ), { report: true });
-    } else if (entry.action === "star" || entry.action === "unstar") {
-      await handleAction(() =>
-        useMailStore.getState().setSelectedFlagged(entry.action === "star")
-      );
-    } else if (entry.action === "tag") {
-      await applyTagToRows(
-        selectedRows.map((email, index) => ({ email, location: locations[index] })),
-        entry.params.tagId,
-      );
-    }
+        }),
+      confirmLabel: serverLabel,
+    }),
   };
 
   return (
     <AnimatePresence>
       {hasSelection && (
+        <DockSlot key="selection-bar" position="bottom-center" order={0} fill>
         <motion.div
-          key="selection-bar"
           ref={barRef}
           data-testid="selection-action-bar"
           initial={{ y: 80, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 80, opacity: 0 }}
           transition={{ type: "spring", damping: 25, stiffness: 300 }}
-          className="fixed inset-x-0 bottom-4 sm:bottom-6 z-40 flex justify-center px-3 pointer-events-none"
+          className="flex justify-center pointer-events-none"
         >
           <SelectionActionBarView
             rows={selectedRows}
@@ -335,15 +375,7 @@ export function SelectionActionBar() {
             moveButtonRef={moveButtonRef}
             moveOpen={showMoveDropdown}
             onAction={runAction}
-            onActionStart={(event, trigger, entry) => {
-              if (
-                ["delete", "deleteServer", "deleteEverywhere", "unarchive"]
-                  .includes(entry.action)
-              ) {
-                confirmationReturnRef.current = trigger ||
-                  event.currentTarget;
-              }
-            }}
+            onActionStart={deleteConfirmation.onActionStart}
             onClear={clearSelection}
           />
 
@@ -369,6 +401,7 @@ export function SelectionActionBar() {
             />
           )}
         </motion.div>
+        </DockSlot>
       )}
       <DeleteConfirmModal
         pending={deleteMode === null ? null : {
@@ -380,43 +413,9 @@ export function SelectionActionBar() {
           // A local folder's delete keeps a deleted-bin copy, so it may skip.
           confirmOptional: deleteMode === "server" && (allServerBacked || localFolder),
           executor: confirmDelete,
-          copy: {
-            title: deleteMode === "unarchive"
-              ? t("viewer.unarchiveEmail")
-              : deleteMode === "everywhere"
-              ? t("rowMenu.deleteEverywhere")
-              : localFolder
-              ? t("common.delete")
-              : t("rowMenu.deleteServer"),
-            description: deleteMode === "unarchive"
-              ? selectedRows.some((email) =>
-                  isRowArchived(email, useMailStore.getState()) &&
-                  (email.source === "local-only" ||
-                    email._origin === "local-only")
-                )
-                ? t("viewer.emailOnlyExistsLocalArchive")
-                : t("viewer.cachedCopyRemovedEmailStill")
-              : deleteMode === "everywhere"
-              ? t("selection.deleteServerVaultBackupDrive", { deleteScope })
-              : localFolder
-              ? describeReaderDelete({ localFolder })
-              : t("selection.deleteServer2", {
-                deleteScope,
-                vaultClause: vaultClause(totalCount, archivedCount),
-              }),
-            confirmLabel: deleteMode === "unarchive"
-              ? t("rowMenu.unarchive")
-              : deleteMode === "everywhere"
-              ? t("rowMenu.deleteEverywhere")
-              : localFolder
-              ? t("common.delete")
-              : t("rowMenu.deleteServer"),
-          },
+          copy: confirmCopy[deleteMode](),
         }}
-        onClose={() => {
-          setDeleteMode(null);
-          requestAnimationFrame(() => confirmationReturnRef.current?.focus?.());
-        }}
+        onClose={deleteConfirmation.modalProps.onClose}
       />
     </AnimatePresence>
   );
@@ -469,21 +468,13 @@ export function SelectionActionBarView({
   }));
 
   return (
-    <div
-      className="flex items-center gap-1 px-2 py-1.5 bg-mail-surface border border-mail-strong
-                         rounded-xl
-                         max-w-[calc(100vw-1.5rem)] min-w-0 pointer-events-auto"
-      data-quick-actions-preview={preview || undefined}
+    <SelectionBarFrame
+      label={label ?? t("selection.selected", { summary: selectedRows.length })}
+      labelRef={labelRef}
+      preview={preview}
+      clearTitle={t("selection.clearSelection")}
+      onClear={onClear}
     >
-      {/* Selection count */}
-      <span
-        ref={labelRef}
-        data-selection-label
-        className="text-sm font-medium text-mail-text px-3 whitespace-nowrap"
-      >
-        {label ?? t("selection.selected", { summary: selectedRows.length })}
-      </span>
-
       <QuickActions
         surface="selection"
         config={config}
@@ -498,19 +489,6 @@ export function SelectionActionBarView({
         onActionStart={onActionStart}
         preview={preview}
       />
-
-      <div className="w-px h-6 bg-mail-border" />
-
-      {/* Clear */}
-      <Button
-        variant="ghost"
-        icon
-        size="md"
-        onClick={onClear}
-        title={t("selection.clearSelection")}
-      >
-        <X size={16} className="text-mail-text-muted" />
-      </Button>
-    </div>
+    </SelectionBarFrame>
   );
 }

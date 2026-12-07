@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+// The outbox bubble of a failed send. A send that may already have gone out
+// (the daemon's `mayHaveSent`: an SMTP connection cut after DATA, or a Graph or
+// JMAP submission that got no answer) is `uncertain`: it says "May not have
+// sent" and offers Check Sent, Retry (the user's own resend) and Discard
+// (drop the bubble, no draft reopened). It is never resent on its own. A JMAP
+// refusal reads in the app's words.
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { OutboxTray } from '../OutboxTray';
+import { useMailStore } from '../../stores/mailStore';
+import { t } from '../../i18n';
+import '../../services/workflows/bindStoreActions';
+
+const activateAccount = vi.fn();
+const item = (error, status = 'error') => ({
+  id: 1, status, error, startedAt: Date.now(), sendFn: vi.fn(),
+  composeState: { mode: 'new', initialData: { subject: 'Quarterly', to: 'them@example.test', _accountId: 'jm' } },
+});
+
+beforeEach(() => {
+  activateAccount.mockReset().mockResolvedValue(undefined);
+  useMailStore.setState({
+    accounts: [{ id: 'jm', email: 'me@example.test', jmapSessionUrl: 'https://jmap.example.test/jmap/session' }],
+    activeAccountId: 'jm',
+    mailboxes: [{ path: 'INBOX', name: 'INBOX' }, { path: 'Sent Items', name: 'Sent Items', specialUse: '\\Sent' }],
+    activateAccount,
+  });
+});
+afterEach(() => { cleanup(); useMailStore.setState({ outboxItems: [] }); });
+
+it('shows an uncertain send as May not have sent, with Check Sent, Retry and Discard', async () => {
+  const restore = vi.fn();
+  useMailStore.setState({ outboxItems: [item('Connection closed after DATA', 'uncertain')] });
+  render(<OutboxTray onRestoreDraft={restore} />);
+
+  expect(screen.getByTestId('outbox-bubble-uncertain')).toBeTruthy();
+  expect(screen.getByText(t('outbox.mayNotHaveSent'))).toBeTruthy();
+  expect(screen.queryByText(/Connection closed after DATA/)).toBeNull();
+  expect(screen.queryByRole('button', { name: new RegExp(t('outbox.edit')) })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(t('outbox.checkSent')) }));
+  await waitFor(() => expect(activateAccount).toHaveBeenCalledWith('jm', 'Sent Items'));
+
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(t('common.discard')) }));
+  expect(useMailStore.getState().outboxItems).toEqual([]);
+  expect(restore).not.toHaveBeenCalled();
+});
+
+it('resends an uncertain send only when the user taps Retry', async () => {
+  const sendFn = vi.fn().mockResolvedValue(undefined);
+  useMailStore.setState({ outboxItems: [{ ...item('cut off', 'uncertain'), sendFn }] });
+  render(<OutboxTray onRestoreDraft={vi.fn()} />);
+  expect(sendFn).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(t('common.retry')) }));
+  await waitFor(() => expect(sendFn).toHaveBeenCalledTimes(1));
+});
+
+it('marks a send the daemon says may have gone out uncertain, not error', async () => {
+  const sendFn = vi.fn().mockRejectedValue(Object.assign(new Error('cut off'), { mayHaveSent: true }));
+  useMailStore.setState({ outboxItems: [{ ...item(null, 'sending'), sendFn }] });
+  vi.useFakeTimers();
+  try {
+    await useMailStore.getState()._runOutbox(1);
+    expect(useMailStore.getState().outboxItems[0].status).toBe('uncertain');
+    // The outbox is where a resend would come from: it never sends again on its own.
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(sendFn).toHaveBeenCalledTimes(1);
+    expect(useMailStore.getState().outboxItems[0].status).toBe('uncertain');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps Retry for a send that never left', () => {
+  useMailStore.setState({ outboxItems: [item('Could not reach the server')] });
+  render(<OutboxTray onRestoreDraft={vi.fn()} />);
+  expect(screen.getByRole('button', { name: new RegExp(t('common.retry')) })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: new RegExp(t('outbox.checkSent')) })).toBeNull();
+});
+
+it('words a JMAP refusal in the catalog, not the daemon code', () => {
+  useMailStore.setState({ outboxItems: [item('E_JMAP_NO_IDENTITY: the server lists no identity for b@x.test, so it will not send as that address')] });
+  render(<OutboxTray onRestoreDraft={vi.fn()} />);
+  expect(screen.getByText(t('errors.jmapNoIdentity'))).toBeTruthy();
+  expect(screen.queryByText(/E_JMAP_NO_IDENTITY/)).toBeNull();
+});

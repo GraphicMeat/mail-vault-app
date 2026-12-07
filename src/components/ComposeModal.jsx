@@ -1,112 +1,50 @@
-import React, { useState, useEffect, useRef, useCallback, useId, useMemo, lazy, Suspense, memo } from 'react';
-import { useDialogA11y, hasOpenPopover } from '../hooks/useDialogA11y';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense, memo } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useOriginalPictures } from '../hooks/useOriginalPictures';
 import { Dialog } from './ui/Dialog';
+import { EmailSelector, useAccountSections } from './ui/EmailSelector';
 import { Button } from './ui/Button';
 import { useAccountStore } from '../stores/accountStore';
 import { useMailStore } from '../stores/mailStore';
 import { resolveEmailLocation } from '../stores/slices/unifiedHelpers';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { motion } from 'framer-motion';
-import { X, Send, Paperclip, Loader, Minimize2, Maximize2, PictureInPicture2, ExternalLink, FileText, Trash2, ChevronDown, BookTemplate, ChevronRight, Clock, Columns, PanelRight } from 'lucide-react';
-import { RichTextEditor, insertImages, textToHtml, htmlToText } from './RichTextEditor';
-import { ContactsPickerButton, ContactsAutocomplete } from './ContactsPicker';
+import { X, Send, Paperclip, Loader, Minimize2, Maximize2, PictureInPicture2, ExternalLink, Trash2, BookTemplate, Plus, ChevronRight, Clock, Columns, PanelRight } from 'lucide-react';
+import { RichTextEditor, textToHtml, htmlToText } from './RichTextEditor';
+import { RecipientField } from './RecipientField';
 import { OriginalFrame, OriginalThemeToggle, useDefaultEmailDark } from './OriginalFrame';
 import { resolveOriginalThread } from '../utils/composeOriginalThread';
-import { buildReplyHeaders, computeReplyRecipients } from '../utils/emailParser';
+import { prepareMessage, preparationIdentity } from '../services/composePrep';
 import { replyTemplateHtml } from '../utils/replyTemplate';
 import { bareContentId, htmlReferencesCid } from '../utils/cidRefs';
 import { withoutSnippet } from '../utils/withoutSnippet';
 import { composeIdentities, composeSenderName, composeSignature, resolveInitialComposeIdentity } from '../utils/sendAsSuggestions';
-import { resolveDraftsMailbox, saveLocalDraft, deleteLocalDraft, newDraftUid } from '../services/localDrafts';
-import { t, useT, tErr, getLocale } from '../i18n/index.js';
-import { Private } from './privacy/Private';
-import { usePrivateAttr, usePrivateInputClass } from '../hooks/usePrivacy';
-import { emitTo, listen } from '@tauri-apps/api/event';
-import { getCurrentWebviewWindow, WebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { invoke } from '@tauri-apps/api/core';
-import { toClientPoint, dropZoneAt, toAttachment } from '../utils/nativeDrop';
+import { deleteLocalDraft, newDraftId } from '../services/localDrafts';
+import { t, useT, getLocale } from '../i18n/index.js';
+import { usePrivateInputClass } from '../hooks/usePrivacy';
 import { SchedulePicker } from './scheduled/SchedulePicker';
 import { ScheduledSendNotice } from './scheduled/ScheduledFolderModal';
 import { isPastLocalTime, formatWallClock } from '../utils/scheduledTime';
-import { routeSend, MAX_DELAY_MINUTES, FREE_DELAY_MINUTES } from '../utils/sendPlan';
+import { MAX_DELAY_MINUTES, FREE_DELAY_MINUTES } from '../utils/sendPlan';
 import { DelayPicker, SendPlanNote } from './scheduled/SendLater';
 import { RemindIfNoReply } from './scheduled/RemindIfNoReply';
 import { isGraphAccount } from '../services/graphConfig';
 import { firstRecipient } from '../utils/mailto';
-import { useScheduledStore } from '../stores/scheduledStore';
 import { AiComposeActions } from './ai/AiComposeActions';
-import { createComposeSend, scheduleCompose } from '../services/composeSend';
-import { withAttachmentBytes } from '../services/attachmentUtils';
 import { signatureCaretPos, swapSignature } from '../utils/signatureCaret';
-import { buildQuoteBlocks, replyWireHtml } from '../utils/replyQuote';
-import { clampComposeSize } from '../utils/composeSize';
-import { missingAttachment } from '../utils/missingAttachment';
-
-// The embedded modal and the detached window both clamp a restored/resized
-// size to whatever space is actually available right now, so a size saved on
-// a bigger monitor never reopens off-screen. `window.innerWidth/Height` is
-// the Tauri webview's own viewport either way — the detached window's is the
-// OS window's client area.
-const viewportBounds = () => ({ width: window.innerWidth - 32, height: window.innerHeight - 32 });
-
-// Recipient input row with inline autocomplete + contacts-popover button.
-function RecipientField({ name, label, placeholder, value, onChange, setValue, testid, boostAccountId, autoFocus = false }) {
-  const inputRef = useRef(null);
-  const privateInput = usePrivateInputClass();
-  return (
-    <div className="flex items-center gap-2 relative">
-      <label className="w-16 flex-shrink-0 text-sm text-mail-text-muted">{label}</label>
-      <div className="flex-1 flex items-center gap-1">
-        <input aria-label={label}
-          ref={inputRef}
-          type="text"
-          name={name}
-          data-testid={testid}
-          data-autofocus={autoFocus ? true : undefined}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          className={`${privateInput} flex-1 bg-transparent text-mail-text placeholder-mail-text-muted
-                    outline-none text-sm py-1`}
-        />
-        <ContactsPickerButton value={value} onChange={setValue} fieldName={label} boostAccountId={boostAccountId} />
-      </div>
-      <ContactsAutocomplete value={value} onChange={setValue} inputRef={inputRef} boostAccountId={boostAccountId} />
-    </div>
-  );
-}
-
-function AttachmentPreview({ attachment, onRemove }) {
-  const t = useT();
-  const pa = usePrivateAttr();
-  const formatSize = (bytes) => {
-    if (bytes < 1024) return t('settings.backup.account.b', { bytes });
-    if (bytes < 1024 * 1024) return t('settings.backup.account.kb', { bytes: (bytes / 1024).toFixed(1) });
-    return t('settings.backup.account.mb', { bytes: (bytes / (1024 * 1024)).toFixed(1) });
-  };
-  
-  return (
-    <div
-      data-testid="compose-attachment"
-      data-filename={pa(attachment.filename, 'filename')}
-      className="flex items-center gap-2 px-3 py-2 bg-mail-surface-hover rounded-lg"
-    >
-      <FileText size={16} className="text-mail-accent-text" />
-      <span className="text-sm text-mail-text truncate flex-1"><Private kind="filename">{attachment.filename}</Private></span>
-      <span className="text-xs text-mail-text-muted">{formatSize(attachment.size)}</span>
-      <Button variant="ghost" icon size="xs" className="hover:bg-mail-border"
-        onClick={onRemove}
-        title={t('compose.removeAttachment')}
-      >
-        <X size={14} className="text-mail-text-muted" />
-      </Button>
-    </div>
-  );
-}
-
-// buildQuoteBlocks also feeds App's `openCompose` _fillFrom patch for a
-// minimized window (no live editor there to react to a fuller `replyTo`) —
-// see src/utils/replyQuote.js.
+import { replyWireHtml } from '../utils/quoteWire';
+import { useSendState } from './compose/useSendState';
+import { useComposeSize } from './compose/useComposeSize';
+import { useComposeRecipients } from './compose/useComposeRecipients';
+import { useComposeAttachments } from './compose/useComposeAttachments';
+import { useOriginalWindow } from './compose/useOriginalWindow';
+import { useDismissPopovers } from './compose/useDismissPopovers';
+import { useScheduleZoneSuggestion } from './compose/useScheduleZoneSuggestion';
+import { useDraftState } from './compose/useDraftState';
+import { useDraftAutosave } from './compose/useDraftAutosave';
+import { useComposeSend } from './compose/useComposeSend';
+import { useDetachedWindowTitle } from './compose/useDetachedWindowTitle';
+import { AttachmentChip, sizeLabel } from './compose/AttachmentChip';
 
 // The message a reply answers shows beside it as the reading pane would show
 // it (ThreadView, read-only). The detached compose window and the pop-out get
@@ -123,10 +61,27 @@ const OriginalThreadView = lazy(() => import('./email/ThreadView').then(m => ({ 
 // editor must not paint the modal as a drop target.
 const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 const NO_ALIASES = {};
+const SEND_SETTING_KEYS = ['aliases', 'sendAsAddresses', 'displayNames', 'attachmentReminder', 'billingProfile', 'shareGrant', 'sendDelay', 'undoSendEnabled', 'undoSendDelay'];
 
-export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend }) {
+export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
+  const sendGeneration = useRef(0);
+  // Invalidations that came from outside this editor (a token refresh, a
+  // settings push): a send they cut short re-checks; an edit's does not.
+  const externalInvalidations = useRef(0);
+  const submission = useRef(null);
+  const confirmation = useRef(null);
+  const nextAttempt = useRef(0);
+  const invalidateCallback = useRef(invalidateSendCheck);
+  invalidateCallback.current = invalidateSendCheck;
+  const invalidate = useCallback(() => {
+    sendGeneration.current++;
+    confirmation.current = null;
+    invalidateCallback.current?.(sendGeneration.current);
+  }, []);
+  if (sendInvalidationRef) sendInvalidationRef.current = invalidate;
+  // Parent-owned quote/fill changes commit before any pending check can resume.
+  useLayoutEffect(() => { invalidate(); }, [invalidate, replyToProp, preparedQuote, initialData?._replyTo, mode]);
   const t = useT();
-  const pa = usePrivateAttr();
   const privateInput = usePrivateInputClass();
   // A reader's snippet stand-in (`_bodyLoading`) is never quoted or forwarded
   // as the message: without it the quote waits for the real body like a
@@ -157,7 +112,6 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const addEmailTemplate = useSettingsStore(s => s.addEmailTemplate);
   const getOrderedAccounts = useSettingsStore(s => s.getOrderedAccounts);
   const composeContextVisible = useSettingsStore(s => s.composeContextVisible ?? true);
-  const attachmentReminder = useSettingsStore(s => s.attachmentReminder ?? true);
   const setComposeContextVisible = useSettingsStore(s => s.setComposeContextVisible);
   const composeContextSplit = useSettingsStore(s => s.composeContextSplit ?? null);
   const setComposeContextSplit = useSettingsStore(s => s.setComposeContextSplit);
@@ -177,12 +131,14 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     accounts,
     activeAccountId,
     selectedAccountId: readingAccountId,
+    sendAsAddresses,
+    aliasesByAccount,
   });
-  const [selectedAccountId, setSelectedAccountId] = useState(initialIdentity.accountId);
+  const [selectedAccountId, setSelectedAccountId] = useSendState(initialIdentity.accountId, invalidate);
   const selectedAccount = accounts.find(a => a.id === selectedAccountId) || accounts[0];
   const composeSendAs = sendAsAddresses?.[selectedAccountId] || '';
   // '' = whatever the selected account sends as by default.
-  const [pickedFrom, setPickedFrom] = useState(initialIdentity.address);
+  const [pickedFrom, setPickedFrom] = useSendState(initialIdentity.address, invalidate);
   // Not memo'd: `accounts` is a fresh array every render anyway.
   let identities = composeIdentities(accounts, sendAsAddresses, aliasesByAccount);
   // A restored/remembered From may be an alias since removed: the row must
@@ -191,6 +147,16 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     identities = [...identities, { key: `${selectedAccountId} ${pickedFrom}`, accountId: selectedAccountId, address: pickedFrom, name: '' }];
   }
   const composeFrom = pickedFrom || composeSendAs || selectedAccount?.email || '';
+  // From rows: each account's first identity is its own row, the rest
+  // (default From, aliases, a removed alias still in use) indent under it.
+  const identitiesOf = (account) => identities.filter(i => i.accountId === account.id);
+  const fromSections = useAccountSections(accounts.filter(account => identitiesOf(account).length), {
+    valueFor: account => identitiesOf(account)[0].key,
+    addressOf: account => identitiesOf(account)[0].address,
+    // A leading send-as alias keeps its own name on the account's row.
+    nameOf: account => identitiesOf(account)[0].name || '',
+    aliasesOf: account => identitiesOf(account).slice(1).map(i => ({ value: i.key, address: i.address, name: i.name || '' })),
+  });
   // The name the From header carries: the chosen alias's, else the account's.
   const senderNameFor = (account, fromAddress) => composeSenderName({
     account,
@@ -210,19 +176,24 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const [autoDetach, setAutoDetach] = useState(() => composeOpenMode === 'window' && !!onDetach && !detached);
   const [autoDetachTick, setAutoDetachTick] = useState(0);
   const [error, setError] = useState(null);
-  const [attachments, setAttachments] = useState([]);
   const [showAttachmentReminder, setShowAttachmentReminder] = useState(false);
+  // Bytes a Graph or JMAP account takes, while the "too large" warning is up.
+  const [sizeWarningLimit, setSizeWarningLimit] = useState(null);
   const [showTemplates, setShowTemplates] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [templateName, setTemplateName] = useState('');
-  const [quotedHtml, setQuotedHtml] = useState('');
+  const [quotedHtml, setQuotedHtml] = useSendState('', invalidate);
   // A restored window keeps what it was: its snapshot says so.
   const isForward = mode === 'forward' || !!initialData?._forward;
-  const [contextHtml, setContextHtml] = useState('');
+  const [contextHtml, setContextHtml] = useSendState('', invalidate);
+  const originalMessages = useMemo(
+    () => (actionReplyTo?._threadContext?.length ? actionReplyTo._threadContext : [actionReplyTo]),
+    [actionReplyTo],
+  );
+  const shownContextHtml = useOriginalPictures(contextHtml, originalMessages);
   const [showContext, setShowContext] = useState(() => initialData?._showContext ?? ((mode === 'reply' || mode === 'replyAll') && composeContextVisible));
   // Context width as a ratio of the layout; null = 400px. A draft's own wins.
   const [contextSplit, setContextSplit] = useState(() => initialData?._contextSplit || composeContextSplit);
-  const [originalDetached, setOriginalDetached] = useState(false);
   // The replied message's thread, as the list threads it; resolved once, so
   // list churn never reshuffles what is being read.
   const [originalThread] = useState(() => (detached ? null : resolveOriginalThread(replyTo || initialData?._replyTo || null, useMailStore.getState())));
@@ -230,45 +201,31 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const defaultOriginalDark = useDefaultEmailDark();
   const [originalDarkOverride, setOriginalDarkOverride] = useState(() => initialData?._originalDark ?? null);
   const originalDark = originalDarkOverride ?? defaultOriginalDark;
-  const originalWindowRef = useRef(null);
-  const originalCloseStopRef = useRef(null);
   const contextDragRef = useRef(null);
   const [contentWidth, setContentWidth] = useState(Infinity);
-  // A restored/minimized draft keeps the size it was at; a fresh embedded
-  // compose opens at the last size chosen (mirrors contextSplit above). The
-  // detached window's own size is set natively at creation (App.jsx passes
-  // the remembered size to open_compose_window), so it needs no seed here.
-  const [composeSize, setComposeSize] = useState(() => {
-    const seed = initialData?._composeSize || (!detached && composeSizeSetting) || null;
-    return seed ? clampComposeSize(seed, viewportBounds()) : null;
-  });
-  // WebKit reports a null relatedTarget on dragleave, so the old
-  // `contains(relatedTarget)` check never worked — count enter/leave instead.
-  const dragDepth = useRef(0);
-  const [dragging, setDragging] = useState(false);
   // What Send does (utils/sendPlan.js): null sends now under the global send
   // delay; the Send later panel arms `{ kind: 'in', minutes }` or
   // `{ kind: 'at' }` (scheduleDraft). An edit of a scheduled email starts
   // armed at its own time, so its Send saves over the row.
   // A plan cleared back to null (Send now) stays cleared through a minimize,
   // detach or Undo: only a snapshot without the key gets the edit default.
-  const [sendPlan, setSendPlan] = useState(() => (initialData && '_sendPlan' in initialData
+  const [sendPlan, setSendPlan] = useSendState(() => (initialData && '_sendPlan' in initialData
     ? initialData._sendPlan
-    : initialData?._editScheduledId ? { kind: 'at' } : null));
+    : initialData?._editScheduledId ? { kind: 'at' } : null), invalidate);
   const [laterTab, setLaterTab] = useState('in');
   const [delayMinutes, setDelayMinutes] = useState(0);
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [scheduleMaxWidth, setScheduleMaxWidth] = useState();
   // `tzPicked`: the zone was chosen by hand, so no suggestion replaces it.
   // Kept in the draft so a minimize or detach keeps it too.
-  const [scheduleDraft, setScheduleDraft] = useState(() => initialData?._scheduleDraft || ({
+  const [scheduleDraft, setScheduleDraft] = useSendState(() => initialData?._scheduleDraft || ({
     localTime: '',
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  }));
+  }), invalidate);
   const [tzSuggestion, setTzSuggestion] = useState(null);
   // "Remind me if no reply", in days (0 = off). Rides the snapshot like the
   // send plan, so a minimize, an undo or a detach keeps it.
-  const [remindDays, setRemindDays] = useState(() => Number(initialData?._remindDays) || 0);
+  const [remindDays, setRemindDays] = useSendState(() => Number(initialData?._remindDays) || 0, invalidate);
   // Premium, and IMAP only: the daemon has no Graph token to look for a
   // reply with (stores/followUpStore.js).
   const remindOffered = !isGraphAccount(selectedAccount);
@@ -286,40 +243,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const shellRef = useRef(null);
   const onSaveStateRef = useRef(onSaveState);
   useEffect(() => { onSaveStateRef.current = onSaveState; }, [onSaveState]);
-  useEffect(() => () => {
-    originalCloseStopRef.current?.();
-    void originalWindowRef.current?.destroy();
-  }, []);
+  const { originalDetached, openOriginalWindow } = useOriginalWindow({ shownContextHtml, originalDark, setError });
 
-  const openOriginalWindow = async () => {
-    if (originalWindowRef.current) {
-      await originalWindowRef.current.setFocus();
-      return;
-    }
-    const token = crypto.randomUUID();
-    let unlisten;
-    try {
-      unlisten = await listen('original-message-ready', async event => {
-        if (event.payload?.token !== token) return;
-        await emitTo(event.payload.label, 'original-message-payload', { token, html: contextHtml, dark: originalDark });
-        unlisten?.();
-      });
-      const label = await invoke('open_auxiliary_window', { kind: 'original', token });
-      const window = await WebviewWindow.getByLabel(label);
-      if (!window) throw new Error('Original message window did not open');
-      originalWindowRef.current = window;
-      setOriginalDetached(true);
-      originalCloseStopRef.current = await window?.onCloseRequested(() => {
-        originalCloseStopRef.current?.();
-        originalCloseStopRef.current = null;
-        originalWindowRef.current = null;
-        setOriginalDetached(false);
-      });
-    } catch (cause) {
-      unlisten?.();
-      setError(cause?.message || String(cause));
-    }
-  };
 
   const setComposeShellRef = useCallback((node) => {
     dialogRef.current = node;
@@ -339,81 +264,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (detached || !shellRef.current || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      // The CSS resize handle reports a content box. Persisting that value as
-      // the next border-box style width subtracts the border on every pass.
-      // Use the rendered border box so observing then restoring is stable.
-      const borderBox = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
-      const width = borderBox?.inlineSize || shellRef.current?.offsetWidth;
-      const height = borderBox?.blockSize || shellRef.current?.offsetHeight;
-      if (!width || !height) return;
-      setComposeSize(previous => (
-        previous && Math.abs(previous.width - width) < 1 && Math.abs(previous.height - height) < 1
-          ? previous
-          : { width: Math.round(width), height: Math.round(height) }
-      ));
-    });
-    observer.observe(shellRef.current);
-    return () => observer.disconnect();
-  }, [detached]);
+  const { composeSize, resizeComposeWindow } = useComposeSize({ initialData, detached, composeSizeSetting, shellRef, setComposeSizeSetting });
 
-  // Every new compose opens at the last size chosen — same write-through as
-  // chooseContextSplit, debounced so a drag writes once it settles rather
-  // than on every frame. `setComposeSizeSetting` is the relayed setter in a
-  // detached window (ComposeWindow.jsx), so this is correct there too, should
-  // this component ever observe its own resize; today only the embedded
-  // ResizeObserver above feeds it (the effect below covers the detached case).
-  useEffect(() => {
-    if (detached || !composeSize) return undefined;
-    const timer = setTimeout(() => {
-      Promise.resolve(setComposeSizeSetting?.(composeSize)).catch(() => {});
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [detached, composeSize, setComposeSizeSetting]);
+  const { draftIdRef, draftUidRef, draftMailboxRef, draftAccountRef, acceptedRevisionRef, acceptanceUnknownRef, issuedDraftRef, initialNativeContentRef, recoveredContentRef, recoveryUiBaselineRef, recoveredKnownRef, acceptedContentRef, saveChainRef, queuedDraftRef, terminalIntentRef, terminalOperationRef, terminalState, setTerminalState, draftSaveError, setDraftSaveError, draftRetry, setDraftRetry, draftOmitted, setDraftOmitted, draftFailuresRef, draftRetryTimerRef, wordsIssuedHereRef } = useDraftState({ initialData });
 
-  // The detached window is a real OS window: its resize never touches
-  // shellRef, so it gets its own listener straight from Tauri instead of the
-  // ResizeObserver above. Debounced the same way.
-  useEffect(() => {
-    if (!detached || typeof window === 'undefined' || !window.__TAURI__) return undefined;
-    const win = getCurrentWebviewWindow();
-    // Every other spec's WebviewWindow stub is shaped for what it tests (most
-    // only ever read `.label`) — a real one always has this, so skip quietly
-    // rather than widen every mock in the suite for a method it never uses.
-    if (typeof win?.onResized !== 'function') return undefined;
-    let disposed = false;
-    let timer;
-    let stop;
-    win.onResized(({ payload }) => {
-      clearTimeout(timer);
-      timer = setTimeout(async () => {
-        try {
-          const scale = await win.scaleFactor();
-          if (disposed || !payload?.width || !payload?.height) return;
-          Promise.resolve(setComposeSizeSetting?.({ width: payload.width / scale, height: payload.height / scale })).catch(() => {});
-        } catch { /* window gone mid-resize */ }
-      }, 300);
-    }).then(fn => { if (disposed) fn(); else stop = fn; }).catch(() => {});
-    return () => { disposed = true; clearTimeout(timer); stop?.(); };
-  }, [detached, setComposeSizeSetting]);
-
-  // ── Autosaved draft (see services/localDrafts.js) ──
-  // The vault draft this window owns. The uid is allocated on the first save
-  // and threaded through minimize/restore, so one compose window is always one
-  // draft, however many times it is put away and taken out again.
-  const draftUidRef = useRef(initialData?._draftUid || null);
-  const draftMailboxRef = useRef(initialData?._draftMailbox || null);
-  // Which account currently holds it: picking a different From moves the draft
-  // to that account's Drafts folder instead of leaving a copy behind.
-  const draftAccountRef = useRef(initialData?._draftAccountId || initialData?._accountId || null);
-  const lastSavedRef = useRef(null);
-  // Saves are serialised: maildir_store deletes-then-writes one uid, so two
-  // overlapping saves of the same draft can interleave into a lost write.
-  const saveChainRef = useRef(Promise.resolve());
-
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useSendState({
     to: '',
     cc: '',
     bcc: '',
@@ -421,7 +276,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     body: '',      // HTML content from the editor
     inReplyTo: '',
     references: ''
-  });
+  }, invalidate);
   
   // Baseline for the dirty check (hasUserContent). Recorded by the init effect
   // from the form it actually produces — a snapshot taken from the render that
@@ -431,16 +286,45 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const replyTemplateApplied = useRef(false);
   const replyTemplateCurrentBody = useRef('');
   const initializedRef = useRef(false);
-  // A radial reply opens on the header alone, before resolveMessageBody has
-  // run (RowQuickActions.jsx) — true here already means the body was there
-  // from the start, so the fill-in effect below never has anything to do.
-  const quotedBodyReadyRef = useRef(Boolean(replyTo?.html || replyTo?.text));
+  // Accepted full quote content survives a failed/header-only later fill.
+  const quotedBodyReadyRef = useRef(Boolean(initialData?._quotedHtml));
+  const needsPreparation = Boolean(replyTo || initialData?._preparationPending);
+  const [preparationReady, setPreparationReady] = useState(!needsPreparation);
+  const preparationReadyRef = useRef(!needsPreparation);
+  const [preparationFailed, setPreparationFailed] = useState(false);
+  const [preparationRetry, setPreparationRetry] = useState(0);
+  const editRevision = useRef({ to: 0, cc: 0, bcc: 0, subject: 0, ...initialData?._preparationEdits });
+  const generatedOnce = useRef(false);
+  const preparedContext = useRef(null);
+  const preparationWork = useRef({ running: false, desired: null });
+  const preparationSource = replyTo || (initialData?._preparationPending ? initialData._replyTo : null);
+  const preparationLocation = useRef(resolveEmailLocation(preparationSource, useMailStore.getState()));
+  const preparationOriginalKey = preparationSource && JSON.stringify([
+    preparationSource._accountId || preparationSource._srcAccountId || preparationLocation.current?.accountId || '',
+    preparationSource._mailbox || preparationLocation.current?.mailbox || '',
+    preparationSource.uid ?? preparationSource.messageId ?? preparationSource.message_id ?? null,
+    preparationSource._selectedQuoteHtml || '',
+  ]);
+  const identityGeneration = preparationIdentity({ accountId: selectedAccountId, fromAddress: composeFrom,
+    accounts, aliases: aliasesByAccount, sendAsAddresses });
+  const currentPreparation = useRef(null);
+  currentPreparation.current = { source: preparationSource, mode, identityGeneration };
+
   const publishedSnapshotRef = useRef(false);
   const aliveRef = useRef(true);
   useEffect(() => {
     aliveRef.current = true;
-    return () => { aliveRef.current = false; };
-  }, []);
+    return () => { aliveRef.current = false; invalidate(); };
+  }, [invalidate]);
+  useEffect(() => {
+    const stopSettings = useSettingsStore.subscribe?.((state, previous) => {
+      if (SEND_SETTING_KEYS.some(key => state[key] !== previous[key])) { externalInvalidations.current++; invalidate(); }
+    });
+    const stopAccounts = useMailStore.subscribe?.((state, previous) => {
+      if (state.accounts !== previous.accounts) { externalInvalidations.current++; invalidate(); }
+    });
+    return () => { stopSettings?.(); stopAccounts?.(); };
+  }, [invalidate]);
 
   // The signature block the body carries for an identity: a blank line, the
   // standard "--" separator, then the signature. Empty when it signs nothing.
@@ -516,59 +400,22 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       return;
     }
 
-    const originalSubject = replyTo.subject || '';
-    const { quotedHeaderHtml, fullQuotedBodyHtml, quotedHtml: replyQuotedHtml, contextHtml: fullContextHtml } =
-      buildQuoteBlocks(replyTo, t('compose.originalMessage'));
-
-    // The original never goes through the editor: TipTap keeps only what its
-    // schema knows, so a forwarded table, inline style or <style> block was
-    // gone before Send. It rides beside the body and is appended at send
-    // (replyWireHtml). A forward carries the whole original, never a selection.
-    // ponytail: the forwarded original is not editable; an editor that keeps
-    // arbitrary HTML is the upgrade if people ask to trim it.
-    setQuotedHtml(mode === 'forward' ? quotedHeaderHtml + fullQuotedBodyHtml : replyQuotedHtml);
-    setContextHtml(fullContextHtml);
-    // The panel is the only place a forward's original shows while editing.
+    // Authored body/template/signature is initialized synchronously and never
+    // replaced by a late preparation result. Generated fields arrive below.
+    const replyBody = mode !== 'forward' && templateBody != null
+      ? replyTemplateApplied.current ? replyTemplateCurrentBody.current : replyTemplateHtml(templateBody) + signatureHtml
+      : signatureHtml;
+    initForm({ ...formData, body: replyBody });
     setShowContext(mode === 'forward' || composeContextVisible);
-
-    const replyBody = templateBody == null
-      ? signatureHtml
-      : replyTemplateApplied.current ? replyTemplateCurrentBody.current : replyTemplateHtml(templateBody) + signatureHtml;
-
-    // Every identity of every account: replying to a message *I* sent (from
-    // any account or alias) must target its recipients, not me — and
-    // reply-all must never re-add one of my own aliases.
-    const ownAddresses = identities.map(i => i.address);
-
-    if (mode === 'reply' || mode === 'replyAll') {
-      const recipients = computeReplyRecipients(replyTo, mode, ownAddresses);
-      initForm({
-        to: recipients.to,
-        cc: recipients.cc,
-        bcc: '',
-        subject: originalSubject.startsWith('Re:') ? originalSubject : t('compose.re', { originalSubject }),
-        body: replyBody,
-        ...buildReplyHeaders(replyTo)
-      }, { preserveSnapshot: templateBody != null && replyTemplateApplied.current });
-      if (templateBody != null && !replyTemplateApplied.current) {
-        replyTemplateCurrentBody.current = replyBody;
-        replyTemplateApplied.current = true;
-      }
-    } else if (mode === 'forward') {
-      initForm({
-        to: '',
-        cc: '',
-        bcc: '',
-        subject: originalSubject.startsWith('Fwd:') ? originalSubject : t('compose.fwd', { originalSubject }),
-        body: signatureHtml,
-        inReplyTo: '',
-        references: ''
-      });
-
+    if (templateBody != null && !replyTemplateApplied.current) {
+      replyTemplateCurrentBody.current = replyBody;
+      replyTemplateApplied.current = true;
+    }
+    if (mode === 'forward') {
       if (replyTo.attachments?.length > 0) {
         // The light fetch that loaded the original carries no attachment
-        // bytes. `_source` is where they are read back from: here, so autosave
-        // has them, and again at send for any still missing then.
+        // bytes. Native autosave resolves `_source`; the outgoing-send helper
+        // still prepares any missing bytes at its own boundary.
         // Located the way the body resolver found the original: a row in a
         // single-account folder carries no `_accountId` or `_mailbox`.
         const loc = resolveEmailLocation(replyTo, useMailStore.getState());
@@ -582,14 +429,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             content: att.content,
             isFromOriginal: true,
             ...(htmlReferencesCid(replyTo.html, att.contentId) && { cid: bareContentId(att.contentId) }),
-            ...(!att.content && loc && replyTo.uid != null
+            ...(att.content == null && loc && replyTo.uid != null
               ? { _source: { ...loc, uid: replyTo.uid, attachmentIndex: att._originalIndex ?? i } } : {}),
           };
         });
         setAttachments(forwarded);
-        withAttachmentBytes(forwarded).then(full => {
-          if (full !== forwarded) setAttachments(prev => prev.map(att => full[forwarded.indexOf(att)] || att));
-        }).catch(err => console.warn('[ComposeModal] forwarded attachments not read yet:', err));
       }
     }
   // composeContextVisible is the default for a newly opened reply. Toggling
@@ -597,19 +441,106 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   // the text the person is currently writing.
   }, [mode, replyTo, initialData, templateBody, selectedAccountId]);
 
-  // A radial reply/reply-all opens immediately on the header so the wheel
-  // never stalls on a slow fetch, then App patches in the resolved `replyTo`
-  // once resolveMessageBody lands. Fill the quote and context panel in at
-  // that point — recipients, subject and headers are already correct from
-  // the header alone, so nothing else here needs a second pass.
+  // One preparation in flight per editor. Superseded full-thread work is
+  // coalesced; a timeout does not cancel the daemon's blocking worker.
   useEffect(() => {
-    if (quotedBodyReadyRef.current || (mode !== 'reply' && mode !== 'replyAll')) return;
-    if (!replyTo || !(replyTo.html || replyTo.text)) return;
-    quotedBodyReadyRef.current = true;
-    const { quotedHtml: nextQuotedHtml, contextHtml: nextContextHtml } = buildQuoteBlocks(replyTo, t('compose.originalMessage'));
-    setQuotedHtml(nextQuotedHtml);
-    setContextHtml(nextContextHtml);
-  }, [replyTo, mode, t]);
+    if (!preparationSource || !['reply', 'replyAll', 'forward'].includes(mode)) return;
+    // Reuse the existing identity precedence before capturing a request. A
+    // removed account must not leave the live fence comparing two senders.
+    if (!accounts.some(account => account.id === selectedAccountId)) {
+      preparationReadyRef.current = false;
+      setPreparationReady(false);
+      const next = resolveInitialComposeIdentity({ replyTo: preparationSource, initialData, accounts,
+        activeAccountId: accounts.some(account => account.id === activeAccountId) ? activeAccountId : accounts[0]?.id,
+        selectedAccountId: readingAccountId });
+      if (next.accountId !== selectedAccountId && accounts.some(account => account.id === next.accountId)) {
+        setSelectedAccountId(next.accountId); setPickedFrom(next.address);
+      } else {
+        setPreparationFailed(true); setAutoDetach(false); setError(t('compose.preparationUnavailable'));
+      }
+      return;
+    }
+    const state = preparationWork.current;
+    const captured = { source: preparationSource, mode, identityGeneration, originalKey: preparationOriginalKey };
+    const quoteOnly = generatedOnce.current && preparedContext.current?.identityGeneration === identityGeneration
+      && preparedContext.current?.mode === mode && preparedContext.current?.originalKey === preparationOriginalKey;
+    const request = { cancelled: false };
+    const liveIdentity = () => {
+      const settings = useSettingsStore.getState();
+      const currentAccounts = settings.getOrderedAccounts(useMailStore.getState().accounts);
+      return preparationIdentity({ accountId: selectedAccountId,
+        fromAddress: pickedFrom || settings.sendAsAddresses?.[selectedAccountId] || (currentAccounts.find(a => a.id === selectedAccountId) || currentAccounts[0])?.email || '',
+        accounts: currentAccounts, aliases: settings.aliases || NO_ALIASES, sendAsAddresses: settings.sendAsAddresses });
+    };
+    const current = () => !request.cancelled && aliveRef.current
+      && currentPreparation.current.source === captured.source
+      && currentPreparation.current.mode === captured.mode
+      && currentPreparation.current.identityGeneration === captured.identityGeneration
+      && liveIdentity() === captured.identityGeneration;
+    // A quote-only fill cannot revoke accepted recipient/thread defaults.
+    // A changed sender, original identity or selected excerpt still fences Send.
+    if (quoteOnly) preparedContext.current = captured;
+    else { preparationReadyRef.current = false; setPreparationReady(false); }
+    setPreparationFailed(false);
+    const canUsePrepared = (preparedQuote?.source === preparationSource || preparedQuote?.source === replyToProp) && preparedQuote.identityGeneration === identityGeneration;
+    request.run = async () => {
+      try {
+        const result = canUsePrepared
+          ? preparedQuote.result
+          : await prepareMessage({ replyTo: preparationSource, mode, accountId: selectedAccountId, pickedFrom: composeFrom },
+            { ...(acknowledgePreparation && { acknowledge: acknowledgePreparation }), isCurrent: current });
+        if (!current()) return;
+        // A header-only response never erases a complete accepted quote.
+        if (result.bodyAvailable || !quotedBodyReadyRef.current) {
+          setQuotedHtml(result.quotedHtml);
+          setContextHtml(result.contextHtml);
+          if (result.bodyAvailable) quotedBodyReadyRef.current = true;
+        }
+        if (!generatedOnce.current) {
+          setFormData(previous => {
+            const next = { ...previous, inReplyTo: result.inReplyTo, references: result.references };
+            for (const field of ['to', 'cc', 'bcc', 'subject']) {
+              if (editRevision.current[field] === 0) next[field] = result[field];
+            }
+            // Move only untouched generated baseline fields. Typed body,
+            // template and identity edits keep their original dirty baseline.
+            if (initialSnapshot.current) initialSnapshot.current = { ...initialSnapshot.current,
+              ...(editRevision.current.to === 0 && { to: next.to }),
+              ...(editRevision.current.subject === 0 && { subject: next.subject }) };
+            return next;
+          });
+          generatedOnce.current = true;
+        }
+        preparedContext.current = captured;
+        preparationReadyRef.current = true;
+        setPreparationReady(true);
+        setPreparationFailed(false);
+      } catch (error) {
+        if (!current()) return;
+        if (error?.accountMismatch) {
+          const next = resolveInitialComposeIdentity({ replyTo: preparationSource, initialData,
+            accounts, activeAccountId, selectedAccountId: readingAccountId });
+          if (next.accountId !== selectedAccountId) { setSelectedAccountId(next.accountId); setPickedFrom(next.address); return; }
+        }
+        setPreparationFailed(true);
+        setAutoDetach(false);
+        setError(t('compose.preparationUnavailable'));
+      }
+    };
+    if (canUsePrepared) {
+      void request.run();
+      return () => { request.cancelled = true; };
+    }
+    state.desired = request;
+    if (!state.running) {
+      state.running = true;
+      void (async () => {
+        try { while (state.desired) { const next = state.desired; state.desired = null; await next.run(); } }
+        finally { state.running = false; }
+      })();
+    }
+    return () => { request.cancelled = true; if (state.desired === request) state.desired = null; };
+  }, [preparationSource, mode, identityGeneration, preparationRetry, preparedQuote]);
 
   // The initializer runs once, so a draft being written is never rebuilt.
   // Changing From swaps the signature in place instead, and an untouched body
@@ -632,165 +563,17 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     });
   }, [selectedAccountId, composeFrom]);
 
-  const handleChange = (e) => {
-    if (detaching) return;
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-    setError(null);
-  };
+  const { setRecipients, routeRecipients, moveRecipient, handleChange } = useComposeRecipients({ detaching, formData, editRevision, setFormData, setError });
   
-  // Shared by the file picker, the modal-wide drop fallback, the dashed attach
-  // strip, and non-image files dropped on the editor.
-  const addFiles = (files) => {
-    if (detaching) return;
-    for (const file of files) {
-      // Read file as base64
-      const reader = new FileReader();
-      reader.onload = () => {
-        const base64 = reader.result.split(',')[1];
-        setAttachments(prev => [...prev, {
-          filename: file.name,
-          contentType: file.type || 'application/octet-stream',
-          size: file.size,
-          content: base64,
-          isFromOriginal: false
-        }]);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleFileSelect = (e) => {
-    if (detaching) return;
-    addFiles(Array.from(e.target.files || []));
-    // Reset input
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  };
-
-  const handleDrop = (e) => {
-    if (detaching) return;
-    e.preventDefault();
-    e.stopPropagation();
-    addFiles(Array.from(e.dataTransfer?.files || []));
-  };
-
-  const removeAttachment = (index) => {
-    if (detaching) return;
-    setAttachments(prev => prev.filter((_, i) => i !== index));
-  };
-
-  // Native file drops. In the app a file drag never reaches WebKit (see
-  // src/utils/nativeDrop.js): Tauri reports enter/leave for the zone visuals
-  // and the drop as pasteboard paths plus the pointer position. The element
-  // under that point picks the zone, as the HTML5 handlers do by target.
-  useEffect(() => {
-    if (!window.__TAURI__ || document.body.dataset.mailvaultDemo === 'true') return undefined;
-    let disposed = false;
-    const stops = [];
-    const onDrop = async ({ paths = [], position } = {}) => {
-      if (detaching) return;
-      dragDepth.current = 0;
-      setDragging(false);
-      const point = toClientPoint(position, {
-        dpr: window.devicePixelRatio, width: window.innerWidth, height: window.innerHeight,
-      });
-      const zone = dropZoneAt(point, (x, y) => document.elementFromPoint(x, y));
-      if (!zone || !paths.length) return;
-      try {
-        const records = (await invoke('read_dropped_files', { paths })).map(toAttachment);
-        const inline = zone === 'editor' ? records.filter(r => r.contentType.startsWith('image/')) : [];
-        const attach = records.filter(r => !inline.includes(r));
-        if (inline.length) {
-          const editor = editorRef.current;
-          const pos = editor?.view?.posAtCoords({ left: point.x, top: point.y })?.pos ?? null;
-          insertImages(editor, inline.map(r => ({ src: `data:${r.contentType};base64,${r.content}`, name: r.filename })), pos);
-        }
-        if (attach.length) setAttachments(prev => [...prev, ...attach]);
-      } catch (e) {
-        setError(String(e?.message ?? e));
-      }
-    };
-    const target = { target: getCurrentWebviewWindow().label };
-    Promise.all([
-      listen('tauri://drag-enter', () => { if (!detaching) setDragging(true); }, target),
-      listen('tauri://drag-leave', () => { if (!detaching) setDragging(false); }, target),
-      listen('tauri://drag-drop', (ev) => onDrop(ev.payload), target),
-    ]).then((fns) => { if (disposed) fns.forEach(f => f()); else stops.push(...fns); }).catch(() => {});
-    return () => { disposed = true; stops.forEach(f => f()); };
-  }, [detaching]);
+  const { attachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
   
-  // Close templates dropdown on click outside or Escape
-  useEffect(() => {
-    if (!showTemplates) return;
-    const handleClick = (e) => {
-      if (templatesRef.current && !templatesRef.current.contains(e.target)) {
-        setShowTemplates(false);
-        setSavingTemplate(false);
-      }
-    };
-    const handleKey = (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setShowTemplates(false);
-        setSavingTemplate(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    // Capture phase so this runs before the modal-level Escape handler,
-    // letting us stopPropagation and keep the compose modal open while
-    // the templates dropdown is visible.
-    document.addEventListener('keydown', handleKey, true);
-    return () => {
-      document.removeEventListener('mousedown', handleClick);
-      document.removeEventListener('keydown', handleKey, true);
-    };
-  }, [showTemplates]);
+  useDismissPopovers({ showTemplates, templatesRef, setShowTemplates, setSavingTemplate, showSchedulePicker, scheduleRef, setShowSchedulePicker });
 
-  // Close the schedule popover on click outside or Escape — same shape as
-  // the templates dropdown above. The picker's calendar and zone list are
-  // portaled to body, outside scheduleRef: while one is open it owns the
-  // outside click and the Escape, and only that layer closes.
-  useEffect(() => {
-    if (!showSchedulePicker) return;
-    const handleClick = (e) => {
-      if (hasOpenPopover()) return;
-      if (scheduleRef.current && !scheduleRef.current.contains(e.target)) setShowSchedulePicker(false);
-    };
-    const handleKey = (e) => {
-      if (e.key === 'Escape' && !hasOpenPopover()) { e.stopPropagation(); setShowSchedulePicker(false); }
-    };
-    document.addEventListener('mousedown', handleClick);
-    document.addEventListener('keydown', handleKey, true);
-    return () => {
-      document.removeEventListener('mousedown', handleClick);
-      document.removeEventListener('keydown', handleKey, true);
-    };
-  }, [showSchedulePicker]);
-
-  // Preselect the recipient's zone when the schedule panel opens, and again
-  // if the first To address changes while it is open. Never over a zone
-  // picked by hand, and never on an edit of a scheduled email, whose own
-  // zone is the answer. The panel does not wait for the daemon.
   const suggestFor = firstRecipient(formData.to);
   const suggestAddress = suggestFor?.address.toLowerCase() || '';
   const suggestName = suggestFor?.name || suggestFor?.address || '';
   const editingScheduled = Boolean(initialData?._editScheduledId);
-  useEffect(() => {
-    if (!schedulePremium || !suggestAddress || scheduleDraft.tzPicked || editingScheduled) return undefined;
-    let live = true;
-    const timer = setTimeout(async () => {
-      const suggestion = await useScheduledStore.getState().suggestTz(suggestAddress);
-      if (!live) return;
-      // Back to this machine's zone when there is nothing for this
-      // recipient: a zone already there was suggested for someone else.
-      const tz = suggestion?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
-      setScheduleDraft(d => (d.tzPicked || d.tz === tz ? d : { ...d, tz }));
-      setTzSuggestion(suggestion && { ...suggestion, name: suggestName, address: suggestAddress });
-    }, 250);
-    return () => { live = false; clearTimeout(timer); };
-  }, [schedulePremium, suggestAddress, suggestName, scheduleDraft.tzPicked, editingScheduled]);
+  useScheduleZoneSuggestion({ schedulePremium, suggestAddress, scheduleDraft, editingScheduled, setScheduleDraft, setTzSuggestion, suggestName });
 
   const insertTemplate = (template) => {
     if (detaching) return;
@@ -846,75 +629,6 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     else useMailStore.getState().requestSettingsTab('billing');
   };
 
-  // Send and Shift+Enter both land here; the armed plan picks the path.
-  // "Send anyway" on the attachment reminder comes back with `sendAnyway`.
-  const handleSend = async (event, sendAnyway = false) => {
-    event?.preventDefault();
-    if (detaching) return;
-    if (!formData.to.trim()) { setError(t("compose.pleaseEnterLeastOneRecipient")); return; }
-    if (!selectedAccount) { setError(t("compose.noAccountSelected")); return; }
-    // Premium is read last: the cheap text check rules most sends out first.
-    // A reply draft restored as a new window still has the original's subject.
-    if (!sendAnyway && attachmentReminder
-      && missingAttachment({ mode: isForward ? 'forward' : formData.inReplyTo ? 'reply' : mode, subject: formData.subject, bodyText: htmlToText(formData.body), attachmentCount: attachments.length })
-      && hasPremiumAccess(billingProfile)) {
-      setShowAttachmentReminder(true);
-      return;
-    }
-    const { delay, draft } = routeSend(sendPlan, scheduleDraft);
-    // Armed a while ago, a set time can have gone by since.
-    if (draft && (!draft.localTime || isPastLocalTime(draft.localTime, draft.tz))) {
-      setError(t('scheduled.picker.pastTime'));
-      return;
-    }
-
-    setSending(true);
-    setError(null);
-    try {
-      await saveChainRef.current.catch(() => {});
-      // A copy: the route's fields must not stick to this window's snapshot
-      // if the send fails and the window stays open.
-      const snapshot = {
-        ...latestSnapshotRef.current(), _composeDelay: delay, ...(draft && { _scheduleDraft: draft }),
-        // Armed on another account, or before a subscription lapsed: not sent.
-        _remindDays: remindDays > 0 && remindOffered && hasPremiumAccess(billingProfile) ? remindDays : 0,
-      };
-      const settings = { displayName: senderNameFor(selectedAccount, snapshot._fromAddress) };
-      if (draft) {
-        if (onSchedule) await onSchedule(snapshot);
-        else {
-          await scheduleCompose({ snapshot, account: selectedAccount, settings });
-          onSend?.();
-          onClose();
-        }
-      } else if (onQueueSend) {
-        await onQueueSend(snapshot, delay);
-      } else {
-        const composeState = { mode, replyTo: snapshot._replyTo || actionReplyTo, initialData: snapshot };
-        useMailStore.getState().queueSend(
-          composeState,
-          createComposeSend({ snapshot, mode, replyTo: composeState.replyTo, account: selectedAccount, settings }),
-          delay,
-        );
-        onSend?.();
-        onClose();
-      }
-    } catch (err) {
-      // An edit moved to another From account cancels its old row before the
-      // new one is created (composeSend.js). If the create is what failed,
-      // this window is now the only copy: it must ask before closing and be
-      // autosaved, even if nothing in it was typed.
-      if (draft && initialData?._editScheduledId && initialData._editScheduledRow?.accountId !== selectedAccountId) {
-        initialSnapshot.current = null;
-      }
-      // tErr: saving an edit over a row that already fired comes back as the
-      // daemon's E_SCHEDULED_NOT_EDITABLE code. The window stays open either
-      // way, holding the message.
-      setError(err?.message ? tErr(err) : t("scheduled.errors.scheduleFailed"));
-    } finally {
-      setSending(false);
-    }
-  };
 
   const hasUserContent = initialSnapshot.current
     ? (formData.to !== initialSnapshot.current.to ||
@@ -924,10 +638,62 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     : (formData.to.trim() !== '' || formData.subject.trim() !== '' ||
        htmlToText(formData.body).trim() !== '' || attachments.length > 0);
 
+  // Exact persisted content, including ordered attachment bytes or native
+  // source descriptors. UI layout and visual dirty state are separate.
+  const draftContent = {
+    accountId: selectedAccountId, fromAddress: composeFrom,
+    displayName: selectedAccount ? senderNameFor(selectedAccount, composeFrom) : '',
+    payload: {
+      to: formData.to, cc: formData.cc, bcc: formData.bcc, subject: formData.subject,
+      html: replyWireHtml(formData.body, quotedHtml, isForward),
+      text: quotedHtml ? htmlToText(formData.body) + '\n\n-------- Original Message --------\n' + htmlToText(quotedHtml) : htmlToText(formData.body),
+      inReplyTo: formData.inReplyTo, references: formData.references,
+      attachments: attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
+        ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
+        ...(att.cid != null ? { cid: att.cid } : {}),
+        ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
+      })),
+    }, snippet: htmlToText(formData.body),
+    ...((initialData?._draftContent?.previousIdentity || (!initialData?._draftId && initialData?._draftUid && initialData?._draftMailbox)) ? {
+      previousIdentity: initialData._draftContent?.previousIdentity || { accountId: initialData._draftAccountId || initialData._accountId,
+        mailbox: initialData._draftMailbox, uid: initialData._draftUid },
+    } : {}),
+  };
+  const draftSignature = JSON.stringify(draftContent);
+  const maySaveDraft = hasUserContent || Boolean(draftUidRef.current) || issuedDraftRef.current.revision > 0;
+  // A native reopen already has accepted bytes. Establish its local complete
+  // baseline after initialization without rewriting parsed MIME at the same
+  // revision. Restored issued requests instead keep their exact wire content.
+  if (initializedRef.current && !initialNativeContentRef.current && initialData?._draftId
+      && initialData._draftRevision > 0 && initialData._draftRevision === initialData._draftAcceptedRevision && !initialData._draftContent) {
+    initialNativeContentRef.current = draftSignature;
+  }
+  if (initializedRef.current && (recoveredContentRef.current || recoveredKnownRef.current) && recoveryUiBaselineRef.current == null) {
+    recoveryUiBaselineRef.current = draftSignature;
+  }
+  const captureDraft = () => {
+    if (!maySaveDraft || !selectedAccount || !initializedRef.current) return issuedDraftRef.current;
+    if (!draftIdRef.current) draftIdRef.current = newDraftId();
+    const issued = issuedDraftRef.current;
+    if (issued.signature !== draftSignature && (issued.content || initialNativeContentRef.current !== draftSignature)) {
+      // JSON cloning pins bytes, account and descriptors before any await.
+      const content = JSON.parse(draftSignature);
+      const unchangedRecovery = recoveryUiBaselineRef.current === draftSignature;
+      if (unchangedRecovery && recoveredKnownRef.current) {
+        for (const field of ['html', 'text']) if (recoveredKnownRef.current[field] !== undefined) content.payload[field] = recoveredKnownRef.current[field];
+        if (recoveredKnownRef.current.displayName !== undefined) content.displayName = recoveredKnownRef.current.displayName;
+      }
+      issuedDraftRef.current = { revision: Math.max(issued.revision, acceptedRevisionRef.current) + 1,
+        signature: draftSignature, content: unchangedRecovery && recoveredContentRef.current ? recoveredContentRef.current : content };
+      wordsIssuedHereRef.current = true;
+      recoveredContentRef.current = null;
+      recoveredKnownRef.current = null;
+    }
+    return issuedDraftRef.current;
+  };
+
   const composeSnapshot = useCallback(() => {
-    // Allocate before either the session or vault debounce starts. A quit in
-    // their gap must resume the same local draft identity, not create another.
-    if (hasUserContent && !draftUidRef.current) draftUidRef.current = newDraftUid();
+    const issued = captureDraft();
     return {
       to: formData.to,
       cc: formData.cc,
@@ -938,6 +704,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       references: formData.references,
       attachments: [...attachments],
       _quotedHtml: quotedHtml,
+      _preparationPending: !preparationReady,
+      _preparationEdits: { ...editRevision.current },
       _forward: isForward,
       _contextHtml: contextHtml,
       _showContext: showContext,
@@ -946,6 +714,16 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       _replyTo: replyTo || initialData?._replyTo || null,
       _accountId: selectedAccountId,
       _fromAddress: composeFrom,
+      _draftId: draftIdRef.current,
+      _draftRevision: issued.revision,
+      _draftContent: issued.content,
+      _draftUiSignature: issued.signature,
+      ...(initialData?._draftRecovery ? { _draftRecovery: initialData._draftRecovery } : {}),
+      _draftAcceptedRevision: acceptedRevisionRef.current,
+      _draftAcceptanceUnknown: acceptanceUnknownRef.current,
+      ...(initialData?._draftNativeContent?.revision === issued.revision ? { _draftNativeContent: initialData._draftNativeContent } : {}),
+      ...(recoveredContentRef.current ? { _draftRecoveredContent: recoveredContentRef.current } : {}),
+      ...(recoveredKnownRef.current ? { _draftRecoveredKnown: recoveredKnownRef.current } : {}),
       _draftAccountId: draftAccountRef.current || selectedAccountId,
       _baseline: initialSnapshot.current,
       _draftUid: draftUidRef.current,
@@ -963,10 +741,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         _editScheduledRow: initialData._editScheduledRow,
       }),
     };
-  }, [formData, attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, replyTo, initialData, selectedAccountId, pickedFrom, hasUserContent, sendPlan, composeSize, scheduleDraft, remindDays, isForward]);
+  }, [formData, preparationReady, attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, replyTo, initialData, selectedAccountId, pickedFrom, hasUserContent, sendPlan, composeSize, scheduleDraft, remindDays, isForward, draftSignature, maySaveDraft]);
 
   const latestSnapshotRef = useRef(composeSnapshot);
   latestSnapshotRef.current = composeSnapshot;
+  const { handleSend } = useComposeSend({ externalInvalidations, submission, detaching, terminalIntentRef, aliveRef, preparationReadyRef, needsPreparation, preparedContext, currentPreparation, setError, sendGeneration, confirmation, nextAttempt, latestSnapshotRef, selectedAccount, senderNameFor, setShowAttachmentReminder, setSizeWarningLimit, setSending, saveChainRef, prepareSendCheck, mode, finalizeSendCheck, onSchedule, onDraftCleanup, onSend, onClose, onQueueSend, actionReplyTo, initialData, selectedAccountId, initialSnapshot, invalidate });
   if (snapshotRef) snapshotRef.current = async () => {
     await saveChainRef.current.catch(() => {});
     return latestSnapshotRef.current();
@@ -982,7 +761,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     selectedAccountId !== initialIdentity.accountId || pickedFrom !== initialIdentity.address
   );
   const sessionSignature = JSON.stringify([
-    formData.to, formData.cc, formData.bcc, formData.subject, formData.body,
+    formData.to, formData.cc, formData.bcc, formData.subject, formData.body, preparationReady,
     attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays,
   ]);
 
@@ -995,118 +774,43 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     return () => clearTimeout(timer);
   }, [hasSessionState, sending, sessionSignature, publishSnapshot]);
 
-  // ── Autosave into the vault's Drafts folder, 0.3s after typing stops ──
-  //
-  // The window is no longer the only copy of what the user wrote. Local only:
-  // no SMTP, no IMAP APPEND, so this costs nothing and works offline. The draft
-  // is removed again when the message is sent or discarded.
-  useEffect(() => {
-    if (!hasUserContent || sending || !selectedAccount) return;
-    const timer = setTimeout(() => {
-      const files = attachments.map(att => ({
-        filename: att.filename,
-        content: att.content,
-        encoding: 'base64',
-        contentType: att.contentType,
-        cid: att.cid,
-        _source: att._source,
-      }));
-      const signature = JSON.stringify([
-        selectedAccountId, composeFrom, formData.to, formData.cc, formData.bcc,
-        formData.subject, formData.body, quotedHtml.length,
-        attachments.map(a => `${a.filename}:${a.size}`),
-      ]);
-      if (signature === lastSavedRef.current) return;
-      lastSavedRef.current = signature;
-      // Allocated here, not inside the async chain below: Send reads these to
-      // clean the draft up, and a short message can be sent before the first
-      // save has finished.
-      if (!draftUidRef.current) draftUidRef.current = newDraftUid();
-      const movedAccount = draftAccountRef.current && draftAccountRef.current !== selectedAccountId
-        ? { accountId: draftAccountRef.current, mailbox: draftMailboxRef.current, uid: draftUidRef.current }
-        : null;
-      if (movedAccount) draftMailboxRef.current = null;
-      draftAccountRef.current = selectedAccountId;
+  useDraftAutosave({ maySaveDraft, sending, terminalIntentRef, selectedAccount, captureDraft, acceptedContentRef, draftSaveError, queuedDraftRef, draftIdRef, publishSnapshot, saveChainRef, acceptedRevisionRef, draftAccountRef, draftMailboxRef, draftUidRef, issuedDraftRef, acceptanceUnknownRef, draftFailuresRef, setDraftSaveError, setDraftOmitted, wordsIssuedHereRef, aliveRef, draftRetryTimerRef, setDraftRetry, draftSignature, selectedAccountId, draftRetry });
 
-      // Inline pictures keep their data: URIs here — a draft is read back by
-      // this app, and cid: parts would only pay off on the wire.
-      const html = replyWireHtml(formData.body, quotedHtml, isForward);
-      const text = htmlToText(formData.body);
-      const payload = {
-        to: formData.to,
-        cc: formData.cc || undefined,
-        bcc: formData.bcc || undefined,
-        subject: formData.subject,
-        text: quotedHtml
-          ? text + '\n\n-------- Original Message --------\n' + htmlToText(quotedHtml)
-          : text,
-        html,
-        inReplyTo: formData.inReplyTo || undefined,
-        references: formData.references || undefined,
-        attachments: files.length ? files : undefined,
-      };
-      // ponytail: the whole message is re-encoded on every pause, attachments
-      // included. Fine at mail sizes; if a 20 MB attachment ever makes this
-      // stutter, save the body and the files separately.
-      saveChainRef.current = saveChainRef.current.then(async () => {
-        try {
-          if (movedAccount?.mailbox) await deleteLocalDraft(movedAccount);
-          if (!draftMailboxRef.current) {
-            draftMailboxRef.current = await resolveDraftsMailbox(selectedAccountId);
-          }
-          if (payload.attachments) payload.attachments = await withAttachmentBytes(payload.attachments);
-          await saveLocalDraft({
-            account: selectedAccount,
-            accountId: selectedAccountId,
-            mailbox: draftMailboxRef.current,
-            uid: draftUidRef.current,
-            fromAddress: composeFrom,
-            displayName: senderNameFor(selectedAccount, composeFrom),
-            payload,
-            snippet: text,
-            hasAttachments: attachments.length > 0,
-          });
-          // Mailbox resolution happens asynchronously. Publish the latest
-          // state now, not the body captured when this save began.
-          publishSnapshot();
-        } catch (err) {
-          // Typing must never be interrupted by a failed save. Clearing the
-          // signature makes the next pause try again instead of assuming the
-          // draft on disk is current.
-          lastSavedRef.current = null;
-          console.warn('[compose:autosave_fail]', err);
-        }
-      });
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [formData, attachments, quotedHtml, isForward, hasUserContent, sending, selectedAccountId, composeFrom, publishSnapshot]);
-
-  /** Drop the vault draft this window owns — the message is being thrown away. */
-  const discardDraft = useCallback(() => {
-    const accountId = draftAccountRef.current || selectedAccountId;
-    // Behind the same chain the saves run on, and reading the refs only once
-    // it gets there: a discard that overtakes a save in flight would either
-    // delete a file that is about to be rewritten, or run before the save has
-    // even resolved which folder the draft went to.
-    saveChainRef.current = saveChainRef.current.then(() => {
-      const uid = draftUidRef.current;
-      const mailbox = draftMailboxRef.current;
-      draftUidRef.current = null;
-      if (!uid || !mailbox) return undefined;
-      return deleteLocalDraft({ accountId, mailbox, uid });
-    });
-    return saveChainRef.current;
-  }, [selectedAccountId]);
-
-  /** Close for good: the vault copy goes with the window. */
-  const closeDiscarding = useCallback(async () => {
-    await discardDraft();
-    (onDiscard || onClose)();
-  }, [discardDraft, onClose, onDiscard]);
+  /** Freeze intent before waiting for saves; retries retain this exact ID. */
+  const closeDiscarding = useCallback(() => {
+    if (terminalOperationRef.current) return terminalOperationRef.current;
+    if (!terminalIntentRef.current) {
+      if (!draftIdRef.current) draftIdRef.current = newDraftId();
+      terminalIntentRef.current = latestSnapshotRef.current();
+    }
+    setSending(true);
+    setTerminalState('working');
+    const operation = saveChainRef.current.catch(() => {}).then(async () => {
+      const snapshot = terminalIntentRef.current;
+      let result;
+      try {
+        result = onDiscard ? await onDiscard(snapshot) : await deleteLocalDraft({ draftId: snapshot._draftId });
+        if (!result?.discarded || !['complete', 'pending'].includes(result.cleanup)) throw new Error(t('compose.draftCleanupUnknown'));
+      } catch {
+        setTerminalState('unknown');
+        setError(t('compose.draftCleanupUnknown'));
+        return { draftId: snapshot._draftId, discarded: false, cleanup: 'unknown' };
+      }
+      if (result.cleanup === 'complete') onClose();
+      else {
+        setTerminalState('pending');
+        setError(t('compose.draftCleanupPending'));
+      }
+      return result;
+    }).finally(() => { terminalOperationRef.current = null; });
+    terminalOperationRef.current = operation;
+    return operation;
+  }, [onClose, onDiscard, t]);
 
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
 
   const confirmClose = () => {
+    if (terminalIntentRef.current) { void closeDiscarding(); return; }
     if (detaching) return;
     if (hasUserContent) {
       setShowDiscardDialog(true);
@@ -1156,6 +860,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   // Backdrop click: minimize if has content, close if empty
   const handleBackdropClick = () => {
+    if (terminalIntentRef.current) return;
     if (detaching) return;
     if (hasUserContent && onMinimize) {
       handleMinimize();
@@ -1172,10 +877,12 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       default: return t('compose.newMessage');
     }
   };
+  useDetachedWindowTitle(detached, formData.subject, getTitle());
 
   // Save editor state before minimizing so it persists across unmount/remount
   const handleMinimize = async () => {
-    if (detaching) return;
+    if (detaching || terminalIntentRef.current) return;
+    invalidate();
     const snapshot = snapshotRef?.current ? await snapshotRef.current() : latestSnapshotRef.current();
     if (onSaveState) {
       onSaveState(snapshot);
@@ -1185,6 +892,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   const handleDetach = async () => {
     if (!onDetach || sending || detaching) return false;
+    invalidate();
     setDetaching(true);
     setSending(true);
     let transferred = false;
@@ -1192,10 +900,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       // Do not hand a draft to another webview while a previous disk write can
       // still finish behind it. The snapshot is read after that chain settles
       // so its mailbox identity is the resolved one.
-      // This uid is minted by the main webview before a blank draft crosses
-      // into a native child. Each webview otherwise owns its own counter and
-      // two blank windows opened in the same second can collide on first save.
-      if (!draftUidRef.current) draftUidRef.current = newDraftUid();
+      // Allocate even for blank handoff without forcing a vault write.
+      if (!draftIdRef.current) draftIdRef.current = newDraftId();
       await saveChainRef.current.catch(() => {});
       await onDetach(latestSnapshotRef.current());
       transferred = true;
@@ -1220,6 +926,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   // window's write and main's first one never interleave on one draft.
   const handleAttach = async () => {
     if (!onAttach || sending || detaching) return;
+    invalidate();
     setDetaching(true);
     setSending(true);
     try {
@@ -1243,10 +950,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   // form state, so the handoff below snapshots the initialized draft.
   useEffect(() => { if (autoDetach) setAutoDetachTick(1); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (autoDetachTick !== 1) return;
+    if (!autoDetach || autoDetachTick !== 1 || !preparationReady) return;
     setAutoDetachTick(2);
     handleDetach().then(ok => { if (!ok && aliveRef.current) setAutoDetach(false); });
-  }, [autoDetachTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoDetachTick, autoDetach, preparationReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const contextCollapsed = Boolean(contextHtml && showContext && contentWidth < 564);
   const layoutWidth = Number.isFinite(contentWidth) ? contentWidth : 896;
@@ -1276,23 +983,6 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     ...(!detached && composeSize ? { width: composeSize.width, height: composeSize.height } : {}),
     ...(detaching ? { pointerEvents: 'none' } : {}),
   };
-  const resizeComposeWindow = (event) => {
-    const { key, shiftKey } = event;
-    const widthDelta = key === 'ArrowLeft' ? -24 : key === 'ArrowRight' ? 24 : 0;
-    const heightDelta = shiftKey && key === 'ArrowUp' ? -24 : shiftKey && key === 'ArrowDown' ? 24 : 0;
-    if (!widthDelta && !heightDelta) return;
-    event.preventDefault();
-    setComposeSize(previous => {
-      const current = previous || {
-        width: shellRef.current?.clientWidth || 640,
-        height: shellRef.current?.clientHeight || 520,
-      };
-      return clampComposeSize(
-        { width: current.width + widthDelta, height: current.height + heightDelta },
-        viewportBounds(),
-      );
-    });
-  };
 
   return (
     <motion.div
@@ -1315,7 +1005,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         exit={{ scale: 0.95, opacity: 0 }}
         data-testid="compose-modal"
         ref={setComposeShellRef}
-        inert={detaching || sending ? '' : undefined}
+        inert={detaching || (sending && !terminalState) ? '' : undefined}
         style={composeWindowStyle}
         role="dialog"
         aria-modal="true"
@@ -1343,7 +1033,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         <div data-testid="compose-main" className="flex flex-1 min-h-0 min-w-[268px] flex-col overflow-hidden">
         {/* Header stays with the composer so the reading context is a true
             sibling of the complete working surface, not only its editor. */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-mail-border shrink-0">
+        {/* A detached window has no native title bar: this header moves it and
+            makes room for the macOS traffic lights (window-frame.css). */}
+        <div {...(detached ? { 'data-tauri-drag-region': true, 'data-window-titlebar': true } : {})}
+          className="flex items-center justify-between px-4 py-3 border-b border-mail-border shrink-0">
           <h2 id={titleId} className="font-semibold text-mail-text">{getTitle()}</h2>
           <div className="flex items-center gap-1">
             {contextHtml && (
@@ -1388,8 +1081,13 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
           </div>
         </div>
 
+        {terminalState && <div role="status" data-testid="compose-terminal-status" className="px-5 py-3 text-sm text-mail-text">
+          {t(terminalState === 'working' ? 'compose.draftCleanupWorking' : terminalState === 'pending' ? 'compose.draftCleanupPending' : 'compose.draftCleanupUnknown')}
+          {terminalState !== 'working' && <button type="button" className="ml-3 underline" onClick={() => { void closeDiscarding(); }}>{t('common.retry')}</button>}
+        </div>}
         {/* Form */}
-        <form
+        <form inert={terminalState ? '' : undefined}
+          data-preparation-ready={preparationReady}
           onSubmit={handleSend}
           onKeyDown={(e) => {
             if (detaching) {
@@ -1430,48 +1128,19 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             {identities.length > 0 && (
               <div className="flex items-center gap-2">
                 <label className="w-16 flex-shrink-0 text-sm text-mail-text-muted">{t('compose.from')}</label>
-                <div className="relative flex-1 min-w-0">
-                  <select aria-label={t('compose.from')}
-                    data-testid="compose-from"
+                <div className="flex-1 min-w-0">
+                  <EmailSelector variant="inline" ariaLabel={t('compose.from')} testId="compose-from"
                     value={`${selectedAccountId} ${composeFrom}`}
-                    onChange={(e) => {
+                    sections={fromSections}
+                    onChange={(key) => {
                       if (detaching) return;
-                      const [accountId, address] = e.target.value.split(' ');
-                      setSelectedAccountId(accountId);
-                      setPickedFrom(address);
+                      const at = key.indexOf(' ');
+                      setSelectedAccountId(key.slice(0, at));
+                      setPickedFrom(key.slice(at + 1));
                     }}
-                    className="w-full bg-transparent text-mail-text text-sm py-1 pr-6
-                              outline-none appearance-none cursor-pointer"
-                  >
-                    {accounts.map(acc => {
-                      const ids = identities.filter(i => i.accountId === acc.id);
-                      // A name that IS the address adds nothing and, with an
-                      // override set, would show both addresses at once.
-                      const named = acc.name && acc.name !== acc.email;
-                      if (ids.length === 1) {
-                        const name = ids[0].name || (named ? acc.name : '');
-                        const label = name ? `${pa(name, 'name')} <${pa(ids[0].address, 'email')}>` : pa(ids[0].address, 'email');
-                        return <option key={acc.id} value={ids[0].key}>{label}</option>;
-                      }
-                      // The native optgroup indents the addresses under the account.
-                      return (
-                        <optgroup key={acc.id} label={pa(named ? acc.name : acc.email, 'name')}>
-                          {ids.map(i => (
-                            <option key={i.key} value={i.key}>{i.name ? `${pa(i.name, 'name')} <${pa(i.address, 'email')}>` : pa(i.address, 'email')}</option>
-                          ))}
-                        </optgroup>
-                      );
-                    })}
-                  </select>
-                  <ChevronDown size={14} className="absolute right-0 top-1/2 -translate-y-1/2
-                                                     text-mail-text-muted pointer-events-none" />
+                    footer={{ label: t('compose.addAddress'), title: t('compose.addAddressHint'), onClick: openAliases,
+                      testId: 'compose-add-address', icon: <Plus size={14} aria-hidden="true" /> }} />
                 </div>
-                {/* A native <select> cannot hold an action, so it sits beside it. */}
-                <button type="button" onClick={openAliases} data-testid="compose-add-address"
-                  title={t('compose.addAddressHint')}
-                  className="flex-shrink-0 text-xs text-mail-accent-text hover:underline whitespace-nowrap">
-                  {t('compose.addAddress')}
-                </button>
               </div>
             )}
 
@@ -1481,8 +1150,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               label={t('compose.to')}
               placeholder={t('compose.recipientExampleCom')}
               value={formData.to}
-              onChange={handleChange}
-              setValue={(v) => setFormData(prev => ({ ...prev, to: v }))}
+              setValue={setRecipients('to')}
+              onRoute={routeRecipients}
+              onMove={moveRecipient}
               testid="compose-to"
               boostAccountId={selectedAccountId}
               // Reply/replyAll already have a recipient — the caret belongs in
@@ -1497,8 +1167,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               label={t('compose.cc')}
               placeholder={t('compose.ccExampleCom')}
               value={formData.cc}
-              onChange={handleChange}
-              setValue={(v) => setFormData(prev => ({ ...prev, cc: v }))}
+              setValue={setRecipients('cc')}
+              onRoute={routeRecipients}
+              onMove={moveRecipient}
               testid="compose-cc"
               boostAccountId={selectedAccountId}
             />
@@ -1509,8 +1180,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               label={t('compose.bcc')}
               placeholder={t('compose.bccExampleCom')}
               value={formData.bcc}
-              onChange={handleChange}
-              setValue={(v) => setFormData(prev => ({ ...prev, bcc: v }))}
+              setValue={setRecipients('bcc')}
+              onRoute={routeRecipients}
+              onMove={moveRecipient}
               testid="compose-bcc"
               boostAccountId={selectedAccountId}
             />
@@ -1579,7 +1251,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               </div>
               <div className="flex flex-wrap gap-2">
                 {attachments.map((att, index) => (
-                  <AttachmentPreview
+                  <AttachmentChip
                     key={index}
                     attachment={att}
                     onRemove={() => removeAttachment(index)}
@@ -1619,6 +1291,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 ? (editor) => editor.commands.focus(signatureCaretPos(editor.state.doc) ?? 'start')
                 : undefined}
               onUpdate={(html) => {
+                if (terminalIntentRef.current) return;
                 if (detaching) return;
                 if (replyTemplateApplied.current) replyTemplateCurrentBody.current = html;
                 setFormData(prev => ({ ...prev, body: html }));
@@ -1646,16 +1319,19 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
           </div>
 
-          {/* Error */}
-          {error && (
-            <div data-testid="compose-error" role="alert"
-                 className="px-4 py-2 bg-mail-danger/10 border-t border-mail-danger/20
-                           text-mail-danger text-sm">
-              {error}
-            </div>
-          )}
           </div>
           
+          {/* Error: pinned above the footer, never scrolled out of view. */}
+          {(error || draftSaveError || draftOmitted || terminalState) && (
+            <div data-testid="compose-error" role="alert"
+                 className="px-4 py-2 bg-mail-danger/10 border-t border-mail-danger/20
+                           text-mail-danger text-sm shrink-0">
+              {terminalState === 'working' ? t('compose.draftCleanupWorking') : error || draftSaveError || t('compose.draftAttachmentsOmitted', { names: draftOmitted })}
+              {!terminalState && preparationFailed && <button type="button" className="ml-3 underline" onClick={() => { setError(null); setPreparationRetry(value => value + 1); }}>{t('common.retry')}</button>}
+              {!terminalState && draftSaveError && <button type="button" className="ml-3 underline" onClick={() => setDraftRetry(value => value + 1)}>{t('common.retry')}</button>}
+              {!terminalState && error && error === t('compose.noSendFromAddress') && <button type="button" data-testid="compose-add-send-from" className="ml-3 underline" onClick={openAliases}>{t('compose.addSendFromAddress')}</button>}
+            </div>
+          )}
           {/* Footer */}
           <div className="compose-footer flex items-center justify-between gap-3 px-5 py-3 border-t border-mail-border shrink-0">
             <div className="flex items-center gap-2">
@@ -1769,7 +1445,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 type="submit"
                 data-testid="compose-send"
                 data-plan={sendPlan?.kind || ''}
-                disabled={sending}
+                disabled={sending || !preparationReady}
                 title={t('compose.sendShiftEnter')}
                 className="flex items-center gap-2 px-4 py-2 bg-mail-accent-fill
                           hover:bg-mail-accent-hover disabled:opacity-50
@@ -1981,7 +1657,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 ) : (
                   <div data-testid="compose-context-panel" className="flex-1 min-h-0 overflow-y-auto px-4 pb-3">
                     <div data-testid="compose-quoted" className="pt-2">
-                      <OriginalFrame html={contextHtml} dark={originalDark} title={t('compose.originalMessage')} message={actionReplyTo} />
+                      <OriginalFrame html={shownContextHtml} dark={originalDark} title={t('compose.originalMessage')} message={actionReplyTo} />
                     </div>
                   </div>
                 )
@@ -2005,7 +1681,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       {/* Mentioned an attachment, attached nothing. */}
       <Dialog
         open={showAttachmentReminder}
-        onClose={() => setShowAttachmentReminder(false)}
+        onClose={() => { invalidate(); setShowAttachmentReminder(false); }}
         role="alertdialog"
         size="sm"
         panelBg="bg-mail-surface"
@@ -2019,8 +1695,32 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               {t('compose.attachmentReminder.sendAnyway')}
             </Button>
             <Button variant="primary" data-autofocus data-testid="compose-attachment-reminder-attach"
-              onClick={() => { setShowAttachmentReminder(false); fileInputRef.current?.click(); }}>
+              onClick={() => { invalidate(); setShowAttachmentReminder(false); fileInputRef.current?.click(); }}>
               {t('compose.attachmentReminder.attach')}
+            </Button>
+          </div>
+        }
+      />
+
+      {/* Attachments over what a Graph or JMAP account's server takes. */}
+      <Dialog
+        open={sizeWarningLimit != null}
+        onClose={() => { invalidate(); setSizeWarningLimit(null); }}
+        role="alertdialog"
+        size="sm"
+        panelBg="bg-mail-surface"
+        data-testid="compose-size-warning"
+        title={t('compose.sizeWarning.title')}
+        description={t('compose.sizeWarning.description', { limit: sizeLabel(t, sizeWarningLimit ?? 0) })}
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <Button variant="ghost" data-testid="compose-size-warning-send"
+              onClick={() => { setSizeWarningLimit(null); handleSend(null, true); }}>
+              {t('compose.sizeWarning.sendAnyway')}
+            </Button>
+            <Button variant="primary" data-autofocus data-testid="compose-size-warning-back"
+              onClick={() => { invalidate(); setSizeWarningLimit(null); }}>
+              {t('compose.sizeWarning.back')}
             </Button>
           </div>
         }

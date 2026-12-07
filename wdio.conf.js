@@ -30,6 +30,7 @@ import {
   SLOW_APPEND_MARKER,
 } from './tests/e2e/mockImap.js';
 import { startMockGraph } from './tests/e2e/mockGraph.js';
+import { startMockJmap } from './tests/e2e/mockJmap.js';
 
 // App binary path (debug build with webdriver feature). Cargo builds into the
 // workspace target dir, not src-tauri/target — the old path pointed at a binary
@@ -169,6 +170,13 @@ let MOCK_ACCOUNTS = [
       { name: 'AbdBackup', count: 3, subjectPrefix: 'ABD job backup', uidStart: 9701 },
       { name: 'AbdArchive', count: 2, subjectPrefix: 'ABD job archive', uidStart: 9751 },
     ],
+    // connected-blitz-surfaces and connected-blitz-preview read this folder:
+    // uids 9801 to 9905, nothing else uses the range. Only wdio.blitz.conf.js
+    // (MV_BLITZ_FIXTURE=1) loads it, so connected-ci runs against the mock it
+    // always had: connected-storage-matrix's unified-inbox reload case is
+    // timing-sensitive (a pruned row must be gone within 30 s) and failed 2 of 2
+    // runs with this 100-message chat on luke, against 1 of 4 without it.
+    blitzMailbox: { uidStart: 9801 },
     faults: [
       ...bodyFetchDropsAlways(9301),
       ...slowBodyFetch(9702, 8000),
@@ -176,6 +184,7 @@ let MOCK_ACCOUNTS = [
       // after the client gave up on it, and answered after the old 30 s
       // compose listener. Scoped to that message by its Subject token.
       slowCommandWith('APPEND', SLOW_APPEND_MARKER, 40_000),
+      slowCommandWith('APPEND', 'REPLY SHOWN IN THIS CONVERSATION.', 8_000),
     ],
   },
   {
@@ -279,6 +288,13 @@ let MOCK_ACCOUNTS = [
   },
 ];
 
+// A mock account with `tokenCheckOrigin` (wdio.oauth.conf.js) gets a mock IMAP
+// and SMTP server that accept a sign-in only with a token the mock token
+// endpoint at that origin issued and that has not expired.
+function withTokenCheck(account, scenarioPayload) {
+  return account.tokenCheckOrigin ? { ...scenarioPayload, tokenCheckOrigin: account.tokenCheckOrigin } : scenarioPayload;
+}
+
 // Dedicated suites may supply actual Scenario payloads without changing the
 // default fixture accounts, server lifecycle or isolated-app cleanup.
 export function configureMockAccounts(accounts) {
@@ -286,9 +302,20 @@ export function configureMockAccounts(accounts) {
   MOCK_ACCOUNTS = accounts;
 }
 
+// The mock JMAP server is opt-in: only wdio.jmap.conf.js asks for it, so the
+// default runs never build or start it. Its origin goes to the app as
+// MAILVAULT_JMAP_BASE, which tauri-wd only inherits if the mock is up before
+// tauri-wd spawns, hence here and not in the dedicated conf.
+let MOCK_JMAP_SCENARIO = null;
+export function configureMockJmap(scenario) {
+  if (!scenario || !Array.isArray(scenario.accounts)) throw new Error('A mock JMAP scenario is required');
+  MOCK_JMAP_SCENARIO = scenario;
+}
+
 let tauriWd;
 let mockServers = [];
 let mockGraph = null;
+let mockJmap = null;
 let credentialsPath;
 let seededAccounts = [];
 
@@ -386,13 +413,39 @@ export const config = {
   // Keep broad/default suites on their existing Luke/Vader fixtures.
   // The graph-* specs need the German Outlook mailbox only wdio.graph.conf.js
   // loads into the mock, so they are never part of a default selection.
+  // The jmap-* specs need the mock JMAP server only wdio.jmap.conf.js starts.
   exclude: [
     './tests/e2e/connected-insights.test.js',
     './tests/e2e/ui-insights.test.js',
     './tests/e2e/graph-*.test.js',
+    './tests/e2e/jmap-*.test.js',
+    // The oauth-* specs need the mock token endpoint only wdio.oauth.conf.js starts.
+    './tests/e2e/oauth-*.test.js',
     // Measurement, not a test: 45 minutes of deliberate idling, asserts
     // nothing. wdio.ram.conf.js selects it by name.
     './tests/e2e/ram-*.test.js',
+    // Measures the iframe and Blitz side by side: a fold-paint gate a debug
+    // build always misses, and a Google Fonts download (sections 8a-8c).
+    // wdio.blitz.conf.js selects it by name.
+    './tests/e2e/connected-blitz-interactions.test.js',
+    // Every Blitz surface (a 100-message chat, a 240 s idle-out wait) and the
+    // Cleanup preview: slow, and the Blitz-only specs, so they stay out of the
+    // battery. wdio.blitz.conf.js selects them by name.
+    './tests/e2e/connected-blitz-surfaces.test.js',
+    './tests/e2e/connected-blitz-preview.test.js',
+    // The thread and chat perf gate: it is a debug-build timing gate, so it
+    // stays out of the battery. wdio.blitz.conf.js selects it by name.
+    './tests/e2e/connected-blitz-perf.test.js',
+    // The graphics-card switch: needs a real GPU (the mini's Metal), so CI's
+    // headless Linux could only ever skip it. wdio.blitz.conf.js selects it by name.
+    './tests/e2e/connected-blitz-gpu.test.js',
+    // Process memory with the iframe and with Blitz, one mode per run (MV_MEM_MODE),
+    // read through `ps`: a measurement on the mini, and it needs the Blitz fixture
+    // folder. src-render/tools/memory-job.sh runs it through wdio.blitz.conf.js.
+    './tests/e2e/connected-blitz-memory.test.js',
+    // A Gmail label model and a 700-message All Mail: wdio.gmail.conf.js loads
+    // that account and selects these by name.
+    './tests/e2e/connected-view-gmail-*.test.js',
   ],
   suites: {
     // CI-safe: no accounts needed, works from empty/welcome state
@@ -479,14 +532,14 @@ export const config = {
     if (IS_WIN) {
       winPids({ underRepo: true }).forEach(winKillTree);
     } else {
-      for (const name of ['tauri-wd', 'mailvault', 'mock-imap-server']) {
+      for (const name of ['tauri-wd', 'mailvault', 'mock-imap-server', 'mock-jmap-server']) {
         try { execFileSync('pkill', ['-x', name]); } catch { /* none running */ }
       }
     }
 
     buildMockServer();
     mockServers = await Promise.all(
-      MOCK_ACCOUNTS.map((a) => a.graph ? null : startMockImap(a.scenario || scenario({
+      MOCK_ACCOUNTS.map((a) => a.graph ? null : startMockImap(withTokenCheck(a, a.scenario || scenario({
         owner: a.email,
         subjectPrefix: a.subjectPrefix,
         inbox: a.inbox,
@@ -502,18 +555,26 @@ export const config = {
         nestedMailboxes: a.nestedMailboxes,
         backupDeleteMailbox: a.backupDeleteMailbox,
         abdMailboxes: a.abdMailboxes,
-      }))),
+        blitzMailbox: process.env.MV_BLITZ_FIXTURE === '1' ? a.blitzMailbox : undefined,
+      })))),
     );
     // A Graph entry ({ graph: true, account }) carries its whole seeded account:
     // no IMAP server, no password, the token in the credentials file.
-    seededAccounts = MOCK_ACCOUNTS.map((a, i) => a.graph ? a.account : mockAccount({
-      ...a, port: mockServers[i].port, smtpPort: mockServers[i].smtpPort,
-    }));
+    // `accountExtra` (wdio.oauth.conf.js) lays OAuth2 fields over the seeded
+    // password account: the same mock server, signed in with a token instead.
+    seededAccounts = MOCK_ACCOUNTS.map((a, i) => a.graph ? a.account : {
+      ...mockAccount({ ...a, port: mockServers[i].port, smtpPort: mockServers[i].smtpPort }),
+      ...(a.accountExtra || {}),
+    });
     credentialsPath = seedAccounts(testDataDir, seededAccounts);
 
     // Outlook accounts talk to Microsoft Graph, not IMAP. The backup specs for
     // them reach this stand-in through MAILVAULT_GRAPH_BASE (loopback only).
     mockGraph = await startMockGraph();
+
+    // JMAP accounts reach this mock at their own session URL; the env var below
+    // only lets a debug build send credentials to it over plain http.
+    if (MOCK_JMAP_SCENARIO) mockJmap = await startMockJmap(MOCK_JMAP_SCENARIO);
 
     // onPrepare runs in the launcher, before() runs in each worker — module state
     // does not cross that boundary, but the environment workers are spawned with does.
@@ -532,9 +593,13 @@ export const config = {
     process.env.E2E_MOCK_SERVERS = JSON.stringify(mockServers.map((s) => s ? { host: s.host, port: s.port, smtpPort: s.smtpPort } : null));
     process.env.E2E_MOCK_INBOX_SIZES = JSON.stringify(MOCK_ACCOUNTS.map((a) => a.inbox || 40));
     process.env.E2E_MOCK_GRAPH = JSON.stringify({ base: mockGraph.base, origin: mockGraph.origin });
+    process.env.E2E_MOCK_JMAP = mockJmap
+      ? JSON.stringify({ origin: mockJmap.origin, port: mockJmap.port, downloadPort: mockJmap.downloadPort })
+      : 'null';
 
     mockServers.forEach((s, i) => { if (s) console.log(`[wdio] Mock for ${MOCK_ACCOUNTS[i].email}: IMAP ${s.host}:${s.port}, SMTP ${s.host}:${s.smtpPort}`); });
     console.log(`[wdio] Mock Graph: ${mockGraph.base}`);
+    if (mockJmap) console.log(`[wdio] Mock JMAP: ${mockJmap.origin}/jmap/session`);
 
     return new Promise((resolve) => {
       // Trace level in CI: tauri-wd relays the app's stdout lines at
@@ -564,6 +629,9 @@ export const config = {
           // Same for the Hoarder worker: it would fill the vault from every
           // mock folder and add LIST / UID FETCH commands mid-suite.
           MAILVAULT_DISABLE_HOARDER: '1',
+          // Same for the daily auto-cleanup run (debug builds only): a rule a
+          // spec adds must run when the spec presses Run All Now, not before.
+          MAILVAULT_DISABLE_CLEANUP_DAILY: '1',
           // Same hatch for the mock SMTP listener, same loopback-only rule.
           // Without it lettre insists on STARTTLS and no send can ever succeed.
           MAILVAULT_SMTP_PLAINTEXT: '1',
@@ -571,10 +639,18 @@ export const config = {
           // only (a release binary never looks at it), and even then honoured
           // only for a loopback base.
           MAILVAULT_GRAPH_BASE: mockGraph.base,
+          // Same rule for JMAP (src-core jmap/base.rs): debug builds only,
+          // loopback http only. Set only when wdio.jmap.conf.js started the mock.
+          ...(mockJmap ? { MAILVAULT_JMAP_BASE: mockJmap.origin } : {}),
           // Debug daemons pause this long after every 500 indexed files, so an index
           // pass over a seeded backlog lasts long enough to see and to interrupt.
           // Vaults under 500 files never pause. Release builds ignore it.
           MAILVAULT_E2E_INDEX_BATCH_PAUSE_MS: '4000',
+          // Debug daemons wait this long before each message a storage format
+          // conversion converts, so connected-vault-jmap-format can open, flag,
+          // pause and kill while a run of about 120 messages is still going.
+          // Only that spec converts. Release builds ignore it.
+          MAILVAULT_E2E_FORMAT_MESSAGE_PAUSE_MS: '80',
         },
       });
 
@@ -599,6 +675,7 @@ export const config = {
   onComplete: function () {
     mockServers.forEach((s) => s?.stop());
     mockGraph?.stop();
+    mockJmap?.stop();
 
     if (tauriWd && IS_WIN) {
       winKillTree(tauriWd.pid);
@@ -671,6 +748,7 @@ export const config = {
     browser.mockImap = JSON.parse(process.env.E2E_MOCK_SERVERS || '[]');
     browser.mockInboxSizes = JSON.parse(process.env.E2E_MOCK_INBOX_SIZES || '[]');
     browser.mockGraph = JSON.parse(process.env.E2E_MOCK_GRAPH || 'null');
+    browser.mockJmap = JSON.parse(process.env.E2E_MOCK_JMAP || 'null');
     browser.hasCredentials = true;
     browser.testDataDir = testDataDir;
   },

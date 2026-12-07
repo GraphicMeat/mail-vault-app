@@ -47,8 +47,19 @@ pub fn load(conn: &Connection, account_id: &str) -> Vec<Row> {
 /// Replace everything this account has — the JSON file was rewritten whole,
 /// and an address the caller dropped has to disappear here too.
 pub fn replace_account(conn: &Connection, account_id: &str, rows: &[Row]) -> Result<(), String> {
+    write_rows(conn, account_id, rows, true)
+}
+
+/// `rows` written over the account's rows of the same address; the rest stay.
+pub fn upsert_rows(conn: &Connection, account_id: &str, rows: &[Row]) -> Result<(), String> {
+    write_rows(conn, account_id, rows, false)
+}
+
+fn write_rows(conn: &Connection, account_id: &str, rows: &[Row], replace: bool) -> Result<(), String> {
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM contacts WHERE account_id = ?1", [account_id]).map_err(|e| e.to_string())?;
+    if replace {
+        tx.execute("DELETE FROM contacts WHERE account_id = ?1", [account_id]).map_err(|e| e.to_string())?;
+    }
     {
         let mut stmt = tx
             .prepare_cached(

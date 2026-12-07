@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/schema.json",
   "productName": "MailVault",
-  "version": "2.19.2",
+  "version": "2.26.2",
   "identifier": "com.mailvault.app",
   "build": {
     "beforeBuildCommand": "npm run build && npm run build:mail-helper && npm run build:fm-helper",
@@ -23,13 +23,14 @@
         "title": "MailVault",
         "center": true,
         "decorations": true,
-        "titleBarStyle": "Transparent",
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 16, "y": 30 },
         "hiddenTitle": true,
         "dragDropEnabled": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; frame-src 'self' blob:; connect-src 'self' http://localhost:* https://*; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'",
+      "csp": "default-src 'self'; frame-src 'self' blob:; connect-src 'self' http://localhost:* https://*; img-src 'self' data: https: mvrender: http://mvrender.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'",
       "dangerousDisableAssetCspModification": true
     }
   },
@@ -110,7 +111,8 @@
     "deep-link": {
       "desktop": {
         "schemes": [
-          "mailto"
+          "mailto",
+          "mailvault"
         ]
       }
     }

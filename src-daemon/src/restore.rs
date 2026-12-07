@@ -1,6 +1,9 @@
 //! Restore engine, re-upload locally-stored Maildir emails to a (new, empty)
 //! IMAP server. Source = local disk, dest = live IMAP. Reuses migration.rs
 //! helpers for folder-create, dedup, and Message-ID extraction.
+//!
+//! A JMAP account (`uses_jmap`) is restored with `import_raw` instead of
+//! APPEND (`restore_folder_jmap`): never through the IMAP pool.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,7 +14,10 @@ use tracing::{info, warn};
 
 use crate::imap::{self, ImapConfig};
 use crate::migration;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
+use mailvault_core::jmap::client::received_at_of;
+use mailvault_core::jmap::headers::flags_to_keywords;
+use mailvault_core::jmap::ImportResult;
 use mailvault_core::maildir::{info_flags, is_info_sep};
 
 #[derive(Clone, Debug, Serialize)]
@@ -82,23 +88,12 @@ pub fn parse_local_flags(filename: &str) -> String {
     out.join(" ")
 }
 
-/// List uploadable messages in a Maildir `cur` directory. Skips trashed
-/// messages and non-message files. Returns messages sorted by UID.
-pub fn list_messages_in_dir(cur_dir: &std::path::Path) -> Vec<LocalMsg> {
+/// List uploadable messages in the mailbox directory `mailbox_dir`
+/// (`message_store::named_files_at`). Skips trashed messages and non-message
+/// files. Returns messages sorted by UID.
+pub fn list_messages_in_dir(mailbox_dir: &std::path::Path) -> Vec<LocalMsg> {
     let mut msgs: Vec<LocalMsg> = Vec::new();
-    let entries = match std::fs::read_dir(cur_dir) {
-        Ok(e) => e,
-        Err(_) => return msgs,
-    };
-    for entry in entries.flatten() {
-        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().to_string();
-        let uid = match name.split(|c| is_info_sep(c) || c == '.').next().and_then(|s| s.parse::<u32>().ok()) {
-            Some(u) => u,
-            None => continue,
-        };
+    for (uid, name, path) in mailvault_core::message_store::named_files_at(mailbox_dir) {
         let is_trashed = info_flags(&name)
             .map(|l| l.split(is_info_sep).next().unwrap_or("").contains('T'))
             .unwrap_or(false)
@@ -109,7 +104,7 @@ pub fn list_messages_in_dir(cur_dir: &std::path::Path) -> Vec<LocalMsg> {
         msgs.push(LocalMsg {
             uid,
             imap_flags: parse_local_flags(&name),
-            path: entry.path(),
+            path,
         });
     }
     msgs.sort_by_key(|m| m.uid);
@@ -117,7 +112,7 @@ pub fn list_messages_in_dir(cur_dir: &std::path::Path) -> Vec<LocalMsg> {
 }
 
 /// List uploadable messages for an account mailbox (real mailbox name).
-/// Forward-maps the real name to its sanitized on-disk `cur` path. Read-only:
+/// Forward-maps the real name to its sanitized on-disk mailbox directory. Read-only:
 /// a single `common::vault_root` resolution, no write gate (decision 10 --
 /// this never writes the vault).
 pub fn list_local_messages(
@@ -126,8 +121,8 @@ pub fn list_local_messages(
     mailbox: &str,
 ) -> Result<Vec<LocalMsg>, String> {
     let root = crate::handlers::common::vault_root(state)?;
-    let cur = mailvault_core::vault_files::cur_path(&root, account_id, mailbox);
-    Ok(list_messages_in_dir(&cur))
+    let mailbox_dir = mailvault_core::message_store::mailbox_dir(&root, account_id, mailbox);
+    Ok(list_messages_in_dir(&mailbox_dir))
 }
 
 /// Re-upload local Maildir messages for `folders` (real mailbox names) to the
@@ -142,6 +137,7 @@ pub async fn run_restore(
     folders: Vec<String>,
     cancel: Arc<AtomicBool>,
     mailbox_concurrency: usize,
+    owner: crate::account_lifecycle::OperationPermit,
 ) -> Result<(), String> {
     let email = account.email.clone();
 
@@ -152,7 +148,9 @@ pub async fn run_restore(
         let state = Arc::clone(&state);
         let account = account_id.clone();
         let folders = folders.clone();
+        let owner = owner.clone();
         tokio::task::spawn_blocking(move || -> Result<Vec<(String, Vec<LocalMsg>)>, String> {
+            let _owner = owner;
             let mut out = Vec::new();
             for folder in &folders {
                 let msgs = list_local_messages(&state, &account, folder)?;
@@ -190,7 +188,9 @@ pub async fn run_restore(
         let account = account.clone();
         let cancel = Arc::clone(&cancel);
         let permit = Arc::clone(&permit);
+        let owner = owner.clone();
         tasks.spawn(async move {
+            let _owner = owner;
             let _permit = permit.acquire_owned().await.map_err(|e| e.to_string())?;
             let counts = restore_folder(&state, &account, &folder, &msgs, &cancel).await;
             Ok::<_, String>((folder, counts))
@@ -227,6 +227,9 @@ async fn restore_folder(
     cancel: &AtomicBool,
 ) -> (u32, u32, u32) {
     if cancel.load(Ordering::Relaxed) { return (0, 0, 0); }
+    if account.uses_jmap() {
+        return restore_folder_jmap(state, account, folder, msgs, cancel).await;
+    }
     let pool = &state.imap_pool;
     let mut guard = match pool.get_priority(account).await {
         Ok(g) => g,
@@ -248,7 +251,8 @@ async fn restore_folder(
             Ok(b) => b,
             Err(e) => { warn!("[restore] read {:?} failed: {}", msg.path, e); failed += 1; continue; }
         };
-        if migration::extract_message_id(&raw).is_some_and(|mid| dest_ids.contains(&mid)) {
+        let mid = migration::extract_message_id(&raw).and_then(|m| mailvault_core::maildir::message_id_value_key(&m));
+        if mid.is_some_and(|mid| dest_ids.contains(&mid)) {
             skipped += 1;
             continue;
         }
@@ -263,6 +267,57 @@ async fn restore_folder(
         }
     }
     pool.return_priority(account, guard).await;
+    (uploaded, skipped, failed)
+}
+
+/// `restore_folder` for a JMAP account: the mailbox at `folder` (made with
+/// `Mailbox/set` when missing, `migration::ensure_dest_folder_jmap`), then
+/// each message through `JmapSessions::import_raw` with its flags as
+/// keywords and its Date as `receivedAt`. Counted as the IMAP path counts:
+/// a new email is uploaded; one the mailbox already holds by Message-ID, or
+/// that the server dedupes itself (`AlreadyExists`), is skipped, never
+/// failed; the copy the server names also gets this mailbox's label, so the
+/// folder lists it. Each new id is this daemon's own, so the sync never announces it.
+async fn restore_folder_jmap(
+    state: &Arc<DaemonState>,
+    account: &ImapConfig,
+    folder: &str,
+    msgs: &[LocalMsg],
+    cancel: &AtomicBool,
+) -> (u32, u32, u32) {
+    let made = match state.jmap.get(account).await {
+        Ok(acct) => migration::ensure_dest_folder_jmap(&acct, folder).await.map(|id| (acct, id)),
+        Err(e) => Err(e),
+    };
+    let (acct, mailbox_id) = match made {
+        Ok(made) => made,
+        Err(e) => {
+            warn!("[restore] JMAP mailbox {} unavailable, skipping folder: {}", folder, e);
+            return (0, 0, msgs.len() as u32);
+        }
+    };
+    let (mut uploaded, mut skipped, mut failed) = (0, 0, 0);
+    for msg in msgs {
+        if cancel.load(Ordering::Relaxed) { break; }
+        let raw = match tokio::fs::read(&msg.path).await {
+            Ok(b) => b,
+            Err(e) => { warn!("[restore] read {:?} failed: {}", msg.path, e); failed += 1; continue; }
+        };
+        let keywords = flags_to_keywords(msg.imap_flags.split_whitespace());
+        let received_at = received_at_of(&raw);
+        match state.jmap.import_raw(account, &raw, &mailbox_id, &keywords, received_at.as_deref()).await {
+            Ok(ImportResult::Created(_)) => uploaded += 1,
+            // The server holds it already, maybe only in another mailbox: that
+            // copy gets this folder's label, and the message counts as present.
+            Ok(ImportResult::AlreadyExists { existing_id }) => {
+                match crate::handlers::jmap_bridge::adopt_deduped(&acct, &existing_id, &mailbox_id, folder).await {
+                    Ok(()) => skipped += 1,
+                    Err(e) => { warn!("[restore] could not label the copy of uid {} in {}: {}", msg.uid, folder, e); failed += 1; }
+                }
+            }
+            Err(e) => { warn!("[restore] import of uid {} to {} failed: {}", msg.uid, folder, e); failed += 1; }
+        }
+    }
     (uploaded, skipped, failed)
 }
 
@@ -317,8 +372,9 @@ mod tests {
     #[test]
     fn test_list_messages_in_dir() {
         use mailvault_core::maildir::{INFO_PREFIX, INFO_SEP};
-        let dir = std::env::temp_dir().join("mailvault-test-restore-list");
-        let _ = std::fs::remove_dir_all(&dir);
+        let mailbox = std::env::temp_dir().join("mailvault-test-restore-list");
+        let dir = mailbox.join("cur");
+        let _ = std::fs::remove_dir_all(&mailbox);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("10{INFO_PREFIX}S.eml")), b"a").unwrap();
         std::fs::write(dir.join(format!("2{INFO_PREFIX}.eml")), b"b").unwrap();
@@ -326,13 +382,13 @@ mod tests {
         std::fs::write(dir.join(format!("40{INFO_PREFIX}T.eml")), b"d").unwrap();
         std::fs::write(dir.join("local-index.json"), b"{}").unwrap();
 
-        let msgs = list_messages_in_dir(&dir);
+        let msgs = list_messages_in_dir(&mailbox);
         let uids: Vec<u32> = msgs.iter().map(|m| m.uid).collect();
         assert_eq!(uids, vec![2, 10, 30]);
         let m30 = msgs.iter().find(|m| m.uid == 30).unwrap();
         assert_eq!(m30.imap_flags, "\\Seen \\Flagged");
 
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&mailbox);
     }
 
     /// Task 1b: the `;`-spelled sibling of `test_list_messages_in_dir`,
@@ -344,8 +400,9 @@ mod tests {
     /// legacy-Core-format spellings, which the brief does list).
     #[test]
     fn test_list_messages_in_dir_semicolon() {
-        let dir = std::env::temp_dir().join("mailvault-test-restore-list-semicolon");
-        let _ = std::fs::remove_dir_all(&dir);
+        let mailbox = std::env::temp_dir().join("mailvault-test-restore-list-semicolon");
+        let dir = mailbox.join("cur");
+        let _ = std::fs::remove_dir_all(&mailbox);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("10;2,S.eml"), b"a").unwrap();
         std::fs::write(dir.join("2;2,.eml"), b"b").unwrap();
@@ -353,12 +410,28 @@ mod tests {
         std::fs::write(dir.join("40;2,T.eml"), b"d").unwrap();
         std::fs::write(dir.join("local-index.json"), b"{}").unwrap();
 
-        let msgs = list_messages_in_dir(&dir);
+        let msgs = list_messages_in_dir(&mailbox);
         let uids: Vec<u32> = msgs.iter().map(|m| m.uid).collect();
         assert_eq!(uids, vec![2, 10, 30], "uid 40 (trashed) must still be excluded, and every uid must parse");
         let m30 = msgs.iter().find(|m| m.uid == 30).unwrap();
         assert_eq!(m30.imap_flags, "\\Seen \\Flagged");
 
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&mailbox);
+    }
+
+    /// Task 7: a restore uploads a JMAP record's blob under the record's
+    /// flags, and skips a trashed one, as it does Maildir files.
+    #[test]
+    fn restore_lists_records_with_their_blob_and_flags() {
+        use mailvault_core::message_store::{self, Format};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        message_store::set_vault_format(root, Format::Jmap).unwrap();
+        message_store::write(root, "acct", "INBOX", 10, b"Subject: ten\r\n\r\nx", &["seen".to_string(), "flagged".to_string()]).unwrap();
+        message_store::write(root, "acct", "INBOX", 40, b"Subject: forty\r\n\r\ny", &["trashed".to_string()]).unwrap();
+        let msgs = list_messages_in_dir(&message_store::mailbox_dir(root, "acct", "INBOX"));
+        assert_eq!(msgs.iter().map(|m| m.uid).collect::<Vec<_>>(), vec![10]);
+        assert_eq!(msgs[0].imap_flags, "\\Flagged \\Seen");
+        assert_eq!(std::fs::read(&msgs[0].path).unwrap(), b"Subject: ten\r\n\r\nx", "the blob, not the record");
     }
 }

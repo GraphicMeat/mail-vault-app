@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tracing::{info, warn};
@@ -189,12 +189,63 @@ pub async fn run_with_backup(
     // `None` (a manual archive) never stops for it.
     limit: Option<BackgroundLimit>,
 ) -> Result<ArchiveProgress, String> {
+    let account:ImapConfig=serde_json::from_str(&account_json).map_err(|e|format!("Bad account JSON: {}",e))?;
+    run_with_backup_config(ctx,account_id,account,mailbox,uids,cancel,backup_path,account_email,remove_existing,operation,background,limit,None).await.map(|(progress,_)|progress)
+}
+
+/// Typed daemon-worker entry point. Credentials stay in memory and never
+/// require a new serialized account representation.
+pub async fn run_config(
+    ctx: Arc<ArchiveCtx>,
+    account_id: String,
+    account: ImapConfig,
+    mailbox: String,
+    uids: Vec<u32>,
+    cancel: Arc<AtomicBool>,
+    background: bool,
+    identity: crate::bulk_worker::Identity,
+) -> Result<(ArchiveProgress, Vec<crate::bulk_worker::StoredProof>), String> {
+    if !identity.matches_transport(&account) {
+        return Err("errors.bulkIdentityChanged".into());
+    }
+    run_with_backup_config(
+        ctx,
+        account_id,
+        account,
+        mailbox,
+        uids,
+        cancel,
+        None,
+        None,
+        true,
+        "archive",
+        background,
+        None,
+        Some(Arc::new(identity)),
+    )
+    .await
+}
+
+pub(crate) async fn run_with_backup_config(
+    ctx: Arc<ArchiveCtx>,
+    account_id: String,
+    account: ImapConfig,
+    mailbox: String,
+    uids: Vec<u32>,
+    cancel: Arc<AtomicBool>,
+    backup_path: Option<String>,
+    account_email: Option<String>,
+    remove_existing: bool,
+    operation: &'static str,
+    background: bool,
+    limit: Option<BackgroundLimit>,
+    identity:Option<Arc<crate::bulk_worker::Identity>>,
+) -> Result<(ArchiveProgress,Vec<crate::bulk_worker::StoredProof>), String> {
+    let mirror = backup_path.as_deref().zip(account_email.as_deref()).map(|(bp, addr)| {
+        crate::maildir::mirror_cur(std::path::Path::new(bp), addr, &mailbox)
+    }).transpose()?;
     let total = uids.len();
     info!("archive_emails: starting {} UIDs for account {}", total, account_id);
-
-    // Parse account config
-    let account: ImapConfig = serde_json::from_str(&account_json)
-        .map_err(|e| format!("Bad account JSON: {}", e))?;
 
     emit(&ctx, ArchiveProgress {
         total, completed: 0, errors: 0, active: true, last_error: None, last_uid: None, external_copy_failures: 0, bandwidth_limited: false,
@@ -205,11 +256,29 @@ pub async fn run_with_backup(
     // scopes only, so every body comes from Graph by the uid's ledger id. IMAP
     // with that token fails every message (discussion 23). Four at a time:
     // Graph's per-mailbox concurrency limit, which answers a fifth with 429.
-    let graph = account.uses_graph().then(|| {
+    // A session URL decides first, as `abd_worker::kind_of` does: a JMAP account
+    // never takes the Graph path, whatever else its config says.
+    let graph = (account.transport() == crate::imap::Transport::Graph).then(|| {
         let token = account.access_token.clone().unwrap_or_default();
         Arc::new(crate::graph::GraphClient::for_purpose(&token, "archive").for_account(&account.email))
     });
-    let sem = Arc::new(Semaphore::new(if graph.is_some() { 4 } else { 5 }));
+    // A JMAP account: every body comes from JMAP by the uid's ledger id, over
+    // one session for the run (its own, like the JMAP send). A session that
+    // will not open fails each message with the reason, never the run. Four
+    // at a time, like Graph. Nothing to fetch opens no session.
+    let jmap: Option<Result<Arc<crate::jmap::JmapClient>, String>> = if account.transport() == crate::imap::Transport::Jmap && !uids.is_empty() {
+        Some(match account.jmap_auth() {
+            None => Err(crate::jmap::JmapError::Unauthorized.to_string()),
+            Some(auth) => {
+                let url = account.jmap_session_url.clone().unwrap_or_default();
+                let connect = crate::jmap::JmapClient::connect(url.trim(), auth, &account.email);
+                crate::net_activity::with_purpose("archive", connect).await.map(Arc::new).map_err(|e| e.to_string())
+            }
+        })
+    } else {
+        None
+    };
+    let sem = Arc::new(Semaphore::new(if graph.is_some() || jmap.is_some() { 4 } else { 5 }));
     let completed = Arc::new(AtomicUsize::new(0));
     let errors = Arc::new(AtomicUsize::new(0));
     let bw_limited = Arc::new(AtomicBool::new(false));
@@ -227,21 +296,23 @@ pub async fn run_with_backup(
     // daemon's own pool, per caller).
 
     // One listing of the vault folder and one of its mirror for the whole run.
+    if identity.is_some() {
+        let (ctx,account,mailbox)=(ctx.clone(),account_id.clone(),mailbox.clone());
+        tokio::task::spawn_blocking(move||ctx.registry.uid_sets(&ctx.root,&account,&mailbox).ok_or("errors.bulkIdentityUncertain".to_string())).await.map_err(|e|e.to_string())??;
+    }
     // Looking every uid up again was a read_dir per message, the mirror's on the
     // external drive the run is already struggling to keep up with.
     // ponytail: a copy another writer lands mid-run is not in the listing, and
     // this run writes its own beside it under a second flag name.
-    let (vault_listing, mirror_uids, graph_ledger) = {
+    let (vault_listing, mirror_uids, id_ledger) = {
         let root = ctx.root.clone();
         let uses_graph = graph.is_some();
+        let uses_jmap = jmap.is_some();
         let (acct, mbox) = (account_id.clone(), mailbox.clone());
-        let mirror = backup_path.as_deref().zip(account_email.as_deref()).map(|(bp, addr)| {
-            std::path::PathBuf::from(bp).join(addr).join(&mailbox).join("cur")
-        });
+        let mirror = mirror.clone();
         tokio::task::spawn_blocking(move || {
             let vault_listing: HashMap<u32, std::path::PathBuf> = if remove_existing {
-                let cur = vault_files::cur_path(&root, &acct, &mbox);
-                crate::maildir::uid_file_map(&cur)
+                crate::message_store::raw_paths_at(&crate::message_store::mailbox_dir(&root, &acct, &mbox))
             } else {
                 HashMap::new()
             };
@@ -249,15 +320,13 @@ pub async fn run_with_backup(
                 .map(|dir| crate::maildir::mirror_file_map(&dir).into_keys().collect())
                 .unwrap_or_default();
             // Read-only: the listings allocate; a uid they never handed out
-            // has no Graph id and fails on its own.
-            let graph_ledger = uses_graph.then(|| {
-                let path = root
-                    .join("email_cache")
-                    .join(crate::header_cache::cache_base_name(&acct, &mbox))
-                    .join(crate::graph_ledger::LEDGER_FILE);
-                crate::graph_ledger::load(&path)
+            // has no server id and fails on its own. A JMAP account reads its
+            // own ledger (`jmap_id_map.json`), Outlook `graph_id_map.json`.
+            let id_ledger = (uses_graph || uses_jmap).then(|| {
+                let sidecar = crate::header_cache::sidecar_dir(&root, &acct, &mbox);
+                crate::graph_ledger::load(&crate::graph_ledger::ledger_path(&sidecar, uses_jmap))
             });
-            (vault_listing, mirror_uids, graph_ledger)
+            (vault_listing, mirror_uids, id_ledger)
         })
         .await
         .map_err(|e| format!("archive listing panicked: {}", e))?
@@ -287,16 +356,21 @@ pub async fn run_with_backup(
         let started = Arc::clone(&started);
         let listed = vault_listing.get(&uid).cloned();
         let in_mirror = mirror_uids.contains(&uid);
-        let graph_source = graph.clone().map(|client| {
-            let id = match &graph_ledger {
-                Some(Ok(ledger)) => ledger.get(&uid).cloned().ok_or_else(|| {
-                    format!("Email UID {} is not in the Outlook listing; reopen the folder and try again", uid)
-                }),
-                Some(Err(e)) => Err(e.clone()),
-                None => Err(format!("Email UID {}: no Outlook listing", uid)),
-            };
-            (client, id)
-        });
+        let expected_identity=identity.clone();
+        let ledger_id = |provider: &str| match &id_ledger {
+            Some(Ok(ledger)) => ledger.get(&uid).cloned().filter(|id| {
+                match expected_identity.as_deref() {
+                    Some(crate::bulk_worker::Identity::Jmap{ids,..}) | Some(crate::bulk_worker::Identity::Graph{ids})=>ids.get(&uid)==Some(id),
+                    _=>expected_identity.is_none(),
+                }
+            }).ok_or_else(|| {
+                format!("Email UID {} is not in the {} listing; reopen the folder and try again", uid, provider)
+            }),
+            Some(Err(e)) => Err(e.clone()),
+            None => Err(format!("Email UID {}: no {} listing", uid, provider)),
+        };
+        let graph_source = graph.clone().map(|client| (client, ledger_id("Outlook")));
+        let jmap_source = jmap.clone().map(|client| (client, ledger_id("JMAP")));
 
         set.spawn(async move {
             let _permit = sem.acquire().await.unwrap();
@@ -346,7 +420,7 @@ pub async fn run_with_backup(
 
             match fetch_and_store(
                 &ctx, &account_id, &account, &mailbox, uid, bp.as_deref(), ae.as_deref(),
-                listed, in_mirror, &pace, background, graph_source,
+                listed, in_mirror, &pace, background, graph_source, jmap_source, expected_identity.as_deref(),
             ).await {
                 Ok(index_entry) => {
                     // Track external copy failures
@@ -412,9 +486,13 @@ pub async fn run_with_backup(
     }
 
     // Collect index entries from completed tasks
+    let mut stored=Vec::new();
     let mut index_entries: Vec<serde_json::Value> = Vec::new();
     while let Some(result) = set.join_next().await {
-        if let Ok(Some(entry)) = result {
+        if let Ok(Some(mut entry)) = result {
+            if let Some(proof)=entry.as_object_mut().and_then(|entry|entry.remove("_bulkProof")) {
+                if let Ok(proof)=serde_json::from_value::<crate::bulk_worker::StoredProof>(proof){stored.push(proof);}
+            }
             index_entries.push(entry);
         }
     }
@@ -425,6 +503,7 @@ pub async fn run_with_backup(
     // own route (Task 3.4) does the upsert in-process. Either way the daemon
     // does the upsert and logs the uid-less entries it skips, so only the
     // count is reported here.
+    let mut custody_saved=index_entries.is_empty();
     if !index_entries.is_empty() {
         let (ctx2, acct, mbx) = (Arc::clone(&ctx), account_id.clone(), mailbox.clone());
         // `written` counts entries handed to the sink, not entries actually
@@ -445,7 +524,7 @@ pub async fn run_with_backup(
                 match tokio::task::spawn_blocking(move || (ctx2.sinks.custody_append)(&acct, &mbx, entries_json))
                     .await
                 {
-                    Ok(Ok(_)) => info!("archive_emails: recorded {} custody entries", written),
+                    Ok(Ok(saved)) => {custody_saved=saved==written;info!("archive_emails: recorded {} custody entries", written)},
                     Ok(Err(e)) => warn!("archive_emails: custody write failed: {}", e),
                     Err(e) => warn!("archive_emails: custody write panicked: {}", e),
                 }
@@ -484,7 +563,8 @@ pub async fn run_with_backup(
     };
 
     emit(&ctx, result.clone());
-    Ok(result)
+    if !custody_saved {stored.clear();}
+    Ok((result,stored))
 }
 
 /// `(sinks.emit)("archive-progress", ...)`, serializing the payload once
@@ -517,25 +597,51 @@ async fn fetch_and_store(
     background: bool,
     // A Graph account's client and this uid's Graph id (or why it has none).
     graph: Option<(Arc<crate::graph::GraphClient>, Result<String, String>)>,
+    // A JMAP account's session (or why it did not open) and this uid's JMAP
+    // email id (or why it has none).
+    jmap: Option<(Result<Arc<crate::jmap::JmapClient>, String>, Result<String, String>)>,
+    identity:Option<&crate::bulk_worker::Identity>,
 ) -> Result<serde_json::Value, String> {
+    let mirror_root = backup_path.map(std::path::PathBuf::from);
+    let mirror = backup_path.zip(account_email).map(|(bp, addr)| {
+        crate::maildir::mirror_cur(std::path::Path::new(bp), addr, mailbox)
+    }).transpose()?;
     // The body and the server's flags, with the custody entry built from them
     // (`_external_copy_failed` is set once the copies are written).
-    let (raw_bytes, server_flags, mut index_entry) = match graph {
-        Some((client, id)) => {
+    let (raw_bytes, server_flags, mut index_entry) = match (graph, jmap) {
+        (Some((client, id)), _) => {
             let raw = fetch_graph_mime(&client, &id?).await?;
             // Graph's MIME carries no flags; "archived" is added below.
             let entry = custody_entry_from_raw(uid, &raw, &[]);
             (raw, Vec::new(), entry)
         }
-        None => fetch_imap(ctx, account, mailbox, uid, background).await?,
+        (None, Some((client, id))) => {
+            let client = client?;
+            let (raw, flags) = fetch_jmap_body(&client, &id?).await?;
+            let entry = custody_entry_from_raw(uid, &raw, &flags);
+            (raw, flags, entry)
+        }
+        (None, None) => match identity {
+            Some(crate::bulk_worker::Identity::Imap{validity,message_ids})=>{
+                let raw=ctx.pool.run_read(account,false,|mut session| async move {
+                    let raw=imap::abd_cmds::fetch_raw_identified(&mut session,mailbox,uid,*validity,message_ids.get(&uid).map(String::as_str)).await?.ok_or("errors.bulkIdentityUncertain")?;
+                    Ok((raw,session,Some(mailbox.to_string())))
+                }).await?;
+                let entry=custody_entry_from_raw(uid,&raw.raw,&raw.flags);
+                (raw.raw,raw.flags,entry)
+            }
+            Some(_)=>return Err("errors.bulkIdentityChanged".into()),
+            None=>fetch_imap(ctx, account, mailbox, uid, background).await?,
+        },
     };
 
     // The server's own read state, not a hardcoded "seen": this name is what
     // restore uploads, what the mirror copies, and what a vault row reads back.
     let flags = crate::vault_flags::store_flags(&server_flags);
-    // Path computation only — no disk touched, so it stays off the blocking pool.
-    let cur_dir = vault_files::cur_path(&ctx.root, account_id, mailbox);
+    let root = ctx.root.clone();
     let raw_len = raw_bytes.len();
+    let bound=identity.is_some();
+    let sha256=bound.then(||crate::bulk_worker::bytes_hash(&raw_bytes));
 
     // Every fs call below is synchronous std::fs. On a runtime worker, an
     // external drive that Time Machine is reading blocks that worker — and with
@@ -543,14 +649,11 @@ async fn fetch_and_store(
     // is how the provider comes to drop them mid-run. Do the disk work on the
     // blocking pool instead.
     let mailbox_owned = mailbox.to_string();
-    let mirror = backup_path.zip(account_email).map(|(bp, addr)| {
-        std::path::PathBuf::from(bp).join(addr).join(&mailbox_owned).join("cur")
-    });
     let gate = Arc::clone(&ctx.gate);
     let registry = Arc::clone(&ctx.registry);
     let account_key = account_id.to_string();
-    let (_filename, external_copy_failed, write_ms) = tokio::task::spawn_blocking(
-        move || -> Result<(String, bool, u64), String> {
+    let (_filename, external_copy_failed, write_ms,stored_proof) = tokio::task::spawn_blocking(
+        move || -> Result<(String, bool, u64,Option<crate::bulk_worker::StoredProof>), String> {
             use std::fs;
 
             // Each write is held under the gate across its `create_dir_all`
@@ -562,6 +665,7 @@ async fn fetch_and_store(
             // returning them, the same shape `vault_files::clear_cache` and
             // `migrate_json_to_eml` already use around their own per-file work.
             let mut filename = String::new();
+            let mut stored_proof=None;
             let mut external_copy_failed = false;
             let mut write_ms: u64 = 0;
 
@@ -574,51 +678,56 @@ async fn fetch_and_store(
             // order), so a delete of this uid never lands between the write
             // and its row.
             registry.serialized(&account_key, &mailbox_owned, || gate(&mut || {
-                fs::create_dir_all(&cur_dir).map_err(|e| format!("mkdir: {}", e))?;
+                crate::message_store::create_messages_dir(&root, &account_key, &mailbox_owned).map_err(|e| format!("mkdir: {}", e))?;
 
-                if let Some(listed) = &listed {
-                    if let Some(existing) = crate::maildir::find_listed_by_uid(&cur_dir, uid, listed) {
-                        let _ = fs::remove_file(&existing);
+                let previous=if bound {
+                    let name=registry.known(&account_key,&mailbox_owned,uid).ok_or("errors.bulkIdentityUncertain")?;
+                    match name {
+                        Some(name)=>{let path=crate::message_store::entry_path(&root,&account_key,&mailbox_owned,&name);
+                            let previous=crate::message_store::read_path(&path).map_err(|_|"errors.bulkCopyChanged".to_string())?;
+                            if previous!=raw_bytes{return Err("errors.bulkCopyChanged".into())}
+                            Some(path)
+                        }
+                        None=>None,
                     }
-                }
+                }else{
+                    if let Some(listed)=&listed {crate::message_store::remove_listed(&root,&account_key,&mailbox_owned,uid,listed);}
+                    None
+                };
 
-                filename = vault_files::build_maildir_filename(uid, &flags);
+                if bound {
+                    let target=crate::message_store::entry_path(&root,&account_key,&mailbox_owned,&crate::message_store::stored_name(&root,uid,&flags));
+                    if target.exists() && crate::message_store::read_path(&target).map_err(|_|"errors.bulkCopyChanged".to_string())?!=raw_bytes{return Err("errors.bulkCopyChanged".into())}
+                }
+                // The vault copy's name, which the mirror copy below takes too.
+                filename = crate::maildir::mirror_filename(uid, &flags);
                 started = std::time::Instant::now();
                 // Atomic: a kill (or a drive that vanishes) mid-write must not leave
                 // a half file behind for the next run's resume scan to trust.
-                let written = cur_dir.join(&filename);
-                if let Err(e) = crate::fsx::write_atomic(&written, &raw_bytes) {
-                    // The listed copy may already be gone: its row must not outlive it.
-                    registry.invalidate(&account_key, &mailbox_owned);
-                    return Err(format!("write .eml: {}", e));
+                let written = match crate::message_store::write_new(&root, &account_key, &mailbox_owned, uid, &raw_bytes, &flags, true) {
+                    Ok(written) => written,
+                    Err(e) => {
+                        // The listed copy may already be gone: its row must not outlive it.
+                        registry.invalidate(&account_key, &mailbox_owned);
+                        return Err(format!("write .eml: {}", e));
+                    }
+                };
+                if bound {
+                    stored_proof=Some(crate::bulk_worker::StoredProof{uid,name:written.file_name().and_then(|n|n.to_str()).ok_or("errors.bulkCopyChanged")?.to_owned(),sha256:sha256.clone().ok_or("errors.bulkCopyChanged")?});
+                    if let Some(previous)=previous.filter(|previous|previous!=&written){crate::message_store::remove_listed(&root,&account_key,&mailbox_owned,uid,&previous);}
                 }
                 registry.upsert(&account_key, &mailbox_owned, uid, &written);
                 Ok(())
             }))?;
 
-            // Also write to backup location if configured. Under the gate of
-            // its own but outside the mailbox lock: a slow external drive must
-            // not hold up the folder's other writers. The vault copy has
-            // landed, so a refusal here is a failed external copy, not a
-            // failed message.
-            if let Some(backup_dir) = &mirror {
-                let mirrored = gate(&mut || {
-                    match fs::create_dir_all(backup_dir) {
-                        Ok(()) => {
-                            // Same Maildir name as the app copy so flags survive a
-                            // restore from the external location back into the app store.
-                            let dst = backup_dir.join(&filename);
-                            if !in_mirror {
-                                if let Err(e) = crate::fsx::write_atomic(&dst, &raw_bytes) {
-                                    warn!("archive_emails: external copy failed for UID {}: {}", uid, e);
-                                    external_copy_failed = true;
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            warn!("archive_emails: external mkdir failed for UID {}: {}", uid, e);
-                            external_copy_failed = true;
-                        }
+            // The local write completed and every local lock has returned.
+            // Hold only root exclusion across the bounded external write.
+            if let (Some(mirror_root), Some(backup_dir)) = (&mirror_root, &mirror) {
+                let mirrored = crate::mirror_mutation::mutate_at(mirror_root, backup_dir, |backup_dir| {
+                    fs::create_dir_all(backup_dir).map_err(|e| format!("external mkdir failed: {e}"))?;
+                    if !in_mirror {
+                        crate::fsx::write_atomic(&backup_dir.join(&filename), &raw_bytes)
+                            .map_err(|e| format!("external copy failed: {e}"))?;
                     }
                     Ok(())
                 });
@@ -630,7 +739,7 @@ async fn fetch_and_store(
 
             write_ms = started.elapsed().as_millis() as u64;
 
-            Ok((filename, external_copy_failed, write_ms))
+            Ok((filename, external_copy_failed, write_ms,stored_proof))
         },
     )
     .await
@@ -644,6 +753,7 @@ async fn fetch_and_store(
     info!("archive_emails: stored UID {} ({} bytes{})", uid, raw_len,
         if external_copy_failed { ", external copy FAILED" } else { "" });
 
+    if let Some(proof)=stored_proof {index_entry["_bulkProof"]=serde_json::to_value(proof).map_err(|e|e.to_string())?;}
     index_entry["_external_copy_failed"] = serde_json::Value::Bool(external_copy_failed);
     Ok(index_entry)
 }
@@ -751,6 +861,24 @@ async fn fetch_graph_mime(client: &crate::graph::GraphClient, id: &str) -> Resul
     }
 }
 
+/// One body from JMAP: the email's blob, and its keywords as IMAP flags. The
+/// client bounds every request itself (60 s per API call, a read-idle bound
+/// on the download).
+async fn fetch_jmap_body(client: &crate::jmap::JmapClient, id: &str) -> Result<(Vec<u8>, Vec<String>), String> {
+    let got = client
+        .get_emails(&[id.to_string()], &["id", "blobId", "keywords"])
+        .await
+        .map_err(|e| format!("JMAP fetch failed: {}", e))?;
+    let email = got
+        .list
+        .into_iter()
+        .find(|e| e["id"].as_str() == Some(id))
+        .ok_or_else(|| "JMAP fetch failed: the email is no longer on the server".to_string())?;
+    let blob = email["blobId"].as_str().ok_or_else(|| "JMAP fetch failed: Email/get without blobId".to_string())?;
+    let raw = client.download(blob).await.map_err(|e| format!("JMAP fetch failed: {}", e))?;
+    Ok((raw, crate::jmap::headers::keywords_to_flags(&email["keywords"])))
+}
+
 // ── One fetched body into the vault, as archived ─────────────────────────────
 
 /// The custody entry `fetch_and_store` builds for a message, from its raw
@@ -829,7 +957,6 @@ pub async fn store_archived(
     let server_flags: Vec<String> = imap_flags.to_vec();
 
     tokio::task::spawn_blocking(move || -> Result<(std::path::PathBuf, serde_json::Value, StoreOutcome), String> {
-        let cur_dir = vault_files::cur_path(&root, &account_key, &mailbox_owned);
         let entry = custody_entry_from_raw(uid, &raw, &server_flags);
 
         // Verify the mailbox in the registry before the lock: the verification
@@ -842,20 +969,22 @@ pub async fn store_archived(
             gate(&mut || {
                 // An archived copy already there is the one to keep.
                 let existing = match registry.known(&account_key, &mailbox_owned, uid) {
-                    Some(Some(name)) => Some(name).filter(|n| crate::maildir::carries_archived(n)),
+                    Some(Some(name)) => Some(name).filter(|n| crate::message_store::is_archived_entry(&root, &account_key, &mailbox_owned, n)),
                     Some(None) => None,
-                    None => archived_name_by_scan(&cur_dir, uid),
+                    None => crate::message_store::archived_name(&root, &account_key, &mailbox_owned, uid),
                 };
                 if let Some(name) = existing {
-                    let path = cur_dir.join(name);
-                    // Read under the lock: the comparison is about this file.
-                    let same = std::fs::read(&path).map_or(false, |held| held == raw);
+                    let path = crate::message_store::entry_path(&root, &account_key, &mailbox_owned, &name);
+                    // Read under the lock: the comparison is about this file
+                    // (a record's bytes are its blob's).
+                    let same = crate::message_store::read_path(&path).map_or(false, |held| held == raw);
                     let outcome = if same { StoreOutcome::FoundSame } else { StoreOutcome::FoundDifferent };
                     written = Some((path, outcome));
                     return Ok(());
                 }
                 vault_files::store(&registry, &root, &account_key, &mailbox_owned, uid, &raw, &flags, true)?;
-                written = Some((cur_dir.join(vault_files::build_maildir_filename(uid, &flags)), StoreOutcome::Wrote));
+                let name = crate::message_store::stored_name(&root, uid, &flags);
+                written = Some((crate::message_store::entry_path(&root, &account_key, &mailbox_owned, &name), StoreOutcome::Wrote));
                 Ok(())
             })
         })?;
@@ -866,16 +995,6 @@ pub async fn store_archived(
     .map_err(|e| format!("store UID {uid} panicked: {e}"))?
 }
 
-/// The name of an archived file for `uid` in `cur_dir`, by one directory scan.
-/// Only for a mailbox the registry could not verify.
-fn archived_name_by_scan(cur_dir: &std::path::Path, uid: u32) -> Option<String> {
-    std::fs::read_dir(cur_dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .find(|n| crate::maildir::vault_filename_uid(n) == Some(uid) && crate::maildir::carries_archived(n))
-}
-
 /// Extract In-Reply-To and References headers from raw email bytes for threading
 fn parse_threading_headers(raw: &[u8]) -> (Option<String>, Option<Vec<String>>) {
     let raw_str = String::from_utf8_lossy(raw);
@@ -883,19 +1002,19 @@ fn parse_threading_headers(raw: &[u8]) -> (Option<String>, Option<Vec<String>>) 
     let header_section = raw_str.split("\r\n\r\n").next()
         .or_else(|| raw_str.split("\n\n").next())
         .unwrap_or(&raw_str);
-    let lower = header_section.to_lowercase();
+    let field = |name| crate::imap::header_value_start(header_section, name);
 
-    let in_reply_to = lower.find("in-reply-to:")
+    let in_reply_to = field("In-Reply-To")
         .and_then(|idx| {
-            let after = &header_section[idx + "in-reply-to:".len()..];
+            let after = &header_section[idx..];
             let start = after.find('<')?;
             let end = after[start..].find('>')? + start;
             Some(after[start..=end].trim().to_string())
         });
 
-    let references = lower.find("references:")
+    let references = field("References")
         .map(|idx| {
-            let after = &header_section[idx + "references:".len()..];
+            let after = &header_section[idx..];
             let mut refs = Vec::new();
             let mut start = None;
             for (i, ch) in after.char_indices() {
@@ -928,11 +1047,48 @@ pub async fn bulk_delete(
     uids: Vec<u32>,
     cancel: Arc<AtomicBool>,
 ) -> Result<(ArchiveProgress, Vec<u32>), String> {
+    bulk_delete_bound(ctx, account_id, account_json, mailbox, uids, cancel, None).await
+}
+
+/// The user bulk worker binds UIDVALIDITY on every deletion connection,
+/// including a fresh session after the pool retries a dead socket.
+pub async fn bulk_delete_bound(
+    ctx: Arc<ArchiveCtx>,
+    account_id: String,
+    account_json: String,
+    mailbox: String,
+    uids: Vec<u32>,
+    cancel: Arc<AtomicBool>,
+    expected_validity: Option<u32>,
+) -> Result<(ArchiveProgress, Vec<u32>), String> {
+    let account: ImapConfig =
+        serde_json::from_str(&account_json).map_err(|e| format!("Bad account JSON: {}", e))?;
+    bulk_delete_config(
+        ctx,
+        account_id,
+        account,
+        mailbox,
+        uids,
+        cancel,
+        expected_validity,
+        None,
+    )
+    .await
+}
+
+pub async fn bulk_delete_config(
+    ctx: Arc<ArchiveCtx>,
+    account_id: String,
+    account: ImapConfig,
+    mailbox: String,
+    uids: Vec<u32>,
+    cancel: Arc<AtomicBool>,
+    expected_validity: Option<u32>,
+    expected_ids: Option<std::collections::HashMap<u32, String>>,
+) -> Result<(ArchiveProgress, Vec<u32>), String> {
     let total = uids.len();
     info!("bulk_delete: starting {} UIDs for account {}", total, account_id);
 
-    let account: ImapConfig = serde_json::from_str(&account_json)
-        .map_err(|e| format!("Bad account JSON: {}", e))?;
 
     (ctx.sinks.emit)("bulk-operation-progress", serde_json::json!({
         "phase": "delete",
@@ -964,6 +1120,7 @@ pub async fn bulk_delete(
         let deleted = Arc::clone(&deleted);
         let cancel = Arc::clone(&cancel);
 
+        let expected_id=expected_ids.as_ref().and_then(|ids|ids.get(&uid)).cloned();
         set.spawn(async move {
             let _permit = sem.acquire().await.unwrap();
 
@@ -971,7 +1128,7 @@ pub async fn bulk_delete(
                 return;
             }
 
-            let result = delete_single_email(&ctx.pool, &account, &mailbox, uid).await;
+            let result = delete_single_email(&ctx.pool, &account, &mailbox, uid, expected_validity,expected_id.as_deref()).await;
 
             if result.is_ok() {
                 deleted.lock().unwrap_or_else(|p| p.into_inner()).push(uid);
@@ -1025,6 +1182,8 @@ async fn delete_single_email(
     account: &ImapConfig,
     mailbox: &str,
     uid: u32,
+    expected_validity: Option<u32>,
+    expected_id: Option<&str>,
 ) -> Result<(), String> {
     // Retries once on a fresh connection when the pooled socket turns out to
     // have died while idle — the same one-line failure that made a single
@@ -1034,11 +1193,113 @@ async fn delete_single_email(
     // Background lane: the only caller is a bulk run (BulkOperationManager),
     // whose five workers would otherwise queue the message the user clicks.
     pool.run_uid_delete(account, false, |mut session| async move {
-        // Cached at session creation — read after checkout, like the move path.
-        let has_uidplus = pool.has_capability(account, "UIDPLUS").await;
-        imap::delete_email(&mut session, mailbox, uid, true, has_uidplus).await?;
-        Ok(((), session, Some(mailbox.to_string())))
-    }).await
+        if let Some(validity) = expected_validity {
+            let actual = imap::abd_cmds::uid_validity(&mut session, mailbox).await?;
+            if actual != Some(validity) {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+            if let Some(expected) = expected_id {
+                let current = imap::abd_cmds::message_ids(&mut session, mailbox, &[uid]).await?;
+                if let Some((_, id)) = current.into_iter().find(|(u, _)| *u == uid) {
+                    if id
+                        .as_deref()
+                        .map(crate::maildir::normalize_message_id)
+                        .as_deref()
+                        != Some(crate::maildir::normalize_message_id(expected).as_str())
+                    {
+                        return Err("errors.bulkIdentityChanged".into());
+                    }
+                } else {
+                    return Ok(((), session, Some(mailbox.to_string())));
+                }
+            }
+            let caps = imap::abd_cmds::capabilities(&mut session).await?;
+            // Gmail: through Trash, so All Mail loses it too (`purge_exact`).
+            imap::abd_cmds::purge_exact(&mut session, mailbox, &[uid], caps, Some(validity)).await?;
+            // A Gmail purge ends with Trash selected.
+            let selected = (!caps.gmail_ext).then(|| mailbox.to_string());
+            return Ok(((), session, selected));
+        } else {
+            // Preserve the legacy route's capability/fallback contract.
+            let has_uidplus = pool.has_capability(account, "UIDPLUS").await;
+            imap::delete_email(&mut session, mailbox, uid, true, has_uidplus).await?;
+        }
+        Ok(((), session, None))
+    })
+    .await
+}
+
+/// `delete_single_email`'s identity-bound delete for several uids of one
+/// folder, on one session: one SELECT that must report `validity`, one
+/// Message-ID read of every uid under that same generation, then one exact
+/// `UID STORE`/`UID EXPUNGE` (UIDPLUS) of the uids still holding the expected
+/// message; on Gmail, outside Trash and Spam, a move through Trash and the
+/// exact expunge there (`abd_cmds::purge_exact`). Per uid, the same rule as the single delete:
+/// - present with the expected Message-ID (or none expected): deleted;
+/// - present with another Message-ID: left alone, not in the answer;
+/// - absent from this generation: already gone, so in the answer, nothing sent.
+///
+/// Answers the uids the server no longer holds. A repeat after a dead socket
+/// re-reads first, so a uid the first attempt removed answers as absent.
+pub async fn delete_exact_batch(
+    pool: &ImapPool,
+    account: &ImapConfig,
+    mailbox: &str,
+    uids: &[u32],
+    validity: u32,
+    expected_ids: &HashMap<u32, String>,
+) -> Result<Vec<u32>, String> {
+    if uids.is_empty() {
+        return Ok(vec![]);
+    }
+    let outcome = pool
+        .run_uid_delete(account, false, |mut session| async move {
+            // A changed generation is an answer, not a broken session: it
+            // goes back to the pool (an `Err` here would discard it).
+            let actual = imap::abd_cmds::uid_validity(&mut session, mailbox).await?;
+            if actual != Some(validity) {
+                return Ok((Err("errors.bulkIdentityChanged".to_string()), session, Some(mailbox.to_string())));
+            }
+            let (fetched_in, current) = imap::abd_cmds::message_ids_in_generation(&mut session, mailbox, uids).await?;
+            if fetched_in != Some(validity) {
+                return Ok((Err("errors.bulkIdentityChanged".to_string()), session, Some(mailbox.to_string())));
+            }
+            let held: HashMap<u32, Option<String>> = current
+                .into_iter()
+                .filter(|(uid, _)| uids.contains(uid))
+                .map(|(uid, id)| (uid, id.as_deref().map(crate::maildir::normalize_message_id)))
+                .collect();
+            let mut gone = vec![];
+            let mut send = vec![];
+            for uid in uids {
+                match held.get(uid) {
+                    None => gone.push(*uid),
+                    Some(id) => {
+                        let expected = expected_ids.get(uid).map(|id| crate::maildir::normalize_message_id(id));
+                        if expected.is_none_or(|expected| id.as_deref() == Some(expected.as_str())) {
+                            send.push(*uid);
+                        } else {
+                            warn!("bulk_delete: UID {} holds another message; left alone", uid);
+                        }
+                    }
+                }
+            }
+            let mut selected = Some(mailbox.to_string());
+            if !send.is_empty() {
+                let caps = imap::abd_cmds::capabilities(&mut session).await?;
+                // Gmail: through Trash, so All Mail loses it too; a label
+                // twin named later in the same purge then reads as absent
+                // under this generation, which is gone (`purge_exact`).
+                imap::abd_cmds::purge_exact(&mut session, mailbox, &send, caps, Some(validity)).await?;
+                if caps.gmail_ext {
+                    selected = None;
+                }
+            }
+            gone.extend(send);
+            Ok((Ok(gone), session, selected))
+        })
+        .await?;
+    outcome
 }
 
 #[cfg(test)]
@@ -1085,5 +1346,20 @@ mod tests {
             pace.record(SLOW_WRITE_MS);
         }
         assert_eq!(pace.slow(), Some(SLOW_WRITE_MS));
+    }
+}
+
+#[cfg(test)]
+mod threading_header_tests {
+    use super::parse_threading_headers;
+
+    // A DKIM-Signature's `h=` tag names the signed headers with colons; an
+    // unanchored search took "In-Reply-To:" there for the header itself.
+    #[test]
+    fn threading_headers_named_inside_a_dkim_signature_are_ignored() {
+        let raw = b"DKIM-Signature: v=1; h=From:In-Reply-To:References; b=<sig@x>\r\nFrom: a@a.test\r\nSubject: hi\r\n\r\nbody";
+        assert_eq!(parse_threading_headers(raw), (None, None));
+        let raw = b"DKIM-Signature: v=1; h=From:In-Reply-To:References; b=<sig@x>\r\nIn-Reply-To: <p@a.test>\r\nReferences: <r@a.test> <p@a.test>\r\n\r\nbody";
+        assert_eq!(parse_threading_headers(raw), (Some("<p@a.test>".into()), Some(vec!["<r@a.test>".into(), "<p@a.test>".into()])));
     }
 }

@@ -29,10 +29,11 @@
 //! and `run_read` adds a dead-socket retry `with_background` never had.
 //! `imap_get_email`/`imap_get_email_light` already used `run_read` as Tauri
 //! commands (`commands.rs`), so they keep doing so here, unchanged.
-use crate::handlers::common::{blocking, opt_str_arg, opt_u32_arg, str_arg, u32_arg, u64_arg, vec_arg, with_mailbox_write};
-use crate::imap::{self, pool::ImapPool, ImapConfig};
+use crate::account_lifecycle::AccountStamp;
+use crate::handlers::common::{blocking, opt_str_arg, opt_u32_arg, str_arg, u32_arg, u64_arg, vec_arg, with_stamped_mailbox_write, with_vault_write};
+use crate::imap::{self, pool::ImapPool, ImapConfig, MailboxStatus};
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::fetch_mode::{FetchMode, FetchPolicy};
 use mailvault_core::vault_files;
 use serde_json::{json, Value};
@@ -53,6 +54,20 @@ macro_rules! req {
 /// the TCP connect has its own timeout, so a server that accepts the FETCH
 /// and goes quiet must not spin the caller forever.
 pub(crate) const BODY_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// The error a body fetch that outlived `BODY_FETCH_TIMEOUT` answers with
+/// (`imap_get_email_light`, the JMAP bridge's body fetches). The one place
+/// it is built: `CaptureFailure::read` knows it by `is_timeout_text`.
+pub(crate) fn body_fetch_timed_out(uid: u32, mailbox: &str) -> String {
+    format!("Timed out after {}s fetching message UID {} from {}", BODY_FETCH_TIMEOUT.as_secs(), uid, mailbox)
+}
+
+/// The same ceiling where no message is named (the capture's own fetch, a bin
+/// recover's read of the Trash copy). The other builder `is_timeout_text`
+/// reads back as a timeout.
+pub(crate) fn body_fetch_ceiling_text() -> String {
+    format!("timed out after {}s", BODY_FETCH_TIMEOUT.as_secs())
+}
 
 /// Same helper as `commands.rs`'s `with_background`, against the daemon's
 /// pool instead of a `tauri::State`. On success the session goes back to the
@@ -92,6 +107,33 @@ where
     }
 }
 
+/// The existing background SELECT observation, shared with sync.probe.
+pub(crate) async fn observation_probe_status(state: &Arc<DaemonState>, account: &ImapConfig,
+    mailbox: &str) -> Result<Value, String> {
+    let mailbox = mailbox.to_owned();
+    let acct = account;
+    // Capability knowledge is populated by checkout. Read it inside the
+    // closure, after the session is acquired.
+    let (exists, uid_validity, uid_next, highest_modseq) =
+        with_background(&state.imap_pool, account, |mut session| async move {
+            let has_condstore = state.imap_pool.has_capability(acct, "CONDSTORE").await;
+            let result = imap::check_mailbox_status(&mut session, &mailbox, has_condstore).await?;
+            Ok((result, session, Some(mailbox)))
+        }).await?;
+    Ok(json!({"exists": exists, "uidValidity": uid_validity,
+        "uidNext": uid_next, "highestModseq": highest_modseq}))
+}
+
+/// The existing background STATUS sweep, shared with folders.status.
+pub(crate) async fn observation_folder_status(state: &Arc<DaemonState>, account: &ImapConfig,
+    mailboxes: &[String]) -> Result<Vec<MailboxStatus>, String> {
+    let mailboxes = mailboxes.to_vec();
+    with_background(&state.imap_pool, account, |mut session| async move {
+        let statuses = imap::mailbox_statuses(&mut session, &mailboxes).await?;
+        Ok((statuses, session, None))
+    }).await
+}
+
 /// Store a fetched message in the vault as a cache copy: `<uid>:2,.eml`, no
 /// `A` (only a backup vouching for it adds that), never over an existing
 /// file. `true`: a copy is there now, written or already present. A failure
@@ -103,38 +145,159 @@ where
 /// ahead (backfill, IDLE arrivals) only inside a Keep Recent / Index Only
 /// window, always under Hoarder. A hidden account: nothing. `false` then:
 /// no copy was written by this call.
-pub(crate) async fn auto_cache(state: &Arc<DaemonState>, account_id: String, mailbox: String, uid: u32, raw: Vec<u8>, date_ms: Option<i64>, opened: bool) -> bool {
+pub(crate) async fn auto_cache(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: String, uid: u32, raw: Vec<u8>, date_ms: Option<i64>, opened: bool) -> Result<bool, String> {
+    auto_cache_with_ids(state, stamp, mailbox, uid, raw, date_ms, opened, None).await
+}
+
+/// `auto_cache` of a JMAP account's body with its server ids (Plan A Task
+/// 14). In a JMAP-format vault they go into the record in the record's own
+/// commit, or into the record of a uid cached already when they differ
+/// (`vault_files::store_prepared`), one message under the mailbox lock
+/// either way. A Maildir vault keeps none.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn auto_cache_with_ids(
+    state: &Arc<DaemonState>,
+    stamp: AccountStamp,
+    mailbox: String,
+    uid: u32,
+    raw: Vec<u8>,
+    date_ms: Option<i64>,
+    opened: bool,
+    ids: Option<mailvault_core::jmap_store::record::ServerIds>,
+) -> Result<bool, String> {
+    auto_cache_guarded(state, stamp, mailbox, uid, raw, date_ms, opened, ids, None).await
+}
+
+/// A code child has an earlier admitted source, never a fresh account stamp.
+/// Its writer keeps the short source lease and cache-owner check in the actual
+/// blocking commit child; a replaced mailbox cannot inherit the old raw UID.
+pub(crate) async fn auto_cache_original(
+    state: &Arc<DaemonState>, source: &crate::sync_observation::SourceKey,
+    uid: u32, raw: Vec<u8>, date_ms: Option<i64>,
+    ids: Option<mailvault_core::jmap_store::record::ServerIds>,
+) -> Result<bool, String> {
+    auto_cache_guarded(state, source.original.clone(), source.mailbox.clone(), uid,
+        raw, date_ms, true, ids, Some(source.clone())).await
+}
+
+/// What a cache attempt came to, for a caller that must tell a policy "no" from a
+/// failed write: the best-effort callers read only `Stored`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CacheOutcome {
+    Stored,
+    /// The download mode (or a hidden account) keeps no copy of this message.
+    PolicyNo,
+    /// The write itself failed (vault locked or moved, disk full, a replaced source).
+    WriteFailed(String),
+}
+
+/// The ordinary download-ahead's write: a download-ahead body (`opened: false`, so
+/// the window decides) bound to the source the unit was admitted under. A replaced
+/// mailbox or account refuses it, and a failed write is not mistaken for a policy.
+pub(crate) async fn auto_cache_backfill_original(
+    state: &Arc<DaemonState>, source: &crate::sync_observation::SourceKey,
+    uid: u32, raw: Vec<u8>, date_ms: Option<i64>,
+    ids: Option<mailvault_core::jmap_store::record::ServerIds>,
+) -> Result<CacheOutcome, String> {
+    auto_cache_outcome(state, source.original.clone(), source.mailbox.clone(), uid,
+        raw, date_ms, false, ids, Some(source.clone())).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn auto_cache_guarded(
+    state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: String,
+    uid: u32, raw: Vec<u8>, date_ms: Option<i64>, opened: bool,
+    ids: Option<mailvault_core::jmap_store::record::ServerIds>,
+    original: Option<crate::sync_observation::SourceKey>,
+) -> Result<bool, String> {
+    Ok(auto_cache_outcome(state, stamp, mailbox, uid, raw, date_ms, opened, ids, original).await?
+        == CacheOutcome::Stored)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn auto_cache_outcome(
+    state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: String,
+    uid: u32, raw: Vec<u8>, date_ms: Option<i64>, opened: bool,
+    ids: Option<mailvault_core::jmap_store::record::ServerIds>,
+    original: Option<crate::sync_observation::SourceKey>,
+) -> Result<CacheOutcome, String> {
     let app_dir = state.app_dir.clone();
-    let policy_account = account_id.clone();
+    let policy_account = stamp.id().to_owned();
     let policy = blocking(move || download_policy(&app_dir, &policy_account)).await.ok().flatten();
     if !policy.is_some_and(|p| p.caches_fetched(opened, date_ms, now_ms())) {
-        return false;
+        state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
+        return Ok(CacheOutcome::PolicyNo);
     }
     let state2 = Arc::clone(state);
+    let commit_stamp = stamp.clone();
     let cache_result = blocking(move || -> Result<bool, String> {
-        with_mailbox_write(&state2, &account_id, &mailbox, |root| {
-            vault_files::store(&state2.vault_registry, root, &account_id, &mailbox, uid, &raw, &[], false)
+        // The parse, the hash and the blob write run before the mailbox lock,
+        // so an open of this folder never waits on them (Plan B 7a D3); the
+        // lock covers the commit alone.
+        let prepared = with_vault_write(&state2, |root| vault_files::prepare_store(root, commit_stamp.id(), &mailbox, uid, raw, &[]))?;
+        let prepared = match ids {
+            Some(ids) => prepared.with_server_ids(ids),
+            None => prepared,
+        };
+        #[cfg(test)]
+        prepared_cache_pause(&state2.app_dir);
+        let _source_lease = original.as_ref().map(|source|
+            crate::sync_observation::source_lease(&state2, &source.original, &source.origin_hash))
+            .transpose()?;
+        with_stamped_mailbox_write(&state2, &commit_stamp, &mailbox, |root| {
+            if let Some(source) = original.as_ref() {
+                // An owner that was recorded when the source was admitted must still be the
+                // cache's. A cache that carried none (legacy rows) proves nothing either way:
+                // its first identity is adopted, so a warm landing meanwhile is not a replacement.
+                return crate::custody::with_conn(&state2, |conn| {
+                    if let Some(owner) = source.cache_owner.as_ref() {
+                        if mailvault_core::custody::cache::native_identity(conn,
+                            &source.account_id, &source.mailbox)?.as_ref() != Some(owner) {
+                            return Err("errors.bulkIdentityChanged".to_owned());
+                        }
+                    }
+                    vault_files::store_prepared(&state2.vault_registry, root,
+                        commit_stamp.id(), &mailbox, &prepared, &[], false)
+                });
+            }
+            vault_files::store_prepared(&state2.vault_registry, root,
+                commit_stamp.id(), &mailbox, &prepared, &[], false)
         })
     })
     .await;
     match cache_result {
         // A write nudges the index through the registry's change hook;
         // `false` = already cached, no nudge, matching maildir_store_raw.
-        Ok(Ok(_)) => true,
+        Ok(Ok(_)) => Ok(CacheOutcome::Stored),
         Ok(Err(err)) => {
+            if err == "errors.keychainBusy" || state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)).is_err() {
+                return Err("errors.keychainBusy".to_owned());
+            }
             warn!("Failed to auto-cache .eml for UID {}: {}", uid, err);
-            false
+            Ok(CacheOutcome::WriteFailed(err))
         }
         Err(join_err) => {
+            state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
             warn!("Failed to auto-cache .eml for UID {}: task join error: {}", uid, join_err);
-            false
+            Ok(CacheOutcome::WriteFailed(join_err))
         }
     }
 }
+#[cfg(test)]
+static PREPARED_CACHE_GATES: crate::test_gates::Gates<std::path::PathBuf> = crate::test_gates::Gates::new();
 
-pub(crate) fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+#[cfg(test)]
+pub(crate) fn pause_prepared_cache_for_test(path: &std::path::Path) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (entered_rx, release_tx) = PREPARED_CACHE_GATES.hold(path.to_path_buf());
+    (entered_rx, release_tx)
 }
+
+#[cfg(test)]
+fn prepared_cache_pause(path: &std::path::Path) {
+    PREPARED_CACHE_GATES.pause_until_released(path);
+}
+
+pub(crate) use mailvault_core::clock::now_ms;
 
 /// A message's date in epoch ms from its `Date:` header, else its
 /// INTERNALDATE (RFC 3339 once `LightFullEmail` carries it): a Date that is
@@ -147,13 +310,14 @@ pub(crate) fn email_date_ms(date: Option<&str>, internal_date: Option<&str>) -> 
         .and_then(|secs| secs.checked_mul(1000))
 }
 
-/// Download the bodies of mail the IDLE watcher just announced and keep them
-/// the way an opened message is kept (`auto_cache`), so a new message reads
-/// offline and is searchable by its text within seconds. The account's
-/// download mode applies: none for a hidden account or On Demand (no body is
-/// even fetched), none for a message dated outside a Keep Recent / Index Only
-/// window (`auto_cache` decides that once the date is known).
-pub(crate) async fn cache_arrivals(state: &Arc<DaemonState>, account: &crate::sync_engine::SyncAccount, mailbox: &str, uids: &[u32]) {
+/// Download the bodies of mail the IDLE watcher, or a JMAP account's push
+/// (`jmap_push`), just announced and keep them the way an opened message is
+/// kept (`auto_cache`), so a new message reads offline and is searchable by
+/// its text within seconds. The account's download mode applies: none for a
+/// hidden account or On Demand (no body is even fetched), none for a message
+/// dated outside a Keep Recent / Index Only window (`auto_cache` decides that
+/// once the date is known).
+pub(crate) async fn cache_arrivals(state: &Arc<DaemonState>, stamp: AccountStamp, account: &crate::sync_engine::SyncAccount, mailbox: &str, uids: &[u32]) {
     if uids.is_empty() {
         return;
     }
@@ -163,6 +327,26 @@ pub(crate) async fn cache_arrivals(state: &Arc<DaemonState>, account: &crate::sy
         return;
     };
     if policy.mode == FetchMode::OnDemand {
+        return;
+    }
+    // A JMAP account's arrivals (its push, `jmap_push`): each body by blob
+    // download over the account's session, by the mailbox's ledger uid; the
+    // ledger is read once for the whole slice (`fetch_by_uids`).
+    if account.imap_config.uses_jmap() {
+        match crate::handlers::jmap_bridge::fetch_by_uids(state, &account.imap_config, &account.id, mailbox, uids).await {
+            Ok(bodies) => {
+                for (uid, body) in bodies {
+                    match body {
+                        Ok(body) => {
+                            let dated = crate::handlers::jmap_bridge::dated_ms(&body.raw, body.received_at.as_deref());
+                            let _ = auto_cache_with_ids(state, stamp.clone(), mailbox.to_string(), uid, body.raw, dated, false, Some(body.ids)).await;
+                        }
+                        Err(e) => warn!("[push] {}: arrival body {} not cached: {}", account.email, uid, e),
+                    }
+                }
+            }
+            Err(e) => warn!("[push] {}: arrival bodies not cached: {}", account.email, e),
+        }
         return;
     }
     for &uid in uids {
@@ -186,22 +370,20 @@ pub(crate) async fn cache_arrivals(state: &Arc<DaemonState>, account: &crate::sy
             }
         };
         let dated = email_date_ms(email.date.as_deref(), email.internal_date.as_deref());
-        auto_cache(state, account.id.clone(), mailbox.to_string(), email.uid, email.raw_source_bytes, dated, false).await;
+        let _ = auto_cache(state, stamp.clone(), mailbox.to_string(), email.uid, email.raw_source_bytes, dated, false).await;
     }
 }
 
-/// The persisted `mailvault-settings.state` object of `frontend-settings.json`
-/// (the daemon has no settings push; it reads the file fresh). `Err` when the
+/// The persisted `mailvault-settings.state` object of `frontend-settings.json`,
+/// read fresh through the daemon's one reader (`settings_doc`). `Err` when the
 /// file is missing, unreadable, mid-write garbage, or holds no state object:
 /// a caller that DELETES on the answer (the eviction worker) must stop there,
 /// because `FetchPolicy::from_settings` over an empty state is an evicting
 /// Keep Recent, which would clear a Hoarder account's copies.
 pub(crate) fn read_settings_state(app_dir: &std::path::Path) -> Result<Value, String> {
-    let raw = std::fs::read_to_string(app_dir.join("frontend-settings.json"))
-        .map_err(|e| format!("settings unreadable: {e}"))?;
-    let mut settings: Value = serde_json::from_str(&raw).map_err(|e| format!("settings unparseable: {e}"))?;
-    match settings.get_mut("mailvault-settings").and_then(|s| s.get_mut("state")) {
-        Some(state) if state.is_object() => Ok(state.take()),
+    let settings = mailvault_core::settings_doc::SettingsDoc::shared(app_dir).read()?;
+    match mailvault_core::settings_doc::app_state(&settings) {
+        Some(state) if state.is_object() => Ok(state.clone()),
         _ => Err("settings hold no mailvault-settings.state object".to_string()),
     }
 }
@@ -236,7 +418,7 @@ pub(crate) fn opened_intent(params: &Value) -> bool {
 /// keyed by it); a call without one cannot be judged and goes through.
 /// Shape: `{success: false, limitReached: true, limitBytes, resumeAfterMs,
 /// uid, mailbox}`, `resumeAfterMs` being the next UTC midnight in epoch ms.
-async fn backfill_refusal(state: &Arc<DaemonState>, account_id: Option<&str>, host: &str, uid: u32, mailbox: &str) -> Option<Value> {
+pub(crate) async fn backfill_refusal(state: &Arc<DaemonState>, account_id: Option<&str>, host: &str, uid: u32, mailbox: &str) -> Option<Value> {
     let account_id = account_id?.to_string();
     let (app_dir, host, now) = (state.app_dir.clone(), host.to_string(), state.clock.now_ms());
     let status = blocking(move || mailvault_core::transfer_limits::background_status_at(&app_dir, &account_id, &host, now))
@@ -267,7 +449,7 @@ fn conn_lost_message(err: &str, account: &ImapConfig, uid: u32) -> String {
     }
 }
 
-fn account_arg(id: &Value, params: &Value) -> Result<ImapConfig, RpcResponse> {
+pub(crate) fn account_arg(id: &Value, params: &Value) -> Result<ImapConfig, RpcResponse> {
     params
         .get("account")
         .and_then(|v| serde_json::from_value::<ImapConfig>(v.clone()).ok())
@@ -314,6 +496,12 @@ impl SearchFilters {
 }
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
+    if let Some(resp) = crate::handlers::jmap_bridge::intercept(state, method, &id, params).await { return Some(resp); }
+    route_imap(state, method, params, id).await
+}
+
+// Keep the native IMAP match's poll frame off a JMAP request's worker stack.
+async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     Some(match method {
         "imap_get_mailboxes" => {
             let account = req!(account_arg(&id, params));
@@ -335,20 +523,23 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
             let page = opt_u32_arg(params, "page").unwrap_or(1);
             let limit = opt_u32_arg(params, "limit").unwrap_or(200);
+            let origin = imap::NativeHeaderIdentity::new(&account, params["account"]["id"].as_str().unwrap_or(""), &mailbox, None);
+            let expected = crate::handlers::cache::native_header_seed(state, &origin.account_id, &mailbox).await;
             let result = with_background(&state.imap_pool, &account, |mut session| async move {
-                let result = imap::fetch_emails_page(&mut session, &mailbox, page, limit)
+                let result = imap::fetch_emails_page_bound(&mut session, &mailbox, page, limit)
                     .await
                     .map_err(|e| format!("Failed to fetch emails: {}", e))?;
                 Ok((result, session, Some(mailbox)))
             })
             .await;
             match result {
-                Ok((emails, total, has_more, skipped_uids)) => RpcResponse::success(
+                Ok(((emails, total, has_more, skipped_uids), validity)) => RpcResponse::success(
                     id,
-                    json!({
+                    crate::handlers::cache::with_native_expectation(json!({
+                        "nativeIdentity": imap::NativeHeaderIdentity { uid_validity: validity, ..origin }, "uidValidity": validity,
                         "success": true, "emails": emails, "total": total, "page": page,
                         "limit": limit, "hasMore": has_more, "skippedUids": skipped_uids,
-                    }),
+                    }), expected),
                 ),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
@@ -357,21 +548,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         "imap_check_mailbox_status" => {
             let account = req!(account_arg(&id, params));
             let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
-            let acct = &account;
-            // Capabilities are cached at session creation, so this must read
-            // AFTER checkout (inside the closure) — before it, the first call
-            // of a process always reads false. Same ordering as commands.rs.
-            let result = with_background(&state.imap_pool, &account, |mut session| async move {
-                let has_condstore = state.imap_pool.has_capability(acct, "CONDSTORE").await;
-                let result = imap::check_mailbox_status(&mut session, &mailbox, has_condstore).await?;
-                Ok((result, session, Some(mailbox)))
-            })
-            .await;
-            match result {
-                Ok((exists, uid_validity, uid_next, highest_modseq)) => RpcResponse::success(
-                    id,
-                    json!({"exists": exists, "uidValidity": uid_validity, "uidNext": uid_next, "highestModseq": highest_modseq}),
-                ),
+            match observation_probe_status(state, &account, &mailbox).await {
+                Ok(status) => RpcResponse::success(id, status),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
         }
@@ -379,12 +557,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         "imap_folder_status" => {
             let account = req!(account_arg(&id, params));
             let mailboxes = req!(vec_arg::<String>(&id, params, "mailboxes"));
-            let result = with_background(&state.imap_pool, &account, |mut session| async move {
-                let out = imap::mailbox_statuses(&mut session, &mailboxes).await?;
-                Ok((out, session, None))
-            })
-            .await;
-            match result {
+            match observation_folder_status(state, &account, &mailboxes).await {
                 Ok(statuses) => match serde_json::to_value(&statuses) {
                     Ok(v) => RpcResponse::success(id, v),
                     Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e.to_string()),
@@ -413,13 +586,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let account = req!(account_arg(&id, params));
             let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
             let uids = req!(vec_arg::<u32>(&id, params, "uids"));
+            let origin = imap::NativeHeaderIdentity::new(&account, params["account"]["id"].as_str().unwrap_or(""), &mailbox, None);
+            let expected = crate::handlers::cache::native_header_seed(state, &origin.account_id, &mailbox).await;
             let result = with_background(&state.imap_pool, &account, |mut session| async move {
-                let result = imap::fetch_headers_by_uids(&mut session, &mailbox, &uids).await?;
+                let result = imap::fetch_headers_by_uids_bound(&mut session, &mailbox, &uids).await?;
                 Ok((result, session, Some(mailbox)))
             })
             .await;
             match result {
-                Ok((emails, total)) => RpcResponse::success(id, json!({"emails": emails, "total": total})),
+                Ok(((emails, total), validity)) => RpcResponse::success(id, crate::handlers::cache::with_native_expectation(json!({"emails": emails, "total": total, "uidValidity": validity, "nativeIdentity": imap::NativeHeaderIdentity { uid_validity: validity, ..origin }}), expected)),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
         }
@@ -480,6 +655,11 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let uid = req!(u32_arg(&id, params, "uid"));
             let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
             let account_id = opt_str_arg(params, "accountId");
+            let authority_id = account_id.as_deref().unwrap_or(&account.email);
+            let body_stamp = match state.account_lifecycle.capture(authority_id) {
+                Ok(stamp) => stamp,
+                Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
+            };
             // Prefetch of the next rows is background work — left on the
             // priority lane it would take one of that account's 5 permits,
             // queueing the click the user actually made behind up to five
@@ -534,12 +714,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                     return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, conn_lost_message(&e, &account, uid)));
                 }
                 Err(_) => {
-                    let msg = format!(
-                        "Timed out after {}s fetching message UID {} from {}",
-                        BODY_FETCH_TIMEOUT.as_secs(),
-                        uid,
-                        mb_clone
-                    );
+                    let msg = body_fetch_timed_out(uid, &mb_clone);
                     tracing::info!("[CMD] imap_get_email_light: {} {}", msg, timing_fields);
                     return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, msg));
                 }
@@ -567,23 +742,30 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                     // `e.uid` (the server's answer), not the request's `uid` —
                     // matches `maildir_store_raw`'s original call, which
                     // stored under the fetched email's own uid.
-                    let aid = account_id.clone().unwrap_or_else(|| account.email.clone());
                     let store_uid = e.uid;
                     let mb = mb_clone.clone();
                     // `store` answered Ok: written now, or a file was already there.
                     let dated = email_date_ms(e.date.as_deref(), e.internal_date.as_deref());
-                    let cached = auto_cache(state, aid.clone(), mb.clone(), store_uid, e.raw_source_bytes.clone(), dated, opened).await;
+                    let cached = match auto_cache(state, body_stamp.clone(), mb.clone(), store_uid, e.raw_source_bytes.clone(), dated, opened).await {
+                        Ok(cached) => cached,
+                        Err(err) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, err)),
+                    };
                     // Not kept on disk (On Demand): the attachment and inline
                     // image reads that follow this open are served from
                     // memory (`raw_message`). A backfill body is not an open.
                     if !cached && opened {
-                        state.raw_messages.remember(&aid, &mb, store_uid, e.raw_source_bytes.clone());
+                        let _permit = match state.account_lifecycle.try_commit(std::slice::from_ref(&body_stamp)) {
+                            Ok(permit) => permit,
+                            Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
+                        };
+                        state.raw_messages.remember(&body_stamp, &mb, store_uid, e.raw_source_bytes.clone());
                     }
                     // OpenPGP: decrypted in memory whatever the cache did; the
                     // decrypted copy is kept only when the vault holds the message.
                     let raw = e.raw_source_bytes.clone();
                     let state2 = Arc::clone(state);
-                    let rendered = blocking(move || crate::handlers::pgp::render(&state2, &aid, &mb, store_uid, raw, cached)).await;
+                    let render_stamp = body_stamp.clone();
+                    let rendered = blocking(move || crate::handlers::pgp::render(&state2, render_stamp, &mb, store_uid, raw, cached)).await;
                     let mut email = json!(e);
                     if let Ok((bytes, status)) = rendered {
                         crate::handlers::pgp::overlay(&mut email, &bytes, store_uid, status);
@@ -603,23 +785,16 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let query = opt_str_arg(params, "query");
             let filters: SearchFilters =
                 params.get("filters").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+            let origin = imap::NativeHeaderIdentity::new(&account, params["account"]["id"].as_str().unwrap_or(""), &mailbox, None);
+            let expected = crate::handlers::cache::native_header_seed(state, &origin.account_id, &mailbox).await;
             let result = with_background(&state.imap_pool, &account, |mut session| async move {
-                let result = imap::search_emails(
-                    &mut session,
-                    &mailbox,
-                    query.as_deref(),
-                    filters.from.as_deref(),
-                    filters.subject.as_deref(),
-                    filters.since.as_deref(),
-                    filters.before.as_deref(),
-                )
-                .await
-                .map_err(|e| format!("Failed to search emails: {}", e))?;
+                let search = imap::ServerSearch { query: query.as_deref(), from: filters.from.as_deref(), subject: filters.subject.as_deref(), since: filters.since.as_deref(), before: filters.before.as_deref(), ..Default::default() };
+                let result = imap::search_emails_bound(&mut session, &mailbox, &search).await?;
                 Ok((result, session, Some(mailbox)))
             })
             .await;
             match result {
-                Ok((emails, total)) => RpcResponse::success(id, json!({"success": true, "emails": emails, "total": total})),
+                Ok(((emails, total, _), validity)) => RpcResponse::success(id, crate::handlers::cache::with_native_expectation(json!({"uidValidity": validity, "nativeIdentity": imap::NativeHeaderIdentity { uid_validity: validity, ..origin }, "success": true, "emails": emails, "total": total}), expected)),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
         }
@@ -652,7 +827,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                     "messageCount": message_count,
                     "fromAddress": account.from_address(),
                 })),
-                Err(e) => RpcResponse::success(id, super::failed_connection_test(&e, &account.host, account.effective_port())),
+                Err(e) => RpcResponse::success(id, super::common::failed_connection_test(&e, None, &account.host, account.effective_port())),
             }
         }
 
@@ -664,12 +839,14 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let action = opt_str_arg(params, "action").unwrap_or_else(|| "add".to_string());
             // `written` is what PERMANENTFLAGS let through — empty is a
             // success the caller has to see, not an error: the server simply
-            // cannot keep the flag.
-            let result = with_priority(&state.imap_pool, &account, |mut session| async move {
-                let written = imap::set_flags(&mut session, &mailbox, uid, &flags, &action)
+            // cannot keep the flag. A dead pooled socket is asked again on a
+            // new connection (`run_uid_store`: re-sending ±FLAGS is a no-op).
+            let (mailbox, flags, action) = (&mailbox, &flags, &action);
+            let result = state.imap_pool.run_uid_store(&account, true, |mut session| async move {
+                let written = imap::set_flags(&mut session, mailbox, uid, flags, action)
                     .await
                     .map_err(|e| format!("Failed to update flags: {}", e))?;
-                Ok((written, session, Some(mailbox)))
+                Ok((written, session, Some(mailbox.clone())))
             })
             .await;
             match result {
@@ -678,85 +855,78 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             }
         }
 
+        // A bulk mark read / star: one SELECT and one STORE per 500 uids on
+        // one pooled session, instead of one `imap_set_flags` round trip per
+        // message. An import-range uid (a local-only mbox import) is never
+        // sent: no server holds it, and Outlook refuses the whole set over
+        // it. It comes back in `skipped`; `done` is every other uid, the
+        // server having taken the STORE (or PERMANENTFLAGS letting none of
+        // the flags through, `written: []`, as the single arm answers).
+        "imap_set_flags_batch" => {
+            let account = req!(account_arg(&id, params));
+            let uids = req!(vec_arg::<u32>(&id, params, "uids"));
+            let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
+            let flags = req!(vec_arg::<String>(&id, params, "flags"));
+            let action = opt_str_arg(params, "action").unwrap_or_else(|| "add".to_string());
+            let (skipped, sent): (Vec<u32>, Vec<u32>) =
+                uids.into_iter().partition(|uid| mailvault_core::message_store::is_import_uid(*uid));
+            if sent.is_empty() {
+                tracing::info!(
+                    "[set_flags_batch] {} {}: 0 done, {} skipped (import), {:?} {}",
+                    account.email, mailbox, skipped.len(), flags, action
+                );
+                return Some(RpcResponse::success(id, json!({"success": true, "written": [], "done": [], "skipped": skipped})));
+            }
+            let (mailbox_ref, flags_ref, action_ref, sent_ref) = (&mailbox, &flags, &action, &sent);
+            let result = state.imap_pool.run_uid_store(&account, true, |mut session| async move {
+                let written = imap::set_flags_batch(&mut session, mailbox_ref, sent_ref, flags_ref, action_ref)
+                    .await
+                    .map_err(|e| format!("Failed to update flags: {}", e))?;
+                Ok((written, session, Some(mailbox_ref.clone())))
+            })
+            .await;
+            match result {
+                Ok(written) => {
+                    tracing::info!(
+                        "[set_flags_batch] {} {}: {} done, {} skipped (import), {:?} {} (written {:?})",
+                        account.email, mailbox, sent.len(), skipped.len(), flags, action, written
+                    );
+                    RpcResponse::success(id, json!({"success": true, "written": written, "done": sent, "skipped": skipped}))
+                }
+                Err(e) => {
+                    warn!(
+                        "[set_flags_batch] {} {}: {} uid(s) {:?} {} failed: {}",
+                        account.email, mailbox, sent.len(), flags, action, e
+                    );
+                    RpcResponse::error(id, ipc::INTERNAL_ERROR, e)
+                }
+            }
+        }
+
         "imap_delete_email" => {
+            use crate::message_delete::{delete_one, Mode, Provider, Refusal};
             let account = req!(account_arg(&id, params));
             let uid = req!(u32_arg(&id, params, "uid"));
             let mailbox = opt_str_arg(params, "mailbox").unwrap_or_else(|| "INBOX".to_string());
-            let permanent = params.get("permanent").and_then(Value::as_bool).unwrap_or(false);
-            // Into the deleted-mail bin first (`handlers::deleted`), whole,
-            // unless the caller opts out (a purge of every copy, a cleanup
-            // rule over mail the vault already holds). A permanent delete
-            // that cannot be captured is refused: the bin would be its only
-            // copy. A message already gone from the server has nothing to keep.
-            let account_id = params.get("account").and_then(|a| a.get("id")).and_then(Value::as_str);
-            let binned = match account_id.filter(|_| params.get("bin").and_then(Value::as_bool).unwrap_or(true)) {
-                Some(account_id) => match crate::handlers::deleted::capture(state, account_id, &mailbox, uid, crate::handlers::deleted::Source::Imap { config: &account, permanent, priority: true }).await {
-                    Ok(binned) => binned,
-                    Err(e) if permanent => {
-                        tracing::error!("[delete_email] uid={} not deleted: could not keep a copy first: {}", uid, e);
-                        return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("E_BIN_CAPTURE: {e}")));
-                    }
-                    Err(e) => {
-                        warn!("[delete_email] uid={} deleted without a bin copy (it moves to Trash): {}", uid, e);
-                        None
-                    }
-                },
-                None => None,
+            let mode = match Mode::from_params(params) {
+                Ok(mode) => mode,
+                Err(e) => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, e)),
             };
-            // `run_uid_delete`, not `with_priority`: a pooled socket the peer
-            // closed while it sat idle fails this before the SELECT lands,
-            // and the frontend restores the row it had already taken out — a
-            // delete that reads as a message coming back from the dead. See
-            // the pool's own doc for why a uid-addressed delete is the one
-            // mutation safe to re-send. Capabilities are cached when a
-            // session is CREATED, so read them inside the closure, after
-            // checkout — exactly like imap_move_emails below.
-            //
-            // `pool_ref`/`acct` bound outside the closure (not `state`
-            // itself) to match `commands.rs`'s original capture set
-            // byte-for-byte: `run_uid_delete` wants `Fn`, not `FnOnce` (the
-            // dead-socket retry can call it twice), and `&ImapPool`/
-            // `&ImapConfig` are the exact `Copy` references the original
-            // shipped, not a structural guess.
-            let pool_ref: &ImapPool = &state.imap_pool;
-            let acct = &account;
-            let result = state
-                .imap_pool
-                .run_uid_delete(&account, true, |mut session| {
-                    let mailbox = mailbox.clone();
-                    async move {
-                        let has_uidplus = pool_ref.has_capability(acct, "UIDPLUS").await;
-                        let outcome = imap::delete_email(&mut session, &mailbox, uid, permanent, has_uidplus)
-                            .await
-                            .map_err(|e| format!("Failed to delete email: {}", e))?;
-                        Ok((outcome, session, Some(mailbox)))
-                    }
-                })
-                .await;
-            match result {
+            // Into the deleted-mail bin first (`handlers::deleted`), unless
+            // the caller opts out (a purge of every copy, a cleanup rule over
+            // mail the vault already holds) or names no account to keep it
+            // under. The sequence is the delete core's (`message_delete`).
+            let account_id = params.get("account").and_then(|a| a.get("id")).and_then(Value::as_str);
+            let bin = account_id.is_some() && params.get("bin").and_then(Value::as_bool).unwrap_or(true);
+            match delete_one(state, Provider::Imap(&account), account_id.unwrap_or_default(), &mailbox, uid, mode, bin).await {
                 // Where the message went, so the caller can offer an undo
                 // instead of a search: both null for a permanent delete.
                 // `binId` names its bin copy, for an undo the server cannot do.
-                Ok(outcome) => {
-                    let bin_id = binned.map(|(bin_id, _)| bin_id);
-                    if let Some(bin_id) = bin_id.clone() {
-                        crate::handlers::deleted::landed(state, bin_id, outcome.trash.clone(), outcome.trash_uid).await;
-                    }
-                    RpcResponse::success(
-                        id,
-                        json!({"success": true, "trash": outcome.trash, "trashUid": outcome.trash_uid, "binId": bin_id}),
-                    )
-                }
-                Err(e) => {
-                    tracing::error!("[delete_email] uid={} failed: {}", uid, e);
-                    // A permanent delete keeps its capture: the EXPUNGE may
-                    // have landed with its reply lost, and then the retry
-                    // finds nothing left to capture. The retry reuses this row.
-                    if let Some((bin_id, true)) = binned.filter(|_| !permanent) {
-                        crate::handlers::deleted::forget(state, bin_id).await;
-                    }
-                    RpcResponse::error(id, ipc::INTERNAL_ERROR, e)
-                }
+                Ok(out) => RpcResponse::success(id, json!({"success": true, "trash": out.trash, "trashUid": out.trash_uid, "binId": out.bin_id})),
+                Err(Refusal::BinCapture(e)) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e.wire()),
+                Err(Refusal::Server(e)) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
+                // Unreachable: no generation is checked outside the delete queue.
+                Err(Refusal::Renumbered) => RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.bulkIdentityChanged".to_string()),
             }
         }
 
@@ -864,16 +1034,17 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             // empty map on the first call of a process and takes the slow
             // COPY path.
             //
-            // Same `pool_ref`/`acct` binding as imap_delete_email above —
-            // `with_priority` is `FnOnce` here so it's not load-bearing for
-            // compilation, but kept for the identical capture shape.
+            // A dead pooled socket at the opening SELECT is asked again on a
+            // new connection (`run_retrying_unsent`); past it the MOVE, or a
+            // COPY that may have landed, is never re-sent.
             let pool_ref: &ImapPool = &state.imap_pool;
             let acct = &account;
-            let result = with_priority(&state.imap_pool, &account, |mut session| async move {
+            let (source_mailbox, target_mailbox, uids) = (&source_mailbox, &target_mailbox, &uids);
+            let result = state.imap_pool.run_retrying_unsent(&account, true, |mut session| async move {
                 let has_move = pool_ref.has_capability(acct, "MOVE").await;
                 let has_uidplus = pool_ref.has_capability(acct, "UIDPLUS").await;
-                let result = imap::move_uids(&mut session, &source_mailbox, &target_mailbox, &uids, has_move, has_uidplus).await?;
-                Ok((result, session, Some(source_mailbox)))
+                let result = imap::move_uids(&mut session, source_mailbox, target_mailbox, uids, has_move, has_uidplus).await?;
+                Ok((result, session, Some(source_mailbox.clone())))
             })
             .await;
             match result {
@@ -901,7 +1072,16 @@ mod tests {
     fn st(mail_dir_ok: bool) -> Arc<DaemonState> {
         let dir = std::env::temp_dir().join(format!("mv-imap-handler-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        DaemonState::for_test(dir.clone(), dir, mail_dir_ok)
+        let state = DaemonState::for_test(dir.clone(), dir, mail_dir_ok);
+        seed_test_accounts(&state);
+        state
+    }
+
+    fn seed_test_accounts(state: &Arc<DaemonState>) {
+        std::fs::write(state.app_dir.join("accounts.json"), r#"[{"id":"acc1"},{"id":"user@example.com"}]"#).unwrap();
+        state.account_lifecycle.seed(
+            &mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&state.app_dir)).unwrap(),
+        );
     }
 
     async fn call(s: &Arc<DaemonState>, method: &str, params: Value) -> RpcResponse {
@@ -954,6 +1134,23 @@ mod tests {
         assert_eq!(result["emails"].as_array().unwrap().len(), 3);
         assert_eq!(result["page"], json!(1));
         assert_eq!(result["limit"], json!(200));
+        assert_eq!(result["uidValidity"], json!(1));
+        assert_eq!(result["nativeIdentity"]["mailbox"], json!("INBOX"));
+        assert_eq!(result["nativeIdentity"]["originHash"].as_str().map(str::len), Some(64));
+    }
+
+    #[tokio::test]
+    async fn native_batch_uses_its_own_select_not_an_earlier_status() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+        let s = st(true);
+        let account = account_json(&server);
+        let status = call(&s, "imap_check_mailbox_status", json!({"account": account, "mailbox": "INBOX"})).await.result.unwrap();
+        assert_eq!(status["uidValidity"], 1);
+        server.mutate(|state| state.mailboxes[0].uid_validity = 42);
+        let batch = call(&s, "imap_get_emails", json!({"account": account, "mailbox": "INBOX"})).await.result.unwrap();
+        assert_eq!(batch["nativeIdentity"]["uidValidity"], 42);
+        assert_eq!(batch["uidValidity"], 42);
     }
 
     #[tokio::test]
@@ -1014,6 +1211,8 @@ mod tests {
         assert_eq!(result["total"], json!(3));
         let uids: Vec<u32> = result["emails"].as_array().unwrap().iter().map(|e| e["uid"].as_u64().unwrap() as u32).collect();
         assert_eq!(uids.len(), 2);
+        assert_eq!(result["uidValidity"], json!(1));
+        assert_eq!(result["nativeIdentity"]["uidValidity"], json!(1));
         assert!(uids.contains(&1) && uids.contains(&3));
     }
 
@@ -1076,6 +1275,44 @@ mod tests {
         std::fs::write(dir.join("frontend-settings.json"), json!({"mailvault-settings": {"state": state}}).to_string()).unwrap();
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_prepared_body_cannot_recreate_retired_new_mailbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = DaemonState::for_test(dir.path().join("vault"), dir.path().to_path_buf(), true);
+        std::fs::write(dir.path().join("accounts.json"), r#"[{"id":"a"},{"id":"b"}]"#).unwrap();
+        state.account_lifecycle.seed(
+            &mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(dir.path())).unwrap(),
+        );
+        write_settings(dir.path(), json!({"fetchMode": "hoarder"}));
+
+        let (entered_rx, release_tx) = PREPARED_CACHE_GATES.hold(state.app_dir.clone());
+        let held = Arc::clone(&state);
+        let old_stamp = state.account_lifecycle.capture("a").unwrap();
+        let old = tokio::spawn(async move {
+            auto_cache(&held, old_stamp, "new-folder".into(), 7,
+                b"From: a@example.test\r\nSubject: Old\r\n\r\nOld body".to_vec(), None, true).await
+        });
+        entered_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("real prepare_store finished");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["a".to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, "a").unwrap();
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + std::time::Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        let a_tree = state.data_dir.join("Maildir").join("a");
+        let _ = std::fs::remove_dir_all(&a_tree);
+        release_tx.send(()).unwrap();
+        let cached = old.await.unwrap();
+        let a_recreated = a_tree.exists();
+        let b_cached = auto_cache(&state, state.account_lifecycle.capture("b").unwrap(), "INBOX".into(), 1,
+            b"From: b@example.test\r\nSubject: B\r\n\r\nB body".to_vec(), None, true).await.unwrap();
+        let b_exists = state.data_dir.join("Maildir").join("b").join("INBOX").join("cur").exists();
+        assert!(!a_recreated, "old prepared body recreated retired account tree; cached={cached:?}, B cached={b_cached}, B exists={b_exists}");
+        assert!(cached.is_err(), "revoked body must be refused, not reported cached");
+        assert!(b_cached && b_exists, "independent B cache must still work");
+    }
+
     #[tokio::test]
     async fn get_email_light_auto_caches_to_the_vault_and_nudges_the_index() {
         plaintext();
@@ -1083,7 +1320,9 @@ mod tests {
         let (tmp, s) = {
             let dir = std::env::temp_dir().join(format!("mv-imap-light-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
-            (dir.clone(), DaemonState::for_test(dir.clone(), dir, true))
+            let state = DaemonState::for_test(dir.clone(), dir.clone(), true);
+            seed_test_accounts(&state);
+            (dir, state)
         };
         // The synthetic message is dated 2026-01-01: a mode that keeps every
         // body, so this test does not start failing as the calendar moves.
@@ -1120,7 +1359,9 @@ mod tests {
     fn light_state() -> (std::path::PathBuf, Arc<DaemonState>) {
         let dir = std::env::temp_dir().join(format!("mv-imap-mode-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        (dir.clone(), DaemonState::for_test(dir.clone(), dir, true))
+        let state = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        seed_test_accounts(&state);
+        (dir, state)
     }
 
     fn cached_files(dir: &std::path::Path) -> Vec<String> {
@@ -1290,7 +1531,7 @@ mod tests {
         }))
         .unwrap();
 
-        cache_arrivals(&s, &account, "INBOX", &[1, 2]).await;
+        cache_arrivals(&s, s.account_lifecycle.capture(&account.id).unwrap(), &account, "INBOX", &[1, 2]).await;
 
         assert_eq!(cached_files(&dir).len(), 2, "both arrivals were downloaded and kept");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1449,6 +1690,91 @@ mod tests {
         assert_eq!(server.connection_count(), 2, "expected exactly one retry (two connections)");
     }
 
+    /// The verb of a logged command line (`A3 UID STORE ...` -> `UID STORE`).
+    fn verbs(server: &MockImap, verb: &str) -> Vec<String> {
+        server.commands().into_iter().filter(|c| c.to_uppercase().contains(&format!(" {verb} "))).collect()
+    }
+
+    fn seen_on(server: &MockImap, uid: u32) -> bool {
+        server.state().find("INBOX").unwrap().by_uid(uid).unwrap().has_flag("\\Seen")
+    }
+
+    #[tokio::test]
+    async fn set_flags_batch_selects_once_and_stores_every_uid_in_one_command() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let s = st(true);
+
+        let resp = call(
+            &s,
+            "imap_set_flags_batch",
+            json!({"account": account_json(&server), "mailbox": "INBOX", "uids": [1, 2, 3], "flags": ["\\Seen"], "action": "add"}),
+        )
+        .await;
+        let result = resp.result.unwrap_or_else(|| panic!("success: {:?}", resp.error.map(|e| e.message)));
+        assert_eq!(result["success"], json!(true));
+        assert_eq!(result["written"], json!(["\\Seen"]));
+        assert_eq!(result["done"], json!([1, 2, 3]));
+        assert_eq!(result["skipped"], json!([]));
+        assert_eq!(verbs(&server, "SELECT").len(), 1, "one SELECT: {:?}", server.commands());
+        let stores = verbs(&server, "STORE");
+        assert_eq!(stores.len(), 1, "one UID STORE: {stores:?}");
+        assert!(stores[0].contains("UID STORE 1:3 +FLAGS.SILENT"), "{stores:?}");
+        assert!((1..=3).all(|uid| seen_on(&server, uid)), "every uid carries \\Seen on the server");
+
+        let resp = call(
+            &s,
+            "imap_set_flags_batch",
+            json!({"account": account_json(&server), "mailbox": "INBOX", "uids": [1, 3], "flags": ["\\Seen"], "action": "remove"}),
+        )
+        .await;
+        assert_eq!(resp.result.expect("success")["done"], json!([1, 3]));
+        assert!(!seen_on(&server, 1) && seen_on(&server, 2) && !seen_on(&server, 3));
+    }
+
+    #[tokio::test]
+    async fn set_flags_batch_never_sends_an_import_range_uid() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let s = st(true);
+        let import = 0xC000_0001u32;
+
+        let resp = call(
+            &s,
+            "imap_set_flags_batch",
+            json!({"account": account_json(&server), "mailbox": "INBOX", "uids": [1, import, 3], "flags": ["\\Flagged"], "action": "add"}),
+        )
+        .await;
+        let result = resp.result.unwrap_or_else(|| panic!("success: {:?}", resp.error.map(|e| e.message)));
+        assert_eq!(result["done"], json!([1, 3]));
+        assert_eq!(result["skipped"], json!([import]));
+        let stores = verbs(&server, "STORE");
+        assert_eq!(stores.len(), 1, "{stores:?}");
+        assert!(stores[0].contains("UID STORE 1,3 "), "{stores:?}");
+        assert!(!stores[0].contains(&import.to_string()), "the import uid reached the server: {stores:?}");
+    }
+
+    #[tokio::test]
+    async fn set_flags_batch_of_only_import_uids_never_connects() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let s = st(true);
+        let uids = [0xC000_0001u32, 0xC000_0002];
+
+        let resp = call(
+            &s,
+            "imap_set_flags_batch",
+            json!({"account": account_json(&server), "mailbox": "INBOX", "uids": uids, "flags": ["\\Seen"], "action": "add"}),
+        )
+        .await;
+        let result = resp.result.unwrap_or_else(|| panic!("success: {:?}", resp.error.map(|e| e.message)));
+        assert_eq!(result["success"], json!(true));
+        assert_eq!(result["done"], json!([]));
+        assert_eq!(result["skipped"], json!(uids));
+        assert_eq!(server.connection_count(), 0, "no connection for a batch with nothing to send");
+        assert!(server.commands().is_empty(), "{:?}", server.commands());
+    }
+
     #[tokio::test]
     async fn set_flags_adds_a_flag_and_reports_what_was_written() {
         plaintext();
@@ -1475,7 +1801,7 @@ mod tests {
         let resp = call(
             &s,
             "imap_delete_email",
-            json!({"account": account_json(&server), "uid": 1, "mailbox": "INBOX", "permanent": true}),
+            json!({"account": account_json(&server), "uid": 1, "mailbox": "INBOX", "mode": "permanent"}),
         )
         .await;
         let result = resp.result.expect("success");
@@ -1601,5 +1927,98 @@ mod tests {
     async fn another_domains_method_is_not_routed_here() {
         let s = st(true);
         assert!(route(&s, "sync.now", &json!({}), json!(1)).await.is_none());
+    }
+
+    /// A JMAP account's arrivals (its push, Task 9c): the body by blob
+    /// download, by the INBOX ledger's uid, kept when the mode keeps it. On
+    /// Demand downloads nothing. No IMAP is dialled.
+    #[tokio::test]
+    async fn jmap_cache_arrivals_downloads_the_new_body_when_the_mode_keeps_it() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (dir, s) = light_state();
+        let ledger = crate::jmap_sessions::jmap_ledger_path(&dir, "acc1", "INBOX");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        std::fs::write(&ledger, br#"{"1":"e1","2":"e2"}"#).unwrap();
+        let account: crate::sync_engine::SyncAccount = serde_json::from_value(json!({
+            "id": "acc1", "email": "alice@example.test", "imapConfig": support::account_json(&m, port),
+        }))
+        .unwrap();
+        let downloads = || m.requests().iter().filter(|r| r.path.starts_with("/jmap/download/")).count();
+
+        write_settings(&dir, json!({"fetchMode": "onDemand"}));
+        cache_arrivals(&s, s.account_lifecycle.capture(&account.id).unwrap(), &account, "INBOX", &[2]).await;
+        assert_eq!(downloads(), 0, "On Demand fetches no body");
+        assert!(cached_files(&dir).is_empty());
+
+        write_settings(&dir, json!({"fetchMode": "hoarder"}));
+        cache_arrivals(&s, s.account_lifecycle.capture(&account.id).unwrap(), &account, "INBOX", &[2]).await;
+        assert_eq!(downloads(), 1);
+        let files = cached_files(&dir);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(mailvault_core::maildir::vault_filename_uid(&files[0]), Some(2), "kept under the ledger uid: {files:?}");
+        let kept = std::fs::read(dir.join("Maildir").join("acc1").join("INBOX").join("cur").join(&files[0])).unwrap();
+        assert_eq!(kept, support::raw("e2", "two").as_bytes());
+        assert!(trap.accept().is_err(), "no IMAP dial");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Several arrivals in one slice (a push sync's): each body is kept under
+    /// its own ledger uid, with the ledger read and the emails read back once
+    /// for the slice, then one blob download per message.
+    #[tokio::test]
+    async fn jmap_cache_arrivals_reads_the_slice_once_and_downloads_each_body() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (dir, s) = light_state();
+        let ledger = crate::jmap_sessions::jmap_ledger_path(&dir, "acc1", "INBOX");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        std::fs::write(&ledger, br#"{"1":"e1","2":"e2"}"#).unwrap();
+        let account: crate::sync_engine::SyncAccount = serde_json::from_value(json!({
+            "id": "acc1", "email": "alice@example.test", "imapConfig": support::account_json(&m, port),
+        }))
+        .unwrap();
+        write_settings(&dir, json!({"fetchMode": "hoarder"}));
+
+        // uid 7 was never issued: left out, not an error.
+        cache_arrivals(&s, s.account_lifecycle.capture(&account.id).unwrap(), &account, "INBOX", &[1, 2, 7]).await;
+
+        let mut uids: Vec<u32> = cached_files(&dir).iter().filter_map(|f| mailvault_core::maildir::vault_filename_uid(f)).collect();
+        uids.sort();
+        assert_eq!(uids, vec![1, 2]);
+        assert_eq!(m.requests().iter().filter(|r| r.path.starts_with("/jmap/download/")).count(), 2);
+        assert_eq!(m.count_calls("Email/get"), 1, "one read-back for the slice");
+        assert!(trap.accept().is_err(), "no IMAP dial");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Plan A Task 14: a push arrival kept in a JMAP-format vault is a record
+    /// carrying the server's ids.
+    #[tokio::test]
+    async fn jmap_cache_arrivals_records_server_ids_in_a_jmap_vault() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (_trap, port) = support::imap_trap();
+        let (dir, s) = light_state();
+        mailvault_core::message_store::set_vault_format(&dir, mailvault_core::message_store::Format::Jmap).unwrap();
+        let ledger = crate::jmap_sessions::jmap_ledger_path(&dir, "acc1", "INBOX");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        std::fs::write(&ledger, br#"{"1":"e1","2":"e2"}"#).unwrap();
+        let account: crate::sync_engine::SyncAccount = serde_json::from_value(json!({
+            "id": "acc1", "email": "alice@example.test", "imapConfig": support::account_json(&m, port),
+        }))
+        .unwrap();
+        write_settings(&dir, json!({"fetchMode": "hoarder"}));
+
+        cache_arrivals(&s, s.account_lifecycle.capture(&account.id).unwrap(), &account, "INBOX", &[2]).await;
+
+        let record = mailvault_core::message_store::mailbox_dir(&dir, "acc1", "INBOX").join("jmap").join("2.json");
+        let rec: Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        assert_eq!((rec["server"]["emailId"].clone(), rec["server"]["threadId"].clone()), (json!("e2"), json!("Te2")));
+        assert_eq!(rec["email"]["threadId"], json!("Te2"));
+        assert!(cached_files(&dir).is_empty(), "no Maildir file in a JMAP vault");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

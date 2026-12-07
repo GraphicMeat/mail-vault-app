@@ -97,6 +97,7 @@ vi.mock('../../safeStorage', () => ({
 vi.mock('../../transport', () => ({ send: vi.fn().mockResolvedValue(undefined) }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { applyServerRemoval } = await import('../messageMutations.js');
 
 const ACCOUNT = { id: 'acct1', email: 'luke@mock.test' };
@@ -229,14 +230,14 @@ describe('applyServerRemoval: a merged Sent copy is another message', () => {
     expect(useMailStore.getState().sentEmails).toEqual([sentCopy]);
   });
 
-  it('leaves the Sent copy alone on the refreshing path too', async () => {
+  it('leaves the Sent copy alone, and the list is not reloaded', async () => {
     const loadEmails = vi.fn();
     useMailStore.setState({ emails: [inboxRow], sentEmails: [sentCopy], totalEmails: 1, loadEmails });
 
     await applyServerRemoval(34, { accountId: ACCOUNT.id, mailbox: 'INBOX', clearSelection: false });
 
     expect(useMailStore.getState().sentEmails).toEqual([sentCopy]);
-    expect(loadEmails).toHaveBeenCalledTimes(1);
+    expect(loadEmails).not.toHaveBeenCalled();
   });
 
 });

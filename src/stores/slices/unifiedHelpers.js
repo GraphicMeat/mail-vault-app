@@ -1,6 +1,6 @@
 import { t } from '../../i18n/index.js';
 import { normalizeMessageId } from '../../utils/emailParser.js';
-import { isLocalMailbox } from '../../services/workflows/mailboxTree.js';
+import { isLocalMailbox } from '../../utils/localMailbox.js';
 import { ownAddresses } from '../../utils/ownAddresses.js';
 // ── Shared helpers used across multiple mail store slices ──
 
@@ -114,10 +114,13 @@ export function requireUnifiedContext(key, state) {
 // under this header). Unknown location returns null — no body beats wrong body.
 export function resolveEmailLocation(email, state) {
   if (!email || !state) return null;
-  const accountId = email._accountId || email._srcAccountId || state.activeAccountId;
+  // The row's own identity first. The daemon stamps `accountId`/`mailbox` and
+  // their `_` mirrors alike; the mirrors are read first because the app
+  // rewrites them when it moves or re-places a row (`{ ...row, _mailbox }`).
+  const accountId = email._accountId || email.accountId || email._srcAccountId || state.activeAccountId;
   if (!accountId) return null;
 
-  let mailbox = email._mailbox;
+  let mailbox = email._mailbox || email.mailbox;
   // Only the active account's folder paths are known from view state; a foreign
   // account's untagged message stays unresolved rather than guessing 'INBOX'.
   if (!mailbox && accountId === state.activeAccountId) {
@@ -351,6 +354,44 @@ export function spansMailboxes(state) {
   return state?.activeMailbox === 'UNIFIED' || !!state?.mailboxScope;
 }
 
+// ── Row identity at the store boundary ────────────────────────────────────
+// Every row the daemon returns names its message (`accountId`, `mailbox`,
+// `uid`, `messageId`, and `nativeIdentity` or `localIdentity`). A row from an
+// older daemon, or a cache written before that, may not: a loader that knows
+// which folder it read stamps the missing names from that context here, so no
+// row reaches a store without them. A row that cannot be placed (no uid, no
+// account, no real folder) is dropped, loudly: a row without identity is a
+// refused delete waiting to happen.
+export function ensureIdentity(rows, accountId, mailbox) {
+  if (!Array.isArray(rows)) return rows;
+  const out = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    // The row's own names win (mirrors first, as everywhere); the loader's
+    // folder only fills what is missing.
+    const account = row._accountId || row.accountId || accountId;
+    const folder = row._mailbox || row.mailbox || mailbox;
+    if (!account || !folder || folder === 'UNIFIED' || row.uid == null) {
+      console.warn('[row-identity] dropped a row that names no message', { uid: row.uid, accountId: account, mailbox: folder });
+      continue;
+    }
+    const hasMessageId = Object.hasOwn(row, 'messageId') && row.messageId !== undefined;
+    if (row.accountId === account && row.mailbox === folder && row._accountId === account && row._mailbox === folder && hasMessageId) {
+      out.push(row);
+      continue;
+    }
+    out.push({
+      ...row,
+      accountId: account,
+      mailbox: folder,
+      _accountId: account,
+      _mailbox: folder,
+      messageId: hasMessageId ? row.messageId : (row.message_id ?? null),
+    });
+  }
+  return out;
+}
+
 // ── Selection key helpers ──────────────────────────────────────────────────
 // A key has to name a message, and a uid names one only inside one mailbox of
 // one account. `accountId:uid` was not enough: the unified list merges each
@@ -362,8 +403,10 @@ export function spansMailboxes(state) {
 // reading the accountId from the left and the uid from the right leaves the
 // whole middle to the mailbox — which may itself contain a colon.
 export function _selKey(email) {
-  if (!email._accountId) return `${email.uid}`;
-  return `${email._accountId}:${email._mailbox ?? ''}:${email.uid}`;
+  // Mirrors first, as `resolveEmailLocation` reads them.
+  const accountId = email._accountId || email.accountId;
+  if (!accountId) return `${email.uid}`;
+  return `${accountId}:${email._mailbox || email.mailbox || ''}:${email.uid}`;
 }
 
 export function _parseSelKey(key) {
@@ -383,33 +426,26 @@ export function _parseSelKey(key) {
 }
 
 // ── The OPEN message ───────────────────────────────────────────────────────
-// `selectedEmailId` names one row. In a single-folder list a uid does that; in
-// a list spanning mailboxes it does not, so the id is the full key there. Every
-// reader has to ask the same question, or one of them silently never matches —
+// `selectedEmailId` names one row, by the same full key in every list. Every
+// reader has to ask the same question, or one of them silently never matches,
 // which is how j/k navigation came to do nothing in the unified inbox while the
 // row highlight worked fine.
-export function rowKey(email, spans) {
-  return spans ? _selKey(email) : email.uid;
+export function rowKey(email, spans) { // eslint-disable-line no-unused-vars
+  // One shape in every list: a row that names its account (every row does,
+  // since the store boundary stamps them) is keyed by account, folder and uid.
+  return _selKey(email);
 }
 
 // ── The selection key ──────────────────────────────────────────────────────
-// What the checkbox writes and every bulk workflow reads back. A list spanning
-// mailboxes keys by account, folder and uid. A single folder's list keys by
-// bare uid — except for a row it merged in from ANOTHER folder (a Sent copy in
-// the INBOX list, which carries `_fromSentFolder` / `_mailbox`), which gets
-// the full key: INBOX's own message under that number is a different message,
-// and a bare uid cannot say which of the two was ticked. A map keyed by bare
-// uid let the Sent copy win that collision, and a delete aimed at the folder's
-// own message deleted the Sent one.
+// What the checkbox writes and every bulk workflow reads back: account, folder
+// and uid, in every list. A bare uid named no folder: a Sent copy merged into
+// the INBOX list collided with INBOX's own message under that number, and a
+// selection keyed by it snapshotted no identity, so Delete everywhere was
+// refused. Only a row that cannot be placed at all falls back to its uid.
 export function selectionKey(email, state) {
   const loc = resolveEmailLocation(email, state);
-  if (spansMailboxes(state)) {
-    if (loc) return _selKey({ _accountId: loc.accountId, _mailbox: loc.mailbox, uid: email.uid });
-    return email._accountId ? _selKey(email) : email.uid;
-  }
-  if (!loc) return email._accountId ? _selKey(email) : email.uid;
-  if (loc.accountId === state.activeAccountId && loc.mailbox === state.activeMailbox) return email.uid;
-  return _selKey({ _accountId: loc.accountId, _mailbox: loc.mailbox, uid: email.uid });
+  if (loc) return _selKey({ _accountId: loc.accountId, _mailbox: loc.mailbox, uid: email.uid });
+  return _selKey(email);
 }
 
 /**
@@ -433,106 +469,83 @@ export function readerClearOnNavigation(prev, accountId, mailbox) {
     selectedEmail: null,
     selectedEmailSource: null,
     selectedThread: null,
-    selectedEmailIds: new Set(),
+    followReply: null,
+    selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
   };
 }
 
-/**
- * The open thread minus one message, as a store update. Null when no thread is
- * open or it does not hold the message; the reader's clear-set when the message
- * was the thread's last.
- *
- * `selectedThread` is a snapshot of buildThreads' output that nothing
- * re-derives, so a delete that only filtered `emails` left a ghost row in the
- * reader — or, when the deleted message was the newest (the one selectedEmailId
- * names), closed the whole thread over a single message. selectedEmailId moves
- * to the surviving newest message, the same way selectThread points it at
- * lastEmail, so the list row stays drawn as open.
- */
-export function pruneSelectedThread(state, isRemoved) {
-  const thread = state.selectedThread;
-  if (!thread?.emails?.some(isRemoved)) return null;
-  const emails = thread.emails.filter(e => !isRemoved(e));
-  if (emails.length === 0) {
-    return { selectedThread: null, selectedEmailId: null, selectedEmail: null, selectedEmailSource: null };
-  }
-  const lastEmail = emails.reduce((a, b) => (new Date(b.date) > new Date(a.date) ? b : a));
-  // ponytail: participants/unreadCount/dateRange stay as built — the reader
-  // draws subject, messageCount and emails; the list rebuilds its own threads.
-  return {
-    selectedThread: { ...thread, emails, lastEmail, messageCount: emails.length },
-    selectedEmailId: selectionKey(lastEmail, state),
-  };
-}
-
-/** A thread member's identity for comparison. A thread merges INBOX with Sent
- *  and the two share uids, so the folder is part of it. */
-const memberKey = (e) => `${e._accountId || ''}\0${e._mailbox || ''}\0${e.uid}`;
-const memberKeys = (emails) => (emails || []).map(memberKey).join(',');
-
-/**
- * The open thread, re-read from the thread map the list has just built. Null
- * when there is nothing to change.
- *
- * pruneSelectedThread covers messages LEAVING the snapshot. Nothing covered one
- * arriving, so the reply you had just sent — and any message a sync brought in
- * — never joined the thread you were reading; only closing and reopening the
- * row showed it. The list already rebuilds its threads whenever the message
- * pool moves, so the open thread is re-read from that same map rather than
- * threading a second time here.
- *
- * Matched by threadId, then by any member the snapshot still shares with it: an
- * arriving message can bridge two conversations, which renames the thread it
- * lands in. A thread the map does not hold at all (search, another folder) is
- * left standing — absence there is not evidence the conversation shrank.
- */
-export function refreshSelectedThread(state, threads) {
-  const open = state.selectedThread;
-  if (!open || !threads?.size) return null;
-  let fresh = threads.get(open.threadId);
-  if (!fresh) {
-    const wanted = new Set((open.emails || []).map(memberKey));
-    for (const thread of threads.values()) {
-      if (thread.emails.some(e => wanted.has(memberKey(e)))) { fresh = thread; break; }
-    }
-  }
-  // Same members = same reader. buildThreads runs on every list change and
-  // hands back fresh objects each time; swapping one in for an identical one
-  // only re-renders the pane and re-keys its body loader.
-  if (!fresh || fresh === open || memberKeys(fresh.emails) === memberKeys(open.emails)) return null;
-  return { selectedThread: fresh };
-}
+/** A row's time as the list sorts by it (`_ts`, newest first). */
+const listTime = e => e?._ts ?? (new Date(e?.date || e?.internalDate || 0).getTime() || 0);
 
 /**
  * The row `delta` places from the open one, clamped to the ends.
  *
- * An open message that is not in `rows` starts navigation at the top, which is
- * what the caller did before and is right: the unread filter can hide the row
- * you are reading.
+ * The open message can be missing from `rows` while it stays in the reader:
+ * the view builder adds a word with "hide view mail" on and the list drops it.
+ * Then `openEmail` is placed by date among the rows (newest first, like the
+ * list) and the step counts from that gap: j goes to the next older row, k to
+ * the next newer one. With no open email, or no date to place it by, it
+ * starts at the top.
  */
-export function stepThroughList(rows, currentId, spans, delta) {
+export function stepThroughList(rows, currentId, keyOf, delta, openEmail = null) {
   if (!rows?.length) return null;
-  const idx = rows.findIndex(e => rowKey(e, spans) === currentId);
-  if (idx === -1) return rows[0];
-  return rows[Math.min(Math.max(idx + delta, 0), rows.length - 1)] ?? null;
+  const clamp = i => rows[Math.min(Math.max(i, 0), rows.length - 1)] ?? null;
+  // `keyOf` is the caller's selectionKey; a stamped row keys the same by rowKey.
+  const key = typeof keyOf === 'function' ? keyOf : rowKey;
+  const idx = rows.findIndex(e => key(e) === currentId);
+  if (idx !== -1) return clamp(idx + delta);
+  const at = openEmail ? listTime(openEmail) : 0;
+  if (!at) return rows[0];
+  // The gap: every row before it is as new as the open one, or newer.
+  let gap = rows.findIndex(e => listTime(e) < at);
+  if (gap === -1) gap = rows.length;
+  return clamp(delta > 0 ? gap + delta - 1 : gap + delta);
 }
 
 /**
  * The row a delete should leave open, when the setting asks for one.
  *
  * Read BEFORE the rows are removed — the open row is what places the cursor,
- * and once it is gone there is nothing to count from. The row after it wins;
- * the row before it is the fallback when the deleted one was last. Rows the
- * same delete is taking are skipped, which is what makes a multi-row delete
- * land on a survivor rather than on the next tombstone.
+ * and once it is gone there is nothing to count from. The neighbour in the
+ * chosen direction wins (below, or above with `backward`); the other side is
+ * the fallback when the deleted one was at that end. Rows the same delete is
+ * taking are skipped, which is what makes a multi-row delete land on a
+ * survivor rather than on the next tombstone.
+ *
+ * `prefer` are wishes (unread, same account), most important first. A row
+ * every wish holds for wins, on either side; with none, the last wish is
+ * given up, then the one before it. A wish never closes the reader: with
+ * every wish given up the answer is the plain neighbour.
  */
-export function nextAfterRemoval(rows, isOpenRow, isRemoved) {
+export function nextAfterRemoval(rows, isOpenRow, isRemoved, { backward = false, prefer = [] } = {}) {
   const idx = (rows || []).findIndex(isOpenRow);
   if (idx === -1) return null;
-  for (let i = idx + 1; i < rows.length; i++) if (!isRemoved(rows[i])) return rows[i];
-  for (let i = idx - 1; i >= 0; i--) if (!isRemoved(rows[i])) return rows[i];
+  const below = rows.slice(idx + 1);
+  const above = rows.slice(0, idx).reverse();
+  const left = (backward ? [...above, ...below] : [...below, ...above]).filter(e => !isRemoved(e));
+  for (let kept = prefer.length; kept >= 0; kept--) {
+    const wishes = prefer.slice(0, kept);
+    const found = left.find(e => wishes.every(wish => wish(e)));
+    if (found) return found;
+  }
   return null;
 }
+
+/**
+ * settings.behavior.afterDeleting as a rule: null for "select nothing" (and
+ * for a value this build does not know, e.g. from a newer settings file).
+ */
+const AFTER_DELETE_RULES = {
+  next: { backward: false, unread: false },
+  previous: { backward: true, unread: false },
+  nextUnread: { backward: false, unread: true },
+  previousUnread: { backward: true, unread: true },
+};
+export const AFTER_DELETE_MODES = ['none', ...Object.keys(AFTER_DELETE_RULES)];
+export const afterDeleteRule = (mode) => (Object.hasOwn(AFTER_DELETE_RULES, mode) ? { ...AFTER_DELETE_RULES[mode] } : null);
+
+/** The view a list belongs to: account, folder, branch scope, unified folder. */
+export const viewId = (s) => [s.activeAccountId, s.activeMailbox, s.mailboxScope?.root ?? '', s.unifiedFolder ?? '', s.unifiedGroup ?? ''].join('|');
 
 // ── Unified folder resolution ──────────────────────────────────────────────
 // Maps canonical folder IDs to IMAP specialUse flags for cross-provider resolution
@@ -569,28 +582,18 @@ export function _resolveMailboxPath(accountMailboxes, folderId) {
   return findBox(accountMailboxes, byRole) || findBox(accountMailboxes, byName) || folderId;
 }
 
-// ── Vault directory names ──────────────────────────────────────────────────
-// `maildir_cur_path` (src-tauri/src/main.rs) stores a mailbox under a name with
-// every char outside [alphanumeric . - _] replaced by '_'. That mapping is
-// many-to-one — "Projekt Nystart" and "Projekt_Nystart" share a directory — so
-// a directory name read back off disk is NOT a server mailbox path. SELECTing
-// it fails, or worse lands somewhere else. Recover the real path by sanitising
-// the mailbox paths the server told us about and matching.
-// Rust's `char::is_alphanumeric` is Unicode-aware, so this regex must be too:
-// an "Entwürfe" folder is not stored as "Entw_rfe".
-// On Windows, `vault_dir_name` (src-core/src/search_index/text.rs) additionally
-// suffixes Win32-reserved names — mirrored here by `avoidReserved`, gated on
-// the same platform check `vaultDirName` uses. The two sides agree everywhere,
-// not just on unix; the shared fixture (`vaultDirNameParity.test.js`) holds
-// the unix names, and both tests add `avoidReserved` to them on Windows.
-const VAULT_UNSAFE_RE = /[^\p{Alphabetic}\p{N}.\-_]/gu;
+// ── Win32 reserved names ───────────────────────────────────────────────────
+// The vault's directory names, and the reverse mapping from a directory back
+// to the server mailbox, are the daemon's (`vault_dir_name` and
+// `policy.vault_mailboxes`, src-core/src/search_index/text.rs). What stays
+// here is the file-name step attachment saves share with it.
 
 const RESERVED_DEVICES = new Set(['CON', 'PRN', 'AUX', 'NUL']);
 
-// Win32 reserved device names, and names Win32 silently rewrites — pure port
-// of `avoid_reserved` in src-core/src/search_index/text.rs. Kept standalone
-// (not folded into `vaultDirName`) so it can be unit-tested on any platform
-// without mocking `navigator`.
+// Win32 reserved device names, and names Win32 silently rewrites: pure port
+// of `avoid_reserved` in src-core/src/search_index/text.rs, for an attachment
+// file name (src/services/attachmentUtils.js). Kept standalone so it can be
+// unit-tested on any platform without mocking `navigator`.
 export function avoidReserved(name) {
   const dot = name.indexOf('.');
   const stem = dot === -1 ? name : name.slice(0, dot);
@@ -617,30 +620,10 @@ export function isWindowsPlatform() {
     && (navigator.platform?.startsWith('Win') || navigator.userAgent?.includes('Windows'));
 }
 
-export function vaultDirName(mailbox) {
-  let safe = String(mailbox ?? '').replace(VAULT_UNSAFE_RE, '_');
-  // `.` and `..` would name the account dir or climb out of it.
-  if (safe === '.' || safe === '..') safe = safe.replace(/\./g, '_');
-  return isWindowsPlatform() ? avoidReserved(safe) : safe;
-}
-
 export function flattenMailboxes(mailboxes, out = []) {
   for (const box of mailboxes || []) {
     if (box?.path) out.push(box);
     if (box?.children?.length) flattenMailboxes(box.children, out);
   }
   return out;
-}
-
-// dir name → the server mailbox path that produced it. Unknown dirs come back
-// as themselves: a stale vault folder for a mailbox the server no longer lists
-// still has readable mail in it, and reading is all this name is used for.
-// Ambiguity resolves to the first match, which is the only honest option — the
-// sanitiser threw the distinguishing character away.
-export function mailboxPathFromVaultDir(dir, mailboxes) {
-  if (!dir) return dir;
-  for (const box of flattenMailboxes(mailboxes)) {
-    if (vaultDirName(box.path) === dir) return box.path;
-  }
-  return dir;
 }

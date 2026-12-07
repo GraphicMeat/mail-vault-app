@@ -12,6 +12,7 @@ const ACCOUNT_IDS = [
   '7f7d5d80-4bd3-4f67-9a1a-1d1c00100002',
   '7f7d5d80-4bd3-4f67-9a1a-1d1c00100003',
 ];
+import { prepareDemoCompose, checkDemoCompose } from './composePrep.js';
 import { buildEnrichmentMessages } from './enrichmentFixtures.js';
 
 const clone = value => typeof structuredClone === 'function'
@@ -28,6 +29,11 @@ const serializeMessage = message => {
 };
 
 const key = (accountId, mailbox, uid) => `${accountId}|${mailbox}|${uid}`;
+// The daemon's rule for a delete (message_delete.rs, core actions/policy.rs):
+// `auto` moves a message to Trash from any folder but Trash, and removes one
+// in Trash for good. No mode at all is a move to Trash, as in the daemon.
+const demoDeleteGoesToTrash = (mode, mailbox) => (mode ?? 'trash') === 'trash'
+  || (mode === 'auto' && mailbox !== 'Trash');
 
 class DemoUnsupportedError extends Error {
   constructor(command) {
@@ -295,6 +301,11 @@ function seedMessages(sessionNow) {
   return [...hero, ...generated];
 }
 
+/** A demo row as an Insights snapshot's HeaderCopy. */
+function insightsCopy(row) {
+  return { ...header(row), source: row.vaultPresent ? 'vault' : 'server-cache', origin: row._origin, receivedAt: row.date, sentAt: row.mailbox === 'Sent' ? row.date : null, messageDate: row.date, dateEvidence: { received: 'header', sent: row.mailbox === 'Sent' ? 'header' : 'none' }, serverDeleted: !row.serverPresent, serverAbsent: !row.serverPresent, localMailbox: row.mailbox };
+}
+
 function header(message) {
   const { rawSource, rawSourceBase64, html: bodyHtml, text, ...rest } = message;
   return { ...clone(rest), html: bodyHtml, text, flags: [...message.flags], from: clone(message.from), to: clone(message.to), cc: [], bcc: [], attachments: message.attachments?.map(({ content, ...attachment }) => attachment) || [] };
@@ -325,8 +336,8 @@ const reviveMessage = stored => {
   return row;
 };
 
-export function createDemoBackend({ initialSettings = {} } = {}) {
-  const sessionNow = Date.now();
+export function createDemoBackend({ initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
+  const sessionNow = now();
   let messages = seedMessages(sessionNow);
   let mailboxList = clone(MAILBOXES);
   const accountMailboxAdds = new Map();
@@ -338,10 +349,60 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
   // run of the daemon job, for this session only (never saved or restored).
   const uploads = new Map();
   let uploadSeq = 0;
+  const folderMoves = new Map();
+  let folderMoveSeq = 0;
   let settings = clone(initialSettings);
+  let settingsVersion = 0;
+  let backupRevision = 0;
+  const backupRequests = {};
+  const backupOutcomes = [];
+  const backupView = () => ({ accessIncarnation: 'demo-backup', owner: 'daemon', automaticOwner: 'daemon', ready: true, version: settingsVersion, revision: backupRevision, config: clone(settings['mailvault-settings']?.state || {}), queue: [], active: null, pendingAccess: [], requests: clone(backupRequests), lastOutcomes: clone(backupOutcomes), nextEligibleTimes: {} });
   const listeners = new Map();
   const journal = [];
-  let pendingOperation = null;
+  // Startup recovery fixtures are separate from the legacy write API.
+  // The browser still has no native provider or persisted identity authority.
+  let pendingOperation = clone(initialPendingOperation);
+  let activeBulk = null;
+  const bulkAdmissions = new Map();
+  let bulkAttemptSeq = 0;
+  const bulkPendingSnapshot = () => {
+    const p = pendingOperation;
+    if (!p) return null;
+    if (typeof p !== 'object' || Array.isArray(p)) throw new Error('errors.bulkPendingInvalid');
+    if ('schemaVersion' in p && p.schemaVersion !== 1) throw new Error('errors.bulkPendingVersion');
+    if (typeof p.id !== 'string' || !p.id || !['archive', 'delete', 'archive_and_delete', 'archive_backup_delete', 'delete_everywhere'].includes(p.type)
+      || !Array.isArray(p.totalUids) || !Array.isArray(p.completedUids) || typeof p.status !== 'string'
+      ) throw new Error('errors.bulkPendingInvalid');
+    if (p.schemaVersion === 1) {
+      const intent = p.intent;
+      const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+      const optionalString = value => value == null || typeof value === 'string';
+      if (!object(intent) || intent.operation !== p.type || !object(intent.scope)
+        || !optionalString(intent.scope.accountId) || !optionalString(intent.scope.mailbox)
+        || (intent.scope.spans !== undefined && typeof intent.scope.spans !== 'boolean')
+        || !Array.isArray(intent.scope.keys) || !Array.isArray(intent.groups) || !Array.isArray(intent.refused)
+        || !Number.isInteger(intent.skippedLocal) || intent.skippedLocal < 0 || intent.skippedLocal >= 2 ** 64
+        || intent.groups.some(group => !object(group) || typeof group.accountId !== 'string' || typeof group.mailbox !== 'string'
+          || !Array.isArray(group.uids) || group.uids.some(uid => !Number.isInteger(uid) || uid < 0 || uid > 0xffffffff))) {
+        throw new Error('errors.bulkPendingInvalid');
+      }
+      const keys = p.type === 'delete_everywhere' ? intent.scope.keys
+        : intent.groups.flatMap(group => group.uids.map(uid => `${group.accountId}:${group.mailbox}:${uid}`));
+      // JSON object property order does not change a frozen selection key.
+      const canonicalKeys = values => JSON.stringify(values, (_key, value) => object(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value);
+      if (canonicalKeys(keys) !== canonicalKeys(p.totalUids)) throw new Error('errors.bulkPendingInvalid');
+    }
+    if (['complete', 'cancelled'].includes(p.status)) return null;
+    const completed = new Set(p.completedUids);
+    const remaining = p.totalUids.filter(key => !completed.has(key)).length;
+    return { id: p.id, type: p.type, status: 'awaitingResume', currentPhase: p.currentPhase || (['delete', 'delete_everywhere'].includes(p.type) ? 'delete' : 'archive'),
+      total: p.totalUids.length, completed: p.totalUids.length - remaining, remaining,
+      errors: p.errors ?? 0, skipped: p.skipped ?? 0, skippedLocal: p.skippedLocal ?? 0, result: p.result ?? null, lastError: p.lastError ?? null };
+  };
+  const allowLegacyPendingWrite = incoming => {
+    if ((incoming && typeof incoming === 'object' && 'schemaVersion' in incoming) || activeBulk || (pendingOperation && typeof pendingOperation === 'object' && 'schemaVersion' in pendingOperation)) throw new Error('errors.bulkOwned');
+  };
   let migrationState = null;
   const timeCapsules = new Map();
   const capsuleInitialized = new Set();
@@ -349,11 +410,27 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
   let capsuleSeq = 0;
   let syncTicket = 0;
   const syncTickets = new Map();
+  const refreshInstanceId = 'browser-demo-refresh';
+  const refreshReceipts = new Map();
+  const refreshIntents = new Map();
+  let refreshContext = null;
+  let refreshRevision = 0;
+  // Wave 4 S5: the native download-ahead focus has no provider worker in the browser demo.
+  const pipelineInstanceId = 'browser-demo-pipeline';
+  let pipelineRevision = 0;
+  let refreshLastTime = null;
   const snapshots = new Map();
+  const insightsModels = new Map();
   const builtMimes = new Map();
+  const draftRecords = new Map();
   const learning = new Map();
   const classificationOverrides = new Map();
   let externalBackupPath = null;
+
+  // Approximate isolated account capability; no native concurrency claim.
+  const seedAccountList = () => ACCOUNTS.map(({ password, oauth2AccessToken, oauth2RefreshToken, ...rest }) => clone(rest));
+  let accountList = seedAccountList();
+  let accountsVersion = 1;
 
   const emit = (event, payload) => { for (const callback of listeners.get(event) || []) callback({ payload }); };
 
@@ -423,6 +500,79 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
     return [...flat, ...(accountMailboxAdds.get(forAccount) || [])];
   };
   const unsupported = command => { throw new DemoUnsupportedError(command); };
+
+  // Move folder (src-daemon/src/folder_move_job.rs): the plan from the folder
+  // lists, then a one-step job that copies the subtree's server mail to the
+  // picked parent and puts the original under Trash, or renames it in place
+  // within one account. Its events have the daemon's `folder-move-progress` shape.
+  const FOLDER_MOVE_STEP_MS = 700;
+  const planFolderMove = p => {
+    const refuse = refusal => ({ items: [], fastRename: null, refusal, cached: true });
+    const root = p.sourcePath;
+    const same = p.sourceAccountId === p.destAccountId;
+    const dest = accountMailboxes(p.destAccountId);
+    const tree = accountMailboxes(p.sourceAccountId).filter(box => box.path === root || box.path.startsWith(`${root}/`));
+    if (String(root).toUpperCase() === 'INBOX' || tree.some(box => box.specialUse)) return refuse('E_FOLDER_MOVE_RESERVED');
+    if (!tree.some(box => box.path === root)) return refuse('E_FOLDER_MOVE_NOT_FOUND');
+    const parent = p.destPath || null;
+    if (same && parent && (parent === root || parent.startsWith(`${root}/`))) return refuse('E_FOLDER_MOVE_INTO_ITSELF');
+    if (parent && !dest.some(box => box.path === parent)) return refuse('E_FOLDER_MOVE_NOT_FOUND');
+    const destRoot = parent ? `${parent}/${root.split('/').pop()}` : root.split('/').pop();
+    if (same && destRoot === root) return refuse('E_FOLDER_MOVE_INTO_ITSELF');
+    const items = tree.sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+      .map(box => ({ src: box.path, dest: `${destRoot}${box.path.slice(root.length)}`, container: !!box.noselect }));
+    return { items, fastRename: same && !dest.some(box => box.path === destRoot) ? destRoot : null, refusal: null, cached: true };
+  };
+  const folderMoveView = (job, live) => ({
+    jobId: job.jobId, sourceAccountId: job.src, destAccountId: job.dst, sourcePath: job.root, destPath: job.destPath,
+    state: job.state, active: live, total: job.total, copied: job.copied, skipped: job.skipped, failed: 0, currentFolder: null,
+    folders: job.plan.items.map(item => ({ src: item.src, dest: item.dest, phase: job.state === 'done' ? 'retired' : 'pending', total: 0, copied: 0, skipped: 0, failed: 0 })),
+    retired: !!job.retiredTo, retiredTo: job.retiredTo, sourceKeptReason: job.state === 'cancelled' ? 'cancelled' : null,
+    rateLimitedFor: null, error: null, foldersCreated: job.created,
+  });
+  const folderMoveJob = jobId => {
+    const job = folderMoves.get(jobId);
+    if (!job) throw new Error(`E_FOLDER_MOVE_NOT_FOUND: ${jobId}`);
+    return job;
+  };
+  const stopFolderMove = job => { clearTimeout(job.timer); job.timer = null; };
+  const finishFolderMove = job => {
+    const { items, fastRename } = job.plan;
+    if (fastRename) invoke('imap_rename_mailbox', { accountId: job.src, from: job.root, to: fastRename });
+    else {
+      let uid = Math.max(0, ...messages.filter(row => row.accountId === job.dst).map(row => Number(row.uid) || 0)) + 1;
+      for (const item of items) {
+        if (!accountMailboxes(job.dst).some(box => box.path === item.dest)) {
+          accountMailboxAdds.set(job.dst, [...(accountMailboxAdds.get(job.dst) || []), { path: item.dest, name: item.dest.split('/').pop(), delimiter: '/', flags: [] }]);
+          job.created += 1;
+        }
+        for (const row of visible(job.src, item.src)) {
+          job.total += 1;
+          if (messages.some(other => other.accountId === job.dst && other.mailbox === item.dest && other.messageId === row.messageId)) { job.skipped += 1; continue; }
+          const copy = makeMessage({ accountId: job.dst, mailbox: item.dest, uid: uid++, from: clone(row.from), to: clone(row.to), cc: clone(row.cc), bcc: clone(row.bcc), subject: row.subject, text: row.text, htmlContent: row.html, vault: false, server: true, attachments: clone(row.attachments || []), threadId: row.threadId, inReplyTo: row.inReplyTo, references: clone(row.references || []), messageId: row.messageId }, sessionNow);
+          Object.assign(copy, { date: row.date, internalDate: row.internalDate || row.date, flags: [...(row.flags || [])], rawSource: row.rawSource, rawSourceBase64: row.rawSourceBase64 });
+          messages.push(copy);
+          job.copied += 1;
+        }
+      }
+      // The original under Trash, its leaf kept, " (2)" on a clash.
+      const leaf = job.root.split('/').pop();
+      const taken = new Set(accountMailboxes(job.src).map(box => box.path));
+      let to = `Trash/${leaf}`;
+      for (let n = 2; taken.has(to); n += 1) to = `Trash/${leaf} (${n})`;
+      invoke('imap_rename_mailbox', { accountId: job.src, from: job.root, to });
+      job.retiredTo = to;
+    }
+    job.state = 'done';
+    folderMoves.delete(job.jobId);
+    emit('folder-move-progress', folderMoveView(job, false));
+    emit('demo:state', { type: 'folder-move' });
+  };
+  const runFolderMove = job => {
+    job.state = 'running';
+    emit('folder-move-progress', folderMoveView(job, true));
+    job.timer = setTimeout(() => { job.timer = null; finishFolderMove(job); }, FOLDER_MOVE_STEP_MS);
+  };
   const downloadBrowserFile = (filename, content, type) => {
     if (typeof window === 'undefined' || !window.document || typeof Blob === 'undefined') return;
     const blob = new Blob([content], { type });
@@ -482,10 +632,100 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
     return { rawBase64: btoa(unescape(encodeURIComponent(raw))), messageId: id, rawSize: raw.length };
   };
 
+  // Browser simulation of the observable draft contract. No native hashes or
+  // receipt proof are fabricated; exportState is the existing browser store.
+  const draftView = (record, disposition = 'unchanged') => {
+    const current = record.current;
+    return { draftId: record.draftId, revision: record.revision, disposition, current: clone(current), pending: null,
+      cleanup: 'complete', cleanupIdentities: [], discarded: record.discarded, simulated: true,
+      ...(current ? { ...current.identity, entry: clone(current.entry) } : {}) };
+  };
+  const draftEligible = row => row?.vaultPresent && row._origin === 'local_draft' && row.vaultFlags?.includes('archived') && row.vaultFlags?.includes('draft') && row.mailbox !== 'Scheduled';
+  const draftOwner = identity => [...draftRecords.values()].find(record => record.current && key(record.current.identity.accountId, record.current.identity.mailbox, record.current.identity.uid) === key(identity.accountId, identity.mailbox, identity.uid));
+  const adoptDraft = (identity, draftId = globalThis.crypto.randomUUID()) => {
+    const owned = draftOwner(identity);
+    if (owned) return owned;
+    const row = find(identity);
+    if (!draftEligible(row)) throw new Error('Draft identity is not editable');
+    const entry = { ...header(row), source: 'local_draft', message_id: row.messageId, in_reply_to: row.inReplyTo, references: row.references.join(' '), flags: ['archived', 'seen', 'draft'] };
+    const record = { draftId, revision: 0, discarded: false, current: { identity: { accountId: row.accountId, mailbox: row.mailbox, uid: row.uid, messageId: row.messageId }, entry } };
+    draftRecords.set(draftId, record);
+    return record;
+  };
+  const draftRpc = (method, p) => {
+    if (method === 'drafts.save') {
+      const fields = ['to', 'cc', 'bcc', 'subject', 'html', 'text', 'inReplyTo', 'references'];
+      if (!p.draftId || !Number.isSafeInteger(p.revision) || p.revision < 1 || !ACCOUNTS.some(a => a.id === p.accountId)
+        || typeof p.fromAddress !== 'string' || typeof p.displayName !== 'string' || typeof p.snippet !== 'string'
+        || fields.some(field => typeof p.snapshot?.[field] !== 'string') || !Array.isArray(p.snapshot?.attachments)) throw new Error('Complete draft required');
+      let record = draftRecords.get(p.draftId);
+      if (!record && p.previousIdentity) {
+        record = adoptDraft(p.previousIdentity, p.draftId);
+        if (record.draftId !== p.draftId) throw new Error('Draft identity already managed');
+      }
+      if (record?.discarded) throw new Error('Draft discarded');
+      const canonical = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+      const fingerprint = canonical({ accountId: p.accountId, fromAddress: p.fromAddress, displayName: p.displayName, snapshot: p.snapshot, snippet: p.snippet });
+      if (record && p.revision < record.revision) return draftView(record, 'superseded');
+      if (record && p.revision === record.revision) {
+        if (record.fingerprint !== fingerprint) throw new Error('Draft revision conflict');
+        return draftView(record);
+      }
+      const attachments = p.snapshot.attachments.map(attachment => {
+        if (typeof attachment.filename !== 'string' || typeof attachment.contentType !== 'string' || (attachment.encoding && attachment.encoding !== 'base64')) throw new Error('Invalid draft attachment');
+        const source = attachment.source && find(attachment.source);
+        const content = attachment.content ?? (source?.vaultPresent ? source.attachments?.[attachment.source.attachmentIndex]?.content : undefined);
+        if (typeof content !== 'string') throw new Error('Draft attachment unavailable');
+        return { filename: attachment.filename, contentType: attachment.contentType, content, ...(attachment.cid ? { contentId: attachment.cid } : {}) };
+      });
+      const mailbox = record?.current?.identity.accountId === p.accountId ? record.current.identity.mailbox : (accountMailboxes(p.accountId).find(box => box.specialUse === '\\Drafts')?.path || 'Drafts');
+      let uid = Math.max(Math.floor(Date.now() / 1000), ...messages.map(row => row.uid + 1));
+      while (find({ accountId: p.accountId, mailbox, uid })) uid += 1;
+      const row = makeMessage({ accountId: p.accountId, mailbox, uid, from: { address: p.fromAddress, name: p.displayName }, to: mimeAddressList(p.snapshot.to), cc: mimeAddressList(p.snapshot.cc), bcc: mimeAddressList(p.snapshot.bcc), subject: p.snapshot.subject, text: p.snapshot.text, htmlContent: p.snapshot.html, inReplyTo: p.snapshot.inReplyTo, references: p.snapshot.references.split(/\s+/).filter(Boolean), vault: true, server: false }, sessionNow);
+      row.html = p.snapshot.html; row.attachments = attachments; row.hasAttachments = attachments.length > 0;
+      row._origin = 'local_draft'; row.vaultFlags = ['archived', 'seen', 'draft']; row.flags = ['archived', 'seen', 'draft'];
+      const entry = { uid, from: row.from, to: row.to, subject: row.subject, date: row.date, message_id: row.messageId, in_reply_to: p.snapshot.inReplyTo || null, references: p.snapshot.references || null, snippet: p.snippet.slice(0, 200), has_attachments: !!attachments.length, flags: [...row.vaultFlags], source: 'local_draft', draftId: p.draftId, revision: p.revision };
+      if (record?.current) { const previous = find(record.current.identity); if (previous) previous.vaultPresent = false; }
+      messages.push(row);
+      record = { draftId: p.draftId, revision: p.revision, fingerprint, discarded: false, current: { identity: { accountId: p.accountId, mailbox, uid, messageId: row.messageId }, entry } };
+      draftRecords.set(p.draftId, record); emit('demo:state', { type: 'draft-save' });
+      return draftView(record, 'saved');
+    }
+    if (method === 'drafts.discard') {
+      if (!p.draftId) throw new Error('Draft identity required');
+      const conditional = Object.hasOwn(p, 'throughRevision');
+      if (conditional && (!Number.isSafeInteger(p.throughRevision) || p.throughRevision < 0)) throw new Error('Invalid draft cleanup revision');
+      const record = draftRecords.get(p.draftId) || { draftId: p.draftId, revision: 0, current: null };
+      if (conditional && !record.discarded && record.revision > p.throughRevision) return {
+        ...draftView(record), skipped: true, reason: 'newer_revision', newerRevision: record.revision, throughRevision: p.throughRevision,
+      };
+      if (record.current) { const row = find(record.current.identity); if (row) row.vaultPresent = false; }
+      record.current = null; record.discarded = true; draftRecords.set(p.draftId, record);
+      emit('demo:state', { type: 'draft-discard' });
+      return { draftId: p.draftId, discarded: true, cleanup: 'complete', cleanupIdentities: [], simulated: true, ...(conditional ? { throughRevision: p.throughRevision } : {}) };
+    }
+    if (p.includeContent && !p.draftId && !p.identity) throw new Error('Select one draft');
+    const record = p.draftId ? draftRecords.get(p.draftId) : p.identity ? (p.includeContent ? adoptDraft(p.identity) : draftOwner(p.identity)) : null;
+    if (p.draftId || p.identity) {
+      if (!record) return { drafts: [], managed: [], missingBody: true };
+      const view = draftView(record);
+      if (record.discarded) return { drafts: [], managed: [view], terminal: true };
+      const row = find(record.current.identity);
+      if (p.identity && key(p.identity.accountId, p.identity.mailbox, p.identity.uid) !== key(row?.accountId, row?.mailbox, row?.uid)) throw new Error('Draft identity mismatch');
+      if (!row?.vaultPresent) return { drafts: [], managed: [view], missingBody: true };
+      return { drafts: [{ ...view, ...(p.includeContent ? { eml: clone(row) } : {}) }], managed: [view], missingBody: false };
+    }
+    const managed = [...draftRecords.values()].map(record => draftView(record));
+    const legacy = messages.filter(row => draftEligible(row) && !draftOwner(row)).map(row => ({ accountId: row.accountId, mailbox: row.mailbox, uid: row.uid, entry: { ...header(row), source: 'local_draft' }, draftId: null, revision: 0, legacy: true, disposition: 'unadopted' }));
+    return { drafts: [...managed.filter(view => !view.discarded && view.current), ...legacy].filter(view => !p.accountId || view.accountId === p.accountId), managed: managed.filter(view => !p.accountId || view.accountId === p.accountId), simulated: true };
+  };
+
   const exportState = () => ({
     schemaVersion: 1,
     seedVersion: 'demo-300-v1',
     messages: messages.map(serializeMessage),
+    drafts: [...draftRecords.entries()].map(([id, record]) => [id, clone(record)]),
     mailboxList: clone(mailboxList),
     accountMailboxAdds: [...accountMailboxAdds.entries()].map(([id, rows]) => [id, clone(rows)]),
     localFolders: [...localFolders.entries()].map(([id, rows]) => [id, clone(rows)]),
@@ -500,6 +740,7 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
     learning: [...learning.entries()].map(([id, value]) => [id, clone(value)]),
     classificationOverrides: [...classificationOverrides.entries()].map(([id, value]) => [id, clone(value)]),
     externalBackupPath,
+    accountList: clone(accountList),
   });
 
   const restoreState = stored => {
@@ -513,6 +754,8 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
       throw new Error('Invalid demo workspace messages');
     }
     messages = restoredMessages;
+    draftRecords.clear();
+    for (const [id, record] of stored.drafts || []) draftRecords.set(id, clone(record));
     mailboxList = Array.isArray(stored.mailboxList) ? clone(stored.mailboxList) : clone(MAILBOXES);
     accountMailboxAdds.clear();
     for (const [id, rows] of stored.accountMailboxAdds || []) {
@@ -536,14 +779,22 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
     for (const [id, value] of stored.learning || []) learning.set(id, clone(value));
     classificationOverrides.clear();
     for (const [id, value] of stored.classificationOverrides || []) classificationOverrides.set(id, clone(value));
+    accountList = Array.isArray(stored.accountList) ? clone(stored.accountList) : seedAccountList();
     snapshotSeq = Number.isFinite(stored.snapshotSeq) ? stored.snapshotSeq : 0;
     capsuleSeq = Number.isFinite(stored.capsuleSeq) ? stored.capsuleSeq : 0;
     externalBackupPath = typeof stored.externalBackupPath === 'string' ? stored.externalBackupPath : null;
     // Sync tickets, MIME staging, listeners and pending operations are all
     // intentionally session-only. A reload must never send or resume work.
     pendingOperation = null;
+    activeBulk = null;
+    bulkAdmissions.clear();
     syncTickets.clear();
     syncTicket = 0;
+    refreshReceipts.clear();
+    refreshIntents.clear();
+    refreshContext = null;
+    refreshRevision = 0;
+    refreshLastTime = null;
     builtMimes.clear();
     emit('demo:state', { type: 'restored' });
   };
@@ -553,17 +804,143 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
     const mailbox = args.mailbox || 'INBOX';
     switch (command) {
       case 'read_settings_json': return JSON.stringify(settings);
-      case 'write_settings_json': settings = JSON.parse(args.data || '{}'); emit('demo:state', { type: 'settings' }); return null;
+      case 'write_settings_json': settings = JSON.parse(args.data || '{}'); settingsVersion += 1; emit('demo:state', { type: 'settings' }); return null;
       case 'get_app_data_dir': return '/demo/app-data';
       case 'get_credentials': return { status: 'granted', credentials: Object.fromEntries(ACCOUNTS.map(item => [item.id, JSON.stringify(item)])) };
       case 'demo_emit_event': emit(args.event, args.payload); return null;
+      case 'daemon_channel_notify': {
+        if (args.method === 'sync.owner') {
+          const owner = args.params || {};
+          emit('sync-owner', { instanceId: refreshInstanceId,
+            launchId: owner.launchId, revision: owner.revision,
+            accepted: !!owner.launchId && Number.isSafeInteger(owner.revision),
+            ownerGeneration: owner.revision });
+        }
+        return null;
+      }
       case 'daemon_rpc': {
         const method = args.method;
+        if (['drafts.save', 'drafts.list', 'drafts.discard'].includes(method)) return draftRpc(method, args.params || {});
         // Daemon-owned commands (search index, vault rows/search — spec
         // 2026-09-14 §5) keep their Tauri names, not a dotted daemon method.
         if (method && !method.includes('.')) return invoke(method, args.params || {});
+        if (method?.startsWith('accounts.') || method?.startsWith('credentials.')) return invoke(method, args.params || {});
+        // DAEMON_OWNED dotted names answered by their own cases below: the
+        // delete queue and the undo of a delete arrive here as `daemon_rpc`.
+        if (method === 'messages.restore' || method?.startsWith('delete_queue.') || method?.startsWith('folder_move.')) return invoke(method, args.params || {});
         if (method === 'daemon.heartbeat') return { alive: true, version: 'browser-demo', uptime_secs: 0, online: true, simulated: true };
         if (method === 'daemon.status') return { version: 'browser-demo', uptime_secs: 0, data_dir: 'in-memory browser session', simulated: true };
+        if (method === 'counts.unread') {
+          const p = args.params || {};
+          const counts = { ...(p.baseline || {}) };
+          let wrote = false;
+          let recountSource = null;
+          const countRows = (accountId, cache, projection = p.projection || {}) => {
+            if (!Array.isArray(cache?.emails) || cache.totalEmails > cache.emails.length) return null;
+            const due = (projection.followUps || []).filter(r => r.accountId === accountId && r.state === 'due'
+              && r.sentMailbox && Number.isInteger(r.sentUid) && !r.seen).length;
+            return cache.emails.filter(row => !row.flags?.includes('\\Seen') && !row.flags?.includes('\\Deleted')).length + due;
+          };
+          if (p.op === 'recountRows' || p.op === 'recountCache') {
+            const cache = p.op === 'recountRows' ? p.cache : p.preferredRows || {
+              emails: messages.filter(row => row.accountId === p.accountId && row.mailbox === 'INBOX'
+                && (row.serverPresent || row.vaultPresent)),
+            };
+            const count = countRows(p.accountId, cache);
+            if (p.op === 'recountCache') recountSource = count !== null ? 'complete'
+              : p.arrivalCount > 0 ? 'arrivalFallback' : 'none';
+            if (count !== null) { counts[p.accountId] = count; wrote = true; }
+            else if (p.arrivalCount > 0) { counts[p.accountId] = (counts[p.accountId] || 0) + p.arrivalCount; wrote = true; }
+          } else if (p.op === 'shift') {
+            for (const entry of p.entries || []) {
+              if (entry.mailbox !== 'INBOX' || !entry.accountId || p.mode === 'unreadOnly' && entry.row?.flags?.includes('\\Seen')) continue;
+              counts[entry.accountId] = Math.max(0, (counts[entry.accountId] || 0) + p.sign);
+              wrote = true;
+            }
+          } else if (p.op === 'followUps') {
+            const due = rows => (rows || []).filter(r => r.state === 'due' && r.sentMailbox && Number.isInteger(r.sentUid) && !r.seen);
+            const known = new Set((p.before || []).map(r => r.id));
+            const before = due([...(p.before || []), ...(p.after || []).filter(r => !known.has(r.id) && r.announced)]);
+            const after = due(p.after);
+            for (const id of new Set([...before, ...after].map(r => r.accountId))) {
+              const delta = after.filter(r => r.accountId === id).length - before.filter(r => r.accountId === id).length;
+              if (delta) { counts[id] = Math.max(0, (counts[id] || 0) + delta); wrote = true; }
+            }
+          } else if (p.op === 'merge') {
+            if (p.kind === 'arrivals') { counts[p.accountId] = (counts[p.accountId] || 0) + p.count; wrote = true; }
+            if (p.kind === 'forget') { delete counts[p.accountId]; wrote = true; }
+            if (p.kind === 'recounts') {
+              wrote = true;
+              for (const observation of p.observations || []) {
+                const count = countRows(observation.accountId, observation.cache, observation.projection);
+                if (count !== null) counts[observation.accountId] = count;
+              }
+            }
+          }
+          const view = p.presentation || {};
+          const order = new Map((view.accountOrder || []).map((id, index) => [id, index]));
+          const rows = (view.accounts || []).map((account, index) => ({ account, index }))
+            .sort((a, b) => (order.get(a.account.id) ?? Infinity) - (order.get(b.account.id) ?? Infinity) || a.index - b.index)
+            .filter(({ account }) => !view.hiddenAccounts?.[account.id])
+            .map(({ account }) => ({ id: account.id, label: view.displayNames?.[account.id] || account.name || account.email || '',
+              unread: counts[account.id] || 0 }));
+          return { counts, rows, total: rows.reduce((sum, row) => sum + row.unread, 0), wrote,
+            ...(recountSource ? { recountSource } : {}) };
+        }
+        // Insights: the daemon's insights.build / aggregate / messages
+        // (handlers/insights_aggregate.rs), as a small stand-in over the
+        // demo rows: one event per row, no cross-copy grouping.
+        if (method?.startsWith('insights.')) {
+          const p = args.params || {};
+          if (method === 'insights.release') { insightsModels.delete(p.buildId); return { ok: true }; }
+          if (method === 'insights.build') {
+            const rows = messages.filter(row => (p.accountIds || []).includes(row.accountId) && !['Drafts', 'Trash', 'Junk', 'Spam'].includes(row.mailbox));
+            const coverage = { status: 'ready', updatedAt: new Date().toISOString(), folders: [], warnings: { unknownDates: 0, fallbackDates: 0, uncertainIdentity: 0, unreadableFiles: 0 }, errors: [] };
+            insightsModels.set(p.buildId, { rows, coverage });
+            setTimeout(() => {
+              emit('insights-build-progress', { buildId: p.buildId, loaded: rows.length, total: rows.length, coverage });
+              emit('insights-build-progress', { buildId: p.buildId, finished: true, ok: true, loaded: rows.length, coverage });
+            }, 0);
+            return { ok: true, buildId: p.buildId };
+          }
+          const model = insightsModels.get(p.buildId);
+          if (!model) return { ok: false, error: { code: 'modelExpired', message: 'modelExpired' } };
+          if (method === 'insights.status') return { ok: true, state: 'ready', loaded: model.rows.length, coverage: model.coverage };
+          const q = p.query || {};
+          const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+          const day = at => new Intl.DateTimeFormat('en-CA', { timeZone: q.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+          const events = model.rows.map(row => {
+            const direction = row.mailbox === 'Sent' ? 'sent' : 'received';
+            const people = (direction === 'sent' ? row.to || [] : [row.from]).filter(person => person?.address);
+            return { key: `${row.accountId}:${row.mailbox}:${row.uid}:${direction}`, row, direction, at: new Date(row.date).toISOString(), date: day(row.date), people };
+          }).filter(e => e.date >= q.startDate && e.date <= q.endDate && (q.direction === 'both' || e.direction === q.direction)
+            && (!q.senderAddress || e.people.some(person => person.address.toLowerCase() === q.senderAddress)));
+          if (method === 'insights.messages') {
+            const sel = p.selection || {};
+            const picked = events.filter(e => (!sel.startDate || e.date >= sel.startDate) && (!sel.endDate || e.date <= sel.endDate)
+              && (!sel.senderAddress || e.people.some(person => person.address.toLowerCase() === sel.senderAddress)) && (!sel.messageKey || e.key === sel.messageKey));
+            return { ok: true, messages: picked.sort((a, b) => order(b.at, a.at)).map(e => ({ key: e.key, copies: [insightsCopy(e.row)], subject: e.row.subject || '', from: e.row.from || null, eventAt: e.at })) };
+          }
+          const days = new Map(), senders = new Map();
+          for (let d = new Date(`${q.startDate}T12:00:00Z`); d.toISOString().slice(0, 10) <= q.endDate; d.setUTCDate(d.getUTCDate() + 1)) days.set(d.toISOString().slice(0, 10), { date: d.toISOString().slice(0, 10), sent: 0, received: 0, value: 0 });
+          for (const e of events) {
+            const cell = days.get(e.date); cell[e.direction] += 1; cell.value += 1;
+            for (const person of e.people) {
+              const address = person.address.toLowerCase();
+              const s = senders.get(address) || { address, name: person.name || address, count: 0, sent: 0, received: 0, lastAt: null, automationEvidence: [], buckets: new Map() };
+              s.count += 1; s[e.direction] += 1; if (!s.lastAt || e.at > s.lastAt) s.lastAt = e.at;
+              const bucket = s.buckets.get(e.date) || { startDate: e.date, endDate: e.date, sent: 0, received: 0, keys: [], events: [] };
+              bucket[e.direction] += 1; bucket.keys.push(e.key); bucket.events.push({ key: e.key, at: e.at, direction: e.direction });
+              s.buckets.set(e.date, bucket); senders.set(address, s);
+            }
+          }
+          const list = [...senders.values()].sort((a, b) => (q.senderSort === 'name' ? order(a.name.toLowerCase(), b.name.toLowerCase()) : ['count', 'volume'].includes(q.senderSort) ? b.count - a.count : 0) || order(b.lastAt || '', a.lastAt || ''));
+          const sent = events.filter(e => e.direction === 'sent').length;
+          return { ok: true, result: { totals: { sent, received: events.length - sent, both: events.length },
+            senders: list.map(({ buckets, ...s }) => s), days: [...days.values()],
+            lanes: list.map(s => ({ address: s.address, name: s.name, lastAt: s.lastAt, buckets: [...s.buckets.values()].sort((a, b) => order(a.startDate, b.startDate)) })),
+            unknownDateCount: 0, fallbackDateCount: 0, uncertainIdentityCount: 0 } };
+        }
         if (method === 'contacts_index.get') {
           const ids = Array.isArray(args.params?.accountIds) && args.params.accountIds.length ? args.params.accountIds : ACCOUNT_IDS;
           return Object.fromEntries(ids.map(id => {
@@ -578,6 +955,124 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
             });
             return [id, [...counts.values()].sort((a, b) => b.count - a.count)];
           }));
+        }
+        // The compose pickers and the privacy dictionary, over the snapshot above.
+        if (method?.startsWith('people.contacts.')) {
+          const p = args.params || {};
+          const ids = Array.isArray(p.accountIds) && p.accountIds.length ? p.accountIds : ACCOUNT_IDS;
+          const snap = await invoke('daemon_rpc', { method: 'contacts_index.get', params: { accountIds: ids } });
+          if (method === 'people.contacts.names') return [...new Set(ids.flatMap(id => (snap[id] || []).map(e => e.name).filter(Boolean)))].sort();
+          const own = new Set((p.ownAddresses || []).map(a => String(a).toLowerCase()));
+          const merged = new Map();
+          for (const id of ids) {
+            for (const e of snap[id] || []) {
+              const address = e.address.toLowerCase();
+              if (own.has(address)) continue;
+              const c = merged.get(address) || { address, name: '', count: 0, lastSeen: 0, accountIds: [] };
+              if (e.name && (!c.name || e.lastSeen >= c.lastSeen)) c.name = e.name;
+              c.count += e.count; c.lastSeen = Math.max(c.lastSeen, e.lastSeen); c.accountIds.push(id);
+              merged.set(address, c);
+            }
+          }
+          const recent = (a, b) => b.lastSeen - a.lastSeen;
+          if (method === 'people.contacts.top') {
+            const list = [...merged.values()].filter(c => !p.accountId || c.accountIds.includes(p.accountId));
+            const n = p.limit || 50;
+            return { latest: [...list].sort(recent).slice(0, n), popular: [...list].sort((a, b) => b.count - a.count || recent(a, b)).slice(0, n) };
+          }
+          if (method === 'people.contacts.search') {
+            const q = String(p.query || '').trim().toLowerCase();
+            const tier = c => (p.boostAccountId && c.accountIds.includes(p.boostAccountId) ? 0 : 1);
+            return q ? [...merged.values()].filter(c => c.address.startsWith(q) || c.name.toLowerCase().includes(q)).sort((a, b) => tier(a) - tier(b) || recent(a, b)).slice(0, p.limit || 8) : [];
+          }
+        }
+        // The demo has no native cache identity or provider STATUS session.
+        // Its observation routes answer conservatively and leave counts alone.
+        if (method === 'sync.probe') {
+          const op = args.params?.op;
+          if (op === 'check') return { unchanged: false, reason: 'probe-failed' };
+          if (op === 'mark') return { marked: false };
+          if (op === 'invalidate') return { invalidated: true };
+          throw new DemoUnsupportedError(`sync.probe:${op}`);
+        }
+        if (method === 'folders.status') {
+          const op = args.params?.op;
+          if (op === 'refresh') return null;
+          if (op === 'invalidate') return { invalidated: true };
+          throw new DemoUnsupportedError(`folders.status:${op}`);
+        }
+        // The demo's folder list is stamped at session start, as its
+        // `load_mailbox_cache` has it: fresh unless a Refresh forces it.
+        if (method === 'mailboxes.load') {
+          const p = args.params || {};
+          return { mailboxes: clone(accountMailboxes(p.accountId)), fetchedAt: sessionNow, source: p.force ? 'server' : 'cache', suspectEmpty: false, changed: false };
+        }
+        // The browser demo has no native provider worker. Keep the protocol
+        // observable, with a settled unavailable receipt and no fake mail.
+        if (method === 'sync.context') {
+          const context = args.params || {};
+          if (!context.launchId || !Number.isSafeInteger(context.revision) || context.revision < 0
+            || !['start', 'resume'].includes(context.phase) || !('view' in context)) {
+            throw new DemoUnsupportedError('sync.context:invalid');
+          }
+          if (context.revision < refreshRevision) {
+            return { instanceId: refreshInstanceId, accepted: false, revision: refreshRevision };
+          }
+          if (context.revision === refreshRevision && refreshContext
+            && JSON.stringify(context) !== JSON.stringify(refreshContext)) {
+            throw new DemoUnsupportedError('sync.context:conflict');
+          }
+          refreshRevision = context.revision;
+          refreshContext = clone(context);
+          return { instanceId: refreshInstanceId, accepted: true, revision: refreshRevision };
+        }
+        if (method === 'sync.refresh') {
+          const intent = args.params || {};
+          if (!intent.requestId || !['manual', 'scheduled', 'launch'].includes(intent.reason)) {
+            throw new DemoUnsupportedError('sync.refresh:invalid');
+          }
+          const normalized = { requestId: intent.requestId,
+            accountId: intent.accountId ?? null, mailbox: intent.mailbox ?? null,
+            reason: intent.reason };
+          const previous = refreshReceipts.get(intent.requestId);
+          if (previous) {
+            if (JSON.stringify(refreshIntents.get(intent.requestId)) !== JSON.stringify(normalized)) {
+              throw new DemoUnsupportedError('sync.refresh:conflict');
+            }
+            return { instanceId: refreshInstanceId, receipt: clone(previous) };
+          }
+          const completedAt = now();
+          const receipt = { requestId: intent.requestId, status: 'failed', accountResults: [],
+            errorKey: 'errors.syncUnavailable', completedAt };
+          refreshReceipts.set(intent.requestId, receipt);
+          refreshIntents.set(intent.requestId, normalized);
+          while (refreshReceipts.size > 64) {
+            const oldest = refreshReceipts.keys().next().value;
+            refreshReceipts.delete(oldest);
+            refreshIntents.delete(oldest);
+          }
+          refreshLastTime = completedAt;
+          return { instanceId: refreshInstanceId, receipt: clone(receipt) };
+        }
+        if (method === 'sync.refresh_status') {
+          const requestId = args.params?.requestId;
+          const receipts = requestId
+            ? [refreshReceipts.get(requestId)].filter(Boolean)
+            : [...refreshReceipts.values()].slice(-64);
+          return { instanceId: refreshInstanceId, lastRefreshTime: refreshLastTime,
+            automaticEnabled: !!refreshContext, contextRevision: refreshRevision,
+            receipts: clone(receipts), ...(requestId ? { found: receipts.length > 0 } : {}) };
+        }
+        if (method === 'pipeline.focus') {
+          const input = args.params || {};
+          if (!Number.isSafeInteger(input.revision) || input.revision < 0 || typeof input.online !== 'boolean'
+            || !('focus' in input)) throw new DemoUnsupportedError('pipeline.focus:invalid');
+          if (input.revision < pipelineRevision) return { revision: pipelineRevision, accepted: false };
+          pipelineRevision = input.revision;
+          return { revision: pipelineRevision, accepted: true };
+        }
+        if (method === 'pipeline.status') {
+          return { instanceId: pipelineInstanceId, revision: pipelineRevision, accounts: {} };
         }
         if (method === 'sync.now') {
           const syncParams = args.params || {};
@@ -600,6 +1095,34 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
         if (method === 'abd.status') return { jobs: [], simulated: true };
         if (method === 'abd.set_token' || method === 'abd.pause' || method === 'abd.resume' || method === 'abd.cancel' || method === 'abd.dismiss') return { simulated: true };
         if (method.startsWith('abd.')) throw new DemoUnsupportedError(`daemon:${method}`);
+        // Compose's send (the daemon's handlers/compose.rs): stage the copy in
+        // the vault, then send it and drop the copy once "the server" holds
+        // its own, as the daemon does. Built from the demo's own commands.
+        if (method === 'compose.reply_context') return prepareDemoCompose(args.params || {}, { accounts: ACCOUNTS, values: settings, version: settingsVersion });
+        if (method === 'compose.check') return checkDemoCompose(args.params || {}, { accounts: ACCOUNTS, values: settings, version: settingsVersion, now: now() });
+        if (method === 'compose.receipts.remove_account') return { removed: 0, simulated: true };
+        if (method === 'compose.stage' || method === 'compose.send') {
+          const p = args.params || {};
+          const acct = p.accountId || p.account?.id || ACCOUNT_IDS[0];
+          const email = p.email || {};
+          const composeRow = (uid, messageId, flags, source) => ({
+            uid, from: plain({ name: p.account?.name || '', address: p.account?.fromEmail || p.account?.email || 'demo@mailvault.demo' }),
+            to: String(email.to || '').split(',').map(address => address.trim()).filter(Boolean).map(address => ({ address, name: '' })),
+            subject: email.subject || '', date: new Date().toISOString(), has_attachments: !!p.hasAttachments, message_id: messageId,
+            in_reply_to: email.inReplyTo || null, references: email.references ? String(email.references).split(/\s+/) : null,
+            snippet: p.snippet ?? String(email.text || '').slice(0, 200), flags, source,
+          });
+          if (method === 'compose.stage') {
+            const built = await invoke('smtp_build_mime', { accountId: acct, account: p.account, email });
+            let uid = Math.floor(Date.now() / 1000);
+            while (find({ accountId: acct, mailbox: p.mailbox, uid })) uid += 1;
+            await invoke('maildir_store', { accountId: acct, mailbox: p.mailbox, uid, rawSourceBase64: built.rawBase64, flags: ['draft', 'seen'] });
+            return { uid, mailbox: p.mailbox, messageId: built.messageId, entry: composeRow(uid, built.messageId, ['draft', 'seen'], 'local_draft') };
+          }
+          const sent = await invoke('smtp_send_email', { accountId: acct, account: p.account, email: { ...email, messageId: p.messageId }, sentMailbox: p.sentMailbox });
+          await invoke('maildir_delete', { accountId: acct, mailbox: p.mailbox, uid: p.uid });
+          return { success: true, simulated: true, messageId: sent.messageId, entry: composeRow(p.uid, p.messageId, ['archived', 'seen'], 'local_sent') };
+        }
         // Compose asks when its schedule panel opens; nothing is known here.
         if (method === 'scheduled.suggest_tz') return { headerOffsetMinutes: null, headerDateMs: null, rememberedTz: null };
         // The search bar's typeahead: the demo keeps no search index to read.
@@ -619,13 +1142,200 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
             : [];
           return { provider: { status: 'unsupported', aliases: [] }, detected };
         }
+        // Each account's alias list (handlers/alias_store.rs), kept in the
+        // demo's settings document the way the daemon keeps it.
+        if (['aliases.list', 'aliases.add', 'aliases.remove', 'aliases.dismiss', 'aliases.refresh'].includes(method)) {
+          const p = args.params || {};
+          const id = p.accountId;
+          const k = value => String(value || '').trim().toLowerCase();
+          const state = settings['mailvault-settings']?.state || null;
+          let aliases = [...(state?.aliases?.[id] || [])];
+          let dismissed = [...(state?.dismissedAliases?.[id] || [])];
+          const listed = address => aliases.some(a => k(a?.address) === k(address));
+          const save = async (extra = {}) => {
+            if (!state) throw new Error('errors.settingsNotLoaded');
+            const patch = { 'mailvault-settings': { state: { aliases: { [id]: aliases }, dismissedAliases: { [id]: dismissed }, ...extra } } };
+            await invoke('daemon_rpc', { method: 'settings.patch', params: { patch } });
+          };
+          if (method === 'aliases.list') return { aliases: aliases.filter(a => k(a?.address) && k(a.address) !== k(p.loginEmail)), dismissed };
+          if (method === 'aliases.add') {
+            const address = String(p.address || '').trim();
+            if (!/^[^\s@<>()[\],;:"]+@[^\s@<>()[\],;:"]+\.[^\s@<>()[\],;:"]+$/.test(address)) return { ok: false, reason: 'invalid' };
+            if (k(address) === k(p.loginEmail)) return { ok: false, reason: 'login' };
+            if (listed(address)) return { ok: false, reason: 'duplicate' };
+            const alias = { address, name: String(p.name || '').trim(), source: ['provider', 'detected'].includes(p.source) ? p.source : 'manual' };
+            aliases.push(alias);
+            dismissed = dismissed.filter(d => k(d) !== k(address));
+            await save();
+            return { ok: true, alias, aliases, dismissed };
+          }
+          if (method === 'aliases.remove' || method === 'aliases.dismiss') {
+            const gone = k(p.address);
+            const cleared = method === 'aliases.remove' && !!gone && k(state?.sendAsAddresses?.[id]) === gone;
+            if (method === 'aliases.remove') aliases = aliases.filter(a => k(a?.address) !== gone);
+            if (gone && !dismissed.includes(gone)) dismissed.push(gone);
+            await save(cleared ? { sendAsAddresses: { [id]: '' } } : {});
+            return method === 'aliases.remove' ? { aliases, dismissed, defaultFromCleared: cleared } : { aliases, dismissed };
+          }
+          if (p.auto) return { scheduled: false };
+          const found = await invoke('daemon_rpc', { method: 'aliases.discover', params: { accountId: id } });
+          const fresh = entry => !dismissed.includes(k(entry.address)) && !listed(entry.address) && k(entry.address) !== k(p.loginEmail);
+          const added = found.detected.filter(d => d.source === 'sent_from' && fresh(d)).map(d => ({ address: d.address, name: d.name, source: 'detected' }));
+          aliases.push(...added);
+          const suggestions = found.detected.filter(d => d.source === 'delivered_to' && fresh(d));
+          if (added.length && state) await save();
+          return { added, suggestions, providerStatus: found.provider.status, aliases, dismissed, displayName: null };
+        }
         if (method === 'sync.watch' || method === 'sync.unwatch') return { success: true, simulated: true };
+        // The demo's mail carries no authentication results and no codes to read.
+        // The new-mail banner policy (handlers/notify.rs): the demo has no
+        // rules to apply, so only a Focus session holds a banner.
+        if (method === 'notify.arrival') {
+          return { status: 'unavailable', reason: 'missing-proof', simulated: true };
+        }
+        if (method === 'notify.decide') {
+          return (args.params || {}).focusHeld
+            ? { deliver: false, reason: 'focus-hold' }
+            : { deliver: true, reason: 'delivered-default' };
+        }
+        // Lifecycle messages (handlers/lifecycle.rs): the demo has no billing.
+        if (method === 'lifecycle.sync') return { rows: [] };
+        if (method === 'lifecycle.mark_seen' || method === 'lifecycle.dismiss') return { ok: true };
+        // The settings document (handlers/settings.rs) over the same
+        // `settings` object read/write_settings_json use.
+        if (method.startsWith('backup.')) {
+          const p = args.params || {};
+          if (method === 'backup.context') return { accepted: true, surfaceId: p.surfaceId, sessionId: p.sessionId, sequence: p.sequence };
+          if (method === 'backup.schedule.get' || method === 'backup.schedule.status') return backupView();
+          if (method === 'backup.schedule.set') {
+            if (p.baseVersion != null && p.baseVersion !== settingsVersion) throw new Error('errors.settingsConflict');
+            const apply = (target, patch) => { for (const [key, value] of Object.entries(patch)) { if (value === null) delete target[key]; else if (value && typeof value === 'object' && !Array.isArray(value)) { target[key] ||= {}; apply(target[key], value); } else target[key] = clone(value); } };
+            settings['mailvault-settings'] ||= { version: 3, state: {} };
+            apply(settings['mailvault-settings'].state, p.patch || {}); settingsVersion++;
+            emit('settings-changed', { keys: ['mailvault-settings'], version: settingsVersion }); return backupView();
+          }
+          if (method === 'backup.stop' || method === 'backup.cancel') return { accepted: true };
+          if (method === 'backup.run_now') {
+            if (backupRequests[p.requestId]) return clone(backupRequests[p.requestId]);
+            const runId = `demo-backup-${++backupRevision}`; const executionId = runId;
+            const rows = messages.filter(row => row.accountId === p.accountId && row.serverPresent);
+            rows.forEach(row => { row.vaultPresent = true; row.vaultFlags = [...new Set([...(row.vaultFlags || []), 'archived'])]; });
+            const result = { success: true, emails_backed_up: rows.length, errors: 0, external_copy_ok: true, duration_secs: 0 };
+            const receipt = { accountId: p.accountId, runId, executionId, status: 'success', result, message: null };
+            backupRequests[p.requestId] = receipt;
+            const state = settings['mailvault-settings']?.state;
+            if (state) {
+              state.backupState ||= {}; state.backupHistory ||= {};
+              state.backupState[p.accountId] = { ...(state.backupState[p.accountId] || {}), lastStatus: 'success', lastBackupTime: sessionNow, emailsBackedUp: (state.backupState[p.accountId]?.emailsBackedUp || 0) + rows.length };
+              state.backupHistory[p.accountId] = [{ timestamp: sessionNow, success: true, emailsBackedUp: rows.length }, ...(state.backupHistory[p.accountId] || [])].slice(0, 5); settingsVersion++;
+            }
+            backupOutcomes.push({ intent: { accountId: p.accountId, runId, executionId, manual: true }, at: sessionNow, status: 'success', result, applied: true });
+            emit('backup-schedule-changed', backupView()); emit('settings-changed', { keys: ['mailvault-settings'], version: settingsVersion }); emit('demo:state', { type: 'backup', accountId: p.accountId });
+            return { accountId: p.accountId, runId, executionId, status: 'queued' };
+          }
+        }
+        if (method === 'settings.get' || method === 'settings.patch' || method === 'settings.replace') {
+          const p = args.params || {};
+          if (method === 'settings.get') {
+            const keys = Array.isArray(p.keys) ? p.keys : null;
+            const values = Object.fromEntries(Object.entries(settings).filter(([k]) => !keys || keys.includes(k)));
+            return { values: clone(values), version: settingsVersion };
+          }
+          const input = method === 'settings.patch' ? p.patch : p.values;
+          if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('errors.settingsInvalid');
+          if (Number.isInteger(p.baseVersion) && p.baseVersion !== settingsVersion) throw new Error('errors.settingsConflict');
+          const rebased = method === 'settings.replace' && Object.hasOwn(p, 'bases');
+          const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+          if (rebased && !object(p.bases)) throw new Error('errors.settingsInvalid');
+          const before = JSON.stringify(settings);
+          const next = clone(settings);
+          // Match SettingsDoc's shared-store delta: unchanged baseline fields
+          // preserve native writes; removed fields and nested null stay explicit.
+          const canonical = value => JSON.stringify(value, (_key, item) => object(item)
+            ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+          const storeDelta = (current, prior, edited) => {
+            if (canonical(prior) === canonical(edited)) return current;
+            if (!object(edited) || (prior != null && !object(prior))) return clone(edited);
+            const out = object(current) ? current : {};
+            for (const key of Object.keys(prior || {})) if (!Object.hasOwn(edited, key)) delete out[key];
+            for (const [key, value] of Object.entries(edited)) {
+              if (!Object.hasOwn(prior || {}, key) && value === null) out[key] = null;
+              else if (canonical(prior?.[key]) !== canonical(value)) out[key] = storeDelta(out[key], prior?.[key] ?? null, value);
+            }
+            return out;
+          };
+          const mergePatch = (target, patch) => {
+            if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return clone(patch);
+            const out = target && typeof target === 'object' && !Array.isArray(target) ? target : {};
+            for (const [k, v] of Object.entries(patch)) { if (v === null) delete out[k]; else out[k] = mergePatch(out[k], v); }
+            return out;
+          };
+          const changed = [];
+          for (const [k, v] of Object.entries(input)) {
+            const was = JSON.stringify(next[k]);
+            if (v === null) delete next[k];
+            else if (rebased && k === 'mailvault-settings' && Object.hasOwn(p.bases, k)) next[k] = storeDelta(next[k], p.bases[k], v);
+            else next[k] = method === 'settings.patch' ? mergePatch(next[k], v) : clone(v);
+            if (JSON.stringify(next[k]) !== was) changed.push(k);
+          }
+          if (JSON.stringify(next) === before) return { ...(rebased ? { values: clone(settings) } : {}), version: settingsVersion, changed: [] };
+          settings = next;
+          settingsVersion += 1;
+          emit('demo:state', { type: 'settings' });
+          emit('settings-changed', { keys: changed.sort(), version: settingsVersion });
+          return { ...(rebased ? { values: clone(settings) } : {}), version: settingsVersion, changed: changed.sort() };
+        }
+        // Auto-cleanup rules: the demo deletes nothing from any server; a run
+        // ends at once with nothing done.
+        if (method === 'cleanup.status') return { running: false, lastRun: null, nextDueAt: null };
+        if (method === 'cleanup.run_now') {
+          emit('cleanup-run', { state: 'done', ran: false, lastRun: null });
+          return { started: true, simulated: true };
+        }
+        if (method === 'cleanup.preview') return { ran: false, archived: 0, deleted: 0 };
+        if (method === 'cleanup.rules.get') {
+          const rules = settings['mailvault-settings']?.state?.cleanupRules;
+          return { rules: (Array.isArray(rules) ? rules : []).map(r => ({ ...r, refused: null, runs: !!r?.enabled })) };
+        }
+        if (method === 'message.verify_sender') return { status: 'none', tooltip: [], issues: [], auth: { spf: null, dkim: null, dmarc: null }, dkim: null, simulated: true };
+        if (method === 'message.code') return { code: null, needsBody: false, simulated: true };
+        // The demo keeps every body and sets no daily limit.
+        if (method === 'policy.accounts') {
+          const none = { limitBytes: null, isProviderDefault: false, defaultCapOn: null, defaultCapOff: null };
+          const accounts = {};
+          for (const a of args.params?.accounts || []) {
+            accounts[a.id] = {
+              fetch: { mode: 'hoarder', windowMonths: 3, hoarderPremium: false, vaultHoldsCopies: true, recentWindowMonths: 0, keep: 'all', keepSinceMs: null },
+              transfer: { gmail: false, capEnabled: false, warnEnabled: true, down: none, up: none, today: { down: 0, up: 0 }, warning: null },
+            };
+          }
+          return { accounts };
+        }
+        if (method === 'policy.vault_mailboxes') return { mailboxes: [...(args.params?.dirs || [])] };
+        // The demo's mail carries no tracking pixels and no links to flag: every
+        // body is framed as given, every row wears only what it already carries.
+        if (method === 'body.scan') return { trackers: [], count: 0, https: 0, remote: ((args.params?.html || '').match(/<img\b[^>]*\ssrc=["']?https:/gi) || []).length, summary: null, html: null, alerts: args.params?.links ? [] : null, maxAlertLevel: null, simulated: true };
+        if (method === 'body.verdicts') return { rows: {}, trackers: {}, simulated: true };
+        if (method === 'body.classify_links') return (args.params?.links || []).map(() => ({ level: null, reason: '', actualDomain: null, textDomain: null }));
+        if (method === 'body.info') return { trackerPatterns: null, simulated: true };
+        // "Is the server copy gone?": the demo's own server rows answer, and
+        // nothing is stamped (its custody lives on the rows themselves).
+        if (method === 'custody.probe_server_copy') {
+          const p = args.params || {};
+          const own = find({ accountId: p.accountId, mailbox: p.mailbox, uid: p.uid });
+          const messageId = own?.messageId || p.messageId;
+          if (!messageId) return { state: 'unknown', reason: 'no-message-id' };
+          const sweep = await invoke('imap_find_message_id', { account: p.account, accountId: p.accountId, messageId });
+          if (sweep.found.length) return { state: 'present', locations: sweep.found, cleared: false };
+          return { state: 'unknown', reason: 'not-in-vault', simulated: true };
+        }
         if (method === 'sync.events') {
           const timeoutMs = Math.min(25000, Math.max(1, Number(args.params?.timeoutMs ?? args.timeoutMs ?? 25000)));
           // Keep the scheduler's long poll asynchronous. Resolving synchronously
           // makes its while-loop monopolise the browser microtask queue.
           await new Promise(resolve => setTimeout(resolve, timeoutMs));
-          return { gen: Number(args.params?.since ?? args.since ?? 0), changes: [], simulated: true };
+          return { gen: Number(args.params?.since ?? args.since ?? 0), changes: [],
+            notifications: [], resyncRequired: false, instanceId: refreshInstanceId, simulated: true };
         }
         // Like the daemon: mail the server lost leaves the classified set.
         const classified = args => messages.filter(row => (!paramsAccountId(args) || row.accountId === paramsAccountId(args)) && (row.serverPresent || row.vaultPresent) && !row.serverDeleted);
@@ -652,8 +1362,59 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
           emit('demo:state', { type: 'classification' });
           return { messageId: args.params?.messageId, ...override, simulated: true };
         }
-        if (method === 'learning.load') return clone(learning.get(paramsAccountId(args)) || { rules: [], corrections: [], stats: { totalClassified: messages.length, totalCorrected: 0, accuracyRate: 1 } });
-        if (method === 'learning.save') { learning.set(paramsAccountId(args), clone(args.params?.feedback || args.feedback || { rules: [], corrections: [], stats: {} })); emit('demo:state', { type: 'learning' }); return { success: true, simulated: true }; }
+        // Learned rules: the daemon's learning.* with a domain rule per
+        // correction (no address or subject rules) and the demo's accuracy stats.
+        if (method.startsWith('learning.')) {
+          const id = paramsAccountId(args);
+          const p = args.params || {};
+          const fb = clone(learning.get(id) || { rules: [], corrections: [], stats: { totalClassified: messages.length, totalCorrected: 0, accuracyRate: 1 } });
+          const keep = () => { learning.set(id, fb); emit('demo:state', { type: 'learning' }); };
+          const nowIso = new Date().toISOString();
+          if (method === 'learning.rules') return fb.rules;
+          if (method === 'learning.stats') return { ...fb.stats, rulesCount: fb.rules.length, correctionsCount: fb.corrections.length };
+          if (method === 'learning.record_correction') {
+            const { email = {}, correction = {} } = p;
+            fb.corrections.push({ ...email, ...correction, timestamp: nowIso });
+            fb.stats.totalCorrected = (fb.stats.totalCorrected || 0) + 1;
+            if (fb.stats.totalClassified > 0) fb.stats.accuracyRate = 1 - fb.stats.totalCorrected / fb.stats.totalClassified;
+            const at = (email.from || '').lastIndexOf('@');
+            const domain = at > 0 ? email.from.slice(at + 1).replace(/>/g, '').toLowerCase() : null;
+            const existing = domain && fb.rules.find(r => r.pattern?.fromDomain === domain && r.category === correction.correctedCategory);
+            let rule = null;
+            if (existing) existing.confidence = Math.min(0.99, (existing.confidence || 0.95) + 0.01);
+            else if (domain) {
+              rule = { id: `r-${Date.now()}`, type: 'sender-action', pattern: { fromDomain: domain }, category: correction.correctedCategory, importance: null, action: correction.correctedAction, confidence: 0.95, learnedFrom: 1, createdAt: nowIso, source: 'learned' };
+              fb.rules.push(rule);
+            }
+            keep();
+            return { correctionSaved: true, ruleGenerated: !!rule, rule };
+          }
+          if (method === 'learning.save_rule') {
+            const at = fb.rules.findIndex(r => r.id === p.rule?.id);
+            if (at >= 0) fb.rules[at] = { ...fb.rules[at], ...p.rule }; else fb.rules.push(p.rule);
+            keep();
+            return { saved: true };
+          }
+          if (method === 'learning.delete_rule') { fb.rules = fb.rules.filter(r => r.id !== p.ruleId); keep(); return { deleted: true }; }
+          if (method === 'learning.export') {
+            const rules = fb.rules.map(r => ({ type: r.type, pattern: { ...(r.pattern?.fromDomain ? { fromDomain: r.pattern.fromDomain } : {}), ...(r.pattern?.subjectContains ? { subjectContains: r.pattern.subjectContains } : {}) }, category: r.category, importance: r.importance, action: r.action, confidence: r.confidence }));
+            const payload = { version: 1, exportedAt: nowIso, rulesCount: rules.length, rules };
+            return { payload, json: JSON.stringify(payload, null, 2) };
+          }
+          if (method === 'learning.import') {
+            const data = p.data;
+            if (!data?.version || !Array.isArray(data.rules)) return { valid: false, errorKey: 'svc.ruleExporter.invalidFormatMissingVersionRules', errorParams: null };
+            if (data.version > 1) return { valid: false, errorKey: 'svc.ruleExporter.unsupportedFormatVersionAppSupports', errorParams: { data: data.version, EXPORT_VERSION: 1 } };
+            let imported = 0;
+            for (const r of data.rules.filter(r => r?.pattern && r?.type)) {
+              if (fb.rules.some(x => x.pattern?.fromDomain === r.pattern.fromDomain && x.category === (r.category || null) && x.action === (r.action || null))) continue;
+              fb.rules.push({ id: `r-imp-${Date.now()}-${imported}`, type: r.type, pattern: r.pattern, category: r.category || null, importance: r.importance || null, action: r.action || null, confidence: r.confidence || 0.8, learnedFrom: 0, createdAt: nowIso, source: 'imported' });
+              imported += 1;
+            }
+            if (imported > 0) keep();
+            return { valid: true, imported };
+          }
+        }
         if (method.startsWith('snapshot.')) {
           const snapshotAccountId = args.params?.accountId || ACCOUNT_IDS[0];
           const snapshotManifest = (requestedMailboxes = null) => {
@@ -680,10 +1441,13 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
         throw new DemoUnsupportedError(`daemon:${method || 'unknown'}`);
       }
       case 'take_pending_mailto': return null;
+      case 'take_pending_activation': return null;
       case 'take_notification_open': return null;
+      case 'take_notification_deletes': return [];
       case ['send', 'notification'].join('_'): return { success: true, simulated: true };
       case 'check_running_from_dmg': return false;
       case 'read_logs': return '[demo] MailVault browser session — no native logs';
+      case 'read_anonymous_logs': return '[demo] MailVault browser session — no native logs';
       case 'clear_logs': return { success: true, simulated: true };
       case 'op_journal_read': return clone(journal);
       case 'op_journal_queue': { const entry = { ...(args.entry || {}), id: journal.length + 1, at: sessionNow }; journal.push(entry); emit('demo:state', { type: 'journal' }); return entry.id; }
@@ -691,14 +1455,137 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
         const uids = new Set(args.uids || []);
         for (let index = journal.length - 1; index >= 0; index -= 1) {
           const entry = journal[index];
-          if (entry.op === args.op && entry.accountId === args.accountId && entry.mailbox === args.mailbox && entry.uids?.some(uid => uids.has(uid))) journal.splice(index, 1);
+          // An `id` names the one entry; without it, every entry of the op,
+          // account and folder (the daemon also matches the arg).
+          const named = args.id != null ? entry.id === args.id
+            : entry.op === args.op && entry.accountId === args.accountId && entry.mailbox === args.mailbox;
+          if (!named || !entry.uids?.some(uid => uids.has(uid))) continue;
+          entry.uids = entry.uids.filter(uid => !uids.has(uid));
+          if (!entry.uids.length) journal.splice(index, 1);
         }
         emit('demo:state', { type: 'journal' });
         return null;
       }
+      // The daemon's delete queue: the demo has no server to refuse a delete,
+      // so a submit lands at once, the way `imap_delete_email` does here.
+      case 'delete_queue.submit': {
+        const landed = [];
+        for (const uid of args.uids || []) {
+          const out = await invoke('imap_delete_email', { accountId: args.accountId, mailbox: args.mailbox, uid, mode: args.mode });
+          landed.push({ kind: 'deleted', uid, trash: out?.trash ?? null, trashUid: out?.trashUid ?? null, binId: null });
+        }
+        emit('delete-queue-landed', { accountId: args.accountId, mailbox: args.mailbox, landed });
+        return { landed, queued: [], dropped: [] };
+      }
+      case 'delete_queue.list': return clone(journal.filter(entry => entry.op === 'delete').map(entry => ({ attempts: 0, failures: {}, ...entry })));
+      // The undo of a delete: each item moved back out of Trash (its Trash
+      // uid, else its Message-ID there) through the demo's own move. The demo
+      // keeps no bin, so what Trash no longer holds cannot come back.
+      case 'messages.restore': {
+        const restored = [];
+        const failed = [];
+        for (const item of args.items || []) {
+          const inTrash = item.trash && (item.trashUid != null
+            ? find({ accountId: item.accountId, mailbox: item.trash, uid: item.trashUid })
+            : messages.find(m => m.accountId === item.accountId && m.mailbox === item.trash && item.messageId && m.messageId === item.messageId));
+          const out = inTrash ? await invoke('imap_move_emails', { accountId: item.accountId, uids: [inTrash.uid], sourceMailbox: item.trash, targetMailbox: item.mailbox }) : null;
+          if (out?.newUids?.length) restored.push({ accountId: item.accountId, mailbox: item.mailbox, uid: item.uid, newUid: out.newUids[0] });
+          else failed.push({ accountId: item.accountId, mailbox: item.mailbox, uid: item.uid, error: 'deletedBin.goneFromTrash' });
+        }
+        return { restored, failed };
+      }
+      // The replay pass: every owed delete lands, as a submit does here.
+      case 'delete_queue.run': {
+        const counts = { attempted: 0, done: 0, failed: 0, dropped: 0, skipped: 0, kept: 0 };
+        for (const entry of journal.filter(item => item.op === 'delete')) {
+          const landed = [];
+          for (const uid of entry.uids || []) {
+            const out = await invoke('imap_delete_email', { accountId: entry.accountId, mailbox: entry.mailbox, uid, mode: entry.arg?.mode || 'auto' });
+            landed.push({ kind: 'deleted', uid, trash: out?.trash ?? null, trashUid: out?.trashUid ?? null, binId: null });
+          }
+          journal.splice(journal.indexOf(entry), 1);
+          counts.attempted += landed.length;
+          counts.done += landed.length;
+          if (landed.length) emit('delete-queue-landed', { accountId: entry.accountId, mailbox: entry.mailbox, landed });
+          emit('delete-queue-changed', {});
+          emit('demo:state', { type: 'journal' });
+        }
+        if ((args?.reason || 'manual') !== 'manual') emit('delete-queue-status', { kept: 0, refused: 0, online: true });
+        return counts;
+      }
+      case 'delete_queue.cancel': {
+        const uids = new Set(args.uids || []);
+        const entry = journal.find(item => item.id === args.id && item.op === 'delete');
+        if (entry) {
+          entry.uids = (entry.uids || []).filter(uid => !uids.has(uid));
+          if (!entry.uids.length) journal.splice(journal.indexOf(entry), 1);
+          emit('delete-queue-changed', {});
+          emit('demo:state', { type: 'journal' });
+        }
+        return null;
+      }
+      case 'bulk.status': {
+        const status = { active: clone(activeBulk), pending: activeBulk ? null : bulkPendingSnapshot() };
+        if (args.operationId && args.attemptId) {
+          if (args.fenceUnstarted && !bulkAdmissions.has(args.attemptId)) bulkAdmissions.set(args.attemptId, { operationId: args.operationId, attemptId: args.attemptId, state: 'fenced' });
+          const admission = bulkAdmissions.get(args.attemptId);
+          status.admission = admission?.operationId === args.operationId ? clone(admission) : null;
+        }
+        return status;
+      }
+      case 'bulk.start': case 'bulk.resume': {
+        if (typeof args.operationId !== 'string' || !args.operationId) throw new Error('errors.bulkMissingId');
+        const attemptId = args.attemptId || `demo-attempt-${++bulkAttemptSeq}`;
+        if (bulkAdmissions.get(attemptId)?.state === 'fenced') throw new Error('errors.bulkStale');
+        if (activeBulk) {
+          if (activeBulk.id === args.operationId) return clone(activeBulk);
+          throw new Error('errors.operationRunning');
+        }
+        if (command === 'bulk.resume') {
+          const pending = bulkPendingSnapshot();
+          if (!pending || pending.id !== args.operationId) throw new Error('errors.bulkStale');
+          // A browser has no durable native provider identity receipt.
+          throw new Error('errors.bulkIdentityUncertain');
+        }
+        if (!['archive', 'delete', 'archive_and_delete', 'archive_backup_delete', 'delete_everywhere'].includes(args.type)) throw new Error('errors.bulkUnsupported');
+        if (bulkPendingSnapshot()) throw new Error('errors.bulkPendingChoice');
+        if (!args.scope || !Array.isArray(args.scope.keys)) throw new Error('errors.bulkPendingInvalid');
+        const total = args.scope.keys.length;
+        activeBulk = { id: args.operationId, attemptId, type: args.type, status: 'starting', currentPhase: ['delete', 'delete_everywhere'].includes(args.type) ? 'delete' : 'archive', total, completed: 0, remaining: total, errors: 0, skipped: 0, skippedLocal: 0, simulated: true };
+        bulkAdmissions.set(attemptId, { operationId: args.operationId, attemptId, state: 'running', ownerAttemptId: attemptId });
+        const reply = clone(activeBulk);
+        // A lifecycle stub, with no real provider/filesystem authority. Report
+        // held messages honestly rather than pretending a browser deleted mail.
+        setTimeout(() => {
+          if (!activeBulk || activeBulk.id !== args.operationId || activeBulk.attemptId !== attemptId) return;
+          activeBulk.status = activeBulk.status === 'cancelling' ? 'cancelled' : 'complete';
+          activeBulk.result = args.type === 'delete_everywhere'
+            ? { deleted: 0, failed: total, queuedBackup: 0, needsResync: total }
+            : { removed: 0, keptNotArchived: total, keptBackupUnreachable: 0, keptCopyMismatch: 0, keptDeleteFailed: 0 };
+          const operation = clone(activeBulk); activeBulk = null;
+          bulkAdmissions.set(attemptId, { operationId: args.operationId, attemptId, state: 'done', ownerAttemptId: attemptId });
+          emit('bulk-progress', { operationId: args.operationId, attemptId, finished: true, operation });
+        }, 0);
+        emit('bulk-progress', { operationId: args.operationId, attemptId, finished: false, operation: reply });
+        return reply;
+      }
+      case 'bulk.cancel': {
+        if (!args.operationId) throw new Error('errors.bulkMissingId');
+        if (!activeBulk || activeBulk.id !== args.operationId) throw new Error('errors.bulkStale');
+        activeBulk.status = 'cancelling';
+        return { id: args.operationId, status: 'cancelling', simulated: true };
+      }
+      case 'bulk.discard': {
+        if (typeof args.operationId !== 'string' || !args.operationId) throw new Error('errors.bulkMissingId');
+        if (activeBulk) throw new Error('errors.operationRunning');
+        const pending = bulkPendingSnapshot();
+        if (!pending || pending.id !== args.operationId) throw new Error('errors.bulkStale');
+        pendingOperation = null;
+        return null;
+      }
       case 'read_pending_operation': return pendingOperation;
-      case 'save_pending_operation': pendingOperation = args.operation || null; return null;
-      case 'clear_pending_operation': pendingOperation = null; return null;
+      case 'save_pending_operation': allowLegacyPendingWrite(args.operation); pendingOperation = args.operation || null; return null;
+      case 'clear_pending_operation': allowLegacyPendingWrite(); pendingOperation = null; return null;
       case 'get_migration_state': return migrationState;
       case 'clear_migration_state_cmd': migrationState = null; return null;
       case 'maildir_migrate_json_to_eml': case 'maildir_migrate_email_dirs': return { migrated: 0, skipped: 0, simulated: true };
@@ -834,7 +1721,7 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
       }
       case 'imap_delete_email': {
         const row = find({ accountId, mailbox, uid: args.uid }); let trash = null; let trashUid = null; if (row) {
-          if (args.permanent === false) {
+          if (demoDeleteGoesToTrash(args.mode, mailbox)) {
             trash = 'Trash';
             trashUid = Math.max(0, ...messages.filter(item => item.accountId === accountId && item.mailbox === 'Trash').map(item => item.uid)) + 1;
             messages.push({ ...row, id: `demo-${accountId}-Trash-${trashUid}`, mailbox: 'Trash', _mailbox: 'Trash', uid: trashUid, localId: `${accountId}-Trash-${trashUid}`, serverPresent: true, serverDeleted: false, serverAbsent: false, vaultPresent: false, _origin: null, source: 'server' });
@@ -1059,7 +1946,7 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
       case 'insights_begin_snapshot': {
         const rows = messages.filter(row => (args.accountIds || ACCOUNT_IDS).includes(row.accountId)); const id = `demo-snapshot-${++snapshotSeq}`; snapshots.set(id, rows); return { snapshotId: id, inventoryCount: rows.length, coverage: { status: 'ready', updatedAt: new Date().toISOString(), folders: [], warnings: { unknownDates: 0, fallbackDates: 0, uncertainIdentity: 0, unreadableFiles: 0 }, errors: [] } };
       }
-      case 'insights_read_page': { const rows = snapshots.get(args.snapshotId) || []; return { rows: rows.map(row => ({ ...header(row), source: row.vaultPresent ? 'vault' : 'server-cache', origin: row._origin, receivedAt: row.date, sentAt: row.mailbox === 'Sent' ? row.date : null, messageDate: row.date, dateEvidence: { received: 'header', sent: row.mailbox === 'Sent' ? 'header' : 'none' }, serverDeleted: !row.serverPresent, serverAbsent: !row.serverPresent, localMailbox: row.mailbox })), nextCursor: null, coverage: { status: 'ready', updatedAt: new Date().toISOString(), folders: [], warnings: { unknownDates: 0, fallbackDates: 0, uncertainIdentity: 0, unreadableFiles: 0 }, errors: [] } }; }
+      case 'insights_read_page': { const rows = snapshots.get(args.snapshotId) || []; return { rows: rows.map(insightsCopy), nextCursor: null, coverage: { status: 'ready', updatedAt: new Date().toISOString(), folders: [], warnings: { unknownDates: 0, fallbackDates: 0, uncertainIdentity: 0, unreadableFiles: 0 }, errors: [] } }; }
       case 'insights_release_snapshot': snapshots.delete(args.snapshotId); return null;
       case 'ping': return { pong: true, simulated: true };
       case 'net.probe': case 'check_network_connectivity': return true;
@@ -1073,7 +1960,7 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
       case 'graph_move_folder': case 'graph_rename_folder': return invoke('imap_rename_mailbox', { ...args, from: args.from || args.source, to: args.to || args.target });
       case 'graph_move_emails': return invoke('imap_move_emails', { ...args, sourceMailbox: args.sourceMailbox || mailbox, targetMailbox: args.targetMailbox || args.destination });
       case 'graph_set_read': case 'graph_set_flagged': return { success: true, simulated: true };
-      case 'graph_delete_message': return invoke('imap_delete_email', { ...args, mailbox, permanent: args.permanent ?? false });
+      case 'graph_delete_message': return invoke('imap_delete_email', { ...args, mailbox, mode: 'trash' });
       case 'imap_disconnect': return { success: true, simulated: true };
       case 'imap_find_message_id': {
         const found = messages.filter(row => (!accountId || row.accountId === accountId) && row.messageId === args.messageId).map(row => ({ mailbox: row.mailbox, uid: row.uid }));
@@ -1089,6 +1976,8 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
       }
       case 'backup_purge_uids': return { removed: 0, queued: 0, simulated: true };
       case 'abd_summarize': case 'abd_start': return unsupported(command);
+      // Run All Now's shell forwarder: the demo has no drive and no server.
+      case 'cleanup_run_now': emit('cleanup-run', { state: 'done', ran: false, lastRun: null }); return { started: true, simulated: true };
       case 'abd_attach': return { attached: false, simulated: true };
       case 'backup_copy_uids': return { copied: [...(args.uids || [])], verified: [...(args.uids || [])], missing: [], mismatched: [], failed: [], simulated: true };
       case 'start_migration': {
@@ -1246,6 +2135,45 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
         emit('mbox-import-progress', kept ? { mode: 'server', jobId: job.jobId, state: 'discarded', active: false } : uploadView(job));
         return { jobId: job.jobId, discarded: true };
       }
+      case 'folder_move.plan': return planFolderMove(args);
+      case 'folder_move.start': {
+        const plan = planFolderMove(args);
+        if (plan.refusal) throw new Error(plan.refusal);
+        // One live move per account, as source or destination.
+        const running = [...folderMoves.values()].find(job => job.state !== 'cancelled' && [job.src, job.dst].some(id => id === args.sourceAccountId || id === args.destAccountId));
+        if (running) throw new Error(`E_FOLDER_MOVE_RUNNING: ${running.jobId}`);
+        const job = { jobId: `demo-folder-move-${folderMoveSeq += 1}`, src: args.sourceAccountId, dst: args.destAccountId, root: args.sourcePath, destPath: args.destPath || null, plan, state: 'running', total: 0, copied: 0, skipped: 0, created: 0, retiredTo: null, timer: null };
+        folderMoves.set(job.jobId, job);
+        runFolderMove(job);
+        return { jobId: job.jobId };
+      }
+      case 'folder_move.status': {
+        const all = [...folderMoves.values()];
+        return { jobs: [...all.filter(job => job.state !== 'cancelled').map(job => ({ ...folderMoveView(job, true), live: true })), ...all.filter(job => job.state === 'cancelled').map(job => ({ ...folderMoveView(job, false), live: false, updatedAt: sessionNow }))] };
+      }
+      case 'folder_move.pause': {
+        const job = folderMoveJob(args.jobId);
+        if (job.state === 'running') { stopFolderMove(job); job.state = 'paused'; emit('folder-move-progress', folderMoveView(job, true)); }
+        return { jobId: job.jobId, paused: true };
+      }
+      case 'folder_move.resume': {
+        const job = folderMoveJob(args.jobId);
+        if (job.state !== 'running') runFolderMove(job);
+        return { jobId: job.jobId, resumed: true };
+      }
+      case 'folder_move.cancel': {
+        const job = folderMoveJob(args.jobId);
+        if (job.state !== 'cancelled') { stopFolderMove(job); job.state = 'cancelled'; emit('folder-move-progress', folderMoveView(job, false)); }
+        return { jobId: job.jobId, cancelled: true };
+      }
+      case 'folder_move.discard': {
+        const job = folderMoveJob(args.jobId);
+        stopFolderMove(job);
+        folderMoves.delete(job.jobId);
+        job.state = 'discarded';
+        emit('folder-move-progress', folderMoveView(job, false));
+        return { jobId: job.jobId, discarded: true };
+      }
       case 'list_local_folders': return clone(localFolders.get(args.accountId) || []);
       case 'delete_local_folder': {
         const folders = localFolders.get(args.accountId) || [];
@@ -1263,7 +2191,45 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
       case 'pgp.import_key': case 'pgp.remove_key': return unsupported(command);
       case 'open_file': case 'open_email_window': return unsupported(command);
       case 'oauth2_google_clients': return { mailvault: false, default: 'thunderbird' };
-      case 'oauth2_auth_url': case 'oauth2_exchange': case 'oauth2_refresh': case 'imap_test_connection': case 'smtp_test_connection': case 'store_password': case 'store_credentials': return unsupported(command);
+      case 'oauth2_microsoft_personal': return { personal: false };
+      case 'credentials.get': return invoke('get_credentials');
+      case 'credentials.save': case 'credentials.update': case 'credentials.delete': return unsupported(command);
+      case 'accounts.add': case 'accounts.update': case 'accounts.save': throw new Error('errors.daemonOutdated');
+      case 'accounts.list': return { accounts: clone(accountList), version: accountsVersion };
+      case 'accounts.get': return { account: clone(accountList.find(a => a.id === args.id) || null), version: accountsVersion };
+      case 'accounts.remove_local': {
+        if (typeof args.accountId !== 'string' || !args.accountId) throw new Error('errors.accountsInvalid');
+        const before = accountList.length;
+        accountList = accountList.filter(account => account.id !== args.accountId);
+        if (accountList.length !== before) {
+          accountsVersion += 1;
+          emit('demo:state', { type: 'accounts' });
+        }
+        return { outcome: 'complete', accountId: args.accountId };
+      }
+      case 'accounts.put': case 'accounts.reorder': case 'accounts.replace_all': {
+        const strip = ({ password, oauth2AccessToken, oauth2RefreshToken, ...rest }) => rest;
+        const entries = (args.entries || (args.entry ? [args.entry] : [])).map(strip);
+        const before = JSON.stringify(accountList);
+        if (command === 'accounts.put') {
+          for (const entry of entries) {
+            const at = accountList.findIndex(a => a.id === entry.id);
+            if (at >= 0 && !args.ifAbsent) accountList[at] = { ...accountList[at], ...entry };
+            else if (at < 0) accountList.push(entry);
+          }
+        } else if (command === 'accounts.reorder') {
+          const ids = args.ids || [];
+          accountList = [...ids.map(id => accountList.find(a => a.id === id)).filter(Boolean), ...accountList.filter(a => !ids.includes(a.id))];
+        } else {
+          const retained = new Set(entries.map(entry => entry.id));
+          if (accountList.some(account => !retained.has(account.id))) throw new Error('errors.accountsInvalid');
+          accountList = entries;
+        }
+        const changed = JSON.stringify(accountList) !== before;
+        if (changed) { accountsVersion += 1; emit('demo:state', { type: 'accounts' }); }
+        return { version: accountsVersion, changed: changed ? entries.map(e => e.id).concat(args.ids || []) : [] };
+      }
+      case 'oauth2_auth_url': case 'oauth2_exchange': case 'oauth2_refresh': case 'imap_test_connection': case 'smtp_test_connection': return unsupported(command);
       // The browser demo has no index: searchLocalEmails falls back to its scan.
       case 'vault_search': return { available: false };
       case 'search_index_status': return { available: false, state: 'unavailable', firstPassDone: false, indexed: 0, total: 0, sizeBytes: 0, complete: false };
@@ -1282,7 +2248,7 @@ export function createDemoBackend({ initialSettings = {} } = {}) {
     restoreState,
     invoke,
     on: (event, callback) => { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(callback); return () => listeners.get(event)?.delete(callback); },
-    reset: () => { uploads.forEach(stopUpload); uploads.clear(); messages = seedMessages(sessionNow); mailboxList = clone(MAILBOXES); accountMailboxAdds.clear(); localFolders.clear(); settings = clone(initialSettings); journal.length = 0; pendingOperation = null; migrationState = null; snapshots.clear(); timeCapsules.clear(); capsuleInitialized.clear(); builtMimes.clear(); learning.clear(); classificationOverrides.clear(); externalBackupPath = null; syncTickets.clear(); syncTicket = 0; emit('demo:state', { type: 'reset' }); },
+    reset: () => { uploads.forEach(stopUpload); uploads.clear(); folderMoves.forEach(stopFolderMove); folderMoves.clear(); messages = seedMessages(sessionNow); mailboxList = clone(MAILBOXES); accountMailboxAdds.clear(); localFolders.clear(); settings = clone(initialSettings); journal.length = 0; pendingOperation = null; activeBulk = null; bulkAdmissions.clear(); migrationState = null; snapshots.clear(); draftRecords.clear(); insightsModels.clear(); timeCapsules.clear(); capsuleInitialized.clear(); builtMimes.clear(); learning.clear(); classificationOverrides.clear(); externalBackupPath = null; accountList = seedAccountList(); syncTickets.clear(); syncTicket = 0; emit('demo:state', { type: 'reset' }); },
     DemoUnsupportedError,
   };
 }

@@ -20,12 +20,22 @@
 //! folder and every batch: a mode change or a Premium lapse stops the account
 //! after the batch in flight. Credentials are read quietly: a background pass
 //! never raises the keychain prompt.
+//!
+//! A JMAP account (`uses_jmap`) never reaches the IMAP pool here
+//! (`hoard_account_jmap`): its folders come from the account's mailbox
+//! listing, each folder's ids from `Email/query`, uids from the folder's JMAP
+//! ledger (oldest first, as the bridge issues them), and each missing body
+//! from a blob download. The STATUS memo is the folder's `totalEmails` from
+//! the pass's own mailbox listing: a folder left complete is relisted only
+//! when its count moved, or every `RELIST_EVERY`, so an idle account's pass
+//! lists no ids and spends no listing bytes.
 
 use crate::credentials;
-use crate::handlers::common::{blocking, with_mailbox_write};
-use crate::handlers::imap::{auto_cache, email_date_ms, fetch_policy, now_ms, BODY_FETCH_TIMEOUT};
+use crate::handlers::common::blocking;
+use crate::handlers::imap::{auto_cache, auto_cache_with_ids, email_date_ms, fetch_policy, now_ms, BODY_FETCH_TIMEOUT};
 use crate::imap::{self, has_attr, ImapConfig, MailboxInfo};
-use crate::server::DaemonState;
+use crate::jmap_sessions::{in_mailbox, AccountJmap};
+use crate::state::DaemonState;
 use futures::FutureExt;
 use mailvault_core::custody::cache;
 use mailvault_core::search_index::text::vault_dir_name;
@@ -37,6 +47,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
+#[cfg(test)]
+static P2_COMPLETE_GATES: crate::test_gates::Gates<std::path::PathBuf> = crate::test_gates::Gates::new();
+#[cfg(test)]
+fn p2_before_complete(path: &Path) {
+    P2_COMPLETE_GATES.pause(path);
+}
 
 // ponytail: fixed pacing, sized for Gmail, the strictest provider we know:
 // 2500 MB/day of IMAP download per account across EVERY client (phone,
@@ -63,7 +79,7 @@ use tracing::{info, warn};
 const BATCH: usize = 25;
 const BATCH_PAUSE: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(5) };
 const DAILY_BYTES: u64 = 1000 * 1024 * 1024;
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+use mailvault_core::clock::DAY_MS;
 /// One `* n FETCH (UID n FLAGS (..))` line of a uid listing, roughly: 4 MB
 /// for a 100k-message All Mail.
 const LISTING_BYTES_PER_UID: u64 = 48;
@@ -152,6 +168,14 @@ struct Complete {
     listed_at: Instant,
 }
 
+/// A JMAP folder's memo status: its `totalEmails` where an IMAP folder has
+/// `UIDNEXT`, under the one generation a JMAP ledger has (the UIDVALIDITY
+/// `sync_jmap` writes). `listing_for` then reads a moved count as a changed
+/// folder; the JMAP pass lists any changed folder in full (no `From`).
+fn jmap_folder_status(total_emails: u32) -> FolderStatus {
+    FolderStatus { uid_validity: Some(1), uid_next: Some(total_emails) }
+}
+
 /// How much of a folder this pass lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Listing {
@@ -186,11 +210,19 @@ pub struct HoarderWorkerState {
     /// (account, folder) -> `Complete`. A memo of the level, not a queue:
     /// losing it (a restart) only costs one full listing per folder.
     complete: Arc<Mutex<HashMap<(String, String), Complete>>>,
+    /// The ordinary download-ahead focus (S5): kept beside, and independent of,
+    /// everything above, which belongs to the Premium full-folder sweep.
+    pub(crate) pipeline: Arc<crate::pipeline_focus::PipelineFocus>,
+    /// The ordinary body runner (S6) and the in-memory claim it shares with the
+    /// sweep: one exact message is never fetched by both at once.
+    pub(crate) ordinary: Arc<crate::ordinary_runner::OrdinaryRunner>,
+    pub(crate) claims: Arc<crate::ordinary_runner::Claims>,
 }
 
 impl Default for HoarderWorkerState {
     fn default() -> Self {
-        Self { notify: Arc::new(tokio::sync::Notify::new()), budgets: Arc::default(), complete: Arc::default() }
+        Self { notify: Arc::new(tokio::sync::Notify::new()), budgets: Arc::default(), complete: Arc::default(),
+            pipeline: Arc::default(), ordinary: Arc::default(), claims: Arc::default() }
     }
 }
 
@@ -365,16 +397,16 @@ pub(crate) async fn sweep(state: &Arc<DaemonState>) -> bool {
             info!("[hoard] {account_id}: skipped_reason={}", spent_reason(by_limit));
             continue;
         }
-        let config = match credentials::resolve_account_credentials_quiet(&account_id).await {
+        let config = match crate::oauth_tokens::resolve(state, &account_id, crate::oauth_tokens::Read::Quiet).await {
             Ok(c) => c,
             Err(e) => {
                 warn!("[hoard] {account_id}: nothing fetched, credentials unavailable: {e}");
                 continue;
             }
         };
-        // The daemon never refreshes a Graph token, so it cannot list a
-        // Graph folder on its own.
-        if config.oauth2_transport.as_deref() == Some("graph") {
+        // Hoarding lists over IMAP or JMAP; a Graph listing is not built
+        // here (the token would be the daemon's own, `oauth_tokens`).
+        if config.uses_graph() {
             info!("[hoard] {account_id}: skipped_reason=graph_account");
             continue;
         }
@@ -407,8 +439,9 @@ pub(crate) fn folders_to_hoard(boxes: Vec<MailboxInfo>) -> Vec<String> {
 }
 
 /// The words `imap::sign_in_error` and the missing-secret checks before it
-/// use. The daemon never refreshes a token or asks for a password, so every
-/// later folder would fail the same way. The mbox upload job reads a refused
+/// use. The token is already the freshest the daemon could get
+/// (`oauth_tokens`) and it never asks for a password, so every later folder
+/// would fail the same way. The mbox upload job reads a refused
 /// sign-in the same way (`mbox_upload::kind_of`).
 pub(crate) fn is_sign_in_failure(e: &str) -> bool {
     ["Login failed for", "XOAUTH2 auth failed for", "OAuth2 access token missing", "Password missing"]
@@ -417,13 +450,19 @@ pub(crate) fn is_sign_in_failure(e: &str) -> bool {
 }
 
 /// `Some(reason)` for an error that ends the whole account's pass, not just
-/// one folder or message. A bandwidth limit also spends the day's budget.
+/// one folder or message. A bandwidth limit also spends the day's budget. A
+/// JMAP server's refused credentials (`E_JMAP_AUTH`) end it like a refused
+/// sign-in, and its rate limit (`E_JMAP_RATE`) ends this pass only: the next
+/// wake tries again.
 fn account_stop(state: &Arc<DaemonState>, account_id: &str, e: &str) -> Option<String> {
     if imap::is_bandwidth_limited(e) {
         state.hoarder_worker.exhaust(&state.app_dir, account_id, now_ms());
         return Some(format!("bandwidth_limited: {e}"));
     }
-    is_sign_in_failure(e).then(|| format!("sign_in_failed: {e}"))
+    if e.starts_with("E_JMAP_RATE:") {
+        return Some(format!("rate_limited: {e}"));
+    }
+    (is_sign_in_failure(e) || e.starts_with("E_JMAP_AUTH:")).then(|| format!("sign_in_failed: {e}"))
 }
 
 /// Every selectable folder of one account, one at a time. Logs one `info!`
@@ -443,12 +482,16 @@ pub(crate) async fn hoard_account(state: &Arc<DaemonState>, config: &ImapConfig,
 }
 
 async fn hoard_account_inner(state: &Arc<DaemonState>, config: &ImapConfig, account_id: &str, out: &mut Outcome) -> Result<(), String> {
+    let stamp = state.account_lifecycle.capture(account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
     if !hoarding(state, account_id).await {
         return Err("policy_off".into());
     }
     let (left, by_limit) = allowance_left(state, account_id, &config.host).await;
     if left == 0 {
         return Err(spent_reason(by_limit).into());
+    }
+    if config.uses_jmap() {
+        return hoard_account_jmap(state, &stamp, config, account_id, out).await;
     }
     let list = state.imap_pool.run_read(config, false, |mut session| async move {
         let boxes = imap::list_mailboxes(&mut session).await?;
@@ -504,8 +547,10 @@ async fn hoard_account_inner(state: &Arc<DaemonState>, config: &ImapConfig, acco
         if left == 0 {
             return Err(spent_reason(by_limit).into());
         }
-        if hoard_mailbox(state, config, account_id, mailbox, listing, status, out).await? {
+        if hoard_mailbox(state, &stamp, config, account_id, mailbox, listing, status, out).await? {
             if let Some(status) = status {
+                #[cfg(test)] p2_before_complete(&state.app_dir);
+                let _permit = state.account_lifecycle.try_commit(&[stamp.clone()]).map_err(|_| "errors.keychainBusy".to_owned())?;
                 // A range listing keeps the last FULL listing's time.
                 let listed_at = match (listing, done) {
                     (Listing::From(_), Some(done)) => done.listed_at,
@@ -525,6 +570,7 @@ async fn hoard_account_inner(state: &Arc<DaemonState>, config: &ImapConfig, acco
 /// limit, sign-in refused).
 async fn hoard_mailbox(
     state: &Arc<DaemonState>,
+    stamp: &crate::account_lifecycle::AccountStamp,
     config: &ImapConfig,
     account_id: &str,
     mailbox: &str,
@@ -561,7 +607,11 @@ async fn hoard_mailbox(
             return Ok(false);
         }
     };
-    state.hoarder_worker.spend(&state.app_dir, account_id, server.len() as u64 * LISTING_BYTES_PER_UID, now_ms());
+    if let Ok(_permit) = state.account_lifecycle.try_commit(&[stamp.clone()]) {
+        state.hoarder_worker.spend(&state.app_dir, account_id, server.len() as u64 * LISTING_BYTES_PER_UID, now_ms());
+    } else {
+        return Err("errors.keychainBusy".into());
+    }
     // The generation changed between the STATUS and the listing: the memo
     // would record the wrong one. The next pass lists it in full.
     if let Some(status) = status {
@@ -572,8 +622,10 @@ async fn hoard_mailbox(
     }
 
     // Any copy counts, cache or archived: never fetch what the vault holds.
+    // Listed with no mailbox lock (opening the folder waits on it): a copy
+    // stored since is kept by the no-clobber store, never replaced.
     let (st, acct, mbx) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-    let local: HashSet<u32> = match blocking(move || with_mailbox_write(&st, &acct, &mbx, |root| vault_files::list_on_disk(root, &acct, &mbx, None))).await {
+    let local: HashSet<u32> = match blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct, &mbx, None))).await {
         Ok(Ok(rows)) => rows.into_iter().map(|r| r.uid).collect(),
         Ok(Err(e)) | Err(e) => {
             warn!("[hoard] {account_id} {mailbox}: skipped_reason=vault_unreadable: {e}");
@@ -601,6 +653,8 @@ async fn hoard_mailbox(
             if left == 0 {
                 return Err(spent_reason(by_limit).into());
             }
+            // The ordinary runner holds this exact message: it will keep it.
+            let Some(_claim) = state.hoarder_worker.claims.claim(account_id, mailbox, uid, stamp.epoch()) else { continue };
             let fetch = state.imap_pool.run_read(config, false, |mut session| {
                 let mb = mailbox.to_string();
                 async move {
@@ -610,9 +664,13 @@ async fn hoard_mailbox(
             });
             let stored = match tokio::time::timeout(BODY_FETCH_TIMEOUT, fetch).await {
                 Ok(Ok(Some(email))) if email.uid == uid => {
-                    state.hoarder_worker.spend(&state.app_dir, account_id, email.raw_source_bytes.len() as u64, now_ms());
+                    if let Ok(_permit) = state.account_lifecycle.try_commit(&[stamp.clone()]) {
+                        state.hoarder_worker.spend(&state.app_dir, account_id, email.raw_source_bytes.len() as u64, now_ms());
+                    } else {
+                        return Err("errors.keychainBusy".into());
+                    }
                     let dated = email_date_ms(email.date.as_deref(), email.internal_date.as_deref());
-                    auto_cache(state, account_id.to_string(), mailbox.to_string(), uid, email.raw_source_bytes, dated, false).await
+                    auto_cache(state, stamp.clone(), mailbox.to_string(), uid, email.raw_source_bytes, dated, false).await?
                 }
                 // Expunged since the listing: nothing to keep.
                 Ok(Ok(_)) => {
@@ -648,6 +706,203 @@ async fn hoard_mailbox(
     Ok(!failed_any)
 }
 
+/// `hoard_account_inner` for a JMAP account: every folder of the account's
+/// mailbox listing (`folders_to_hoard`, the shared-vault-folder rule
+/// included), one at a time, the policy and allowance read before each.
+async fn hoard_account_jmap(state: &Arc<DaemonState>, stamp: &crate::account_lifecycle::AccountStamp, config: &ImapConfig, account_id: &str, out: &mut Outcome) -> Result<(), String> {
+    let stop = |e: String, what: &str| account_stop(state, account_id, &e).unwrap_or_else(|| format!("{what}: {e}"));
+    let acct = state.jmap.get(config).await.map_err(|e| stop(e.to_string(), "folder_list_failed"))?;
+    let boxes = match tokio::time::timeout(LISTING_TIMEOUT, acct.refresh()).await {
+        Ok(Ok(boxes)) => boxes,
+        Ok(Err(e)) => return Err(stop(e.to_string(), "folder_list_failed")),
+        Err(_) => return Err("folder_list_timed_out".into()),
+    };
+    let folders = folders_to_hoard(boxes.infos.clone());
+    let totals: HashMap<&str, u32> = boxes.list.iter().map(|m| (m.id.as_str(), m.total_emails)).collect();
+    let mut per_dir: HashMap<String, usize> = HashMap::new();
+    for mailbox in &folders {
+        *per_dir.entry(vault_dir_name(mailbox)).or_default() += 1;
+    }
+    for mailbox in &folders {
+        if per_dir[&vault_dir_name(mailbox)] > 1 {
+            info!("[hoard] {account_id} {mailbox}: skipped_reason=shared_vault_folder");
+            continue;
+        }
+        let Some(mailbox_id) = boxes.ids.get(mailbox) else { continue };
+        // The memo: a folder left complete whose count has not moved lists
+        // nothing, until `RELIST_EVERY` (a cache copy cleared by hand, or a
+        // delete and an arrival that cancelled out, come back within a day).
+        let status = totals.get(mailbox_id.as_str()).map(|total| jmap_folder_status(*total));
+        let done = state.hoarder_worker.complete(account_id, mailbox);
+        let now = Instant::now();
+        if listing_for(done, status, now) == Listing::Skip {
+            continue;
+        }
+        if !hoarding(state, account_id).await {
+            return Err("policy_changed".into());
+        }
+        let (left, by_limit) = allowance_left(state, account_id, &config.host).await;
+        if left == 0 {
+            return Err(spent_reason(by_limit).into());
+        }
+        if hoard_mailbox_jmap(state, stamp, &acct, &config.host, account_id, mailbox, mailbox_id, out).await? {
+            if let Some(status) = status {
+                let _permit = state.account_lifecycle.try_commit(&[stamp.clone()]).map_err(|_| "errors.keychainBusy".to_owned())?;
+                state.hoarder_worker.mark_complete(account_id, mailbox, Complete { status, listed_at: now });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `hoard_mailbox` for a JMAP folder: its ids (`all_email_ids`, newest
+/// first), their uids from the folder's ledger (handed it oldest first, so
+/// one listing issues uids in arrival order), the uids the vault lacks, then
+/// per `BATCH` one `Email/get` for the blob ids and one blob download per
+/// message, newest first, into `auto_cache` as a cache copy. `host` is the
+/// account's `imapHost`, which the daily limit is keyed by.
+async fn hoard_mailbox_jmap(
+    state: &Arc<DaemonState>,
+    stamp: &crate::account_lifecycle::AccountStamp,
+    acct: &AccountJmap,
+    host: &str,
+    account_id: &str,
+    mailbox: &str,
+    mailbox_id: &str,
+    out: &mut Outcome,
+) -> Result<bool, String> {
+    let ids = match tokio::time::timeout(LISTING_TIMEOUT, acct.client.all_email_ids(mailbox_id)).await {
+        Ok(Ok(ids)) => ids,
+        Ok(Err(e)) => {
+            let e = e.to_string();
+            if let Some(reason) = account_stop(state, account_id, &e) {
+                return Err(reason);
+            }
+            warn!("[hoard] {account_id} {mailbox}: skipped_reason=listing_failed: {e}");
+            return Ok(false);
+        }
+        Err(_) => {
+            warn!("[hoard] {account_id} {mailbox}: skipped_reason=listing_timed_out");
+            return Ok(false);
+        }
+    };
+    if let Ok(_permit) = state.account_lifecycle.try_commit(&[stamp.clone()]) {
+        state.hoarder_worker.spend(&state.app_dir, account_id, ids.len() as u64 * LISTING_BYTES_PER_UID, now_ms());
+    } else {
+        return Err("errors.keychainBusy".into());
+    }
+    let oldest_first: Vec<String> = ids.into_iter().rev().collect();
+    let uids = match acct.ids_to_uids(state, stamp.clone(), account_id, mailbox, &oldest_first).await {
+        Ok(uids) => uids,
+        Err(e) => {
+            warn!("[hoard] {account_id} {mailbox}: skipped_reason=ledger_unwritable: {e}");
+            return Ok(false);
+        }
+    };
+
+    // Any copy counts, cache or archived: never fetch what the vault holds.
+    // Listed with no mailbox lock, as above.
+    let (st, acct_id, mbx) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
+    let local: HashSet<u32> = match blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct_id, &mbx, None))).await {
+        Ok(Ok(rows)) => rows.into_iter().map(|r| r.uid).collect(),
+        Ok(Err(e)) | Err(e) => {
+            warn!("[hoard] {account_id} {mailbox}: skipped_reason=vault_unreadable: {e}");
+            return Ok(false);
+        }
+    };
+    // Newest first: recent mail is what a search is likeliest to want.
+    let gap: Vec<(u32, String)> = uids.into_iter().zip(oldest_first).rev().filter(|(uid, _)| !local.contains(uid)).collect();
+    if gap.is_empty() {
+        return Ok(true);
+    }
+    info!("[hoard] {account_id} {mailbox}: to_fetch={}", gap.len());
+
+    let mut failures_in_a_row = 0usize;
+    let mut failed_any = false;
+    for (i, batch) in gap.chunks(BATCH).enumerate() {
+        if i > 0 {
+            tokio::time::sleep(BATCH_PAUSE).await;
+        }
+        if !hoarding(state, account_id).await {
+            return Err("policy_changed".into());
+        }
+        let ids: Vec<String> = batch.iter().map(|(_, id)| id.clone()).collect();
+        let got = match tokio::time::timeout(LISTING_TIMEOUT, acct.client.get_emails(&ids, &["id", "blobId", "threadId", "mailboxIds", "receivedAt"])).await {
+            Ok(Ok(got)) => got,
+            Ok(Err(e)) => {
+                let e = e.to_string();
+                if let Some(reason) = account_stop(state, account_id, &e) {
+                    return Err(reason);
+                }
+                warn!("[hoard] {account_id} {mailbox}: skipped_reason=listing_failed: {e}");
+                return Ok(false);
+            }
+            Err(_) => {
+                warn!("[hoard] {account_id} {mailbox}: skipped_reason=listing_timed_out");
+                return Ok(false);
+            }
+        };
+        let emails: HashMap<String, serde_json::Value> =
+            got.list.into_iter().filter_map(|e| Some((e["id"].as_str()?.to_string(), e))).collect();
+        for (uid, id) in batch {
+            let (left, by_limit) = allowance_left(state, account_id, host).await;
+            if left == 0 {
+                return Err(spent_reason(by_limit).into());
+            }
+            // Gone, or out of this folder, since the listing: nothing to keep.
+            let Some(email) = emails.get(id).filter(|e| in_mailbox(e, mailbox_id)) else {
+                failures_in_a_row = 0;
+                continue;
+            };
+            // The ordinary runner holds this exact message: it will keep it.
+            let Some(_claim) = state.hoarder_worker.claims.claim(account_id, mailbox, *uid, stamp.epoch()) else { continue };
+            let stored = match email["blobId"].as_str() {
+                None => {
+                    warn!("[hoard] {account_id} {mailbox}: uid {uid} not fetched: Email/get without blobId");
+                    false
+                }
+                Some(blob) => match tokio::time::timeout(BODY_FETCH_TIMEOUT, acct.client.download(blob)).await {
+                    Ok(Ok(raw)) => {
+                        if let Ok(_permit) = state.account_lifecycle.try_commit(&[stamp.clone()]) {
+                            state.hoarder_worker.spend(&state.app_dir, account_id, raw.len() as u64, now_ms());
+                        } else {
+                            return Err("errors.keychainBusy".into());
+                        }
+                        let dated = crate::handlers::jmap_bridge::dated_ms(&raw, email["receivedAt"].as_str());
+                        let ids = crate::handlers::jmap_bridge::server_ids(id, blob, email);
+                        auto_cache_with_ids(state, stamp.clone(), mailbox.to_string(), *uid, raw, dated, false, Some(ids)).await?
+                    }
+                    Ok(Err(e)) => {
+                        let e = e.to_string();
+                        if let Some(reason) = account_stop(state, account_id, &e) {
+                            return Err(reason);
+                        }
+                        warn!("[hoard] {account_id} {mailbox}: uid {uid} not fetched: {e}");
+                        false
+                    }
+                    Err(_) => {
+                        warn!("[hoard] {account_id} {mailbox}: uid {uid} timed out");
+                        false
+                    }
+                },
+            };
+            if stored {
+                out.fetched += 1;
+                failures_in_a_row = 0;
+            } else {
+                out.failed += 1;
+                failed_any = true;
+                failures_in_a_row += 1;
+                if failures_in_a_row >= MAX_FAILURES_IN_A_ROW {
+                    warn!("[hoard] {account_id} {mailbox}: skipped_reason={failures_in_a_row}_failures_in_a_row");
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(!failed_any)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,6 +913,11 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     const ACCT: &str = "acc1";
+
+    fn seed_jmap_account(s: &Arc<DaemonState>) {
+        std::fs::write(s.app_dir.join("accounts.json"), r#"[{"id":"acc1"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
+    }
 
     fn raw(uid: u32) -> String {
         format!(
@@ -697,6 +957,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mv-hoard-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let s = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acc1"},{"id":"b"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
         crate::custody::open_into(&s).unwrap();
         let cur = vault_files::cur_path(&dir, ACCT, "INBOX");
         std::fs::create_dir_all(&cur).unwrap();
@@ -707,6 +969,67 @@ mod tests {
         crate::custody::with_conn(&s, |c| cache::save_headers(c, ACCT, "INBOX", &data)).unwrap();
         hoarder(&dir, true);
         (dir, s)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_complete_memo_does_not_publish_after_account_retire() {
+        let mock = MockImap::start(Scenario::new().mailbox(folder("INBOX", 1..=1)));
+        let (dir, state) = state();
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acc1"},{"id":"b"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        let (entered_rx, release_tx) = P2_COMPLETE_GATES.hold(dir.clone());
+        let old = tokio::spawn({
+            let (state, config) = (Arc::clone(&state), config(&mock));
+            async move { hoard_account(&state, &config, ACCT).await }
+        });
+        entered_rx.recv_timeout(Duration::from_secs(5)).expect("real folder sweep reached completion memo");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, ACCT).unwrap();
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        release_tx.send(()).unwrap();
+        let old_outcome = old.await.unwrap();
+        let stale_memo = state.hoarder_worker.complete(ACCT, "INBOX");
+        let b_status = FolderStatus { uid_validity: Some(1), uid_next: Some(2) };
+        state.hoarder_worker.mark_complete("b", "INBOX", Complete { status: b_status, listed_at: Instant::now() });
+        let b_memo = state.hoarder_worker.complete("b", "INBOX");
+        assert!(stale_memo.is_none(), "retired account completion memo published: {stale_memo:?}, outcome={old_outcome:?}, B={b_memo:?}");
+        assert!(b_memo.is_some(), "independent B completion remains usable");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_old_fetch_is_revoked_but_periodic_worker_does_not_block_close() {
+        let mock = MockImap::start(
+            Scenario::new().mailbox(folder("Archive", 1..=1))
+                .fault(Trigger::nth_with("FETCH", "BODY.PEEK[]", 1), Action::Delay(Duration::from_secs(2))),
+        );
+        let (dir, state) = state();
+        let old = tokio::spawn({
+            let (state, config) = (Arc::clone(&state), config(&mock));
+            async move { hoard_account(&state, &config, ACCT).await }
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while mock.count_commands("BODY.PEEK[]") == 0 {
+            assert!(Instant::now() < deadline, "old body fetch never reached mock provider");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, ACCT).expect("network wait holds no lifetime owner");
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        let old_outcome = old.await.unwrap();
+        let a_copy = on_disk(&dir, "Archive");
+        let b_stamp = state.account_lifecycle.capture("b").unwrap();
+        let b_stored = auto_cache(&state, b_stamp, "Archive".into(), 9, raw(9).into_bytes(), None, false).await.unwrap();
+        let b_copy = vault_files::cur_path(&dir, "b", "Archive").join(format!("9{INFO_PREFIX}.eml"));
+        assert!(a_copy.is_empty(), "old hoarder fetch published retired A cache: {a_copy:?}, outcome={old_outcome:?}");
+        assert!(b_stored && b_copy.exists(), "independent B cache remains available");
     }
 
     /// uid -> the flag letters of its file name, for every file in `mailbox`'s `cur/`.
@@ -868,7 +1191,7 @@ mod tests {
     #[tokio::test]
     async fn fetch_mode_changed_wakes_the_hoarder_worker() {
         let (_dir, s) = state();
-        let resp = crate::server::handle_request_for_test(&s, "storage.fetch_mode_changed", json!({})).await;
+        let resp = crate::test_support::handle_request_for_test(&s, "storage.fetch_mode_changed", json!({})).await;
         assert_eq!(resp.result, Some(json!({"ok": true})));
         tokio::time::timeout(Duration::from_secs(1), s.hoarder_worker.notify.notified())
             .await
@@ -942,6 +1265,21 @@ mod tests {
         assert_eq!(mock.commands().len(), sent, "no server contact until the day rolls over");
         assert!(!sweep(&s).await, "a sweep leaves it alone too");
         assert_eq!(uids(&dir, "Archive"), Vec::<u32>::new());
+    }
+
+    /// Gmail's own words for its cap, "exceeded command or bandwidth
+    /// limits", rest the account for the day like any bandwidth stop.
+    #[tokio::test]
+    async fn gmails_command_or_bandwidth_alert_rests_the_account_for_the_day() {
+        let mock = MockImap::start(Scenario::new().mailbox(folder("Archive", 1..=5)).fault(Trigger::on("SELECT"), Action::gmail_bandwidth_limit()));
+        let (_dir, s) = state();
+        let out = hoard_account(&s, &config(&mock), ACCT).await;
+        assert!(out.stopped.as_deref().is_some_and(|r| r.starts_with("bandwidth_limited")), "{out:?}");
+        let sent = mock.commands().len();
+
+        let next = hoard_account(&s, &config(&mock), ACCT).await;
+        assert_eq!(next.stopped.as_deref(), Some("daily_budget_spent"));
+        assert_eq!(mock.commands().len(), sent, "no server contact until the day rolls over");
     }
 
     /// The first folder's SELECT finds the socket dead; the pool's retry
@@ -1126,5 +1464,112 @@ mod tests {
         assert_eq!(out.stopped.as_deref(), Some("daily_limit_reached"), "{out:?}");
         assert!(out.fetched >= 1 && out.fetched < 58, "some of the folder came down before the limit: {out:?}");
         assert_eq!(uids(&dir, "INBOX").len(), 2 + out.fetched, "what was fetched is kept (two copies were already there)");
+    }
+
+    /// A JMAP account (Task 9c): every folder of its mailbox listing, each
+    /// missing body by blob download into `cur/` as a cache copy, uids from
+    /// each folder's JMAP ledger in arrival order, and never an IMAP dial.
+    /// Inbox holds e1 and e2, Work holds e1 as a second label; Sent and Trash
+    /// are empty. A second pass downloads nothing.
+    #[tokio::test]
+    async fn jmap_hoards_every_folder_by_blob_download_and_never_dials_imap() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let dir = std::env::temp_dir().join(format!("mv-hoard-jmap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        seed_jmap_account(&s);
+        hoarder(&dir, true);
+        let config = support::config(&m, port);
+        let downloads = || m.requests().iter().filter(|r| r.path.starts_with("/jmap/download/")).count();
+
+        let out = hoard_account(&s, &config, ACCT).await;
+        assert_eq!(out, Outcome { fetched: 3, failed: 0, stopped: None });
+        assert_eq!(downloads(), 3, "one blob download per missing body");
+        assert_eq!(uids(&dir, "INBOX"), vec![1, 2], "e1 then e2: uids follow arrival");
+        assert_eq!(uids(&dir, "Work"), vec![1]);
+        assert!(uids(&dir, "Sent").is_empty() && uids(&dir, "Trash").is_empty());
+        for mailbox in ["INBOX", "Work"] {
+            for (uid, flags) in on_disk(&dir, mailbox) {
+                assert!(!flags.contains('A'), "{mailbox} uid {uid} is a cache copy, never archived: {flags:?}");
+            }
+        }
+        let cur = vault_files::cur_path(&dir, ACCT, "INBOX");
+        let second = std::fs::read_dir(&cur)
+            .unwrap()
+            .flatten()
+            .find(|e| vault_filename_uid(&e.file_name().to_string_lossy()) == Some(2))
+            .expect("INBOX uid 2");
+        assert_eq!(std::fs::read(second.path()).unwrap(), support::raw("e2", "two").as_bytes());
+
+        let again = hoard_account(&s, &config, ACCT).await;
+        assert_eq!(again, Outcome { fetched: 0, failed: 0, stopped: None });
+        assert_eq!(downloads(), 3, "what the vault holds is never downloaded again");
+        assert!(trap.accept().is_err(), "no IMAP dial");
+    }
+
+    /// Plan A Task 14: hoarded into a JMAP-format vault, each body is a
+    /// record carrying the server's ids, Work's copy of e1 as well as
+    /// INBOX's.
+    #[tokio::test]
+    async fn jmap_hoard_records_server_ids_in_a_jmap_vault() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (_trap, port) = support::imap_trap();
+        let dir = std::env::temp_dir().join(format!("mv-hoard-jmap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        mailvault_core::message_store::set_vault_format(&dir, mailvault_core::message_store::Format::Jmap).unwrap();
+        let s = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        seed_jmap_account(&s);
+        hoarder(&dir, true);
+        let config = support::config(&m, port);
+
+        let out = hoard_account(&s, &config, ACCT).await;
+
+        assert_eq!(out, Outcome { fetched: 3, failed: 0, stopped: None });
+        for (mailbox, uid, id) in [("INBOX", 1, "e1"), ("INBOX", 2, "e2"), ("Work", 1, "e1")] {
+            let record = mailvault_core::message_store::mailbox_dir(&dir, ACCT, mailbox).join("jmap").join(format!("{uid}.json"));
+            let rec: Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+            assert_eq!(rec["server"]["emailId"], json!(id), "{mailbox} uid {uid}");
+            assert_eq!(rec["email"]["threadId"], json!(format!("T{id}")), "{mailbox} uid {uid}");
+        }
+        assert!(uids(&dir, "INBOX").is_empty(), "no Maildir file in a JMAP vault");
+    }
+
+    /// The JMAP STATUS memo (R14): a folder left complete is relisted only
+    /// when its `totalEmails` moved. A pass over an unchanged account lists no
+    /// ids and spends no listing bytes; one arrival in INBOX relists INBOX
+    /// alone.
+    #[tokio::test]
+    async fn jmap_a_pass_relists_only_the_folders_whose_count_moved() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let dir = std::env::temp_dir().join(format!("mv-hoard-jmap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        seed_jmap_account(&s);
+        hoarder(&dir, true);
+        let config = support::config(&m, port);
+        let queries = || m.count_calls("Email/query");
+        let used = || s.hoarder_worker.with_budget(&dir, ACCT, now_ms(), |b| b.used);
+
+        let first = hoard_account(&s, &config, ACCT).await;
+        assert_eq!(first, Outcome { fetched: 3, failed: 0, stopped: None });
+        assert!(queries() >= 4, "the first pass lists every folder: {}", queries());
+
+        let (listed, spent) = (queries(), used());
+        let quiet = hoard_account(&s, &config, ACCT).await;
+        assert_eq!(quiet, Outcome { fetched: 0, failed: 0, stopped: None });
+        assert_eq!(queries(), listed, "nothing moved: no Email/query");
+        assert_eq!(used(), spent, "and no listing bytes charged");
+
+        m.mutate(|st| st.add_email("acc1", "mb-inbox", support::email("e9", "nine", "2026-10-04T10:00:00Z")));
+        let arrival = hoard_account(&s, &config, ACCT).await;
+        assert_eq!(arrival, Outcome { fetched: 1, failed: 0, stopped: None });
+        assert_eq!(queries(), listed + 1, "only INBOX was relisted");
+        assert_eq!(uids(&dir, "INBOX"), vec![1, 2, 3]);
+        assert!(trap.accept().is_err(), "no IMAP dial");
     }
 }

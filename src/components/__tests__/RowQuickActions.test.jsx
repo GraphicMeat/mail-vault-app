@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   reloadListInView: vi.fn(),
   setDeleteUndo: vi.fn(),
   foldersByAccount: {},
+  goToMessage: vi.fn(),
+  openEmailInWindow: vi.fn(),
 }));
 
 vi.mock('lucide-react', () => {
@@ -46,6 +48,8 @@ vi.mock('../MoveToFolderDropdown', () => ({
 }));
 vi.mock('../email/MessageStateIcon', () => ({ useBackupScan: () => null, isBackedUp: () => false }));
 vi.mock('../../i18n/index.js', () => ({ t: key => key, useT: () => key => key, getLocale: () => 'en' }));
+vi.mock('../../services/workflows/readerWindow', () => ({ openEmailInWindow: (...args) => mocks.openEmailInWindow(...args) }));
+vi.mock('../../services/workflows/goToMessage', () => ({ goToMessage: (...args) => mocks.goToMessage(...args) }));
 vi.mock('../../utils/composeOpener', () => ({ openCompose: (...args) => mocks.openCompose(...args) }));
 vi.mock('../../utils/replyTarget', () => ({ replyTarget: (...args) => mocks.replyTarget(...args) }));
 vi.mock('../../stores/exportStore', () => ({ useExportStore: { getState: () => ({ openExport: mocks.openExport }) } }));
@@ -167,11 +171,30 @@ beforeEach(() => {
   mocks.reloadListInView.mockReset().mockResolvedValue(undefined);
   mocks.setDeleteUndo.mockReset();
   mocks.foldersByAccount = {};
+  mocks.goToMessage.mockReset().mockResolvedValue(true);
+  mocks.openEmailInWindow.mockReset().mockResolvedValue(true);
 });
 
 afterEach(cleanup);
 
 describe('RowQuickActions', () => {
+  it('captures the clicked row before an awaited confirmation or refresh', async () => {
+    setActions(action('deleteServer'));
+    const original = { accountId: ACCOUNT_A.id, mailbox: 'INBOX', uidValidity: 4, originHash: 'original-origin' };
+    const target = email({ uid: 7, _nativeIdentity: { ...original }, messageId: '<original@test>', _graphId: 'provider-original', _nativeExpectedIdentity: null });
+    const { actions, onRequestDelete } = renderActions({ emails: [target] });
+    fireEvent.click(screen.getByTestId('quick-action-deleteServer'));
+    target._nativeIdentity.uidValidity = 5;
+    target.messageId = '<new@test>';
+    await onRequestDelete.mock.calls[0][0]();
+    const snapshot = actions.deleteEmailFromServer.mock.calls[0][1].originalSnapshot;
+    expect(snapshot.nativeIdentity).toEqual(original);
+    expect(snapshot.messageId).toBe('<original@test>');
+    expect(snapshot.graphId).toBe('provider-original');
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(JSON.stringify(snapshot)).not.toContain('ExpectedIdentity');
+  });
+
   it.each(['delete', 'deleteServer'])('%s waits for the parent confirmation, then uses explicit row location', async actionName => {
     setActions(action(actionName));
     const target = email({ uid: 7, _accountId: ACCOUNT_B.id, _mailbox: 'Sent' });
@@ -185,7 +208,7 @@ describe('RowQuickActions', () => {
     await confirm();
 
     expect(actions.deleteEmailFromServer).toHaveBeenCalledWith(7, {
-      accountId: ACCOUNT_B.id, mailboxOverride: 'Sent',
+      accountId: ACCOUNT_B.id, mailboxOverride: 'Sent', originalSnapshot: expect.objectContaining({ accountId: ACCOUNT_B.id, mailbox: 'Sent', uid: 7 }),
     });
   });
 
@@ -202,7 +225,7 @@ describe('RowQuickActions', () => {
     const [confirm] = onRequestDelete.mock.calls[0];
     await confirm();
 
-    expect(useMailStore.getState().setSelection).toHaveBeenCalledWith([7]);
+    expect(useMailStore.getState().purgeSelectedEverywhere).toHaveBeenCalledWith({ scope: expect.objectContaining({ keys: [`${ACCOUNT_A.id}:INBOX:7`], targetHints: [expect.objectContaining({ uid: 7, accountId: ACCOUNT_A.id, mailbox: 'INBOX' })] }) });
     expect(useMailStore.getState().purgeSelectedEverywhere).toHaveBeenCalledTimes(1);
   });
 
@@ -399,10 +422,10 @@ describe('RowQuickActions', () => {
     await onRequestDelete.mock.calls[0][0]();
 
     expect(actions.deleteEmailFromServer).toHaveBeenNthCalledWith(1, 20, {
-      skipRefresh: true, accountId: ACCOUNT_A.id, mailboxOverride: 'INBOX',
+      skipRefresh: true, accountId: ACCOUNT_A.id, mailboxOverride: 'INBOX', originalSnapshot: expect.objectContaining({ accountId: ACCOUNT_A.id, mailbox: 'INBOX', uid: 20 }),
     });
     expect(actions.deleteEmailFromServer).toHaveBeenNthCalledWith(2, 20, {
-      skipRefresh: true, accountId: ACCOUNT_B.id, mailboxOverride: 'Sent',
+      skipRefresh: true, accountId: ACCOUNT_B.id, mailboxOverride: 'Sent', originalSnapshot: expect.objectContaining({ accountId: ACCOUNT_B.id, mailbox: 'Sent', uid: 20 }),
     });
   });
 
@@ -518,11 +541,11 @@ describe('RowQuickActions — toggle read', () => {
     setActions(action('toggleRead'));
     renderActions({ emails: [email()] });
     expect(screen.getByTestId('quick-action-toggleRead').textContent).toBe('rowMenu.markRead');
-    expect(icon('quick-action-toggleRead')).toBe('MailOpen');
+    expect(icon('quick-action-toggleRead')).toBe('Mail');
     cleanup();
     renderActions({ emails: [email({ flags: ['\\Seen'] })] });
     expect(screen.getByTestId('quick-action-toggleRead').textContent).toBe('rowMenu.markUnread');
-    expect(icon('quick-action-toggleRead')).toBe('Mail');
+    expect(icon('quick-action-toggleRead')).toBe('MailOpen');
   });
 
   it('offers both directions on a thread, whatever its members read state', async () => {
@@ -530,11 +553,88 @@ describe('RowQuickActions — toggle read', () => {
     const thread = [email({ uid: 1, flags: ['\\Seen'] }), email({ uid: 2, flags: ['\\Seen'] })];
     renderActions({ emails: thread });
     expect(screen.queryByTestId('quick-action-toggleRead')).toBeNull();
-    expect(icon('quick-action-toggleRead:markRead')).toBe('MailOpen');
-    expect(icon('quick-action-toggleRead:markUnread')).toBe('Mail');
+    expect(icon('quick-action-toggleRead:markRead')).toBe('Mail');
+    expect(icon('quick-action-toggleRead:markUnread')).toBe('MailOpen');
     fireEvent.click(screen.getByTestId('quick-action-toggleRead:markUnread'));
     await waitFor(() => expect(useMailStoreMock.getState().markSelectedAsUnread).toHaveBeenCalledTimes(1));
     expect(useMailStoreMock.getState().markSelectedAsRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('RowQuickActions go to mailbox', () => {
+  const button = () => screen.queryByTestId('quick-action-goToMailbox');
+
+  it('is absent from a plain folder, where the row is already in its mailbox', () => {
+    setActions(action('goToMailbox'));
+    renderActions({ emails: [email()] });
+    expect(button()).toBeNull();
+  });
+
+  it('opens a search hit in its own mailbox', async () => {
+    const { useSearchStore } = await import('../../stores/searchStore');
+    useSearchStore.setState({ searchActive: true });
+    try {
+      setActions(action('goToMailbox'));
+      const hit = email({ uid: 7, _accountId: ACCOUNT_B.id, _mailbox: 'Sent' });
+      renderActions({ emails: [hit] });
+      fireEvent.click(button());
+      expect(mocks.goToMessage).toHaveBeenCalledWith(hit);
+    } finally {
+      useSearchStore.setState({ searchActive: false });
+    }
+  });
+
+  it('opens a thread row of All inboxes on its newest message', () => {
+    useMailStoreMock.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true });
+    setActions(action('goToMailbox'));
+    const older = email({ uid: 3, date: '2026-08-01T10:00:00Z' });
+    const newest = email({ uid: 9, date: '2026-09-02T10:00:00Z', _accountId: ACCOUNT_B.id });
+    renderActions({ emails: [older, newest] });
+    fireEvent.click(button());
+    expect(mocks.goToMessage).toHaveBeenCalledWith(newest);
+  });
+
+  it('does nothing in a preview', () => {
+    useMailStoreMock.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true });
+    setActions(action('goToMailbox'));
+    renderActions({ emails: [email()], preview: true });
+    fireEvent.click(button());
+    expect(mocks.goToMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('RowQuickActions open in new window', () => {
+  const button = () => screen.queryByTestId('quick-action-open');
+
+  it('is labelled as the new window it opens', () => {
+    setActions(action('open'));
+    renderActions({ emails: [email()] });
+    expect(button().textContent).toBe('chat.bubble.openNewWindow');
+  });
+
+  it('opens the row\'s message in a window', () => {
+    setActions(action('open'));
+    const row = email({ uid: 11 });
+    renderActions({ emails: [row] });
+    fireEvent.click(button());
+    expect(mocks.openEmailInWindow).toHaveBeenCalledTimes(1);
+    expect(mocks.openEmailInWindow.mock.calls[0][0]).toBe(row);
+  });
+
+  it('opens a thread row\'s newest message', () => {
+    setActions(action('open'));
+    const older = email({ uid: 3, date: '2026-08-01T10:00:00Z' });
+    const newest = email({ uid: 9, date: '2026-09-02T10:00:00Z' });
+    renderActions({ emails: [older, newest] });
+    fireEvent.click(button());
+    expect(mocks.openEmailInWindow.mock.calls[0][0]).toBe(newest);
+  });
+
+  it('does nothing in a preview', () => {
+    setActions(action('open'));
+    renderActions({ emails: [email()], preview: true });
+    fireEvent.click(button());
+    expect(mocks.openEmailInWindow).not.toHaveBeenCalled();
   });
 });
 
@@ -612,7 +712,7 @@ describe('RowQuickActions — a row in a folder kept on this computer', () => {
     const [confirm, copy] = onRequestDelete.mock.calls[0];
     expect(copy).toMatchObject({ title: 'viewer.deleteEmail', description: 'viewer.localFolderDeleteToBin', confirmLabel: 'common.delete' });
     await confirm();
-    expect(actions.deleteEmailFromServer).toHaveBeenCalledWith(9, { accountId: ACCOUNT_A.id, mailboxOverride: LOCAL });
+    expect(actions.deleteEmailFromServer).toHaveBeenCalledWith(9, { accountId: ACCOUNT_A.id, mailboxOverride: LOCAL, originalSnapshot: expect.objectContaining({ accountId: ACCOUNT_A.id, mailbox: LOCAL, uid: 9 }) });
     expect(actions.removeLocalEmails).not.toHaveBeenCalled();
   });
 });

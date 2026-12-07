@@ -2,9 +2,11 @@
 
 import * as db from '../db';
 import * as api from '../api';
-import { ensureFreshToken } from '../authUtils';
 import { isGraphAccount } from '../graphConfig';
-import { markServerDeleted } from './messageMutations';
+import { resolveGraphMessageId } from '../cacheManager';
+import { isImportUid } from '../../utils/importUid';
+import { replayPurge, _setFlagOnServer, hideQueuedDeletes, showQueuedRows, onDeleteQueueLanded, onDeleteQueueChanged, onDeleteQueueStatus } from './messageMutations';
+import { remindOfUnfinished } from './pendingActionsReminder';
 import { useConnectivityStore } from '../../stores/connectivityStore';
 import { UNDO_TOAST_MS } from '../../stores/slices/undoSlice';
 
@@ -24,6 +26,14 @@ const log = (...args) => {
 /**
  * Re-issue every server mutation the user confirmed but that never reached the
  * server, then forget it.
+ *
+ * Not deletes: the daemon owns those end to end (src-daemon/src/delete_queue.rs
+ * journals, sends, retries and replays them, with or without a window), so a
+ * delete entry in the journal is skipped here, never sent, cleared or hidden.
+ * The exception is a Graph account's delete (`arg.graph`), which the daemon's
+ * queue does not take: the app journals it (messageMutations
+ * `_sendGraphDeletes`) and sends it again from here. Flags, moves (Graph ones
+ * with `arg.graph` too) and purges are replayed from here.
  *
  * The journal is written before the optimistic update and cleared after the
  * last round-trip (see messageMutations), so anything still in it belongs to a
@@ -54,7 +64,7 @@ const log = (...args) => {
  * write the server refused.
  */
 export async function replayOps({ reason = 'launch' } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const finish = (result) => {
     // Park the outcome in the store. It is the only trace this leaves: the work
     // happens before any UI exists, and on a packaged build the console goes
@@ -64,8 +74,12 @@ export async function replayOps({ reason = 'launch' } = {}) {
     return result;
   };
 
-  const ops = await db.readOps();
+  // The journal table is shared with the daemon's delete queue: its entries
+  // are the daemon's to send, so this replay never sees them.
+  const ops = (await db.readOps()).filter((entry) => entry.op !== 'delete' || entry.arg?.graph);
   if (!ops.length) return finish({ attempted: 0, done: 0, failed: 0, kept: 0, errors: [] });
+  // Rows owed a purge stay hidden, whichever session queued them.
+  await hideQueuedDeletes(ops);
 
   // Withdraw the undo offer before sending anything.
   //
@@ -115,37 +129,113 @@ export async function replayOps({ reason = 'launch' } = {}) {
   const errors = [];
 
   for (const entry of ops) {
-    const { op, accountId, mailbox, uids, arg } = entry;
+    const { id, op, accountId, mailbox, uids, arg } = entry;
     if (!op || !accountId || !mailbox || !uids?.length) continue;
 
     const account = accounts.find((a) => a.id === accountId);
-    // Account removed since, or a Graph account that should never have been
-    // journalled: nothing here can act on it, so stop carrying it.
-    if (!account || isGraphAccount(account)) {
-      await db.clearOps({ op, accountId, mailbox, uids, arg });
+    const graph = !!account && isGraphAccount(account);
+    // Account removed since, or a Graph op nothing here can replay: stop
+    // carrying it. A Graph flag, delete or move the live path journalled
+    // (`arg.graph`) is replayed, by the Graph ids it carries.
+    if (!account || (graph && !(GRAPH_REPLAYED.has(op) && arg?.graph))
+      || (!graph && op === 'delete')) {
+      await db.clearOps({ id, op, accountId, mailbox, uids, arg });
+      await showQueuedRows(entry);
       continue;
     }
 
-    let fresh;
-    try {
-      fresh = await ensureFreshToken(account);
-    } catch (e) {
-      kept += uids.length;
-      log(`[replayOps] ${account.email}: cannot authenticate, keeping ${uids.length} queued:`, String(e?.message || e));
+    if (graph && (op === 'delete' || op === 'move')) {
+      const r = await _replayGraphEntry(account, entry);
+      attempted += r.attempted;
+      ok += r.landed.length;
+      failed += r.failed.length;
+      kept += r.failed.length;
+      errors.push(...r.errors);
       continue;
     }
+
+    // Delete everywhere: one native run for the whole entry, with the proof
+    // each message was captured with. Only what landed is cleared.
+    if (op === 'purge') {
+      attempted += uids.length;
+      const { landed, kept: owed, dropped = [], error } = await replayPurge(entry);
+      ok += landed.length;
+      failed += owed.length + dropped.length;
+      kept += owed.length;
+      for (const uid of owed) db.noteOpFailure({ op, accountId, mailbox, uid }, error);
+      if (owed.length) errors.push(`purge ${mailbox}/${owed.join(',')}: ${error}`);
+      if (landed.length) await db.clearOps({ id, op, accountId, mailbox, uids: landed, arg });
+      // Refused for good: off the queue and back in the list, its reason kept
+      // (after the clear, which drops reasons) for the entry's message list.
+      if (dropped.length) {
+        const uidsDropped = dropped.map((d) => d.uid);
+        await db.clearOps({ id, op, accountId, mailbox, uids: uidsDropped, arg });
+        for (const d of dropped) db.noteOpFailure({ op, accountId, mailbox, uid: d.uid }, d.error);
+        errors.push(`purge ${mailbox}/${uidsDropped.join(',')}: refused`);
+        await showQueuedRows(entry, uidsDropped);
+      }
+      const s = useMailStore.getState();
+      if (landed.length && s.activeAccountId === accountId && s.activeMailbox === mailbox) s.loadEmails?.();
+      continue;
+    }
+
+    // The daemon sends the account's token, refreshed when due.
+    const fresh = account;
 
     // `answered` is "dealt with, one way or another" — cleared from the journal.
     // A credentials failure is not an answer, so those uids stay.
     // `removed` is the narrower set that is no longer in this mailbox.
     const answered = [];
     const removed = [];
-    for (const uid of uids) {
+    let owed = uids;
+    // An import-range uid is a local-only mbox import re-filed into a server
+    // folder after a Graph to IMAP switch: no server holds it, and Outlook
+    // answers BAD for it. Answered here, nothing sent, or it is retried forever.
+    if (!graph && (op === 'flag' || op === 'move')) {
+      const local = uids.filter(isImportUid);
+      if (local.length) {
+        log(`[replayOps] ${op} ${mailbox}: ${local.length} import-range uid(s) no server holds, dropped:`, local.join(','));
+        answered.push(...local);
+        owed = uids.filter((uid) => !isImportUid(uid));
+      }
+    }
+    // A flag entry of many uids (the live path journals a bulk mark as one) is
+    // one batch round trip, not one per message.
+    if (!graph && op === 'flag' && owed.length > 1) {
+      attempted += owed.length;
+      try {
+        const res = await api.updateEmailFlagsBatch(fresh, owed, arg?.flags, arg?.action, mailbox);
+        if (res && res.success === false) throw new Error(res.error || 'flag batch refused');
+        // `done` and `skipped` (import-range, never sent) are answered, as on
+        // the live path; a uid in neither did not land and stays owed.
+        const said = Array.isArray(res?.done) ? new Set([...res.done, ...(res.skipped || [])].map(Number)) : null;
+        const landed = said ? owed.filter((uid) => said.has(Number(uid))) : owed;
+        const missed = said ? owed.filter((uid) => !said.has(Number(uid))) : [];
+        ok += landed.length;
+        answered.push(...landed);
+        if (missed.length) {
+          const message = 'errors.flagNotConfirmed';
+          failed += missed.length;
+          kept += missed.length;
+          errors.push(`${op} ${mailbox}/${missed.join(',')}: not confirmed`);
+          log(`[replayOps] ${account.email} ${op} ${mailbox} uids ${missed.join(',')} not confirmed by the server`);
+          for (const uid of missed) db.noteOpFailure({ op, accountId, mailbox, uid }, message);
+        }
+      } catch (e) {
+        const message = String(e?.message || e);
+        failed += owed.length;
+        kept += owed.length;
+        errors.push(`${op} ${mailbox}/${owed.join(',')}: ${message}`);
+        log(`[replayOps] ${account.email} ${op} ${mailbox} uids ${owed.join(',')} failed:`, message);
+        for (const uid of owed) db.noteOpFailure({ op, accountId, mailbox, uid }, message);
+      }
+      owed = [];
+    }
+    for (const uid of owed) {
       attempted++;
       try {
-        if (op === 'delete') {
-          await api.deleteEmail(fresh, uid, mailbox);
-          removed.push(uid);
+        if (op === 'flag' && graph) {
+          await _setFlagOnServer(fresh, accountId, mailbox, uid, arg?.flags || [], arg?.action);
         } else if (op === 'flag') {
           await api.updateEmailFlags(fresh, uid, arg?.flags, arg?.action, mailbox);
         } else if (op === 'move') {
@@ -172,13 +262,7 @@ export async function replayOps({ reason = 'launch' } = {}) {
         kept++;
       }
     }
-    if (answered.length) await db.clearOps({ op, accountId, mailbox, uids: answered, arg });
-
-    // A replayed delete is still this app deleting the server copy, so a
-    // surviving vault copy earns the same stamp the live paths write — without
-    // it, a delete that finished after a crash leaves the row saying "also
-    // still on the server" for good. See stores/slices/custody.js.
-    if (op === 'delete') for (const uid of removed) await markServerDeleted(accountId, mailbox, uid);
+    if (answered.length) await db.clearOps({ id, op, accountId, mailbox, uids: answered, arg });
 
     if (removed.length) {
       // Prune the header sidecar too, or the row comes straight back.
@@ -190,7 +274,6 @@ export async function replayOps({ reason = 'launch' } = {}) {
       // the uids (same shape the delete workflows use when the view has moved).
       await db.saveEmailHeaders(accountId, mailbox, [], null, { removedUids: removed });
     }
-
     // If that mailbox is what the user is looking at right now, reload it — the
     // rows on screen were painted before the op landed. A flag changes no uid,
     // so it prunes nothing, but the row still paints the old read/starred state.
@@ -203,7 +286,100 @@ export async function replayOps({ reason = 'launch' } = {}) {
   }
 
   log(`[replayOps] finished ${attempted} unfinished op(s): ${ok} ok, ${failed} failed, ${kept} still queued`);
+  // A replay the user started from that Settings list answers there.
+  if (reason !== 'manual') await remindOfUnfinished(kept);
   return finish({ attempted, done: ok, failed, kept, errors });
+}
+
+// The Graph ops the live paths journal with `arg.graph`.
+const GRAPH_REPLAYED = new Set(['flag', 'delete', 'move']);
+const GRAPH_CHUNK = 200;
+// How long a uid whose Graph id cannot be found stays owed before it is dropped.
+const GRAPH_NO_ID_GRACE_MS = 24 * 60 * 60_000;
+
+/**
+ * One journalled Graph delete or move, sent again: one call per entry (a
+ * delete in chunks), each uid addressed by the id journalled with it, else
+ * the id map's. A uid with no id anywhere names nothing Graph can act on, so
+ * it is answered (dropped, its row shown) rather than retried forever. Done
+ * (and, for a move, gone: an earlier move landed) is answered, pruned from the
+ * header cache and cleared by the entry's id; a failure keeps its uid.
+ */
+async function _replayGraphEntry(account, entry) {
+  const { useMailStore } = await import('./boundStore');
+  const { id, op, accountId, mailbox, uids, arg } = entry;
+  const out = { attempted: 0, landed: [], failed: [], errors: [] };
+  const ids = new Map();
+  const noId = [];
+  for (const uid of uids) {
+    let graphId = arg?.ids?.[uid] || null;
+    if (!graphId) {
+      try {
+        graphId = await resolveGraphMessageId(accountId, mailbox, uid, { account });
+      } catch (e) {
+        log(`[replayOps] ${op} ${mailbox} uid ${uid}: Graph id lookup failed:`, String(e?.message || e));
+      }
+    }
+    if (graphId) ids.set(uid, graphId);
+    else noId.push(uid);
+  }
+  const fail = (uid, message) => {
+    out.failed.push(uid);
+    db.noteOpFailure({ op, accountId, mailbox, uid }, message);
+  };
+  // An empty lookup is no proof the message is gone: the id map's relist
+  // swallows its own failure and cools down between tries. A young entry
+  // keeps such a uid owed; past GRAPH_NO_ID_GRACE_MS it is dropped.
+  if (noId.length && Date.now() - (Number(entry.at) || 0) < GRAPH_NO_ID_GRACE_MS) {
+    log(`[replayOps] Graph ${op} ${mailbox}: ${noId.length} uid(s) with no Graph id yet, kept:`, noId.join(','));
+    for (const uid of noId.splice(0)) fail(uid, op === 'delete' ? 'errors.noGraphIdDelete' : 'errors.noGraphIdMove');
+  }
+  if (noId.length) log(`[replayOps] Graph ${op} ${mailbox}: ${noId.length} uid(s) with no Graph id, dropped:`, noId.join(','));
+  const owed = uids.filter((uid) => ids.has(uid));
+  out.attempted = owed.length;
+  if (owed.length && op === 'delete') {
+    for (let i = 0; i < owed.length; i += GRAPH_CHUNK) {
+      const chunk = owed.slice(i, i + GRAPH_CHUNK);
+      try {
+        const res = await api.graphDeleteMessages(account, { accountId, mailbox, items: chunk.map((uid) => ({ uid, messageId: ids.get(uid) })) });
+        const done = new Set((res?.done || []).map(Number));
+        const why = new Map((res?.failed || []).map((f) => [Number(f.uid), f.error]));
+        for (const uid of chunk) {
+          if (done.has(Number(uid))) out.landed.push(uid);
+          else fail(uid, String(why.get(Number(uid)) || 'errors.flagNotConfirmed'));
+        }
+      } catch (e) {
+        for (const uid of chunk) fail(uid, String(e?.message || e));
+      }
+    }
+  } else if (owed.length) {
+    try {
+      const res = await api.graphMoveEmails(account, owed.map((uid) => ids.get(uid)), arg?.targetFolderId);
+      const answered = new Set([...(res?.done || []), ...(res?.gone || [])]);
+      const why = new Map((res?.failed || []).map((f) => [f.messageId, f.error]));
+      for (const uid of owed) {
+        if (answered.has(ids.get(uid))) out.landed.push(uid);
+        else fail(uid, String(why.get(ids.get(uid)) || 'errors.flagNotConfirmed'));
+      }
+    } catch (e) {
+      for (const uid of owed) fail(uid, String(e?.message || e));
+    }
+  }
+  if (out.failed.length) {
+    const message = `Graph ${op} ${mailbox}/${out.failed.join(',')}: not done`;
+    out.errors.push(message);
+    log(`[replayOps] ${account.email} ${message}`);
+  }
+  const answered = [...noId, ...out.landed];
+  if (answered.length) await db.clearOps({ id, op, accountId, mailbox, uids: answered, arg });
+  if (noId.length) await showQueuedRows(entry, noId);
+  if (out.landed.length) {
+    // Gone from the folder: the header cache must not paint it again.
+    await db.saveEmailHeaders(accountId, mailbox, [], null, { removedUids: out.landed });
+    const s = useMailStore.getState();
+    if (s.activeAccountId === accountId && s.activeMailbox === mailbox) s.loadEmails?.();
+  }
+  return out;
 }
 
 // How often an online session re-attempts whatever is still owed.
@@ -215,7 +391,7 @@ const RETRY_INTERVAL_MS = 5 * 60_000;
  */
 export async function shouldRetryNow() {
   if (!useConnectivityStore.getState().online) return false;
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const { undo } = useMailStore.getState();
   return !undo || Date.now() - undo.at >= UNDO_TOAST_MS;
 }
@@ -238,6 +414,7 @@ let _wired = false;
 export function wireReplayOnReconnect() {
   if (_wired) return;
   _wired = true;
+  void wireDeleteQueueEvents();
   let was = useConnectivityStore.getState().online;
   let timer = null;
   let running = false;
@@ -277,4 +454,38 @@ export function wireReplayOnReconnect() {
   // so gating on it stopped the tick for the rest of the session after the
   // first delete, and an op a flaky link refused was never sent.
   setInterval(async () => { if (await shouldRetryNow()) run('retry'); }, RETRY_INTERVAL_MS);
+}
+
+let _queueWired = false;
+
+/**
+ * Follow the daemon's delete queue: `delete-queue-landed` lifts the rows'
+ * tombstones and offers the undo, `delete-queue-changed` re-reads what is
+ * owed (a delete the replay worker dropped shows again), and
+ * `delete-queue-status` (after each background pass) may raise the daily
+ * reminder. A restarted helper or a lagging event stream may have dropped
+ * events, so both re-read the queue, and so does wiring itself (the launch
+ * sync). The app renders; the daemon decides (messageMutations has the
+ * handlers). Wired with the reconnect replay, once per window.
+ */
+export async function wireDeleteQueueEvents() {
+  if (_queueWired) return;
+  _queueWired = true;
+  const quietly = (name, run) => (event) => {
+    Promise.resolve().then(() => run(event?.payload)).catch((e) => log(`[deleteQueue] ${name} failed:`, String(e?.message || e)));
+  };
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    await Promise.all([
+      listen('delete-queue-landed', quietly('landed', onDeleteQueueLanded)),
+      listen('delete-queue-changed', quietly('changed', () => onDeleteQueueChanged())),
+      listen('delete-queue-status', quietly('status', onDeleteQueueStatus)),
+      listen('daemon-reconnected', quietly('reconnected', () => onDeleteQueueChanged())),
+      listen('daemon-events-lagged', quietly('lagged', () => onDeleteQueueChanged())),
+    ]);
+    quietly('launch sync', () => onDeleteQueueChanged())();
+  } catch (e) {
+    // No desktop shell (the web build, a test): there is no daemon to follow.
+    log('[deleteQueue] not following the delete queue:', String(e?.message || e));
+  }
 }

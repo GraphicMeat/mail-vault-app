@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Proveedores de correo — MailVault FAQ</title>
-  <meta name="description" content="Conectar Gmail, Microsoft 365, Outlook.com y Proton Mail, y enviar desde un alias.">
+  <meta name="description" content="Conecta Gmail, Microsoft 365, Outlook.com, Proton Mail y servidores JMAP como Fastmail, y envía desde un alias.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/es/faq/providers.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mailvaultapp.com/es/faq/providers.html">
   <meta property="og:title" content="Proveedores de correo — MailVault FAQ">
-  <meta property="og:description" content="Conectar Gmail, Microsoft 365, Outlook.com y Proton Mail, y enviar desde un alias.">
+  <meta property="og:description" content="Conecta Gmail, Microsoft 365, Outlook.com, Proton Mail y servidores JMAP como Fastmail, y envía desde un alias.">
   <meta property="og:image:alt" content="MailVault: búsqueda rápida. Correo privado. Tuyo para siempre. Gratis para macOS, Windows y Linux, con un adelanto de la app.">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Proveedores de correo — MailVault FAQ">
-  <meta name="twitter:description" content="Conectar Gmail, Microsoft 365, Outlook.com y Proton Mail, y enviar desde un alias.">
+  <meta name="twitter:description" content="Conecta Gmail, Microsoft 365, Outlook.com, Proton Mail y servidores JMAP como Fastmail, y envía desde un alias.">
   <meta name="twitter:image:alt" content="MailVault: búsqueda rápida. Correo privado. Tuyo para siempre. Gratis para macOS, Windows y Linux, con un adelanto de la app.">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -60,7 +60,7 @@
       "name": "¿MailVault funciona con Gmail y Outlook?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí. MailVault funciona con Gmail, Outlook y cualquier otro servicio de correo compatible con IMAP. Para Gmail, inicia sesión directamente con tu cuenta de Google mediante OAuth2, sin ajustes IMAP manuales. Las cuentas de Microsoft 365 Business y Enterprise pueden iniciar sesión directamente con tu cuenta de Microsoft mediante OAuth2. Las cuentas personales de Outlook.com, Hotmail y Live.com se conectan mediante la API Microsoft Graph."
+        "text": "Sí. MailVault funciona con Gmail, Outlook, servidores JMAP como Fastmail y cualquier servicio de correo compatible con IMAP. Con Gmail, inicia sesión directamente con tu cuenta de Google mediante OAuth2, sin ajustes manuales de IMAP. Las cuentas de Microsoft 365 Business y Enterprise pueden iniciar sesión directamente con tu cuenta de Microsoft mediante OAuth2, y funciona sin problemas con la autenticación en dos pasos. Las cuentas personales de Outlook.com, Hotmail y Live.com se conectan por IMAP con inicio de sesión de Microsoft de forma predeterminada, o mediante la API Microsoft Graph si la eliges."
       }
     },
     {
@@ -68,7 +68,15 @@
       "name": "¿Cómo conecto mi cuenta de Outlook.com?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault conecta las cuentas personales de Outlook.com, Hotmail y Live.com mediante la API Microsoft Graph. Añade la cuenta, elige «Inicia sesión con Microsoft» y completa el inicio de sesión en tu navegador. MailVault reconoce una cuenta personal de Microsoft y usa Graph por sí solo, así que no hay ajustes IMAP que introducir. No usa IMAP para estas cuentas por un problema de IMAP de Microsoft con el inicio de sesión OAuth2 que empezó a finales de 2024. Leer, eliminar, marcar como leído o no leído, mover y hacer copia de seguridad del correo funcionan igual que en otras cuentas. Algunas cosas que dependen de IMAP aún no están disponibles en las cuentas Graph: Posponer; restaurar un archivo MBOX en el servidor; Recuperar en el servidor para los correos eliminados (Recuperar en local sí funciona, para el correo que ya está en este ordenador); y la línea que muestra el recuento de tu bandeja de entrada al añadir una cuenta. Las cuentas de Microsoft 365 Business y Enterprise usan IMAP con OAuth2 y no se ven afectadas por estos límites."
+        "text": "MailVault conecta las cuentas de Outlook.com, Hotmail y Live.com por IMAP de forma predeterminada, con el inicio de sesión OAuth2 de Microsoft. Añade la cuenta, elige Iniciar sesión con Microsoft y completa el inicio de sesión en tu navegador. No hay contraseña que introducir ni servidor que escribir. Outlook.com solo acepta IMAP cuando está activado Permitir que los dispositivos y las aplicaciones usen IMAP en sus ajustes, como se explica en MailVault dice que Outlook rechazó IMAP. Los pasos están en ¿Cómo añado una cuenta de Outlook.com o Hotmail por IMAP? La API Microsoft Graph sigue disponible. Elige Microsoft Graph en Conectar mediante al añadir la cuenta, o cambia más tarde en Ajustes → Cuentas → Conexión. Graph no necesita nada configurado en Outlook.com, y leer, eliminar, marcar como leído o no leído, mover y respaldar el correo funcionan igual que en otras cuentas. No disponible en cuentas de Graph: Posponer; Restaurar un archivo MBOX en el servidor; Recuperar en el servidor para los correos eliminados. Recuperar en local sí funciona, para el correo que ya está en este ordenador; El recuento de la bandeja de entrada que muestra la ventana de añadir cuenta tras la prueba de conexión. Las cuentas en IMAP no se ven afectadas por estos límites, ni tampoco las cuentas de trabajo o centro educativo de Microsoft 365, que también usan IMAP con OAuth2. Ese inicio de sesión sigue el mismo enfoque que Mozilla Thunderbird, con autenticación PKCE y XOAUTH2."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "¿Cómo añado una cuenta de Outlook.com o Hotmail por IMAP?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "IMAP es la opción predeterminada para las cuentas de Outlook.com, Hotmail, Live.com y Microsoft 365. Inicias sesión con Microsoft en tu navegador, así que no hay contraseña ni contraseña de aplicación que introducir ni ajustes de servidor que escribir. 1. Activa IMAP en Outlook.com (solo Outlook.com, Hotmail y Live.com): Abre Outlook en la web → Configuración → Correo → Reenvío e IMAP con la misma cuenta de Microsoft. En POP e IMAP, activa Permitir que los dispositivos y las aplicaciones usen IMAP. Haz clic en Guardar. 2. Añade la cuenta en MailVault: Añade una cuenta y elige Outlook / Microsoft 365. Escribe tu dirección de correo, por ejemplo you@outlook.com o you@hotmail.com. Deja Conectar mediante en IMAP. Haz clic en Iniciar sesión con Microsoft y termina el inicio de sesión en tu navegador. MailVault prueba la conexión y añade la cuenta. MailVault rellena los servidores por ti: outlook.office365.com en el puerto 993 para el correo entrante y smtp-mail.outlook.com en el puerto 587 para el correo saliente de una dirección de Outlook.com o Hotmail. ¿Ya conectaste por Microsoft Graph? Abre Ajustes → Cuentas → Conexión, pon Conectar mediante en IMAP y elige Cambiar e iniciar sesión de nuevo. Tu correo guardado se conserva. MailVault también muestra un aviso al iniciarse, por cada cuenta que sigue en Graph, con Cambiar a IMAP y No volver a mostrar. Si Outlook responde “User is authenticated but not connected”, el ajuste de IMAP del paso 1 sigue desactivado: consulta MailVault dice que Outlook rechazó IMAP."
       }
     },
     {
@@ -76,7 +84,7 @@
       "name": "¿Cómo uso MailVault con Proton Mail?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Proton Mail cifra tu correo de extremo a extremo, así que no expone IMAP directamente. Para conectarlo a MailVault hace falta Proton Mail Bridge, una aplicación de escritorio de Proton que se ejecuta en local y expone tu buzón cifrado como IMAP/SMTP estándar en 127.0.0.1. Bridge requiere un plan de pago de Proton Mail. Instala Bridge, inicia sesión con tu cuenta de Proton y copia después las credenciales IMAP/SMTP generadas por Bridge (no la contraseña de tu cuenta de Proton). En MailVault, elige Proton Mail Bridge en la lista de proveedores (o IMAP personalizado) con el servidor 127.0.0.1, el puerto IMAP 1143 con STARTTLS, el puerto SMTP 1025, tu dirección de Proton como usuario y la contraseña de Bridge. Bridge tiene que estar en marcha para que MailVault sincronice, aunque el correo ya archivado sigue siendo legible en MailVault con Bridge apagado. MailVault gestiona automáticamente el certificado autofirmado de Bridge en las conexiones locales."
+        "text": "Proton Mail cifra tu correo de extremo a extremo, así que no expone IMAP directamente. Para conectarlo a MailVault (o a cualquier cliente de correo de terceros) hace falta Proton Mail Bridge: una aplicación de escritorio de Proton que se ejecuta en tu propio ordenador y expone tu buzón cifrado como IMAP/SMTP estándar en 127.0.0.1. Bridge requiere un plan de pago de Proton Mail; no está disponible en el plan gratuito de Proton. Pasos de configuración: Instala Proton Mail Bridge desde la web de Proton Inicia sesión en Bridge con tu cuenta de Proton Bridge muestra unas credenciales de IMAP/SMTP por cuenta: la contraseña que aparece es una contraseña de aplicación generada por Bridge, no la contraseña normal de tu cuenta de Proton En MailVault, elige Proton Mail Bridge en la lista de proveedores (o IMAP personalizado si no aparece) e introduce: Servidor: 127.0.0.1 Puerto IMAP: 1143, Seguridad: STARTTLS Puerto SMTP: 1025 Usuario: tu dirección de correo de Proton Contraseña: la contraseña generada por Bridge en el paso 3 Proton Mail Bridge tiene que estar ejecutándose en segundo plano siempre que MailVault sincronice: si Bridge está cerrado, MailVault no puede llegar al buzón. El correo que ya hayas archivado se puede leer y buscar perfectamente en MailVault aunque Bridge esté cerrado, porque MailVault funciona en local y lee de su propio almacén de archivos .eml en lugar de pedírselo a Bridge en directo. Estas instrucciones sobre la estructura de archivos se refieren al formato Maildir predeterminado. Ajustes → Almacenamiento también ofrece almacenamiento JMAP, que conserva los bytes originales de los mensajes con registros JSON y elimina los duplicados de mensajes idénticos. Bridge protege su servidor local de IMAP/SMTP con un certificado TLS autofirmado. MailVault lo gestiona automáticamente en las conexiones locales (127.0.0.1), así que no hace falta instalar ningún certificado a mano."
       }
     },
     {
@@ -84,7 +92,7 @@
       "name": "¿Puedo enviar desde una dirección distinta de aquella con la que inicio sesión?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí. Añade la dirección como alias de la cuenta en Ajustes → Cuentas → Alias y elígela en la fila De al escribir, o hazla predeterminada. Tu usuario y tu contraseña no cambian, MailVault sigue iniciando sesión en IMAP y SMTP con la cuenta que configuraste y no se añade ningún encabezado Reply-To. La dirección tiene que ser una desde la que tu proveedor permita enviar a ese usuario."
+        "text": "Sí. Añade la dirección como alias de la cuenta, como se explica en ¿Cómo envío desde un alias?, y elígela en la fila De al escribir, o hazla predeterminada. Es habitual en Fastmail y en cualquier proveedor donde la dirección con la que inicias sesión no es la que das a los demás. Solo cambia la dirección From del correo saliente. Tu nombre de usuario y tu contraseña se mantienen exactamente igual, MailVault sigue iniciando sesión con la cuenta que configuraste y no se añade ninguna cabecera Reply-To — las respuestas van a la dirección desde la que envías."
       }
     },
     {
@@ -92,7 +100,23 @@
       "name": "¿Cómo envío desde un alias?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Abre Ajustes → Cuentas, elige la cuenta y ve a su sección Alias, que muestra todas las direcciones desde las que envía la cuenta: primero la dirección de inicio de sesión y luego cada alias. En una cuenta de Google con la que iniciaste sesión con Google, MailVault obtiene las direcciones desde las que Gmail te deja enviar. Con cualquier otro proveedor, MailVault sugiere las direcciones que ha visto en tu propio correo, las que has usado para enviar y aquellas a las que llega tu correo, y puedes añadir cualquier dirección a mano. Pon a cada alias el nombre que deben ver los destinatarios y elige con qué dirección empiezan los mensajes nuevos. Verificar envía un mensaje de prueba desde un alias para que veas si tu proveedor lo acepta. Tu proveedor tiene que permitir la dirección: en Fastmail, añádela antes como alias o identidad; en Gmail, añádela en Configuración → Cuentas e importación → Enviar como; en Microsoft 365 y Outlook.com, los alias se añaden en la cuenta de Microsoft. Solo cambian la dirección y el nombre del remitente, y no se añade ningún encabezado Reply-To, así que las respuestas vuelven al alias."
+        "text": "Abre Ajustes → Cuentas, elige la cuenta y ve a su sección Alias. Muestra todas las direcciones desde las que envía la cuenta: primero la dirección de inicio de sesión y luego cada alias. El enlace Añadir dirección de la fila De de un mensaje nuevo abre la misma sección. Añadir y configurar un alias: Cuentas de Google: si iniciaste sesión con Google, MailVault obtiene las direcciones desde las que Gmail te deja enviar y te las muestra. Cuentas JMAP: las direcciones de envío proceden de las identidades configuradas en tu servidor. Añádelas o cámbialas allí. Otros proveedores: MailVault sugiere las direcciones que ha visto en tu propio correo, las que has usado para enviar y aquellas a las que llega tu correo. También puedes añadir cualquier dirección a mano. Nombre: pon a cada alias el nombre que deben ver los destinatarios. El correo enviado desde el alias sale con ese nombre. Predeterminada: elige con qué dirección empiezan los mensajes nuevos. Verificar: envía un mensaje de prueba desde el alias para que veas si tu proveedor lo acepta antes de contar con él. Tu proveedor tiene que permitir la dirección: Fastmail: añade antes la dirección como alias o identidad en Fastmail. Gmail: añádela en Gmail en Configuración → Cuentas e importación → Enviar como. Microsoft 365 y Outlook.com: los alias se añaden en la cuenta de Microsoft, tú mismo o, en una cuenta de trabajo o educativa, tu administrador. Solo cambian la dirección y el nombre del remitente. MailVault sigue iniciando sesión con la cuenta que configuraste y no se añade ningún encabezado Reply-To, así que las respuestas vuelven al alias."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "¿Cómo conecto Fastmail u otra cuenta JMAP?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Elige Fastmail al añadir una cuenta y pega un token de API con acceso a Mail y Submission desde los ajustes de Fastmail. Para otro servidor, elige JMAP y usa su contraseña o token de API. MailVault descubre la URL de sesión cuando el dominio la publica; si no, introduce la URL de sesión HTTPS completa. Confirma cualquier servidor descubierto que no conozcas antes de enviar las credenciales. El correo nuevo usa notificaciones push, con sondeo como alternativa, y las direcciones de envío proceden de las identidades del servidor. Fastmail también ofrece la opción de IMAP con contraseña de aplicación."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "¿Cómo añado una dirección de correo de iCloud o de una cuenta de Apple?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Elige iCloud Mail al añadir una cuenta, introduce tu dirección completa de iCloud y pega una contraseña específica de la app. iCloud Mail no acepta la contraseña normal de tu cuenta de Apple desde otras apps. Crea la contraseña específica de la app en account.apple.com, en Inicio de sesión y seguridad y luego Contraseñas específicas de la app; la autenticación de dos factores debe estar activada. El botón de información junto al campo de contraseña en MailVault explica los mismos pasos. Si el inicio de sesión falla más adelante, un cambio de contraseña de tu cuenta de Apple la ha revocado, así que crea una nueva. Consulta la guía paso a paso. https://mailvaultapp.com/es/guides/add-icloud-mail-to-mailvault.html"
       }
     }
   ]
@@ -137,8 +161,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/providers.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/providers.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Saltar al contenido</a>
@@ -146,7 +171,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/es/" aria-label="Inicio de MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">por Graphic Meat</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/es/" aria-label="Inicio de MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">por Graphic Meat</a></div>
 <nav class="mv-navlinks" aria-label="Navegación principal"><a href="/es/features.html">Funciones</a><a href="/es/pricing.html">Precios</a><a href="/es/faq.html" aria-current="true">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -187,7 +212,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Temas de ayuda</summary><nav aria-label="Temas del centro de ayuda"><a href="/es/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Ayuda de MailVault</a><a href="/es/faq/getting-started.html">Primeros pasos</a><a href="/es/faq/storage-and-vault.html">Almacenamiento y tu bóveda</a><a href="/es/faq/providers.html" aria-current="page">Proveedores de correo</a><a href="/es/faq/backup-and-restore.html">Copias de seguridad y restauración</a><a href="/es/faq/explorer-and-insights.html">Explorer e Estadísticas</a><a href="/es/faq/scheduled-send.html">Envío programado</a><a href="/es/faq/premium.html">Gratis y Premium</a><a href="/es/faq/your-questions.html">Tus preguntas</a><a href="/es/faq/troubleshooting.html">Solución de problemas</a><a href="/es/docs.html#guides" class="mv-help-divider">Guías prácticas</a><a href="/es/docs.html#articles">Artículos</a><a href="/es/features.html">Referencia de funciones</a><a href="/changelog.html">Notas de la versión</a></nav><div class="mv-help-version"><div>Versión <span translate="no">2.25.0</span></div><div>Revisado el <time datetime="2026-10-22">22 de octubre de 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="Ruta de navegación" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -200,36 +225,67 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">Proveedores de correo</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Conectar Gmail, Microsoft 365, Outlook.com y Proton Mail, y enviar desde un alias.</p>
+      <h1 class="text-4xl font-bold mb-2">Proveedores de correo</h1><!-- help-intro:start --><form class="mv-help-search" action="/es/docs.html" method="get" role="search"><label for="help-q">Buscar en la documentación, las preguntas frecuentes y los artículos</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Buscar en todas las guías y respuestas" required><button type="submit">Búsqueda</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>En esta página</summary><ul><li><a href="#help-section-1">¿MailVault funciona con Gmail y Outlook?</a></li><li><a href="#help-section-2">¿Cómo conecto mi cuenta de Outlook.com?</a></li><li><a href="#add-outlook-hotmail-imap-title">¿Cómo añado una cuenta de Outlook.com o Hotmail por IMAP?</a></li><li><a href="#help-section-3">¿Cómo uso MailVault con Proton Mail?</a></li><li><a href="#help-section-4">¿Puedo enviar desde una dirección distinta de aquella con la que inicio sesión?</a></li><li><a href="#help-section-5">¿Cómo envío desde un alias?</a></li><li><a href="#help-section-6">¿Cómo conecto Fastmail u otra cuenta JMAP?</a></li><li><a href="#help-section-7">¿Cómo añado una dirección de correo de iCloud o de una cuenta de Apple?</a></li></ul></details><!-- help-contents:end -->
+      <p class="text-slate-500 dark:text-slate-400 mb-10">Conecta Gmail, Microsoft 365, Outlook.com, Proton Mail y servidores JMAP como Fastmail, y envía desde un alias.</p>
 
       <div class="space-y-4">
 
         <article id="gmail-and-outlook" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿MailVault funciona con Gmail y Outlook?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">¿MailVault funciona con Gmail y Outlook?</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Sí. MailVault funciona con Gmail, Outlook y cualquier otro servicio de correo compatible con IMAP. Para Gmail, inicia sesión directamente con tu cuenta de Google mediante OAuth2, sin ajustes IMAP manuales. Las cuentas de Microsoft 365 Business y Enterprise pueden iniciar sesión directamente con tu cuenta de Microsoft mediante OAuth2, y funciona sin problemas con la verificación en dos pasos. Las cuentas personales de Outlook.com, Hotmail y Live.com <a href="#microsoft-outlook-oauth2" class="text-primary-500 hover:underline">se conectan mediante la API Microsoft Graph</a>.
+              Sí. MailVault funciona con Gmail, Outlook, servidores JMAP como Fastmail y cualquier servicio de correo compatible con IMAP. Con Gmail, inicia sesión directamente con tu cuenta de Google mediante OAuth2, sin ajustes manuales de IMAP. Las cuentas de Microsoft 365 Business y Enterprise pueden iniciar sesión directamente con tu cuenta de Microsoft mediante OAuth2, y funciona sin problemas con la autenticación en dos pasos. Las cuentas personales de Outlook.com, Hotmail y Live.com <a href="#microsoft-outlook-oauth2" class="text-primary-500 hover:underline">se conectan por IMAP con inicio de sesión de Microsoft de forma predeterminada, o mediante la API Microsoft Graph si la eliges</a>.
             </p>
         </article>
 
         <article id="microsoft-outlook-oauth2" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿Cómo conecto mi cuenta de Outlook.com?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">¿Cómo conecto mi cuenta de Outlook.com?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <p class="mb-4">MailVault conecta las cuentas personales de Outlook.com, Hotmail y Live.com mediante la <strong>API Microsoft Graph</strong>. Añade la cuenta, elige «Inicia sesión con Microsoft» y completa el inicio de sesión en tu navegador. MailVault reconoce una cuenta personal de Microsoft y usa Graph por sí solo, así que no hay ajustes IMAP que introducir.</p>
-              <p class="mb-4">No usa IMAP para estas cuentas por un problema de IMAP de Microsoft con el inicio de sesión OAuth2 que empezó a finales de 2024. Leer, eliminar, marcar como leído o no leído, mover y hacer copia de seguridad del correo funcionan igual que en otras cuentas.</p>
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Aún no disponible en las cuentas Graph:</p>
+              <p class="mb-4">MailVault conecta las cuentas de Outlook.com, Hotmail y Live.com por <strong>IMAP</strong> de forma predeterminada, con el inicio de sesión OAuth2 de Microsoft. Añade la cuenta, elige Iniciar sesión con Microsoft y completa el inicio de sesión en tu navegador. No hay contraseña que introducir ni servidor que escribir. Outlook.com solo acepta IMAP cuando está activado <strong>Permitir que los dispositivos y las aplicaciones usen IMAP</strong> en sus ajustes, como se explica en <a href="/es/faq/troubleshooting.html#outlook-imap-not-connected" class="text-primary-500 hover:underline">MailVault dice que Outlook rechazó IMAP</a>. Los pasos están en <a href="#add-outlook-hotmail-imap" class="text-primary-500 hover:underline">¿Cómo añado una cuenta de Outlook.com o Hotmail por IMAP?</a></p>
+              <p class="mb-4">La <strong>API Microsoft Graph</strong> sigue disponible. Elige <strong>Microsoft Graph</strong> en <strong>Conectar mediante</strong> al añadir la cuenta, o cambia más tarde en <strong>Ajustes &rarr; Cuentas &rarr; Conexión</strong>. Graph no necesita nada configurado en Outlook.com, y leer, eliminar, marcar como leído o no leído, mover y respaldar el correo funcionan igual que en otras cuentas.</p>
+              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">No disponible en cuentas de Graph:</p>
               <ul class="list-disc list-inside space-y-2 mb-4">
                 <li><strong>Posponer</strong></li>
                 <li><strong>Restaurar un archivo MBOX en el servidor</strong></li>
                 <li><strong>Recuperar en el servidor</strong> para los correos eliminados. Recuperar en local sí funciona, para el correo que ya está en este ordenador</li>
                 <li><strong>El recuento de la bandeja de entrada</strong> que muestra la ventana de añadir cuenta tras la prueba de conexión</li>
               </ul>
-              <p>Las cuentas de Microsoft 365 Business y Enterprise usan IMAP con OAuth2 y no se ven afectadas por estos límites. Ese inicio de sesión sigue el mismo enfoque que <a href="https://www.thunderbird.net/" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Mozilla Thunderbird</a>, con autenticación PKCE y XOAUTH2.</p>
+              <p>Las cuentas en IMAP no se ven afectadas por estos límites, ni tampoco las cuentas de trabajo o centro educativo de Microsoft 365, que también usan IMAP con OAuth2. Ese inicio de sesión sigue el mismo enfoque que <a href="https://www.thunderbird.net/" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Mozilla Thunderbird</a>, con autenticación PKCE y XOAUTH2.</p>
+            </div>
+        </article>
+
+        <article id="add-outlook-hotmail-imap" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="add-outlook-hotmail-imap-title">¿Cómo añado una cuenta de Outlook.com o Hotmail por IMAP?</h2>
+            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+              <p>
+                IMAP es la opción predeterminada para las cuentas de Outlook.com, Hotmail, Live.com y Microsoft 365. Inicias sesión con Microsoft en tu navegador, así que no hay contraseña ni contraseña de aplicación que introducir ni ajustes de servidor que escribir.
+              </p>
+              <p class="font-medium text-slate-700 dark:text-slate-300">1. Activa IMAP en Outlook.com (solo Outlook.com, Hotmail y Live.com):</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>Abre <a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook en la web &rarr; Configuración &rarr; Correo &rarr; Reenvío e IMAP</a> con la misma cuenta de Microsoft.</li>
+                <li>En <strong>POP e IMAP</strong>, activa <strong>Permitir que los dispositivos y las aplicaciones usen IMAP</strong>.</li>
+                <li>Haz clic en <strong>Guardar</strong>.</li>
+              </ol>
+              <p class="font-medium text-slate-700 dark:text-slate-300">2. Añade la cuenta en MailVault:</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>Añade una cuenta y elige <strong>Outlook / Microsoft 365</strong>.</li>
+                <li>Escribe tu dirección de correo, por ejemplo <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">you@outlook.com</code> o <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">you@hotmail.com</code>.</li>
+                <li>Deja <strong>Conectar mediante</strong> en <strong>IMAP</strong>.</li>
+                <li>Haz clic en <strong>Iniciar sesión con Microsoft</strong> y termina el inicio de sesión en tu navegador. MailVault prueba la conexión y añade la cuenta.</li>
+              </ol>
+              <p>
+                MailVault rellena los servidores por ti: <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">outlook.office365.com</code> en el puerto 993 para el correo entrante y <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">smtp-mail.outlook.com</code> en el puerto 587 para el correo saliente de una dirección de Outlook.com o Hotmail.
+              </p>
+              <p>
+                <strong>¿Ya conectaste por Microsoft Graph?</strong> Abre <strong>Ajustes &rarr; Cuentas &rarr; Conexión</strong>, pon <strong>Conectar mediante</strong> en <strong>IMAP</strong> y elige <strong>Cambiar e iniciar sesión de nuevo</strong>. Tu correo guardado se conserva. MailVault también muestra un aviso al iniciarse, por cada cuenta que sigue en Graph, con <strong>Cambiar a IMAP</strong> y <strong>No volver a mostrar</strong>.
+              </p>
+              <p>
+                Si Outlook responde “User is authenticated but not connected”, el ajuste de IMAP del paso 1 sigue desactivado: consulta <a href="/es/faq/troubleshooting.html#outlook-imap-not-connected" class="text-primary-500 hover:underline">MailVault dice que Outlook rechazó IMAP</a>.
+              </p>
             </div>
         </article>
 
         <article id="proton-mail-bridge" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿Cómo uso MailVault con Proton Mail?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">¿Cómo uso MailVault con Proton Mail?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               <p class="mb-4">Proton Mail cifra tu correo de extremo a extremo, así que no expone IMAP directamente. Para conectarlo a MailVault (o a cualquier cliente de correo de terceros) hace falta <a href="https://proton.me/mail/bridge" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Proton Mail Bridge</a>: una aplicación de escritorio de Proton que se ejecuta en tu propio ordenador y expone tu buzón cifrado como IMAP/SMTP estándar en <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">127.0.0.1</code>. Bridge requiere un plan de pago de Proton Mail; no está disponible en el plan gratuito de Proton.</p>
               <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Pasos de configuración:</p>
@@ -247,29 +303,30 @@
                   </ul>
                 </li>
               </ol>
-              <p class="mb-4">Proton Mail Bridge tiene que estar ejecutándose en segundo plano siempre que MailVault sincronice: si Bridge está cerrado, MailVault no puede llegar al buzón. El correo que ya hayas archivado se puede leer y buscar perfectamente en MailVault aunque Bridge esté cerrado, porque MailVault funciona en local y lee de su propio almacén de archivos <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">.eml</code> en lugar de pedírselo a Bridge en directo.</p>
+              <p class="mb-4">Proton Mail Bridge tiene que estar ejecutándose en segundo plano siempre que MailVault sincronice: si Bridge está cerrado, MailVault no puede llegar al buzón. El correo que ya hayas archivado se puede leer y buscar perfectamente en MailVault aunque Bridge esté cerrado, porque MailVault funciona en local y lee de su propio almacén de archivos <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">.eml</code> en lugar de pedírselo a Bridge en directo. Estas instrucciones sobre la estructura de archivos se refieren al formato Maildir predeterminado. Ajustes → Almacenamiento también ofrece almacenamiento JMAP, que conserva los bytes originales de los mensajes con registros JSON y elimina los duplicados de mensajes idénticos.</p>
               <p>Bridge protege su servidor local de IMAP/SMTP con un certificado TLS autofirmado. MailVault lo gestiona automáticamente en las conexiones locales (<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">127.0.0.1</code>), así que no hace falta instalar ningún certificado a mano.</p>
             </div>
         </article>
 
         <article id="send-from-different-address" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿Puedo enviar desde una dirección distinta de aquella con la que inicio sesión?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">¿Puedo enviar desde una dirección distinta de aquella con la que inicio sesión?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               <p class="mb-4">Sí. Añade la dirección como alias de la cuenta, como se explica en <a href="#send-from-an-alias" class="text-primary-500 hover:underline">¿Cómo envío desde un alias?</a>, y elígela en la fila De al escribir, o hazla predeterminada. Es habitual en Fastmail y en cualquier proveedor donde la dirección con la que inicias sesión no es la que das a los demás.</p>
-              <p>Solo cambia la dirección <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">From</code> del correo saliente. Tu usuario y tu contraseña se quedan exactamente igual, MailVault sigue iniciando sesión en IMAP y SMTP con la cuenta que configuraste y <strong>no se añade ninguna cabecera Reply-To</strong> &mdash; las respuestas van a la dirección desde la que envías.</p>
+              <p>Solo cambia la dirección <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">From</code> del correo saliente. Tu nombre de usuario y tu contraseña se mantienen exactamente igual, MailVault sigue iniciando sesión con la cuenta que configuraste y <strong>no se añade ninguna cabecera Reply-To</strong> &mdash; las respuestas van a la dirección desde la que envías.</p>
             </div>
             <figure class="px-6 pb-5">
-              <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/screenshots/es/compose-email-720.webp 720w, /screenshots/es/compose-email-1440.webp 1440w, /screenshots/es/compose-email-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/es/compose-email-light-1440.webp" srcset="/screenshots/es/compose-email-light-720.webp 720w, /screenshots/es/compose-email-light-1440.webp 1440w, /screenshots/es/compose-email-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="Ventana de redacción y respuesta de MailVault con edición de texto con formato" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async"></picture>
+              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/es/compose-email-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/es/compose-email-720.webp 720w, /screenshots/es/compose-email-1440.webp 1440w, /screenshots/es/compose-email-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/es/compose-email-light-1440.webp" srcset="/screenshots/es/compose-email-light-720.webp 720w, /screenshots/es/compose-email-light-1440.webp 1440w, /screenshots/es/compose-email-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="Ventana de redacción y respuesta de MailVault con edición de texto con formato · MailVault version 2.16.0 es" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 es"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 es</span></a>
             </figure>
         </article>
 
         <article id="send-from-an-alias" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">¿Cómo envío desde un alias?</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">¿Cómo envío desde un alias?</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               <p class="mb-4">Abre <strong>Ajustes &rarr; Cuentas</strong>, elige la cuenta y ve a su sección <strong>Alias</strong>. Muestra todas las direcciones desde las que envía la cuenta: primero la dirección de inicio de sesión y luego cada alias. El enlace <strong>Añadir dirección</strong> de la fila De de un mensaje nuevo abre la misma sección.</p>
               <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Añadir y configurar un alias:</p>
               <ul class="list-disc list-inside space-y-2 mb-4">
                 <li><strong>Cuentas de Google</strong>: si iniciaste sesión con Google, MailVault obtiene las direcciones desde las que Gmail te deja enviar y te las muestra.</li>
+                <li><strong>Cuentas JMAP</strong>: las direcciones de envío proceden de las identidades configuradas en tu servidor. Añádelas o cámbialas allí.</li>
                 <li><strong>Otros proveedores</strong>: MailVault sugiere las direcciones que ha visto en tu propio correo, las que has usado para enviar y aquellas a las que llega tu correo. También puedes añadir cualquier dirección a mano.</li>
                 <li><strong>Nombre</strong>: pon a cada alias el nombre que deben ver los destinatarios. El correo enviado desde el alias sale con ese nombre.</li>
                 <li><strong>Predeterminada</strong>: elige con qué dirección empiezan los mensajes nuevos.</li>
@@ -283,6 +340,16 @@
               </ul>
               <p>Solo cambian la dirección y el nombre del remitente. MailVault sigue iniciando sesión con la cuenta que configuraste y <strong>no se añade ningún encabezado Reply-To</strong>, así que las respuestas vuelven al alias.</p>
             </div>
+        </article>
+
+        <article id="jmap-accounts" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">¿Cómo conecto Fastmail u otra cuenta JMAP?</h2>
+          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>Elige Fastmail al añadir una cuenta y pega un token de API con acceso a Mail y Submission desde los ajustes de Fastmail. Para otro servidor, elige JMAP y usa su contraseña o token de API. MailVault descubre la URL de sesión cuando el dominio la publica; si no, introduce la URL de sesión HTTPS completa. Confirma cualquier servidor descubierto que no conozcas antes de enviar las credenciales. El correo nuevo usa notificaciones push, con sondeo como alternativa, y las direcciones de envío proceden de las identidades del servidor. Fastmail también ofrece la opción de IMAP con contraseña de aplicación.</p></div>
+        </article>
+
+        <article id="icloud-accounts" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">¿Cómo añado una dirección de correo de iCloud o de una cuenta de Apple?</h2>
+          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>Elige iCloud Mail al añadir una cuenta, introduce tu dirección completa de iCloud y pega una contraseña específica de la app. iCloud Mail no acepta la contraseña normal de tu cuenta de Apple desde otras apps. Crea la contraseña específica de la app en <a href="https://account.apple.com" target="_blank" rel="noopener" class="text-primary-500 hover:underline">account.apple.com</a>, en Inicio de sesión y seguridad y luego Contraseñas específicas de la app; la autenticación de dos factores debe estar activada. El botón de información junto al campo de contraseña en MailVault explica los mismos pasos. Si el inicio de sesión falla más adelante, un cambio de contraseña de tu cuenta de Apple la ha revocado, así que crea una nueva. Consulta la <a href="/es/guides/add-icloud-mail-to-mailvault.html" class="text-primary-500 hover:underline">guía paso a paso</a>.</p></div>
         </article>
 
       </div>
@@ -304,16 +371,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versión <span translate="no">2.25.0</span></div><div>Revisado el <time datetime="2026-10-22">22 de octubre de 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creación de Graphic Meat</p><h2 id="studio-title">Conoce a las personas detrás de MailVault.</h2><p>Somos Graphic Meat, un estudio de productos independiente que crea software útil desde 2013. MailVault es una de las cosas que hacemos. Ven a conocernos y descubre en qué más estamos trabajando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conoce Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, el estudio detrás de MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Más de Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Convierte tus fotos en un libro listo para imprimir.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Un espacio de trabajo local para notas y código.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Mueve tu correo a un proveedor nuevo.</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/es/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/es/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>Lee tu correo. Conserva tu correo.</p>
 </div>
-<nav aria-label="Explora MailVault"><a href="/es/use-cases.html">Casos de uso</a><a href="/es/blog.html">Blog</a><a href="/changelog.html">Novedades</a><a href="/es/mentioned-in.html">Menciones</a><a href="/es/faq.html">FAQ</a><a href="/es/docs.html">Ayuda</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Código en GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Comunidad ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contacta con el equipo ↗</a>
+<nav aria-label="Explora MailVault"><a href="/es/use-cases.html">Casos de uso</a><a href="/es/blog.html">Blog</a><a href="/changelog.html">Novedades</a><a href="/es/mentioned-in.html">Menciones</a><a href="/es/faq.html">FAQ</a><a href="/es/docs.html">Ayuda</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Código en GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Comunidad ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contacta con el equipo ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -326,6 +393,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Captura del producto"><button type="button">Cerrar captura</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

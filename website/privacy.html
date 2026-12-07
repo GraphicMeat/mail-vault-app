@@ -63,7 +63,7 @@
   }
   </script>
 
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
 </head>
 
@@ -72,7 +72,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/" aria-label="MailVault home"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">by Graphic Meat</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/" aria-label="MailVault home"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">by Graphic Meat</a></div>
 <nav class="mv-navlinks" aria-label="Main navigation"><a href="/features.html">Features</a><a href="/pricing.html">Pricing</a><a href="/faq.html">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -116,7 +116,7 @@
   <main id="main" class="pt-24 pb-20">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
       <h1 class="text-4xl font-bold mb-2">Privacy Policy</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Last updated: October 8, 2026</p>
+      <p class="text-slate-500 dark:text-slate-400 mb-10">Last updated: December 4, 2026</p>
 
       <div class="prose prose-slate dark:prose-invert max-w-none space-y-8">
 
@@ -148,6 +148,34 @@
             <li><strong>AI features you turn on.</strong> AI features run on your computer by default, using your operating system's on-device model or an open-weight model you download once from Hugging Face and then run offline. If you connect your own AI provider instead, the text you ask it to work on is sent to that provider under your own account and its terms. Mail from Gmail and Google Workspace accounts is never sent to a connected AI provider; it is only processed on your computer (see Google User Data below).</li>
             <li><strong>Images in messages.</strong> Showing images hosted elsewhere contacts the server that hosts them, as in any email client.</li>
           </ul>
+        </section>
+
+        <section id="mobile">
+          <h2 class="text-2xl font-semibold mb-3">MailVault for iPhone and Android</h2>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed">
+            The phone app works the same way as the desktop app. It:
+          </p>
+          <ul class="list-disc pl-6 mt-3 space-y-2 text-slate-600 dark:text-slate-400">
+            <li><strong>Keeps your mail on your phone.</strong> Messages, attachments, drafts, and your search index are stored in the app's private storage on the device.</li>
+            <li><strong>Never sends your mail to our servers.</strong> The app connects directly to your email provider. Searching runs on the phone, or as a request from the phone straight to your own mail server. We never receive your messages, subjects, contacts, or search terms.</li>
+            <li><strong>Keeps your passwords and sign-in tokens in the phone's secure storage</strong> (the iOS Keychain or the Android Keystore). We never see them.</li>
+            <li><strong>Does not include analytics, tracking, or advertising</strong>, and does not use the advertising identifier.</li>
+          </ul>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            The phone app contacts our server only for Premium, and only in these cases:
+          </p>
+          <ul class="list-disc pl-6 mt-3 space-y-2 text-slate-600 dark:text-slate-400">
+            <li><strong>A random install identifier.</strong> When you use Premium, the app makes a random identifier for this installation. It is not your advertising identifier and not a hardware identifier. It is sent to the App Store or Google Play with your purchase and to our server, so we can tell whether this phone has Premium.</li>
+            <li><strong>Store purchase records.</strong> After you subscribe or restore a purchase, the app sends the store's proof of purchase to our server. We keep the store's transaction identifiers (the App Store original transaction ID, or the Google Play purchase token), the plan, the expiry date, the status (active, expired, refunded), and the install identifier. The App Store and Google Play also send us notices about renewals, refunds, and cancellations. Payment is handled by Apple or Google; we never receive your card details or your Apple or Google account details.</li>
+            <li><strong>Email address, only for website sign-in.</strong> If you already have Premium from our website and sign in on the phone, you type that email address. We send a six-digit code to it and keep the address and a hash of the code for a short time; the code expires after ten minutes and the record is deleted about a day after that, whether or not you ask for another code. After a correct code, the phone keeps a customer identifier in its secure storage and asks our billing server about your subscription. At that first check the phone also sends a device name, its platform (iOS or Android), the app version, and the operating system version, so that the device appears in your list of signed-in devices. A website subscription allows up to five devices.</li>
+            <li><strong>Requests in general.</strong> As with any server, our server sees the IP address of each request. We use it to limit abuse.</li>
+          </ul>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            No email content, mail account address, or contact list is part of any of these requests. Signing in to a mail account with Google or Microsoft goes directly from the phone to that provider, and we receive none of it.
+          </p>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            Removing an account in the app deletes its tokens and cached mail from the phone. To have your purchase record or website sign-in data deleted from our server, contact us using the details below.
+          </p>
         </section>
 
         <section id="google-user-data">
@@ -247,11 +275,25 @@
             This site uses self-hosted, first-party analytics. All analytics data is processed and stored on our own server and is never shared with, or sent to, any third party. We do not use analytics cookies and we do not store personal information. Visits are counted using an anonymous identifier derived from your IP address and browser signature, hashed with a secret key that is automatically deleted every 24 hours — after that, re-identifying any visitor is impossible, even for us. Raw IP addresses and browser signatures are never written to disk. What we record: pages viewed, referring site, clicks, scrolling, and approximate time on page — in aggregate, to understand which content works and to improve the site.
           </p>
 
+          <h3 id="advertising" class="text-lg font-semibold mt-6 mb-2">Advertising (Reddit)</h3>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed">
+            We run ads on Reddit and use the Reddit Pixel to measure them. The pixel is loaded <strong>only if your visit began on a Reddit ad</strong>. If you did not arrive from a Reddit ad, nothing is sent to Reddit. If you did, it depends on where you are: in the European Economic Area, the United Kingdom and Switzerland the pixel is loaded <strong>only after you click Accept</strong> on a consent bar; elsewhere it is loaded straight away, and you can turn it off at any time (below). Your browser's Global Privacy Control signal, if on, is always treated as a refusal and the pixel is never loaded. We tell where you are by asking our CDN (Cloudflare) for the country of your connection; that answer is not stored by us.
+          </p>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            If you accept, Reddit Inc. (USA) receives, while you browse this site in that visit, the pages you view, your IP address, browser and device details, the click identifier from the ad, and a cookie it sets on this site. If you then reach the page shown after an installer download, or the page shown after you sign up for a plan, Reddit is also told that a download or a signup happened (a "Lead" or "SignUp" event with a random identifier that has no link to your mail or your identity; no payment details or email address are sent). Reddit uses this to attribute the visit to the ad and to optimize and report on our campaign, and it handles that data under <a href="https://www.reddit.com/policies/privacy-policy" class="text-primary-500 hover:underline" target="_blank" rel="noopener">Reddit's Privacy Policy</a>. We do not send Reddit your email address or any information about your mail, and the MailVault app contains no advertising code. Legal basis: where the GDPR applies, your consent (Art. 6(1)(a) and the ePrivacy rules); the transfer to the USA rests on the same consent. Elsewhere, you can opt out of this sharing at any time, including with Global Privacy Control. Your choice is remembered in this browser until you change it.
+          </p>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            You can withdraw at any time: <button type="button" data-ad-consent-reset class="text-primary-500 hover:underline underline-offset-2">turn off Reddit measurement in this browser</button>. This remembers your refusal and deletes the Reddit cookies this site holds. <span data-ad-consent-status role="status"></span> Data Reddit has already received can be managed in your Reddit account's privacy settings.
+          </p>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            <strong>Which ad a subscription came from.</strong> Separately from the pixel, if your visit began on one of our paid ads (on Reddit or anywhere else), this site keeps the ad's campaign labels in your browser's local storage for up to 90 days: the source, medium and campaign names from the ad link, the first page you landed on and the date. Visits that did not begin on a paid ad store nothing. The labels describe the ad, not you, and they stay in your browser unless you start a Premium trial or subscription in that browser. In that case they are sent to our own server together with the checkout, and saved with the subscription (in our database and in the subscription's record at Stripe, our payment processor), so we can tell which campaigns lead to customers. They are never sent to Reddit or any other advertiser. We do not ask for consent for this, because nothing leaves your device unless you subscribe; legal basis where the GDPR applies: our legitimate interest in measuring our own advertising (Art. 6(1)(f)). A browser that sends Global Privacy Control is never remembered, and you can object at any time: <button type="button" data-ad-source-forget class="text-primary-500 hover:underline underline-offset-2">forget the ad in this browser</button>. <span data-ad-source-status role="status"></span>
+          </p>
+
           <h3 class="text-lg font-semibold mt-6 mb-2">What We Do NOT Collect</h3>
           <ul class="list-disc pl-6 mt-2 space-y-2 text-slate-600 dark:text-slate-400">
-            <li>We do not use cookies for tracking or advertising.</li>
-            <li>We do not use third-party analytics (no Google Analytics, no tracking pixels).</li>
-            <li>We do not sell, rent, or share your personal data with third parties.</li>
+            <li>We do not use cookies for tracking or advertising, except the Reddit Pixel cookie described above, set only for visits from a Reddit ad (after you accept, in the EEA, UK and Switzerland).</li>
+            <li>We do not use third-party analytics (no Google Analytics), and there are no tracking pixels on this site except the Reddit Pixel described above, loaded only for visits from a Reddit ad (with your consent in the EEA, UK and Switzerland).</li>
+            <li>We do not sell, rent, or share your personal data with third parties. The Reddit Pixel above is the one exception, and only for Reddit ad visits, with your consent where the law requires it.</li>
           </ul>
         </section>
 
@@ -296,6 +338,7 @@
           <ul class="list-disc pl-6 mt-3 space-y-2 text-slate-600 dark:text-slate-400">
             <li><strong>Google Fonts</strong> — to serve the Inter typeface. Google may collect your IP address. See <a href="https://policies.google.com/privacy" class="text-primary-500 hover:underline" target="_blank">Google's Privacy Policy</a>.</li>
             <li><strong>Tailwind CSS CDN</strong> — to serve stylesheets. No personal data is collected.</li>
+            <li><strong>Reddit</strong> — only for visits that began on a Reddit ad (after consent in the EEA, UK and Switzerland), to measure our ads. See <a href="#advertising" class="text-primary-500 hover:underline">Advertising (Reddit)</a>.</li>
           </ul>
         </section>
 
@@ -323,10 +366,10 @@
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">A Graphic Meat creation</p><h2 id="studio-title">Meet the people behind MailVault.</h2><p>We’re Graphic Meat, an independent product studio building useful software since 2013. MailVault is one of the things we make. Come meet us and explore what else we’re working on.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Meet Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visit Graphic Meat, the studio behind MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>More from Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Turn your photos into a print-ready book.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>A local workspace for notes and code.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Move your email to a new provider.</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>Read your mail. Keep your mail.</p>
 </div>
-<nav aria-label="Explore MailVault"><a href="/use-cases.html">Use cases</a><a href="/blog.html">Blog</a><a href="/changelog.html">What’s new</a><a href="/mentioned-in.html">Mentions</a><a href="/faq.html">FAQ</a><a href="/docs.html">Help</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Code on GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contact the team ↗</a>
+<nav aria-label="Explore MailVault"><a href="/use-cases.html">Use cases</a><a href="/blog.html">Blog</a><a href="/changelog.html">What’s new</a><a href="/mentioned-in.html">Mentions</a><a href="/faq.html">FAQ</a><a href="/docs.html">Help</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Code on GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contact the team ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -339,6 +382,6 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
 </body>
 </html>

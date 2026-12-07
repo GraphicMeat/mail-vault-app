@@ -7,10 +7,11 @@ import { usePrivacyStore } from '../../stores/privacyStore';
 import { setPrivacyDictionary } from '../../utils/privacy/privacyDictionary';
 import { buildNameDictionary, EMPTY_DICTIONARY } from '../../utils/privacy/piiDetector';
 import { buildEmailIframeHtml } from '../../utils/emailIframeTemplate';
-import { PRIVACY_GATE_ID } from '../../utils/iframePrivacyRedact';
+import { PRIVACY_GATE_ID, maskOriginal } from '../../utils/iframePrivacyRedact';
 import { applySearchHighlight } from '../../utils/iframeSearchHighlight';
 import { useSearchHighlight } from '../useSearchHighlight';
 import { useSearchStore } from '../../stores/searchStore';
+import '../../services/workflows/bindStoreActions';
 
 // jsdom does not load srcdoc, so the test frame's document is written by hand.
 function Frame({ html, show = true }) {
@@ -19,11 +20,11 @@ function Frame({ html, show = true }) {
   return show ? <iframe ref={ref} title="t" /> : null;
 }
 // The reader's real pairing: mask first, then the search highlight.
-function SearchFrame({ html, message = null }) {
+function SearchFrame({ html, message = null, show = true }) {
   const ref = useRef(null);
   useBodyPrivacy(ref, html, { message, readyTimeoutMs: 3000 });
   useSearchHighlight(ref, html);
-  return <iframe ref={ref} title="t" />;
+  return show ? <iframe ref={ref} title="t" /> : null;
 }
 function writeFrame(iframe, html) {
   const d = iframe.contentDocument; d.open(); d.write(html); d.close();
@@ -32,6 +33,37 @@ function writeFrame(iframe, html) {
 
 beforeEach(() => { vi.useFakeTimers(); usePrivacyStore.setState({ enabled: true, peek: false, captureMask: false }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); useSearchStore.setState({ searchActive: false, searchQuery: '' }); });
+
+describe('useBodyPrivacy under a capture\'s word marks', () => {
+  const marks = (m) => act(() => usePrivacyStore.getState().setCaptureMarks(m));
+  const setup = (bodyHtml) => {
+    setPrivacyDictionary(buildNameDictionary({ names: ['John Smith'] }), { ready: true });
+    usePrivacyStore.setState({ enabled: false, captureMask: true, captureMarks: null });
+    const html = buildEmailIframeHtml({ bodyHtml, privacy: true });
+    const { container } = render(<Frame html={html} />);
+    const iframe = container.querySelector('iframe');
+    act(() => writeFrame(iframe, html));
+    return iframe.contentDocument.body;
+  };
+  afterEach(() => usePrivacyStore.setState({ captureMask: false, captureMarks: null }));
+
+  it('show leaves a detected word readable, hide masks a missed one, and the mask gives back its original', () => {
+    const body = setup('<p>Hi John Smith, project Falcon</p>');
+    expect(body.textContent.trim()).toBe('Hi xxxx xxxxx, project Falcon');
+    marks({ show: new Set(['john']), hide: new Set(['falcon']) });
+    expect(body.textContent.trim()).toBe('Hi John xxxxx, project xxxxxx');
+    const originals = [...body.querySelectorAll('span.mv-pii')].map(maskOriginal);
+    expect(originals).toEqual(['Smith', 'Falcon']);
+    marks(null);
+    expect(body.textContent.trim()).toBe('Hi xxxx xxxxx, project Falcon');
+  });
+
+  it('with detect:false only the hide words are masked', () => {
+    const body = setup('<p>Hi John Smith, project Falcon</p>');
+    marks({ show: new Set(), hide: new Set(['falcon']), detect: false });
+    expect(body.textContent.trim()).toBe('Hi John Smith, project xxxxxx');
+  });
+});
 
 describe('useBodyPrivacy', () => {
   it('keeps the body gated until the dictionary is ready, then shows it masked', () => {
@@ -107,6 +139,20 @@ describe('useBodyPrivacy', () => {
     act(() => writeFrame(iframe, html));
     expect(iframe.contentDocument.getElementById(PRIVACY_GATE_ID)).toBeNull();
     expect(iframe.contentDocument.body.textContent).not.toContain('John');
+  });
+  it('a remounted frame with the same srcDoc is masked first, then shows the open search', () => {
+    setPrivacyDictionary(buildNameDictionary({ names: ['John Smith'] }), { ready: true });
+    useSearchStore.setState({ searchActive: true, searchQuery: 'smi hello' });
+    const html = buildEmailIframeHtml({ bodyHtml: '<p>John Smith hello</p>', privacy: true });
+    const { container, rerender } = render(<SearchFrame html={html} />);
+    act(() => writeFrame(container.querySelector('iframe'), html));
+    rerender(<SearchFrame html={html} show={false} />);
+    rerender(<SearchFrame html={html} />);
+    const iframe = container.querySelector('iframe');
+    act(() => writeFrame(iframe, html));
+    const doc = iframe.contentDocument;
+    expect(doc.body.textContent).not.toMatch(/John|Smith/);
+    expect([...doc.querySelectorAll('mark.mv-search-hit')].map(m => m.textContent)).toEqual(['hello']);
   });
   it('search never marks a held frame, so no name or address is split past the mask; it paints after release', () => {
     setPrivacyDictionary(EMPTY_DICTIONARY, { ready: false });

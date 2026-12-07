@@ -1,10 +1,26 @@
 import React from 'react';
 import { useComposeStore } from '../stores/composeStore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader, Check, AlertTriangle, RefreshCw, X } from 'lucide-react';
-import { useT } from '../i18n/index.js';
+import { Loader, Check, AlertTriangle, RefreshCw, X, Send } from 'lucide-react';
+import { useT, tErr } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+import { findSentMailboxPath } from '../utils/sentFolder';
+import { DockSlot } from './ui/ToastDock';
+
+/** Open the Sent folder of the account a send went out from. */
+export async function openSentFolder(accountId) {
+  const { useMailStore } = await import('../stores/mailStore');
+  const state = useMailStore.getState();
+  const account = (state.accounts || []).find(a => a.id === accountId);
+  if (!account) return;
+  let boxes = state.activeAccountId === accountId ? state.mailboxes : null;
+  if (!boxes?.length) {
+    const { getCachedMailboxes } = await import('../services/db');
+    boxes = await getCachedMailboxes(accountId).catch(() => []);
+  }
+  await state.activateAccount(accountId, findSentMailboxPath(boxes, account.sentFolderOverride) || 'Sent');
+}
 
 // Renders one bubble per in-flight or errored send. Mirrors the minimized
 // compose bubble style so the compose → send → success/error flow all lives
@@ -21,14 +37,21 @@ export function OutboxTray({ onRestoreDraft }) {
   if (!items || items.length === 0) return null;
 
   return (
-    <div className="fixed bottom-6 right-4 z-[60] flex flex-col gap-2">
+    <DockSlot position="bottom-right">
+    <div className="pointer-events-auto flex flex-col gap-2">
       <AnimatePresence>
         {items.map(item => {
           const subject = item.composeState?.initialData?.subject || 'New Message';
           const recipient = item.composeState?.initialData?.to || '';
-          const isError = item.status === 'error';
+          // `uncertain`: the daemon said `mayHaveSent` (the connection broke
+          // after the server may have taken it). Never resent on its own: the
+          // user checks Sent, then retries or discards.
+          const isUncertain = item.status === 'uncertain';
+          const isError = item.status === 'error' || isUncertain;
           const isSent = item.status === 'sent';
           const isSending = item.status === 'sending';
+          // A JMAP code reads in the app's words (tErr); anything else as before.
+          const errorText = item.error ? tErr(item.error) : item.error;
 
           return (
             <motion.div
@@ -59,7 +82,9 @@ export function OutboxTray({ onRestoreDraft }) {
                 <p className={`text-[11px] mt-0.5 ${isError ? 'text-mail-danger' : 'text-mail-text-muted'}`}>
                   {isSending && 'Sending…'}
                   {isSent && 'Sent'}
-                  {isError && (item.error || 'Failed to send')}
+                  {isUncertain && <span className="block font-medium">{t('outbox.mayNotHaveSent')}</span>}
+                  {isUncertain && t('outbox.mayNotHaveSentDetail')}
+                  {isError && !isUncertain && (errorText || 'Failed to send')}
                 </p>
               </div>
               {isSending && (
@@ -78,15 +103,38 @@ export function OutboxTray({ onRestoreDraft }) {
               )}
               {isError && (
                 <div className="flex flex-col gap-1 flex-shrink-0">
+                  {isUncertain && (
+                    <button
+                      onClick={() => openSentFolder(item.composeState?.initialData?._accountId)
+                        .catch(e => console.warn('[OutboxTray] Could not open Sent:', e))}
+                      className="flex items-center gap-1 px-2 py-1 text-xs font-medium
+                                 text-mail-accent-text hover:bg-mail-surface-hover rounded-md transition-colors"
+                      title={t('outbox.checkSentTitle')}
+                    >
+                      <Send size={12} />
+                      {t('outbox.checkSent')}
+                    </button>
+                  )}
                   <button
                     onClick={() => retryOutbox(item.id)}
                     className="flex items-center gap-1 px-2 py-1 text-xs font-medium
                                text-mail-accent-text hover:bg-mail-surface-hover rounded-md transition-colors"
-                    title={t('outbox.retrySend')}
+                    title={isUncertain ? t('outbox.retryUncertainTitle') : t('outbox.retrySend')}
                   >
                     <RefreshCw size={12} />
                     {t('common.retry')}
                   </button>
+                  {isUncertain ? (
+                    <button
+                      onClick={() => dismissOutbox(item.id)}
+                      className="flex items-center gap-1 px-2 py-1 text-xs font-medium
+                                 text-mail-text-muted hover:bg-mail-surface-hover rounded-md transition-colors"
+                      title={t('outbox.discardUncertainTitle')}
+                    >
+                      <X size={12} />
+                      {t('common.discard')}
+                    </button>
+                  ) : (
                   <button
                     onClick={() => {
                       dismissOutbox(item.id);
@@ -99,6 +147,7 @@ export function OutboxTray({ onRestoreDraft }) {
                     <X size={12} />
                     {t('outbox.edit')}
                   </button>
+                  )}
                 </div>
               )}
             </motion.div>
@@ -106,5 +155,6 @@ export function OutboxTray({ onRestoreDraft }) {
         })}
       </AnimatePresence>
     </div>
+    </DockSlot>
   );
 }

@@ -18,12 +18,17 @@
 use crate::custody as daemon_custody;
 use crate::handlers::common::{blocking, done, opt_str_arg, str_arg, vec_arg, with_mailbox_write, with_vault_write};
 use crate::ipc::RpcResponse;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::custody::{cache, entries};
 use mailvault_core::vault_flags::{self, AdoptReport, Applied, FlagChange, RenamePair};
 use serde_json::Value;
 use std::sync::Arc;
 use tracing::{info, warn};
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_LOCAL: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = Default::default();
+}
 
 macro_rules! req {
     ($result:expr) => {
@@ -34,12 +39,8 @@ macro_rules! req {
     };
 }
 
-/// One or more messages whose read state changed. The whole call — root
-/// resolution, `dirs_for`, `apply_everywhere` (which holds `WRITER` across
-/// both the rename and the custody patch) — runs inside one
-/// `with_vault_write`: `changes` is bounded by the caller (a page of
-/// messages, never a vault-wide walk), so a single gate check for the whole
-/// call is the same granularity `maildir_set_flags` (Task 2.8) uses.
+/// Serialize intent before local locks. Complete local files and custody,
+/// release every local scope, then finish mirror work before replying.
 pub(crate) fn apply_flags(
     state: &Arc<DaemonState>,
     account_id: &str,
@@ -49,9 +50,10 @@ pub(crate) fn apply_flags(
     changes: &[FlagChange],
     sidecars: bool,
 ) -> Result<Applied, String> {
-    with_mailbox_write(state, account_id, mailbox, |root| {
+    vault_flags::serialized(|writer| {
+      let (dirs, mut applied) = with_mailbox_write(state, account_id, mailbox, |root| {
         let dirs = vault_flags::dirs_for(root, account_id, mailbox, account_email, mirror_root);
-        Ok(vault_flags::apply_everywhere(&state.vault_registry, &dirs, changes, |patch| {
+        let applied = vault_flags::apply_local(writer, &state.vault_registry, &dirs, changes, |patch| {
             match daemon_custody::with_conn(state, |c| {
                 let rows = entries::patch_flags_many(c, account_id, mailbox, patch)?;
                 // `sidecars`: the header cache is what the next repaint reads,
@@ -66,8 +68,157 @@ pub(crate) fn apply_flags(
                     Ok((0, 0))
                 }
             }
-        }))
+        });
+        Ok((dirs, applied))
+      })?;
+      #[cfg(test)]
+      AFTER_LOCAL.with(|hook| { if let Some(hook) = hook.borrow_mut().take() { hook(); } });
+      applied.mirrored = vault_flags::apply_mirror(writer, &dirs, changes);
+      Ok(applied)
     })
+}
+
+/// The flags a message carries whatever folder it is seen in. Gmail shows one
+/// message under every label it has, and the vault keeps one copy per label
+/// folder (INBOX, All Mail, Bin) under one Message-ID: read and starred are
+/// the message's, so a copy left unread beside a read one is a lie.
+const TWIN_FLAGS: &[&str] = &["\\Seen", "\\Flagged"];
+
+/// `changes` as switches of `TWIN_FLAGS` only: `(uid, flags, on)`. A delta
+/// keeps its direction; a full list (`on: None`) says, for each of the two,
+/// whether the message now has it. Nothing else is carried to another copy.
+fn twin_switches(changes: &[FlagChange]) -> Vec<(u32, Vec<String>, bool)> {
+    let shared = |f: &String| TWIN_FLAGS.iter().any(|t| t.eq_ignore_ascii_case(f));
+    let mut out = Vec::new();
+    for change in changes {
+        match change.on {
+            Some(on) => {
+                let flags: Vec<String> = change.flags.iter().filter(|f| shared(f)).cloned().collect();
+                if !flags.is_empty() {
+                    out.push((change.uid, flags, on));
+                }
+            }
+            None => {
+                for flag in TWIN_FLAGS {
+                    let has = change.flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
+                    out.push((change.uid, vec![(*flag).to_string()], has));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every mailbox path the account's custody store names, to read an index
+/// row's vault directory back as the folder custody and the header cache key
+/// by ("_Google_Mail__Bin" is "[Google Mail]/Bin"): the header cache's
+/// per-folder rows and the cached folder listing, one row per folder and one
+/// row in all. Never a scan of every cached header or custody entry: this
+/// runs on every flag change. A directory neither names (a folder gone from
+/// the server with no header cache) reads back as itself.
+pub(crate) fn known_mailboxes(state: &Arc<DaemonState>, account_id: &str) -> Vec<String> {
+    daemon_custody::with_conn(state, |c| {
+        let mut stmt = c
+            .prepare_cached("SELECT mailbox_path FROM header_cache_meta WHERE account_id=?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([account_id], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        let mut paths = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        if let Some(listing) = cache::load_mailboxes(c, account_id)? {
+            paths.extend(mailvault_core::takeout::folder_refs_from_listing(&listing).into_iter().map(|f| f.path));
+        }
+        Ok(paths)
+    })
+    .unwrap_or_default()
+}
+
+/// Whether the account's server keeps one message under every label it has
+/// (Gmail), so its vault copies in other folders share its read and starred
+/// state. Read from `accounts.json`; an account it does not list is not
+/// assumed to be Gmail: on any other server a copy in Sent or another folder
+/// is its own message with its own flags.
+pub(crate) fn shares_flags_across_folders(state: &Arc<DaemonState>, account_id: &str) -> bool {
+    crate::ai_gate::listed_record(&state.app_dir, account_id)
+        .is_some_and(|record| mailvault_core::provider::Provider::Google.owns_account(&record))
+        || test_gmail_account(account_id)
+}
+
+/// Debug builds only: the e2e harness's Gmail-shaped mock account
+/// (`wdio.gmail.conf.js`) lives on 127.0.0.1, which no host check reads as
+/// Google. `MAILVAULT_TEST_GMAIL_ACCOUNTS` names such accounts by id.
+fn test_gmail_account(account_id: &str) -> bool {
+    cfg!(debug_assertions)
+        && std::env::var("MAILVAULT_TEST_GMAIL_ACCOUNTS")
+            .is_ok_and(|ids| ids.split(',').any(|id| id.trim() == account_id))
+}
+
+/// Carry a flag change on `mailbox`'s messages to their other copies in the
+/// same account (other folders, same Message-ID), through `apply_flags`, so
+/// each twin's file, mirror copy, custody entry and header sidecar move as
+/// the named copy's did. Runs after the named folder's own change returned:
+/// no lock of it is held here, and each twin folder takes its own in turn.
+/// Found through the search index; with the index closed nothing is carried
+/// (logged), never an error for the change the caller asked for. Returns how
+/// many twin copies were changed. Gmail accounts only
+/// (`shares_flags_across_folders`).
+pub(crate) fn apply_to_twins(
+    state: &Arc<DaemonState>,
+    account_id: &str,
+    mailbox: &str,
+    account_email: Option<&str>,
+    mirror_root: Option<&str>,
+    changes: &[FlagChange],
+    sidecars: bool,
+) -> usize {
+    use mailvault_core::search_index::text::{mailboxes_from_vault_dirs, vault_dir_name};
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
+    let switches = twin_switches(changes);
+    if switches.is_empty() || !shares_flags_across_folders(state, account_id) {
+        return 0;
+    }
+    let uids: Vec<u32> = switches.iter().map(|(uid, _, _)| *uid).collect::<BTreeSet<_>>().into_iter().collect();
+    let ids = match crate::search_index::known_message_ids(&state.search_index, account_id, mailbox, &uids) {
+        Ok(ids) => ids,
+        Err(e) => {
+            info!("vault_flags: {}/{} twins not looked up: {}", account_id, mailbox, e);
+            return 0;
+        }
+    };
+    let id_of: HashMap<u32, String> = ids.into_iter().filter_map(|(uid, id)| id.filter(|i| !i.trim().is_empty()).map(|i| (uid, i))).collect();
+    let wanted: Vec<String> = id_of.values().cloned().collect::<BTreeSet<_>>().into_iter().collect();
+    if wanted.is_empty() {
+        return 0;
+    }
+    let twins = match crate::search_index::message_id_twins(&state.search_index, account_id, &vault_dir_name(mailbox), &wanted) {
+        Ok(twins) if !twins.is_empty() => twins,
+        Ok(_) => return 0,
+        Err(e) => {
+            info!("vault_flags: {}/{} twins not looked up: {}", account_id, mailbox, e);
+            return 0;
+        }
+    };
+    let dirs: Vec<String> = twins.iter().map(|(dir, _, _)| dir.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+    let folder_of: HashMap<String, String> =
+        dirs.iter().cloned().zip(mailboxes_from_vault_dirs(&dirs, &known_mailboxes(state, account_id))).collect();
+    // One `apply_flags` per (twin folder, direction): a full list can switch
+    // \Seen on and \Flagged off on one copy, and a change holds one `on`.
+    let mut work: BTreeMap<(String, bool), Vec<FlagChange>> = BTreeMap::new();
+    let mut copies: BTreeSet<(String, u32)> = BTreeSet::new();
+    for (dir, twin_uid, id) in &twins {
+        let folder = &folder_of[dir];
+        for (uid, flags, on) in &switches {
+            if id_of.get(uid) == Some(id) {
+                work.entry((folder.clone(), *on)).or_default().push(FlagChange { uid: *twin_uid, flags: flags.clone(), on: Some(*on) });
+                copies.insert((folder.clone(), *twin_uid));
+            }
+        }
+    }
+    for ((folder, _), twin_changes) in &work {
+        if let Err(e) = apply_flags(state, account_id, folder, account_email, mirror_root, twin_changes, sidecars) {
+            warn!("vault_flags: {}/{} twin copies in {} not updated: {}", account_id, mailbox, folder, e);
+        }
+    }
+    info!("vault_flags: {}/{} carried to {} twin cop(ies) in {} folder(s)", account_id, mailbox, copies.len(), folder_of.len());
+    copies.len()
 }
 
 /// Shallowest-pair-first, matching the app's own ordering (the mirror nests,
@@ -86,14 +237,17 @@ pub(crate) fn rename_mailbox(
 ) -> (usize, Result<(), String>) {
     pairs.sort_by_key(|p| p.from.len());
     let mut moved = 0usize;
-    let result = with_vault_write(state, |root| -> Result<(), String> {
+    let result = (|| {
+      let mut mirror_work = Vec::new();
+      let mut failed = with_vault_write(state, |root| {
         let mut failed: Vec<String> = Vec::new();
         for p in &pairs {
             let from = vault_flags::dirs_for(root, account_id, &p.from, account_email, mirror_root);
             let to = vault_flags::dirs_for(root, account_id, &p.to, account_email, mirror_root);
-            let (n, mut bad) = vault_flags::rename_dirs(&state.vault_registry, &from, &to);
+            let (n, mut bad) = vault_flags::rename_local_dirs(&state.vault_registry, &from, &to);
             moved += n;
             failed.append(&mut bad);
+            mirror_work.push((from, to));
             match daemon_custody::with_conn(state, |c| entries::rename_mailbox(c, account_id, &p.from, &p.to)) {
                 Ok(rows) => moved += usize::from(rows > 0),
                 Err(e) => failed.push(format!("custody {} -> {} ({})", p.from, p.to, e)),
@@ -102,12 +256,15 @@ pub(crate) fn rename_mailbox(
                 failed.push(format!("header cache {} -> {} ({})", p.from, p.to, e));
             }
         }
-        if failed.is_empty() {
-            Ok(())
-        } else {
-            Err(format!("vault rename incomplete: {}", failed.join("; ")))
-        }
-    });
+        Ok(failed)
+      })?;
+      for (from, to) in mirror_work {
+          let (n, bad) = vault_flags::rename_mirror_dirs(&from, &to);
+          moved += n; failed.extend(bad);
+      }
+      if failed.is_empty() { Ok(()) }
+      else { Err(format!("vault rename incomplete: {}", failed.join("; "))) }
+    })();
     (moved, result)
 }
 
@@ -125,32 +282,38 @@ pub(crate) fn adopt_mailbox_dirs(
 ) -> (bool, Result<AdoptReport, String>) {
     pairs.sort_by_key(|p| p.from.len());
     let mut any_moved = false;
-    let result = with_vault_write(state, |root| -> Result<AdoptReport, String> {
-        let mut report = AdoptReport::default();
+    let result = (|| {
+      let work = with_vault_write(state, |root| {
+        let mut work = Vec::new();
         for p in &pairs {
             let from = vault_flags::dirs_for(root, account_id, &p.from, account_email, mirror_root);
             let to = vault_flags::dirs_for(root, account_id, &p.to, account_email, mirror_root);
-            let out = vault_flags::adopt_dirs(&state.vault_registry, &from, &to);
+            let out = vault_flags::adopt_local_dirs(&state.vault_registry, &from, &to);
             any_moved |= out.moved > 0;
-            let label = format!("{} -> {}", p.from, p.to);
+            let mut failures = Vec::new();
             if out.app_moved > 0 {
                 if let Err(e) = daemon_custody::with_conn(state, |c| entries::rename_mailbox(c, account_id, &p.from, &p.to)) {
-                    report.failed.push(format!("custody {} -> {} ({})", p.from, p.to, e));
+                    failures.push(format!("custody {} -> {} ({})", p.from, p.to, e));
                 }
                 if let Err(e) = daemon_custody::with_conn(state, |c| cache::rename_mailbox(c, account_id, &p.from, &p.to)) {
-                    report.failed.push(format!("header cache {} -> {} ({})", p.from, p.to, e));
+                    failures.push(format!("header cache {} -> {} ({})", p.from, p.to, e));
                 }
             }
-            if !out.failed.is_empty() {
-                report.failed.push(format!("{}: {}", label, out.failed.join("; ")));
-            } else if out.moved > 0 {
-                report.adopted.push(label);
-            } else if out.blocked > 0 {
-                report.skipped_both_exist.push(format!("{} (exists: {})", label, out.blocked_by.join(", ")));
-            }
+            work.push((format!("{} -> {}", p.from, p.to), from, to, out, failures));
         }
-        Ok(report)
-    });
+        Ok(work)
+      })?;
+      let mut report = AdoptReport::default();
+      for (label, from, to, mut out, failures) in work {
+          vault_flags::adopt_mirror_dirs(&from, &to, &mut out);
+          any_moved |= out.moved > 0;
+          report.failed.extend(failures);
+          if !out.failed.is_empty() { report.failed.push(format!("{}: {}", label, out.failed.join("; "))); }
+          else if out.moved > 0 { report.adopted.push(label); }
+          else if out.blocked > 0 { report.skipped_both_exist.push(format!("{} (exists: {})", label, out.blocked_by.join(", "))); }
+      }
+      Ok(report)
+    })();
     (any_moved, result)
 }
 
@@ -175,7 +338,13 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                             account_id, mailbox, applied.renamed, applied.mirrored, applied.index_patched, applied.sidecars_patched
                         );
                     }
-                    serde_json::to_value(applied).map_err(|e| e.to_string())
+                    // Only here, never in `apply_flags`: the backup's reconcile
+                    // hands that every message of one folder as that folder's
+                    // server holds it, and must not overwrite another folder.
+                    let twins = apply_to_twins(&state, &account_id, &mailbox, account_email.as_deref(), mirror_root.as_deref(), &changes, sidecars);
+                    let mut out = serde_json::to_value(applied).map_err(|e| e.to_string())?;
+                    out["twins"] = serde_json::json!(twins);
+                    Ok(out)
                 })
                 .await
                 .and_then(|r| r),
@@ -269,6 +438,68 @@ mod tests {
         let mut v: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
         v.sort();
         v
+    }
+
+    #[test]
+    fn mirror_exclusion_paused_flags_leave_local_and_bulk_controls_responsive() {
+        use mailvault_core::mirror_mutation::MirrorRoot;
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let (vault, state) = st();
+        let mirror = tempfile::tempdir().unwrap();
+        let cur = mailvault_core::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
+        fs::create_dir_all(&cur).unwrap();
+        fs::write(cur.join("7.eml"), b"body").unwrap();
+        seed_file(vault.path(), "acc", "INBOX", 7, &[]);
+        daemon_custody::with_conn(&state, |c| entries::upsert(c, "acc", "INBOX", &[serde_json::json!({"uid":7,"flags":[]})])).unwrap();
+        let scope = serde_json::from_value(serde_json::json!({"keys":[]})).unwrap();
+        let intent = mailvault_core::bulk::FrozenIntent::freeze(mailvault_core::bulk::Action::Delete, scope, &[], &[]);
+        state.bulk.lock().unwrap().claim(&state.app_dir, "mirror-control", intent).unwrap();
+        let root = MirrorRoot::resolve(mirror.path()).unwrap();
+        let (local_tx, local_rx) = mpsc::channel();
+        let (first_tx, first_rx) = mpsc::channel();
+        let (second_tx, second_rx) = mpsc::channel();
+        let (attempt_tx, attempt_rx) = mpsc::channel();
+        std::thread::scope(|threads| {
+            root.mutate(|_| {
+                let state = &state;
+                let mirror = mirror.path();
+                threads.spawn(move || {
+                    AFTER_LOCAL.with(|hook| *hook.borrow_mut() = Some(Box::new(move || local_tx.send(()).unwrap())));
+                    first_tx.send(apply_flags(state, "acc", "INBOX", Some("me@test"), Some(mirror.to_str().unwrap()), &[change(7, &["\\Seen"])], false)).unwrap();
+                });
+                local_rx.recv_timeout(Duration::from_secs(10)).expect("first flag never completed local phase");
+                threads.spawn(move || {
+                    attempt_tx.send(()).unwrap();
+                    second_tx.send(apply_flags(state, "acc", "INBOX", Some("me@test"), Some(mirror.to_str().unwrap()), &[change(7, &["\\Flagged"])], false)).unwrap();
+                });
+                attempt_rx.recv().unwrap();
+                let (control_tx, control_rx) = mpsc::channel();
+                threads.spawn(move || {
+                    with_mailbox_write(state, "acc", "INBOX", |_| {
+                        daemon_custody::with_conn(state, |c| entries::read(c, "acc", "INBOX"))?;
+                        Ok(())
+                    }).unwrap();
+                    let runtime = tokio::runtime::Runtime::new().unwrap();
+                    runtime.block_on(async {
+                        let status = crate::handlers::bulk::route(state, "bulk.status", &serde_json::json!({}), serde_json::json!(1)).await.unwrap();
+                        assert!(status.error.is_none());
+                        let cancel = crate::handlers::bulk::route(state, "bulk.cancel", &serde_json::json!({"operationId":"mirror-control"}), serde_json::json!(2)).await.unwrap();
+                        assert!(cancel.error.is_none());
+                    });
+                    control_tx.send(()).unwrap();
+                });
+                control_rx.recv_timeout(Duration::from_secs(10)).expect("mirror wait or WRITER waiter retained local/bulk locks");
+                assert!(first_rx.try_recv().is_err(), "reply released before mirror phase");
+                assert!(second_rx.try_recv().is_err(), "second flag bypassed WRITER");
+                Ok(())
+            }).unwrap();
+            assert_eq!(first_rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap().mirrored, 1);
+            assert_eq!(second_rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap().mirrored, 1);
+        });
+        assert_eq!(file_names(&cur), vec![mailvault_core::maildir::mirror_filename(7, &["flagged".into()])]);
+        let stored = daemon_custody::with_conn(&state, |c| entries::read(c, "acc", "INBOX")).unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&stored).unwrap()[0]["flags"], serde_json::json!(["\\Flagged"]));
     }
 
     #[test]
@@ -367,6 +598,108 @@ mod tests {
         assert_eq!(file_names(&cur), vec![format!("7{INFO_PREFIX}AS.eml")]);
         assert_eq!(entry_flags(), serde_json::json!(["\\Seen"]));
         assert_eq!(header_flags(), serde_json::json!(["\\Seen", "$Forwarded"]));
+    }
+
+    /// Gmail keeps one vault copy per label folder, all with one Message-ID.
+    /// Marking the INBOX copy read must mark its Bin twin read too (file,
+    /// custody, header sidecar), and leave a different message alone.
+    #[tokio::test]
+    async fn a_flag_change_reaches_the_same_message_in_the_accounts_other_folders() {
+        use mailvault_core::search_index::{db as index_db, lock};
+        let (vault, s) = st();
+        list_accounts(&s, serde_json::json!([{"id": "acc", "imapHost": "imap.gmail.com"}, {"id": "other", "imapHost": "imap.gmail.com"}]));
+        let bin = "[Google Mail]/Bin";
+        seed_file(vault.path(), "acc", "INBOX", 1, &["archived"]);
+        seed_file(vault.path(), "acc", bin, 7, &["archived"]);
+        seed_file(vault.path(), "acc", bin, 8, &["archived"]);
+        seed_file(vault.path(), "other", bin, 7, &["archived"]);
+        daemon_custody::with_conn(&s, |c| {
+            cache::save_headers(c, "acc", "INBOX", &serde_json::json!({"emails": [{"uid": 1, "flags": [], "messageId": "<x@y>"}]}).to_string())?;
+            cache::save_headers(c, "acc", bin, &serde_json::json!({"emails": [
+                {"uid": 7, "flags": [], "messageId": "<x@y>"},
+                {"uid": 8, "flags": [], "messageId": "<z@y>"}
+            ]}).to_string())?;
+            entries::upsert(c, "acc", bin, &[serde_json::json!({"uid": 7, "flags": []})])?;
+            Ok(())
+        })
+        .unwrap();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        for (account, mailbox, uid, id) in [("acc", "INBOX", 1, "<x@y>"), ("acc", bin, 7, "<x@y>"), ("acc", bin, 8, "<z@y>"), ("other", bin, 7, "<x@y>")] {
+            conn.execute(
+                "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES (?1,?2,?3,?4,0,0,?5,0)",
+                rusqlite::params![account, mailvault_core::search_index::text::vault_dir_name(mailbox), uid, format!("{uid}{INFO_PREFIX}A.eml"), id],
+            )
+            .unwrap();
+        }
+        *lock(&s.search_index.db) = Some(conn);
+
+        let seen = |on: bool| serde_json::json!({"accountId": "acc", "mailbox": "INBOX", "accountEmail": null, "changes": [{"uid": 1, "flags": ["\\Seen"], "on": on}]});
+        let header_flags = |mailbox: &str, uid: u32| {
+            daemon_custody::with_conn(&s, |c| {
+                c.query_row(
+                    "SELECT header_json FROM header_cache WHERE account_id='acc' AND mailbox_path=?1 AND uid=?2",
+                    rusqlite::params![mailbox, uid],
+                    |r| r.get::<_, String>(0),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .map(|text| serde_json::from_str::<Value>(&text).unwrap()["flags"].clone())
+            .unwrap()
+        };
+        let inbox = vault_files::cur_path(vault.path(), "acc", "INBOX");
+        let bin_cur = vault_files::cur_path(vault.path(), "acc", bin);
+        let other_cur = vault_files::cur_path(vault.path(), "other", bin);
+
+        let resp = route(&s, "vault_apply_flags", &seen(true), serde_json::json!(1)).await.unwrap();
+        let result = resp.result.unwrap_or_else(|| panic!("{:?}", resp.error.map(|e| e.message)));
+        assert_eq!(result["twins"], serde_json::json!(1), "{result}");
+        assert_eq!(file_names(&inbox), vec![format!("1{INFO_PREFIX}AS.eml")]);
+        assert_eq!(file_names(&bin_cur), vec![format!("7{INFO_PREFIX}AS.eml"), format!("8{INFO_PREFIX}A.eml")], "the twin is read, the other message is not");
+        assert_eq!(file_names(&other_cur), vec![format!("7{INFO_PREFIX}A.eml")], "another account's copy is never touched");
+        assert_eq!(header_flags(bin, 7), serde_json::json!(["\\Seen"]));
+        assert_eq!(header_flags(bin, 8), serde_json::json!([]));
+
+        route(&s, "vault_apply_flags", &seen(false), serde_json::json!(2)).await.unwrap();
+        assert_eq!(file_names(&inbox), vec![format!("1{INFO_PREFIX}A.eml")]);
+        assert_eq!(file_names(&bin_cur), vec![format!("7{INFO_PREFIX}A.eml"), format!("8{INFO_PREFIX}A.eml")]);
+        assert_eq!(header_flags(bin, 7), serde_json::json!([]));
+    }
+
+    fn list_accounts(s: &Arc<DaemonState>, accounts: Value) {
+        fs::write(s.app_dir.join("accounts.json"), accounts.to_string()).unwrap();
+    }
+
+    /// Only Gmail's label folders are one message under one Message-ID. A
+    /// plain IMAP server's INBOX and Sent copies are two messages with their
+    /// own flags: reading the INBOX copy must leave the Sent copy unread.
+    #[tokio::test]
+    async fn a_flag_change_stays_in_its_folder_on_an_account_that_is_not_gmail() {
+        use mailvault_core::search_index::{db as index_db, lock};
+        let (vault, s) = st();
+        list_accounts(&s, serde_json::json!([{"id": "acc", "authType": "password", "imapHost": "imap.fastmail.com"}]));
+        seed_file(vault.path(), "acc", "INBOX", 1, &["archived"]);
+        seed_file(vault.path(), "acc", "Sent", 9, &["archived"]);
+        daemon_custody::with_conn(&s, |c| {
+            cache::save_headers(c, "acc", "INBOX", &serde_json::json!({"emails": [{"uid": 1, "flags": [], "messageId": "<x@y>"}]}).to_string())?;
+            cache::save_headers(c, "acc", "Sent", &serde_json::json!({"emails": [{"uid": 9, "flags": [], "messageId": "<x@y>"}]}).to_string())
+        })
+        .unwrap();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        for (mailbox, uid) in [("INBOX", 1u32), ("Sent", 9)] {
+            conn.execute(
+                "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,?2,?3,0,0,'<x@y>',0)",
+                rusqlite::params![mailvault_core::search_index::text::vault_dir_name(mailbox), uid, format!("{uid}{INFO_PREFIX}A.eml")],
+            )
+            .unwrap();
+        }
+        *lock(&s.search_index.db) = Some(conn);
+
+        let params = serde_json::json!({"accountId": "acc", "mailbox": "INBOX", "accountEmail": null, "changes": [{"uid": 1, "flags": ["\\Seen"], "on": true}]});
+        let resp = route(&s, "vault_apply_flags", &params, serde_json::json!(1)).await.unwrap();
+        let result = resp.result.unwrap_or_else(|| panic!("{:?}", resp.error.map(|e| e.message)));
+        assert_eq!(result["twins"], serde_json::json!(0), "{result}");
+        assert_eq!(file_names(&vault_files::cur_path(vault.path(), "acc", "INBOX")), vec![format!("1{INFO_PREFIX}AS.eml")]);
+        assert_eq!(file_names(&vault_files::cur_path(vault.path(), "acc", "Sent")), vec![format!("9{INFO_PREFIX}A.eml")], "the Sent copy is untouched");
     }
 
     #[test]

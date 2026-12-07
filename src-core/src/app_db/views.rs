@@ -31,6 +31,19 @@ pub struct ViewDef {
     pub exclude_special: Vec<String>,
     pub query: String,
     pub sender: Option<String>,
+    /// Only mail from these: a whole address (`billing@servico.lt`) or a
+    /// domain (`servico.lt`, with its subdomains). Exact, so a view of the
+    /// utility bills never picks up a word that happens to sit in a name. Empty
+    /// is every sender.
+    pub senders: Vec<String>,
+    /// Never mail from these, matched like `senders`. How a person says "not
+    /// this kind of mail" without naming every message.
+    pub exclude_senders: Vec<String>,
+    /// Never mail sent to these whole addresses, in To, Cc or Bcc.
+    pub exclude_recipients: Vec<String>,
+    /// Messages kept out one by one (`app_db::identity::msg_key`): the single
+    /// mail a view found that does not belong, from a sender that otherwise does.
+    pub exclude_messages: Vec<String>,
     pub date_from: Option<i64>,
     pub date_to: Option<i64>,
     /// "The last N days", resolved when the view runs rather than when it was
@@ -236,6 +249,17 @@ pub fn ensure_starters(conn: &Connection) -> Result<usize, String> {
 }
 
 const SEEDED: &str = "views_seeded";
+
+/// Whether the starters were seeded here (or will never be: [`mark_seeded`]).
+pub fn seeded(conn: &Connection) -> bool {
+    super::db::meta_get(conn, SEEDED).is_some()
+}
+
+/// The starters will not be seeded here: the views came from elsewhere (an import of another
+/// install's own list, which may have dropped or changed them).
+pub fn mark_seeded(conn: &Connection) -> Result<(), String> {
+    super::db::meta_set(conn, SEEDED, "1")
+}
 
 fn row_to_view(r: &rusqlite::Row<'_>) -> rusqlite::Result<View> {
     let def_json: String = r.get(5)?;

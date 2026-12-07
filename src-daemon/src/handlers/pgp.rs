@@ -8,11 +8,12 @@
 //! Skipped on purpose: encrypting or signing outgoing mail, signature
 //! verification, public key directory lookups, S/MIME.
 use crate::credentials;
+use crate::account_lifecycle::AccountStamp;
 use crate::handlers::common::{str_arg, vault_root, with_mailbox_write};
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
+use mailvault_core::message_store;
 use mailvault_core::pgp::{self as core_pgp, KeyInfo, StoredKey};
-use mailvault_core::vault_files::cur_path;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -22,21 +23,43 @@ pub(crate) const DECRYPTED: &str = "decrypted";
 /// Encrypted, and no imported key opens it: the reader shows a notice
 /// instead of ciphertext.
 pub(crate) const LOCKED: &str = "locked";
+#[cfg(test)]
+static KEY_GATES: crate::test_gates::Gates<std::path::PathBuf> = crate::test_gates::Gates::new();
+#[cfg(test)]
+fn key_pause(path: &std::path::Path) {
+    KEY_GATES.pause(path);
+}
 
 /// The bytes a reader renders for `raw`, and its badge (`None`: not
 /// encrypted). `in_vault`: the vault holds `raw` as `uid`, so an existing
 /// decrypted copy is used and a first decryption is kept. Blocking (a
 /// keychain read, a file write): run it on a blocking thread.
-pub(crate) fn render(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Option<&'static str>) {
+pub(crate) fn render(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &str, uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Option<&'static str>) {
+    render_with_source(state, stamp, mailbox, uid, raw, in_vault, None)
+}
+
+/// Arrival body rendering keeps the admitted original and native owner for
+/// the optional decrypted-copy writer. Ordinary opens use `render` above.
+pub(crate) fn render_original(state: &Arc<DaemonState>, source: &crate::sync_observation::SourceKey,
+    uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Option<&'static str>) {
+    render_with_source(state, source.original.clone(), &source.mailbox, uid, raw,
+        in_vault, Some(source))
+}
+
+fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &str, uid: u32,
+    raw: Vec<u8>, in_vault: bool,
+    source: Option<&crate::sync_observation::SourceKey>) -> (Vec<u8>, Option<&'static str>) {
+    let account_id = stamp.id();
     if !core_pgp::is_encrypted(&raw) {
         return (raw, None);
     }
-    let cur = vault_root(state).ok().map(|root| cur_path(&root, account_id, mailbox));
+    let root = vault_root(state).ok();
     if in_vault {
-        if let Some(copy) = cur.as_deref().and_then(|c| core_pgp::read_copy(c, uid, &raw)) {
+        if let Some(copy) = root.as_deref().and_then(|root| message_store::read_decrypted_copy(root, account_id, mailbox, uid, &raw)) {
             return (copy, Some(DECRYPTED));
         }
     }
+    #[cfg(test)] key_pause(&state.app_dir);
     let keys = tokio::runtime::Handle::current().block_on(credentials::resolve_pgp_keys_guarded()).unwrap_or_else(|e| {
         warn!("[pgp] keys unavailable: {e}");
         Vec::new()
@@ -49,8 +72,29 @@ pub(crate) fn render(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, 
         }
     };
     if in_vault {
+        let Ok(_permit) = state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)) else {
+            return (decrypted, Some(DECRYPTED));
+        };
+        let _source_lease = match source {
+            Some(source) => match crate::sync_observation::source_lease(state,
+                &source.original, &source.origin_hash) {
+                Ok(lease) => Some(lease),
+                Err(_) => return (decrypted, Some(DECRYPTED)),
+            },
+            None => None,
+        };
         let kept = with_mailbox_write(state, account_id, mailbox, |root| {
-            core_pgp::write_copy(&cur_path(root, account_id, mailbox), uid, &decrypted)
+            if let Some(source) = source {
+                let owner = source.cache_owner.as_ref().ok_or("errors.bulkIdentityUncertain")?;
+                return crate::custody::with_conn(state, |conn| {
+                    if mailvault_core::custody::cache::native_identity(conn,
+                        &source.account_id, &source.mailbox)?.as_ref() != Some(owner) {
+                        return Err("errors.bulkIdentityChanged".to_owned());
+                    }
+                    message_store::write_decrypted_copy(root, account_id, mailbox, uid, &decrypted)
+                });
+            }
+            message_store::write_decrypted_copy(root, account_id, mailbox, uid, &decrypted)
         });
         match kept {
             // Size and mtime of the original did not change, so the sweep
@@ -143,7 +187,9 @@ pub(crate) async fn route(_state: &Arc<DaemonState>, method: &str, params: &Valu
 
 #[cfg(test)]
 mod tests {
-    use crate::server::{handle_request_for_test, DaemonState};
+    use super::{render, DECRYPTED, KEY_GATES};
+    use crate::test_support::handle_request_for_test;
+    use crate::state::DaemonState;
     use mailvault_core::search_index::plan::Signal;
     use mailvault_core::vault_files;
     use pgp::composed::{ArmorOptions, EncryptionCaps, KeyType, MessageBuilder, SecretKeyParamsBuilder, SignedSecretKey, SubkeyParamsBuilder};
@@ -196,6 +242,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let app_dir = tempfile::tempdir().unwrap().keep();
         let s = DaemonState::for_test(tmp.path().to_path_buf(), app_dir, true);
+        std::fs::write(s.app_dir.join("accounts.json"), r#"[{"id":"acc"},{"id":"a"},{"id":"b"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
         (tmp, s)
     }
 
@@ -269,6 +317,53 @@ mod tests {
         assert!(full["html"].as_str().unwrap().contains("4242"));
         let source = call(&s, "maildir_read_raw_source", p).await.unwrap();
         assert_eq!(base64::engine::general_purpose::STANDARD.decode(source.as_str().unwrap()).unwrap(), raw);
+        std::env::remove_var("MAILVAULT_TEST_PGP_KEYS");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_key_wait_revokes_decrypted_file_and_index_publication() {
+        let _guard = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let keys_file = tempfile::tempdir().unwrap();
+        let keys_path = keys_file.path().join("keys.json");
+        std::env::set_var("MAILVAULT_TEST_PGP_KEYS", &keys_path);
+        let (root, state) = st();
+        std::fs::write(state.app_dir.join("accounts.json"), r#"[{"id":"a"},{"id":"b"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&state.app_dir)).unwrap());
+        let key = keypair(None);
+        std::fs::write(&keys_path, serde_json::json!([{"armored": armored(&key)}]).to_string()).unwrap();
+        let raw = encrypted_eml(&key);
+        let a_cur = vault_files::cur_path(root.path(), "a", "INBOX");
+        let b_cur = vault_files::cur_path(root.path(), "b", "INBOX");
+        std::fs::create_dir_all(&a_cur).unwrap();
+        std::fs::create_dir_all(&b_cur).unwrap();
+        let name = vault_files::build_maildir_filename(7, &[]);
+        std::fs::write(a_cur.join(&name), &raw).unwrap();
+        std::fs::write(b_cur.join(&name), &raw).unwrap();
+        let (signals_tx, signals_rx) = std::sync::mpsc::channel();
+        *state.search_index.signals.lock().unwrap() = Some(signals_tx);
+        let (entered_rx, release_tx) = KEY_GATES.hold(state.app_dir.clone());
+        let held = Arc::clone(&state);
+        let old_raw = raw.clone();
+        let old_stamp = state.account_lifecycle.capture("a").unwrap();
+        let old = tokio::task::spawn_blocking(move || render(&held, old_stamp, "INBOX", 7, old_raw, true));
+        entered_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("real guarded key wait entered");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["a".to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, "a").unwrap();
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + std::time::Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        std::fs::remove_dir_all(root.path().join("Maildir").join("a")).unwrap();
+        claim.finish_retired().unwrap();
+        release_tx.send(()).unwrap();
+        let old_result = old.await.unwrap();
+        let a_copy = mailvault_core::pgp::copy_path(&a_cur, 7);
+        let a_nudge = signals_rx.try_iter().any(|sig| matches!(sig, Signal::Nudge { .. }));
+        let b_stamp = state.account_lifecycle.capture("b").unwrap();
+        let b_result = tokio::task::spawn_blocking({ let state = Arc::clone(&state); move || render(&state, b_stamp, "INBOX", 7, raw, true) }).await.unwrap();
+        let b_copy = mailvault_core::pgp::copy_path(&b_cur, 7);
+        assert!(!a_copy.exists() && !a_nudge, "old guarded-key result recreated retired A decrypted copy/index; copy={}, nudge={}, badge={:?}, B={:?}", a_copy.exists(), a_nudge, old_result.1, b_result.1);
+        assert!(b_copy.exists() && b_result.1 == Some(DECRYPTED), "independent B decrypt persists");
         std::env::remove_var("MAILVAULT_TEST_PGP_KEYS");
     }
 

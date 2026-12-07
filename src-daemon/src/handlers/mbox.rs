@@ -21,7 +21,7 @@ use crate::handlers::common::{blocking, done, opt_str_arg, str_arg};
 use crate::ipc::{self, RpcResponse};
 use crate::mbox;
 use crate::mbox_upload_job;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -169,13 +169,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::handle_request_for_test;
+    use crate::test_support::handle_request_for_test;
     use serde_json::json;
 
     fn st(mail_dir_ok: bool) -> (tempfile::TempDir, tempfile::TempDir, Arc<DaemonState>) {
         let vault = tempfile::tempdir().unwrap();
         let app_dir = tempfile::tempdir().unwrap();
         let s = DaemonState::for_test(vault.path().to_path_buf(), app_dir.path().to_path_buf(), mail_dir_ok);
+        std::fs::write(s.app_dir.join("accounts.json"), r#"[{"id":"acct1"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
         (vault, app_dir, s)
     }
 
@@ -565,7 +567,7 @@ mod tests {
         save_listing(&s, &["INBOX", "Work"]);
         let dir = tempfile::tempdir().unwrap();
         let src = takeout(dir.path(), &["Work,Starred,Opened", ""]);
-        let before = mailvault_core::vault_layout::now_millis();
+        let before = mailvault_core::clock::now_ms_u64();
         let r = import_as_folder(&s, &src).await;
         let (name, fdir) = today_folder();
         assert_eq!(r["folder"], json!({"name": name, "dir": fdir}));
@@ -581,7 +583,7 @@ mod tests {
         let marker = local_folder::read_marker(&account_dir(v.path()), &fdir).unwrap().expect("marked");
         let source = Path::new(&src).file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!((marker.kind.as_str(), marker.name.as_str(), marker.source.as_str()), ("import", name.as_str(), source.as_str()));
-        assert!(marker.created >= before && marker.created <= mailvault_core::vault_layout::now_millis());
+        assert!(marker.created >= before && marker.created <= mailvault_core::clock::now_ms_u64());
     }
 
     /// Each run makes its own folder, so the same file imports again in full
@@ -615,7 +617,8 @@ mod tests {
 
         let sets = handle_request_for_test(&s, "vault_uid_sets", json!({"accountId": "acct1", "mailbox": name})).await;
         assert_eq!(sets.result.expect("an answer")["archived"].as_array().map(Vec::len), Some(2));
-        let repaired = crate::handlers::custody::repair_generation_for(&s, "acct1", &name).unwrap();
+        let stamp = s.account_lifecycle.capture("acct1").unwrap();
+        let repaired = crate::handlers::custody::repair_generation_for(&s, &stamp, &name).unwrap();
         assert!(repaired.rebound.is_empty() && repaired.orphaned.is_empty());
         assert!(crate::handlers::custody::rehome_imports_for(&s, "acct1", &name).unwrap().is_none());
 
@@ -835,5 +838,35 @@ mod tests {
             let resp = handle_request_for_test(&s, method, params).await;
             assert_eq!(resp.error.expect("refused").code, ipc::INVALID_PARAMS, "{method}");
         }
+    }
+
+    /// A vault with a JMAP account (Task 9c pin): the local mbox import, the
+    /// import as a vault-only folder, and the local folder list are
+    /// vault-only, so they work as for any account and reach no server. The
+    /// account's stored credentials point IMAP at a trap.
+    #[tokio::test]
+    async fn jmap_local_imports_and_local_folders_never_reach_a_server() {
+        use crate::jmap_test_support as support;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (_v, a, s) = st(true);
+        let creds = a.path().join("credentials.json");
+        std::fs::write(&creds, json!({ "acct1": support::account_json(&m, port).to_string() }).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        let dir = tempfile::tempdir().unwrap();
+        let mbox_path = dir.path().join("in.mbox");
+        std::fs::write(&mbox_path, "From sender@test.com Mon Jan  1 00:00:00 2026\nSubject: hi\r\n\r\nbody\n\n").unwrap();
+
+        let local = call(&s, "import_mbox", json!({"sourcePath": mbox_path.to_string_lossy(), "accountId": "acct1", "mailbox": "INBOX"})).await;
+        let folder = call(&s, "import_mbox", json!({"sourcePath": mbox_path.to_string_lossy(), "accountId": "acct1", "mode": "folder"})).await;
+        let listed = call(&s, "list_local_folders", json!({"accountId": "acct1"})).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+
+        assert_eq!(local.result.expect("local import")["emailCount"], json!(1));
+        assert_eq!(folder.result.expect("folder import")["emailCount"], json!(1));
+        assert_eq!(listed.result.expect("local folders").as_array().map(Vec::len), Some(1));
+        assert!(m.requests().is_empty(), "no JMAP request");
+        assert!(trap.accept().is_err(), "no IMAP dial");
     }
 }

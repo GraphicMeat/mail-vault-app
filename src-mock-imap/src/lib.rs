@@ -18,6 +18,7 @@
 
 pub mod commands;
 pub mod encode;
+pub mod oauth;
 pub mod scenario;
 mod smtp;
 pub mod state;
@@ -31,6 +32,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::sync::mpsc;
 use std::time::Duration;
 
 pub struct MockImap {
@@ -41,16 +43,56 @@ pub struct MockImap {
     /// Every command line the server received, in order. Test assertions read this
     /// to prove *what the client sent*, which is often the actual thing under test.
     log: Arc<Mutex<Vec<String>>>,
+    faults: Arc<Mutex<Vec<Fault>>>,
+    counts: Arc<Mutex<HashMap<String, usize>>>,
     /// Accepted TCP connections. Proves whether a session was reused or replaced.
     connections: Arc<AtomicUsize>,
     /// Most connections open at once, for a client's connection budget.
     peak: Arc<AtomicUsize>,
     /// What the SMTP listener took in — see `smtp.rs`.
     smtp: Arc<smtp::SmtpRecorder>,
+    command_pause: Arc<Mutex<Option<CommandPauseArm>>>,
+}
+
+struct CommandPauseArm {
+    name: String,
+    nth: usize,
+    seen: usize,
+    entered: mpsc::Sender<()>,
+    release: mpsc::Receiver<()>,
+}
+
+/// One command is stopped after its literal is read and before server mutation.
+pub struct CommandPause {
+    entered: mpsc::Receiver<()>,
+    release: Option<mpsc::Sender<()>>,
+}
+impl CommandPause {
+    pub fn entered(&self, timeout: Duration) -> bool { self.entered.recv_timeout(timeout).is_ok() }
+    pub fn release(&mut self) { if let Some(tx) = self.release.take() { let _ = tx.send(()); } }
+}
+impl Drop for CommandPause {
+    fn drop(&mut self) { self.release(); }
 }
 
 impl MockImap {
     pub fn start(scenario: Scenario) -> MockImap {
+        let check = scenario
+            .token_check_origin
+            .clone()
+            .map(|origin| Arc::new(oauth::RemoteTokenCheck { origin }) as Arc<dyn oauth::TokenCheck>);
+        Self::start_with(scenario, check)
+    }
+
+    /// `start`, with XOAUTH2 sign-ins (IMAP and SMTP) accepted only when
+    /// `check` accepts the bearer token, and a session whose token stopped
+    /// being valid (expired, revoked) dropped at its next command, as a
+    /// provider does when it notices.
+    pub fn start_checked(scenario: Scenario, check: Arc<dyn oauth::TokenCheck>) -> MockImap {
+        Self::start_with(scenario, Some(check))
+    }
+
+    fn start_with(scenario: Scenario, check: Option<Arc<dyn oauth::TokenCheck>>) -> MockImap {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock imap");
         let addr = listener.local_addr().expect("local_addr");
         let state = Arc::new(Mutex::new(scenario.state.clone()));
@@ -60,8 +102,10 @@ impl MockImap {
         let live = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
         let counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let command_pause = Arc::new(Mutex::new(None));
+        let faults = Arc::new(Mutex::new(scenario.faults.clone()));
         let smtp_recorder = Arc::new(smtp::SmtpRecorder::new());
-        let smtp_addr = smtp::start(scenario.smtp.clone(), stop.clone(), smtp_recorder.clone());
+        let smtp_addr = smtp::start(scenario.smtp.clone(), stop.clone(), smtp_recorder.clone(), check.clone());
 
         {
             let state = state.clone();
@@ -69,7 +113,10 @@ impl MockImap {
             let log = log.clone();
             let connections = connections.clone();
             let (live, peak) = (live.clone(), peak.clone());
-            let faults = scenario.faults.clone();
+            let faults = faults.clone();
+            let counts = counts.clone();
+            let command_pause = command_pause.clone();
+            let check = check.clone();
             let greeting = scenario
                 .greeting
                 .clone()
@@ -84,21 +131,46 @@ impl MockImap {
                     let conn_no = connections.fetch_add(1, Ordering::SeqCst) + 1;
                     peak.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                     let open = Open(live.clone());
-                    let (state, log, faults, counts, greeting) = (
+                    let (state, log, faults, counts, greeting, check, command_pause) = (
                         state.clone(),
                         log.clone(),
                         faults.clone(),
                         counts.clone(),
                         greeting.clone(),
+                        check.clone(),
+                        command_pause.clone(),
                     );
                     std::thread::spawn(move || {
-                        let _ = handle_conn(conn, state, log, faults, counts, greeting, open, conn_no);
+                        let _ = handle_conn(conn, state, log, faults, counts, greeting, open, conn_no, check, command_pause);
                     });
                 }
             });
         }
 
-        MockImap { addr, smtp_addr, state, stop, log, connections, peak, smtp: smtp_recorder }
+        MockImap { addr, smtp_addr, state, stop, log, faults, counts, connections, peak, smtp: smtp_recorder, command_pause }
+    }
+
+    pub fn pause_command(&self, name: &str) -> CommandPause {
+        self.pause_command_nth(name, 1)
+    }
+
+    pub fn pause_command_nth(&self, name: &str, nth: usize) -> CommandPause {
+        assert!(nth > 0);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let mut arm = self.command_pause.lock().unwrap();
+        assert!(arm.is_none(), "only one command pause can be armed");
+        *arm = Some(CommandPauseArm { name: name.to_uppercase(), nth, seen: 0, entered: entered_tx, release: release_rx });
+        CommandPause { entered: entered_rx, release: Some(release_tx) }
+    }
+
+    /// Change provider state/faults without changing the account endpoint.
+    /// Sessions stay connected; command logs and command-fault ordinals start fresh.
+    pub fn reset_scenario(&self, scenario: Scenario) {
+        *self.state.lock().unwrap() = scenario.state;
+        *self.faults.lock().unwrap() = scenario.faults;
+        self.counts.lock().unwrap().clear();
+        self.log.lock().unwrap().clear();
     }
 
     pub fn host(&self) -> String {
@@ -201,12 +273,16 @@ fn handle_conn(
     conn: TcpStream,
     state: Arc<Mutex<ServerState>>,
     log: Arc<Mutex<Vec<String>>>,
-    faults: Vec<Fault>,
+    faults: Arc<Mutex<Vec<Fault>>>,
     counts: Arc<Mutex<HashMap<String, usize>>>,
     greeting: String,
     open: Open,
     conn_no: usize,
+    check: Option<Arc<dyn oauth::TokenCheck>>,
+    command_pause: Arc<Mutex<Option<CommandPauseArm>>>,
 ) -> std::io::Result<()> {
+    // The bearer token this session signed in with, when a check is on.
+    let mut signed_in_with: Option<(String, String)> = None;
     let mut open = Some(open);
     conn.set_nodelay(true)?;
     let mut out = conn.try_clone()?;
@@ -215,7 +291,7 @@ fn handle_conn(
     let mut responses_sent = 0usize;
 
     // OnConnect/OnNthConnect faults fire before the greeting.
-    let connect_actions: Vec<Action> = faults
+    let connect_actions: Vec<Action> = faults.lock().unwrap()
         .iter()
         .filter(|f| match &f.trigger {
             Trigger::OnConnect => true,
@@ -259,11 +335,51 @@ fn handle_conn(
         };
         cmd.literal = literal;
 
+        let arm = {
+            let mut pending = command_pause.lock().unwrap();
+            if let Some(arm) = pending.as_mut() {
+                if arm.name == cmd.name { arm.seen += 1; }
+            }
+            if pending.as_ref().is_some_and(|arm| arm.name == cmd.name && arm.seen == arm.nth) { pending.take() } else { None }
+        };
+        if let Some(arm) = arm {
+            let _ = arm.entered.send(());
+            let _ = arm.release.recv();
+        }
+
+        // A token that stopped being valid (expired, revoked) ends the session
+        // at its next command, when the check says the provider does that.
+        if let (Some(check), Some((_, token))) = (&check, &signed_in_with) {
+            if check.ends_session(token) {
+                write_line(&mut out, b"* BYE Session invalidated - AccessTokenExpired")?;
+                return Ok(());
+            }
+        }
+
         // AUTHENTICATE needs a continuation round-trip before it can be dispatched.
         if cmd.name == "AUTHENTICATE" {
             write_line(&mut out, b"+ ")?;
             let mut blob = String::new();
             reader.read_line(&mut blob)?;
+            if let Some(check) = &check {
+                let accepted = match oauth::parse_xoauth2(&blob) {
+                    Some((user, token)) => {
+                        let ok = check.check("imap", &user, &token);
+                        if ok {
+                            signed_in_with = Some((user, token));
+                        }
+                        ok
+                    }
+                    None => false,
+                };
+                if !accepted {
+                    write_line(
+                        &mut out,
+                        format!("{} NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)", cmd.tag).as_bytes(),
+                    )?;
+                    continue;
+                }
+            }
             sess.authenticated = true;
             write_line(
                 &mut out,
@@ -272,7 +388,7 @@ fn handle_conn(
             continue;
         }
 
-        let actions = match_faults(&faults, &cmd.name, &fault_haystack(&cmd.args, &cmd.literal), &counts);
+        let actions = match_faults(&faults.lock().unwrap(), &cmd.name, &fault_haystack(&cmd.args, &cmd.literal), &counts);
 
         if actions.contains(&Action::DropConnection) {
             return Ok(());
@@ -353,6 +469,16 @@ fn handle_conn(
     }
 }
 
+/// Capture the IDLE baseline before the continuation lets clients act.
+fn idle_handshake(
+    out: &mut impl Write,
+    snapshot: impl FnOnce() -> (usize, u64, u64),
+) -> std::io::Result<(usize, u64, u64)> {
+    let baseline = snapshot();
+    write_line(out, b"+ idling")?;
+    Ok(baseline)
+}
+
 /// RFC 2177. Blocks this connection's thread until DONE, polling the shared
 /// state every 50 ms and reporting what changed in the selected mailbox as a
 /// real server would: EXISTS for new mail, FETCH FLAGS for a flag change.
@@ -380,16 +506,15 @@ fn idle_loop(
         log.lock().unwrap().push(raw.to_string());
         return write_line(out, format!("{} BAD No mailbox selected", tag).as_bytes());
     };
-    write_line(out, b"+ idling")?;
     let snapshot =
         |st: &ServerState| st.find(&name).map(|mb| (mb.messages.len(), mb.highest_modseq)).unwrap_or((0, 0));
-    let (mut count, mut modseq, drops) = {
+    let (mut count, mut modseq, drops) = idle_handshake(out, || {
         let st = state.lock().unwrap();
         let (c, m) = snapshot(&st);
         (c, m, st.idle_drops)
-    };
-    // Logged only now, with the baseline already taken: a test that waits for
-    // this line and then mutates the mailbox is guaranteed to be seen.
+    })?;
+    // The continuation and this log entry follow the baseline, so either
+    // observer can mutate the mailbox without losing its change.
     log.lock().unwrap().push(raw.to_string());
     reader.get_ref().set_read_timeout(Some(Duration::from_millis(50)))?;
     // `line` outlives the iteration on purpose. `read_line` APPENDS what it
@@ -687,7 +812,7 @@ fn emit(out: &mut TcpStream, bytes: &[u8], actions: &[Action]) -> std::io::Resul
     out.flush()
 }
 
-fn write_line(out: &mut TcpStream, line: &[u8]) -> std::io::Result<()> {
+fn write_line(out: &mut impl Write, line: &[u8]) -> std::io::Result<()> {
     out.write_all(line)?;
     out.write_all(b"\r\n")?;
     out.flush()
@@ -695,10 +820,106 @@ fn write_line(out: &mut TcpStream, line: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fault_haystack, match_faults};
+    use super::{fault_haystack, idle_handshake, match_faults, Message, MockImap, Scenario, ServerState};
     use crate::scenario::{Action, Fault, Trigger};
     use std::collections::HashMap;
+    use std::io::{self, BufRead, BufReader, Write};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn p4_nth_command_pause_stops_before_response() {
+        let server = MockImap::start(Scenario::new());
+        let mut pause = server.pause_command_nth("NOOP", 2);
+        let mut stream = std::net::TcpStream::connect((server.host().as_str(), server.port())).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("* OK"));
+        stream.write_all(b"A1 NOOP\r\n").unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("A1 OK"));
+        stream.write_all(b"A2 NOOP\r\n").unwrap();
+        assert!(pause.entered(std::time::Duration::from_secs(5)));
+        reader.get_ref().set_read_timeout(Some(std::time::Duration::from_millis(100))).unwrap();
+        line.clear();
+        assert!(reader.read_line(&mut line).is_err(), "held command replied before release");
+        reader.get_ref().set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        pause.release();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("A2 OK"));
+    }
+
+    #[test]
+    fn p4_command_pause_drop_releases_server() {
+        let server = MockImap::start(Scenario::new());
+        let pause = server.pause_command("NOOP");
+        let mut stream = std::net::TcpStream::connect((server.host().as_str(), server.port())).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        stream.write_all(b"A1 NOOP\r\n").unwrap();
+        assert!(pause.entered(std::time::Duration::from_secs(5)));
+        drop(pause);
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("A1 OK"));
+    }
+
+    #[test]
+    fn idle_handshake_baseline_precedes_every_publication_change() {
+        struct PublishMutation {
+            bytes: Vec<u8>,
+            state: Arc<Mutex<ServerState>>,
+            flushes: usize,
+        }
+        impl Write for PublishMutation {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.bytes.extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                assert_eq!(self.bytes, b"+ idling\r\n");
+                self.flushes += 1;
+                assert_eq!(self.flushes, 1, "publish the continuation once");
+                let mut state = self.state.try_lock().expect("do not hold state while publishing");
+                let mb = state.find_mut("INBOX").unwrap();
+                mb.add(Message::new(mb.uid_next, "Subject: new\r\n\r\nbody"));
+                mb.highest_modseq += 1;
+                let modseq = mb.highest_modseq;
+                let message = mb.by_uid_mut(1).unwrap();
+                message.flags.push("\\Seen".to_string());
+                message.modseq = modseq;
+                state.idle_drops += 1;
+                Ok(())
+            }
+        }
+        let state = Arc::new(Mutex::new(ServerState {
+            mailboxes: vec![crate::state::synthetic_mailbox("INBOX", 2)],
+            ..ServerState::default()
+        }));
+        let snapshot = || {
+            let state = state.lock().unwrap();
+            let mb = state.find("INBOX").unwrap();
+            (mb.messages.len(), mb.highest_modseq, state.idle_drops)
+        };
+        let original = snapshot();
+        assert_eq!(original.0, 2);
+        let mut writer = PublishMutation { bytes: Vec::new(), state: Arc::clone(&state), flushes: 0 };
+
+        let baseline = idle_handshake(&mut writer, snapshot).unwrap();
+
+        assert_eq!(writer.bytes, b"+ idling\r\n");
+        assert_eq!(writer.flushes, 1);
+        let current = snapshot();
+        assert_eq!(current.0, 3);
+        assert!(current.1 > original.1);
+        assert_eq!(current.2, original.2 + 1);
+        assert_eq!(baseline, original, "publication must not absorb new mail, flag changes or an idle drop");
+    }
 
     #[test]
     fn nth_command_with_counts_only_matching_arguments() {

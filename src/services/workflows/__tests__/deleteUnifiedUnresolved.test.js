@@ -2,7 +2,14 @@
 // account's INBOX under its bare uid. Before this guard the fallback
 // `unified?.accountId || state.activeAccountId` did exactly that, and
 // loadUnifiedInbox never clears activeAccountId, so the fallback had a target.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { fakeDeleteQueueSubmit } from './fakeDeleteQueue.js';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
+guardViewCounts();
+// This suite starts deletion immediately; initialize its real recount graph
+// before the first action, while the separate cold-store checks stay lazy.
+beforeAll(() => import('../../../stores/viewStore'));
 import { serverUids } from '../../../stores/slices/serverUids';
 import { _selKey } from '../../../stores/slices/unifiedHelpers';
 
@@ -15,11 +22,28 @@ if (!globalThis.window) {
 const mockUpdateEmailFlags = vi.fn().mockResolvedValue(undefined);
 const mockGraphSetRead = vi.fn().mockResolvedValue(undefined);
 const mockDeleteEmail = vi.fn().mockResolvedValue(undefined);
+// The daemon's delete queue, answering through the per-message mock above.
+const mockDeleteQueueSubmit = vi.fn((...a) => fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
 const mockMoveEmails = vi.fn().mockResolvedValue(undefined);
 const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
 const mockQueueOp = vi.fn().mockResolvedValue(undefined);
 const mockClearOps = vi.fn().mockResolvedValue(undefined);
 const mockSetUnreadForAccount = vi.fn();
+const unreadProjection = { 'acct-b': 2 };
+vi.mock('../../daemonClient', async importOriginal => ({
+  ...(await importOriginal()),
+  daemonCall: async (method, p) => {
+    if (method !== 'counts.unread') return {};
+    const counts = { ...p.baseline };
+    let wrote = false;
+    if (p.op === 'shift') for (const entry of p.entries) {
+      if (entry.mailbox !== 'INBOX' || p.mode === 'unreadOnly' && entry.row.flags?.includes('\\Seen')) continue;
+      counts[entry.accountId] = Math.max(0, (counts[entry.accountId] || 0) + p.sign);
+      wrote = true;
+    }
+    return { counts, rows: [], total: 0, wrote };
+  },
+}));
 const mockGetGraphMessageId = vi.fn().mockReturnValue(null);
 const mockIsGraphAccount = vi.fn().mockReturnValue(false);
 const mockGraphDeleteMessage = vi.fn().mockResolvedValue(undefined);
@@ -33,6 +57,8 @@ vi.mock('../../transport', () => ({ send: (...a) => mockSend(...a) }));
 // The connectivity verdict the workflow reads. Offline is not a failure — the
 // journal entry stays and replayOps sends it when the link is back.
 let netOnline = true;
+let afterDeleteSelect = 'none';
+let afterDeleteSameAccount = false;
 
 vi.mock('../../db', () => ({
   getLocalEmailLight: vi.fn().mockResolvedValue(null),
@@ -60,7 +86,8 @@ vi.mock('../../api', () => ({
   fetchEmailLight: vi.fn().mockResolvedValue(null),
   updateEmailFlags: (...a) => mockUpdateEmailFlags(...a),
   graphSetRead: (...a) => mockGraphSetRead(...a),
-  deleteEmail: (...a) => mockDeleteEmail(...a),
+  deleteQueueSubmit: (...a) => mockDeleteQueueSubmit(...a),
+  deleteQueueList: async () => [],
   graphDeleteMessage: (...a) => mockGraphDeleteMessage(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
@@ -98,7 +125,14 @@ vi.mock('../../../stores/settingsStore', () => ({
       emailListStyle: 'default',
       linkAlerts: {},
       linkSafetyEnabled: false,
-      unreadPerAccount: { 'acct-b': 2 },
+      afterDeleteSelect,
+      afterDeleteSameAccount,
+      unreadPerAccount: unreadProjection,
+      setUnreadPerAccount: counts => {
+        for (const id of Object.keys(unreadProjection)) delete unreadProjection[id];
+        Object.assign(unreadProjection, counts);
+        if (Object.hasOwn(counts, 'acct-b')) mockSetUnreadForAccount('acct-b', counts['acct-b']);
+      },
       setUnreadForAccount: (...a) => mockSetUnreadForAccount(...a),
     }),
   },
@@ -119,6 +153,8 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
+const { whenUnreadIdle } = await import('../../unreadCountsClient');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 
 const ACCT_A = { id: 'acct-a', email: 'a@mock.test' };
@@ -158,6 +194,8 @@ function primeUnified(emails, selected = []) {
 describe('deleting from a unified list', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    for (const id of Object.keys(unreadProjection)) delete unreadProjection[id];
+    unreadProjection['acct-b'] = 2;
     netOnline = true;
     mockDeleteEmail.mockResolvedValue(undefined);
     mockGetLocalIndexEntry.mockResolvedValue(null);
@@ -294,7 +332,7 @@ describe('deleting from a unified list', () => {
 
   // The unified list holds a window of each account's cache, so the badge is
   // never recounted from it: an unread row leaving takes one off ITS account.
-  it('takes an unread row off its own account\'s badge, in the same paint', async () => {
+  it('takes an unread row off its own account\'s badge after the ordered native answer', async () => {
     let release;
     mockDeleteEmail.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     const unread = row(7, { _accountId: ACCT_B.id, _mailbox: 'INBOX' });
@@ -303,6 +341,7 @@ describe('deleting from a unified list', () => {
 
     const pending = useMailStore.getState().deleteEmailFromServer(_selKey(unread));
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await whenUnreadIdle();
     expect(mockSetUnreadForAccount).toHaveBeenCalledWith(ACCT_B.id, 1);
     expect(useMailStore.getState().totalEmails).toBe(1);
     release();
@@ -310,22 +349,25 @@ describe('deleting from a unified list', () => {
 
     mockSetUnreadForAccount.mockClear();
     await useMailStore.getState().deleteEmailFromServer(_selKey(read));
+    await whenUnreadIdle();
     // Already read: nothing to take off.
     expect(mockSetUnreadForAccount).not.toHaveBeenCalled();
   });
 
-  it('offline: the row goes, the op stays journalled, the server is not called', async () => {
+  it('offline: the row goes, the daemon queue keeps the delete, the server is not called', async () => {
     netOnline = false;
+    // The daemon's own gate holds the send: it answers every uid owed.
+    mockDeleteQueueSubmit.mockImplementationOnce(async ({ uids }) => ({ landed: [], queued: uids, dropped: [] }));
     const r = row(7, { _accountId: ACCT_B.id, _mailbox: 'INBOX' });
     primeUnified([r]);
 
     const out = await useMailStore.getState().deleteEmailFromServer(_selKey(r));
 
-    expect(mockQueueOp).toHaveBeenCalledWith({ op: 'delete', accountId: ACCT_B.id, mailbox: 'INBOX', uids: [7] });
+    expect(mockDeleteQueueSubmit).toHaveBeenCalledWith({ accountId: ACCT_B.id, mailbox: 'INBOX', uids: [7] }, expect.objectContaining({ mode: 'auto' }));
     expect(mockDeleteEmail).not.toHaveBeenCalled();
-    // Nothing to clear and nothing to stamp: replayOps finishes both when the
-    // link is back. The tombstone is what keeps the row off the list meanwhile.
-    expect(mockClearOps).not.toHaveBeenCalled();
+    // Nothing to stamp: the daemon's replay finishes it when the link is back.
+    // The tombstone is what keeps the row off the list meanwhile.
+    expect(mockQueueOp).not.toHaveBeenCalled();
     expect(mockAppendLocalIndex).not.toHaveBeenCalled();
     expect(useMailStore.getState().emails).toEqual([]);
     expect(out).toBeUndefined();
@@ -335,6 +377,35 @@ describe('deleting from a unified list', () => {
 // The refusal belongs to the actions that DESTROY a message. Save, mark and
 // move do not: refusing those over one row that was stamped late loses the
 // whole batch, silently, and the user has no way to tell which row did it.
+// "Delete failed: Native refresh failed": the repaint after a delete in All
+// Inboxes is a network refresh of every account, and one account that could
+// not be reached failed the whole delete that had already landed.
+describe('the repaint after a change in All Inboxes', () => {
+  afterEach(() => { afterDeleteSelect = 'none'; afterDeleteSameAccount = false; });
+  it('is not failed by an account the refresh could not reach', async () => {
+    const { refreshCurrentView } = await import('../refreshAccounts');
+    const { reloadListInView } = await import('../messageMutations');
+    primeUnified([row(1, { _accountId: ACCT_A.id, _mailbox: 'INBOX' })]);
+    refreshCurrentView.mockRejectedValueOnce(new Error('Native refresh failed'));
+    await expect(reloadListInView()).resolves.toBeUndefined();
+    expect(refreshCurrentView).toHaveBeenCalledTimes(1);
+  });
+
+  it('"same account" passes over another account\'s row in between', async () => {
+    afterDeleteSelect = 'next';
+    afterDeleteSameAccount = true;
+    primeUnified([
+      row(3, { _accountId: ACCT_A.id, _mailbox: 'INBOX', date: '2026-09-03T10:00:00Z' }),
+      row(2, { _accountId: ACCT_B.id, _mailbox: 'INBOX', date: '2026-09-02T10:00:00Z' }),
+      row(1, { _accountId: ACCT_A.id, _mailbox: 'INBOX', date: '2026-09-01T10:00:00Z' }),
+    ]);
+    const key = `${ACCT_A.id}:INBOX:3`;
+    useMailStore.setState({ selectedEmailId: key, selectedEmail: useMailStore.getState().sortedEmails[0] });
+    await useMailStore.getState().deleteEmailFromServer(key);
+    expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:1`);
+  });
+});
+
 describe('a bulk action that destroys nothing skips the row it cannot place', () => {
   beforeEach(() => {
     vi.clearAllMocks();

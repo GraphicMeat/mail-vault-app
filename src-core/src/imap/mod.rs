@@ -1,8 +1,13 @@
 pub mod abd_cmds;
+mod listing;
+pub mod parts;
+pub mod refusal;
 pub mod pool;
+pub mod tls;
+mod origin;
+pub use origin::origin_hash;
 
-use async_imap::types::{Fetch, Flag, Mailbox, Name};
-use async_native_tls::TlsConnector;
+use async_imap::types::{Fetch, Flag, Mailbox};
 use async_std::net::TcpStream;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -12,6 +17,9 @@ use tracing::{info, warn};
 use crate::net_activity::{NetEvent, Protocol};
 use crate::transfer_stats::CountingStream;
 
+pub use parts::{fetch_parts, fetch_section, fetch_section_range, fetch_selected_section_range, parts_of, PartInfo};
+pub use listing::{find_role_mailbox, resolve_trash_path, TRASH_CANDIDATES};
+use listing::{ensure_role_mailbox, list_names, RoleMailboxError};
 pub use pool::{ImapPool, ImapSession, ImapTransport};
 
 /// The IMAP client itself, so the daemon can name `IdleResponse` without a
@@ -49,6 +57,42 @@ pub struct ImapConfig {
     /// IMAP/SMTP still authenticate as `email`, which stays the account key.
     #[serde(rename = "fromEmail", default)]
     pub from_email: Option<String>,
+    /// JMAP session resource URL (RFC 8620 section 2). Set means the account
+    /// speaks JMAP, never IMAP or SMTP. `host` then holds the session host, so
+    /// the app's logical account key (email + host) needs no JMAP branch.
+    #[serde(rename = "jmapSessionUrl", default)]
+    pub jmap_session_url: Option<String>,
+    /// "basic" (login + app password) or "bearer" (API token). Either way the
+    /// secret lives in `password`, so the keychain record, the transfer bundle
+    /// check and credential resolution treat it like any password account.
+    #[serde(rename = "jmapAuth", default)]
+    pub jmap_auth: Option<String>,
+    /// Basic login when it is not the address (Stalwart, Cyrus).
+    #[serde(rename = "jmapUsername", default)]
+    pub jmap_username: Option<String>,
+}
+
+/// How an account talks to its server. The precedence is fixed here: a JMAP
+/// session URL decides first, then the Graph OAuth transport, else IMAP/SMTP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    Imap,
+    Graph,
+    Jmap,
+}
+
+impl Transport {
+    /// The decision from the two raw account fields, for the account shapes
+    /// that are not an [`ImapConfig`] (`jmapSessionUrl`, `oauth2Transport`).
+    pub fn from_fields(jmap_session_url: Option<&str>, oauth2_transport: Option<&str>) -> Self {
+        if jmap_session_url.is_some_and(|u| !u.trim().is_empty()) {
+            Transport::Jmap
+        } else if oauth2_transport == Some("graph") {
+            Transport::Graph
+        } else {
+            Transport::Imap
+        }
+    }
 }
 
 impl ImapConfig {
@@ -65,6 +109,19 @@ impl ImapConfig {
     /// SMTP (the app's `oauth2Transport === 'graph'`).
     pub fn uses_graph(&self) -> bool {
         self.oauth2_transport.as_deref() == Some("graph")
+    }
+
+    /// A JMAP account: its add-account flow stored a session URL. Mail goes
+    /// through JMAP, never IMAP or SMTP (the app's `isJmapAccount`).
+    pub fn uses_jmap(&self) -> bool {
+        self.jmap_session_url.as_deref().is_some_and(|u| !u.trim().is_empty())
+    }
+
+    /// The one provider decision: a session URL makes it JMAP, else the
+    /// `graph` OAuth transport makes it Graph, else IMAP/SMTP. Branch on this
+    /// (a `match`), not on a ladder of the two predicates.
+    pub fn transport(&self) -> Transport {
+        Transport::from_fields(self.jmap_session_url.as_deref(), self.oauth2_transport.as_deref())
     }
 
     /// The outgoing identity: the send-as override when set, else the login
@@ -129,8 +186,33 @@ pub struct MailboxInfo {
     pub children: Vec<MailboxInfo>,
 }
 
+/// Provenance of one native-served header batch. Never derived from a later STATUS.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeHeaderIdentity {
+    pub account_id: String,
+    pub mailbox: String,
+    pub uid_validity: Option<u32>,
+    pub origin_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jmap_mailbox_id: Option<String>,
+}
+
+impl NativeHeaderIdentity {
+    pub fn new(config: &ImapConfig, account_id: &str, mailbox: &str, uid_validity: Option<u32>) -> Self {
+        Self { account_id: account_id.into(), mailbox: mailbox.into(), uid_validity, origin_hash: origin_hash(config), jmap_mailbox_id: None }
+    }
+    /// The ID used by the actual query/membership filter, never a later listing.
+    pub fn with_jmap_mailbox(mut self, mailbox_id: &str) -> Self {
+        self.jmap_mailbox_id = Some(mailbox_id.into());
+        self
+    }
+}
+
 #[derive(Debug, Serialize, Clone)]
 pub struct EmailHeader {
+    #[serde(rename = "_jmapId", skip_serializing_if = "Option::is_none")]
+    pub jmap_id: Option<String>,
     pub uid: u32,
     pub seq: u32,
     #[serde(rename = "displayIndex", skip_serializing_if = "Option::is_none")]
@@ -167,6 +249,9 @@ pub struct EmailHeader {
     pub return_path: Option<String>,
     #[serde(rename = "authenticationResults", skip_serializing_if = "Option::is_none")]
     pub authentication_results: Option<String>,
+    /// The DKIM-Signature's `a=`, `d=`, `s=` (`dkim::signature_summary`); a row cached before this field has none.
+    #[serde(rename = "dkimSignature", skip_serializing_if = "Option::is_none")]
+    pub dkim_signature: Option<String>,
     #[serde(rename = "listUnsubscribe", skip_serializing_if = "Option::is_none")]
     pub list_unsubscribe: Option<String>,
     #[serde(rename = "listUnsubscribePost", skip_serializing_if = "Option::is_none")]
@@ -369,6 +454,7 @@ async fn connect_transport(
     addrs: &[std::net::SocketAddr],
     slot: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<(Box<dyn ImapTransport>, bool, crate::net_activity::Shared), String> {
+    pool::refuse_jmap(config)?;
     // One Network Activity event per connection, recorded when it closes
     // (a failed connect is recorded here, as it fails).
     let mut ev = NetEvent::out(Protocol::Imap, &config.host, config.effective_port(), crate::net_activity::purpose());
@@ -423,8 +509,10 @@ async fn secure_transport(
             Ok((Box::new(stream), false))
         }
         ImapSecurity::Ssl => {
-            let connector = build_tls_connector(all_loopback);
-            let tls_stream = bounded_step(TLS_TIMEOUT, connector.connect(&config.host, stream))
+            // Boxed: inlined, the handshake future grew every session future past the
+            // daemon's 2 MiB worker stack (tests/imap_future_size.rs).
+            let handshake = Box::pin(tls::connect(&config.host, stream, all_loopback));
+            let tls_stream = bounded_step(TLS_TIMEOUT, handshake)
                 .await
                 .map_err(|e| format!("TLS handshake with {} failed: {}", config.host, e))?;
             Ok((Box::new(tls_stream), false))
@@ -442,20 +530,6 @@ async fn bounded_step<T, E: std::fmt::Display>(
     match async_std::future::timeout(limit, fut).await {
         Ok(r) => r.map_err(|e| e.to_string()),
         Err(_) => Err(format!("timed out after {}s", limit.as_secs())),
-    }
-}
-
-/// Build a TLS connector, relaxing certificate validation for loopback
-/// addresses — needed for Proton Mail Bridge's self-signed cert on 127.0.0.1.
-/// Non-loopback hosts always get full validation.
-fn build_tls_connector(all_loopback: bool) -> TlsConnector {
-    let connector = TlsConnector::new();
-    if all_loopback {
-        connector
-            .danger_accept_invalid_certs(true)
-            .danger_accept_invalid_hostnames(true)
-    } else {
-        connector
     }
 }
 
@@ -508,8 +582,9 @@ async fn starttls_upgrade(
         // Untagged response (e.g. a CAPABILITY line) — keep reading.
     }
 
-    let connector = build_tls_connector(all_loopback);
-    let tls_stream = bounded_step(TLS_TIMEOUT, connector.connect(&config.host, reader.into_inner()))
+    // Boxed for the same reason as in `secure_transport`.
+    let handshake = Box::pin(tls::connect(&config.host, reader.into_inner(), all_loopback));
+    let tls_stream = bounded_step(TLS_TIMEOUT, handshake)
         .await
         .map_err(|e| format!("STARTTLS TLS handshake with {} failed: {}", config.host, e))?;
 
@@ -685,15 +760,16 @@ impl async_imap::Authenticator for XOAuth2Authenticator {
 // both. Thunderbird fetches the size on every pass; BODYSTRUCTURE is a few
 // hundred bytes per multipart message under DEFLATE, and this exact spec has
 // served search results in production since the search feature shipped.
-const HEADER_FETCH_SPEC: &str = "(UID FLAGS ENVELOPE INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (References Authentication-Results Return-Path Reply-To List-Unsubscribe List-Unsubscribe-Post List-Id Precedence Auto-Submitted X-Autoreply X-Autorespond X-Auto-Response-Suppress)])";
+const HEADER_FETCH_SPEC: &str = "(UID FLAGS ENVELOPE INTERNALDATE RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (References Authentication-Results DKIM-Signature Return-Path Reply-To List-Unsubscribe List-Unsubscribe-Post List-Id Precedence Auto-Submitted X-Autoreply X-Autorespond X-Auto-Response-Suppress)])";
 
 /// Gmail suspends accounts that exceed daily IMAP bandwidth caps (2500 MB down,
 /// 500 MB up) — the suspension can last up to 24h and locks webmail sign-in too.
 /// Bulk operations must stop at the first such error instead of grinding through
-/// thousands of doomed fetches against a suspended account.
+/// thousands of doomed fetches against a suspended account. Gmail words it
+/// "exceeded bandwidth limits" or "exceeded command or bandwidth limits".
 pub fn is_bandwidth_limited(error: &str) -> bool {
     let e = error.to_ascii_lowercase();
-    e.contains("exceeded bandwidth") || e.contains("throttled")
+    e.contains("exceeded bandwidth") || e.contains("bandwidth limits") || e.contains("throttled")
 }
 
 // ── UID helpers ─────────────────────────────────────────────────────────────
@@ -737,40 +813,6 @@ pub fn compress_uid_ranges(uids: &[u32]) -> String {
 
 // ── IMAP Operations ─────────────────────────────────────────────────────────
 
-/// Run a LIST and collect its names, failing on the first stream error.
-///
-/// Every item must be checked. `filter_map(Result::ok)` here turned a socket
-/// that died mid-LIST into `Ok(vec![])` — a broken pipe reported as "this server
-/// has no folders", which no caller can tell from the real thing. The frontend
-/// raised "Server returned empty folder list unexpectedly" and kept showing
-/// cached folders; `ensure_role_mailbox` would have created a duplicate
-/// Archive/Trash instead of finding the existing one.
-async fn list_names(session: &mut ImapSession) -> Result<Vec<Name>, String> {
-    let names_stream = session
-        .list(Some(""), Some("*"))
-        .await
-        .map_err(|e| format!("LIST failed: {}", e))?;
-
-    let names: Vec<Name> = names_stream
-        .collect::<Vec<_>>()
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("LIST stream failed: {}", e))?;
-
-    // A socket that dies mid-LIST does not yield an error item — the stream
-    // simply ends, so EOF and "the server said nothing" are the same thing here.
-    // An authenticated account always has at least INBOX, so zero names is never
-    // a real answer; reporting it as one is what produced "Server returned empty
-    // folder list unexpectedly" while the pool was still holding a broken pipe.
-    // As an error the session gets discarded and the caller retries on a fresh
-    // connection.
-    if names.is_empty() {
-        return Err("LIST returned no mailboxes — connection likely dropped mid-response".to_string());
-    }
-    Ok(names)
-}
-
 /// A quoted-string's payload with its escapes resolved (`\\` -> `\`, `\"` -> `"`).
 ///
 /// imap-proto hands a LIST name back with the escapes still in: a Gmail label
@@ -807,23 +849,19 @@ pub async fn list_mailboxes(session: &mut ImapSession) -> Result<Vec<MailboxInfo
         // backslash count is the question this line answers.
         info!(
             "[IMAP] LIST name=[{}] delimiter=[{}] attrs={:?}",
-            name.name(),
-            name.delimiter().unwrap_or("NIL"),
-            name.attributes()
+            name.name,
+            name.delimiter.as_deref().unwrap_or("NIL"),
+            name.attrs
         );
-        let path = unescape_quoted(name.name());
-        let delimiter = name.delimiter().map(unescape_quoted);
+        let path = unescape_quoted(&name.name);
+        let delimiter = name.delimiter.as_deref().map(unescape_quoted);
         let short_name = if let Some(ref delim) = delimiter {
             path.rsplit(delim.as_str()).next().unwrap_or(&path).to_string()
         } else {
             path.clone()
         };
 
-        let attrs: Vec<String> = name
-            .attributes()
-            .iter()
-            .map(|a| format!("{:?}", a))
-            .collect();
+        let attrs = name.attrs.clone();
         let declared = declared_special_use(&attrs, &path);
         let guessed = if declared.is_none() { guessed_special_use(&path) } else { None };
         let noselect = attrs.iter().any(|a| {
@@ -917,6 +955,17 @@ fn guessed_special_use(path: &str) -> Option<String> {
     None
 }
 
+/// Whether `error` is the server refusing to SELECT `mailbox` (a tagged NO or
+/// BAD): the folder is not there to read. A SELECT on a connection that died is
+/// not this.
+pub fn select_refused(error: &str, mailbox: &str) -> bool {
+    let head = format!("SELECT {mailbox} failed: ");
+    error.find(&head).is_some_and(|at| {
+        let rest = &error[at + head.len()..];
+        rest.starts_with("no response") || rest.starts_with("bad response")
+    })
+}
+
 /// Select a mailbox and return its status
 pub async fn select_mailbox(session: &mut ImapSession, mailbox: &str) -> Result<Mailbox, String> {
     let mbox = session
@@ -958,17 +1007,21 @@ async fn fetch_headers_for_range(
 }
 
 /// Fetch email headers by page (newest first).
-pub async fn fetch_emails_page(
+pub async fn fetch_emails_page(session: &mut ImapSession, mailbox: &str, page: u32, limit: u32) -> Result<(Vec<EmailHeader>, u32, bool, Vec<Option<u32>>), String> {
+    fetch_emails_page_bound(session, mailbox, page, limit).await.map(|(batch, _)| batch)
+}
+
+pub async fn fetch_emails_page_bound(
     session: &mut ImapSession,
     mailbox: &str,
     page: u32,
     limit: u32,
-) -> Result<(Vec<EmailHeader>, u32, bool, Vec<Option<u32>>), String> {
+) -> Result<((Vec<EmailHeader>, u32, bool, Vec<Option<u32>>), Option<u32>), String> {
     let mbox = select_mailbox(session, mailbox).await?;
     let total = mbox.exists;
 
     if total == 0 {
-        return Ok((Vec::new(), 0, false, Vec::new()));
+        return Ok(((Vec::new(), 0, false, Vec::new()), mbox.uid_validity));
     }
 
     let start = (total as i64 - (page * limit) as i64 + 1).max(1) as u32;
@@ -976,7 +1029,7 @@ pub async fn fetch_emails_page(
 
     // Page is beyond total — return empty result
     if end < start {
-        return Ok((Vec::new(), total, false, Vec::new()));
+        return Ok(((Vec::new(), total, false, Vec::new()), mbox.uid_validity));
     }
 
     let range = format!("{}:{}", start, end);
@@ -998,7 +1051,7 @@ pub async fn fetch_emails_page(
 
     emails.reverse();
     let has_more = start > 1;
-    Ok((emails, total, has_more, skipped_uids))
+    Ok(((emails, total, has_more, skipped_uids), mbox.uid_validity))
 }
 
 /// Check mailbox status — returns (exists, uid_validity, uid_next, highest_mod_seq).
@@ -1391,16 +1444,20 @@ pub async fn uid_flags_from_in_generation(
 
 /// Fetch headers for specific UIDs — used for delta-sync to fetch only new
 /// emails.
-pub async fn fetch_headers_by_uids(
+pub async fn fetch_headers_by_uids(session: &mut ImapSession, mailbox: &str, uids: &[u32]) -> Result<(Vec<EmailHeader>, u32), String> {
+    fetch_headers_by_uids_bound(session, mailbox, uids).await.map(|(batch, _)| batch)
+}
+
+pub async fn fetch_headers_by_uids_bound(
     session: &mut ImapSession,
     mailbox: &str,
     uids: &[u32],
-) -> Result<(Vec<EmailHeader>, u32), String> {
+) -> Result<((Vec<EmailHeader>, u32), Option<u32>), String> {
     let mbox = select_mailbox(session, mailbox).await?;
     let total = mbox.exists;
 
     if uids.is_empty() {
-        return Ok((Vec::new(), total));
+        return Ok(((Vec::new(), total), mbox.uid_validity));
     }
 
     // Sort descending so newest emails arrive first
@@ -1432,7 +1489,7 @@ pub async fn fetch_headers_by_uids(
 
     // Sort by UID descending (newest first)
     emails.sort_by(|a, b| b.uid.cmp(&a.uid));
-    Ok((emails, total))
+    Ok(((emails, total), mbox.uid_validity))
 }
 
 /// Fetch a single email by UID with full content
@@ -1621,6 +1678,46 @@ pub async fn set_flags(
     Ok(written)
 }
 
+/// Most uids one batched `UID STORE` names: a compressed set of scattered
+/// uids stays well under any server's command-line limit.
+pub const STORE_BATCH: usize = 500;
+
+/// `set_flags` for many uids of one mailbox: one SELECT, then one
+/// `UID STORE <set> ±FLAGS.SILENT` per `STORE_BATCH` uids, the same
+/// PERMANENTFLAGS gate. `.SILENT` because the caller already knows the flags
+/// it asked for; a FETCH echo per message is only traffic. Every STORE is
+/// checked (`run_checked`), so `Ok` means the server took all of them.
+pub async fn set_flags_batch(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uids: &[u32],
+    flags: &[String],
+    action: &str,
+) -> Result<Vec<String>, String> {
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mbox = select_mailbox(session, mailbox).await?;
+    let written = permitted_flags(flags, &mbox.permanent_flags);
+    if written.is_empty() {
+        info!(
+            "[set_flags_batch] {} uid(s) mailbox={} none of {:?} permitted by PERMANENTFLAGS {:?}",
+            uids.len(), mailbox, flags, mbox.permanent_flags
+        );
+        return Ok(written);
+    }
+    let op = if action == "add" { "+FLAGS.SILENT" } else { "-FLAGS.SILENT" };
+    for chunk in uids.chunks(STORE_BATCH) {
+        run_checked(
+            session,
+            format!("UID STORE {} {} ({})", compress_uid_ranges(chunk), op, written.join(" ")),
+            "STORE flags",
+        )
+        .await?;
+    }
+    Ok(written)
+}
+
 /// Run a mutation and require the server's tagged `OK`.
 ///
 /// Every STORE and EXPUNGE in this file used to be written as
@@ -1690,6 +1787,31 @@ pub fn utf7_encode(name: &str) -> String {
     }
     flush(&mut run, &mut out);
     out
+}
+
+/// `utf7_encode` undone: a folder name as a server lists it, in UTF-8. `None`
+/// for a name that is not modified UTF-7 (an unclosed `&`, bad base64, a lone
+/// surrogate).
+pub fn utf7_decode(name: &str) -> Option<String> {
+    use base64::Engine;
+    let (mut out, mut rest) = (String::with_capacity(name.len()), name);
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let (run, after) = rest[at + 1..].split_once('-')?;
+        if run.is_empty() {
+            out.push('&');
+        } else {
+            let bytes = base64::engine::general_purpose::STANDARD_NO_PAD.decode(run.replace(',', "/")).ok()?;
+            if bytes.len() % 2 != 0 {
+                return None;
+            }
+            let units: Vec<u16> = bytes.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            out.push_str(&String::from_utf16(&units).ok()?);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 fn uids_of(set: &[imap_proto::UidSetMember]) -> Vec<u32> {
@@ -1905,13 +2027,49 @@ pub async fn delete_email(
     permanent: bool,
     has_uidplus: bool,
 ) -> Result<DeleteOutcome, String> {
+    delete_email_in(session, mailbox, uid, permanent, has_uidplus, None, None).await
+}
+
+/// `delete_email`, sent only when the SELECT reports the UIDVALIDITY
+/// `expected_uid_validity` names (when it names one): a uid is only a name
+/// inside one generation, and in another it may be someone else's message.
+/// Another generation (or a SELECT that reports none) answers exactly
+/// `errors.bulkIdentityChanged` with nothing sent after the SELECT.
+///
+/// `trash`: the Trash path the caller already resolved (`resolve_trash_path`,
+/// the same lookup), so a move costs no second LIST; `None` looks it up here,
+/// creating Trash when the account has none.
+pub async fn delete_email_in(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uid: u32,
+    permanent: bool,
+    has_uidplus: bool,
+    expected_uid_validity: Option<u32>,
+    trash: Option<&str>,
+) -> Result<DeleteOutcome, String> {
     info!(
         "[delete_email] start uid={} mailbox={} permanent={} uidplus={}",
         uid, mailbox, permanent, has_uidplus
     );
-    let _mbox = select_mailbox(session, mailbox).await?;
+    let mbox = select_mailbox(session, mailbox).await?;
+    if expected_uid_validity.is_some() && mbox.uid_validity != expected_uid_validity {
+        tracing::warn!(
+            "[delete_email] uid={} mailbox={}: UIDVALIDITY {:?}, queued in {:?}: nothing sent",
+            uid, mailbox, mbox.uid_validity, expected_uid_validity
+        );
+        return Err("errors.bulkIdentityChanged".to_owned());
+    }
 
     if permanent {
+        // Gmail: an expunge here only takes a label off (All Mail keeps the
+        // message, and the next sync brings it back), so the delete goes
+        // through Trash (`abd_cmds::purge_exact`). Everywhere else, as always.
+        let caps = abd_cmds::capabilities(session).await?;
+        if caps.gmail_ext {
+            abd_cmds::purge_exact(session, mailbox, &[uid], caps, mbox.uid_validity).await?;
+            return Ok(DeleteOutcome::default());
+        }
         run_checked(session, format!("UID STORE {} +FLAGS (\\Deleted)", uid), "STORE \\Deleted").await?;
         expunge_scoped(session, &uid.to_string(), has_uidplus).await?;
         Ok(DeleteOutcome::default())
@@ -1919,13 +2077,10 @@ pub async fn delete_email(
         // Resolve the real Trash path via SPECIAL-USE/LIST — hardcoded names
         // miss namespaced servers (Dovecot/Hostinger use INBOX.Trash), which
         // left mail \Deleted-flagged but visible: delete looked like a no-op.
-        let trash = ensure_role_mailbox(
-            session,
-            "trash",
-            "Trash",
-            &["Trash", "Deleted Items", "Deleted", "[Gmail]/Trash"],
-        )
-        .await?;
+        let trash = match trash {
+            Some(path) => path.to_string(),
+            None => ensure_role_mailbox(session, "trash", "Trash", TRASH_CANDIDATES).await?,
+        };
         info!("[delete_email] uid={} resolved trash='{}'", uid, trash);
 
         // `run_collecting_copyuid` asks the tagged-OK question the old `uid_mv`
@@ -1969,96 +2124,6 @@ pub async fn delete_email(
         // every non-INBOX delete goes.
         Ok(DeleteOutcome { trash: Some(trash), trash_uid })
     }
-}
-
-/// Why `ensure_role_mailbox` came back without a folder. `Refused`: the
-/// server answered CREATE with a tagged NO or BAD and will say the same again
-/// (another namespace, no permission, a hidden name, no hierarchy to nest
-/// under). `Failed`: it did not answer (LIST, a dropped connection).
-enum RoleMailboxError {
-    Refused(String),
-    Failed(String),
-}
-
-impl From<RoleMailboxError> for String {
-    fn from(e: RoleMailboxError) -> String {
-        match e {
-            RoleMailboxError::Refused(m) | RoleMailboxError::Failed(m) => m,
-        }
-    }
-}
-
-fn create_error(e: async_imap::error::Error, message: String) -> RoleMailboxError {
-    match e {
-        async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) => RoleMailboxError::Refused(message),
-        _ => RoleMailboxError::Failed(message),
-    }
-}
-
-async fn ensure_role_mailbox(
-    session: &mut ImapSession,
-    attr_substring: &str,
-    create_name: &str,
-    candidates: &[&str],
-) -> Result<String, RoleMailboxError> {
-    let names = list_names(session).await.map_err(RoleMailboxError::Failed)?;
-
-    let entries: Vec<(String, Vec<String>)> = names
-        .iter()
-        .map(|n| {
-            let path = unescape_quoted(n.name());
-            let attrs: Vec<String> = n.attributes().iter().map(|a| format!("{:?}", a)).collect();
-            (path, attrs)
-        })
-        .collect();
-
-    for (path, attrs) in &entries {
-        if attrs.iter().any(|a| a.to_lowercase().contains(attr_substring)) {
-            return Ok(path.clone());
-        }
-    }
-    for cand in candidates {
-        if let Some((path, _)) = entries.iter().find(|(p, _)| p.eq_ignore_ascii_case(cand)) {
-            return Ok(path.clone());
-        }
-        if let Some((path, _)) = entries.iter().find(|(p, _)| {
-            p.rsplit_once(|c: char| c == '/' || c == '.').map(|(_, t)| t).unwrap_or(p)
-                .eq_ignore_ascii_case(cand)
-        }) {
-            return Ok(path.clone());
-        }
-    }
-
-    // A server whose personal namespace is `INBOX.` (Dovecot/Courier on many
-    // hosts) refuses a root-level CREATE: `[CANNOT] ... NAME NOT ALLOWED`. The
-    // folder then goes under INBOX, with the delimiter INBOX's LIST line gave.
-    // Not NAMESPACE: imap-proto 0.16 does not parse its reply, and an untagged
-    // line it cannot parse fails the session mid-command.
-    let inbox_delimiter = names
-        .iter()
-        .find(|n| n.name().eq_ignore_ascii_case("INBOX"))
-        .and_then(|n| n.delimiter())
-        .map(unescape_quoted)
-        .filter(|d| !d.is_empty() && !create_name.contains(d.as_str()));
-    let path = match session.create(create_name).await {
-        Ok(()) => create_name.to_string(),
-        Err(async_imap::error::Error::No(msg)) if inbox_delimiter.is_some() && !msg.to_uppercase().contains("ALREADYEXISTS") => {
-            let nested = format!("INBOX{}{}", inbox_delimiter.unwrap_or_default(), create_name);
-            tracing::warn!("[ensure_role_mailbox] CREATE '{}' refused ({}); trying '{}'", create_name, msg, nested);
-            if let Err(e) = session.create(&nested).await {
-                let message = format!("CREATE {} failed after CREATE {} was refused ({}): {}", nested, create_name, msg, e);
-                return Err(create_error(e, message));
-            }
-            nested
-        }
-        Err(e) => {
-            let message = format!("CREATE {} failed: {}", create_name, e);
-            return Err(create_error(e, message));
-        }
-    };
-    let _ = session.subscribe(&path).await;
-    tracing::info!("[ensure_role_mailbox] Created '{}' (no existing match for attr '{}')", path, attr_substring);
-    Ok(path)
 }
 
 /// Move `uids` from `source_mailbox` to `target_mailbox`, verifying every step.
@@ -2471,6 +2536,25 @@ pub async fn uid_of_message_id(session: &mut ImapSession, message_id: &str) -> R
     Ok(set.iter().copied().max())
 }
 
+/// Which of `uids` the SELECTED mailbox still holds (`UID SEARCH UID <set>`),
+/// read through the tagged OK so a dropped socket is an error, never "none".
+/// Only uids asked for are answered (a server may name its highest uid for a
+/// range past it).
+pub async fn uids_present(session: &mut ImapSession, uids: &[u32]) -> Result<Vec<u32>, String> {
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found = patient(uid_search_to_tag(session, &format!("UID {}", compress_uid_ranges(uids)))).await?;
+    found.retain(|u| uids.contains(u));
+    found.sort_unstable();
+    found.dedup();
+    Ok(found)
+}
+
+/// `message_id_uids`'s refusal of an id it cannot search for (empty, or with a
+/// control character in it): a caller that only wants hits matches it.
+pub const NO_USABLE_MESSAGE_ID: &str = "Message-ID search: no usable Message-ID";
+
 /// Every uid in the SELECTED mailbox whose Message-ID header holds
 /// `message_id` (`<>` optional), read through the tagged OK so a socket that
 /// drops mid-reply is an error, never "none" (`uid_search_to_tag`): a caller
@@ -2482,7 +2566,7 @@ pub async fn message_id_uids(session: &mut ImapSession, message_id: &str) -> Res
     if term.is_empty() || term.chars().any(char::is_control) {
         // The id is the file's, not ours: it stays out of an error a caller
         // classifies by its words.
-        return Err("Message-ID search: no usable Message-ID".to_string());
+        return Err(NO_USABLE_MESSAGE_ID.to_string());
     }
     let mut uids = patient(uid_search_to_tag(session, &format!("HEADER Message-ID \"{term}\""))).await?;
     uids.sort_unstable();
@@ -2712,16 +2796,21 @@ pub async fn search_emails_by(
 
 /// [`search_emails_by`] plus the mailbox's EXISTS count: how many messages
 /// the server searched, which a mailbox with no match still reports.
-pub async fn search_emails_counted(
+pub async fn search_emails_counted(session: &mut ImapSession, mailbox: &str, search: &ServerSearch<'_>) -> Result<(Vec<EmailHeader>, u32, u32), String> {
+    search_emails_bound(session, mailbox, search).await.map(|(batch, _)| batch)
+}
+
+pub async fn search_emails_bound(
     session: &mut ImapSession,
     mailbox: &str,
     search: &ServerSearch<'_>,
-) -> Result<(Vec<EmailHeader>, u32, u32), String> {
-    let exists = select_mailbox(session, mailbox).await?.exists;
+) -> Result<((Vec<EmailHeader>, u32, u32), Option<u32>), String> {
+    let selected = select_mailbox(session, mailbox).await?;
+    let exists = selected.exists;
 
     let criteria_parts = search.criteria();
     if criteria_parts.is_empty() {
-        return Ok((Vec::new(), 0, exists));
+        return Ok(((Vec::new(), 0, exists), selected.uid_validity));
     }
 
     let search_str = criteria_parts.join(" ");
@@ -2733,7 +2822,7 @@ pub async fn search_emails_counted(
     let total_matches = uids.len() as u32;
 
     if uids.is_empty() {
-        return Ok((Vec::new(), 0, exists));
+        return Ok(((Vec::new(), 0, exists), selected.uid_validity));
     }
 
     // Limit to last 200
@@ -2766,7 +2855,7 @@ pub async fn search_emails_counted(
         let b_key = b.internal_date.as_ref().or(b.date.as_ref());
         b_key.cmp(&a_key)
     });
-    Ok((emails, total_matches, exists))
+    Ok(((emails, total_matches, exists), selected.uid_validity))
 }
 
 // ── Message-ID probe ────────────────────────────────────────────────────────
@@ -3225,6 +3314,10 @@ fn parse_header_from_fetch(fetch: &Fetch) -> Result<EmailHeader, String> {
     let authentication_results = raw_headers.as_ref()
         .and_then(|raw| parse_single_header(raw, "Authentication-Results"));
 
+    let dkim_signature = raw_headers.as_ref()
+        .and_then(|raw| parse_single_header(raw, "DKIM-Signature"))
+        .and_then(|sig| crate::dkim::signature_summary(&sig));
+
     let return_path = raw_headers.as_ref()
         .and_then(|raw| parse_single_header(raw, "Return-Path"));
 
@@ -3285,6 +3378,7 @@ fn parse_header_from_fetch(fetch: &Fetch) -> Result<EmailHeader, String> {
         .unwrap_or(false);
 
     Ok(EmailHeader {
+        jmap_id: None,
         uid,
         seq,
         display_index: None,
@@ -3308,6 +3402,7 @@ fn parse_header_from_fetch(fetch: &Fetch) -> Result<EmailHeader, String> {
         reply_to,
         return_path,
         authentication_results,
+        dkim_signature,
         list_unsubscribe,
         list_unsubscribe_post,
         list_id,
@@ -3321,9 +3416,7 @@ fn parse_header_from_fetch(fetch: &Fetch) -> Result<EmailHeader, String> {
 fn parse_references_header(raw: &str) -> Vec<String> {
     let mut refs = Vec::new();
     // Find the header value after "References:"
-    let value = if let Some(idx) = raw.to_lowercase().find("references:") {
-        &raw[idx + "references:".len()..]
-    } else {
+    let Some(value) = parse_single_header(raw, "References") else {
         return refs;
     };
     // Extract all <...> message-id tokens
@@ -3391,35 +3484,47 @@ pub fn is_own_mail_path(path: &str) -> bool {
         .any(|word| OWN_MAIL_WORDS.contains(&word.to_lowercase().as_str()))
 }
 
-fn parse_single_header(raw: &str, header_name: &str) -> Option<String> {
-    let search = format!("{}:", header_name);
-    // Case-insensitive search for the header name
-    let lower_raw = raw.to_lowercase();
-    let lower_search = search.to_lowercase();
-
-    if let Some(start) = lower_raw.find(&lower_search) {
-        let value_start = start + search.len();
-        let rest = &raw[value_start..];
-
-        // Collect lines until we hit a non-continuation line (not starting with whitespace)
-        let mut value = String::new();
-        for (i, line) in rest.lines().enumerate() {
-            if i == 0 {
-                value.push_str(line.trim());
-            } else if line.starts_with(' ') || line.starts_with('\t') {
-                // Continuation line (folded header)
-                value.push(' ');
-                value.push_str(line.trim());
-            } else {
-                break;
-            }
+/// Byte offset just past `name:` where a header field of that name starts in
+/// `raw`: at the start of a line (never inside another field's value, such as
+/// a DKIM-Signature's `h=From:Reply-To:...` list, nor as the tail of a longer
+/// name like In-Reply-To), before the blank line that ends the header block.
+/// The name matches ASCII case-insensitively, on `raw`'s own bytes.
+pub(crate) fn header_value_start(raw: &str, name: &str) -> Option<usize> {
+    let bytes = raw.as_bytes();
+    let name = name.as_bytes();
+    let mut line = 0;
+    while line < bytes.len() {
+        let end = raw[line..].find('\n').map_or(bytes.len(), |i| line + i);
+        let text = raw[line..end].trim_end_matches('\r');
+        if text.is_empty() {
+            return None;
         }
-
-        let value = value.trim().to_string();
-        if value.is_empty() { None } else { Some(value) }
-    } else {
-        None
+        let field = text.as_bytes();
+        if field.len() > name.len() && field[name.len()] == b':' && field[..name.len()].eq_ignore_ascii_case(name) {
+            return Some(line + name.len() + 1);
+        }
+        line = end + 1;
     }
+    None
+}
+
+fn parse_single_header(raw: &str, header_name: &str) -> Option<String> {
+    let rest = &raw[header_value_start(raw, header_name)?..];
+    // Collect lines until we hit a non-continuation line (not starting with whitespace)
+    let mut value = String::new();
+    for (i, line) in rest.lines().enumerate() {
+        if i == 0 {
+            value.push_str(line.trim());
+        } else if line.starts_with(' ') || line.starts_with('\t') {
+            // Continuation line (folded header)
+            value.push(' ');
+            value.push_str(line.trim());
+        } else {
+            break;
+        }
+    }
+    let value = value.trim().to_string();
+    if value.is_empty() { None } else { Some(value) }
 }
 
 /// Parse an email address from a header value like "<user@example.com>" or "Name <user@example.com>"
@@ -3603,11 +3708,7 @@ fn walk_mime_parts(
         if let Ok(body) = part.get_body_raw() {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::STANDARD.encode(&body);
-            let filename = disposition
-                .params
-                .get("filename")
-                .or_else(|| part.ctype.params.get("name"))
-                .cloned();
+            let filename = crate::mime::attachment_filename(part);
             let content_id = part
                 .headers
                 .iter()
@@ -3624,9 +3725,9 @@ fn walk_mime_parts(
             });
         }
     } else if content_type == "text/plain" && text_body.is_none() {
-        *text_body = part.get_body().ok();
+        *text_body = crate::mime::body_text(part).ok();
     } else if content_type == "text/html" && html_body.is_none() {
-        *html_body = part.get_body().ok();
+        *html_body = crate::mime::body_text(part).ok();
     }
 }
 
@@ -3652,11 +3753,7 @@ fn walk_mime_parts_light(
 
     if is_attachment || is_inline_non_text {
         let size = part.get_body_raw().map(|b| b.len()).unwrap_or(0);
-        let filename = disposition
-            .params
-            .get("filename")
-            .or_else(|| part.ctype.params.get("name"))
-            .cloned();
+        let filename = crate::mime::attachment_filename(part);
         let content_id = part
             .headers
             .iter()
@@ -3671,9 +3768,9 @@ fn walk_mime_parts_light(
             content_id,
         });
     } else if content_type == "text/plain" && text_body.is_none() {
-        *text_body = part.get_body().ok();
+        *text_body = crate::mime::body_text(part).ok();
     } else if content_type == "text/html" && html_body.is_none() {
-        *html_body = part.get_body().ok();
+        *html_body = crate::mime::body_text(part).ok();
     }
 }
 
@@ -3755,9 +3852,25 @@ pub async fn fetch_email_by_uid_light_timed(
     uid: u32,
     timings: &std::sync::Mutex<pool::ReadTimings>,
 ) -> Result<Option<LightFullEmail>, String> {
+    fetch_email_by_uid_light_timed_owned(session, mailbox, uid, None, timings).await
+}
+
+/// The arrival child also checks the selected generation before it reads the
+/// body. A UID from a replaced mailbox may name another message even while
+/// the cache still contains the earlier owner.
+pub async fn fetch_email_by_uid_light_timed_owned(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uid: u32,
+    expected_uid_validity: Option<u32>,
+    timings: &std::sync::Mutex<pool::ReadTimings>,
+) -> Result<Option<LightFullEmail>, String> {
     let select_start = std::time::Instant::now();
-    let _mbox = select_mailbox(session, mailbox).await?;
+    let selected = select_mailbox(session, mailbox).await?;
     with_timings(timings, |t| t.select_ms = select_start.elapsed().as_millis() as u64);
+    if expected_uid_validity.is_some() && selected.uid_validity != expected_uid_validity {
+        return Err("errors.bulkIdentityChanged".to_owned());
+    }
 
     let fetch_start = std::time::Instant::now();
     let fetch_stream = session
@@ -3862,6 +3975,48 @@ pub async fn fetch_email_by_uid_light_timed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A DKIM-Signature's `h=` tag lists signed header names, each followed by
+    // a colon: "Reply-To:" sat inside it, and the unanchored search read the
+    // rest of the signature as the Reply-To address.
+    const DKIM_FIRST: &str = "DKIM-Signature: v=1; a=rsa-sha256; d=txn-email.playstation.com;\r\n\th=From:To:Subject:Reply-To:Message-ID:Content-Type; i=reply@txn-email.playstation.com;\r\n\tbh=IBQYScc4uCe8+gwSZGtxzwAjW=; b=o3x8y3/MLvodV6zcK+5eH=\r\nFrom: PlayStation <reply@txn-email.playstation.com>\r\nIn-Reply-To: <parent@a.test>\r\nSubject: Thanks\r\n";
+
+    #[test]
+    fn a_header_named_inside_a_dkim_signature_is_not_that_header() {
+        assert_eq!(parse_single_header(DKIM_FIRST, "Reply-To"), None);
+        assert_eq!(parse_single_header(DKIM_FIRST, "Message-ID"), None);
+        assert_eq!(parse_single_header(DKIM_FIRST, "Subject").as_deref(), Some("Thanks"));
+    }
+
+    #[test]
+    fn the_real_header_after_a_dkim_signature_is_found() {
+        let raw = format!("{DKIM_FIRST}Reply-To: Help <help@other.test>\r\n");
+        assert_eq!(parse_single_header(&raw, "Reply-To").as_deref(), Some("Help <help@other.test>"));
+        // "In-Reply-To:" ends in "Reply-To:" too.
+        let only_in_reply = "In-Reply-To: <p@a.test>\r\nFrom: a@a.test\r\n";
+        assert_eq!(parse_single_header(only_in_reply, "Reply-To"), None);
+    }
+
+    #[test]
+    fn a_non_ascii_header_before_the_one_asked_for_does_not_shift_it() {
+        // 'İ' lowercases to two chars of different byte length.
+        let raw = "Subject: İİİİ\r\nReply-To: <r@b.test>\r\n";
+        assert_eq!(parse_single_header(raw, "Reply-To").as_deref(), Some("<r@b.test>"));
+    }
+
+    #[test]
+    fn references_named_inside_a_dkim_signature_are_not_references() {
+        let raw = "DKIM-Signature: v=1; h=From:References:Subject; b=<x@y>\r\nFrom: a@a.test\r\nReferences: <r1@a.test>\r\n\t<r2@a.test>\r\nSubject: <not@ref>\r\n";
+        assert_eq!(parse_references_header(raw), vec!["<r1@a.test>".to_string(), "<r2@a.test>".to_string()]);
+    }
+
+    #[test]
+    fn header_fetch_asks_for_the_dkim_signature_and_summarises_it() {
+        assert!(HEADER_FETCH_SPEC.contains("DKIM-Signature"));
+        let raw = "Authentication-Results: mx.test; dkim=pass\r\nDKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;\r\n\td=brand.test; s=k1;\r\n\tb=abc=\r\n";
+        let sig = parse_single_header(raw, "DKIM-Signature").unwrap();
+        assert_eq!(crate::dkim::signature_summary(&sig), Some("a=rsa-sha256; d=brand.test; s=k1".into()));
+    }
 
     // ── compress_uid_ranges ─────────────────────────────────────────────
 
@@ -3969,6 +4124,13 @@ mod tests {
     }
 
     #[test]
+    fn bandwidth_limited_gmail_command_or_bandwidth_alert() {
+        assert!(is_bandwidth_limited(
+            "APPEND failed: NO [ALERT] Account exceeded command or bandwidth limits. (Failure)"
+        ));
+    }
+
+    #[test]
     fn bandwidth_limited_throttled_response_code() {
         assert!(is_bandwidth_limited("BYE [THROTTLED] Too much traffic"));
     }
@@ -3998,7 +4160,55 @@ mod tests {
             name: None,
             oauth2_transport: None,
             from_email: None,
+            jmap_session_url: None,
+            jmap_auth: None,
+            jmap_username: None,
         }
+    }
+
+    // ── ImapConfig::transport ───────────────────────────────────────────
+
+    #[test]
+    fn transport_table_jmap_first_then_graph_then_imap() {
+        let cases: [(&str, Option<&str>, Option<&str>, Option<&str>, Transport); 8] = [
+            ("plain IMAP", None, None, None, Transport::Imap),
+            ("oauth2 without graph transport is IMAP", Some("oauth2"), None, None, Transport::Imap),
+            ("oauth2 with another transport is IMAP", Some("oauth2"), Some("imap"), None, Transport::Imap),
+            ("graph", Some("oauth2"), Some("graph"), None, Transport::Graph),
+            ("jmap", Some("password"), None, Some("https://j.example.test/session"), Transport::Jmap),
+            ("jmap wins over graph", Some("oauth2"), Some("graph"), Some("https://j.example.test/session"), Transport::Jmap),
+            ("blank session URL is not jmap", None, None, Some(""), Transport::Imap),
+            ("whitespace session URL is not jmap, graph still graph", Some("oauth2"), Some("graph"), Some("  \t"), Transport::Graph),
+        ];
+        for (name, auth, transport, url, want) in cases {
+            let mut c = config_with(None, None);
+            c.auth_type = auth.map(String::from);
+            c.oauth2_transport = transport.map(String::from);
+            c.jmap_session_url = url.map(String::from);
+            assert_eq!(c.transport(), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn transport_agrees_with_the_two_predicates_it_replaces() {
+        for graph in [false, true] {
+            for url in [None, Some(""), Some("https://j.example.test/s")] {
+                let mut c = config_with(None, None);
+                c.oauth2_transport = graph.then(|| "graph".to_string());
+                c.jmap_session_url = url.map(String::from);
+                assert_eq!(c.transport() == Transport::Jmap, c.uses_jmap());
+                assert_eq!(c.transport() == Transport::Graph, c.uses_graph() && !c.uses_jmap());
+            }
+        }
+    }
+
+    #[test]
+    fn transport_from_fields_is_the_same_rule() {
+        assert_eq!(Transport::from_fields(None, None), Transport::Imap);
+        assert_eq!(Transport::from_fields(None, Some("graph")), Transport::Graph);
+        assert_eq!(Transport::from_fields(Some(" "), Some("graph")), Transport::Graph);
+        assert_eq!(Transport::from_fields(Some("https://x"), Some("graph")), Transport::Jmap);
+        assert_eq!(Transport::from_fields(None, Some("Graph")), Transport::Imap);
     }
 
     #[test]
@@ -4041,6 +4251,64 @@ mod tests {
     #[test]
     fn security_absent_legacy_secure_true_is_ssl() {
         assert_eq!(config_with(None, Some(true)).effective_security(), ImapSecurity::Ssl);
+    }
+
+    // ── JMAP account fields ─────────────────────────────────────────────
+
+    #[test]
+    fn jmap_account_deserializes_and_builds_auth() {
+        let c: ImapConfig = serde_json::from_value(serde_json::json!({
+            "email":"a@fastmail.com","password":"fmu1-tok","imapHost":"api.fastmail.com",
+            "authType":"password","jmapSessionUrl":"https://api.fastmail.com/jmap/session","jmapAuth":"bearer"})).unwrap();
+        assert!(c.uses_jmap());
+        assert!(!c.uses_graph());
+        assert_eq!(c.jmap_auth().unwrap().header(), "Bearer fmu1-tok");
+    }
+
+    #[test]
+    fn plain_imap_account_is_not_jmap() {
+        let c: ImapConfig = serde_json::from_value(serde_json::json!({"email":"a@b.c","imapHost":"imap.b.c"})).unwrap();
+        assert!(!c.uses_jmap());
+        assert!(c.jmap_auth().is_none());
+    }
+
+    #[test]
+    fn jmap_account_basic_auth_uses_the_username_or_the_address() {
+        use crate::jmap::JmapAuth;
+        let mut c: ImapConfig = serde_json::from_value(serde_json::json!({
+            "email":"a@example.test","password":"pw","imapHost":"mail.example.test",
+            "authType":"password","jmapSessionUrl":"https://mail.example.test/jmap/session","jmapAuth":"basic"})).unwrap();
+        // No jmapUsername: the address is the login.
+        assert_eq!(c.jmap_auth(), Some(JmapAuth::Basic { username: "a@example.test".into(), password: "pw".into() }));
+        // Stalwart / Cyrus: a login that is not the address.
+        c.jmap_username = Some("alice".into());
+        assert_eq!(c.jmap_auth(), Some(JmapAuth::Basic { username: "alice".into(), password: "pw".into() }));
+        // A blank username is no username.
+        c.jmap_username = Some("  ".into());
+        assert_eq!(c.jmap_auth(), Some(JmapAuth::Basic { username: "a@example.test".into(), password: "pw".into() }));
+        // The kind matches case-insensitively, like imapSecurity.
+        c.jmap_auth = Some("Bearer".into());
+        assert_eq!(c.jmap_auth(), Some(JmapAuth::Bearer("pw".into())));
+        // An unknown or missing kind is refused, never guessed.
+        c.jmap_auth = Some("digest".into());
+        assert_eq!(c.jmap_auth(), None);
+        c.jmap_auth = None;
+        assert_eq!(c.jmap_auth(), None);
+    }
+
+    #[test]
+    fn jmap_account_without_a_secret_or_a_url_has_no_auth() {
+        let mut c: ImapConfig = serde_json::from_value(serde_json::json!({
+            "email":"a@example.test","imapHost":"mail.example.test",
+            "jmapSessionUrl":"https://mail.example.test/jmap/session","jmapAuth":"bearer"})).unwrap();
+        assert!(c.uses_jmap());
+        assert_eq!(c.jmap_auth(), None, "no password: nothing to send");
+        c.password = Some(String::new());
+        assert_eq!(c.jmap_auth(), None, "an empty password is no password");
+        c.password = Some("tok".into());
+        c.jmap_session_url = Some("   ".into());
+        assert!(!c.uses_jmap(), "a blank session URL is not a JMAP account");
+        assert_eq!(c.jmap_auth(), None);
     }
 }
 
@@ -4085,6 +4353,30 @@ pub fn is_missing_mailbox(err: &str) -> bool {
     ];
     let lowered = err.to_ascii_lowercase();
     NEEDLES.iter().any(|n| lowered.contains(n))
+}
+
+#[cfg(test)]
+mod find_role_mailbox_tests {
+    use super::*;
+
+    fn e(path: &str, attrs: &[&str]) -> (String, Vec<String>) {
+        (path.to_string(), attrs.iter().map(|a| a.to_string()).collect())
+    }
+
+    #[test]
+    fn a_declared_trash_wins_over_names() {
+        let entries = [e("Trash", &[]), e("[Gmail]/Bin", &["HasNoChildren", "Trash"])];
+        assert_eq!(find_role_mailbox(&entries, "trash", TRASH_CANDIDATES).as_deref(), Some("[Gmail]/Bin"));
+    }
+
+    #[test]
+    fn without_special_use_the_name_decides_never_a_lookalike() {
+        let entries = [e("INBOX", &[]), e("Trash-old", &[]), e("INBOX.Trash", &[])];
+        assert_eq!(find_role_mailbox(&entries, "trash", TRASH_CANDIDATES).as_deref(), Some("INBOX.Trash"));
+        let entries = [e("Deleted Items", &[]), e("Trash", &[])];
+        assert_eq!(find_role_mailbox(&entries, "trash", TRASH_CANDIDATES).as_deref(), Some("Trash"));
+        assert_eq!(find_role_mailbox(&[e("INBOX", &[]), e("Trash-old", &[])], "trash", TRASH_CANDIDATES), None);
+    }
 }
 
 #[cfg(test)]
@@ -4542,5 +4834,17 @@ mod utf7_tests {
         let encoded = utf7_encode("Evil\r\nA1 DELETE INBOX\0");
         assert_eq!(encoded, "Evil&AA0ACg-A1 DELETE INBOX&AAA-");
         assert!(!encoded.chars().any(char::is_control));
+    }
+
+    #[test]
+    fn utf7_decode_round_trips_utf7_encode() {
+        for name in ["Work/Clients", "Kunden/Übung", "~peter/mail/台北/日本語", "R&D", "Café Bar", "😀", "Evil\r\nA1\0", ""] {
+            assert_eq!(utf7_decode(&utf7_encode(name)).as_deref(), Some(name), "{name}");
+        }
+        assert_eq!(utf7_decode("Kunden/&ANw-bung").as_deref(), Some("Kunden/Übung"));
+        assert_eq!(utf7_decode("&U,BTFw-").as_deref(), Some("台北"), "`,` stands for `/`");
+        for bad in ["&ANw", "&A-", "&2D0-", "&!!-"] {
+            assert_eq!(utf7_decode(bad), None, "{bad}");
+        }
     }
 }

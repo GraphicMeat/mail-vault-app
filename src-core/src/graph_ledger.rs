@@ -11,8 +11,9 @@
 //! What a new id gets, in order of preference:
 //! - the uid of a vault file with its Message-ID that no ledger entry owns, so
 //!   mail an earlier backup already stored is not fetched again;
-//! - otherwise one more than every uid in the ledger AND every uid a file name
-//!   carries in the vault's `cur/` or `orphaned/`, so a copy filed there under
+//! - otherwise one more than every uid in the ledger AND every uid the store
+//!   counts as taken in the mailbox (`message_store::uid_space_at`: a file
+//!   name in the vault's `cur/` or `orphaned/`), so a copy filed there under
 //!   some older numbering can never block the message the ledger hands that
 //!   number to.
 //!
@@ -22,9 +23,16 @@
 //! holds (for example an old flagless backup copy that "Clear cached emails"
 //! removed from the vault), and the next pre-sync then restores that old copy
 //! under the new message's uid, so the new message is not backed up.
+//!
+//! A JMAP mailbox keeps the same kind of ledger beside its sidecars under a
+//! second name, `jmap_id_map.json` (`JMAP_LEDGER_FILE`):
+//! `{"<uid>":"<jmap email id>"}`. Same `allocate`, same `load`, same
+//! vault-wide lock file; only the file name differs (`ledger_path`). Every
+//! clear path keeps both names (`LEDGER_FILES`).
 
 use crate::fsx;
-use crate::maildir::{mirror_filename_uid, IMPORT_UID_BASE, normalize_message_id, read_message_id, vault_filename_uid, ORPHAN_DIR};
+use crate::maildir::normalize_message_id;
+use crate::message_store;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -33,6 +41,20 @@ use std::time::{Duration, Instant};
 use tracing::warn;
 
 pub const LEDGER_FILE: &str = "graph_id_map.json";
+
+/// A JMAP mailbox's uid ledger: `{"<uid>":"<jmap email id>"}`, in the same
+/// `email_cache/<base>/` dir a Graph mailbox keeps `LEDGER_FILE` in.
+pub const JMAP_LEDGER_FILE: &str = "jmap_id_map.json";
+
+/// Every uid ledger file name. Each clear path keeps all of them by name, and
+/// any one of them marks a mailbox whose uids do not track arrival.
+pub const LEDGER_FILES: &[&str] = &[LEDGER_FILE, JMAP_LEDGER_FILE];
+
+/// The ledger file in a mailbox's sidecar dir (`header_cache::sidecar_dir`):
+/// `jmap_id_map.json` for a JMAP account, `graph_id_map.json` for Outlook.
+pub fn ledger_path(sidecar_dir: &Path, jmap: bool) -> PathBuf {
+    sidecar_dir.join(if jmap { JMAP_LEDGER_FILE } else { LEDGER_FILE })
+}
 
 /// The vault-wide cross-process allocation lock, one level up from every
 /// mailbox's own ledger: `<email_cache>/.graph-ledger.lock`. A top-level file,
@@ -148,7 +170,7 @@ pub type Ledger = BTreeMap<u32, String>;
 
 /// Held for a whole load-allocate-persist, so the app's listings and the backup
 /// never allocate from the same stale read. The value is a memo of the
-/// Message-IDs read from vault files, per `cur/` dir and uid: the app seeds a
+/// Message-IDs read from vault files, per mailbox dir and uid: the app seeds a
 /// folder 200 ids at a time, and reading every file again per page is quadratic.
 // ponytail: one lock for every mailbox, not one per ledger path. The file
 // lock above now covers two processes racing the SAME ledger (Task 2.4);
@@ -175,43 +197,24 @@ pub fn load(path: &Path) -> Result<Ledger, String> {
 }
 
 struct DiskView {
-    /// The highest uid any file name in `cur/` or `orphaned/` parses to, by the
-    /// loosest rule any reader uses (legacy `12.eml`, `.regen` leftovers, set-aside files).
+    /// The highest uid any file name in `cur/` or `orphaned/` parses to below
+    /// the mbox import range, by the loosest rule any reader uses (legacy
+    /// `12.eml`, `.regen` leftovers, set-aside files).
     highest: u32,
     /// Canonical `<uid>:` files in `cur/`: the ones a reader finds by uid.
     canonical: HashMap<u32, PathBuf>,
 }
 
-/// `cur_dir` (and its sibling `orphaned/`) missing is an empty view: a mailbox
-/// never backed up has no `cur/` yet. Any other failure to list either
-/// directory, including a single unreadable entry partway through, is an
-/// error: reading it as empty would hand out a uid a file on disk already
-/// carries, the same reason `load` refuses unreadable input.
-fn scan(cur_dir: &Path) -> Result<DiskView, String> {
-    let mut view = DiskView { highest: 0, canonical: HashMap::new() };
-    let orphaned = cur_dir.parent().map(|mailbox| mailbox.join(ORPHAN_DIR));
-    for (dir, is_cur) in [(Some(cur_dir.to_path_buf()), true), (orphaned, false)] {
-        let Some(dir) = dir else { continue };
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("Outlook uid allocation could not list {}: {}", dir.display(), e)),
-        };
-        for entry in entries {
-            let entry = entry
-                .map_err(|e| format!("Outlook uid allocation could not list {}: {}", dir.display(), e))?;
-            let name = entry.file_name().to_string_lossy().to_string();
-            if let Some(uid) = mirror_filename_uid(&name).filter(|u| *u < IMPORT_UID_BASE) {
-                view.highest = view.highest.max(uid);
-            }
-            if is_cur {
-                if let Some(uid) = vault_filename_uid(&name) {
-                    view.canonical.entry(uid).or_insert_with(|| entry.path());
-                }
-            }
-        }
-    }
-    Ok(view)
+/// The mailbox's uid space, read through the store
+/// (`message_store::uid_space_at`). No `cur/` and no `orphaned/` is an empty
+/// view: a mailbox never backed up has no `cur/` yet. Any other failure to
+/// list either directory, including a single unreadable entry partway
+/// through, is an error: reading it as empty would hand out a uid a file on
+/// disk already carries, the same reason `load` refuses unreadable input.
+fn disk_view(mailbox_dir: &Path) -> Result<DiskView, String> {
+    let space = message_store::uid_space_at(mailbox_dir).map_err(|e| format!("Outlook uid allocation {e}"))?;
+    let highest = space.taken.iter().rev().find(|uid| !message_store::is_import_uid(**uid)).copied().unwrap_or(0);
+    Ok(DiskView { highest, canonical: space.held })
 }
 
 fn persist(path: &Path, ledger: &Ledger) -> Result<(), String> {
@@ -226,7 +229,25 @@ fn persist(path: &Path, ledger: &Ledger) -> Result<(), String> {
 /// One uid per `listed` entry, in order. `listed` pairs each Graph id with its
 /// internetMessageId as Graph returns it. Every new number is on disk before
 /// this returns; on any error no uid is returned and the ledger is unchanged.
+/// `cur_dir` is the mailbox's `cur/`; the uid space is read through the store
+/// from the mailbox directory that holds it.
 pub fn allocate(ledger_path: &Path, cur_dir: &Path, listed: &[(String, Option<String>)]) -> Result<Vec<u32>, String> {
+    allocate_at(ledger_path, cur_dir.parent().unwrap_or(cur_dir), listed)
+}
+
+/// `allocate` for `mailbox` of `account_id` in the vault at `root`.
+pub fn allocate_in(
+    ledger_path: &Path,
+    root: &Path,
+    account_id: &str,
+    mailbox: &str,
+    listed: &[(String, Option<String>)],
+) -> Result<Vec<u32>, String> {
+    allocate_at(ledger_path, &message_store::mailbox_dir(root, account_id, mailbox), listed)
+}
+
+/// `allocate` over the mailbox directory `mailbox_dir`, which also keys the memo.
+fn allocate_at(ledger_path: &Path, mailbox_dir: &Path, listed: &[(String, Option<String>)]) -> Result<Vec<u32>, String> {
     let mut memo = STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // Held across the whole load-scan-persist below, and released (by drop)
     // on every path out of this function, including an early `?` return.
@@ -249,12 +270,12 @@ pub fn allocate(ledger_path: &Path, cur_dir: &Path, listed: &[(String, Option<St
     }
 
     if !unseen.is_empty() {
-        let disk = scan(cur_dir)?;
+        let disk = disk_view(mailbox_dir)?;
 
         // Normalized Message-ID -> the lowest uid of a file the ledger does not own.
         let mut adoptable: HashMap<String, u32> = HashMap::new();
         if unseen.iter().any(|(_, message_id)| message_id.is_some()) {
-            let read = memo.entry(cur_dir.to_path_buf()).or_default();
+            let read = memo.entry(mailbox_dir.to_path_buf()).or_default();
             read.retain(|uid, _| disk.canonical.contains_key(uid));
             let mut unowned: Vec<(u32, &PathBuf)> = disk
                 .canonical
@@ -270,7 +291,7 @@ pub fn allocate(ledger_path: &Path, cur_dir: &Path, listed: &[(String, Option<St
                 // rest of the process instead of retrying it on a later call.
                 let message_id = match read.get(&uid) {
                     Some(id) => Some(id.clone()),
-                    None => read_message_id(path),
+                    None => message_store::message_id_at(path),
                 };
                 if let Some(message_id) = message_id {
                     read.entry(uid).or_insert_with(|| message_id.clone());
@@ -279,7 +300,7 @@ pub fn allocate(ledger_path: &Path, cur_dir: &Path, listed: &[(String, Option<St
             }
         }
 
-        let mut next = ledger.range(..IMPORT_UID_BASE).next_back().map(|(uid, _)| *uid).unwrap_or(0).max(disk.highest);
+        let mut next = ledger.keys().rev().find(|uid| !message_store::is_import_uid(**uid)).copied().unwrap_or(0).max(disk.highest);
         for (id, message_id) in unseen {
             let adopted = message_id.map(normalize_message_id).and_then(|m| adoptable.remove(&m));
             let uid = match adopted {
@@ -288,9 +309,10 @@ pub fn allocate(ledger_path: &Path, cur_dir: &Path, listed: &[(String, Option<St
                 // u32, so the floor can already sit at u32::MAX. Wrapping
                 // would hand out a uid a file on disk carries; panicking
                 // would take the whole process down for one mailbox.
-                // Imports own `IMPORT_UID_BASE` and up, so that is the ceiling.
+                // Imports own the mbox import range (`message_store::is_import_uid`),
+                // so its first uid is the ceiling.
                 None => {
-                    next = next.checked_add(1).filter(|u| *u < IMPORT_UID_BASE).ok_or_else(|| {
+                    next = next.checked_add(1).filter(|u| !message_store::is_import_uid(*u)).ok_or_else(|| {
                         format!("Outlook uid ledger {} has no uids left to allocate", ledger_path.display())
                     })?;
                     next
@@ -316,7 +338,7 @@ pub fn allocate(ledger_path: &Path, cur_dir: &Path, listed: &[(String, Option<St
 
         // Nothing left in this folder to adopt: the memo would only take memory.
         if disk.canonical.keys().all(|uid| ledger.contains_key(uid)) {
-            memo.remove(cur_dir);
+            memo.remove(mailbox_dir);
         }
     }
 
@@ -332,13 +354,32 @@ pub fn plan_fetch(
     listed: &[(String, Option<String>)],
     local: &HashSet<u32>,
 ) -> Result<Vec<(usize, u32)>, String> {
-    let uids = allocate(ledger_path, cur_dir, listed)?;
+    Ok(still_to_fetch(allocate(ledger_path, cur_dir, listed)?, local))
+}
+
+/// `plan_fetch` for `mailbox` of `account_id` in the vault at `root`.
+pub fn plan_fetch_in(
+    ledger_path: &Path,
+    root: &Path,
+    account_id: &str,
+    mailbox: &str,
+    listed: &[(String, Option<String>)],
+    local: &HashSet<u32>,
+) -> Result<Vec<(usize, u32)>, String> {
+    Ok(still_to_fetch(allocate_in(ledger_path, root, account_id, mailbox, listed)?, local))
+}
+
+/// The `(index, uid)` pairs of `uids` that `local` does not hold, each uid once.
+fn still_to_fetch(uids: Vec<u32>, local: &HashSet<u32>) -> Vec<(usize, u32)> {
     let mut planned = HashSet::new();
-    Ok(uids
-        .into_iter()
-        .enumerate()
-        .filter(|(_, uid)| !local.contains(uid) && planned.insert(*uid))
-        .collect())
+    uids.into_iter().enumerate().filter(|(_, uid)| !local.contains(uid) && planned.insert(*uid)).collect()
+}
+
+/// Whether a mailbox cache dir entry is a uid ledger, Graph or JMAP. By name
+/// only: on a filesystem without d_type a type lookup is a stat that can fail,
+/// and a symlinked ledger is still the file `load` reads.
+fn is_ledger_name(name: &std::ffi::OsStr) -> bool {
+    LEDGER_FILES.iter().any(|f| name == std::ffi::OsStr::new(f))
 }
 
 /// Empty the header cache at `cache_dir` (`<vault>/email_cache`) but keep every
@@ -381,10 +422,9 @@ pub fn clear_cache_keeping_ledgers(cache_dir: &Path) {
         let mut kept = false;
         for child in children.flatten() {
             let child_path = child.path();
-            // By name, before any type lookup: on a filesystem without d_type
-            // the lookup is a stat that can fail, and a symlinked ledger is still
-            // the file `load` reads.
-            if child.file_name() == LEDGER_FILE {
+            // By name, before any type lookup (`is_ledger_name`): a Graph or a
+            // JMAP ledger.
+            if is_ledger_name(&child.file_name()) {
                 kept = true;
                 continue;
             }
@@ -399,7 +439,8 @@ pub fn clear_cache_keeping_ledgers(cache_dir: &Path) {
     }
 }
 
-/// Empty one mailbox's cache directory, keeping its uid ledger **by name**.
+/// Empty one mailbox's cache directory, keeping its uid ledgers (Graph and
+/// JMAP, `LEDGER_FILES`) **by name**.
 /// The whole-cache sweep above already did this per mailbox; the per-mailbox
 /// clear used to `remove_dir_all` the directory, ledger and all — and a lost
 /// ledger is a uid handed to a second message.
@@ -414,10 +455,9 @@ pub fn clear_mailbox_keeping_ledger(dir: &Path) {
     };
     let mut kept = false;
     for child in entries.flatten() {
-        // By name, before any type lookup: on a filesystem without d_type the
-        // lookup is a stat that can fail, and a symlinked ledger is still the
-        // file `load` reads.
-        if child.file_name() == LEDGER_FILE {
+        // By name, before any type lookup (`is_ledger_name`): a Graph or a
+        // JMAP ledger.
+        if is_ledger_name(&child.file_name()) {
             kept = true;
             continue;
         }
@@ -441,6 +481,7 @@ fn logged(path: &Path, result: std::io::Result<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maildir::IMPORT_UID_BASE;
     use std::collections::HashSet;
     use std::fs;
     use std::path::PathBuf;
@@ -846,6 +887,64 @@ mod tests {
         assert!(!tmp.path().join("email_cache").exists());
     }
 
+    #[test]
+    fn ledger_path_names_the_graph_or_the_jmap_file() {
+        let dir = std::path::Path::new("/vault/email_cache/acct_INBOX");
+        assert_eq!(ledger_path(dir, false), dir.join("graph_id_map.json"));
+        assert_eq!(ledger_path(dir, true), dir.join("jmap_id_map.json"));
+        assert_eq!(LEDGER_FILES, &["graph_id_map.json", "jmap_id_map.json"][..]);
+    }
+
+    #[test]
+    fn clearing_the_cache_keeps_jmap_ledgers_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("email_cache");
+        let jmap = cache.join("jacct_INBOX"); // a JMAP mailbox: its own ledger only
+        let both = cache.join("acct_Work"); // both names in one dir: each is kept
+        let imap = cache.join("iacct_INBOX"); // an IMAP mailbox: no ledger
+        fs::create_dir_all(&jmap).unwrap();
+        fs::create_dir_all(&both).unwrap();
+        fs::create_dir_all(&imap).unwrap();
+        let ledger = br#"{"1":"M-a","2":"M-b"}"#;
+        fs::write(jmap.join(JMAP_LEDGER_FILE), ledger).unwrap();
+        fs::write(jmap.join("_meta.json"), b"{}").unwrap();
+        fs::write(jmap.join("1.json"), b"{}").unwrap();
+        fs::write(both.join(LEDGER_FILE), br#"{"1":"g-a"}"#).unwrap();
+        fs::write(both.join(JMAP_LEDGER_FILE), ledger).unwrap();
+        fs::write(both.join("1.json"), b"{}").unwrap();
+        fs::write(imap.join("_meta.json"), b"{}").unwrap();
+
+        clear_cache_keeping_ledgers(&cache);
+
+        assert_eq!(fs::read(jmap.join(JMAP_LEDGER_FILE)).unwrap(), ledger);
+        let left: Vec<_> = fs::read_dir(&jmap).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(JMAP_LEDGER_FILE)]);
+        let mut left: Vec<_> = fs::read_dir(&both).unwrap().flatten().map(|e| e.file_name()).collect();
+        left.sort();
+        assert_eq!(
+            left,
+            vec![std::ffi::OsString::from(LEDGER_FILE), std::ffi::OsString::from(JMAP_LEDGER_FILE)]
+        );
+        assert!(!imap.exists(), "a mailbox cache without a ledger is removed whole");
+    }
+
+    #[test]
+    fn clearing_one_mailbox_keeps_its_jmap_ledger() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("email_cache").join("acct_INBOX");
+        fs::create_dir_all(dir.join("nested")).unwrap();
+        let ledger = br#"{"1":"M-a"}"#;
+        fs::write(dir.join(JMAP_LEDGER_FILE), ledger).unwrap();
+        fs::write(dir.join("_meta.json"), b"{}").unwrap();
+        fs::write(dir.join("1.json"), b"{}").unwrap();
+
+        clear_mailbox_keeping_ledger(&dir);
+
+        assert_eq!(fs::read(dir.join(JMAP_LEDGER_FILE)).unwrap(), ledger);
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(JMAP_LEDGER_FILE)]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn clearing_the_cache_keeps_a_ledger_whatever_its_file_type() {
@@ -1017,6 +1116,52 @@ mod tests {
         let result = allocate(&m.ledger, &m.cur, &listed(&["b", "a"]));
         set_mode(&m.cur, 0o755);
         assert_eq!(result.unwrap(), vec![2, 1]);
+    }
+
+    /// Plan B Review Focus 6: "Clear cached emails" emptied `cur/` and the
+    /// ledger is rebuilt. The floor is the store's uid space, so the next uid
+    /// is above every uid the mailbox still carries (`orphaned/` here, a JMAP
+    /// record once Task 7 adds `jmap/`), never a reissue.
+    #[test]
+    fn a_rebuilt_ledger_never_reissues_a_uid_the_store_still_counts() {
+        let m = mailbox();
+        let orphaned = m.cur.parent().unwrap().join(crate::maildir::ORPHAN_DIR);
+        fs::create_dir_all(&orphaned).unwrap();
+        fs::write(orphaned.join(format!("40{}S.eml", crate::maildir::INFO_PREFIX)), eml("old@outlook.test")).unwrap();
+        assert!(!m.ledger.exists());
+        let root = m._tmp.path();
+        assert_eq!(crate::message_store::highest_uid(root, "acct", "INBOX").unwrap(), 40);
+        assert_eq!(allocate(&m.ledger, &m.cur, &listed(&["new"])).unwrap(), vec![41]);
+        // The mailbox-keyed entry point reads the same uid space and the same ledger.
+        assert_eq!(allocate_in(&m.ledger, root, "acct", "INBOX", &listed(&["new", "next"])).unwrap(), vec![41, 42]);
+    }
+
+    /// Task 7: a JMAP record counts in the uid space like a `cur/` file, and an
+    /// unowned one is adopted by the Message-ID its blob carries.
+    #[test]
+    fn graph_ledger_allocate_never_reissues_a_jmap_uid() {
+        let m = mailbox();
+        let root = m._tmp.path();
+        crate::message_store::set_vault_format(root, crate::message_store::Format::Jmap).unwrap();
+        crate::message_store::write(root, "acct", "INBOX", 40, eml("old@outlook.test").as_bytes(), &[]).unwrap();
+        assert!(root.join("Maildir/acct/INBOX/jmap/40.json").is_file());
+        assert!(!m.ledger.exists(), "the ledger file is gone");
+        assert_eq!(allocate(&m.ledger, &m.cur, &listed(&["new"])).unwrap(), vec![41]);
+        // The record's own message is adopted, not given a new uid.
+        assert_eq!(allocate(&m.ledger, &m.cur, &listed(&["old"])).unwrap(), vec![40]);
+    }
+
+    #[test]
+    fn plan_fetch_in_plans_the_same_mailbox_as_plan_fetch() {
+        let m = mailbox();
+        seed(&m, &[(1, "a"), (2, "b"), (3, "c")]);
+        for (uid, n) in [(1, "a"), (2, "b"), (3, "c")] { file(&m, uid, n); }
+        let local: HashSet<u32> = [1, 2, 3].into_iter().collect();
+        let root = m._tmp.path();
+        assert_eq!(plan_fetch_in(&m.ledger, root, "acct", "INBOX", &listed(&["z", "a", "b", "c"]), &local).unwrap(), vec![(0, 4)]);
+        // The same ledger through the cur-keyed entry point: z is 4 now, held once it is local.
+        let held: HashSet<u32> = [1, 2, 3, 4].into_iter().collect();
+        assert_eq!(plan_fetch(&m.ledger, &m.cur, &listed(&["z", "a", "y"]), &held).unwrap(), vec![(2, 5)]);
     }
 
     // --- Task 2.4: cross-process ledger lock (R2.2) ---

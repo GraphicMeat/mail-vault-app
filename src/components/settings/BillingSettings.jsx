@@ -1,17 +1,24 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
+import { useSettingsStore, hasPremiumAccess, selectOwnAddresses } from '../../stores/settingsStore';
 import { useAccountStore } from '../../stores/accountStore';
+import { EmailSelector, useAccountSections } from '../ui/EmailSelector';
 import { useBackupStore } from '../../stores/backupStore';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import {
-  createCheckoutSession, createPortalSession, fetchSubscriptionStatus, fetchPricing,
+  createPortalSession, fetchSubscriptionStatus, fetchPricing,
   unregisterBillingClient, getClientInfo, openInBrowser,
   isBillingRateLimited, getBillingRateLimitedUntil, BillingRateLimitError,
+  signinStart, signinVerify,
 } from '../../services/billingApi';
 import { notify } from '../../stores/focusStore';
+import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch } from '../../services/workflows/signinCodeWatch';
+import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
+import { startCheckout } from '../../services/checkout';
+import { PlanPicker, defaultPlanId, planCtaLabel } from '../billing/PlanPicker';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { PremiumFeaturesLink } from '../PremiumFeaturesLink';
 import { PremiumFeatureList } from './PremiumFeatureList';
+import { BillingIssuesDialog } from './BillingIssuesDialog';
 import { Toast } from '../Toast';
 import { formatDateLong, formatTime } from '../../utils/dateFormat';
 import { pricingRecord } from '../../utils/pricing';
@@ -30,17 +37,19 @@ import {
   Trash2,
   ImageDown,
   Monitor,
-  X,
   LogOut,
 } from 'lucide-react';
-import { t as tr, t, useT   } from '../../i18n/index.js';
+import { t as tr, t, useT, getLocale } from '../../i18n/index.js';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Private } from '../privacy/Private';
 import { SettingsPageLayout } from '../ui/SettingsForm';
+import { DesktopViewEnv } from './DesktopViewEnv';
+import { BillingPlanView, BillingDevicesView, ManageSubscriptionButton } from './views/BillingViews';
 
 // Cooldown constants
 const AUTO_REFRESH_COOLDOWN = 60_000;  // 60s for focus/mount
 const MANUAL_REFRESH_COOLDOWN = 10_000; // 10s for button clicks
+const CODE_LIFETIME = 10 * 60_000;      // a mailed sign-in code works this long
 const STALE_THRESHOLD = 3600_000;       // 1h before mount auto-refresh
 
 function formatDate(dateStr) {
@@ -122,7 +131,7 @@ function timeAgo(dateStr) {
   return t('settings.billing.dAgo', { Math: Math.floor(hrs / 24) });
 }
 
-export function BillingSettings({ onNavigate }) {
+export function BillingSettings({ onNavigate, onReportBug }) {
   const t = useT();
   const pa = usePrivateAttr();
   const billingEmail = useSettingsStore(s => s.billingEmail);
@@ -131,33 +140,41 @@ export function BillingSettings({ onNavigate }) {
   const setBillingEmail = useSettingsStore(s => s.setBillingEmail);
   const setBillingProfile = useSettingsStore(s => s.setBillingProfile);
   const accounts = useAccountStore(s => s.accounts);
+  const aliases = useSettingsStore(s => s.aliases);
+  const sendAsAddresses = useSettingsStore(s => s.sendAsAddresses);
 
-  // Deduplicated list of account emails
-  const accountEmails = useMemo(() => {
+  // Every account's own addresses (login first, then aliases), each address
+  // under the first account that holds it.
+  const accountGroups = useMemo(() => {
     const seen = new Set();
     return accounts
-      .map(a => a.email)
-      .filter(Boolean)
-      .filter(e => { const lower = e.toLowerCase(); if (seen.has(lower)) return false; seen.add(lower); return true; });
-  }, [accounts]);
+      .map(a => ({
+        key: a.id || a.email,
+        label: a.email,
+        addresses: selectOwnAddresses({ aliases, sendAsAddresses }, a)
+          .filter(e => { const lower = e.toLowerCase(); if (seen.has(lower)) return false; seen.add(lower); return true; }),
+      }))
+      .filter(g => g.addresses.length > 0);
+  }, [accounts, aliases, sendAsAddresses]);
+  const accountEmails = useMemo(() => accountGroups.flatMap(g => g.addresses), [accountGroups]);
+  // Picker rows: an account's first own address is its row, the rest indent under it.
+  const addressesOf = useCallback(a => accountGroups.find(g => g.key === (a.id || a.email))?.addresses || [], [accountGroups]);
+  const firstAddress = useCallback(a => addressesOf(a)[0], [addressesOf]);
+  const otherAddresses = useCallback(a => addressesOf(a).slice(1).map(email => ({ value: email, address: email, name: '' })), [addressesOf]);
+  const addressedAccounts = useMemo(() => accounts.filter(a => addressesOf(a).length), [accounts, addressesOf]);
+  const emailRows = useAccountSections(addressedAccounts, { valueFor: firstAddress, addressOf: firstAddress, aliasesOf: otherAddresses });
 
-  // Selected email: prefer billingEmail if it matches an account, else first account
-  const [selectedEmail, setSelectedEmail] = useState(() => {
-    if (billingEmail && accountEmails.some(e => e.toLowerCase() === billingEmail.toLowerCase())) {
-      return billingEmail;
-    }
-    return accountEmails[0] || '';
-  });
+  // Selected email: the signed-in address, else the last one that held Premium,
+  // else the first account.
+  const owned = useCallback(e => !!e && accountEmails.some(a => a.toLowerCase() === e.toLowerCase()), [accountEmails]);
+  const suggestedEmail = () => [billingEmail, useSettingsStore.getState().billingLastPremiumEmail].find(owned) || accountEmails[0] || '';
+  const [selectedEmail, setSelectedEmail] = useState(suggestedEmail);
 
   // Keep selected email in sync if accounts change
   useEffect(() => {
-    if (selectedEmail && accountEmails.some(e => e.toLowerCase() === selectedEmail.toLowerCase())) return;
-    // Current selection is stale — reset to first account or billingEmail
-    if (billingEmail && accountEmails.some(e => e.toLowerCase() === billingEmail.toLowerCase())) {
-      setSelectedEmail(billingEmail);
-    } else if (accountEmails.length > 0) {
-      setSelectedEmail(accountEmails[0]);
-    }
+    if (owned(selectedEmail)) return;
+    const next = suggestedEmail();
+    if (next) setSelectedEmail(next);
   }, [accountEmails]);
 
   const [syncing, setSyncing] = useState(false);
@@ -165,6 +182,16 @@ export function BillingSettings({ onNavigate }) {
   const [rateLimitMsg, setRateLimitMsg] = useState(null); // transient: cleared on next successful refresh or cooldown expiry
   const [showingCached, setShowingCached] = useState(false); // transient: true only while last request failed AND cached data exists
   const [checkoutLoading, setCheckoutLoading] = useState(null);
+  const [chosenPlanId, setChosenPlanId] = useState(null); // null: the default plan
+  // A plan picked in the free note arrives here chosen; the hand-off is used up.
+  const billingPlanChoice = useSettingsStore(s => s.billingPlanChoice);
+  useEffect(() => {
+    if (!billingPlanChoice) return;
+    setChosenPlanId(billingPlanChoice);
+    useSettingsStore.getState().chooseBillingPlan(null);
+  }, [billingPlanChoice]);
+  const lifecycleMessages = useSettingsStore(s => s.lifecycleMessages);
+  const setLifecycleMessages = useSettingsStore(s => s.setLifecycleMessages);
   const [checkoutError, setCheckoutError] = useState(null);
   // emailError removed — dropdown prevents invalid input
   const [replacedNotice, setReplacedNotice] = useState(null);
@@ -173,7 +200,20 @@ export function BillingSettings({ onNavigate }) {
   const [pricing, setPricing] = useState(null); // { currency, currencySource, plans: [...] }
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingError, setPricingError] = useState(null);
-  const [signInNotice, setSignInNotice] = useState(null); // why the last sign-in granted nothing
+  // Why the last sign-in granted nothing; on open, that a 2.25.0 address sign-in needs the code.
+  const [signInNotice, setSignInNotice] = useState(() => (
+    useSettingsStore.getState().billingCodeSignInNeeded ? t('settings.billing.codeSignInNeeded') : null
+  ));
+  // Email-code sign-in: the address the code went to (null = no code asked for yet).
+  const [codeFor, setCodeFor] = useState(null);
+  // The first live request for this address (its mail counts too) and the latest (the watch
+  // runs 10 minutes from it). Only mail sent after the first is read for the code.
+  const [codeAsk, setCodeAsk] = useState({ email: null, since: 0, startedAt: 0 });
+  const [code, setCode] = useState('');
+  // The daemon is still looking for the mail (false once its 10 minutes ran out or it stopped).
+  const [codeLookingFor, setCodeLookingFor] = useState(false);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeError, setCodeError] = useState(null);
 
   const inflightRef = useRef(false);
   const refreshPromiseRef = useRef(null);
@@ -245,13 +285,15 @@ export function BillingSettings({ onNavigate }) {
   // ── Billing API helpers ─────────────────────────────────────────────────────
 
   // Shared request logic — used by both sign-in and refresh paths
-  const billingRequest = useCallback(async ({ email, customerId, manual = false }) => {
+  // `fresh`: a sign-in with a customer id a code just proved. The code is spent, so no
+  // cooldown or refresh already on its way may swallow it.
+  const billingRequest = useCallback(async ({ email, customerId, manual = false, fresh = false }) => {
     if (!email && !customerId) return;
 
     const cooldown = manual ? MANUAL_REFRESH_COOLDOWN : AUTO_REFRESH_COOLDOWN;
-    if (Date.now() - lastRefreshRef.current < cooldown) return;
-    if (isBillingRateLimited()) return;
-    if (inflightRef.current && refreshPromiseRef.current) return refreshPromiseRef.current;
+    if (!fresh && Date.now() - lastRefreshRef.current < cooldown) return;
+    if (!fresh && isBillingRateLimited()) return;
+    if (!fresh && inflightRef.current && refreshPromiseRef.current) return refreshPromiseRef.current;
 
     inflightRef.current = true;
     setSyncing(true);
@@ -305,10 +347,11 @@ export function BillingSettings({ onNavigate }) {
     return promise;
   }, [setBillingProfile, setBillingEmail]);
 
-  // Sign in: email-only lookup, NO customerId — prevents stale identity reuse
-  const signInWithEmail = useCallback(async (email) => {
+  // Sign in: the customer id the mailed code proved, never the address alone (anyone can type
+  // an address).
+  const signInWithEmail = useCallback(async (email, customerId) => {
     setSignInNotice(null);
-    const result = await billingRequest({ email, customerId: undefined, manual: true });
+    const result = await billingRequest({ email, customerId, manual: true, fresh: !!customerId });
     if (!result) return; // network/rate-limit paths surface via syncError / rateLimitMsg
 
     setBillingProfile(result);
@@ -332,7 +375,14 @@ export function BillingSettings({ onNavigate }) {
   const refreshSignedIn = useCallback(async ({ manual = false } = {}) => {
     const cid = billingProfile?.customerId;
     const email = billingEmail;
-    if (!cid && !email) return;
+    // A 2.25.0 address sign-in has no customer id: it refreshes through its device seat.
+    if (!cid) {
+      if (!billingProfile?.hasSubscription || !email) return;
+      if (Date.now() - lastRefreshRef.current < (manual ? MANUAL_REFRESH_COOLDOWN : AUTO_REFRESH_COOLDOWN)) return;
+      lastRefreshRef.current = Date.now();
+      await refreshAddressSignIn();
+      return;
+    }
 
     const previous = billingProfile;
     const result = await billingRequest({ email, customerId: cid, manual });
@@ -385,28 +435,102 @@ export function BillingSettings({ onNavigate }) {
     return () => obs.disconnect();
   }, []);
 
-  const handleSignIn = () => {
-    const email = (selectedEmail || '').trim().toLowerCase();
-    if (!email) return;
-    signInWithEmail(email);
+  const handleSignIn = async (address = selectedEmail) => {
+    const email = (address || '').trim().toLowerCase();
+    if (!email || codeBusy) return;
+    setCodeBusy(true);
+    setCodeError(null);
+    setSignInNotice(null);
+    const startedAt = Date.now();
+    try {
+      await signinStart(email, getLocale());
+      const ask = {
+        email, startedAt,
+        since: codeAsk.email === email && startedAt - codeAsk.since < CODE_LIFETIME ? codeAsk.since : startedAt,
+      };
+      setCodeAsk(ask);
+      setCodeFor(email);
+      setCode('');
+      // The daemon looks for the mail from here on, also once this window is gone.
+      setCodeLookingFor(true);
+      void startSigninWatch(ask);
+    } catch (e) {
+      setCodeError(e instanceof BillingRateLimitError
+        ? t('settings.billing.tooManyCodes', { minutes: Math.max(1, Math.ceil(e.retryAfterMs / 60000)) })
+        : (e.message || t('errors.billingUnreachable')));
+    } finally {
+      setCodeBusy(false);
+    }
   };
+
+  const verifyCode = async (email, typed) => {
+    setCodeBusy(true);
+    setCodeError(null);
+    try {
+      const cid = await signinVerify(email, typed.trim());
+      setCodeFor(null);
+      setCode('');
+      void stopSigninWatch();
+      await signInWithEmail(email, cid);
+    } catch (e) {
+      setCodeError(e.code === 'code_expired' ? t('settings.billing.codeExpired')
+        : e.code === 'code_wrong' ? t('settings.billing.codeWrong')
+        : (e.message || t('errors.billingUnreachable')));
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+  const verifyRef = useRef(verifyCode);
+  verifyRef.current = verifyCode;
+
+  const handleVerifyCode = async () => {
+    if (!codeFor || codeBusy) return;
+    await verifyCode(codeFor, code);
+  };
+
+  // While a code is on its way the daemon looks for it in Inbox and Spam (signinCodeWatch);
+  // the moment it is found, this window takes it (once, across windows) and signs in.
+  const codeForRef = useRef(codeFor);
+  codeForRef.current = codeFor;
+  const takeCode = useCallback(async (email) => {
+    const found = await claimSigninCode(email);
+    if (!found) return;
+    setCode(found);
+    await verifyRef.current(email, found);
+  }, []);
+  useEffect(() => onSigninWatch(({ email, state } = {}) => {
+    if (!email || email !== codeForRef.current) return;
+    if (state === 'found') void takeCode(email);
+    // Out of time, or stopped from another window: the code can still be typed or asked again.
+    if (state === 'expired' || state === 'stopped') setCodeLookingFor(false);
+  }), [takeCode]);
+  // A watch started in another window, or before Settings last closed, carries on here.
+  useEffect(() => {
+    let gone = false;
+    void signinWatchStatus().then(watch => {
+      if (gone || !watch?.email || !(watch.active || watch.found) || codeForRef.current) return;
+      setCodeAsk({ email: watch.email, since: watch.since, startedAt: watch.startedAt });
+      setCodeFor(watch.email);
+      setCodeLookingFor(!!watch.active);
+      codeForRef.current = watch.email;
+      if (watch.found) void takeCode(watch.email);
+    });
+    return () => { gone = true; };
+  }, [takeCode]);
 
   const handleCheckout = async (planId) => {
     setCheckoutError(null);
-    const email = selectedEmail.trim().toLowerCase();
-    if (!email) { setCheckoutError('Select an account email first.'); return; }
     setCheckoutLoading(planId);
-    try {
-      setBillingEmail(email);
-      const { url, customerId: newCustomerId } = await createCheckoutSession(email, { planId });
-      if (newCustomerId) setBillingProfile({ ...billingProfile, customerId: newCustomerId, customerEmail: email });
-      try { await openInBrowser(url); } catch (browserErr) { setCheckoutError(browserErr.message); }
-    } catch (e) {
-      setCheckoutError(e.message || 'Could not start checkout.');
-    } finally { setCheckoutLoading(null); }
+    const result = await startCheckout({ email: selectedEmail, planId });
+    if (!result.ok) setCheckoutError(result.error);
+    setCheckoutLoading(null);
   };
 
+  // Manage Subscription is where a trial or plan gets cancelled: ask first
+  // whether something is wrong that we could fix.
+  const [showIssues, setShowIssues] = useState(false);
   const handleManageBilling = async () => {
+    setShowIssues(false);
     try {
       const { url } = await createPortalSession(customerId, billingEmail);
       await openInBrowser(url);
@@ -430,8 +554,11 @@ export function BillingSettings({ onNavigate }) {
       warning = 'Could not release the device seat. This device may still count toward your device limit until the subscription syncs.';
     }
     // Always clear local state regardless of server call success
+    void stopSigninWatch();
+    setCodeFor(null);
+    setCode('');
     useSettingsStore.getState().clearBillingProfile();
-    setSelectedEmail(accountEmails[0] || '');
+    setSelectedEmail(suggestedEmail());
     setSyncError(null);
     setSignInNotice(null);
     setLogoutLoading(false);
@@ -454,6 +581,7 @@ export function BillingSettings({ onNavigate }) {
   };
 
   return (
+    <DesktopViewEnv>
     <SettingsPageLayout ref={rootRef}>
       {/* Transient warning banners — cleared immediately on next successful refresh */}
       {rateLimitMsg && (
@@ -469,13 +597,7 @@ export function BillingSettings({ onNavigate }) {
       )}
 
       {/* Current Plan */}
-      <div className="settings-section">
-        <div className="flex items-center gap-3 mb-4">
-          <div className={`w-10 h-10 rounded-full flex items-center justify-center ${isPremium ? 'bg-mail-accent-tint' : 'bg-mail-accent/10'}`}>
-            {isPremium ? <CheckCircle2 size={20} className="text-mail-accent-text" /> : <CreditCard size={20} className="text-mail-accent-text" />}
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-mail-text">{statusLabel}</h3>
+      <BillingPlanView isPremium={isPremium} statusLabel={statusLabel} lines={<>
             {billingProfile?.status === 'trialing' && billingProfile?.currentPeriodEnd && (
               <p className="text-xs text-mail-accent-text">
                 {t('settings.billing.freeTrialEndsYearlyBilling', { date: formatDate(billingProfile.currentPeriodEnd) })}
@@ -491,9 +613,7 @@ export function BillingSettings({ onNavigate }) {
             {billingProfile?.status === 'past_due' && (
               <p className="text-xs text-mail-warning">{t('settings.billing.paymentPastDuePleaseUpdate')}</p>
             )}
-          </div>
-        </div>
-
+      </>}>
         {isSignedIn ? (
           /* Signed in: locked email + refresh + sign out */
           <div>
@@ -523,22 +643,45 @@ export function BillingSettings({ onNavigate }) {
         ) : (
           /* Signed out: account dropdown + sign in */
           <div className="flex gap-2">
-            <select aria-label={t('account.emailAddress')}
-              value={selectedEmail}
-              onChange={e => { setSelectedEmail(e.target.value); setSignInNotice(null); }}
-              className="flex-1 min-w-0 px-3 py-2 text-sm bg-mail-bg border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent"
-            >
-              {accountEmails.map(email => (
-                <option key={email} value={email}>{pa(email, 'email')}</option>
-              ))}
-            </select>
-            <button onClick={handleSignIn} disabled={signInDisabled}
+            {/* Like the compose From picker: each account's aliases indent under it. */}
+            <div className="flex-1 min-w-0">
+              <EmailSelector testId="billing-email" ariaLabel={t('account.emailAddress')}
+                value={accountEmails.find(e => e.toLowerCase() === selectedEmail.toLowerCase()) ?? selectedEmail}
+                sections={emailRows}
+                onChange={email => { setSelectedEmail(email); setSignInNotice(null); }} />
+            </div>
+            <button onClick={() => handleSignIn()} disabled={signInDisabled || codeBusy || !!codeFor}
               className="min-w-[140px] px-4 py-2 text-sm font-medium bg-mail-accent-fill text-white rounded-lg hover:bg-mail-accent/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
-              {syncing ? <Loader size={14} className="animate-spin" /> : <CreditCard size={14} />}
+              {syncing || (codeBusy && !codeFor) ? <Loader size={14} className="animate-spin" /> : <CreditCard size={14} />}
               <span>{signInLabel}</span>
             </button>
           </div>
         )}
+        {codeFor && (!isSignedIn || !customerId) && (
+          <form className="mt-3 space-y-2" data-testid="billing-code-form"
+            onSubmit={e => { e.preventDefault(); handleVerifyCode(); }}>
+            <p className="text-xs text-mail-text-muted">{t('settings.billing.codeSent', { email: pa(codeFor, 'email') })}</p>
+            {codeLookingFor && <p className="text-xs text-mail-text-muted">{t('settings.billing.codeLooking')}</p>}
+            <div className="flex gap-2">
+              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={12}
+                aria-label={t('settings.billing.code')} placeholder={t('settings.billing.code')}
+                value={code} onChange={e => setCode(e.target.value)} autoFocus
+                className="flex-1 min-w-0 px-3 py-2 text-sm bg-mail-bg border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent" />
+              <button type="submit" disabled={codeBusy || !code.trim()}
+                className="min-w-[140px] px-4 py-2 text-sm font-medium bg-mail-accent-fill text-white rounded-lg hover:bg-mail-accent/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
+                {codeBusy ? <Loader size={14} className="animate-spin" /> : null}
+                <span>{t('settings.billing.verifyCode')}</span>
+              </button>
+            </div>
+            <div className="flex gap-3">
+              <button type="button" disabled={codeBusy} onClick={() => { const to = codeFor; setCodeFor(null); handleSignIn(to); }}
+                className="text-xs text-mail-accent hover:underline disabled:opacity-50">{t('settings.billing.newCode')}</button>
+              <button type="button" disabled={codeBusy} onClick={() => { setCodeFor(null); setCode(''); setCodeError(null); void stopSigninWatch(); }}
+                className="text-xs text-mail-text-muted hover:underline disabled:opacity-50">{t('common.cancel')}</button>
+            </div>
+          </form>
+        )}
+        {codeError && !isSignedIn && <p className="text-xs text-mail-danger mt-2" role="alert">{codeError}</p>}
         {signInNotice && !isSignedIn && (
           <div className="mt-3 p-3 rounded-lg bg-mail-warning-tint border border-mail-warning/20">
             <p className="text-xs font-medium text-mail-warning">{signInNotice}</p>
@@ -547,7 +690,7 @@ export function BillingSettings({ onNavigate }) {
         )}
         {syncError && <p className="text-xs text-mail-danger mt-2">{syncError}</p>}
         {billingLastChecked && isSignedIn && <p className="text-xs text-mail-text-muted mt-1">{t('settings.billing.lastSynced', { time: formatTime(billingLastChecked) })}</p>}
-      </div>
+      </BillingPlanView>
 
       <PremiumFeatureList isPremium={isPremium} onNavigate={onNavigate} />
 
@@ -583,8 +726,8 @@ export function BillingSettings({ onNavigate }) {
           plan surface below is non-MAS only. Existing subscribers still sign in
           above and keep premium. */}
       {!IS_APPSTORE_BUILD && !isPremium && pricing?.plans && (() => {
-        const monthlyPlan = pricing.plans.find(p => p.interval === 'month');
-        const yearlyPlan = pricing.plans.find(p => p.interval === 'year');
+        const planId = pricing.plans.some(p => p.planId === chosenPlanId) ? chosenPlanId : defaultPlanId(pricing.plans);
+        const chosenPlan = pricing.plans.find(p => p.planId === planId);
         const mode = pricing.pricingMode;
         const showCurrencyHint = mode === 'fallback' || mode === 'adaptive';
         const hintText = mode === 'adaptive'
@@ -597,45 +740,13 @@ export function BillingSettings({ onNavigate }) {
             {showCurrencyHint && hintText && (
               <p className="text-xs text-mail-text-muted">{hintText}</p>
             )}
-            <div className="grid grid-cols-2 gap-4">
-              {monthlyPlan && (
-                <div className="settings-section flex flex-col">
-                  <h4 className="text-sm font-semibold text-mail-text mb-1">{t('settings.billing.monthly')}</h4>
-                  <div className="text-2xl font-bold text-mail-text mb-1">{monthlyPlan.formattedAmount}<span className="text-sm font-normal text-mail-text-muted">/mo</span></div>
-                  <p className="text-xs text-mail-text-muted mb-4 flex-1">{t('settings.billing.cancelAnytime')}</p>
-                  <button onClick={() => handleCheckout(monthlyPlan.planId)} disabled={checkoutLoading || !selectedEmail}
-                    className="w-full py-2 text-sm font-semibold bg-mail-accent-fill text-white rounded-lg hover:bg-mail-accent-hover transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
-                    {checkoutLoading === 'monthly' ? <Loader size={14} className="animate-spin" /> : <ExternalLink size={14} />}
-                    {t('common.upgrade')}
-                  </button>
-                </div>
-              )}
-              {yearlyPlan && (
-                <div className="bg-mail-surface border-2 border-mail-accent rounded-xl p-5 flex flex-col relative">
-                  {yearlyPlan.trialEligible && yearlyPlan.trialDays ? (
-                    <span className="absolute -top-2.5 right-4 px-2 py-0.5 text-xs font-bold uppercase bg-mail-accent-fill text-white rounded-full">
-                      {yearlyPlan.trialDays}-day free trial
-                    </span>
-                  ) : yearlyPlan.savingsPercent > 0 ? (
-                    <span className="absolute -top-2.5 right-4 px-2 py-0.5 text-xs font-bold uppercase bg-mail-accent-fill text-white rounded-full">
-                      {t('settings.billing.savePercent', { percent: yearlyPlan.savingsPercent })}
-                    </span>
-                  ) : null}
-                  <h4 className="text-sm font-semibold text-mail-text mb-1">{t('settings.billing.yearly')}</h4>
-                  <div className="text-2xl font-bold text-mail-text mb-1">{yearlyPlan.formattedAmount}<span className="text-sm font-normal text-mail-text-muted">/yr</span></div>
-                  <p className="text-xs text-mail-text-muted mb-4 flex-1">
-                    {yearlyPlan.trialEligible && yearlyPlan.trialDays
-                      ? t('settings.billing.daysFreeThenMonth', { yearlyPlan: yearlyPlan.trialDays, yearlyPlan2: yearlyPlan.monthlyEquivalent })
-                      : `~${yearlyPlan.monthlyEquivalent}/month`}
-                  </p>
-                  <button onClick={() => handleCheckout(yearlyPlan.planId)} disabled={checkoutLoading || !selectedEmail}
-                    className="w-full py-2 text-sm font-semibold bg-mail-accent-fill text-white rounded-lg hover:bg-mail-accent-hover transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
-                    {checkoutLoading === 'yearly' ? <Loader size={14} className="animate-spin" /> : <ExternalLink size={14} />}
-                    {yearlyPlan.trialEligible && yearlyPlan.trialDays ? t('settings.billing.startFreeTrial') : t('common.upgrade')}
-                  </button>
-                </div>
-              )}
-            </div>
+            <PlanPicker plans={pricing.plans} selectedId={planId} onSelect={setChosenPlanId} name="billing-plan" label={t('onboarding.ctaPlans')} />
+            <button onClick={() => handleCheckout(planId)} disabled={!!checkoutLoading || !selectedEmail || !chosenPlan}
+              data-testid="billing-checkout"
+              className="w-full py-2.5 text-sm font-semibold bg-mail-accent-fill text-white rounded-lg hover:bg-mail-accent-hover transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
+              {checkoutLoading ? <Loader size={14} className="animate-spin" /> : <ExternalLink size={14} />}
+              {planCtaLabel(chosenPlan)}
+            </button>
           </>
         );
       })()}
@@ -690,61 +801,45 @@ export function BillingSettings({ onNavigate }) {
       {/* Manage Billing — the Stripe portal can change or restart a plan, which
           makes it a purchase mechanism App Review will not accept in-app. */}
       {!IS_APPSTORE_BUILD && billingProfile?.hasSubscription && customerId && (
-        <button onClick={handleManageBilling}
-          className="w-full py-2.5 text-sm font-medium bg-mail-surface border border-mail-border rounded-lg hover:bg-mail-surface-hover transition-colors flex items-center justify-center gap-2 text-mail-text">
-          <ExternalLink size={14} />
-          {t('settings.billing.manageSubscription')}
-        </button>
+        <ManageSubscriptionButton onClick={() => setShowIssues(true)} />
+      )}
+      {/* Signed in by address on 2.25.0: Premium works, but the plan and the device list need
+          the Stripe id, which only the emailed code gives. */}
+      {!IS_APPSTORE_BUILD && isSignedIn && !customerId && !codeFor && (
+        <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-mail-border">
+          <p className="text-xs text-mail-text-muted">{t('settings.billing.manageNeedsCode')}</p>
+          <button type="button" onClick={() => handleSignIn(billingEmail)} disabled={codeBusy}
+            className="shrink-0 px-3 py-1.5 text-xs font-medium text-mail-accent-text border border-mail-accent/40 rounded-lg hover:bg-mail-accent/10 transition-colors disabled:opacity-50">
+            {t('settings.billing.emailMeCode')}
+          </button>
+        </div>
       )}
 
       {/* Active Devices */}
       {isPremium && activeClients.length > 0 && (
-        <div className="settings-section">
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-semibold text-mail-text flex items-center gap-2">
-              <Monitor size={16} /> {t('settings.billing.devices')}
-            </h4>
-            <span className="text-xs text-mail-text-muted">{activeClientCount} / {clientLimit}</span>
-          </div>
+        <BillingDevicesView count={activeClientCount} limit={clientLimit} notice={replacedNotice}
+          removingKey={removingClientId} onRemove={handleRemoveClient}
+          devices={activeClients.map(client => ({
+            key: client.clientId,
+            current: client.clientId === currentClientId,
+            phone: client.platform === 'ios' || client.platform === 'android',
+            name: client.clientName || client.platform || t('settings.billing.unknownDevice'),
+            detail: `${[client.platform, client.appVersion && `v${client.appVersion}`].filter(Boolean).join(' · ')}${client.lastSeenAt ? ` · ${timeAgo(client.lastSeenAt)}` : ''}`,
+          }))} />
+      )}
 
-          <div className="w-full h-1.5 bg-mail-border rounded-full mb-3">
-            <div className={`h-full rounded-full transition-all ${activeClientCount >= clientLimit ? 'bg-mail-warning' : 'bg-mail-accent'}`}
-              style={{ width: `${Math.min(100, (activeClientCount / clientLimit) * 100)}%` }} />
-          </div>
-
-          {replacedNotice && <p className="text-xs text-mail-warning mb-3">{replacedNotice}</p>}
-
-          <div className="space-y-2">
-            {activeClients.map(client => {
-              const isCurrent = client.clientId === currentClientId;
-              return (
-                <div key={client.clientId} className={`flex items-center justify-between px-3 py-2 rounded-lg ${isCurrent ? 'bg-mail-accent/5 border border-mail-accent/20' : 'bg-mail-bg'}`}>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Monitor size={14} className={isCurrent ? 'text-mail-accent-text flex-shrink-0' : 'text-mail-text-muted flex-shrink-0'} />
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-mail-text truncate">
-                        {client.clientName || client.platform || t('settings.billing.unknownDevice')}
-                        {isCurrent && <span className="ml-1.5 text-xs text-mail-accent-text font-semibold">{t('settings.billing.thisDeviceParen')}</span>}
-                      </p>
-                      <p className="text-xs text-mail-text-muted">
-                        {[client.platform, client.appVersion && `v${client.appVersion}`].filter(Boolean).join(' · ')}
-                        {client.lastSeenAt && ` · ${timeAgo(client.lastSeenAt)}`}
-                      </p>
-                    </div>
-                  </div>
-                  {!isCurrent && (
-                    <button onClick={() => handleRemoveClient(client.clientId)}
-                      disabled={removingClientId === client.clientId}
-                      className="p-1 text-mail-text-muted hover:text-mail-danger rounded transition-colors flex-shrink-0"
-                      title={t('settings.billing.removeDevice')}>
-                      {removingClientId === client.clientId ? <Loader size={12} className="animate-spin" /> : <X size={12} />}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+      {/* The notes MailVault writes into the inbox about Premium. Not in the App
+          Store build, which never sells outside the App Store. */}
+      {!IS_APPSTORE_BUILD && (
+        <label className="settings-section flex items-start gap-3 cursor-pointer" data-testid="billing-lifecycle-toggle">
+          <input type="checkbox" className="custom-checkbox mt-0.5"
+            checked={lifecycleMessages !== false}
+            onChange={(e) => setLifecycleMessages(e.target.checked)} />
+          <span>
+            <span className="block text-sm font-semibold text-mail-text">{t('lifecycle.setting.label')}</span>
+            <span className="block text-xs text-mail-text-muted">{t('lifecycle.setting.hint')}</span>
+          </span>
+        </label>
       )}
 
       {/* Feature Comparison */}
@@ -780,6 +875,14 @@ export function BillingSettings({ onNavigate }) {
         </div>
       </div>
 
+      {showIssues && (
+        <BillingIssuesDialog
+          onClose={() => setShowIssues(false)}
+          onContinue={handleManageBilling}
+          onReportBug={onReportBug}
+        />
+      )}
+
       {/* Premium sign-out confirmation */}
       <ConfirmDialog
         isOpen={showLogoutConfirm}
@@ -801,5 +904,6 @@ export function BillingSettings({ onNavigate }) {
         />
       )}
     </SettingsPageLayout>
+    </DesktopViewEnv>
   );
 }

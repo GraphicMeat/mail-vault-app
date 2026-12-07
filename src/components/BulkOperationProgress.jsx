@@ -4,7 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   HardDrive, Trash2, Check, AlertCircle, Minimize2, Maximize2, X, Shield
 } from 'lucide-react';
-import { t as tr, t, useT   } from '../i18n/index.js';
+import { t as tr, t, tErr, useT   } from '../i18n/index.js';
+import { DockSlot } from './ui/ToastDock';
 import { formatCount } from '../utils/formatCount';
 
 export const PHASE_LABELS = () => ({
@@ -44,7 +45,7 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
   const isComplete = status === 'complete';
   const isCancelled = status === 'cancelled';
   const isError = status === 'error';
-  const isActive = ['archiving', 'verifying', 'backingUp', 'deleting'].includes(status);
+  const isActive = ['starting', 'archiving', 'verifying', 'backingUp', 'deleting', 'cancelling'].includes(status);
   const isDone = isComplete || isCancelled || isError;
 
   // Auto-dismiss after 4s on success
@@ -89,10 +90,11 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
   // Minimized view
   if (minimized && isActive) {
     return (
+      <DockSlot position="bottom-right">
       <motion.div
         initial={{ y: 100, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        className="fixed bottom-4 right-4 z-50"
+        className="pointer-events-auto"
       >
         {liveRegion}
         <button
@@ -105,17 +107,18 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
           <Maximize2 size={12} className="text-mail-text-muted" />
         </button>
       </motion.div>
+      </DockSlot>
     );
   }
 
   return (
     <AnimatePresence>
+      <DockSlot position="bottom-right" key="bulk-op-progress">
       <motion.div
-        key="bulk-op-progress"
         initial={{ y: 100, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 100, opacity: 0 }}
-        className="fixed bottom-4 right-4 z-50"
+        className="pointer-events-auto"
       >
         {liveRegion}
         <div className={`bg-mail-surface border rounded-xl overflow-hidden min-w-[320px]
@@ -171,6 +174,7 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
                     <Minimize2 size={14} className="text-mail-text-muted" />
                   </Button>
                   <Button variant="ghost" size="xs" className="hover:bg-mail-border hover:text-mail-danger"
+                    disabled={status === 'starting' || status === 'cancelling'}
                     onClick={() => setShowCancelConfirm(true)}
                   >
                     {t('common.cancel')}
@@ -228,14 +232,15 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
               />
             </div>
 
-            {errors > 0 && (
+            {(errors > 0 || (isError && operation?.lastError)) && (
               <div className="mt-2 text-xs text-mail-danger">
-                {operation?.lastError || `${errors} email(s) failed`}
+                {operation?.lastError ? tErr(operation.lastError) : `${errors} email(s) failed`}
               </div>
             )}
           </div>
         </div>
       </motion.div>
+      </DockSlot>
     </AnimatePresence>
   );
 }

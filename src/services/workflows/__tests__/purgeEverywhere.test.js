@@ -1,670 +1,914 @@
-// Delete Everywhere spans three storage locations — server, vault Maildir and
-// external backup mirror — and the interesting behaviour is which of them a
-// given message actually lives in, plus what happens when the server delete
-// fails. Deleting a local copy of a message still sitting on the server is
-// data loss the user did not ask for; that case is the reason this file exists.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { serverUids } from '../../../stores/slices/serverUids';
-
-if (!globalThis.window) globalThis.window = {};
-globalThis.window.addEventListener = globalThis.window.addEventListener || (() => {});
-globalThis.window.removeEventListener = globalThis.window.removeEventListener || (() => {});
-
-const mockDeleteEmail = vi.fn().mockResolvedValue(undefined);
-const mockMaildirDeleteMany = vi.fn().mockResolvedValue({ removed: 0 });
-const mockBackupPurgeUids = vi.fn().mockResolvedValue({ removed: 0, queued: 0 });
-// Matching non-null values by default so every test that doesn't care about
-// the UIDVALIDITY guard sees a "trusted" mailbox and behaves as before it
-// existed. Tests that DO care override one side to force a mismatch.
-const mockCheckMailboxStatus = vi.fn().mockResolvedValue({ uidValidity: 1 });
-const mockGraphDeleteMessage = vi.fn().mockResolvedValue(undefined);
-
-vi.mock('../../api', () => ({
-  deleteEmail: (...a) => mockDeleteEmail(...a),
-  maildirDeleteMany: (...a) => mockMaildirDeleteMany(...a),
-  backupPurgeUids: (...a) => mockBackupPurgeUids(...a),
-  checkMailboxStatus: (...a) => mockCheckMailboxStatus(...a),
-  appendLocalIndex: (...a) => mockAppendLocalIndex(...a),
-  removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
-  fetchEmailLight: vi.fn(),
-  updateEmailFlags: vi.fn().mockResolvedValue(undefined),
-  moveEmails: vi.fn().mockResolvedValue(undefined),
-  graphDeleteMessage: (...a) => mockGraphDeleteMessage(...a),
-  graphSetRead: vi.fn().mockResolvedValue(undefined),
+// Presentation replacement for decisions now covered by the native42-case oracle.
+import { it, expect, vi, beforeEach } from 'vitest';
+vi.mock('../../rowVerdicts', async (original) => ({
+  ...(await original()),
+  annotateRowAlerts: (rows) => rows,
 }));
-
-// The vault index read/write pair `stampVaultEntry` uses. Mocked here so a
-// stamp on this path would be a visible call rather than a TypeError the
-// helper's own catch swallows.
-const mockGetLocalIndexEntry = vi.fn().mockResolvedValue({ uid: 1, flags: ['archived'], source: 'local' });
-const mockAppendLocalIndex = vi.fn().mockResolvedValue(undefined);
-
-const mockGetLocalIndexProvenance = vi.fn().mockResolvedValue(new Map());
-const mockGetEmailHeadersMeta = vi.fn().mockResolvedValue({ uidValidity: 1 });
-const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
-
-vi.mock('../../db', () => ({
-  initDB: vi.fn().mockResolvedValue(undefined),
-  getVaultUidSets: vi.fn().mockResolvedValue({ saved: new Set(), archived: new Set() }),
-  getLocalEmails: vi.fn().mockResolvedValue([]),
-  readLocalEmailIndex: vi.fn().mockResolvedValue(null),
-  getLocalIndexProvenance: (...a) => mockGetLocalIndexProvenance(...a),
-  getLocalIndexEntry: (...a) => mockGetLocalIndexEntry(...a),
-  deleteLocalEmail: vi.fn().mockResolvedValue(undefined),
-  getEmailHeadersPartial: vi.fn().mockResolvedValue({ emails: [], totalEmails: 0 }),
-  getEmailHeadersMeta: (...a) => mockGetEmailHeadersMeta(...a),
-  getCachedMailboxEntry: vi.fn().mockResolvedValue(null),
-  saveEmailHeaders: (...a) => mockSaveEmailHeaders(...a),
-  getAccounts: vi.fn().mockResolvedValue([]),
+const native = vi.hoisted(() => ({ start: vi.fn() }));
+vi.mock('../../BulkOperationManager.js', async (original) => ({
+  ...(await original()),
+  bulkOperationManager: { start: (...a) => native.start(...a) },
 }));
-
-vi.mock('../../authUtils', () => ({
-  ensureFreshToken: (a) => Promise.resolve(a),
-  hasValidCredentials: () => true,
-  resolveServerAccount: (id, account) => Promise.resolve({ ok: true, account }),
-}));
-
-const mockIsGraphAccount = vi.fn().mockReturnValue(false);
-const mockGetGraphMessageId = vi.fn().mockReturnValue(null);
-
-vi.mock('../../graphConfig', () => ({
-  isGraphAccount: (...a) => mockIsGraphAccount(...a),
-  graphMessageToEmail: (m) => m,
-}));
-
-// getGraphMessageId is imported from cacheManager, not graphConfig.
-vi.mock('../../cacheManager', () => ({
-  getGraphMessageId: (...a) => mockGetGraphMessageId(...a),
-  resolveGraphMessageId: async (acct, mb, uid, opts) => opts?.row?._graphId || mockGetGraphMessageId(acct, mb, uid),
-}));
-
-vi.mock('../../safeStorage', () => ({
-  safeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-}));
-
-vi.mock('../../../stores/settingsStore', () => ({
-  useSettingsStore: {
-    getState: () => ({
-      cacheLimitMB: 128,
-      hiddenAccounts: {},
-      getLastMailbox: () => 'INBOX',
-      emailListStyle: 'default',
-      linkAlerts: {},
-      linkSafetyEnabled: false,
-      setUnreadForAccount: () => {},
-    }),
+import {
+  ACCOUNT,
+  prime,
+  serverMsg,
+  useMailStore,
+  purgeEverywhere,
+  purgeEverywhereReporting,
+  bulkDeleteFromServer,
+  replayPurge,
+  hideQueuedDeletes,
+  showQueuedRows,
+  mockQueueOp,
+  mockClearOps,
+  mockNoteOpFailure,
+  mockReadOps,
+  mockDeleteQueueSubmit,
+  mockGraphDeleteMessage,
+  mockMaildirDeleteMany,
+  mockBackupPurgeUids,
+  mockSaveEmailHeaders,
+  mockRemoveSearchResults,
+  mockGetEmailHeadersMeta,
+  setDeleteUndo,
+  mockRestoreMessages,
+  mockSearch,
+} from './purgeEverywhereHarness';
+import { captureBulkScope } from '../../bulkSelection.js';
+import { captureSelectionSnapshot } from '../../headerIdentity.js';
+import '../bindStoreActions';
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX.Spam') => `${ACCOUNT.id}:${mailbox}:${uid}`;
+const row = (uid) => ({
+  ...serverMsg(uid),
+  _nativeIdentity: {
+    accountId: ACCOUNT.id,
+    mailbox: 'INBOX.Spam',
+    uidValidity: 1,
+    originHash: 'A',
   },
-}));
-
-// The open search results — a purge has to reach them too.
-const mockRemoveSearchResults = vi.fn();
-vi.mock('../../../stores/searchStore', () => ({
-  useSearchStore: {
-    getState: () => ({ searchActive: true, removeSearchResults: (...a) => mockRemoveSearchResults(...a) }),
-  },
-}));
-
-const { useMailStore } = await import('../../../stores/mailStore');
-const { purgeEverywhere } = await import('../messageMutations');
-
-// 36-char UUID: db/emails.js parses `accountId-mailbox-uid` with a fixed-width
-// prefix and silently no-ops on anything shorter.
-const ACCOUNT = { id: '11111111-1111-4111-8111-111111111111', email: 'me@mock.test' };
-
-function prime({ emails, archived = [], localOnly = [], serverUidList, sent = [], provenance }) {
+});
+// The daemon's final word: the message it found is not the one selected.
+const refused = (hint) => ({
+  accountId: hint.accountId,
+  mailbox: hint.mailbox,
+  uid: hint.uid,
+  proof: null,
+  refused: true,
+  skipped: false,
+  server: 'pending',
+  local: 'pending',
+  mirror: 'pending',
+  lastError: 'errors.bulkIdentityChanged',
+});
+function outcome(scope, fail = false) {
+  return {
+    status: 'complete',
+    result: {
+      deleted: fail ? 0 : scope.keys.length,
+      failed: fail ? scope.keys.length : 0,
+      queuedBackup: 0,
+      needsResync: 0,
+    },
+    outcomes: scope.targetHints.map((hint) => ({
+      hint,
+      target: fail
+        ? refused(hint)
+        : {
+            ...refused(hint),
+            refused: false,
+            proof: { kind: 'server' },
+            server: 'complete',
+            local: 'complete',
+          },
+    })),
+  };
+}
+beforeEach(() => {
+  native.start
+    .mockReset()
+    .mockImplementation(async ({ scope }) => outcome(scope));
+  prime({ emails: [row(1), row(2)] });
   useMailStore.setState({
-    accounts: [ACCOUNT],
-    activeAccountId: ACCOUNT.id,
-    activeMailbox: 'INBOX.Spam',
-    viewMode: 'all',
-    emails,
-    sentEmails: sent,
-    // Rows still on the server live in `emails`. A row purged from the server
-    // but still archived locally lives only in `localEmails` — the real
-    // production placement for the "local-only" case, and where
-    // updateSortedEmails() derives `source: 'local-only'` for it.
-    localEmails: localOnly,
-    savedEmailIds: new Set(),
-    archivedEmailIds: new Set(archived),
-    serverUids: serverUids(serverUidList !== undefined ? serverUidList : emails.filter(e => e.source !== 'local-only').map(e => e.uid), { complete: false }),
-    deleteTombstones: new Set(),
-    totalEmails: emails.length,
+    selectedEmailSnapshots: new Map(),
     selectedEmailIds: new Set(),
-    selectedEmail: null,
-    selectedEmailId: null,
-    loadEmails: vi.fn(),
-    _sortedEmailsFingerprint: '',
+    error: null,
+    undo: null,
+    mailboxScope: null,
+    localFolders: {},
   });
-  mockGetLocalIndexProvenance.mockResolvedValue(provenance || new Map());
-  useMailStore.getState().updateSortedEmails();
+});
+it('starts once with original hints and leaves all mail decisions native', async () => {
+  const result = await purgeEverywhere([k(1)]);
+  expect(result.deleted).toBe(1);
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(native.start.mock.calls[0][0].scope.targetHints[0]).toMatchObject({
+    uid: 1,
+    messageId: 'm1@mock',
+    nativeIdentity: { originHash: 'A' },
+  });
+  expect(mockDeleteQueueSubmit).not.toHaveBeenCalled();
+  expect(mockGraphDeleteMessage).not.toHaveBeenCalled();
+  expect(mockMaildirDeleteMany).not.toHaveBeenCalled();
+  expect(mockBackupPurgeUids).not.toHaveBeenCalled();
+  expect(mockSaveEmailHeaders).not.toHaveBeenCalled();
+});
+it('restores the exact refused optimistic row and lifts its tombstone', async () => {
+  native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
+  await purgeEverywhere([k(1)]);
+  // A refusal is the daemon's verdict, not a hiccup: no retry, and nothing
+  // stays owed: the journal entry written before the run is cleared.
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(mockClearOps).toHaveBeenCalledWith(expect.objectContaining({ op: 'purge', uids: [1] }));
+  expect(
+    useMailStore
+      .getState()
+      .emails.map((e) => e.uid)
+      .sort()
+  ).toEqual([1, 2]);
+  expect(useMailStore.getState().deleteTombstones.size).toBe(0);
+});
+// A row that outlived the first delete (a ghost the list or the cache put
+// back) is deleted again: the daemon finds the message already gone and answers
+// a skipped, `alreadyGone` target. That is proof the message is gone, so the row
+// stays out of the list instead of being put back as a refused delete.
+it('keeps the row gone when the daemon found the message already deleted', async () => {
+  native.start.mockImplementation(async ({ scope }) => ({
+    status: 'complete',
+    result: { deleted: 1, failed: 0, queuedBackup: 0, needsResync: 0 },
+    outcomes: scope.targetHints.map((hint) => ({
+      hint,
+      target: { ...refused(hint), refused: false, skipped: true, alreadyGone: true },
+    })),
+  }));
+  const result = await purgeEverywhere([k(1)]);
+  expect(result).toEqual({ deleted: 1, failed: 0, queuedBackup: 0, needsResync: 0 });
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+  expect(useMailStore.getState().deleteTombstones.size).toBe(1);
+});
+// A uid the server no longer holds (Gmail's Trash expiry, a delete in another
+// client) comes back from the daemon as already gone: deleted, with no toast.
+it('says nothing about a delete of a message the server no longer held', async () => {
+  native.start.mockImplementation(async ({ scope }) => ({
+    status: 'complete',
+    result: { deleted: 1, failed: 0, queuedBackup: 0, needsResync: 0 },
+    outcomes: scope.targetHints.map((hint) => ({
+      hint,
+      target: { ...refused(hint), refused: false, skipped: true, alreadyGone: true },
+    })),
+  }));
+  await purgeEverywhereReporting([k(1)]);
+  expect(useMailStore.getState().error).toBeNull();
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+});
+// Another message now holds the uid: refused as changed. The toast says so, not
+// that the server failed, and not that a resync would help.
+it('reports a refused-as-changed target as changed on the server, not a server failure', async () => {
+  native.start.mockImplementation(async ({ scope }) => ({
+    status: 'complete',
+    result: { deleted: 0, failed: 1, queuedBackup: 0, needsResync: 1 },
+    outcomes: scope.targetHints.map((hint) => ({ hint, target: { ...refused(hint), needsResync: true } })),
+  }));
+  const result = await purgeEverywhereReporting([k(1)]);
+  expect(result).toMatchObject({ deleted: 0, failed: 0, changed: 1, needsResync: 0 });
+  const message = useMailStore.getState().error;
+  expect(message).toContain('1 had changed on the server, so nothing was deleted');
+  expect(message).not.toMatch(/could not be deleted|resync/);
+  expect(useMailStore.getState().emails.map((e) => e.uid).sort()).toEqual([1, 2]);
+});
+it('refreshes and restores conservatively when A outcomes were replaced by B', async () => {
+  native.start.mockResolvedValue({
+    status: 'complete',
+    result: { deleted: 1, failed: 0, queuedBackup: 0, needsResync: 0 },
+    outcomes: [],
+  });
+  await purgeEverywhere([k(1)]);
+  expect(useMailStore.getState().emails.some((e) => e.uid === 1)).toBe(true);
+  expect(useMailStore.getState().loadEmails).toHaveBeenCalled();
+});
+it('does not restore original A over a new original identity under the same key', async () => {
+  native.start.mockImplementation(async ({ scope }) => {
+    useMailStore.setState({
+      emails: [
+        {
+          ...row(1),
+          messageId: 'B',
+          _nativeIdentity: { ...row(1)._nativeIdentity, originHash: 'B' },
+        },
+      ],
+    });
+    return outcome(scope, true);
+  });
+  await purgeEverywhere([k(1)]);
+  expect(useMailStore.getState().emails.map((e) => e.messageId)).toEqual(['B']);
+  expect(useMailStore.getState().deleteTombstones.size).toBe(0);
+});
+it('keeps a fresh tick made during the awaited operation', async () => {
+  native.start.mockImplementation(async ({ scope }) => {
+    useMailStore.getState().toggleEmailSelection(2);
+    return outcome(scope);
+  });
+  await purgeEverywhere([k(1)]);
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(2)]);
+});
+it('preserves offscreen original companions without borrowing a later cache row', async () => {
+  const hint = captureSelectionSnapshot(row(1), ACCOUNT.id, 'INBOX.Spam');
+  useMailStore.setState({
+    emails: [],
+    selectedEmailIds: new Set([k(1)]),
+    selectedEmailSnapshots: new Map([[k(1), hint]]),
+  });
+  await purgeEverywhere([k(1)]);
+  expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([hint]);
+});
+it('freezes clicked proof before any Undo or async preparation', async () => {
+  const scope = captureBulkScope([k(1)], useMailStore.getState(), [row(1)]);
+  useMailStore.setState({ emails: [{ ...row(1), messageId: 'B' }] });
+  await purgeEverywhere([k(1)], { scope });
+  expect(native.start.mock.calls[0][0].scope.targetHints[0].messageId).toBe(
+    'm1@mock'
+  );
+  expect(useMailStore.getState().emails[0].messageId).toBe('B');
+});
+it('does not overwrite another view or cache after a switched account', async () => {
+  native.start.mockImplementation(async ({ scope }) => {
+    useMailStore.setState({
+      activeAccountId: 'B',
+      activeMailbox: 'Sent',
+      emails: [{ uid: 1, messageId: 'B' }],
+      savedEmailIds: new Set([9]),
+      totalEmails: 1,
+    });
+    return outcome(scope, true);
+  });
+  await purgeEverywhere([k(1)]);
+  expect(useMailStore.getState().emails).toMatchObject([
+    { uid: 1, messageId: 'B' },
+  ]);
+  expect([...useMailStore.getState().savedEmailIds]).toEqual([9]);
+  expect(mockSaveEmailHeaders).not.toHaveBeenCalled();
+});
+it('closes the matching reader and prunes exact search scopes', async () => {
+  useMailStore.setState({
+    selectedEmail: row(1),
+    selectedEmailId: k(1),
+    selectedThread: null,
+  });
+  await purgeEverywhere([k(1)]);
+  expect(useMailStore.getState().selectedEmailId).not.toBe(k(1));
+  expect(mockRemoveSearchResults).toHaveBeenCalledWith([
+    `${ACCOUNT.id}|INBOX.Spam|1`,
+  ]);
+});
+it('clears Undo and reports four partial counters as warning, clean success silently', async () => {
+  useMailStore.setState({ undo: { canUndo: true } });
+  await purgeEverywhereReporting([k(1)]);
+  expect(useMailStore.getState().undo).toBeNull();
+  expect(useMailStore.getState().error).toBeNull();
+  // A skipped target (not one refused as changed): the daemon's counters pass through.
+  native.start.mockImplementation(async ({ scope }) => ({
+    ...outcome(scope, true),
+    outcomes: scope.targetHints.map((hint) => ({ hint, target: { ...refused(hint), refused: false, skipped: true, lastError: null } })),
+    result: { deleted: 1, failed: 1, queuedBackup: 2, needsResync: 3 },
+  }));
+  const result = await purgeEverywhereReporting([k(2)]);
+  expect(result).toEqual({
+    deleted: 1,
+    failed: 1,
+    queuedBackup: 2,
+    needsResync: 3,
+  });
+  expect(useMailStore.getState().errorType).toBe('warning');
+  expect(useMailStore.getState().errorTypeFor).toBe(
+    useMailStore.getState().error
+  );
+});
+it('retains Sent and unified same-UID original identities separately', async () => {
+  const inbox = {
+    ...row(1),
+    _accountId: ACCOUNT.id,
+    _mailbox: 'INBOX',
+    _nativeIdentity: { ...row(1)._nativeIdentity, mailbox: 'INBOX' },
+  };
+  const sent = {
+    ...row(1),
+    _accountId: ACCOUNT.id,
+    _mailbox: 'Sent',
+    _fromSentFolder: true,
+    _nativeIdentity: { ...row(1)._nativeIdentity, mailbox: 'Sent' },
+  };
+  useMailStore.setState({
+    activeMailbox: 'UNIFIED',
+    emails: [inbox],
+    sentEmails: [sent],
+  });
+  await purgeEverywhere([`${ACCOUNT.id}:INBOX:1`, `${ACCOUNT.id}:Sent:1`], {
+    rows: [inbox, sent],
+  });
+  expect(
+    native.start.mock.calls[0][0].scope.targetHints.map((h) => h.mailbox)
+  ).toEqual(['INBOX', 'Sent']);
+  expect(native.start).toHaveBeenCalledTimes(1);
+});
+it('keeps an unproved selected target unresolved instead of sampling a visible replacement', async () => {
+  useMailStore.setState({
+    selectedEmailIds: new Set([k(1)]),
+    selectedEmailSnapshots: new Map([[k(1), null]]),
+  });
+  await purgeEverywhere([k(1)]);
+  expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([]);
+  expect(useMailStore.getState().emails.some((e) => e.uid === 1)).toBe(true);
+});
+
+it('waits for Undo rekey and refuses to transplant original proof to the new UID', async () => {
+  prime({ emails: [] });
+  await setDeleteUndo([
+    {
+      account: ACCOUNT,
+      accountId: ACCOUNT.id,
+      mailbox: 'INBOX.Spam',
+      uid: 1,
+      trash: 'Trash',
+      trashUid: 71,
+      messageId: 'm1@mock',
+      row: row(1),
+      view: `${ACCOUNT.id}|INBOX.Spam||INBOX`,
+    },
+  ]);
+  let release;
+  mockRestoreMessages.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      })
+  );
+  const undo = useMailStore.getState().runUndo();
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+  const purge = purgeEverywhere([k(1)], {
+    scope: captureBulkScope([k(1)], useMailStore.getState(), [row(1)]),
+  });
+  expect(native.start).not.toHaveBeenCalled();
+  release({ restored: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1, newUid: 171 }], failed: [] });
+  await undo;
+  await purge;
+  expect(native.start.mock.calls[0][0].scope.keys).toEqual([k(171)]);
+  expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([]);
+});
+it('does not let a successful A tombstone hide a later B under the same tuple', async () => {
+  native.start.mockImplementation(async ({ scope }) => {
+    useMailStore.setState({
+      emails: [
+        {
+          ...row(1),
+          messageId: 'B',
+          _nativeIdentity: { ...row(1)._nativeIdentity, originHash: 'B' },
+        },
+      ],
+    });
+    return outcome(scope);
+  });
+  await purgeEverywhere([k(1)]);
+  expect(useMailStore.getState().emails[0].messageId).toBe('B');
+  expect(useMailStore.getState().deleteTombstones.size).toBe(0);
+});
+
+it('restores a refused exact search row without reviving another search run', async () => {
+  const hit = { ...row(1), _accountId: ACCOUNT.id, _mailbox: 'INBOX.Spam' };
+  mockSearch.searchResults = [hit];
+  mockSearch.searchRowsOutsideIndex = [hit];
+  mockRemoveSearchResults.mockImplementation(() => {
+    mockSearch.searchResults = [];
+    mockSearch.searchRowsOutsideIndex = [];
+    mockSearch.excludedSearchCopies = new Set([`${ACCOUNT.id}|INBOX.Spam|1`]);
+  });
+  native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
+  await purgeEverywhere([k(1)]);
+  expect(mockSearch.searchResults.map((row) => row.uid)).toEqual([1]);
+  expect(mockSearch.excludedSearchCopies.size).toBe(0);
+});
+
+it('never borrows an unrelated non-null B companion after Undo maps A onto its UID', async () => {
+  prime({ emails: [] });
+  await setDeleteUndo([
+    {
+      account: ACCOUNT,
+      accountId: ACCOUNT.id,
+      mailbox: 'INBOX.Spam',
+      uid: 1,
+      trash: 'Trash',
+      trashUid: 71,
+      messageId: 'm1@mock',
+      row: row(1),
+      view: `${ACCOUNT.id}|INBOX.Spam||INBOX`,
+    },
+  ]);
+  let release;
+  mockRestoreMessages.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      })
+  );
+  const undo = useMailStore.getState().runUndo();
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+  const original = captureBulkScope([k(1)], useMailStore.getState(), [row(1)]);
+  const purge = purgeEverywhere([k(1)], { scope: original });
+  const replacement = {
+    ...row(171),
+    messageId: 'B',
+    _nativeIdentity: {
+      ...row(171)._nativeIdentity,
+      uidValidity: 2,
+      originHash: 'B',
+    },
+  };
+  useMailStore.setState({
+    emails: [replacement],
+    selectedEmailIds: new Set([k(171)]),
+    selectedEmailSnapshots: new Map([
+      [k(171), captureSelectionSnapshot(replacement, ACCOUNT.id, 'INBOX.Spam')],
+    ]),
+  });
+  release({ restored: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1, newUid: 171 }], failed: [] });
+  await undo;
+  await purge;
+  expect(native.start.mock.calls[0][0].scope.keys).toEqual([k(171)]);
+  expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([]);
+  expect(
+    useMailStore.getState().emails.some((row) => row.messageId === 'B')
+  ).toBe(true);
+});
+
+it('hides the matching bound original despite its sparse unbound archived duplicate', async () => {
+  prime({
+    emails: [row(1), row(2)],
+    localOnly: [{ uid: 1, flags: ['archived'], source: 'local' }],
+  });
+  native.start.mockImplementation(async ({ scope }) => {
+    expect(useMailStore.getState().emails.some((row) => row.uid === 1)).toBe(
+      false
+    );
+    expect(
+      useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)
+    ).toBe(true);
+    return outcome(scope);
+  });
+  await purgeEverywhere([k(1)]);
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(
+    native.start.mock.calls[0][0].scope.targetHints[0].nativeIdentity.originHash
+  ).toBe('A');
+});
+
+it('keeps known conflicting message identity visible without borrowing it into the request', async () => {
+  const original = captureBulkScope([k(1)], useMailStore.getState(), [row(1)]);
+  const replacement = { ...row(1), messageId: 'B', _nativeIdentity: undefined };
+  useMailStore.setState({ emails: [replacement] });
+  native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
+  await purgeEverywhere([k(1)], { scope: original });
+  expect(useMailStore.getState().emails[0].messageId).toBe('B');
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(native.start.mock.calls[0][0].scope.targetHints[0].messageId).toBe(
+    'm1@mock'
+  );
+});
+
+it.each(['original', 'replacement'])(
+  'reconciles an offscreen UNIFIED selection when its %s arrives during native work',
+  async (arrival) => {
+    const key = `${ACCOUNT.id}:INBOX:7`;
+    const original = {
+      ...row(7),
+      _accountId: ACCOUNT.id,
+      _mailbox: 'INBOX',
+      _nativeIdentity: { ...row(7)._nativeIdentity, mailbox: 'INBOX' },
+    };
+    const hint = captureSelectionSnapshot(original, ACCOUNT.id, 'INBOX');
+    useMailStore.setState({
+      activeMailbox: 'UNIFIED',
+      emails: [],
+      sentEmails: [],
+      localEmails: [],
+      selectedEmail: null,
+      selectedEmailId: null,
+      selectedThread: null,
+      emailCache: new Map(),
+      selectedEmailIds: new Set([key]),
+      selectedEmailSnapshots: new Map([[key, hint]]),
+    });
+    let finish;
+    let entered;
+    const started = new Promise((resolve) => {
+      entered = resolve;
+    });
+    native.start.mockImplementation(() => {
+      entered();
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const run = purgeEverywhere([key]);
+    await started;
+    const arrived =
+      arrival === 'original'
+        ? original
+        : {
+            ...original,
+            messageId: 'B',
+            _nativeIdentity: { ...original._nativeIdentity, originHash: 'B' },
+          };
+    useMailStore.setState({ emails: [arrived], totalEmails: 1 });
+    useMailStore.getState().updateSortedEmails();
+    finish(outcome(native.start.mock.calls[0][0].scope));
+    await run;
+    const shown = useMailStore
+      .getState()
+      .sortedEmails.filter((row) => row.uid === 7);
+    if (arrival === 'original') {
+      expect(shown).toEqual([]);
+      expect(
+        useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX|7`)
+      ).toBe(true);
+    } else {
+      expect(shown.map((row) => row.messageId)).toEqual(['B']);
+      expect(
+        useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX|7`)
+      ).toBe(false);
+    }
+    expect(native.start).toHaveBeenCalledTimes(1);
+    expect(native.start.mock.calls[0][0].scope.targetHints).toEqual([hint]);
+    expect(useMailStore.getState().loadEmails).not.toHaveBeenCalled();
+  }
+);
+
+it('keeps a positive-ID B visible when the retained bound original explicitly has no Message-ID', async () => {
+  const original = { ...row(1), messageId: null };
+  const replacement = { ...row(1), messageId: 'B', _nativeIdentity: undefined };
+  useMailStore.setState({
+    emails: [replacement],
+    sentEmails: [],
+    localEmails: [],
+    selectedEmail: original,
+    selectedEmailId: k(1),
+    selectedThread: null,
+  });
+  const scope = captureBulkScope([k(1)], useMailStore.getState(), [original]);
+  native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
+  await purgeEverywhere([k(1)], { scope });
+  expect(useMailStore.getState().emails.map((row) => row.messageId)).toEqual([
+    'B',
+  ]);
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(native.start.mock.calls[0][0].scope.targetHints[0]).toMatchObject({
+    messageIdPresent: true,
+    messageId: null,
+    nativeIdentity: { originHash: 'A' },
+  });
+});
+
+// The native manager runs one operation at a time and throws "already running"
+// for a second. A delete clicked while another is still on the wire used to hit
+// that throw, restore its row and reject: slow first delete, second one back.
+it('a delete clicked while another runs waits its turn and stays gone', async () => {
+  const release = [];
+  let running = 0;
+  native.start.mockImplementation(async ({ scope }) => {
+    if (running) throw new Error('An operation is already running');
+    running++;
+    await new Promise((resolve) => release.push(resolve));
+    running--;
+    return outcome(scope);
+  });
+  const first = purgeEverywhere([k(1)]);
+  await vi.waitFor(() => expect(native.start).toHaveBeenCalledTimes(1));
+  const second = purgeEverywhere([k(2)]).then(
+    (value) => ({ value }),
+    (error) => ({ error })
+  );
+  // The row leaves the list at once, but the daemon is not asked yet.
+  await vi.waitFor(() =>
+    expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([])
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(native.start).toHaveBeenCalledTimes(1);
+  release[0]();
+  await first;
+  await vi.waitFor(() => expect(native.start).toHaveBeenCalledTimes(2));
+  release[1]();
+  const settled = await second;
+  expect(settled.error).toBeUndefined();
+  expect(settled.value.deleted).toBe(1);
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([]);
+  expect(useMailStore.getState().deleteTombstones.size).toBe(2);
+});
+
+// A target the daemon tried and could not finish (no proof: the server step
+// failed) goes again, five times at most with a doubling wait (QUIET_RETRY,
+// no wait under test). Its row stays gone the whole time; only the retried
+// target is sent again.
+const unfinished = (hint) => ({ ...refused(hint), refused: false });
+function partly(scope, fails) {
+  const failed = scope.targetHints.filter((hint) => fails(hint)).length;
+  return {
+    status: 'complete',
+    result: { deleted: scope.targetHints.length - failed, failed, queuedBackup: 0, needsResync: 0 },
+    outcomes: scope.targetHints.map((hint) => ({
+      hint,
+      target: fails(hint)
+        ? unfinished(hint)
+        : { ...refused(hint), refused: false, proof: { kind: 'server' }, server: 'complete', local: 'complete' },
+    })),
+  };
 }
 
-const serverMsg = (uid) => ({
-  uid, messageId: `m${uid}@mock`, subject: `Spam ${uid}`, flags: [],
-  from: { address: 'them@mock.test' }, date: '2026-08-01T10:00:00Z',
+it('retries only the unfinished target, keeps its row hidden, and settles once it lands', async () => {
+  let tries = 0;
+  native.start.mockImplementation(async ({ scope }) => {
+    expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([]);
+    tries++;
+    return partly(scope, (hint) => hint.uid === 2 && tries < 3);
+  });
+  const result = await purgeEverywhere([k(1), k(2)]);
+  expect(native.start).toHaveBeenCalledTimes(3);
+  expect(native.start.mock.calls[1][0].scope.targetHints.map((h) => h.uid)).toEqual([2]);
+  expect(native.start.mock.calls[1][0].scope.keys).toEqual([k(2)]);
+  expect(result).toEqual({ deleted: 2, failed: 0, queuedBackup: 0, needsResync: 0 });
+  expect(useMailStore.getState().emails).toEqual([]);
+  expect(useMailStore.getState().deleteTombstones.size).toBe(2);
 });
 
-beforeEach(() => {
-  mockDeleteEmail.mockReset().mockResolvedValue(undefined);
-  mockMaildirDeleteMany.mockReset().mockResolvedValue({ removed: 0 });
-  mockBackupPurgeUids.mockReset().mockResolvedValue({ removed: 0, queued: 0 });
-  mockGetLocalIndexProvenance.mockReset().mockResolvedValue(new Map());
-  mockGetLocalIndexEntry.mockReset().mockResolvedValue({ uid: 1, flags: ['archived'], source: 'local' });
-  mockAppendLocalIndex.mockReset().mockResolvedValue(undefined);
-  // Without this, prune assertions match a previous test's call and pass (or
-  // fail) for the wrong reason.
-  mockSaveEmailHeaders.mockReset().mockResolvedValue(undefined);
-  mockCheckMailboxStatus.mockReset().mockResolvedValue({ uidValidity: 1 });
-  mockGetEmailHeadersMeta.mockReset().mockResolvedValue({ uidValidity: 1 });
-  mockGraphDeleteMessage.mockReset().mockResolvedValue(undefined);
-  mockIsGraphAccount.mockReset().mockReturnValue(false);
-  mockGetGraphMessageId.mockReset().mockReturnValue(null);
-  mockRemoveSearchResults.mockReset();
+// Past the quick retries the purge stays owed: its row stays gone, its journal
+// entry stays queued with the reason, and nothing is said now.
+it('keeps a purge that never lands queued and hidden, and says nothing', async () => {
+  native.start.mockImplementation(async ({ scope }) => partly(scope, () => true));
+  const result = await purgeEverywhereReporting([k(1)]);
+  expect(native.start).toHaveBeenCalledTimes(6);
+  expect(result).toMatchObject({ failed: 0, queued: 1 });
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+  expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)).toBe(true);
+  expect(mockClearOps).not.toHaveBeenCalled();
+  expect(mockNoteOpFailure).toHaveBeenCalledWith(
+    { op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1 }, expect.any(String));
+  expect(useMailStore.getState().error).toBeNull();
 });
 
-describe('purgeEverywhere — storage matrix', () => {
-  it('server only: deletes from server, still sweeps local (idempotent no-op)', async () => {
-    prime({ emails: [serverMsg(1)] });
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(mockDeleteEmail.mock.calls[0][1]).toBe(1);
-    expect(mockDeleteEmail.mock.calls[0][2]).toBe('INBOX.Spam');
-    // Every copy, by request: the deleted-mail bin keeps none either.
-    expect(mockDeleteEmail.mock.calls[0][4]).toEqual({ bin: false });
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1]);
-    expect(res.deleted).toBe(1);
-    expect(res.failed).toBe(0);
-  });
-
-  // The tombstone hiding a purged row is store state, so a reload wipes it. If
-  // the header sidecar still lists the uid, a message purged from the server,
-  // the vault AND the backup mirror repaints from cache as though nothing
-  // happened. loadEmails() cannot prune it — it diffs the emails it had against
-  // the server's, and the optimistic update already removed this uid from both.
-  // This is the mechanism behind the e2e "does not bring the rows back on
-  // reload" failure.
-  it('prunes purged uids from the header sidecar so a reload cannot resurrect them', async () => {
-    prime({ emails: [serverMsg(1), serverMsg(2)], archived: [1, 2] });
-
-    await purgeEverywhere([1, 2]);
-
-    const prune = mockSaveEmailHeaders.mock.calls.find(c => c[4]?.removedUids?.length);
-    expect(prune).toBeTruthy();
-    expect(prune[0]).toBe(ACCOUNT.id);
-    expect(prune[1]).toBe('INBOX.Spam');
-    expect([...prune[4].removedUids].sort()).toEqual([1, 2]);
-    // The prune and the view's count, never the rows.
-    expect(prune[2]).toEqual([]);
-    expect(prune[3]).toBe(useMailStore.getState().totalEmails);
-  });
-
-  it('does not prune a uid whose server delete failed', async () => {
-    mockDeleteEmail.mockRejectedValue(new Error('boom'));
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    await purgeEverywhere([1]);
-
-    expect(mockSaveEmailHeaders.mock.calls.some(c => c[4]?.removedUids?.includes(1))).toBe(false);
-  });
-
-  // The server-only delete stamps the vault entry `serverDeleted: true` — the
-  // durable proof behind custody's gold claim. A purge must not: it destroys
-  // the vault copy in the same breath, so the stamp would leave an index entry
-  // claiming custody of bytes that are gone, and a row on screen with nothing
-  // behind it after the next reload.
-  it('writes no custody stamp — the vault copy is going too', async () => {
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    await purgeEverywhere([1]);
-
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1]);
-    expect(mockAppendLocalIndex).not.toHaveBeenCalled();
-  });
-
-  it('server + vault: purges the archived local copy', async () => {
-    prime({ emails: [serverMsg(1)], archived: [1] });
-    await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1]);
-    expect(mockBackupPurgeUids).toHaveBeenCalledWith(ACCOUNT.email, 'INBOX.Spam', [1]);
-  });
-
-  it('all three: reports the queued backup count when the volume is away', async () => {
-    mockBackupPurgeUids.mockResolvedValue({ removed: 0, queued: 2 });
-    prime({ emails: [serverMsg(1), serverMsg(2)], archived: [1, 2] });
-
-    const res = await purgeEverywhere([1, 2]);
-
-    expect(res.queuedBackup).toBe(2);
-    expect(res.deleted).toBe(2);
-  });
-
-  it('local-only message: never calls the server', async () => {
-    // uid 9 is local-only because it was composed here, not because it's
-    // merely absent from `emails` — the index provenance entry is what
-    // proves that, and is what makes this local-only rather than unproven.
-    prime({
-      emails: [],
-      archived: [9],
-      localOnly: [serverMsg(9)],
-      provenance: new Map([[9, 'local_sent']]),
+it('journals the purge with its proof before asking the daemon, and clears it once it lands', async () => {
+  native.start.mockImplementation(async ({ scope }) => {
+    expect(mockQueueOp).toHaveBeenCalledWith({
+      op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1],
+      arg: { hints: [expect.objectContaining({ uid: 1, messageId: 'm1@mock', nativeIdentity: expect.objectContaining({ originHash: 'A' }) })] },
     });
-    await purgeEverywhere([9]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [9]);
-    expect(mockBackupPurgeUids).toHaveBeenCalledWith(ACCOUNT.email, 'INBOX.Spam', [9]);
+    return outcome(scope);
   });
-
-  it('collision: a still-server-side row with a stale local-only duplicate still gets deleted from the server', async () => {
-    // Reproduces the cold-load race: an archived row that's still on the
-    // server can exist in BOTH `emails` and `localEmails` at once (the local
-    // archive read lands before the server window fills in). updateSortedEmails()
-    // only revisits a localEmails entry when its uid is absent from `emails`,
-    // so a localEmails duplicate stamped 'local-only' before the server uid
-    // arrived stays stamped that way for the rest of the session. On a uid
-    // collision the real, server-backed `emails` copy must win the lookup —
-    // not the stale `localEmails` duplicate.
-    prime({
-      emails: [serverMsg(1)],
-      archived: [1],
-      localOnly: [{ ...serverMsg(1), source: 'local-only' }],
-    });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(res.deleted).toBe(1);
-    expect(res.failed).toBe(0);
-  });
-
-  it('regression: an archived row still in `emails` is never misread as local-only just because the server uid set lags', async () => {
-    // Simulates the restore-descriptor paint (activateAccount.js:459) and the
-    // offline window: the server uid set can be empty or stale while archivedEmailIds
-    // is already populated. The row is still server-backed — it's in `emails`,
-    // which updateSortedEmails() always stamps `source: 'server'` — so it must
-    // go through the normal server-delete path. Treating an incomplete
-    // an unproven uid set as proof of absence would classify it as local-only instead:
-    // the server delete gets skipped while the vault/backup copies are
-    // destroyed anyway, the inverse of the rule this workflow exists to enforce.
-    prime({ emails: [serverMsg(1)], archived: [1] });
-    useMailStore.setState({ serverUids: serverUids(new Set(), { complete: false }) });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(res.deleted).toBe(1);
-    expect(res.failed).toBe(0);
-  });
-
-  it('a _localStaged duplicate sitting in localEmails never shadows a server-backed row in emails', async () => {
-    // Provenance already settles which SOURCE wins a uid, looked up by
-    // (accountId, mailbox, uid) rather than from whichever object survives
-    // the emailMap collision. What the localEmails-first ordering still
-    // guards is `_localStaged`, which is read straight off the winning
-    // object: if a stale duplicate carrying `_localStaged: true` ever sat in
-    // `localEmails` under the same uid as a genuine server-backed row in
-    // `emails`, the wrong ordering would let that duplicate's flag decide
-    // the verdict and skip the server delete outright.
-    prime({
-      emails: [serverMsg(1)],
-      archived: [1],
-      localOnly: [{ ...serverMsg(1), _localStaged: true }],
-    });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(res.deleted).toBe(1);
-  });
-
-  it('server delete fails: local and backup copies are left alone', async () => {
-    mockDeleteEmail.mockRejectedValue(new Error('NO [CANNOT] EXPUNGE failed'));
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockMaildirDeleteMany).not.toHaveBeenCalled();
-    expect(mockBackupPurgeUids).not.toHaveBeenCalled();
-    expect(res.failed).toBe(1);
-    expect(res.deleted).toBe(0);
-  });
-
-  // A purge spans seconds of server, vault and backup awaits, and the user can
-  // switch account or folder inside that window. The uids belong to the mailbox
-  // the purge ran against; `state.emails` after the awaits belongs to whatever
-  // is on screen now. Writing one with the other hands another account's cache a
-  // foreign uid list — and uids are unique per mailbox, not globally, so a row
-  // vanishes from a mailbox nobody deleted from. Seen on the mac mini: a purge
-  // on one account made an unrelated row disappear from another account's
-  // Archive while the server still had it.
-  it('prunes the mailbox it purged, not the one on screen, when the user switched account mid-purge', async () => {
-    prime({ emails: [serverMsg(1)], archived: [1] });
-    const OTHER = '99999999-9999-4999-8999-999999999999';
-    const purgedAccount = useMailStore.getState().activeAccountId;
-    const purgedMailbox = useMailStore.getState().activeMailbox;
-    mockDeleteEmail.mockImplementation(async () => {
-      // The view moves while the server delete is in flight.
-      useMailStore.setState({ activeAccountId: OTHER, activeMailbox: 'Archive' });
-    });
-
-    await purgeEverywhere([1]);
-
-    const prune = mockSaveEmailHeaders.mock.calls.find(c => c[4]?.removedUids?.length);
-    // It must still happen: loadEmails() cannot reconcile this later, because
-    // the optimistic update already removed the uid from `emails`, so it never
-    // registers as newly-gone. Skipping here left the header cached forever and
-    // a reload brought a purged message back.
-    expect(prune).toBeTruthy();
-    expect(prune[0]).toBe(purgedAccount);
-    expect(prune[1]).toBe(purgedMailbox);
-    expect(prune[4].removedUids).toEqual([1]);
-    // …but with no payload from the view that moved: an empty emails array
-    // writes no headers into this mailbox, and a null total leaves the stored
-    // one untouched.
-    expect(prune[2]).toEqual([]);
-    expect(prune[3]).toBeNull();
-  });
-
-  it('mixed batch: only the uids whose server delete succeeded are purged locally', async () => {
-    mockDeleteEmail.mockImplementation((_a, uid) =>
-      uid === 3 ? Promise.reject(new Error('boom')) : Promise.resolve());
-    prime({ emails: [1, 2, 3, 4].map(serverMsg), archived: [1, 2, 3, 4] });
-
-    const res = await purgeEverywhere([1, 2, 3, 4]);
-
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1, 2, 4]);
-    expect(mockBackupPurgeUids).toHaveBeenCalledWith(ACCOUNT.email, 'INBOX.Spam', [1, 2, 4]);
-    expect(res.deleted).toBe(3);
-    expect(res.failed).toBe(1);
-  });
-
-  it('failed uid keeps no tombstone, so the reconcile can restore its row', async () => {
-    mockDeleteEmail.mockRejectedValue(new Error('boom'));
-    prime({ emails: [serverMsg(1)] });
-
-    await purgeEverywhere([1]);
-
-    const ts = useMailStore.getState().deleteTombstones;
-    expect([...ts].some(k => k.endsWith('|1'))).toBe(false);
-  });
-
-  // A purge destroys every copy. Leaving the last delete's "Moved 1 to Trash"
-  // in the undo slot would offer to restore messages this call just erased.
-  it('clears the undo slot — nothing a purge touched can come back', async () => {
-    prime({ emails: [serverMsg(1)] });
-    useMailStore.getState().setUndo({ labelKey: 'undo.deleted', labelParams: { count: 1 }, run: vi.fn() });
-
-    await purgeEverywhere([1]);
-
-    expect(useMailStore.getState().undo).toBeNull();
-  });
+  await purgeEverywhere([k(1)]);
+  expect(mockClearOps).toHaveBeenCalledWith(expect.objectContaining({ op: 'purge', uids: [1] }));
 });
 
-describe('purgeEverywhere — positive local-only proof', () => {
-  it('archived row absent from the server uid set still gets a server delete attempt', async () => {
-    // The exact shape of the third data-loss route: a locally archived message
-    // that IS on the server, sitting outside the loaded window, so nothing in
-    // the store knows the server has it. Index provenance says 'local' —
-    // archived FROM the server — so the server delete must be attempted.
-    prime({
-      emails: [],
-      archived: [1],
-      localOnly: [{ ...serverMsg(1), source: 'local-only' }],
-      serverUidList: [],
-      provenance: new Map([[1, 'local']]),
-    });
-
-    await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1]);
-  });
-
-  it('a composed-here message is proven local-only and never hits the server', async () => {
-    prime({
-      emails: [],
-      archived: [9],
-      localOnly: [{ ...serverMsg(9), source: 'local-only' }],
-      serverUidList: [],
-      provenance: new Map([[9, 'local_sent']]),
-    });
-
-    await purgeEverywhere([9]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [9]);
-  });
-
-  it('a staged draft is proven local-only', async () => {
-    prime({
-      emails: [],
-      archived: [7],
-      localOnly: [{ ...serverMsg(7), source: 'local-only' }],
-      serverUidList: [],
-      provenance: new Map([[7, 'local_draft']]),
-    });
-
-    await purgeEverywhere([7]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-  });
-
-  it('no index entry at all means unproven, so the server is tried first', async () => {
-    prime({
-      emails: [],
-      archived: [3],
-      localOnly: [{ ...serverMsg(3), source: 'local-only' }],
-      serverUidList: [],
-      provenance: new Map(),
-    });
-
-    await purgeEverywhere([3]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-  });
-
-  it('_localStaged still proves local-only without an index entry', async () => {
-    // The compose optimistic entry lives in sentEmails with a pseudo-uid and
-    // has no index row yet.
-    prime({
-      emails: [],
-      sent: [{ ...serverMsg(1700000000), _localStaged: true }],
-      provenance: new Map(),
-    });
-
-    await purgeEverywhere([1700000000]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-  });
+it('keeps every purge of a run that kept failing outright queued, without throwing', async () => {
+  native.start.mockRejectedValue(new Error('daemon unavailable'));
+  const result = await purgeEverywhere([k(1)]);
+  expect(native.start).toHaveBeenCalledTimes(6);
+  expect(result.queued).toBe(1);
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+  expect(mockNoteOpFailure).toHaveBeenCalledWith(expect.objectContaining({ op: 'purge', uid: 1 }), 'daemon unavailable');
 });
 
-describe('purgeEverywhere — UIDVALIDITY guard', () => {
-  it('matching uidValidity behaves as today', async () => {
-    mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 42 });
-    mockCheckMailboxStatus.mockResolvedValue({ uidValidity: 42 });
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).toHaveBeenCalledTimes(1);
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1]);
-    expect(mockBackupPurgeUids).toHaveBeenCalledWith(ACCOUNT.email, 'INBOX.Spam', [1]);
-    expect(res.deleted).toBe(1);
-    expect(res.failed).toBe(0);
-    expect(res.needsResync).toBe(0);
-  });
-
-  it('mismatched uidValidity skips the server, vault and backup deletes and reports the uids', async () => {
-    // A server-side UID reissue (change-server flow, or the server's own) means
-    // the vault uid for this mailbox may now name an unrelated message. Neither
-    // the vault nor local-index.json carries a UIDVALIDITY stamp, so this is
-    // the only place that can catch it before a uid gets spent on a delete.
-    mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 1 });
-    mockCheckMailboxStatus.mockResolvedValue({ uidValidity: 2 });
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(mockMaildirDeleteMany).not.toHaveBeenCalled();
-    expect(mockBackupPurgeUids).not.toHaveBeenCalled();
-    expect(res.deleted).toBe(0);
-    expect(res.failed).toBe(1);
-    expect(res.needsResync).toBe(1);
-
-    // Reconcile must be able to restore the row — same contract as an
-    // ordinary failed server delete.
-    const ts = useMailStore.getState().deleteTombstones;
-    expect([...ts].some(k => k.endsWith('|1'))).toBe(false);
-  });
-
-  it('unknown/null uidValidity on either side is treated as a mismatch', async () => {
-    mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: null });
-    mockCheckMailboxStatus.mockResolvedValue({ uidValidity: 5 });
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(res.failed).toBe(1);
-    expect(res.needsResync).toBe(1);
-  });
-
-  it('a proven local-only message purges regardless of the mailbox UIDVALIDITY verdict', async () => {
-    // The guard only gates uids headed for a SERVER delete. A proven
-    // local-only message's purge touches local files under the uid it was
-    // archived/staged under, with no server round trip — a server-side UID
-    // reissue renumbers nothing on disk. Gating this too would turn deleting
-    // an offline-composed message into a permanent failure for an operation
-    // that never touches the server. No target here is headed for a server
-    // delete, so the group is never even formed — no STATUS call happens.
-    mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 1 });
-    mockCheckMailboxStatus.mockResolvedValue({ uidValidity: 2 });
-    prime({
-      emails: [],
-      archived: [9],
-      localOnly: [{ ...serverMsg(9), source: 'local-only' }],
-      serverUidList: [],
-      provenance: new Map([[9, 'local_sent']]),
-    });
-
-    const res = await purgeEverywhere([9]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(mockCheckMailboxStatus).not.toHaveBeenCalled();
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [9]);
-    expect(mockBackupPurgeUids).toHaveBeenCalledWith(ACCOUNT.email, 'INBOX.Spam', [9]);
-    expect(res.deleted).toBe(1);
-    expect(res.failed).toBe(0);
-    expect(res.needsResync).toBe(0);
-  });
-
-  it('checkMailboxStatus rejecting (offline, unsupported) is treated as a mismatch, not thrown', async () => {
-    // Pins the fail-closed contract against a future refactor that moves the
-    // uidValidity comparison out of the try — a rejected STATUS call must
-    // hold the uid back exactly like an explicit mismatch, never propagate.
-    mockCheckMailboxStatus.mockRejectedValue(new Error('offline'));
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(res.failed).toBe(1);
-    expect(res.needsResync).toBe(1);
-  });
-
-  it('Graph account: purges normally, no STATUS call — Graph ids carry no UID space to poison', async () => {
-    mockIsGraphAccount.mockReturnValue(true);
-    mockGetGraphMessageId.mockReturnValue('graph-msg-1');
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockGraphDeleteMessage).toHaveBeenCalledTimes(1);
-    expect(mockCheckMailboxStatus).not.toHaveBeenCalled();
-    expect(mockDeleteEmail).not.toHaveBeenCalled();
-    expect(mockMaildirDeleteMany).toHaveBeenCalledWith(ACCOUNT.id, 'INBOX.Spam', [1]);
-    expect(res.deleted).toBe(1);
-    expect(res.failed).toBe(0);
-    expect(res.needsResync).toBe(0);
-  });
-
-  // A Graph uid is the message's position in the folder listing, so the
-  // persisted uid → Graph id map names the right message only while the folder
-  // has not changed since it was written. The row carries `_graphId` stamped
-  // from the same listing that gave it its position, so it cannot disagree
-  // with its own header — Delete Everywhere must spend that one.
-  it('Graph account: targets the id on the row over the one in the stale map', async () => {
-    mockIsGraphAccount.mockReturnValue(true);
-    mockGetGraphMessageId.mockReturnValue('id-from-stale-map');
-    prime({ emails: [{ ...serverMsg(1), _graphId: 'id-on-the-row' }] });
-
-    await purgeEverywhere([1]);
-
-    expect(mockGraphDeleteMessage).toHaveBeenCalledTimes(1);
-    expect(mockGraphDeleteMessage.mock.calls[0][1]).toBe('id-on-the-row');
-  });
-
-  it('Graph account: an unresolvable id fails the purge instead of purging the local copies', async () => {
-    mockIsGraphAccount.mockReturnValue(true);
-    mockGetGraphMessageId.mockReturnValue(null);
-    prime({ emails: [serverMsg(1)], archived: [1] });
-
-    const res = await purgeEverywhere([1]);
-
-    expect(mockGraphDeleteMessage).not.toHaveBeenCalled();
-    // Server copy survived, so the vault and backup copies must survive too.
-    expect(mockMaildirDeleteMany).not.toHaveBeenCalled();
-    expect(mockBackupPurgeUids).not.toHaveBeenCalled();
-    expect(res.deleted).toBe(0);
-    expect(res.failed).toBe(1);
-  });
+it('retries a run that failed outright and keeps the row gone when a later try lands', async () => {
+  native.start
+    .mockRejectedValueOnce(new Error('daemon unavailable'))
+    .mockImplementation(async ({ scope }) => outcome(scope));
+  const result = await purgeEverywhere([k(1)]);
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(result.deleted).toBe(1);
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
 });
 
-describe('purgeEverywhere and the rest of the app', () => {
-  it('takes the purged rows out of the open search results', async () => {
-    prime({ emails: [serverMsg(1), serverMsg(2)] });
-
-    await purgeEverywhere([1]);
-
-    expect(mockRemoveSearchResults.mock.calls.flat(2)).toEqual([`${ACCOUNT.id}|INBOX.Spam|1`]);
+// The bulk tool's delete from the server: one native batch, rows gone at the
+// click, tombstones lifted and the view reloaded once the run ends, so what
+// the server kept comes back from the cache the daemon already pruned.
+it('bulk-tool delete journals the range, hides its rows for the run, then clears, lifts and reloads', async () => {
+  const scope = captureBulkScope([k(1)], useMailStore.getState());
+  native.start.mockImplementation(async ({ type }) => {
+    expect(type).toBe('delete');
+    expect(mockQueueOp).toHaveBeenCalledWith(expect.objectContaining({ op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1] }));
+    expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+    expect(useMailStore.getState().deleteTombstones.size).toBe(1);
+    return { status: 'complete', errors: 0 };
   });
-
-  it('keeps a tick the user made while the purge ran', async () => {
-    prime({ emails: [serverMsg(1), serverMsg(2)] });
-    useMailStore.setState({ selectedEmailIds: new Set([1]) });
-    // The provenance read is the purge's own await before the optimistic paint.
-    mockGetLocalIndexProvenance.mockImplementationOnce(async () => {
-      useMailStore.setState(s => ({ selectedEmailIds: new Set([...s.selectedEmailIds, 2]) }));
-      return new Map();
-    });
-
-    await purgeEverywhere([1]);
-
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([2]);
-  });
+  await bulkDeleteFromServer(scope);
+  expect(native.start).toHaveBeenCalledTimes(1);
+  // The bulk tool's delete is permanent: its entry says so, so the daemon's
+  // replay sends what the user chose, not the folder's default, and only into
+  // the folder generation the rows were read in.
+  expect(mockQueueOp).toHaveBeenCalledWith({ op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { mode: 'permanent', uidValidity: 1 } });
+  expect(mockClearOps).toHaveBeenCalledWith({ id: 1, op: 'delete', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { mode: 'permanent', uidValidity: 1 } });
+  expect(useMailStore.getState().deleteTombstones.size).toBe(0);
+  expect(useMailStore.getState().loadEmails).toHaveBeenCalled();
 });
 
-// The purge paints through the same helper as every delete: the message it
-// takes off the list leaves the reader too, and the count drops by the rows
-// it actually took.
-describe('purgeEverywhere — the view on screen', () => {
-  it('closes the reader showing a purged message and counts only the rows it removed', async () => {
-    prime({ emails: [serverMsg(1), serverMsg(2)] });
-    useMailStore.setState({
-      selectedEmailId: 1, selectedEmail: serverMsg(1), selectedEmailSource: 'server',
-      selectedThread: { threadId: 'm1@mock', emails: [serverMsg(1)], lastEmail: serverMsg(1), messageCount: 1 },
-    });
+// Rows read in two generations (or one with none) give the entry no
+// generation: the replay is then sent as before, unchecked.
+it('bulk-tool delete records no generation for rows that disagree on it', async () => {
+  prime({ emails: [row(1), { ...row(2), _nativeIdentity: { ...row(2)._nativeIdentity, uidValidity: 9 } }] });
+  const scope = captureBulkScope([k(1), k(2)], useMailStore.getState());
+  native.start.mockResolvedValue({ status: 'complete', errors: 0 });
+  await bulkDeleteFromServer(scope);
+  expect(mockQueueOp).toHaveBeenCalledTimes(1);
+  expect(mockQueueOp.mock.calls[0][0].arg).not.toHaveProperty('uidValidity');
+  expect(mockQueueOp.mock.calls[0][0].arg.mode).toBe('permanent');
+});
 
-    // 9 names no row on screen.
-    await purgeEverywhere([1, 9]);
+// The generation is read from the scope's hints once each, never by
+// scanning every hint for every uid: over a large list that scan froze the
+// UI before the journal write.
+it('bulk-tool delete reads each hint a bounded number of times however many there are', async () => {
+  prime({ emails: [] });
+  const uids = Array.from({ length: 3000 }, (_, i) => i + 1);
+  let reads = 0;
+  const counted = (value) => new Proxy(value, { get(target, key) { reads += 1; return target[key]; } });
+  const targetHints = uids.map(uid => counted({
+    accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid,
+    nativeIdentity: { accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uidValidity: 1, originHash: 'A' },
+  }));
+  const scope = { accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', spans: false, keys: uids, targetHints };
+  native.start.mockResolvedValue({ status: 'complete', errors: 0 });
+  await bulkDeleteFromServer(scope);
+  expect(mockQueueOp.mock.calls[0][0].arg.uidValidity).toBe(1);
+  expect(reads).toBeLessThan(uids.length * 50);
+});
 
-    const s = useMailStore.getState();
-    expect(s.selectedEmailId).toBeNull();
-    expect(s.selectedThread).toBeNull();
-    expect(s.totalEmails).toBe(1);
+// A run with no record of what it removed cannot say which uid landed, so the
+// whole range stays owed and hidden; replayOps re-sends it.
+it('bulk-tool delete with errors and no per-message record keeps the range queued and its rows hidden', async () => {
+  const scope = captureBulkScope([k(1)], useMailStore.getState());
+  native.start.mockResolvedValue({ status: 'complete', errors: 1, lastError: 'NO server busy' });
+  await bulkDeleteFromServer(scope);
+  expect(mockClearOps).not.toHaveBeenCalled();
+  expect(mockNoteOpFailure).toHaveBeenCalledWith(expect.objectContaining({ op: 'delete', uid: 1 }), 'NO server busy');
+  expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)).toBe(true);
+});
+
+// A purge of several messages names them all in its entry. One the daemon
+// refused comes off the queue (its row is put back) with its reason kept, so
+// Settings does not list it as deleted beside the one still owed.
+it('keeps the whole list on a partly owed purge and marks a refused message as not deleted', async () => {
+  native.start.mockImplementation(async ({ scope }) => ({
+    status: 'complete',
+    result: { deleted: 0, failed: scope.targetHints.length, queuedBackup: 0, needsResync: 0 },
+    outcomes: scope.targetHints.map((hint) => ({ hint, target: hint.uid === 1 ? refused(hint) : unfinished(hint) })),
+  }));
+  await purgeEverywhere([k(1), k(2)]);
+  const queued = mockQueueOp.mock.calls[0][0];
+  expect(queued.arg.total).toBe(2);
+  expect(queued.arg.messages.map((m) => m.uid)).toEqual([1, 2]);
+  expect(mockClearOps).toHaveBeenCalledWith({ ...queued, id: 1, uids: [1] });
+  const notes = mockNoteOpFailure.mock.calls.map(([at]) => at.uid);
+  expect(notes).toEqual(expect.arrayContaining([1, 2]));
+  expect(mockClearOps.mock.invocationCallOrder[0])
+    .toBeLessThan(mockNoteOpFailure.mock.invocationCallOrder[notes.lastIndexOf(1)]);
+});
+
+// Refused for want of proof is not the daemon's last word: a resync or a later
+// replay may prove the message, so it is queued, its row stays gone and
+// nothing is said. Its resync is the queue's to wait for, not the toast's.
+it('queues a refusal for uncertain identity instead of restoring the row', async () => {
+  native.start.mockImplementation(async ({ scope }) => ({
+    status: 'complete',
+    result: { deleted: 0, failed: 1, queuedBackup: 0, needsResync: 1 },
+    outcomes: scope.targetHints.map((hint) => ({ hint,
+      target: { ...refused(hint), needsResync: true, lastError: 'errors.bulkIdentityUncertain' } })),
+  }));
+  const result = await purgeEverywhereReporting([k(1)]);
+  expect(native.start).toHaveBeenCalledTimes(1);
+  expect(result).toMatchObject({ failed: 0, needsResync: 0, queued: 1 });
+  expect(useMailStore.getState().emails.map((e) => e.uid)).toEqual([2]);
+  expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)).toBe(true);
+  expect(mockClearOps).not.toHaveBeenCalled();
+  expect(mockNoteOpFailure).toHaveBeenCalledWith(
+    { op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1 }, 'errors.bulkIdentityUncertain');
+  expect(useMailStore.getState().error).toBeNull();
+});
+
+it('still restores an uncertain refusal that has nothing to prove the message by', async () => {
+  // An old cache row: no native identity, no Message-ID.
+  prime({ emails: [{ ...serverMsg(1), messageId: undefined }, row(2)] });
+  native.start.mockImplementation(async ({ scope: s }) => ({
+    status: 'complete',
+    result: { deleted: 0, failed: 1, queuedBackup: 0, needsResync: 0 },
+    outcomes: s.targetHints.map((hint) => ({ hint, target: { ...refused(hint), lastError: 'errors.bulkIdentityUncertain' } })),
+  }));
+  await purgeEverywhere([k(1)]);
+  expect(mockClearOps).toHaveBeenCalled();
+  expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)).toBe(false);
+});
+
+it('replay drops a purge the daemon now refuses for good and shows its row again', async () => {
+  const hints = captureBulkScope([k(1), k(2)], useMailStore.getState()).targetHints;
+  const entry = JSON.parse(JSON.stringify({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1, 2], arg: { hints } }));
+  native.start.mockImplementation(async ({ scope }) => ({
+    status: 'complete',
+    outcomes: scope.targetHints.map((hint) => ({ hint, target: hint.uid === 1 ? refused(hint)
+      : { ...refused(hint), lastError: 'errors.bulkIdentityUncertain' } })),
+  }));
+  const out = await replayPurge(entry);
+  expect(out.landed).toEqual([]);
+  expect(out.kept).toEqual([2]);
+  expect(out.dropped).toEqual([{ uid: 1, error: 'errors.bulkIdentityChanged' }]);
+});
+
+// The entry keeps every message it was queued with (subject and sender), and
+// only the ones the run removed come off `uids`: Settings shows which went.
+it('bulk-tool delete with errors takes off only what the run removed and keeps the whole list', async () => {
+  const scope = captureBulkScope([k(1), k(2)], useMailStore.getState());
+  native.start.mockResolvedValue({ status: 'complete', errors: 1, lastError: 'NO server busy',
+    deleted: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [2] }] });
+  await bulkDeleteFromServer(scope);
+  const queued = mockQueueOp.mock.calls[0][0];
+  expect(queued.uids).toEqual([1, 2]);
+  expect(queued.arg.mode).toBe('permanent');
+  expect(queued.arg.total).toBe(2);
+  expect(queued.arg.messages.map((m) => m.uid)).toEqual([1, 2]);
+  expect(queued.arg.messages.every((m) => typeof m.subject === 'string' && typeof m.from === 'string')).toBe(true);
+  expect(mockClearOps).toHaveBeenCalledTimes(1);
+  expect(mockClearOps).toHaveBeenCalledWith({ ...queued, id: 1, uids: [2] });
+  expect(mockNoteOpFailure).toHaveBeenCalledTimes(1);
+  expect(mockNoteOpFailure).toHaveBeenCalledWith(expect.objectContaining({ op: 'delete', uid: 1 }), 'NO server busy');
+  expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|1`)).toBe(true);
+  expect(useMailStore.getState().deleteTombstones.has(`${ACCOUNT.id}|INBOX.Spam|2`)).toBe(false);
+});
+
+// ── the queue across sessions ──
+
+it('hides every delete and purge the journal still owes, and shows them again when given up on', async () => {
+  const ops = [
+    { op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { hints: [] } },
+    { op: 'flag', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [2], arg: {} },
+  ];
+  mockReadOps.mockResolvedValue(ops);
+  await hideQueuedDeletes();
+  expect([...useMailStore.getState().deleteTombstones]).toEqual([`${ACCOUNT.id}|INBOX.Spam|1`]);
+  expect(useMailStore.getState().sortedEmails.map((e) => e.uid)).toEqual([2]);
+  await showQueuedRows(ops[0]);
+  expect(useMailStore.getState().deleteTombstones.size).toBe(0);
+  expect(useMailStore.getState().loadEmails).toHaveBeenCalled();
+});
+
+it('replays a queued purge with its stored proof and says which uids landed', async () => {
+  const hint = captureBulkScope([k(1), k(2)], useMailStore.getState()).targetHints;
+  const entry = JSON.parse(JSON.stringify({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1, 2, 3], arg: { hints: hint } }));
+  native.start.mockImplementation(async ({ type, scope }) => {
+    expect(type).toBe('delete_everywhere');
+    expect(scope.targetHints.map((h) => h.uid)).toEqual([1, 2]);
+    return partly(scope, (h) => h.uid === 2);
   });
+  const result = await replayPurge(entry);
+  // 3 has no stored proof: nothing can ever prove it again, so it is answered.
+  expect(result.landed.sort()).toEqual([1, 3]);
+  expect(result.kept).toEqual([2]);
+});
+
+it('keeps a replayed purge whole when the daemon run fails', async () => {
+  const hint = captureBulkScope([k(1)], useMailStore.getState()).targetHints;
+  native.start.mockRejectedValue(new Error('An operation is already running'));
+  const result = await replayPurge({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { hints: hint } });
+  expect(result).toEqual({ landed: [], kept: [1], error: 'An operation is already running' });
+});
+
+// A delete re-attached at launch holds the manager outside the purge queue;
+// a replay meeting it must not count its purge as failed (no reminder for a
+// delete that is in fact running).
+it('leaves a replayed purge alone while another run holds the manager', async () => {
+  const { bulkOperationManager } = await import('../../BulkOperationManager.js');
+  const hint = captureBulkScope([k(1)], useMailStore.getState()).targetHints;
+  bulkOperationManager.isRunning = true;
+  try {
+    const result = await replayPurge({ op: 'purge', accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1], arg: { hints: hint } });
+    expect(result).toEqual({ landed: [], kept: [], busy: [1], error: null });
+    expect(native.start).not.toHaveBeenCalled();
+  } finally {
+    delete bulkOperationManager.isRunning;
+  }
+});
+
+// A saved view's (or a search's) hit is the vault copy: it carries the
+// Message-ID but no native identity. The same message's row in the folder list
+// carries one. That missing evidence was read as a conflicting identity, so a
+// row's Delete everywhere on the hit hid nothing and the row stayed in the view.
+it('hides a view hit without native identity although its folder row has one', async () => {
+  const { registerRows, unregisterRows } = await import('../../../stores/messageRows');
+  const hit = { ...serverMsg(1), _accountId: ACCOUNT.id, _mailbox: 'INBOX.Spam', source: 'local', isLocal: true, isArchived: true };
+  delete hit._nativeIdentity;
+  mockSearch.searchResults = [hit];
+  registerRows({ name: 'testViewHits', store: { getState: () => mockSearch }, fields: [], rank: 50, rows: (s) => s.searchResults, held: (s) => s.searchResults });
+  try {
+    const scope = captureBulkScope([k(1)], useMailStore.getState(), [hit]);
+    expect(scope.targetHints[0].nativeIdentity).toBeNull();
+    expect(scope.targetHints[0].messageId).toBe('m1@mock');
+    await purgeEverywhere([k(1)], { scope });
+    expect(mockRemoveSearchResults).toHaveBeenCalledWith([`${ACCOUNT.id}|INBOX.Spam|1`]);
+    expect(native.start).toHaveBeenCalledTimes(1);
+  } finally {
+    unregisterRows('testViewHits');
+  }
 });

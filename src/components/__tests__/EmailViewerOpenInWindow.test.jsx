@@ -12,6 +12,8 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { usePrivacyStore } from '../../stores/privacyStore';
 import { EmailViewer } from '../EmailViewer';
 import { t } from '../../i18n';
+import { openEmailInWindow } from '../../services/workflows/readerWindow';
+import '../../services/workflows/bindStoreActions';
 
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
   scrollToIndex: vi.fn(), measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 700,
@@ -28,9 +30,11 @@ vi.mock('../../hooks/useChatBodyLoader', async () => {
 const invoke = vi.fn(async () => {});
 const windowCalls = () => invoke.mock.calls.filter(([command]) => command === 'open_email_window');
 // The shell only from the click on: the reader mounts as in every other test.
-const openInWindow = () => {
+// The window's body is scanned first (the daemon's answer, stubbed in vitest.setup.js).
+const openInWindow = async () => {
   window.__TAURI__ = { core: { invoke } };
   fireEvent.click(screen.getByTestId('open-in-window'));
+  await new Promise(r => setTimeout(r, 0));
 };
 
 function renderViewer(body, props = {}) {
@@ -57,6 +61,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.__TAURI__; usePrivacyStore.setState({ enabled: false, peek: false }); });
 
 describe('EmailViewer open in new window', () => {
+  it('opens its message when a list row asks for it, with no button pressed', async () => {
+    const { rerender } = renderViewer({ text: 'Boil water.' });
+    window.__TAURI__ = { core: { invoke } };
+    const email = useMailStore.getState().selectedEmail;
+    expect(await openEmailInWindow(email, vi.fn(), 200)).toBe(true);
+    expect(windowCalls()).toHaveLength(1);
+    expect(windowCalls()[0][1].title).toBe('Pasta <recipe>');
+    rerender(<div />);
+    expect(await openEmailInWindow(email, vi.fn(), 20)).toBe(false);
+  });
+
   it('is not offered unless the reader asks for it', () => {
     renderViewer({ text: 'Boil water.' });
     expect(screen.queryByTestId('open-in-window')).toBeNull();
@@ -69,9 +84,9 @@ describe('EmailViewer open in new window', () => {
     expect(button.parentElement.contains(screen.getByTestId('close-viewer'))).toBe(true);
   });
 
-  it('opens a plain-text message, its text escaped', () => {
+  it('opens a plain-text message, its text escaped', async () => {
     renderViewer({ text: 'Boil <water>.\nAdd salt.' }, { showOpenInWindow: true });
-    openInWindow();
+    await openInWindow();
     expect(windowCalls()).toHaveLength(1);
     const [, { html, title }] = windowCalls()[0];
     expect(title).toBe('Pasta <recipe>');
@@ -80,18 +95,18 @@ describe('EmailViewer open in new window', () => {
     expect(html).not.toContain('<water>');
   });
 
-  it('opens an HTML message from its HTML', () => {
+  it('opens an HTML message from its HTML', async () => {
     renderViewer({ html: '<p>Rich <b>body</b></p>', text: 'Rich body' }, { showOpenInWindow: true });
-    openInWindow();
+    await openInWindow();
     expect(windowCalls()[0][1].html).toContain('<b>body</b>');
   });
 });
 
 describe('EmailViewer under privacy mode', () => {
-  it('keeps the message in the pane: the file:// window cannot be masked', () => {
+  it('keeps the message in the pane: the file:// window cannot be masked', async () => {
     usePrivacyStore.setState({ enabled: true });
     renderViewer({ html: '<p>Rich <b>body</b></p>', text: 'Rich body' }, { showOpenInWindow: true });
-    openInWindow();
+    await openInWindow();
     expect(windowCalls()).toHaveLength(0);
     expect(useMailStore.getState().error).toBe(t('privacy.windowBlocked'));
   });

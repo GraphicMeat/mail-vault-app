@@ -29,15 +29,18 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - `npm run dev` for web-only development flow.
 - `npm run tauri:dev` for the full desktop app in development.
 - `npm run tauri:build` for desktop packaging.
-- Prefix every test command with `~/.claude/bin/testq` — it queues runs so parallel worktrees of this repo don't fight over ports, the mock IMAP server, and CPU. Each suite gets its own lane, so a different suite in another worktree runs alongside yours and only an identical suite waits; `testq --status` shows the queue.
-- Tests on the mac mini (e2e, Rust): `~/.claude/bin/testq ~/.claude/bin/minijob <cmd>` from your worktree. It ships your branch (uncommitted + untracked files included) to the mini, clones origin into a fresh `~/jobs/mail-vault-app/<branch>` dir, runs `<cmd>` there with sccache, then deletes the clone and DerivedData — nothing stays on the mini. Mini jobs run one at a time, so the default `tauri-wd` port 4444 is safe. Wrap pipelines as `minijob bash -c '...'`. **Never** create `~/Repos/mv-*` clones or rsync trees to the mini: each one parked a 20-30G `target/` and filled the disk.
+- Prefix every local test command with `~/.claude/bin/testq` (except `anyjob`, below) — it queues runs so parallel worktrees of this repo don't fight over ports, the mock IMAP server, and CPU. Each suite gets its own lane, so a different suite in another worktree runs alongside yours and only an identical suite waits; `testq --status` shows the queue.
+- Rust suites and anything else that runs on both macOS and Windows: `~/.claude/bin/anyjob <cmd>` from your worktree. It runs the job on whichever of the mini and the Windows box is free. **Never** wrap `anyjob` in `testq`: it calls testq itself, and a wrapper puts every worktree back in one lane.
+- macOS-only tests on the mac mini (e2e, xcodebuild): `~/.claude/bin/testq ~/.claude/bin/minijob <cmd>` from your worktree. It ships your branch (uncommitted + untracked files included) to the mini, clones origin into a fresh `~/jobs/mail-vault-app/<branch>` dir, runs `<cmd>` there with sccache, then deletes the clone and DerivedData — nothing stays on the mini. Mini jobs run one at a time, so the default `tauri-wd` port 4444 is safe. Wrap pipelines as `minijob bash -c '...'`. **Never** create `~/Repos/mv-*` clones or rsync trees to the mini: each one parked a 20-30G `target/` and filled the disk.
 - `npm run test` for frontend tests (hermetic — no network, no credentials).
 - `npm run test:imap` for the Rust IMAP suites against the mock server in `src-mock-imap`.
+- `MAILVAULT_TEST_KEYCHAIN` (debug builds only, `src-core/src/test_keychain.rs`) replaces the OS keychain for the app and the daemon: `memory` is an empty one per process, a file path is a JSON object of entry name to secret that both share and you can fill in beforehand, `real` is the OS keychain. Unit-test builds use `memory` unless told otherwise, so `cargo test` raises no keychain prompt. Open keychain entries only through `open_entry` (daemon) and `keyring_entry` (app).
+- Run Vitest on the Node CI uses (24) or 22, not 26: there `localStorage` is undefined and about 190 tests fail. Check `node --version`: Homebrew's `node@24` can be an alias of the newest one.
 - `npm run test:integration` for the JS integration suite against the mock IMAP server (hermetic; replaced the old live-provider suite).
 - `npm run test:dmg` for the post-build smoke test of the signed macOS bundle.
 - `npm run test:e2e` for end-to-end coverage.
 - `bash scripts/bump-version.sh <patch|minor|major>` for version bumps.
-- `node scripts/ci-watch.mjs [sha]` to watch CI for a commit on main; never watch a run id by hand. CI on main never cancels a running build, and pushes that land mid-run batch into one run on the newest commit, so your commit's own run may end `cancelled` while a newer run covers it.
+- CI on main runs once a night (21:17 UTC, `ci.yml` schedule), and only when a tested path changed since the last scheduled or manual run; pushes to main do not trigger it, PRs do. Run it now with `gh workflow run ci.yml --ref main` (`-f force=true` skips the change gate), then `node scripts/ci-watch.mjs [sha]` to watch the run that covers a commit; never watch a run id by hand.
 
 ## Repo Conventions
 
@@ -68,6 +71,14 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - Use the bump-version script for releases instead of hand-editing version files.
 - Keep root `index.html` in sync with `website/index.html` when homepage content changes.
 - If a change affects product messaging or discoverability, consider whether `README.md`, `website/index.html`, and `website/faq.html` should also be updated.
+
+### Website media accessibility and versions
+
+- Every image needs an `alt` attribute; describe meaningful content. Decorative logos beside an existing accessible brand name may keep `alt=""`. Every video needs a descriptive `aria-label`.
+- Every MailVault screenshot, clip, and poster needs a descriptive accessible name followed by its version label, plus `data-mailvault-version`, `data-mailvault-version-kind`, and a visible version tag (a native `title` tooltip is the minimum). Preserve surrounding layout and captions.
+- Record evidence in `website/media-versions.json`. A `capture` version identifies the actual recorded app build. If historical capture provenance is unavailable, only an explicit visual/capability review permits a `reviewed` tag, spelled `Reviewed for MailVault version X.X.X`. Never infer capture version from today's package version or an asset import date.
+- Keep version suffixes and numbers invariant in translations; preserve the translated description and locale-specific asset URLs. Apply tags to English sources with `node scripts/website-media-policy.mjs --write`, then extract/build translations and synchronize root `index.html`. The command reports unresolved assets and exits nonzero until each has evidence.
+- Check the tagging rules with `~/.claude/bin/testq node --test scripts/website-media-policy.check.mjs`; use its exported `validateMedia` to validate source and generated HTML after applying tags.
 
 ### Website crawl files (every page added, removed, renamed, or amended)
 

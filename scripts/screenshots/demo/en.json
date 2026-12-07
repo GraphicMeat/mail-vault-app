@@ -137,5 +137,9 @@
   "Your payment could not be processed. Confirm your details to avoid interruption.": "Your payment could not be processed. Confirm your details to avoid interruption.",
   "Your subscription resumes Monday": "Your subscription resumes Monday",
   "Your table is confirmed for the 4th": "Your table is confirmed for the 4th",
-  "Your workshop place is confirmed": "Your workshop place is confirmed"
+  "Your workshop place is confirmed": "Your workshop place is confirmed",
+  "We could not process your August payment": "We could not process your August payment",
+  "Your account will be limited within 24 hours unless the payment method is confirmed.": "Your account will be limited within 24 hours unless the payment method is confirmed.",
+  "Confirm here:": "Confirm here:",
+  "automated notice": "automated notice"
 }

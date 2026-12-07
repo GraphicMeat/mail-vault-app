@@ -58,7 +58,6 @@ vi.mock('../../api', () => ({
   graphSetRead: vi.fn().mockResolvedValue(undefined),
   graphGetMessage: vi.fn().mockResolvedValue(null),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -120,6 +119,7 @@ vi.mock('../../mailSearch.js', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { replayOps } = await import('../replayOps');
 
@@ -237,7 +237,7 @@ describe('opening a message marks it read through the one flag core', () => {
 
     await useMailStore.getState().selectEmail(42, 'server');
 
-    expect([...useMailStore.getState().unreadKeep]).toEqual([42]);
+    expect([...useMailStore.getState().unreadKeep]).toEqual([`${ACCOUNT.id}:INBOX:42`]);
   });
 
   it('a message the server no longer holds is read in the vault only: nothing is journalled or sent', async () => {

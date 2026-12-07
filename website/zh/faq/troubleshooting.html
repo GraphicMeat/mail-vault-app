@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>疑难解答 — MailVault 常见问题</title>
-  <meta name="description" content="修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线，以及服务器上新建的文件夹尚未出现。">
+  <meta name="description" content="修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线、服务器上新建的文件夹尚未出现，以及 Outlook.com 拒绝 IMAP。">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/zh/faq/troubleshooting.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mailvaultapp.com/zh/faq/troubleshooting.html">
   <meta property="og:title" content="疑难解答 — MailVault 常见问题">
-  <meta property="og:description" content="修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线，以及服务器上新建的文件夹尚未出现。">
+  <meta property="og:description" content="修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线、服务器上新建的文件夹尚未出现，以及 Outlook.com 拒绝 IMAP。">
   <meta property="og:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="疑难解答 — MailVault 常见问题">
-  <meta name="twitter:description" content="修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线，以及服务器上新建的文件夹尚未出现。">
+  <meta name="twitter:description" content="修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线、服务器上新建的文件夹尚未出现，以及 Outlook.com 拒绝 IMAP。">
   <meta name="twitter:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -86,6 +86,14 @@
         "@type": "Answer",
         "text": "当与邮件服务器的连接以看起来像网络问题的方式失败时，MailVault 会自己检查互联网，只有在没有任何回应时才显示没有互联网连接。你的邮件在这台电脑上仍然可读，后台同步会暂停，检查一成功横幅就会自动消失。以前的检查只在 DNS 端口上询问三个公共 DNS 服务器，而很多公司网络、VPN 和网络服务商会拦截这个端口。现在它还会在 443 端口上尝试这些服务器，并尝试你自己的邮件服务器，只要有一个回应就说明你在线；这台电脑或本地网络上的邮件服务器，例如 Proton Mail Bridge，不计入检查。如果网络是通的，但防火墙或 VPN 拦截了某个邮件服务器使用的端口，MailVault 不会说互联网断了，而是指出没有响应的服务器和端口，例如 imap.example.com 的 993 端口，方便 IT 部门放行。无论横幅怎么说，打开或删除邮件都照常进行。"
       }
+    },
+    {
+      "@type": "Question",
+      "name": "MailVault 提示 Outlook 拒绝了 IMAP（“User is authenticated but not connected”）。怎么解决？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Outlook.com、Hotmail 和 Live.com 有一项网页设置：允许设备和应用使用 IMAP。如果它是关闭的，Microsoft 会接受你的登录和 MailVault 请求的 IMAP 权限，随后其 IMAP 服务器以 User is authenticated but not connected 拒绝连接。你的密码没有问题，MailVault 也工作正常。修复方法：打开 Outlook 网页版，依次进入设置、邮件、转发和 IMAP，在 POP 和 IMAP 下打开允许设备和应用使用 IMAP，然后点击保存。直接链接是 https://outlook.live.com/mail/options/mail/forwarding。之后回到 MailVault 再试一次。这对通过 IMAP 连接的 Outlook.com 账户很重要，而这是默认方式：即添加账户时连接方式为 IMAP，或者在设置、账户、连接中把账户从 Microsoft Graph 切换到 IMAP。被拒绝的切换不会改变任何内容，账户仍使用 Microsoft Graph。使用 Microsoft Graph 的账户不需要这项设置。"
+      }
     }
   ]
 }
@@ -129,8 +137,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/troubleshooting.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/troubleshooting.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
@@ -138,7 +147,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
 <nav class="mv-navlinks" aria-label="主导航"><a href="/zh/features.html">功能</a><a href="/zh/pricing.html">定价</a><a href="/zh/faq.html" aria-current="true">常见问题</a>
 </nav>
 <div class="mv-navtools">
@@ -179,7 +188,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html" aria-current="page">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="面包屑导航" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -192,13 +201,13 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">疑难解答</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线，以及服务器上新建的文件夹尚未出现。</p>
+      <h1 class="text-4xl font-bold mb-2">疑难解答</h1><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>本页内容</summary><ul><li><a href="#help-section-1">Gmail 的带宽限制是多少？备份触发限制时会怎样？</a></li><li><a href="#help-section-2">为什么 Linux 上的拼写检查不给任何单词加下划线？</a></li><li><a href="#help-section-3">我在服务器上新建了文件夹 — MailVault 多久会显示它？</a></li><li><a href="#help-section-4">MailVault 提示“没有互联网连接”，但我的网络是通的。为什么？</a></li><li><a href="#help-section-5">MailVault 提示 Outlook 拒绝了 IMAP（“User is authenticated but not connected”）。怎么解决？</a></li></ul></details><!-- help-contents:end -->
+      <p class="text-slate-500 dark:text-slate-400 mb-10">修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线、服务器上新建的文件夹尚未出现，以及 Outlook.com 拒绝 IMAP。</p>
 
       <div class="space-y-4">
 
         <article id="gmail-bandwidth-limits" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">Gmail 的带宽限制是多少？备份触发限制时会怎样？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">Gmail 的带宽限制是多少？备份触发限制时会怎样？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 Google 限制单个 Gmail 或 Google Workspace 账户每天可以传输多少邮件数据。限制针对账户，而不是应用——Apple Mail、你的手机和 MailVault 共用同一份每日额度。
@@ -244,7 +253,7 @@
         </article>
 
         <article id="linux-spellcheck-dictionary" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">为什么 Linux 上的拼写检查不给任何单词加下划线？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">为什么 Linux 上的拼写检查不给任何单词加下划线？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 因为机器上没有拼写词典。macOS 和 Windows 随系统自带词典；Linux 上的词典来自你的发行版，而最小化的桌面安装往往一个都没有。MailVault 通过 WebKitGTK 做拼写检查，后者经由 enchant 和 hunspell 查词——所以只有装了 hunspell 词典才能画出下划线。
@@ -269,7 +278,7 @@
         </article>
 
         <article id="folder-list-refresh" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">我在服务器上新建了文件夹 &mdash; MailVault 多久会显示它？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">我在服务器上新建了文件夹 &mdash; MailVault 多久会显示它？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>十分钟内。</strong>MailVault 会将文件夹列表保存在磁盘上，因此你一打开账户，侧边栏就会显示内容；它最多每十分钟从服务器重新读取一次列表。你在网页邮箱或其他邮件客户端中新建、重命名或删除文件夹后，十分钟过去后，下一次打开该账户或点击侧边栏中的文件夹时，MailVault 就会获取这一变化。
@@ -287,7 +296,7 @@
         </article>
 
         <article id="no-internet-connection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVault 提示“没有互联网连接”，但我的网络是通的。为什么？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">MailVault 提示“没有互联网连接”，但我的网络是通的。为什么？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>
                 <strong>横幅什么时候出现。</strong>当与邮件服务器的连接以看起来像网络问题的方式失败时，MailVault 会自己检查互联网，只有在没有任何回应时才显示<strong>没有互联网连接</strong>。横幅显示期间，你的邮件都还在：MailVault 会显示这台电脑上已保存的内容，暂停后台同步，并在检查成功后自动收起横幅。点<strong>重新检查</strong>会立即检查。
@@ -300,6 +309,32 @@
               </p>
               <p>
                 <strong>你要求的操作不会被拦下。</strong>无论横幅怎么说，打开或删除邮件都照常进行，因为判断错误绝不应该让你无法访问自己的邮件。
+              </p>
+            </div>
+        </article>
+
+        <article id="outlook-imap-not-connected" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">MailVault 提示 Outlook 拒绝了 IMAP（“User is authenticated but not connected”）。怎么解决？</h2>
+            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+              <p>
+                <strong>这是什么意思。</strong>Outlook.com、Hotmail 和 Live.com 有一项网页设置：<strong>允许设备和应用使用 IMAP</strong>。如果它是关闭的，Microsoft 会接受你的登录和 MailVault 请求的 IMAP 权限，随后其 IMAP 服务器以这条消息拒绝连接：<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">User is authenticated but not connected.</code> 你的密码没有问题，MailVault 也工作正常：打开这项设置后立即就能解决。
+              </p>
+              <p>
+                <strong>何时出现。</strong>只有当 Outlook.com 账户通过 IMAP 连接时才会出现，而这是默认方式：添加账户时<strong>连接方式</strong>为 <strong>IMAP</strong>，或者在<strong>设置 &rarr; 账户 &rarr; 连接 &rarr; 连接方式</strong>中用<strong>切换并重新登录</strong>把账户从 Microsoft Graph 切换到 IMAP。被拒绝的切换不会改变任何内容：账户仍使用 Microsoft Graph，MailVault 会显示这些步骤和该设置的链接。
+              </p>
+              <p class="font-medium text-slate-700 dark:text-slate-300">在 Outlook.com 中开启 IMAP：</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>用同一个 Microsoft 账户登录，打开<a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook 网页版 &rarr; 设置 &rarr; 邮件 &rarr; 转发和 IMAP</a>。</li>
+                <li>在 <strong>POP 和 IMAP</strong> 下，打开<strong>允许设备和应用使用 IMAP</strong>。</li>
+                <li>点击<strong>保存</strong>。</li>
+                <li>回到 MailVault，重新添加账户，或再次选择<strong>切换并重新登录</strong>。</li>
+              </ol>
+              <figure>
+                <a data-help-image="" aria-haspopup="dialog" href="/assets/help/outlook-imap-setting.webp"><img src="/assets/help/outlook-imap-setting.webp" alt="Outlook.com 设置中的 POP 和 IMAP 部分，允许设备和应用使用 IMAP 已打开" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1210" height="250" loading="lazy" decoding="async"></a>
+                <figcaption class="text-sm mt-2">Outlook.com 中的这项设置，已打开。</figcaption>
+              </figure>
+              <p>
+                <strong>Microsoft Graph 不需要这项设置。</strong>通过 Microsoft Graph 连接的 Outlook.com 账户不会用到它。如果你更喜欢 Graph，请在连接方式下选择 <strong>Microsoft Graph</strong>，这项设置可以保持关闭。
               </p>
             </div>
         </article>
@@ -323,16 +358,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat 出品</p><h2 id="studio-title">认识 MailVault 背后的人。</h2><p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>阅读你的邮件。保留你的邮件。</p>
 </div>
-<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
+<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -345,6 +380,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="产品截图"><button type="button">关闭截图</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

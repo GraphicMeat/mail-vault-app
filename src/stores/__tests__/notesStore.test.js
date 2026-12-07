@@ -28,13 +28,16 @@ vi.mock('../../services/db', () => ({
 vi.mock('../../services/api', () => ({
   vaultApplyFlags: (...args) => harness.vaultApplyFlags(...args),
 }));
-vi.mock('../../services/workflows/messageMutations', () => ({
+
+// The store starts these workflows through ports (stores/workflowPorts.js).
+const { bindWorkflowPorts } = await import('../workflowPorts');
+bindWorkflowPorts({
   applyFlagToTargets: (...args) => harness.applyFlagToTargets(...args),
   deleteEmailFromServer: (...args) => harness.deleteEmailFromServer(...args),
   setDeleteUndo: (...args) => harness.setDeleteUndo(...args),
-}));
+});
 
-const { useNotesStore, boardColumns, serverCopies, canToggleStar, AUTO_COLUMNS } = await import('../notesStore');
+const { useNotesStore, boardColumns, serverCopies, canToggleStar, AUTO_COLUMNS, scheduleNotesReload } = await import('../notesStore');
 const { useTagStore } = await import('../tagStore');
 const { useSettingsStore } = await import('../settingsStore');
 
@@ -609,6 +612,43 @@ describe('useNotesStore', () => {
     expect(useNotesStore.getState().cards.map(c => c.key)).toEqual(['del']);
   });
 
+  it('takes the card off the board before the server answers, like a list delete', async () => {
+    const note = card('instant');
+    harness.daemonCall.mockResolvedValue({ cards: [card('before'), note, card('after')] });
+    await useNotesStore.getState().open();
+    let finish;
+    harness.deleteEmailFromServer.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const pending = useNotesStore.getState().deleteCard(note);
+    await vi.waitFor(() => expect(harness.deleteEmailFromServer).toHaveBeenCalledTimes(1));
+    expect(useNotesStore.getState().cards.map(c => c.key)).toEqual(['before', 'after']);
+    finish();
+    await pending;
+    expect(useNotesStore.getState().cards.map(c => c.key)).toEqual(['before', 'after']);
+  });
+
+  it('puts the card back where it was when the server refuses', async () => {
+    const note = card('back');
+    harness.daemonCall.mockResolvedValue({ cards: [card('before'), note, card('after')] });
+    await useNotesStore.getState().open();
+    harness.deleteEmailFromServer.mockRejectedValue(new Error('refused'));
+    await expect(useNotesStore.getState().deleteCard(note)).rejects.toThrow('refused');
+    expect(useNotesStore.getState().cards.map(c => c.key)).toEqual(['before', 'back', 'after']);
+  });
+
+  it('shows only the copies it cannot address while the server works', async () => {
+    const skipped = { accountId: 'a', mailbox: 'Local-Only', uid: 4 };
+    const note = card('part', { copies: [{ accountId: 'a', mailbox: 'INBOX', uid: 3 }, skipped] });
+    harness.daemonCall.mockResolvedValue({ cards: [note] });
+    await useNotesStore.getState().open();
+    let finish;
+    harness.deleteEmailFromServer.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const pending = useNotesStore.getState().deleteCard(note);
+    await vi.waitFor(() => expect(harness.deleteEmailFromServer).toHaveBeenCalledTimes(1));
+    expect(useNotesStore.getState().cards[0].copies).toEqual([skipped]);
+    finish();
+    await pending;
+  });
+
   it('never addresses a copy whose folder the account list did not name', () => {
     const accounts = [{ accountId: 'a', knownMailboxes: ['INBOX'] }, { accountId: 'b', knownMailboxes: [] }];
     const note = card('x', { copies: [
@@ -617,5 +657,60 @@ describe('useNotesStore', () => {
       { accountId: 'b', mailbox: 'INBOX', uid: 3 },
     ] });
     expect(serverCopies(note, accounts).map(copy => copy.uid)).toEqual([1]);
+  });
+});
+
+/// A sync changed some folder while the board is open: a new note arrived, or
+/// a copy the server no longer holds is now off the daemon's list. The board
+/// lists again on its own, once per burst, without a spinner or an error.
+describe('scheduleNotesReload', () => {
+  const listCalls = () => harness.daemonCall.mock.calls.filter(([method]) => method === 'notes.list').length;
+
+  it('lists the open board again, once for a burst of changes', async () => {
+    harness.daemonCall.mockResolvedValue({ cards: [card('old')] });
+    await useNotesStore.getState().open();
+    harness.daemonCall.mockResolvedValue({ cards: [card('new')] });
+    vi.useFakeTimers();
+    try {
+      scheduleNotesReload();
+      scheduleNotesReload();
+      expect(listCalls()).toBe(1);
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(listCalls()).toBe(2);
+    expect(useNotesStore.getState().cards.map(c => c.key)).toEqual(['new']);
+  });
+
+  it('does nothing while the board is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      scheduleNotesReload();
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(listCalls()).toBe(0);
+  });
+
+  it('keeps the board as it was when the background list fails, with no spinner', async () => {
+    harness.daemonCall.mockResolvedValue({ cards: [card('kept')] });
+    await useNotesStore.getState().open();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let fail;
+    harness.daemonCall.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    vi.useFakeTimers();
+    try {
+      scheduleNotesReload();
+      await vi.runAllTimersAsync();
+      expect(useNotesStore.getState().status).toBe('ready');
+      fail(new Error('index busy'));
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
+    expect(useNotesStore.getState()).toMatchObject({ status: 'ready', cards: [expect.objectContaining({ key: 'kept' })] });
   });
 });

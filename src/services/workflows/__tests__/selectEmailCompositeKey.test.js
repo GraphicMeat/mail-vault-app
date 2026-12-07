@@ -49,7 +49,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -108,6 +107,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const ACCT_A = { id: 'a1', email: 'a@mock.test' };
 const ACCT_B = { id: 'a2', email: 'b@mock.test' };
 
@@ -206,7 +206,7 @@ describe('selectEmail with a composite selection key', () => {
 
     expect(mockFetchEmailLight).toHaveBeenCalledTimes(1);
     expect(mockFetchEmailLight.mock.calls[0][1]).toBe(7);
-    expect(useMailStore.getState().selectedEmailId).toBe(7);
+    expect(useMailStore.getState().selectedEmailId).toBe('a1:INBOX:7');
     expect(useMailStore.getState().error).toBe(null);
   });
 });

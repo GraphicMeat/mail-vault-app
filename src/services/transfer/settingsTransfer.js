@@ -1,10 +1,10 @@
 // ── transfer/settingsTransfer — which frontend settings travel in an account transfer file ──
 
-import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
-import { FETCH_MODES } from '../../utils/fetchPolicy';
+import { useSettingsStore, hasPremiumAccess, FETCH_MODES } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { flushSafeStorage } from '../../stores/safeStorage';
 import { quickActionOverridesAsDiffs } from '../../utils/quickActions';
+import { resolveGroupName } from '../accountGroups';
 
 // Deliberately NOT transferred:
 // - cleanupRules: destructive automation must never silently arm on a new machine.
@@ -18,13 +18,13 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'aiSettings', 'defaultSignatureEnabled', 'undoSendEnabled', 'undoSendDelay', 'sendDelay',
   'autoSaveDrafts', 'autoSaveInterval', 'spellcheckEnabled', 'composeContextVisible', 'composeContextSplit', 'closeToTray', 'composeOpenMode',
   'refreshInterval', 'refreshOnLaunch', 'badgeEnabled', 'badgeMode', 'markAsReadMode',
-  'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'updateTrack',
-  'autoDownloadAttachments', 'attachmentReminder', 'layoutMode', 'viewStyle', 'emailListStyle', 'listPreviewLines', 'listDensity', 'emailListGrouping',
-  'emailListView', 'listTimelineVisible', 'explorerGrouping', 'explorerDateDepth',
+  'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'afterDeleteSameAccount', 'trackpadSwipeEnabled', 'updateTrack',
+  'autoDownloadAttachments', 'attachmentReminder', 'layoutMode', 'viewStyle', 'emailListStyle', 'listPreviewLines', 'listDensity', 'folderIconStyle', 'emailListGrouping',
+  'emailListView', 'listTimelineVisible', 'hideViewMail', 'hideViewMailViews', 'explorerGrouping', 'explorerDateDepth',
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',
   'emailRowHighlight', 'dateFormat', 'customDateFormat', 'timeFormat', 'language',
   'signatureDisplay', 'actionButtonDisplay', 'emailViewerTheme', 'appFont', 'textScale', 'showMenuBar', 'sidebarStyle',
-  'sidebarLayout', 'sidebarDensity', 'sidebarBackupStatusLocation', 'searchHistoryLimit',
+  'sidebarLayout', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'searchHistoryLimit',
   'emailTemplates', 'quickActions', 'keyboardShortcuts', 'keyboardShortcutsEnabled',
   'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',
@@ -32,7 +32,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'backupNotifyOnSuccess', 'backupNotifyOnFailure',
 ];
 // notificationSettings is handled specially: globals copied, .accounts filtered per account.
-export const PER_ACCOUNT_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases', 'accountColors', 'hiddenAccounts', 'fetchModes'];
+export const PER_ACCOUNT_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases', 'accountColors', 'accountGroups', 'hiddenAccounts', 'fetchModes', 'hideViewMailByMailbox', 'hideViewMailByAccount'];
 
 const pickIds = (map, ids) =>
   Object.fromEntries(ids.filter(id => map && Object.hasOwn(map, id)).map(id => [id, map[id]]));
@@ -70,14 +70,30 @@ export function collectSettings(accountIds) {
  * next. Never throws for a failed write (accounts are already saved by then);
  * returns `{ settingsError: true }` so the UI can warn instead.
  */
-export async function applySettings(snapshot, idMap, { applyGlobal, existingIds = [] } = {}) {
+export async function applySettings(snapshot, idMap, { applyGlobal, existingIds } = {}) {
   const s = useSettingsStore.getState();
   const remap = map => Object.fromEntries(
     Object.entries(map || {}).filter(([id]) => Object.hasOwn(idMap, id)).map(([id, value]) => [idMap[id], value]));
   const acct = snapshot.accountSettings || {};
 
   const patch = {};
-  for (const key of PER_ACCOUNT_MAPS) patch[key] = { ...s[key], ...remap(acct[key]) };
+  for (const key of PER_ACCOUNT_MAPS) {
+    if (key !== 'accountGroups') patch[key] = { ...s[key], ...remap(acct[key]) };
+  }
+  // Same rule as the store's setAccountGroup: when the caller names the accounts that exist, a group
+  // entry left by a removed account is dropped and never lends its casing to an imported name.
+  const live = existingIds && new Set([...existingIds, ...Object.values(idMap)]);
+  patch.accountGroups = Object.fromEntries(Object.entries(s.accountGroups || {})
+    .filter(([id, name]) => typeof name === 'string' && (!live || live.has(id))));
+  const groupNames = Object.values(patch.accountGroups).filter(Boolean);
+  for (const [id, rawName] of Object.entries(remap(acct.accountGroups))) {
+    if (typeof rawName !== 'string') continue;
+    const name = resolveGroupName(rawName, groupNames);
+    if (name) {
+      patch.accountGroups[id] = name;
+      groupNames.push(name);
+    } else delete patch.accountGroups[id];
+  }
   let notificationSettings = {
     ...s.notificationSettings,
     accounts: { ...s.notificationSettings?.accounts, ...remap(acct.notificationSettings?.accounts) },
@@ -120,7 +136,7 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
   const rank = id => (fileOrder.includes(id) ? fileOrder.indexOf(id) : fileOrder.length);
   const added = Object.keys(idMap).sort((a, b) => rank(a) - rank(b)).map(id => idMap[id]);
   if (added.length) {
-    const base = s.accountOrder?.length ? s.accountOrder : existingIds;
+    const base = s.accountOrder?.length ? s.accountOrder : (existingIds || []);
     patch.accountOrder = [...base, ...added.filter(id => !base.includes(id))];
   }
 

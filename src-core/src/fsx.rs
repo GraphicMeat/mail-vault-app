@@ -1,7 +1,24 @@
 //! Filesystem helpers shared by the app and the daemon.
 
 use std::fs;
+use std::io;
 use std::path::Path;
+
+/// The prefix of a store error the disk itself gave (no space left, a quota,
+/// an I/O error): the conversion job stops on one instead of skipping the
+/// message. Re-exported as `message_store::E_DISK`.
+pub const E_DISK: &str = "E_DISK";
+
+/// `what: e`, prefixed `E_DISK: ` when the disk is full or failing.
+pub(crate) fn io_failure(what: &str, e: &io::Error) -> String {
+    // EIO has no `ErrorKind` of its own: its raw code is 5 on every unix.
+    let eio = cfg!(unix) && e.raw_os_error() == Some(5);
+    if eio || matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) {
+        format!("{E_DISK}: {what}: {e}")
+    } else {
+        format!("{what}: {e}")
+    }
+}
 
 /// Write `bytes` to `path` so a reader never sees half a file: the content
 /// lands in a sibling temp file first and one rename puts it in place. A
@@ -26,6 +43,35 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
+    }
+    Ok(())
+}
+
+/// [`write_atomic`] that survives a power loss too: the temp file's bytes reach the disk before
+/// the rename, and the rename reaches it before this returns (the directory is synced on unix;
+/// Windows has no directory handle to sync, and its rename is journaled by NTFS). For a copy that
+/// must exist before something irreversible happens (the phone's deleted-mail bin, written
+/// before the server delete); every other caller keeps [`write_atomic`], which is faster.
+pub fn write_durable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let name = path.file_name().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "write_durable: path has no file name")
+    })?;
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(temp_name(name, seq | 1 << 63));
+    let written = (|| {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    if let Err(e) = written.and_then(|()| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        fs::File::open(if dir.as_os_str().is_empty() { Path::new(".") } else { dir })?.sync_all()?;
     }
     Ok(())
 }
@@ -72,12 +118,9 @@ pub fn retire(path: &Path, stamp: u64) -> std::io::Result<()> {
     fs::rename(path, &target)
 }
 
-/// Seconds since the epoch — the stamp `retire` suffixes with.
+/// Seconds since the epoch: the stamp `retire` suffixes with.
 pub fn retire_stamp() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    crate::clock::now_secs_u64()
 }
 
 /// The last `n` lines of a text file, joined with `\n` (no trailing newline,
@@ -135,6 +178,20 @@ fn temp_name(name: &std::ffi::OsStr, seq: u64) -> std::ffi::OsString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_durable_write_replaces_the_file_and_leaves_no_temp() {
+        let dir = std::env::temp_dir().join(format!("mv-fsx-durable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.eml");
+        write_durable(&path, b"first").unwrap();
+        write_durable(&path, b"second").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+        let names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("a.eml")], "no temp left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_temp_name_never_parses_as_a_maildir_uid() {

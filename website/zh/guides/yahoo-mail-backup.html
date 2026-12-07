@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>如何把 Yahoo Mail 备份到电脑 — MailVault</title>
-  <meta name="description" content="Yahoo Mail 不支持应用密码，这让多数备份教程都行不通。这里讲如何在没有应用密码的情况下，把 Yahoo Mail 账户备份到你自己的电脑上。">
+  <meta name="description" content="使用应用密码和 IMAP 备份 Yahoo Mail。通过 MailVault 保存本地归档，并在另一块驱动器上保留第二份副本。">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/zh/guides/yahoo-mail-backup.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://mailvaultapp.com/zh/guides/yahoo-mail-backup.html">
   <meta property="og:title" content="如何把 Yahoo Mail 备份到电脑 — MailVault">
-  <meta property="og:description" content="Yahoo Mail 不支持应用密码，这让多数备份教程都行不通。这里讲如何在没有应用密码的情况下，把 Yahoo Mail 账户备份到你自己的电脑上。">
+  <meta property="og:description" content="使用应用密码和 IMAP 备份 Yahoo Mail。通过 MailVault 保存本地归档，并在另一块驱动器上保留第二份副本。">
   <meta property="og:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="如何把 Yahoo Mail 备份到电脑 — MailVault">
-  <meta name="twitter:description" content="Yahoo Mail 不支持应用密码，这让多数备份教程都行不通。这里讲如何在没有应用密码的情况下，把 Yahoo Mail 账户备份到你自己的电脑上。">
+  <meta name="twitter:description" content="使用应用密码和 IMAP 备份 Yahoo Mail。通过 MailVault 保存本地归档，并在另一块驱动器上保留第二份副本。">
   <meta name="twitter:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -35,10 +35,10 @@
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "如何把 Yahoo Mail 备份到电脑",
-  "description": "Yahoo Mail 不支持应用密码，这让多数备份教程都行不通。这里讲如何在没有应用密码的情况下，把 Yahoo Mail 账户备份到你自己的电脑上。",
+  "description": "使用应用密码和 IMAP 备份 Yahoo Mail。通过 MailVault 保存本地归档，并在另一块驱动器上保留第二份副本。",
   "url": "https://mailvaultapp.com/zh/guides/yahoo-mail-backup.html",
   "datePublished": "2026-07-15",
-  "dateModified": "2026-07-15",
+  "dateModified": "2026-10-22",
   "author": {
     "@type": "Organization",
     "name": "MailVault"
@@ -66,7 +66,7 @@
       "name": "Yahoo Mail 支持应用密码吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "不支持。Yahoo Mail 不像 Gmail 或 iCloud 那样提供应用专用密码。如果某个备份工具专门要你为 Yahoo 生成一个，那份说明已经过时了 &mdash; 请改用你平常的 Yahoo 登录，通过客户端标准的 IMAP 连接流程接入。"
+        "text": "支持。对于 MailVault 这类不使用 Yahoo 专用登录页面的邮件应用，请在 Yahoo 账户安全 → 外部连接中生成应用密码，并用它代替普通密码。账户是否符合生成条件由 Yahoo 决定。"
       }
     },
     {
@@ -74,15 +74,15 @@
       "name": "Yahoo 的 IMAP 设置是什么？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "IMAP 服务器 imap.mail.yahoo.com，端口 993，使用 SSL/TLS。发信用 SMTP 服务器 smtp.mail.yahoo.com，端口 465 或 587，使用 SSL/TLS。"
+        "text": "IMAP 服务器 imap.mail.yahoo.com，端口 993，使用 SSL/TLS。 发送邮件使用 SMTP 服务器 smtp.mail.yahoo.com，端口465配合 SSL/TLS，或端口587配合 STARTTLS。"
       }
     },
     {
       "@type": "Question",
-      "name": "Yahoo 已经给了 1 TB 免费存储，我为什么还要备份它？",
+      "name": "账户已经有在线存储，为什么还要备份 Yahoo Mail？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "在 Yahoo 上，存储上限通常不是问题所在。常见的理由是：想要一份不依赖任何单一服务商的离线归档、准备迁到别的邮件服务，或者只是考虑到 Yahoo 几度易主和过往的账户安全事件，图个安心。"
+        "text": "Yahoo 当前帮助页面列出的免费容量为20GB，请检查您账户中显示的额度。本地备份还提供独立于 Yahoo 的离线归档，以及更换提供商时可以保留的副本。"
       }
     },
     {
@@ -90,7 +90,7 @@
       "name": "2026 年还能用 IMAP 连 Yahoo Mail 吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "能。Yahoo 仍然通过其常规登录流程，为第三方邮件客户端提供标准的 IMAP 和 SMTP 访问。"
+        "text": "能。 Yahoo 继续支持第三方邮件客户端通过标准 IMAP 和 SMTP 访问。不使用 Yahoo 专用登录页面的客户端需要使用应用密码。"
       }
     }
   ]
@@ -151,8 +151,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/guides/yahoo-mail-backup.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/guides/yahoo-mail-backup.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
@@ -160,7 +161,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
 <nav class="mv-navlinks" aria-label="主导航"><a href="/zh/features.html">功能</a><a href="/zh/pricing.html">定价</a><a href="/zh/faq.html">常见问题</a>
 </nav>
 <div class="mv-navtools">
@@ -200,7 +201,7 @@
 </div>
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
-  <main id="main" class="pt-24 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 
       <a href="/zh/" class="inline-flex items-center gap-1 text-sm text-primary-500 hover:text-primary-600 transition-colors mb-8">
@@ -210,7 +211,7 @@
 
       <article>
         <header class="mb-8">
-          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">如何把 Yahoo Mail 备份到电脑</h1>
+          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">如何把 Yahoo Mail 备份到电脑</h1><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><!-- help-contents:end -->
           <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
             <span>6 分钟阅读</span>
           </div>
@@ -218,31 +219,23 @@
 
         <div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
 
-          <p>
-            这些年 Yahoo Mail 换过好几次东家和基础设施，账户安全选项也跟着变过。很多较早的备份教程会告诉你为 Yahoo 生成一个“应用密码”，再用它通过 IMAP 连接邮件客户端。这个说法现在已经过时了 &mdash; <strong>Yahoo Mail 并不像 Gmail 或 iCloud 那样支持应用专用密码</strong>。如果某个工具专门要你为 Yahoo 生成一个，那它走的是一套过时的流程，对今天大多数账户都行不通。
-          </p>
+          <p>Yahoo 支持为第三方邮件客户端使用应用密码。在 Yahoo 账户安全中打开外部连接，为 MailVault 创建应用密码。添加 Yahoo 账户时，将其复制到密码栏。参阅 <a href="https://help.yahoo.com/kb/SLN15241.html" target="_blank" rel="noopener">Yahoo 的应用密码说明</a>。</p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">Yahoo Mail 上真正可行的做法</h3>
 
-          <p>
-            Yahoo 依然完整支持第三方邮件客户端的 IMAP 访问 &mdash; 你只是要通过 Yahoo 的标准登录流程连接，而不是用应用密码。具体来说：
-          </p>
+          <p>MailVault 通过 IMAP 连接 Yahoo。请使用以下设置：</p>
 
           <ul class="list-disc pl-6 space-y-2">
             <li><strong>IMAP 服务器</strong>：<code>imap.mail.yahoo.com</code>，端口 993，SSL/TLS。</li>
-            <li><strong>SMTP 服务器</strong>（如果你也要发信）：<code>smtp.mail.yahoo.com</code>，端口 465 或 587，SSL/TLS。</li>
-            <li><strong>登录</strong>：用你平常的 Yahoo 账户凭据，走客户端的常规连接流程。视你账户的安全设置而定，Yahoo 可能会在第一次时要求你确认这台新设备或新客户端。</li>
+            <li><strong>SMTP 服务器</strong>：<code>smtp.mail.yahoo.com</code>，SSL/TLS 使用端口 465，STARTTLS 使用端口 587。</li>
+            <li><strong>登录</strong>：输入完整的 Yahoo 邮件地址和 Yahoo 应用密码，不要使用普通账户密码。</li>
           </ul>
 
-          <p>
-            如果你的邮件客户端非要一个应用密码，而 Yahoo 的账户设置里已经找不到生成入口，那多半是这个客户端对 Yahoo 的支持坏了或过时了 &mdash; 不是你的账户有问题。
-          </p>
+          <p>如果 Yahoo 不允许你创建应用密码，请遵循其账户安全指引。不要改用普通密码，也不要关闭两步验证。</p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">为什么要备份 Yahoo Mail</h3>
 
-          <p>
-            Yahoo 给免费账户慷慨的 1 TB 存储，所以空间不够很少是人们备份 Yahoo Mail 的理由。更常见的理由是：
-          </p>
+          <p>邮箱容量并不等于备份。以下是保留独立副本的原因：</p>
 
           <ul class="list-disc pl-6 space-y-2">
             <li>Yahoo 被多次出售和重组，产品变动和账户安全事件让长期用户对「把它当作邮件历史的唯一副本」这件事保持警惕，这可以理解。</li>
@@ -252,17 +245,15 @@
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">用 MailVault 备份 Yahoo Mail</h3>
 
-          <p>
-            MailVault 是一款适用于 macOS、Windows 和 Linux 的免费桌面邮件应用，通过 Yahoo Mail 的标准 IMAP 连接流程与其连接 &mdash; 不需要应用专用密码，也不需要任何变通办法。添加你的 Yahoo 账户，正常登录，MailVault 就会把你的邮件下载为一个个单独的 <code>.eml</code> 文件，以标准的 Maildir 结构存放在你的磁盘上。每封邮件都是一个独立的文件，所以你可以直接浏览、搜索和打开你的归档；如果日后需要，也可以让另一个邮件客户端读取同一批文件。
-          </p>
+          <p>在 MailVault 中添加账户，选择 Yahoo Mail，然后输入邮件地址和应用密码。归档你想保留的文件夹，再离线打开已保存的邮件和附件以检查副本。默认保险库格式 Maildir 会将每封邮件保存为一个 <code>.eml</code> 文件。在从 Yahoo 删除任何内容前，请在另一块驱动器上保留第二份副本。</p>
 
           <p>
             在 MailVault 里手动归档整个 Yahoo 邮箱免费且不限次数。如果你希望 Yahoo 备份按计划自动更新，而不是自己分批归档，那属于 MailVault Premium（$4/月 或 $25/年；年付含 14 天免费试用）。
           </p>
 
           <div class="mt-8 p-6 rounded-xl bg-primary-50 dark:bg-primary-900/20 border border-primary-200 dark:border-primary-800">
-            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-3">不用应用密码，也能备份 Yahoo Mail</p>
-            <p class="text-sm mb-4">MailVault 通过 Yahoo 的标准登录流程连接，并把你的邮件归档为一个个单独的 .eml 文件。免费，源代码公开在 GitHub 上。</p>
+            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-3">使用应用密码备份 Yahoo Mail</p>
+            <p class="text-sm mb-4">使用应用密码通过 IMAP 连接 Yahoo，并在本地归档邮件。手动备份免费，源代码公开在 GitHub 上。</p>
             <div class="flex flex-wrap gap-3">
               <a href="/zh/#download" class="inline-flex lamp-bg text-white px-6 py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity">
                 下载 MailVault
@@ -277,22 +268,22 @@
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Yahoo Mail 支持应用密码吗？</p>
-            <p>不支持。Yahoo Mail 不像 Gmail 或 iCloud 那样提供应用专用密码。如果某个备份工具专门要你为 Yahoo 生成一个，那份说明已经过时了 &mdash; 请改用你平常的 Yahoo 登录，通过客户端标准的 IMAP 连接流程接入。</p>
+            <p>支持。对于 MailVault 这类不使用 Yahoo 专用登录页面的邮件应用，请在 Yahoo 账户安全 → 外部连接中生成应用密码，并用它代替普通密码。账户是否符合生成条件由 Yahoo 决定。</p>
           </div>
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Yahoo 的 IMAP 设置是什么？</p>
-            <p>IMAP 服务器 imap.mail.yahoo.com，端口 993，使用 SSL/TLS。发信用 SMTP 服务器 smtp.mail.yahoo.com，端口 465 或 587，使用 SSL/TLS。</p>
+            <p>IMAP 服务器 imap.mail.yahoo.com，端口 993，使用 SSL/TLS。 发送邮件使用 SMTP 服务器 smtp.mail.yahoo.com，端口465配合 SSL/TLS，或端口587配合 STARTTLS。</p>
           </div>
 
           <div class="pt-2">
-            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Yahoo 已经给了 1 TB 免费存储，我为什么还要备份它？</p>
-            <p>在 Yahoo 上，存储上限通常不是问题所在。常见的理由是：想要一份不依赖任何单一服务商的离线归档、准备迁到别的邮件服务，或者只是考虑到 Yahoo 几度易主和过往的账户安全事件，图个安心。</p>
+            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">账户已经有在线存储，为什么还要备份 Yahoo Mail？</p>
+            <p>Yahoo 当前帮助页面列出的免费容量为20GB，请检查您账户中显示的额度。本地备份还提供独立于 Yahoo 的离线归档，以及更换提供商时可以保留的副本。</p>
           </div>
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">2026 年还能用 IMAP 连 Yahoo Mail 吗？</p>
-            <p>能。Yahoo 仍然通过其常规登录流程，为第三方邮件客户端提供标准的 IMAP 和 SMTP 访问。</p>
+            <p>能。 Yahoo 继续支持第三方邮件客户端通过标准 IMAP 和 SMTP 访问。不使用 Yahoo 专用登录页面的客户端需要使用应用密码。</p>
           </div>
 
           <p class="text-sm text-slate-500 dark:text-slate-400 mt-6">
@@ -303,16 +294,16 @@
       </article>
 
     </div>
-  </main>
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>在 MailVault 中查看</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/zh/manual-backup.webp"><img src="/assets/help-media/zh/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>备份所有账户并确认完成</figcaption><video controls playsinline preload="none" poster="/assets/help-media/zh/manual-backup.jpg" aria-label="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/zh/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/manual-backup.vtt" srclang="zh-Hans" label="简体中文" default></video></figure><details class="mv-help-contents"><summary>视频文字稿</summary><p>在备份设置中开始备份所有账户。 查看进度，直到备份完成。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat 出品</p><h2 id="studio-title">认识 MailVault 背后的人。</h2><p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>阅读你的邮件。保留你的邮件。</p>
 </div>
-<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
+<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -326,6 +317,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="产品截图"><button type="button">关闭截图</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

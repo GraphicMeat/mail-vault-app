@@ -11,8 +11,8 @@ use mailvault_core::search_index::plan::{bodies_action, collect_burst, needs_ful
 use mailvault_core::search_index::reconcile::{self, AttachmentMeta, IndexConfig, IndexDoc};
 use mailvault_core::search_index::slot::{install_if_current, SwitchGuard};
 use mailvault_core::search_index::{self as core, db, lock, SharedConn};
-use mailvault_core::maildir::vault_filename_uid;
-use mailvault_core::vault_eml::{collect_attachment_parts, find_file_by_uid, parse_eml_bytes_light, parse_flags_from_filename, part_filename};
+use mailvault_core::message_store;
+use mailvault_core::vault_eml::{collect_attachment_parts, parse_eml_bytes_light, part_filename};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
@@ -32,15 +32,7 @@ const FOREGROUND_POLL: Duration = Duration::from_millis(25);
 
 /// RPCs a person waits on. Sync, prefetch and index calls are not: they must not hold the index back.
 pub fn is_foreground_method(method: &str) -> bool {
-    matches!(
-        method,
-        "maildir_read" | "maildir_read_light" | "maildir_read_light_batch" | "maildir_read_raw_source"
-            | "maildir_read_attachment" | "maildir_read_attachments" | "maildir_set_flags" | "maildir_delete"
-            | "maildir_delete_many" | "load_email_cache_partial" | "load_email_cache_by_uids" | "vault_rows"
-            | "vault_search" | "mail_search_start" | "imap_set_flags" | "imap_delete_email" | "imap_move_emails"
-            | "graph_set_read" | "graph_set_flagged" | "graph_delete_message" | "graph_move_emails"
-            | "archive_emails" | "bulk_delete_emails" | "search.suggest"
-    )
+    crate::rpc_registry::is_foreground(method)
 }
 
 /// Called for every foreground RPC.
@@ -76,6 +68,8 @@ pub(crate) fn yield_to_foreground(st: &SearchIndexState) {
 /// worker): the same quiet time and per-call cap, but the pause is a tokio
 /// sleep, so the runtime it runs on keeps polling its other tasks.
 pub(crate) async fn wait_foreground_quiet(st: &SearchIndexState) {
+    #[cfg(test)]
+    st.foreground_quiet_calls.fetch_add(1, SeqCst);
     let start = Instant::now();
     while let Some(pause) = foreground_pause(since_foreground(st), start.elapsed()) {
         tokio::time::sleep(pause).await;
@@ -118,6 +112,9 @@ pub struct SearchIndexState {
     /// interfere with each other's count.
     #[cfg(test)]
     pub(crate) prescan_reads: AtomicUsize,
+    /// Test-only: records real async foreground-quiet checks by this state.
+    #[cfg(test)]
+    pub(crate) foreground_quiet_calls: AtomicUsize,
     /// Per-state log of real account SQL scopes, used to prove mailbox chunking without global fault hooks.
     #[cfg(test)]
     pub(crate) search_scopes: Mutex<Vec<Option<Vec<String>>>>,
@@ -127,6 +124,10 @@ pub struct SearchIndexState {
     pub(crate) open_before_install_hook: Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub(crate) worker_passes: AtomicUsize,
+    /// Test-only: index lock holds the Message-ID lookups take, to prove they
+    /// release the lock between chunks.
+    #[cfg(test)]
+    pub(crate) lookup_holds: AtomicUsize,
 }
 
 impl SearchIndexState {
@@ -160,6 +161,8 @@ impl SearchIndexState {
             #[cfg(test)]
             prescan_reads: AtomicUsize::new(0),
             #[cfg(test)]
+            foreground_quiet_calls: AtomicUsize::new(0),
+            #[cfg(test)]
             search_scopes: Mutex::new(Vec::new()),
             #[cfg(test)]
             search_batch_hook: Mutex::new(None),
@@ -167,6 +170,8 @@ impl SearchIndexState {
             open_before_install_hook: Mutex::new(None),
             #[cfg(test)]
             worker_passes: AtomicUsize::new(0),
+            #[cfg(test)]
+            lookup_holds: AtomicUsize::new(0),
         })
     }
 }
@@ -180,6 +185,14 @@ pub(crate) fn g<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// email in your browser") with the whole message only in the HTML.
 fn body_of(row: &serde_json::Value) -> String {
     let text = row.get("text").and_then(|v| v.as_str()).unwrap_or("");
+    // Some senders put the HTML source in the text/plain part.
+    let lead = text.trim_start().get(..9).unwrap_or("").to_ascii_lowercase();
+    let text = if lead.starts_with("<html") || lead.starts_with("<!doctype") || lead.starts_with("<head") {
+        core::text::html_to_text(text)
+    } else {
+        text.to_string()
+    };
+    let text = text.as_str();
     let html = row.get("html").and_then(|v| v.as_str()).map(core::text::html_to_text).unwrap_or_default();
     // Trimmed, so a whitespace-only text part never beats real HTML text.
     if html.trim().chars().count() > text.trim().chars().count() { html } else { text.to_string() }
@@ -204,8 +217,11 @@ fn encoded_part_size(part: &mailparse::ParsedMail) -> u64 {
 }
 
 /// `ParseFn` for core: the list-row parser, so rows and the index agree on one parser.
+/// `filename` is the name the listed entry's flags read off
+/// (`message_store::flags_name`); its flags are the ones the store listed it
+/// under (`message_store::flags_in_name`).
 pub fn index_doc_from_light(raw: &[u8], uid: u32, filename: &str) -> Option<IndexDoc> {
-    let email = parse_eml_bytes_light(raw, uid, parse_flags_from_filename(filename)).ok()?;
+    let email = parse_eml_bytes_light(raw, uid, message_store::flags_in_name(filename)).ok()?;
     let mut row = serde_json::to_value(&email).ok()?;
     let body_text = body_of(&row);
     let obj = row.as_object_mut()?;
@@ -272,10 +288,10 @@ pub(crate) fn read_attachment_part(
     _filename: &str,
     part_index: usize,
 ) -> Option<(mailvault_core::search_index::attachments::AttachmentInput, IndexDoc)> {
-    let cur = mailvault_core::vault_files::account_dir(maildir_root, account_id).join(vault_dir).join("cur");
-    let path = find_file_by_uid(&cur, uid)?;
-    let raw = mailvault_core::pgp::readable(&cur, uid, std::fs::read(&path).ok()?);
-    let current_filename = path.file_name()?.to_string_lossy().into_owned();
+    let mailbox_dir = message_store::mailbox_dir_at(maildir_root, account_id, vault_dir);
+    let entry = message_store::find_at(&mailbox_dir, uid)?;
+    let raw = message_store::read_listed(&mailbox_dir, uid, &entry.name).ok()?;
+    let current_filename = entry.name;
     let parsed = mailparse::parse_mail(&raw).ok()?;
     let mut parts = Vec::new();
     collect_attachment_parts(&parsed, &mut parts);
@@ -313,6 +329,56 @@ pub(crate) fn read_attachment_part(
     ))
 }
 
+/// Most attachment parts the view builder reads for one message.
+const BUILDER_MAX_PARTS: usize = 4;
+
+/// The text of the open message's attachments, for the view builder: each
+/// non-image part through the same extractor the index uses. A part that
+/// fails or has no text is skipped. Images are not read (OCR is slow and
+/// noisy for a hover-time answer).
+pub(crate) fn attachment_texts(raw: &[u8]) -> Vec<String> {
+    use mailvault_core::search_index::attachments::{extract, AttachmentInput, MAX_PART_BYTES};
+    let Ok(parsed) = mailparse::parse_mail(raw) else { return Vec::new() };
+    let mut parts = Vec::new();
+    collect_attachment_parts(&parsed, &mut parts);
+    let extractor = crate::attachment_extract::current_extractor();
+    let mut out = Vec::new();
+    for part in parts.into_iter().take(BUILDER_MAX_PARTS) {
+        let mime = part.ctype.mimetype.clone();
+        if mime.to_lowercase().starts_with("image/") || encoded_part_size(part) > MAX_PART_BYTES {
+            continue;
+        }
+        let Ok(bytes) = part.get_body_raw() else { continue };
+        let input = AttachmentInput { filename: part_filename(part), mime, size: bytes.len() as u64, bytes };
+        if let ("ok", Some(text)) = extract(&input, true, true, extractor) {
+            if !text.trim().is_empty() {
+                out.push(text);
+            }
+        }
+    }
+    out
+}
+
+/// `flags` with its read state replaced: both spellings of seen (`seen`, the
+/// name's; `\\Seen`, the server's) come off, and go back on when `seen`.
+pub(crate) fn with_read_state(flags: &mut Vec<String>, seen: bool) {
+    flags.retain(|f| !f.eq_ignore_ascii_case("seen") && !f.eq_ignore_ascii_case("\\Seen"));
+    if seen {
+        flags.extend(["seen".to_string(), "\\Seen".to_string()]);
+    }
+}
+
+/// A row whose JSON names no Message-ID takes the index's `message_id`
+/// column: rows stored before row identity (and header-only rows) can lack it
+/// in JSON while the column holds it.
+fn fill_message_id(obj: &mut serde_json::Map<String, Value>, column: Option<&str>) {
+    let named = |key: &str| obj.get(key).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
+    if named("messageId") || named("message_id") { return; }
+    if let Some(id) = column.filter(|id| !id.is_empty()) {
+        obj.insert("messageId".into(), id.into());
+    }
+}
+
 /// One row per hit from the stored header cache. Current filename flags remain
 /// authoritative; the reader revalidates the message when a result is opened.
 pub fn assemble_rows(page: &core::query::SearchPage) -> Vec<serde_json::Value> {
@@ -344,8 +410,14 @@ pub fn assemble_rows(page: &core::query::SearchPage) -> Vec<serde_json::Value> {
             if h.attach_matched {
                 matched_in.push("attachment");
             }
-            let flags = parse_flags_from_filename(&h.filename);
+            let mut flags = message_store::flags_in_name(&h.filename);
+            // The header cache's read state, where `fill_hit_seen` found a row, is
+            // the server's; the file name's lags a change made elsewhere.
+            if let Some(seen) = h.seen {
+                with_read_state(&mut flags, seen);
+            }
             let obj = row.as_object_mut()?;
+            fill_message_id(obj, h.message_id.as_deref());
             obj.insert("uid".into(), h.uid.into());
             obj.insert("vaultDir".into(), h.vault_dir.clone().into());
             obj.insert("flags".into(), serde_json::json!(flags));
@@ -424,6 +496,235 @@ pub(crate) fn search_page_reply(
     st: &SearchIndexState,
     request: &core::query::SearchRequest,
 ) -> Result<Result<SearchPageReply, &'static str>, String> {
+    let mut reply = match with_index(st, request, |conn| {
+        core::query::search(conn, request).and_then(|page| {
+            db::scope_coverage(conn, &request.account_id, request.mailboxes.as_deref())
+                .map(|coverage| SearchPageReply { page, coverage })
+        })
+    })? {
+        Ok(reply) => reply,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    fill_hit_seen(st, &mut reply.page);
+    // A requested folder the index never listed may be one the vault has no
+    // mail in at all; only the disk can tell, read here with the index lock
+    // released so a slow drive never stalls another reader.
+    db::settle_unlisted_folders(&mut reply.coverage, &st.vault_root.join("Maildir"), &request.account_id);
+    #[cfg(test)]
+    {
+        let hook = g(&st.search_batch_hook).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+    Ok(Ok(reply))
+}
+
+/// One page and its total, with no coverage: what a saved view reads, over
+/// every account `request.account_ids` names in a single statement.
+pub(crate) fn search_page(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+) -> Result<Result<core::query::SearchPage, &'static str>, String> {
+    let mut page = match with_index(st, request, |conn| core::query::search(conn, request))? {
+        Ok(page) => page,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    fill_hit_seen(st, &mut page);
+    Ok(Ok(page))
+}
+
+/// Who sent what a request finds, most mail first, over every account
+/// `request.account_ids` names; the inner `Err` says why the index cannot
+/// answer, as for `search_page`.
+pub(crate) fn sender_counts(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+    limit: usize,
+) -> Result<Result<Vec<core::query::SenderSuggestion>, &'static str>, String> {
+    with_index(st, request, |conn| core::query::sender_counts(conn, request, limit))
+}
+
+/// Messages a request finds per `(account_id, vault_dir)`; the inner `Err`
+/// says why the index cannot answer, as for `search_page`.
+pub(crate) fn folder_counts(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+) -> Result<Result<Vec<(String, String, u64)>, &'static str>, String> {
+    with_index(st, request, |conn| core::query::folder_counts(conn, request))
+}
+
+/// Every `(account_id, vault_dir, uid)` a request matches, uncapped and
+/// without row JSON, under one index lock hold; the inner `Err` says why the
+/// index cannot answer (`off`, `unavailable`, `building`).
+pub(crate) fn member_keys(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+) -> Result<Result<Vec<(String, String, u32)>, &'static str>, String> {
+    with_index(st, request, |conn| core::query::member_keys(conn, request))
+}
+
+/// Runs `query` on the index once its first pass is done, or says why it
+/// cannot. An error asks for a recovery: the connection may be the fault.
+fn with_index<T>(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+    query: impl FnOnce(&rusqlite::Connection) -> Result<T, String>,
+) -> Result<Result<T, &'static str>, String> {
+    // Read before the index lock is taken: custody has its own lock.
+    let header_seen = header_seen_for(st, request);
+    let unread = request.unread.is_some();
+    with_ready_index(st, |conn| {
+        #[cfg(test)]
+        g(&st.search_scopes).push(request.mailboxes.clone());
+        if unread {
+            // A failed overlay (a full temp store) must not read as a broken
+            // index, which this closure's `Err` would start recovering: the
+            // file names decide instead.
+            if let Err(error) = core::query::install_header_seen(conn, &header_seen) {
+                warn!("search read state: overlay not installed, file names stand: {error}");
+                let _ = core::query::install_header_seen(conn, &[]);
+            }
+        }
+        let result = query(conn);
+        if unread {
+            // Never outlives its request: a later caller that filters on read
+            // state without installing its own reads the file names.
+            let _ = core::query::install_header_seen(conn, &[]);
+        }
+        result
+    })
+}
+
+/// Whether the index will answer a query now (on, first pass done): the gate
+/// `with_ready_index` applies, asked ahead so a search that will get
+/// `building` or `off` back does not first read custody for it. The index lock
+/// is taken and released here, before custody's.
+fn index_answers(st: &SearchIndexState) -> bool {
+    if *g(&st.enabled) == Some(false) {
+        return false;
+    }
+    let guard = lock(&st.db);
+    guard.as_ref().is_some_and(|conn| db::first_pass_done_checked(conn).unwrap_or(false))
+}
+
+/// The header cache's read state for the messages an `unread` filter will
+/// judge: every cached header of the request's accounts (and mailboxes, when it
+/// names some). Read state lives there, kept by sync; a vault file's name keeps
+/// the state it was stored with. Empty when the request has no such filter, the
+/// index will not answer, or custody does not: the filter then reads the file
+/// names, as before. A custody hold reads one unit of rows
+/// (`cache::READ_STATE_UNIT`), so a mark-read or a sync write waits for 900
+/// rows at most, however large the folder.
+fn header_seen_for(st: &SearchIndexState, request: &core::query::SearchRequest) -> Vec<core::query::HeaderSeen> {
+    use mailvault_core::custody::{cache, lock as custody_lock};
+    if request.unread.is_none() || !index_answers(st) {
+        return Vec::new();
+    }
+    let accounts: Vec<&String> = if request.account_ids.is_empty() { vec![&request.account_id] } else { request.account_ids.iter().collect() };
+    let named: Option<Vec<String>> = request
+        .mailboxes
+        .as_ref()
+        .filter(|boxes| !boxes.is_empty())
+        .map(|boxes| boxes.iter().map(|b| core::text::vault_dir_name(b)).collect());
+    let Some(custody) = g(&st.custody_db).clone() else { return Vec::new() };
+    let mut rows = Vec::new();
+    for account in accounts {
+        let folders = {
+            let guard = custody_lock(&custody);
+            let Some(conn) = guard.as_ref() else { return Vec::new() };
+            match cache::vault_folders(conn, account) {
+                Ok(folders) => folders,
+                Err(error) => {
+                    warn!("search read state: header cache folders unreadable, file names stand: {error}");
+                    continue;
+                }
+            }
+        };
+        for (dir, paths) in &folders {
+            if named.as_ref().is_some_and(|named| !named.contains(dir)) {
+                continue;
+            }
+            let mut after = 0;
+            loop {
+                let guard = custody_lock(&custody);
+                let Some(conn) = guard.as_ref() else { return Vec::new() };
+                let unit = cache::read_states_after(conn, account, paths, after);
+                drop(guard);
+                let (states, next) = match unit {
+                    Ok(unit) => unit,
+                    Err(error) => {
+                        warn!("search read state: header cache folder unreadable, file names stand: {error}");
+                        break;
+                    }
+                };
+                rows.extend(states.into_iter().map(|(uid, state)| core::query::HeaderSeen {
+                    account_id: account.clone(),
+                    vault_dir: dir.clone(),
+                    uid,
+                    seen: state.seen,
+                    message_id: state.message_id,
+                }));
+                match next {
+                    Some(cursor) => after = cursor,
+                    None => break,
+                }
+            }
+        }
+    }
+    rows
+}
+
+/// Stamps each hit the header cache holds a row for with its read state
+/// (`SearchHit::seen`), for the result row to show: the same rule as the
+/// filter (`cache::read_states_*`, and a state whose Message-ID contradicts the
+/// hit's speaks for another message). A hit with no row (gone from the server,
+/// local-only, not cached yet) keeps what its file name says.
+fn fill_hit_seen(st: &SearchIndexState, page: &mut core::query::SearchPage) {
+    use mailvault_core::custody::{cache, lock as custody_lock};
+    if page.hits.is_empty() {
+        return;
+    }
+    let Some(custody) = g(&st.custody_db).clone() else { return };
+    let mut wanted: std::collections::HashMap<String, std::collections::HashMap<String, Vec<u32>>> = std::collections::HashMap::new();
+    for hit in &page.hits {
+        wanted.entry(hit.account_id.clone()).or_default().entry(hit.vault_dir.clone()).or_default().push(hit.uid);
+    }
+    let mut states = std::collections::HashMap::new();
+    for (account, dirs) in wanted {
+        let folders = {
+            let guard = custody_lock(&custody);
+            let Some(conn) = guard.as_ref() else { return };
+            match cache::vault_folders(conn, &account) {
+                Ok(folders) => folders,
+                Err(_) => continue,
+            }
+        };
+        for (dir, uids) in dirs {
+            let Some(paths) = folders.get(&dir) else { continue };
+            for unit in uids.chunks(cache::READ_STATE_UNIT) {
+                let guard = custody_lock(&custody);
+                let Some(conn) = guard.as_ref() else { return };
+                if let Ok(found) = cache::read_states_of(conn, &account, paths, unit) {
+                    states.extend(found.into_iter().map(|(uid, state)| ((account.clone(), dir.clone(), uid), state)));
+                }
+            }
+        }
+    }
+    for hit in &mut page.hits {
+        hit.seen = states
+            .get(&(hit.account_id.clone(), hit.vault_dir.clone(), hit.uid))
+            .filter(|state| state.applies_to(hit.message_id.as_deref()))
+            .map(|state| state.seen);
+    }
+}
+
+/// `with_index` without a search request: one index lock hold, or why the
+/// index cannot answer (`off`, `unavailable`, `building`).
+fn with_ready_index<T>(
+    st: &SearchIndexState,
+    query: impl FnOnce(&rusqlite::Connection) -> Result<T, String>,
+) -> Result<Result<T, &'static str>, String> {
     if *g(&st.enabled) == Some(false) {
         return Ok(Err("off"));
     }
@@ -436,30 +737,9 @@ pub(crate) fn search_page_reply(
         match db::first_pass_done_checked(conn) {
             Ok(false) => return Ok(Err("building")),
             Err(e) => Err(e),
-            Ok(true) => {
-                #[cfg(test)]
-                g(&st.search_scopes).push(request.mailboxes.clone());
-                core::query::search(conn, request).and_then(|page| {
-                db::scope_coverage(conn, &request.account_id, request.mailboxes.as_deref())
-                    .map(|coverage| SearchPageReply { page, coverage })
-                })
-            }
+            Ok(true) => query(conn),
         }
     };
-    // A requested folder the index never listed may be one the vault has no
-    // mail in at all; only the disk can tell, read here with the index lock
-    // released so a slow drive never stalls another reader.
-    let result = result.map(|mut reply| {
-        db::settle_unlisted_folders(&mut reply.coverage, &st.vault_root.join("Maildir"), &request.account_id);
-        reply
-    });
-    #[cfg(test)]
-    if matches!(&result, Ok(_)) {
-        let hook = g(&st.search_batch_hook).clone();
-        if let Some(hook) = hook {
-            hook();
-        }
-    }
     match result {
         Ok(result) => Ok(Ok(result)),
         Err(error) => {
@@ -467,6 +747,98 @@ pub(crate) fn search_page_reply(
             Err(error)
         }
     }
+}
+
+/// How many indexed messages there are, over every account: the `N` the
+/// view builder weighs a word's document frequency against.
+pub(crate) fn total_docs(st: &SearchIndexState) -> Result<Result<u64, &'static str>, String> {
+    with_ready_index(st, |conn| {
+        conn.query_row("SELECT count(*) FROM messages", [], |r| r.get::<_, i64>(0))
+            .map(|n| n.max(0) as u64)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// What the index holds of one message, for the view builder.
+pub(crate) struct IndexedMessage {
+    /// Its body text is in the index (`BODY_INDEXED`), so a word of it the
+    /// index has never seen is noise rather than mail not read yet. Part of
+    /// the `views.keywords` cache key: the indexer reaching the body retires
+    /// the answer worked out before it did.
+    pub body_indexed: bool,
+    /// The Message-ID indexed for this uid: a uid reused after a mailbox
+    /// reset is a different message.
+    pub message_id: Option<String>,
+}
+
+/// The index's row for one message (`None` when it has none), or why the
+/// index cannot answer. Also the readiness gate a cached answer goes through.
+pub(crate) fn indexed_message(
+    st: &SearchIndexState,
+    account_id: &str,
+    mailbox: &str,
+    uid: u32,
+) -> Result<Result<Option<IndexedMessage>, &'static str>, String> {
+    let vault_dir = core::text::vault_dir_name(mailbox);
+    with_ready_index(st, |conn| {
+        conn.prepare_cached(
+            "SELECT body_state, message_id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3 LIMIT 1",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_row(rusqlite::params![account_id, vault_dir, uid], |r| {
+                Ok(IndexedMessage {
+                    body_indexed: r.get::<_, i64>(0)? == reconcile::BODY_INDEXED,
+                    message_id: r.get::<_, Option<String>>(1)?,
+                })
+            })
+            .optional()
+        })
+        .map_err(|e| e.to_string())
+    })
+}
+
+/// Every account the index holds mail for, for a request that names none.
+pub(crate) fn indexed_accounts(st: &SearchIndexState) -> Result<Result<Vec<String>, &'static str>, String> {
+    with_ready_index(st, |conn| {
+        conn.prepare_cached("SELECT DISTINCT account_id FROM messages ORDER BY account_id")
+            .and_then(|mut stmt| stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// How many indexed messages hold `term`, matched the way a search for it
+/// is (`query::word_clause`): 3+ characters is a phrase in the trigram
+/// table, a shorter CJK word is its characters in the unicode61 one. Counting
+/// stops at `cap` (`keywords::df_cap`): past it the word is cut whatever its
+/// exact count, and a word in half the mail is half the index to walk. One
+/// lock hold per term, so the indexer and a click get the lock between probes.
+pub(crate) fn term_doc_count(
+    st: &SearchIndexState,
+    term: &str,
+    cap: Option<u64>,
+) -> Result<Result<u64, &'static str>, String> {
+    let (sql, needle) = if term.chars().count() >= 3 {
+        (
+            "SELECT count(*) FROM (SELECT 1 FROM msg_fts WHERE msg_fts MATCH ?1 LIMIT ?2)",
+            core::query::fts_string(term),
+        )
+    } else if term.chars().any(core::text::is_cjk) {
+        (
+            "SELECT count(*) FROM (SELECT 1 FROM msg_cjk WHERE msg_cjk MATCH ?1 LIMIT ?2)",
+            core::query::fts_string(&core::text::cjk_units(term)),
+        )
+    } else {
+        // Under a trigram and not CJK: no table can count it.
+        return Ok(Ok(0));
+    };
+    // SQLite reads a negative LIMIT as none.
+    let limit: i64 = cap.map_or(-1, |cap| i64::try_from(cap).unwrap_or(i64::MAX));
+    with_ready_index(st, |conn| {
+        conn.prepare_cached(sql)
+            .and_then(|mut stmt| stmt.query_row(rusqlite::params![needle, limit], |r| r.get::<_, i64>(0)))
+            .map(|n| n.max(0) as u64)
+            .map_err(|e| e.to_string())
+    })
 }
 
 pub fn search_reply(st: &SearchIndexState, request: &core::query::SearchRequest) -> Result<serde_json::Value, String> {
@@ -537,6 +909,10 @@ pub fn prune_metadata(st: &SearchIndexState, account_id: &str, removed_keys: &[S
     mailvault_core::app_db::with(&st.app_dir, |conn| mailvault_core::app_db::metadata::prune(conn, account_id, &gone))
 }
 
+/// Lookups per index lock hold in `known_message_ids` and `message_id_twins`:
+/// a foreground read waits at most one chunk behind a whole selection's.
+pub(crate) const LOOKUP_UNIT: usize = 200;
+
 /// What the index holds for `uids` of one folder: the row's `Message-ID`, or
 /// `None` for a row that has none. A uid absent from the map is one the index
 /// has no row for at all — the caller must not invent a key for it.
@@ -549,20 +925,67 @@ pub fn known_message_ids(
     mailbox: &str,
     uids: &[u32],
 ) -> Result<std::collections::HashMap<u32, Option<String>>, String> {
-    let guard = lock(&st.db);
-    let Some(conn) = guard.as_ref() else { return Err("search index is not open".into()) };
+    if uids.is_empty() && lock(&st.db).is_none() {
+        return Err("search index is not open".into());
+    }
     let vault_dir = core::text::vault_dir_name(mailbox);
-    let mut stmt = conn
-        .prepare_cached("SELECT message_id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3")
-        .map_err(|e| e.to_string())?;
     let mut out = std::collections::HashMap::new();
-    for uid in uids {
-        let found: Option<Option<String>> = stmt
-            .query_row((account_id, vault_dir.as_str(), *uid), |r| r.get::<_, Option<String>>(0))
-            .optional()
+    // One chunk per lock hold, released between chunks.
+    for chunk in uids.chunks(LOOKUP_UNIT) {
+        let guard = lock(&st.db);
+        let Some(conn) = guard.as_ref() else { return Err("search index is not open".into()) };
+        #[cfg(test)]
+        st.lookup_holds.fetch_add(1, SeqCst);
+        let mut stmt = conn
+            .prepare_cached("SELECT message_id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3")
             .map_err(|e| e.to_string())?;
-        if let Some(message_id) = found {
-            out.insert(*uid, message_id);
+        for uid in chunk {
+            let found: Option<Option<String>> = stmt
+                .query_row((account_id, vault_dir.as_str(), *uid), |r| r.get::<_, Option<String>>(0))
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(message_id) = found {
+                out.insert(*uid, message_id);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The account's other vault copies of `message_ids`: `(vault_dir, uid,
+/// message_id)` for every indexed row of `account_id` whose Message-ID is one
+/// of them, outside `except_dir` (the folder the caller already holds). A
+/// Gmail message has one copy per label folder (INBOX, All Mail, Bin), all
+/// under one Message-ID. Looked up through `messages_msgid`; never another
+/// account's rows. `Err` while the index is closed.
+pub fn message_id_twins(
+    st: &SearchIndexState,
+    account_id: &str,
+    except_dir: &str,
+    message_ids: &[String],
+) -> Result<Vec<(String, u32, String)>, String> {
+    let ids: Vec<&String> = message_ids.iter().filter(|id| !id.trim().is_empty()).collect();
+    if ids.is_empty() && lock(&st.db).is_none() {
+        return Err("search index is not open".into());
+    }
+    let mut out = Vec::new();
+    // One chunk per lock hold, released between chunks.
+    for chunk in ids.chunks(LOOKUP_UNIT) {
+        let guard = lock(&st.db);
+        let Some(conn) = guard.as_ref() else { return Err("search index is not open".into()) };
+        #[cfg(test)]
+        st.lookup_holds.fetch_add(1, SeqCst);
+        let mut stmt = conn
+            .prepare_cached("SELECT vault_dir, uid FROM messages WHERE account_id = ?1 AND message_id = ?2 AND vault_dir <> ?3")
+            .map_err(|e| e.to_string())?;
+        for id in chunk {
+            let rows = stmt
+                .query_map((account_id, id.as_str(), except_dir), |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (dir, uid) = row.map_err(|e| e.to_string())?;
+                out.push((dir, uid, (*id).clone()));
+            }
         }
     }
     Ok(out)
@@ -610,6 +1033,27 @@ pub fn holds_account(st: &SearchIndexState, account_id: &str) -> Result<bool, St
     conn.query_row("SELECT EXISTS(SELECT 1 FROM messages WHERE account_id = ?1)", [account_id], |r| r.get::<_, i64>(0))
         .map(|n| n == 1)
         .map_err(|e| e.to_string())
+}
+
+/// Remove only this retired account's indexed messages and scan markers.
+/// An unopened persisted index is an unknown residual for explicit retry.
+pub fn forget_account(st: &SearchIndexState, account_id: &str) -> Result<(), String> {
+    let mut guard = lock(&st.db);
+    let Some(conn) = guard.as_mut() else {
+        let file = st.vault_root.join(db::DB_DIR).join(db::DB_FILE);
+        return if file.exists() { Err("search index unavailable".into()) } else { Ok(()) };
+    };
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM msg_fts WHERE rowid IN (SELECT id FROM messages WHERE account_id = ?1)", [account_id])
+        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM msg_cjk WHERE rowid IN (SELECT id FROM messages WHERE account_id = ?1)", [account_id])
+        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM messages WHERE account_id = ?1", [account_id]).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM mailbox_scan WHERE account_id = ?1", [account_id]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    let remains: i64 = conn.query_row("SELECT COUNT(*) FROM messages WHERE account_id = ?1", [account_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if remains == 0 { Ok(()) } else { Err("search index rows remain".into()) }
 }
 
 /// Notes to Self's raw candidates: every message this index says came from
@@ -667,12 +1111,12 @@ pub fn suggest_terms(
 /// read goes without its preview line (`attach_snippets`). Nothing while the
 /// index is off, closed or failing: a suggestion list is a convenience, not a
 /// claim about the mail.
-pub fn suggest_search(st: &SearchIndexState, accounts: &[String], prefix: &str, limit: usize) -> Vec<core::query::SearchSuggestion> {
+pub fn suggest_search(st: &SearchIndexState, accounts: &[String], mailboxes: &[String], prefix: &str, limit: usize) -> Vec<core::query::SearchSuggestion> {
     if *g(&st.enabled) == Some(false) || prefix.trim().is_empty() {
         return Vec::new();
     }
     let ask = |conn: Option<&rusqlite::Connection>| {
-        conn.and_then(|c| core::query::suggest_search(c, accounts, prefix, limit).ok()).unwrap_or_default()
+        conn.and_then(|c| core::query::suggest_search(c, accounts, mailboxes, prefix, limit).ok()).unwrap_or_default()
     };
     for _ in 0..20 {
         match st.db.try_lock() {
@@ -696,16 +1140,20 @@ pub fn rows_reply(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: 
     let Some(conn) = guard.as_ref() else { return Vec::new() };
     let vault_dir = core::text::vault_dir_name(mailbox);
     let rows = (|| -> Result<Vec<Value>, String> {
-        let mut stmt = conn.prepare_cached("SELECT filename, row_json FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3").map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare_cached("SELECT filename, row_json, flags, message_id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3").map_err(|e| e.to_string())?;
         let mut rows = Vec::new();
         for uid in uids {
-            let Some((filename, row_json)) = stmt.query_row((account_id, vault_dir.as_str(), *uid), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).optional().map_err(|e| e.to_string())? else { continue };
+            let Some((filename, row_json, letters, column_mid)) = stmt.query_row((account_id, vault_dir.as_str(), *uid), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?))).optional().map_err(|e| e.to_string())? else { continue };
             let Ok(mut row) = serde_json::from_str::<serde_json::Value>(&row_json) else { continue };
-            let flags = parse_flags_from_filename(&filename);
+            // A JMAP record's name holds no flags: the row's letters answer for it.
+            let flags = message_store::listed_flags(&filename, &letters);
             let Some(obj) = row.as_object_mut() else { continue };
+            fill_message_id(obj, column_mid.as_deref());
             obj.insert("uid".into(), (*uid).into());
             obj.insert("isArchived".into(), flags.iter().any(|f| f == "archived").into());
             obj.insert("flags".into(), serde_json::json!(flags));
+            // A vault row names its message; its generation is pending.
+            let _ = mailvault_core::row_identity::stamp(&mut row, account_id, mailbox, None);
             rows.push(row);
         }
         Ok(rows)
@@ -850,6 +1298,21 @@ pub fn reopen(st: &SearchIndexState) {
 /// send, so a writer never waits on the index.
 pub fn nudge(st: &SearchIndexState, account_id: &str, mailbox: &str) {
     send(st, Signal::Nudge { account_id: account_id.into(), vault_dir: core::text::vault_dir_name(mailbox) });
+}
+
+/// Drop the index rows of files a delete just removed. A folder's pass keeps
+/// the row of a gone file while the header cache cannot vouch for the whole
+/// folder (Gmail's All Mail, partly cached): that is an evicted copy to it, so
+/// a deleted message would stay in every view. The deleter knows better. A
+/// closed index is a no-op; its next pass decides.
+pub fn forget_uids(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: &[u32]) {
+    let guard = lock(&st.db);
+    let Some(conn) = guard.as_ref() else { return };
+    for uid in uids {
+        if let Err(e) = core::writer::forget(conn, account_id, mailbox, *uid) {
+            warn!("search index {account_id}/{mailbox}: uid {uid} not forgotten: {e}");
+        }
+    }
 }
 
 /// Stamp each header row of one folder with the list's preview line
@@ -1322,10 +1785,11 @@ fn rebuild_index(st: &SearchIndexState, operation_gen: u64) -> Result<(), String
 /// checks `keep_going` before each folder, so a queued destroy, configure or
 /// vault move never waits out the whole walk.
 ///
-/// Same filename filter as `reconcile::list_cur`'s uid parse, but `list_cur`
-/// dedupes by uid and drops stat failures from its count while this counts
-/// directory entries — so this count is never FEWER than what that later,
-/// authoritative listing finds (it can be more, corrected on the real visit).
+/// Same filename filter as reconcile's listing (`message_store::scan_dir`),
+/// but that listing dedupes by uid and drops stat failures from its count
+/// while this counts directory entries (`message_store::count_files`), so
+/// this count is never FEWER than what that later, authoritative listing
+/// finds (it can be more, corrected on the real visit).
 /// An unreadable folder is skipped: `reconcile_mailbox` will report or skip it
 /// too, so there is nothing here worth prefilling.
 fn prescan_folder_counts(
@@ -1351,9 +1815,7 @@ fn prescan_folder_counts(
         if known.contains(&(account.clone(), dir.clone())) {
             continue; // already has a real, authoritative count from a previous pass
         }
-        let cur = mailvault_core::vault_files::account_dir(&maildir, &account).join(dir).join("cur");
-        let Ok(entries) = std::fs::read_dir(&cur) else { continue };
-        let n = entries.flatten().filter(|e| vault_filename_uid(&e.file_name().to_string_lossy()).is_some()).count();
+        let Ok(n) = message_store::count_files(&message_store::mailbox_dir_at(maildir, account, dir)) else { continue };
         #[cfg(test)]
         st.prescan_reads.fetch_add(1, SeqCst);
         let guard = lock(&st.db);
@@ -1386,17 +1848,39 @@ fn server_listing(
     mailvault_core::custody::cache::listed_message_ids_shared(&custody, account_id, vault_dir, uids)
 }
 
-/// A fresh index's header-only rows for one folder (`reconcile::add_listed_rows`)
-/// from what the header cache lists for it. A custody store attached but not
-/// open is an error, so the fresh-index mark stays for a later pass; none
-/// attached (unit tests) has nothing to add.
+/// The header-only rows one folder lacks (`reconcile::add_listed_rows`), from
+/// what the header cache lists for it and the index does not hold: mail that
+/// is only on the server has no file for a pass to read. A custody store
+/// attached but not open is an error, and a later pass adds them; none
+/// attached (unit tests) has nothing to add. The index lock and the custody
+/// lock are never held together.
 fn add_listed_rows(st: &SearchIndexState, maildir: &Path, account_id: &str, vault_dir: &str, keep_going: &dyn Fn() -> bool) -> Result<usize, String> {
     let Some(custody) = g(&st.custody_db).clone() else { return Ok(0) };
-    let headers = {
-        let guard = mailvault_core::custody::lock(&custody);
-        let conn = guard.as_ref().ok_or("custody store is not open")?;
-        mailvault_core::custody::cache::folder_headers(conn, account_id, vault_dir)?
+    let indexed: std::collections::HashSet<u32> = {
+        let guard = lock(&st.db);
+        let conn = guard.as_ref().ok_or("search index closed")?;
+        let mut stmt = conn
+            .prepare_cached("SELECT uid FROM messages WHERE account_id = ?1 AND vault_dir = ?2")
+            .map_err(|e| e.to_string())?;
+        let uids = stmt
+            .query_map([account_id, vault_dir], |r| r.get(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        uids
     };
+    // A page per hold: a first index of a big folder read it all in one.
+    let headers = mailvault_core::custody::cache::folder_headers_shared(
+        &custody, account_id, vault_dir, &indexed,
+        (crate::custody::UID_PAGE, crate::custody::HEADER_PAGE),
+        |held| {
+            crate::custody::pause(held);
+            keep_going()
+        },
+    )?;
+    if headers.is_empty() {
+        return Ok(0);
+    }
     reconcile::add_listed_rows(&st.db, maildir, account_id, vault_dir, &headers, keep_going)
 }
 
@@ -1453,14 +1937,11 @@ pub(crate) fn sweep(
     }
     let mut completed = full && listed;
     let mut parsed = 0usize;
-    // A fresh index (rebuilt, recovered, first built): evicted mail is not in
-    // `cur/`, so each folder also gets header-only rows from the header cache.
-    let listed_rows_pending = lock(&st.db).as_ref().and_then(|c| db::meta_get(c, db::LISTED_ROWS_PENDING)).as_deref() == Some("1");
-    let mut listed_rows_failed = false;
+    let mut changed = 0usize;
     for (account, dir) in dirs {
         if !keep_going() {
             completed = false;
-            return SweepOutcome { parsed, completed, success: false, error: None };
+            break;
         }
         let mut on_batch = |done: usize| { emit(st); e2e_pause_after(done); yield_to_foreground(st); };
         // A vault-only folder (an MBOX import kept on this computer, told by
@@ -1489,34 +1970,19 @@ pub(crate) fn sweep(
             // configure/rebuild/close asked us to stop
             Ok(s) => {
                 parsed += s.parsed;
+                changed += s.parsed + s.removed + s.renamed;
                 if s.interrupted {
                     completed = false;
                     break;
                 }
-                // A folder filled once is not read again while another one's
-                // partial cache keeps the mark set.
-                if listed_rows_pending && !local && !lock(&st.db).as_ref().is_some_and(|c| db::listed_rows_filled(c, &account, &dir)) {
+                if !local {
                     match add_listed_rows(st, maildir, &account, &dir, &keep_going) {
+                        Ok(0) => {}
                         Ok(added) => {
-                            if added > 0 {
-                                info!("search index {account}/{dir}: {added} header-only rows for mail with no file");
-                            }
-                            // Recorded only into the index this pass filled: a
-                            // vault switch or a stop since then records nothing.
-                            let guard = lock(&st.db);
-                            let recorded = match guard.as_ref() {
-                                Some(conn) if keep_going() => db::mark_listed_rows_filled(conn, &account, &dir),
-                                _ => Err("search index closed or superseded".into()),
-                            };
-                            if let Err(e) = recorded {
-                                listed_rows_failed = true;
-                                debug!("search index {account}/{dir}: header-only rows not recorded as filled: {e}");
-                            }
+                            changed += added;
+                            info!("search index {account}/{dir}: {added} header-only rows for mail with no file");
                         }
-                        Err(e) => {
-                            listed_rows_failed = true;
-                            debug!("search index {account}/{dir}: header-only rows wait for a later pass: {e}");
-                        }
+                        Err(e) => debug!("search index {account}/{dir}: header-only rows wait for a later pass: {e}"),
                     }
                 }
                 if !s.removed_keys.is_empty() {
@@ -1549,6 +2015,11 @@ pub(crate) fn sweep(
             }
         }
     }
+    // The app asks what its views hold right after a sync, before this pass
+    // has the new mail: it asks again now. Once per pass, only when rows moved.
+    if changed > 0 {
+        st.bus.emit("search-index-rows-changed", serde_json::json!({}));
+    }
     if !keep_going() {
         return SweepOutcome { parsed, completed: false, success: false, error: None };
     }
@@ -1568,13 +2039,6 @@ pub(crate) fn sweep(
             Ok(true) => {}
             Err(e) => {
                 return SweepOutcome { parsed, completed: false, success: false, error: Some(format!("checking first pass completion failed: {e}")) };
-            }
-        }
-        // Every folder was visited and got its header-only rows: done for this
-        // index. Otherwise the mark stays and the next pass fills the rest.
-        if listed_rows_pending && !listed_rows_failed {
-            if let Err(e) = db::finish_listed_rows(conn) {
-                warn!("search index: could not record the header-only rows as done: {e}");
             }
         }
     }
@@ -1626,12 +2090,18 @@ mod tests {
     #[test]
     fn only_what_a_person_waits_on_counts_as_foreground() {
         use crate::search_index::is_foreground_method as fg;
-        for m in ["maildir_read_light", "maildir_set_flags", "maildir_delete_many", "imap_delete_email", "load_email_cache_by_uids", "vault_rows", "search.suggest"] {
+        for m in ["maildir_read_light", "maildir_set_flags", "maildir_delete_many", "imap_delete_email", "load_email_cache_by_uids", "vault_rows", "search.suggest", "views.keywords", "views.keyword_detail"] {
             assert!(fg(m), "{m}");
         }
-        for m in ["search_index_status", "search_index_configure", "ping", "save_email_cache", "sync.watch", "prefetch_attachments"] {
+        for m in ["search_index_status", "search_index_configure", "ping", "save_email_cache", "sync.watch", "prefetch_attachments", "views.hidden_members"] {
             assert!(!fg(m), "{m} must not hold the index back");
         }
+    }
+
+    #[test]
+    fn people_senders_and_owners_are_foreground() {
+        assert!(crate::search_index::is_foreground_method("people.senders"));
+        assert!(crate::search_index::is_foreground_method("people.owners"));
     }
 
     #[test]
@@ -1716,6 +2186,14 @@ mod tests {
         assert_eq!(doc.body_text, "From html");
     }
 
+    #[test]
+    fn adapter_strips_markup_from_a_text_part_that_holds_html_source() {
+        let src = "<html>\r\n<head>\r\n<style type=\"text/css\">html, body { background-color: #fbfbfb; } .bg-white {color:#fff}</style>\r\n</head>\r\n<body><p>Nauja saskaita nuo <b>UAB EMSI</b></p></body></html>";
+        let raw = format!("From: EMSI <e@x.test>\r\nTo: bob@x.test\r\nSubject: Sf\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{src}\r\n");
+        let doc = crate::search_index::index_doc_from_light(raw.as_bytes(), 1, &format!("1{INFO_PREFIX}.eml")).expect("parses");
+        assert_eq!(doc.body_text.trim(), "Nauja saskaita nuo UAB EMSI");
+    }
+
     fn eml_with_one_attachment() -> Vec<u8> {
         b"From: Ann <ann@x.test>\r\nTo: bob@x.test\r\nSubject: Report attached\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nSee attached.\r\n--b\r\nContent-Type: text/plain; name=\"notes.txt\"\r\nContent-Disposition: attachment; filename=\"notes.txt\"\r\n\r\nhello world\r\n--b--\r\n".to_vec()
     }
@@ -1751,6 +2229,7 @@ mod tests {
         use mailvault_core::search_index::query::{SearchHit, SearchPage};
         let page = SearchPage {
             hits: vec![SearchHit {
+                account_id: "a".into(),
                 vault_dir: "INBOX".into(),
                 uid: 7,
                 filename: format!("7{INFO_PREFIX}AS.eml"),
@@ -1761,6 +2240,7 @@ mod tests {
                 date_utc: 1,
                 row_id: 7,
                 snippet: None,
+                seen: None,
             }],
             total: 1,
             needles: vec!["indexed".into()],
@@ -1777,6 +2257,7 @@ mod tests {
         use mailvault_core::search_index::query::{SearchHit, SearchPage};
         let page = SearchPage {
             hits: vec![SearchHit {
+                account_id: "a".into(),
                 vault_dir: "INBOX".into(),
                 uid: 5,
                 filename: format!("5{INFO_PREFIX}.eml"),
@@ -1787,6 +2268,7 @@ mod tests {
                 date_utc: 1,
                 row_id: 5,
                 snippet: None,
+                seen: None,
             }],
             total: 1,
             needles: vec!["budget".into()],
@@ -1796,6 +2278,26 @@ mod tests {
         let rows = crate::search_index::assemble_rows(&page);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["messageId"], "<indexed@x.test>");
+    }
+
+    /// A row_json stored without the Message-ID the index column holds (older
+    /// rows, header-only rows) still hands the app the Message-ID: a hit
+    /// without it is a refused Delete everywhere ("no Message-ID").
+    #[test]
+    fn assemble_rows_takes_the_message_id_column_when_the_row_has_none() {
+        use mailvault_core::search_index::query::{SearchHit, SearchPage};
+        let hit = |uid: u32, row_json: &str| SearchHit {
+            account_id: "a".into(), vault_dir: "INBOX".into(), uid,
+            filename: format!("{uid}{INFO_PREFIX}.eml"), message_id: Some(format!("<col{uid}@x>")),
+            row_json: row_json.into(), body_matched: false, attach_matched: false,
+            date_utc: 1, row_id: i64::from(uid), snippet: None, seen: None,
+        };
+        let page = SearchPage { hits: vec![hit(1, r#"{"subject":"s"}"#), hit(2, r#"{"messageId":null}"#), hit(3, r#"{"message_id":"<own@x>"}"#)], total: 3, needles: vec![] };
+        let rows = crate::search_index::assemble_rows(&page);
+        assert_eq!(rows[0]["messageId"], "<col1@x>");
+        assert_eq!(rows[1]["messageId"], "<col2@x>");
+        assert_eq!(rows[2]["message_id"], "<own@x>", "a row's own Message-ID stands");
+        assert!(rows[2].get("messageId").is_none());
     }
 
     #[test]
@@ -1857,6 +2359,7 @@ mod tests {
         assert_eq!(rows[0]["subject"], "Budget");
         assert_eq!(rows[0]["hasAttachments"], true);
         assert_eq!(rows[0]["isArchived"], true, "from the current name, not the parse-time value");
+        assert!(mailvault_core::row_identity::is_complete(&rows[0]), "a vault row names its message: {}", rows[0]);
         let flags: Vec<String> = rows[0]["flags"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect();
         assert!(flags.iter().any(|f| f == "\\Seen") && flags.iter().any(|f| f == "archived"), "{flags:?}");
         // The mailbox argument is the server path; the index keys by the sanitized dir.
@@ -1933,6 +2436,347 @@ mod tests {
     fn save_listing(custody: &mailvault_core::custody::SharedConn, account: &str, mailbox: &str, data: serde_json::Value) {
         let g = mailvault_core::custody::lock(custody);
         mailvault_core::custody::cache::save_headers(g.as_ref().unwrap(), account, mailbox, &data.to_string()).unwrap();
+    }
+
+    /// The server's read state lives in the header cache (sync patches it); the
+    /// vault file name keeps whatever the file was stored with. Search read the
+    /// name, so mail read on another device listed as unread and the reverse.
+    /// Where a header row exists it decides, for the filter and for the row's
+    /// flags; a message with no row (gone from the server, kept in the vault)
+    /// keeps the name's.
+    #[test]
+    fn search_takes_read_state_from_the_header_cache_where_a_row_exists() {
+        use mailvault_core::search_index::{db, lock, query::SearchRequest};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // `seed` names every file `:2,S`: all three read, by the file.
+        seed(root, "acct", "Projects_2026", 3);
+        let (st, custody) = with_custody(root);
+        save_listing(&custody, "acct", "Projects/2026", serde_json::json!({ "emails": [
+            {"uid": 1, "messageId": "<1@x.test>", "subject": "Seed 1", "flags": []},
+            {"uid": 2, "messageId": "<2@x.test>", "subject": "Seed 2", "flags": ["\\Seen"]},
+        ]}));
+        sweep_now(&st, root, Some(vec![("acct".to_string(), "Projects_2026".to_string())]));
+        db::meta_set(lock(&st.db).as_ref().unwrap(), db::FIRST_PASS_DONE, "1").unwrap();
+
+        let rows = |unread: Option<bool>| -> Vec<serde_json::Value> {
+            let req = SearchRequest { account_id: "acct".into(), unread, ..Default::default() };
+            let reply = crate::search_index::search_reply(&st, &req).unwrap();
+            assert_eq!(reply["available"], true, "{reply}");
+            reply["rows"].as_array().unwrap().clone()
+        };
+        let uids = |rows: &[serde_json::Value]| -> Vec<u64> {
+            let mut uids: Vec<u64> = rows.iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+            uids.sort_unstable();
+            uids
+        };
+        let has_seen = |row: &serde_json::Value| row["flags"].as_array().unwrap().iter().any(|f| f == "seen" || f == "\\Seen");
+
+        assert_eq!(uids(&rows(Some(true))), vec![1], "uid 1 is unread on the server, whatever its file says");
+        assert_eq!(uids(&rows(Some(false))), vec![2, 3], "uid 2 is read on the server; uid 3 has no row, so its file's `S` stands");
+        let all = rows(None);
+        let seen: Vec<(u64, bool)> = { let mut s: Vec<_> = all.iter().map(|r| (r["uid"].as_u64().unwrap(), has_seen(r))).collect(); s.sort_unstable(); s };
+        assert_eq!(seen, vec![(1, false), (2, true), (3, true)], "the row's own flags say the same as the filter");
+    }
+
+    /// The direction that was reported: mail read elsewhere, its vault file still
+    /// unread by name. Plus what the overlay must not break: a request over
+    /// several accounts, a folder-scoped one, a header that is another message
+    /// (a reissued uid: its Message-ID differs from the file's), a server that
+    /// spells the flag in capitals, and the overlay not outliving its request.
+    #[test]
+    fn the_header_cache_read_state_holds_across_accounts_scopes_and_spellings() {
+        use mailvault_core::search_index::{db, lock, query::SearchRequest};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed(root, "acct", "Projects_2026", 3);
+        seed(root, "other", "Projects_2026", 2);
+        // A folder the index holds and the header cache has no rows for: its files' names stand.
+        seed(root, "acct", "Notes", 2);
+        // A vault file with no Message-ID, read by name; the header (which has one) says unread.
+        let no_id = root.join("Maildir/acct/NoId/cur");
+        std::fs::create_dir_all(&no_id).unwrap();
+        std::fs::write(no_id.join(format!("1{INFO_PREFIX}S.eml")), "From: a@x.test\r\nSubject: No id\r\nDate: Sat, 12 Sep 2026 10:00:00 +0000\r\n\r\nbody\r\n").unwrap();
+        // acct uid 1: read on the server, but its file name says unread.
+        let cur = root.join("Maildir/acct/Projects_2026/cur");
+        std::fs::rename(cur.join(format!("1{INFO_PREFIX}S.eml")), cur.join(format!("1{INFO_PREFIX}.eml"))).unwrap();
+        let (st, custody) = with_custody(root);
+        save_listing(&custody, "acct", "Projects/2026", serde_json::json!({ "emails": [
+            {"uid": 1, "messageId": "<1@x.test>", "flags": ["\\SEEN"]},
+            // Another message's header now holds uid 2: its "unread" is not this file's.
+            {"uid": 2, "messageId": "<reissued@x.test>", "flags": []},
+            {"uid": 3, "messageId": "<3@x.test>", "flags": []},
+        ]}));
+        save_listing(&custody, "other", "Projects/2026", serde_json::json!({ "emails": [
+            {"uid": 1, "messageId": "<1@x.test>", "flags": []},
+        ]}));
+        save_listing(&custody, "acct", "NoId", serde_json::json!({ "emails": [
+            {"uid": 1, "messageId": "<z@x.test>", "flags": []},
+        ]}));
+        let both = Some(vec![
+            ("acct".to_string(), "Projects_2026".to_string()), ("other".to_string(), "Projects_2026".to_string()),
+            ("acct".to_string(), "Notes".to_string()), ("acct".to_string(), "NoId".to_string()),
+        ]);
+        sweep_now(&st, root, both);
+        db::meta_set(lock(&st.db).as_ref().unwrap(), db::FIRST_PASS_DONE, "1").unwrap();
+
+        let hits = |req: SearchRequest| -> Vec<(String, u32)> {
+            let page = crate::search_index::search_page(&st, &req).unwrap().expect("the index answers");
+            let mut hits: Vec<_> = page.hits.iter().map(|h| (h.account_id.clone(), h.uid)).collect();
+            hits.sort();
+            hits
+        };
+        let acct = |unread: Option<bool>| SearchRequest { account_id: "acct".into(), unread, ..Default::default() };
+        let key = |a: &str, u: u32| (a.to_string(), u);
+
+        // Account-wide: Projects (uid 3 unread), Notes (files read, no header rows), NoId (header says unread).
+        assert_eq!(hits(acct(Some(true))), vec![key("acct", 1), key("acct", 3)], "uid 1 of Projects is read (header, any spelling), uid 2 keeps its file's `S`; NoId's uid 1 is unread by its header");
+        assert_eq!(hits(acct(Some(false))), vec![key("acct", 1), key("acct", 1), key("acct", 2), key("acct", 2)], "Projects 1 and 2, Notes 1 and 2");
+        let several = |unread| SearchRequest { account_ids: vec!["acct".into(), "other".into()], unread, ..Default::default() };
+        assert_eq!(hits(several(Some(true))), vec![key("acct", 1), key("acct", 3), key("other", 1)], "one statement, two accounts, each its own header cache");
+        let scoped = |mailbox: &str, unread: bool| SearchRequest { mailboxes: Some(vec![mailbox.into()]), ..acct(Some(unread)) };
+        assert_eq!(hits(scoped("Projects/2026", true)), vec![key("acct", 3)]);
+        assert!(hits(scoped("Notes", true)).is_empty(), "no header rows for the folder: its files' `S` stands");
+        assert_eq!(hits(scoped("Notes", false)), vec![key("acct", 1), key("acct", 2)]);
+        assert_eq!(hits(scoped("NoId", true)), vec![key("acct", 1)], "a file with no Message-ID cannot contradict the header's");
+
+        // The rows say what the filter judged, and the capitals read as read.
+        let reply = crate::search_index::search_reply(&st, &SearchRequest { mailboxes: Some(vec!["Projects/2026".into()]), ..acct(None) }).unwrap();
+        let mut seen: Vec<(u64, bool)> = reply["rows"].as_array().unwrap().iter()
+            .map(|r| (r["uid"].as_u64().unwrap(), r["flags"].as_array().unwrap().iter().any(|f| f == "seen" || f == "\\Seen")))
+            .collect();
+        seen.sort_unstable();
+        assert_eq!(seen, vec![(1, true), (2, true), (3, false)]);
+
+        let left: i64 = lock(&st.db).as_ref().unwrap().query_row("SELECT count(*) FROM temp.header_seen", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0, "the overlay does not outlive the request that installed it");
+    }
+
+    /// The inbox list reads the header cache; search reads the index. They
+    /// answer one question ("which of these are unread") and must not disagree
+    /// about a message both hold, in the starting state and after every change
+    /// the sync makes: read elsewhere, unread elsewhere, expunged on the server.
+    /// Only a message the inbox does not list (vault-only) or lists as ANOTHER
+    /// message (a reissued uid) may differ, and then it is the vault file's
+    /// name that speaks for the message search found.
+    #[test]
+    fn search_and_the_inbox_agree_on_what_is_unread_and_follow_every_change() {
+        use mailvault_core::search_index::{db, lock, query::SearchRequest};
+        use std::collections::BTreeSet;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed(root, "acct", "INBOX", 8);
+        // Files kept unread by name: uids 3, 4, 5 (also listed) and 7 (vault-only).
+        let cur = root.join("Maildir/acct/INBOX/cur");
+        for uid in [3, 4, 5, 7] {
+            std::fs::rename(cur.join(format!("{uid}{INFO_PREFIX}S.eml")), cur.join(format!("{uid}{INFO_PREFIX}.eml"))).unwrap();
+        }
+        let (st, custody) = with_custody(root);
+        let header = |uid: u32, id: &str, flags: &[&str]| serde_json::json!({"uid": uid, "messageId": id, "flags": flags});
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({ "emails": [
+            header(1, "<1@x.test>", &["\\Seen"]),
+            header(2, "<2@x.test>", &[]),
+            header(3, "<3@x.test>", &["\\Seen"]),
+            header(4, "<4@x.test>", &[]),
+            header(5, "<5@x.test>", &["\\SEEN"]),
+            // uid 8 now belongs to another message: its state is not this file's.
+            header(8, "<reissued@x.test>", &[]),
+        ]}));
+        sweep_now(&st, root, Some(vec![("acct".to_string(), "INBOX".to_string())]));
+        db::meta_set(lock(&st.db).as_ref().unwrap(), db::FIRST_PASS_DONE, "1").unwrap();
+
+        let search_unread = |unread: bool| -> BTreeSet<u32> {
+            let req = SearchRequest { account_id: "acct".into(), mailboxes: Some(vec!["INBOX".into()]), unread: Some(unread), ..Default::default() };
+            crate::search_index::search_page(&st, &req).unwrap().expect("the index answers").hits.iter().map(|h| h.uid).collect()
+        };
+        // The inbox: every cached row, unread when it carries no \Seen (any spelling).
+        let inbox = || -> (BTreeSet<u32>, BTreeSet<u32>) {
+            let g = mailvault_core::custody::lock(&custody);
+            let rows = mailvault_core::custody::cache::all_headers(g.as_ref().unwrap(), "acct", "INBOX").unwrap();
+            let listed = rows.iter().map(|r| r["uid"].as_u64().unwrap() as u32).collect();
+            let unread = rows.iter()
+                .filter(|r| !r["flags"].as_array().is_some_and(|f| f.iter().any(|f| f.as_str().is_some_and(|f| f.eq_ignore_ascii_case("\\seen")))))
+                .map(|r| r["uid"].as_u64().unwrap() as u32)
+                .collect();
+            (listed, unread)
+        };
+        let set = |uids: &[u32]| uids.iter().copied().collect::<BTreeSet<u32>>();
+        // What search must say: the inbox's answer for the messages both hold,
+        // the file's for the rest (uid 6 read, uid 7 unread, uid 8's file read).
+        let agree = |label: &str, search_only_unread: &[u32]| {
+            let (listed, unread) = inbox();
+            let mut want: BTreeSet<u32> = unread.iter().copied().filter(|uid| *uid != 8).collect();
+            want.extend(search_only_unread);
+            assert_eq!(search_unread(true), want, "{label}: unread");
+            let all = set(&[1, 2, 3, 4, 5, 6, 7, 8]);
+            assert_eq!(search_unread(false), all.difference(&want).copied().collect::<BTreeSet<u32>>(), "{label}: read is the rest");
+            assert!(listed.is_superset(&set(&[1, 2, 3, 4, 5, 8])), "{label}: the inbox still lists its rows");
+        };
+
+        // Start: the file names say 3, 4, 5 and 7 are unread, the inbox says 2 and 4.
+        assert_eq!(inbox().1, set(&[2, 4, 8]));
+        agree("start", &[7]);
+        assert_eq!(search_unread(true), set(&[2, 4, 7]));
+
+        let patch = |uid: u32, flags: &[&str]| {
+            let g = mailvault_core::custody::lock(&custody);
+            let flags = flags.iter().map(|f| f.to_string()).collect();
+            assert_eq!(mailvault_core::custody::cache::patch_flags(g.as_ref().unwrap(), "acct", "INBOX", &[(uid, flags)]).unwrap(), 1);
+        };
+        // Read on another device: the sync patches the header, no re-sweep, no file touched.
+        patch(2, &["\\Seen"]);
+        agree("2 read elsewhere", &[7]);
+        assert_eq!(search_unread(true), set(&[4, 7]));
+        // Unread again elsewhere, and a message the file thinks unread read.
+        patch(1, &[]);
+        patch(4, &["\\Seen"]);
+        agree("1 unread and 4 read elsewhere", &[7]);
+        assert_eq!(search_unread(true), set(&[1, 7]));
+        // Starred on the server keeps the read state the flag list carries.
+        patch(1, &["\\Seen", "\\Flagged"]);
+        agree("1 read and starred", &[7]);
+        assert_eq!(search_unread(true), set(&[7]));
+
+        // Expunged on the server: no header row, so the vault copy's file speaks again.
+        let g = mailvault_core::custody::lock(&custody);
+        mailvault_core::custody::cache::remove_headers(g.as_ref().unwrap(), "acct", "INBOX", &[3, 5]).unwrap();
+        drop(g);
+        assert_eq!(search_unread(true), set(&[3, 5, 7]), "3 and 5 are unread by their files, now that the inbox holds no word on them");
+        assert_eq!(search_unread(true).len() + search_unread(false).len(), 8, "every message is on exactly one side");
+    }
+
+    /// All Inboxes: one request over three accounts' INBOXes, each shaped like an
+    /// account that misbehaved. The unread filter and the per-account counts the
+    /// list shows must follow each account's own header cache, change by change.
+    /// - "gmail": every saved file is named unread (the phantom 89), the server
+    ///   says most are read; one message has no header row at all (vault-only).
+    /// - "ltg": the server's unread mail is read by name, and a message deleted
+    ///   here left its header row behind as a ghost (the repeated banner and
+    ///   "needs resync" report): the inbox counts it and so does search, until
+    ///   the row is dropped.
+    /// - "me": capitals and extra flags on the server's `\Seen`, a reissued uid
+    ///   whose header is another message, and a folder outside the INBOX scope.
+    #[test]
+    fn all_inboxes_over_three_accounts_follow_each_accounts_own_read_state() {
+        use mailvault_core::search_index::{db, lock, query::SearchRequest};
+        use std::collections::{BTreeMap, BTreeSet};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let unread_by_name = |account: &str, dir: &str, uids: &[u32]| {
+            let cur = root.join("Maildir").join(account).join(dir).join("cur");
+            for uid in uids {
+                std::fs::rename(cur.join(format!("{uid}{INFO_PREFIX}S.eml")), cur.join(format!("{uid}{INFO_PREFIX}.eml"))).unwrap();
+            }
+        };
+        seed(root, "gmail", "INBOX", 6);
+        unread_by_name("gmail", "INBOX", &[1, 2, 3, 4, 5, 6]);
+        seed(root, "ltg", "INBOX", 4);
+        std::fs::remove_file(root.join(format!("Maildir/ltg/INBOX/cur/4{INFO_PREFIX}S.eml"))).unwrap();
+        seed(root, "ltg", "Archive", 2);
+        unread_by_name("ltg", "Archive", &[1, 2]);
+        seed(root, "me", "INBOX", 3);
+        unread_by_name("me", "INBOX", &[1, 2, 3]);
+
+        let (st, custody) = with_custody(root);
+        let header = |uid: u32, id: &str, flags: &[&str]| serde_json::json!({"uid": uid, "messageId": id, "flags": flags});
+        save_listing(&custody, "gmail", "INBOX", serde_json::json!({ "emails": [
+            header(1, "<1@x.test>", &["\\Seen"]), header(2, "<2@x.test>", &["\\Seen"]),
+            header(3, "<3@x.test>", &["\\Seen"]), header(4, "<4@x.test>", &["\\Seen"]),
+            header(5, "<5@x.test>", &[]),
+        ]}));
+        save_listing(&custody, "ltg", "INBOX", serde_json::json!({ "emails": [
+            header(1, "<1@x.test>", &[]), header(2, "<2@x.test>", &[]), header(3, "<3@x.test>", &["\\Seen"]),
+            header(4, "<4@x.test>", &[]),
+        ]}));
+        save_listing(&custody, "me", "INBOX", serde_json::json!({ "emails": [
+            header(1, "<1@x.test>", &["\\SEEN"]), header(2, "<2@x.test>", &["\\Seen", "\\Flagged"]),
+            header(3, "<reissued@x.test>", &[]),
+        ]}));
+        let folders = ["gmail", "ltg", "me"].map(|a| (a.to_string(), "INBOX".to_string()));
+        let mut swept = folders.to_vec();
+        swept.push(("ltg".to_string(), "Archive".to_string()));
+        sweep_now(&st, root, Some(swept));
+        db::meta_set(lock(&st.db).as_ref().unwrap(), db::FIRST_PASS_DONE, "1").unwrap();
+
+        // All Inboxes, or the same accounts with every folder.
+        let unread = |inbox_only: bool| -> BTreeMap<String, BTreeSet<u32>> {
+            let req = SearchRequest {
+                account_ids: ["gmail", "ltg", "me"].map(String::from).to_vec(),
+                mailboxes: inbox_only.then(|| vec!["INBOX".to_string()]),
+                unread: Some(true),
+                ..Default::default()
+            };
+            let mut by_account: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+            for hit in crate::search_index::search_page(&st, &req).unwrap().expect("the index answers").hits {
+                by_account.entry(hit.account_id).or_default().insert(hit.uid);
+            }
+            by_account
+        };
+        // The badge the inbox shows: its cached rows without a \Seen of any spelling.
+        let inbox_unread = |account: &str| -> BTreeSet<u32> {
+            let g = mailvault_core::custody::lock(&custody);
+            mailvault_core::custody::cache::all_headers(g.as_ref().unwrap(), account, "INBOX").unwrap().iter()
+                .filter(|r| !r["flags"].as_array().is_some_and(|f| f.iter().any(|f| f.as_str().is_some_and(|f| f.eq_ignore_ascii_case("\\seen")))))
+                .map(|r| r["uid"].as_u64().unwrap() as u32)
+                .collect()
+        };
+        let set = |uids: &[u32]| uids.iter().copied().collect::<BTreeSet<u32>>();
+        let expect = |label: &str, gmail: &[u32], ltg: &[u32], me: &[u32]| {
+            let want: BTreeMap<String, BTreeSet<u32>> = [("gmail", gmail), ("ltg", ltg), ("me", me)].into_iter()
+                .filter(|(_, uids)| !uids.is_empty()).map(|(a, uids)| (a.to_string(), set(uids))).collect();
+            assert_eq!(unread(true), want, "{label}");
+        };
+        let patch = |account: &str, uid: u32, flags: &[&str]| {
+            let g = mailvault_core::custody::lock(&custody);
+            let flags = flags.iter().map(|f| f.to_string()).collect();
+            assert_eq!(mailvault_core::custody::cache::patch_flags(g.as_ref().unwrap(), account, "INBOX", &[(uid, flags)]).unwrap(), 1);
+        };
+
+        // Start. gmail: 1-4 read on the server despite their names, 5 unread, 6 (no row) by its name.
+        // ltg: 1 and 2 unread on the server though read by name; the ghost 4 has no file.
+        // me: 1 and 2 read (capitals, starred); 3's header is another message, so its own file's name stands.
+        expect("start", &[5, 6], &[1, 2, 4], &[3]);
+        assert_eq!(inbox_unread("gmail"), set(&[5]), "the inbox never lists the vault-only 6");
+        // The index also holds a placeholder for a server message with no saved
+        // file, so the ghost shows in search exactly as it shows in the inbox.
+        assert_eq!(inbox_unread("ltg"), set(&[1, 2, 4]));
+        let everywhere = |unread: bool| -> usize {
+            let req = SearchRequest { account_ids: ["gmail", "ltg", "me"].map(String::from).to_vec(), unread: Some(unread), ..Default::default() };
+            crate::search_index::search_page(&st, &req).unwrap().expect("the index answers").hits.len()
+        };
+        assert_eq!(everywhere(true), 6 + 2, "every folder: the INBOXes' six, and the Archive's two files unread by name");
+
+        // The delete fix drops the ghost's header row. Search forgets its
+        // placeholder at the next sweep; both then say the same about ltg.
+        {
+            let g = mailvault_core::custody::lock(&custody);
+            mailvault_core::custody::cache::remove_headers(g.as_ref().unwrap(), "ltg", "INBOX", &[4]).unwrap();
+        }
+        assert_eq!(inbox_unread("ltg"), set(&[1, 2]));
+        sweep_now(&st, root, Some(folders.to_vec()));
+        expect("ghost dropped", &[5, 6], &[1, 2], &[3]);
+
+        // Every account changes at once, with no sweep and no file touched.
+        patch("gmail", 5, &["\\Seen"]);
+        patch("ltg", 1, &["\\Seen"]);
+        patch("me", 1, &[]);
+        patch("me", 3, &["\\Seen"]);
+        expect("read and unread elsewhere", &[6], &[2], &[1, 3]);
+        assert_eq!(inbox_unread("me"), set(&[1]), "the reissued 3 is another message in the inbox, but still this file's in search");
+
+        // The same request again after nothing changed: the overlay left nothing behind.
+        expect("repeated", &[6], &[2], &[1, 3]);
+        let left: i64 = lock(&st.db).as_ref().unwrap().query_row("SELECT count(*) FROM temp.header_seen", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn with_read_state_swaps_both_spellings_of_seen_and_keeps_the_rest() {
+        let mut flags: Vec<String> = ["archived", "seen", "\\SEEN", "flagged"].map(String::from).to_vec();
+        crate::search_index::with_read_state(&mut flags, false);
+        assert_eq!(flags, vec!["archived", "flagged"]);
+        crate::search_index::with_read_state(&mut flags, true);
+        assert_eq!(flags, vec!["archived", "flagged", "seen", "\\Seen"]);
     }
 
     /// H3b (a): the header cache of an evicted folder is emptied (cleared by a
@@ -2048,6 +2892,26 @@ mod tests {
         assert!(!is_tagged(root, &tag, "2@x.test"));
     }
 
+    /// A move takes mail off the source folder before the destination's header
+    /// cache lists it, so for a moment no row holds its identity. A message
+    /// that never had a file keeps its tags through that; only its row goes.
+    #[test]
+    fn a_never_downloaded_message_keeps_its_tags_when_it_leaves_a_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed(root, "acct", "INBOX", 1);
+        let (st, custody) = with_custody(root);
+        let folder = || Some(vec![("acct".to_string(), "INBOX".to_string())]);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"syncTotalEmails": 2, "emails": header_rows(&[1, 2])}));
+        sweep_now(&st, root, folder());
+        assert_eq!(indexed_uids(&st, "acct"), vec![1, 2]);
+        let tag = tag_messages(root, &["2@x.test"]);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"removedUids": [2]}));
+        sweep_now(&st, root, folder());
+        assert_eq!(indexed_uids(&st, "acct"), vec![1]);
+        assert!(is_tagged(root, &tag, "2@x.test"), "moved, not deleted: its tag waits for the other folder");
+    }
+
     /// H3b fix 2 + round 2 (N1): the app's delete and Empty Trash send only
     /// `removedUids` (no daemon sync follows). The daemon's recorded server
     /// count stays as it is, and the app's removals are tallied apart
@@ -2076,27 +2940,71 @@ mod tests {
         assert!(indexed_uids(&st, "acct").is_empty(), "Empty Trash: verified empty, nothing left to find");
     }
 
-    /// H3b fix 1 for the fresh-index fill: it waits while a folder's cache is
-    /// partial (the mark stays), fills once it is complete, and a folder the
-    /// header cache has never seen does not hold the mark.
+    /// H3b fix 1 for the header-only rows: none while a folder's cache is
+    /// partial, all once it is complete, and a folder the header cache has
+    /// never seen gets none.
     #[test]
-    fn the_fresh_index_fill_waits_for_a_complete_header_cache() {
+    fn header_only_rows_wait_for_a_complete_header_cache() {
         use mailvault_core::search_index::{db, lock};
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         seed(root, "acct", "Projects_2026", 2);
         seed(root, "acct", "Never_synced", 1);
         let (st, custody) = with_custody(root);
-        let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
         save_listing(&custody, "acct", "Projects/2026", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[3])}));
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 1, 2], "files only");
-        assert_eq!(pending().as_deref(), Some("1"), "partial cache: the fill waits");
 
         save_listing(&custody, "acct", "Projects/2026", serde_json::json!({"emails": header_rows(&[1, 2])}));
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 1, 2, 3]);
-        assert_eq!(pending().as_deref(), Some("0"), "every folder filled; the never-synced one had nothing to add");
+    }
+
+    /// Mail that arrives after the index was built and is never downloaded
+    /// (server only) has no file for a pass to read. Its header row makes the
+    /// index entry, so views, search and "hide mail from views" know it; the
+    /// entry goes when the server no longer lists the message. One event says
+    /// the rows changed, and a pass that changed none says nothing.
+    #[test]
+    fn server_only_mail_that_arrives_after_the_first_pass_is_indexed() {
+        use mailvault_core::search_index::{db, lock, query::{member_keys, SearchRequest}};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed(root, "acct", "INBOX", 2);
+        let (st, custody) = with_custody(root);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"syncTotalEmails": 2, "emails": header_rows(&[1, 2])}));
+        sweep_now(&st, root, None);
+        assert!(db::first_pass_done(lock(&st.db).as_ref().unwrap()));
+
+        let found = || -> Vec<u32> {
+            let req = SearchRequest { account_id: "acct".into(), from_any: vec!["aruodas.test".into()], ..Default::default() };
+            member_keys(lock(&st.db).as_ref().unwrap(), &req).unwrap().into_iter().map(|(_, _, uid)| uid).collect()
+        };
+        let mut events = st.bus.subscribe();
+        let mut rows_changed = || {
+            let mut seen = 0;
+            while let Ok(line) = events.try_recv() {
+                seen += usize::from(line.contains("\"search-index-rows-changed\""));
+            }
+            seen
+        };
+        let folder = || Some(vec![("acct".to_string(), "INBOX".to_string())]);
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"syncTotalEmails": 3, "emails": [
+            {"uid": 3, "messageId": "<3@x.test>", "subject": "Nauji skelbimai", "from": {"address": "info@aruodas.test"},
+             "date": "Wed, 02 Dec 2026 07:03:56 +0000", "flags": []},
+        ]}));
+        sweep_now(&st, root, folder());
+        assert_eq!(found(), vec![3], "found by its sender, with no file");
+        assert_eq!(rows_changed(), 1, "said once");
+
+        sweep_now(&st, root, folder());
+        assert_eq!(found(), vec![3], "kept while the server lists it");
+        assert_eq!(rows_changed(), 0, "nothing changed, nothing said");
+
+        save_listing(&custody, "acct", "INBOX", serde_json::json!({"removedUids": [3]}));
+        sweep_now(&st, root, folder());
+        assert!(found().is_empty(), "gone with the server's copy");
+        assert_eq!(rows_changed(), 1);
     }
 
     /// A folder as an MBOX import "as a separate folder" leaves it: its
@@ -2142,13 +3050,11 @@ mod tests {
         assert_eq!(uids_in(&st, "Never_synced"), vec![1, 2], "the control: no marker, no listing, kept");
     }
 
-    /// A fresh index's header-only rows come from the header cache, which
-    /// never speaks for a local folder, so the fill leaves such a folder out
-    /// and the mark clears with one present. Twice: a plain local folder, and
-    /// one with a header cache left under its name (1 of 3 rows, a partial
-    /// cache that would otherwise hold the mark for good).
+    /// Header-only rows come from the header cache, which never speaks for a
+    /// local folder. Twice: a plain local folder, and one with a header cache
+    /// left under its name.
     #[test]
-    fn the_fresh_index_mark_clears_with_a_local_folder_present() {
+    fn a_local_folder_gets_no_header_only_rows() {
         use mailvault_core::search_index::{db, lock};
         for leftover in [false, true] {
             let tmp = tempfile::tempdir().unwrap();
@@ -2157,57 +3063,11 @@ mod tests {
             mark_local(root, "acct", "MBOX import 2026-09-29");
             let (st, custody) = with_custody(root);
             if leftover {
-                save_listing(&custody, "acct", "MBOX import 2026-09-29", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[9])}));
+                save_listing(&custody, "acct", "MBOX import 2026-09-29", serde_json::json!({"syncTotalEmails": 1, "emails": header_rows(&[9])}));
             }
-            let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
-            assert_eq!(pending().as_deref(), Some("1"), "a fresh index");
-
             sweep_now(&st, root, None);
-
-            assert_eq!(pending().as_deref(), Some("0"), "cleared (leftover cache: {leftover})");
             assert_eq!(uids_in(&st, "MBOX_import_2026-09-29"), vec![1, 2], "its files, no header-only rows");
         }
-    }
-
-    /// H3b round 2 (N2): while one folder's cache stays partial the fresh-index
-    /// mark stays, but a folder already filled is not read again on every
-    /// pass. Once the last folder fills, the mark and the per-folder records go.
-    #[test]
-    fn a_filled_folder_is_not_refilled_while_another_folder_waits() {
-        use mailvault_core::search_index::{db, lock};
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        seed(root, "acct", "Projects_2026", 2);
-        seed(root, "acct", "Other", 1);
-        let (st, custody) = with_custody(root);
-        let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
-        let in_dir = |dir: &str| -> Vec<u32> {
-            let g = lock(&st.db);
-            let mut stmt = g.as_ref().unwrap().prepare("SELECT uid FROM messages WHERE vault_dir = ?1 ORDER BY uid").unwrap();
-            stmt.query_map([dir], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
-        };
-        let records = || -> i64 {
-            lock(&st.db).as_ref().unwrap().query_row("SELECT count(*) FROM meta WHERE substr(key, 1, length(?1)) = ?1", [format!("{}:", db::LISTED_ROWS_PENDING)], |r| r.get(0)).unwrap()
-        };
-        save_listing(&custody, "acct", "Projects/2026", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[1, 2, 3])}));
-        save_listing(&custody, "acct", "Other", serde_json::json!({"syncTotalEmails": 3, "emails": header_rows(&[1])}));
-        sweep_now(&st, root, None);
-        assert_eq!(in_dir("Projects_2026"), vec![1, 2, 3], "complete: filled");
-        assert_eq!(in_dir("Other"), vec![1], "partial: waits");
-        assert_eq!(pending().as_deref(), Some("1"));
-        assert!(db::listed_rows_filled(lock(&st.db).as_ref().unwrap(), "acct", "Projects_2026"));
-
-        // Were the filled folder read again, its header-only row would come back.
-        lock(&st.db).as_ref().unwrap().execute("DELETE FROM messages WHERE vault_dir = 'Projects_2026' AND uid = 3", []).unwrap();
-        sweep_now(&st, root, None);
-        assert_eq!(in_dir("Projects_2026"), vec![1, 2], "filled once, not again");
-        assert_eq!(pending().as_deref(), Some("1"));
-
-        save_listing(&custody, "acct", "Other", serde_json::json!({"emails": header_rows(&[2, 3])}));
-        sweep_now(&st, root, None);
-        assert_eq!(in_dir("Other"), vec![1, 2, 3]);
-        assert_eq!(pending().as_deref(), Some("0"), "every folder filled");
-        assert_eq!(records(), 0, "the per-folder records go with the mark");
     }
 
     /// Removing an account deletes `Maildir/<account>/`: its rows go through
@@ -2232,7 +3092,7 @@ mod tests {
     /// holds evicted mail. The first passes add a header-only row for every
     /// uid the header cache lists for the folder with no file; while the
     /// custody store cannot answer (startup recovery runs before it opens)
-    /// the fresh-index mark stays so a later pass does it.
+    /// a later pass does it.
     #[test]
     fn a_rebuilt_index_finds_evicted_mail_by_its_headers_once_custody_answers() {
         use mailvault_core::search_index::{db, lock};
@@ -2241,12 +3101,9 @@ mod tests {
         seed(root, "acct", "Projects_2026", 2);
         let (st, custody) = with_custody(root);
         let conn = mailvault_core::custody::lock(&custody).take();
-        let pending = || db::meta_get(lock(&st.db).as_ref().unwrap(), db::LISTED_ROWS_PENDING);
-        assert_eq!(pending().as_deref(), Some("1"), "a fresh index, as a rebuild or recovery leaves it");
 
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 2]);
-        assert_eq!(pending().as_deref(), Some("1"), "custody closed: asked again next pass");
 
         *mailvault_core::custody::lock(&custody) = conn;
         save_listing(&custody, "acct", "Projects/2026", serde_json::json!({ "emails": [
@@ -2256,7 +3113,6 @@ mod tests {
         ]}));
         sweep_now(&st, root, None);
         assert_eq!(indexed_uids(&st, "acct"), vec![1, 2, 3]);
-        assert_eq!(pending().as_deref(), Some("0"), "done once every folder was filled");
         let hits = |q: &str| -> Vec<u32> {
             let g = lock(&st.db);
             let mut stmt = g.as_ref().unwrap().prepare("SELECT uid FROM messages WHERE id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?1) ORDER BY uid").unwrap();
@@ -3194,5 +4050,43 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(index_file(tmp.path()).exists(), "off keeps the file; only destroy deletes it");
+    }
+
+    /// Flag twins look up a whole selection's Message-IDs. The lookups take
+    /// the index lock a chunk at a time, so a foreground read waits at most
+    /// one chunk, and every uid past a chunk boundary is still answered.
+    #[test]
+    fn message_id_lookups_answer_a_thousand_uids_a_chunk_per_lock_hold() {
+        use crate::search_index::{known_message_ids, message_id_twins, LOOKUP_UNIT};
+        use std::sync::atomic::Ordering::SeqCst;
+        let tmp = tempfile::tempdir().unwrap();
+        let st = crate::search_index::SearchIndexState::new(tmp.path().to_path_buf(), tmp.path().to_path_buf(), true, crate::events::EventBus::new(16));
+        let conn = mailvault_core::search_index::db::open(tmp.path()).unwrap();
+        for uid in 1..=1000u32 {
+            for dir in ["INBOX", "_Google_Mail__All_Mail"] {
+                conn.execute(
+                    "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,?2,?3,0,0,?4,0)",
+                    rusqlite::params![dir, uid, format!("{uid}{INFO_PREFIX}A.eml"), format!("<m{uid}@x>")],
+                )
+                .unwrap();
+            }
+        }
+        *mailvault_core::search_index::lock(&st.db) = Some(conn);
+        let uids: Vec<u32> = (1..=1000).collect();
+        let chunks = 1000usize.div_ceil(LOOKUP_UNIT);
+        assert!(chunks > 1, "the test crosses a chunk boundary");
+
+        st.lookup_holds.store(0, SeqCst);
+        let ids = known_message_ids(&st, "acc", "INBOX", &uids).unwrap();
+        assert_eq!(ids.len(), 1000);
+        assert_eq!(ids[&1000], Some("<m1000@x>".to_owned()));
+        assert_eq!(st.lookup_holds.load(SeqCst), chunks, "one lock hold per chunk");
+
+        st.lookup_holds.store(0, SeqCst);
+        let wanted: Vec<String> = (1..=1000).map(|uid| format!("<m{uid}@x>")).collect();
+        let twins = message_id_twins(&st, "acc", "INBOX", &wanted).unwrap();
+        assert_eq!(twins.len(), 1000);
+        assert!(twins.iter().all(|(dir, _, _)| dir == "_Google_Mail__All_Mail"));
+        assert_eq!(st.lookup_holds.load(SeqCst), chunks, "one lock hold per chunk");
     }
 }

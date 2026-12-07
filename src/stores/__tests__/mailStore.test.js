@@ -15,6 +15,7 @@ if (!globalThis.window) {
 const mockGetLocalEmailLight = vi.fn().mockResolvedValue(null);
 const mockGetEmailHeadersMeta = vi.fn().mockResolvedValue(null);
 const mockGetEmailHeadersPartial = vi.fn().mockResolvedValue({ emails: [], totalEmails: 0 });
+const mockGetEmailHeadersWindow = vi.fn().mockResolvedValue({ emails: [], totalEmails: 0, totalCached: 0 });
 const mockGetArchivedEmailIds = vi.fn().mockResolvedValue(new Set());
 const mockGetSavedEmailIds = vi.fn().mockResolvedValue(new Set());
 const mockGetCachedMailboxEntry = vi.fn().mockResolvedValue(null);
@@ -32,6 +33,7 @@ vi.mock('../../services/db', () => ({
   getLocalEmailLight: (...args) => mockGetLocalEmailLight(...args),
   getEmailHeadersMeta: (...args) => mockGetEmailHeadersMeta(...args),
   getEmailHeadersPartial: (...args) => mockGetEmailHeadersPartial(...args),
+  getEmailHeadersWindow: (...args) => mockGetEmailHeadersWindow(...args),
   // The registry read the callers use now, derived from the two getters
   // above so every test's per-case values still drive it (null archived =
   // the whole read unknown).
@@ -67,7 +69,7 @@ vi.mock('../../services/attachmentUtils', () => ({
   hasRealAttachments: () => false,
 }));
 vi.mock('../../utils/emailParser', async (importOriginal) => ({
-  buildThreads: () => new Map(),
+  buildThreads: vi.fn(() => new Map()),
   // A local snooze keys its held message by the canonical Message-ID.
   normalizeMessageId: (await importOriginal()).normalizeMessageId,
 }));
@@ -76,6 +78,7 @@ vi.mock('../../utils/emailParser', async (importOriginal) => ({
 const mockSettingsState = {
   cacheLimitMB: 128,
   hiddenAccounts: {},
+  unreadPerAccount: {},
   getLastMailbox: () => 'INBOX',
   setLastMailbox: () => {},
   emailListStyle: 'default',
@@ -83,7 +86,27 @@ const mockSettingsState = {
   // updateSortedEmails recounts the sidebar's unread badge from the list it
   // just derived, so every spec that drives it needs the setter.
   setUnreadForAccount: () => {},
+  setUnreadPerAccount: counts => { mockSettingsState.unreadPerAccount = counts; },
 };
+const mockUnreadAnswer = vi.fn(async params => ({ counts: { ...params.baseline }, rows: [], total: 0, wrote: false }));
+// The row verdicts are the daemon's (`body.verdicts`): it reads the persisted
+// link alerts by the scoped key the list sends, as this stand-in does.
+vi.mock('../../services/daemonClient', async (orig) => {
+  const real = await orig();
+  return {
+    ...real,
+    daemonCall: async (method, params) => {
+      if (method === 'counts.unread') return mockUnreadAnswer(params);
+      if (method !== 'body.verdicts') return real.daemonCall(method, params);
+      const rows = {};
+      for (const r of params.rows || []) {
+        const level = r.key && mockSettingsState.linkAlerts?.[r.key];
+        if (level) rows[r.id] = { _linkAlert: level };
+      }
+      return { rows, trackers: {} };
+    },
+  };
+});
 vi.mock('../settingsStore', () => ({
   useSettingsStore: {
     getState: () => mockSettingsState,
@@ -112,10 +135,13 @@ vi.mock('../../services/cacheManager', () => ({
 }));
 
 const { useMailStore } = await import('../mailStore');
+await import('../../services/workflows/bindStoreActions');
 const { serverUids, NO_SERVER_UIDS } = await import('../slices/serverUids');
 const { invalidateChatAndThreadCaches } = await import('../slices/messageListSlice');
+const { viewId } = await import('../slices/unifiedHelpers');
 const { useSnoozeStore } = await import('../snoozeStore');
 const { useFollowUpStore } = await import('../followUpStore');
+const { whenUnreadIdle } = await import('../../services/unreadCountsClient');
 
 /**
  * loadUnifiedInbox asks every account for its Sent headers once the list has
@@ -552,6 +578,45 @@ describe('network recovery (STAB-02)', () => {
 });
 
 describe('getChatEmails provenance stamping', () => {
+  it('replaces a staged Sent row when its server copy has the same UID', async () => {
+    const staged = {
+      uid: 19, messageId: '<reply@x>', subject: 'Reply', date: '2026-01-02T00:00:00Z',
+      from: { address: 'user@example.com' }, to: [{ address: 'friend@example.com' }],
+      _accountId: 'acct-1', _optimistic: true,
+    };
+    const server = { ...staged, _optimistic: false, source: 'server' };
+    invalidateChatAndThreadCaches();
+    useMailStore.setState({
+      activeAccountId: 'acct-1', activeMailbox: 'INBOX',
+      mailboxes: [{ path: 'Sent', name: 'Sent', specialUse: '\\Sent' }],
+      accounts: [{ id: 'acct-1', email: 'user@example.com' }],
+      sortedEmails: [], sentEmails: [staged], archivedEmailIds: new Set(), viewMode: 'all',
+    });
+    const { buildThreads } = await import('../../utils/emailParser');
+    buildThreads.mockImplementationOnce(emails => new Map([['reply', { emails }]]));
+    buildThreads.mockImplementationOnce(emails => new Map([['reply', { emails }]]));
+
+    expect(useMailStore.getState().getChatEmails()).toContain(staged);
+    expect([...useMailStore.getState().getThreads().values()][0].emails).toContain(staged);
+    useMailStore.setState({ sentEmails: [server] });
+    expect(useMailStore.getState().getChatEmails()).toContain(server);
+    expect([...useMailStore.getState().getThreads().values()][0].emails).toContain(server);
+  });
+
+  it('counts a Sent copy with padded Message-ID only once', () => {
+    const staged = { uid: 19, messageId: '<reply@x>', date: '2026-01-02T00:00:00Z' };
+    const server = { uid: 20, messageId: ' <reply@x> ', date: '2026-01-02T00:00:00Z', _accountId: 'acct-1' };
+    invalidateChatAndThreadCaches();
+    useMailStore.setState({
+      activeAccountId: 'acct-1', activeMailbox: 'INBOX',
+      mailboxes: [{ path: 'Sent', name: 'Sent', specialUse: '\\Sent' }],
+      accounts: [{ id: 'acct-1', email: 'user@example.com' }],
+      sortedEmails: [staged], sentEmails: [server], archivedEmailIds: new Set(), viewMode: 'all',
+    });
+
+    expect(useMailStore.getState().getChatEmails()).toEqual([staged]);
+  });
+
   // The merged list mixes INBOX and Sent, whose UIDs overlap. Readers
   // downstream (body loader, attachments, delete) need each message's own
   // folder — guessing from the active view returns a different message.
@@ -604,7 +669,7 @@ describe('getChatEmails in All inboxes', () => {
     });
   };
 
-  afterEach(() => { mockSettingsState.hiddenAccounts = {}; });
+  afterEach(() => { mockSettingsState.hiddenAccounts = {}; mockSettingsState.accountGroups = {}; useMailStore.setState({ unifiedGroup: null }); });
 
   it('merges every account\'s Sent rows, each keeping its own folder', () => {
     const lukeSent = sentRow('acct-1', 5, 3, 'Sent');
@@ -637,6 +702,12 @@ describe('getChatEmails in All inboxes', () => {
     const merged = useMailStore.getState().getChatEmails();
 
     expect(merged.map(e => e._accountId)).toEqual(['acct-1']);
+  });
+  it('leaves out Sent rows outside the open group', () => {
+    mockSettingsState.accountGroups = { 'acct-1': 'Personal', 'acct-2': 'Work', 'acct-3': 'Work' };
+    seed({ unifiedGroup: 'Work', sortedEmails: [inboxRow('acct-2', 7, 1)],
+      sentEmails: [sentRow('acct-1', 7, 4, 'Sent'), sentRow('acct-3', 8, 3, 'Sent')] });
+    expect(useMailStore.getState().getChatEmails().map(email => email._accountId)).toEqual(['acct-3', 'acct-2']);
   });
 
   it('drops a hidden account\'s replies the moment it is hidden, not at the next load', () => {
@@ -694,12 +765,12 @@ describe('loadSentHeaders for an account that is not the active one', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetAccountCacheMailboxes.mockImplementation((id) => (id === 'acct-2' ? YODA_BOXES : null));
-    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [yodaHeader], totalEmails: 1 });
+    mockGetEmailHeadersWindow.mockResolvedValue({ emails: [yodaHeader], totalEmails: 1, totalCached: 1 });
   });
 
   afterEach(() => {
     mockGetAccountCacheMailboxes.mockImplementation(() => null);
-    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [], totalEmails: 0 });
+    mockGetEmailHeadersWindow.mockResolvedValue({ emails: [], totalEmails: 0, totalCached: 0 });
     mockGetCachedMailboxes.mockResolvedValue([]);
   });
 
@@ -708,7 +779,7 @@ describe('loadSentHeaders for an account that is not the active one', () => {
 
     await useMailStore.getState().loadSentHeaders('acct-2', { cacheOnly: true });
 
-    expect(mockGetEmailHeadersPartial).toHaveBeenCalledWith('acct-2', 'INBOX.Sent', 200);
+    expect(mockGetEmailHeadersWindow).toHaveBeenCalledWith('acct-2', 'INBOX.Sent', expect.any(Number), 200);
     const sent = useMailStore.getState().sentEmails;
     expect(sent).toContain(lukeRow);
     expect(sent.find(e => e.uid === 31)).toMatchObject({
@@ -723,7 +794,7 @@ describe('loadSentHeaders for an account that is not the active one', () => {
 
     await useMailStore.getState().loadSentHeaders('acct-2', { cacheOnly: true });
 
-    expect(mockGetEmailHeadersPartial).toHaveBeenCalledWith('acct-2', 'INBOX.Sent', 200);
+    expect(mockGetEmailHeadersWindow).toHaveBeenCalledWith('acct-2', 'INBOX.Sent', expect.any(Number), 200);
   });
 
   it('keeps that account\'s staged reply until its server copy arrives', async () => {
@@ -735,7 +806,7 @@ describe('loadSentHeaders for an account that is not the active one', () => {
     expect(useMailStore.getState().getChatEmails()).toContain(staged);
 
     // The APPEND landed: the server's copy under the same Message-ID replaces it.
-    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [{ ...yodaHeader, uid: 32, messageId: '<staged@x>' }], totalEmails: 1 });
+    mockGetEmailHeadersWindow.mockResolvedValue({ emails: [{ ...yodaHeader, uid: 32, messageId: '<staged@x>' }], totalEmails: 1, totalCached: 1 });
     await useMailStore.getState().loadSentHeaders('acct-2', { cacheOnly: true });
     const sent = useMailStore.getState().sentEmails.filter(e => e._accountId === 'acct-2');
     expect(sent.map(e => e.uid)).toEqual([32]);
@@ -747,13 +818,13 @@ describe('loadSentHeaders for an account that is not the active one', () => {
   it('drops a cache read that began before a full read merged', async () => {
     let releaseOld;
     const oldRead = new Promise((resolve) => { releaseOld = resolve; });
-    mockGetEmailHeadersPartial.mockImplementationOnce(() => oldRead);
-    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [{ ...yodaHeader, uid: 40, messageId: '<fresh@x>' }], totalEmails: 1 });
+    mockGetEmailHeadersWindow.mockImplementationOnce(() => oldRead);
+    mockGetEmailHeadersWindow.mockResolvedValue({ emails: [{ ...yodaHeader, uid: 40, messageId: '<fresh@x>' }], totalEmails: 1, totalCached: 1 });
     seed();
 
     const stale = useMailStore.getState().loadSentHeaders('acct-2', { cacheOnly: true });
     await useMailStore.getState().loadSentHeaders('acct-2');
-    releaseOld({ emails: [yodaHeader], totalEmails: 1 });
+    releaseOld({ emails: [yodaHeader], totalEmails: 1, totalCached: 1 });
     await stale;
 
     const yoda = useMailStore.getState().sentEmails.filter(e => e._accountId === 'acct-2');
@@ -777,7 +848,7 @@ describe('loadSentHeaders for an account that is not the active one', () => {
 
     await useMailStore.getState().loadSentHeaders('acct-2', { cacheOnly: true });
 
-    expect(mockGetEmailHeadersPartial).not.toHaveBeenCalledWith('acct-2', expect.anything(), expect.anything());
+    expect(mockGetEmailHeadersWindow).not.toHaveBeenCalledWith('acct-2', expect.anything(), expect.anything(), expect.anything());
     expect(useMailStore.getState().sentEmails).toEqual([lukeRow]);
   });
 
@@ -963,6 +1034,7 @@ describe('local snooze', () => {
   afterEach(() => {
     useSnoozeStore.setState({ rows: [] });
     mockSettingsState.setUnreadForAccount = realSetUnread;
+    mockUnreadAnswer.mockReset().mockImplementation(async params => ({ counts: { ...params.baseline }, rows: [], total: 0, wrote: false }));
   });
 
   it('hides the message as its row lands and shows it again when the row wakes', () => {
@@ -998,11 +1070,19 @@ describe('local snooze', () => {
     expect(uids()).toEqual(['acct-21']);
   });
 
-  it('leaves a held message out of the inbox badge', () => {
-    const setUnread = vi.fn();
-    mockSettingsState.setUnreadForAccount = setUnread;
+  it('leaves a held message out of the inbox badge', async () => {
+    await whenUnreadIdle();
+    mockSettingsState.unreadPerAccount = { 'acct-1': 2 };
+    mockUnreadAnswer.mockClear().mockImplementation(async params => ({
+      counts: { ...params.baseline, 'acct-1': 1 }, rows: [], total: 0, wrote: true,
+    }));
     useSnoozeStore.getState().upsert([held]);
-    expect(setUnread).toHaveBeenLastCalledWith('acct-1', 1);
+    await whenUnreadIdle();
+    expect(mockUnreadAnswer).toHaveBeenCalledWith(expect.objectContaining({
+      op: 'recountRows', accountId: 'acct-1',
+      projection: expect.objectContaining({ snoozes: [expect.objectContaining({ id: 's1', state: 'snoozed' })] }),
+    }));
+    expect(mockSettingsState.unreadPerAccount['acct-1']).toBe(1);
   });
 });
 
@@ -1049,6 +1129,7 @@ describe('follow-up reminders', () => {
   afterEach(() => {
     useFollowUpStore.setState({ rows: [] });
     mockSettingsState.setUnreadForAccount = realSetUnread;
+    mockUnreadAnswer.mockReset().mockImplementation(async params => ({ counts: { ...params.baseline }, rows: [], total: 0, wrote: false }));
   });
 
   it('is never a row of the list, in a single inbox or All inboxes', () => {
@@ -1059,13 +1140,21 @@ describe('follow-up reminders', () => {
     expect(useMailStore.getState().sortedEmails.some(e => e.uid === 77)).toBe(false);
   });
 
-  it('counts in the inbox badge while unread', () => {
-    const setUnread = vi.fn();
-    mockSettingsState.setUnreadForAccount = setUnread;
+  it('counts in the inbox badge while unread', async () => {
+    await whenUnreadIdle();
+    mockSettingsState.unreadPerAccount = { 'acct-1': 1 };
+    mockUnreadAnswer.mockClear().mockImplementation(async params => ({
+      counts: { ...params.baseline, 'acct-1': 2 }, rows: [], total: 0, wrote: true,
+    }));
     useFollowUpStore.setState({ rows: [reminder] });
     useMailStore.setState({ emails: inbox(), _sortedEmailsFingerprint: '' });
     useMailStore.getState().updateSortedEmails();
-    expect(setUnread).toHaveBeenLastCalledWith('acct-1', 2);
+    await whenUnreadIdle();
+    expect(mockUnreadAnswer).toHaveBeenCalledWith(expect.objectContaining({
+      op: 'recountRows', accountId: 'acct-1',
+      projection: expect.objectContaining({ followUps: [expect.objectContaining({ id: 'f1', state: 'due', seen: false })] }),
+    }));
+    expect(mockSettingsState.unreadPerAccount['acct-1']).toBe(2);
   });
 });
 
@@ -1140,6 +1229,20 @@ describe('unified inbox — server uid completeness never carries a stale true',
 
     expect(useMailStore.getState().serverUids.complete).toBe(false);
 
+    clearUnifiedFolders();
+  });
+
+  it('switchUnifiedFolder clears a pending reply follow', async () => {
+    const { putUnifiedFolder, clearUnifiedFolders } = await import('../../services/workflows/unifiedFolderCache');
+    putUnifiedFolder('Archive', []);
+    useMailStore.setState({
+      accounts: [ACCOUNT], unifiedInbox: true, unifiedFolder: 'INBOX',
+      followReply: { emailId: 7, replyId: '<reply@example.test>' },
+    });
+
+    await useMailStore.getState().switchUnifiedFolder('Archive');
+
+    expect(useMailStore.getState().followReply).toBeNull();
     clearUnifiedFolders();
   });
 });
@@ -1253,6 +1356,7 @@ describe('unified inbox — every visible account\'s Sent joins the INBOX list',
     mockGetLocalEmails.mockResolvedValue([]);
     useMailStore.setState({
       accounts: ACCOUNTS, activeAccountId: 'acct-1', unifiedInbox: true, viewMode: 'all',
+      unifiedGroup: null,
       emails: [], localEmails: [], sortedEmails: [], _sortedEmailsFingerprint: '',
     });
   });
@@ -1260,6 +1364,25 @@ describe('unified inbox — every visible account\'s Sent joins the INBOX list',
   afterEach(() => {
     sentLoads.restore();
     mockSettingsState.hiddenAccounts = {};
+    mockSettingsState.accountGroups = {};
+  });
+
+  it('loads only group accounts, excluding the previous account snapshot', async () => {
+    mockSettingsState.accountGroups = { 'acct-1': 'Personal', 'acct-2': 'Work', 'acct-3': 'Work' };
+    useMailStore.setState({ unifiedGroup: 'Work' });
+    mockGetEmailHeadersPartial.mockImplementation(async id => ({ emails: [{ uid: 5, subject: id, date: '2026-01-01T00:00:00Z', flags: [] }] }));
+    await useMailStore.getState().loadUnifiedInbox({ activeAccountId: 'acct-1', emails: [{ uid: 1, subject: 'old' }] }, 'INBOX');
+    expect(mockGetEmailHeadersPartial.mock.calls.map(call => call[0])).toEqual(['acct-2', 'acct-3']);
+    expect(useMailStore.getState().emails.map(email => email._accountId)).toEqual(['acct-2', 'acct-3']);
+    expect(sentLoads.stub.mock.calls.map(call => call[0])).toEqual(['acct-2', 'acct-3']);
+    expect(viewId({ activeMailbox: 'UNIFIED', unifiedGroup: 'Work' })).not.toBe(viewId({ activeMailbox: 'UNIFIED' }));
+  });
+
+  it('empty group reads no account and clears rows', async () => {
+    useMailStore.setState({ unifiedGroup: 'Missing' });
+    await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+    expect(mockGetEmailHeadersPartial).not.toHaveBeenCalled();
+    expect(useMailStore.getState().emails).toEqual([]);
   });
 
   it('loads each visible account\'s Sent for the INBOX view', async () => {
@@ -1291,8 +1414,18 @@ describe('refreshBackedUpUids', () => {
     mockBackupGetExternalLocation.mockReset();
     mockBackupGetExternalLocation.mockResolvedValue({ status: 'ready' });
     useMailStore.setState({
-      mailboxes: [], backedUpKeys: null, backedUpScopes: null, backupConfigured: null, unifiedFolder: null,
+      mailboxes: [], backedUpKeys: null, backedUpScopes: null, backupConfigured: null, unifiedFolder: null, unifiedGroup: null,
     });
+  });
+  it('scans only the open group\'s accounts', async () => {
+    mockSettingsState.accountGroups = { 'acct-1': 'Personal', 'acct-2': 'Work' };
+    mockBackupScanUids.mockResolvedValue([3]);
+    useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX', accounts: [
+      { id: 'acct-1', email: 'a@mock.test' }, { id: 'acct-2', email: 'b@mock.test' },
+    ] });
+    await useMailStore.getState().refreshBackedUpUids();
+    expect(mockBackupScanUids.mock.calls).toEqual([['b@mock.test', 'INBOX']]);
+    mockSettingsState.accountGroups = {};
   });
 
   // Renamed from "...so unified inbox cannot collide" — unifiedInbox is false
@@ -1642,7 +1775,7 @@ describe('persisted link alerts are applied per account + mailbox', () => {
     date: 'Sun, 04 Jan 2026 12:00:00 +0000',
   });
 
-  const render = (accountId, mailbox, emails) => {
+  const render = async (accountId, mailbox, emails) => {
     useMailStore.setState({
       activeAccountId: accountId,
       activeMailbox: mailbox,
@@ -1657,28 +1790,32 @@ describe('persisted link alerts are applied per account + mailbox', () => {
       _sortedEmailsFingerprint: '',
     });
     useMailStore.getState().updateSortedEmails();
+    // The verdicts arrive by patch once the daemon answers.
+    await new Promise(resolve => setTimeout(resolve, 0));
     return useMailStore.getState().sortedEmails;
   };
 
   afterEach(() => { mockSettingsState.linkAlerts = {}; });
+  // Earlier tests derived the same rows: their answers (no alert) would be kept.
+  beforeEach(async () => { (await import('../../services/rowVerdicts'))._resetRowVerdicts(); });
 
-  it('flags the message the alert was stored for', () => {
+  it('flags the message the alert was stored for', async () => {
     mockSettingsState.linkAlerts = { 'acct-1-INBOX-41': 'red' };
-    expect(render('acct-1', 'INBOX', [row(41)])[0]._linkAlert).toBe('red');
+    expect((await render('acct-1', 'INBOX', [row(41)]))[0]._linkAlert).toBe('red');
   });
 
   // Both cases seed a leftover bare-UID entry alongside the scoped one. The
   // migration drops those, but a reader that still falls back to `e.uid` would
   // find it — which is exactly the leak, and what makes these tests fail
   // against the old code instead of merely passing against the new.
-  it('leaves another account\'s message with the same UID unflagged', () => {
+  it('leaves another account\'s message with the same UID unflagged', async () => {
     mockSettingsState.linkAlerts = { 41: 'red', 'acct-1-INBOX-41': 'red' };
-    expect(render('acct-2', 'INBOX', [row(41)])[0]._linkAlert).toBeUndefined();
+    expect((await render('acct-2', 'INBOX', [row(41)]))[0]._linkAlert).toBeUndefined();
   });
 
-  it('leaves another mailbox\'s message with the same UID unflagged', () => {
+  it('leaves another mailbox\'s message with the same UID unflagged', async () => {
     mockSettingsState.linkAlerts = { 41: 'red', 'acct-1-INBOX-41': 'red' };
-    expect(render('acct-1', 'Archive', [row(41)])[0]._linkAlert).toBeUndefined();
+    expect((await render('acct-1', 'Archive', [row(41)]))[0]._linkAlert).toBeUndefined();
   });
 });
 
@@ -1767,16 +1904,42 @@ describe('All Inboxes paints before every account has read its disk', () => {
     mockReadLocalEmailIndex.mockResolvedValue(null);
     mockGetLocalEmails.mockResolvedValue([]);
     mockGetRestoreDescriptor.mockReturnValue(null);
+    mockSettingsState.accountGroups = {};
   });
   afterEach(() => {
     sentLoads.restore();
     mockGetRestoreDescriptor.mockReset().mockReturnValue(null);
     mockGetEmailHeadersPartial.mockReset().mockResolvedValue({ emails: [], totalEmails: 0 });
+    mockSettingsState.accountGroups = {};
   });
 
   const leaveSingleFolder = () => useMailStore.setState({
-    accounts: [A, B], activeAccountId: 'acct-a', activeMailbox: 'Archive', unifiedInbox: false,
+    accounts: [A, B], activeAccountId: 'acct-a', activeMailbox: 'Archive', unifiedInbox: false, unifiedGroup: null,
     emails: [], localEmails: [], sortedEmails: [], viewMode: 'all', _sortedEmailsFingerprint: '',
+  });
+
+  it('opens one group, keeps its cache on repeat, and clears scope on exit', async () => {
+    const { getUnifiedFolder, putUnifiedFolder } = await import('../../services/workflows/unifiedFolderCache');
+    mockSettingsState.accountGroups = { 'acct-a': 'Personal', 'acct-b': 'Work' };
+    mockGetRestoreDescriptor.mockImplementation(id => ({ firstWindow: rowsOf(id, [1], '20') }));
+    mockGetEmailHeadersPartial.mockReturnValue(new Promise(() => {}));
+    leaveSingleFolder();
+    putUnifiedFolder('INBOX', [{ uid: 99, _accountId: 'acct-a', _mailbox: 'INBOX' }]);
+
+    await useMailStore.getState().setUnifiedInbox(true, 'Work');
+    expect(useMailStore.getState().unifiedGroup).toBe('Work');
+    expect(keys(useMailStore.getState().emails)).toEqual(['acct-b:1']);
+    expect(getUnifiedFolder('INBOX')).toBeUndefined();
+    putUnifiedFolder('INBOX', [{ uid: 100, _accountId: 'acct-b', _mailbox: 'INBOX' }]);
+    await useMailStore.getState().setUnifiedInbox(true, 'Work');
+    expect(getUnifiedFolder('INBOX')).toBeTruthy();
+    await useMailStore.getState().switchUnifiedFolder('Sent');
+    expect(useMailStore.getState().unifiedGroup).toBe('Work');
+    await useMailStore.getState().setUnifiedInbox(false);
+    expect(useMailStore.getState().unifiedGroup).toBeNull();
+    await useMailStore.getState().setUnifiedInbox(true);
+    expect(keys(useMailStore.getState().emails).sort()).toEqual(['acct-a:1', 'acct-b:1']);
+    await useMailStore.getState().setUnifiedInbox(false);
   });
 
   it('entering shows the windows memory already holds, with no skeleton', async () => {

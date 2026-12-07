@@ -6,20 +6,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
-  invoke, sendEmail, buildOutgoingMime, appendLocalIndex, deleteLocalDraft, markAnswered, markForwarded, createSchedule, ensureFreshToken,
-  replaceSchedule, cancelSchedule, billing, listeners, daemonCall,
+  invoke, stageOutgoing, sendStaged, cleanupDraftFor, markAnswered, markForwarded, createSchedule, ensureFreshToken,
+  replaceSchedule, cancelSchedule, billing, listeners, daemonCall, followSentReply,
 } = vi.hoisted(() => ({
   daemonCall: vi.fn().mockResolvedValue({}),
+  followSentReply: vi.fn(),
   // Every `listen` subscription: its event name, handler, and unlisten spy.
   listeners: [],
   billing: { premium: true },
   replaceSchedule: vi.fn().mockResolvedValue(undefined),
   cancelSchedule: vi.fn().mockResolvedValue(undefined),
   invoke: vi.fn().mockResolvedValue(undefined),
-  sendEmail: vi.fn(),
-  buildOutgoingMime: vi.fn(),
-  appendLocalIndex: vi.fn().mockResolvedValue(undefined),
-  deleteLocalDraft: vi.fn().mockResolvedValue(undefined),
+  stageOutgoing: vi.fn(),
+  sendStaged: vi.fn(),
+  cleanupDraftFor: vi.fn().mockResolvedValue(undefined),
   markAnswered: vi.fn().mockResolvedValue(undefined),
   markForwarded: vi.fn().mockResolvedValue(undefined),
   createSchedule: vi.fn().mockResolvedValue(undefined),
@@ -36,14 +36,13 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../transport', () => ({ send: (...args) => invoke(...args) }));
 vi.mock('../daemonClient', () => ({ daemonCall: (...args) => daemonCall(...args) }));
 vi.mock('../api', () => ({
-  sendEmail: (...args) => sendEmail(...args),
-  buildOutgoingMime: (...args) => buildOutgoingMime(...args),
-  appendLocalIndex: (...args) => appendLocalIndex(...args),
+  stageOutgoing: (...args) => stageOutgoing(...args),
+  sendStaged: (...args) => sendStaged(...args),
   ensureSentMailbox: vi.fn().mockResolvedValue('Sent'),
 }));
-vi.mock('../db', () => ({ getCachedMailboxes: vi.fn().mockResolvedValue([]), saveAccount: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../db', () => ({ getCachedMailboxes: vi.fn().mockResolvedValue([]), patchAccount: vi.fn().mockResolvedValue({}) }));
 vi.mock('../authUtils', () => ({ ensureFreshToken: (...args) => ensureFreshToken(...args) }));
-vi.mock('../localDrafts', () => ({ deleteLocalDraft: (...args) => deleteLocalDraft(...args) }));
+vi.mock('../localDrafts', () => ({ cleanupDraftFor: (...args) => cleanupDraftFor(...args) }));
 vi.mock('../workflows/messageMutations', () => ({
   markAnswered: (...args) => markAnswered(...args),
   markForwarded: (...args) => markForwarded(...args),
@@ -52,7 +51,7 @@ vi.mock('../../stores/mailStore', () => {
   const state = {
     activeAccountId: 'acct-1', activeMailbox: 'Sent',
     mailboxes: [{ path: 'Sent', specialUse: '\\Sent' }], sentEmails: [], emails: [], localEmails: [],
-    updateSortedEmails: vi.fn(), loadSentHeaders: vi.fn(),
+    updateSortedEmails: vi.fn(), loadSentHeaders: vi.fn(), followSentReply,
   };
   const hook = vi.fn(selector => selector(state));
   hook.getState = () => state;
@@ -70,7 +69,7 @@ vi.mock('../../stores/scheduledStore', () => ({
     cancel: (...args) => cancelSchedule(...args),
   }) },
 }));
-vi.mock('../../components/RichTextEditor', () => ({
+vi.mock('../../utils/editorHtml', () => ({
   htmlToText: html => (html || '').replace(/<[^>]*>/g, ''),
   inlineComposeSpacing: html => html,
 }));
@@ -87,15 +86,31 @@ const snapshot = {
   _quotedHtml: '<p>Prior message</p>', _draftUid: 42, _draftMailbox: 'Drafts',
 };
 
+// What the daemon answers: the staged copy, then the row of the sent one.
+const STAGED_UID = 1_700_000_000;
+const row = (extra = {}) => ({
+  uid: STAGED_UID, from: { address: 'alias@example.test', name: 'Alias name' },
+  to: [{ address: 'recipient@example.test', name: '' }], subject: 'A subject', date: '2026-10-18T09:00:00.000Z',
+  has_attachments: false, message_id: '<one@example.test>', in_reply_to: '<parent@example.test>',
+  references: ['<root@example.test>', '<parent@example.test>'], snippet: 'Hello', ...extra,
+});
+const stagedReply = () => ({
+  uid: STAGED_UID, mailbox: 'Sent', messageId: '<one@example.test>',
+  entry: row({ flags: ['draft', 'seen'], source: 'local_draft' }),
+});
+const sentReply = () => ({ success: true, messageId: '250 OK', entry: row({ flags: ['archived', 'seen'], source: 'local_sent' }) });
+
 beforeEach(() => {
   window.__TAURI__ = { core: { invoke } };
   invoke.mockClear();
-  sendEmail.mockReset();
-  buildOutgoingMime.mockReset();
-  appendLocalIndex.mockClear();
-  deleteLocalDraft.mockClear();
+  stageOutgoing.mockReset();
+  stageOutgoing.mockImplementation(async () => stagedReply());
+  sendStaged.mockReset();
+  sendStaged.mockImplementation(async () => sentReply());
+  cleanupDraftFor.mockReset().mockResolvedValue(undefined);
   markAnswered.mockClear();
   markForwarded.mockClear();
+  followSentReply.mockClear();
   createSchedule.mockReset();
   createSchedule.mockResolvedValue(undefined);
   replaceSchedule.mockReset();
@@ -110,7 +125,13 @@ beforeEach(() => {
   const state = mailStore.useMailStore.getState();
   state.sentEmails = [];
   state.emails = [];
-  buildOutgoingMime.mockResolvedValue({ rawBase64: 'raw', rawSize: 3, messageId: '<one@example.test>' });
+  state.localEmails = [];
+  state.sortedEmails = [];
+  state.activeAccountId = 'acct-1';
+  state.activeMailbox = 'Sent';
+  state.loadSentHeaders.mockReset();
+  state.updateSortedEmails.mockReset();
+  state.activateAccount = undefined;
   listeners.length = 0;
   vi.useRealTimers();
 });
@@ -175,49 +196,109 @@ describe('buildOutgoingPayload', () => {
   });
 });
 
+// Graph and JMAP file their own Sent copy, so the daemon is told not to
+// APPEND one: `sentMailbox` is null for them, the folder path for IMAP.
+describe('the Sent folder a send names', () => {
+  it('is null for a JMAP account, whose server saves the copy itself', async () => {
+    const jmap = { ...account, jmapSessionUrl: 'https://api.example.test/jmap/session', jmapAuth: 'bearer' };
+    const built = await buildOutgoingPayload({ snapshot, account: jmap, settings: {} });
+    expect(built.sentMailbox).toBeNull();
+  });
+
+  it('is null for a Graph account and the folder for an IMAP one', async () => {
+    expect((await buildOutgoingPayload({ snapshot, account: { ...account, oauth2Transport: 'graph' }, settings: {} })).sentMailbox).toBeNull();
+    expect((await buildOutgoingPayload({ snapshot, account, settings: {} })).sentMailbox).toBe('Sent');
+  });
+});
+
+const sendParams = () => sendStaged.mock.calls.map(([, , params]) => params);
+
 describe('createComposeSend', () => {
-  it('reuses the staged MIME and uid when the queued closure retries', async () => {
-    sendEmail.mockRejectedValueOnce(new Error('offline'));
-    sendEmail.mockResolvedValueOnce({ messageId: '<one@example.test>' });
+  it('asks the reader to follow a reply to the open message', async () => {
+    const original = { uid: 7 };
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: original, account })();
+    expect(followSentReply).toHaveBeenCalledWith(original, '<one@example.test>');
+  });
+
+  it.each(['forward', 'new'])('does not follow a %s message', async mode => {
+    await createComposeSend({ snapshot, mode, replyTo: { uid: 7 }, account })();
+    expect(followSentReply).not.toHaveBeenCalled();
+  });
+
+  it('does not follow a send that failed', async () => {
+    sendStaged.mockRejectedValueOnce(new Error('offline'));
+    await expect(createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })())
+      .rejects.toThrow('offline');
+    expect(followSentReply).not.toHaveBeenCalled();
+  });
+
+  it('stages once and sends the same uid and Message-ID when the queued closure retries', async () => {
+    sendStaged.mockRejectedValueOnce(new Error('offline'));
     const sendFn = createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account, settings: { displayName: 'Alias name' } });
 
     await expect(sendFn()).rejects.toThrow('offline');
     await sendFn();
 
-    const stored = invoke.mock.calls.filter(([command]) => command === 'maildir_store').map(([, args]) => args.uid);
-    expect(new Set(stored).size).toBe(1);
-    expect(buildOutgoingMime).toHaveBeenCalledTimes(1);
-    expect(buildOutgoingMime).toHaveBeenCalledWith(expect.objectContaining({
-      email: 'me@example.test', fromEmail: 'alias@example.test', name: 'Alias name',
-    }), expect.any(Object));
-    expect(deleteLocalDraft).toHaveBeenCalledWith({ accountId: 'acct-1', mailbox: 'Drafts', uid: 42 });
+    expect(stageOutgoing).toHaveBeenCalledTimes(1);
+    expect(stageOutgoing).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'me@example.test', fromEmail: 'alias@example.test', name: 'Alias name' }),
+      expect.objectContaining({ to: 'recipient@example.test', subject: 'A subject' }),
+      { accountId: 'acct-1', mailbox: 'Sent', snippet: 'Hello', hasAttachments: false },
+    );
+    expect(sendParams().map(p => [p.uid, p.messageId, p.mailbox])).toEqual([
+      [STAGED_UID, '<one@example.test>', 'Sent'], [STAGED_UID, '<one@example.test>', 'Sent'],
+    ]);
+    expect(cleanupDraftFor).toHaveBeenCalledWith(snapshot);
     expect(mailStore.useMailStore.getState().sentEmails).toHaveLength(1);
     expect(mailStore.useMailStore.getState().sentEmails[0]).toMatchObject({
-      messageId: '<one@example.test>', inReplyTo: '<parent@example.test>', references: ['<root@example.test>', '<parent@example.test>'],
+      uid: STAGED_UID, messageId: '<one@example.test>', inReplyTo: '<parent@example.test>',
+      references: ['<root@example.test>', '<parent@example.test>'], flags: ['\\Seen'], _optimistic: true,
     });
+    expect(mailStore.useMailStore.getState().sentEmails[0].source).toBeUndefined();
   });
 
-  /// An edited scheduled email sent now instead: the row it came from must not
-  /// fire as well, but only once the mail is really out.
-  it('cancels the edited scheduled row only after the send succeeds', async () => {
-    const edited = { ...snapshot, _editScheduledId: 'row-1', _editScheduledRow: { accountId: 'acct-1' } };
-    sendEmail.mockRejectedValueOnce(new Error('offline'));
-    const sendFn = createComposeSend({ snapshot: edited, mode: 'new', replyTo: null, account });
+  /// The daemon owns the copy now: the app writes no vault file, no index row
+  /// and makes no SMTP call of its own on any path of a send.
+  it('leaves the vault, the index and the transport to the daemon', async () => {
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    const { handler } = listeners.find(l => l.name === 'send-server-append-complete');
+    await handler({ payload: { accountId: 'me@example.test', mailbox: 'Sent', ok: true, messageIdHeader: 'one@example.test' } });
 
-    await expect(sendFn()).rejects.toThrow('offline');
+    const commands = invoke.mock.calls.map(([command]) => command);
+    for (const command of ['maildir_store', 'maildir_delete', 'local_index_append', 'local_index_remove', 'smtp_build_mime', 'smtp_send_email']) {
+      expect(commands).not.toContain(command);
+    }
+  });
+
+  it('says what could not be prepared or kept, in compose\'s own words', async () => {
+    stageOutgoing.mockRejectedValueOnce(new Error('E_COMPOSE_BUILD: Invalid to address: no recipients'));
+    await expect(createComposeSend({ snapshot, mode: 'new', replyTo: null, account })())
+      .rejects.toThrow('Could not prepare the outgoing email: Invalid to address: no recipients');
+    stageOutgoing.mockRejectedValueOnce(new Error('E_COMPOSE_STAGE: disk full'));
+    await expect(createComposeSend({ snapshot, mode: 'new', replyTo: null, account })())
+      .rejects.toThrow('Could not archive the outgoing email locally: disk full');
+    expect(sendStaged).not.toHaveBeenCalled();
+  });
+
+  /// compose.stage can also refuse without a code (a malformed payload, a
+  /// lost worker): it still reads as compose's own "could not prepare".
+  it('wraps an untagged stage refusal in compose\'s words, once', async () => {
+    stageOutgoing.mockRejectedValueOnce(new Error('Invalid email: missing field `content`'));
+    await expect(createComposeSend({ snapshot, mode: 'new', replyTo: null, account })())
+      .rejects.toThrow(/^Could not prepare the outgoing email: Invalid email: missing field `content`$/);
+    stageOutgoing.mockRejectedValueOnce(new Error('Could not archive the outgoing email locally: disk full'));
+    await expect(createComposeSend({ snapshot, mode: 'new', replyTo: null, account })())
+      .rejects.toThrow(/^Could not archive the outgoing email locally: disk full$/);
+    expect(sendStaged).not.toHaveBeenCalled();
+  });
+
+  /// An edited scheduled email sent now instead: the daemon cancels its row
+  /// once the mail is really out (src-daemon handlers/compose.rs).
+  it('hands the edited scheduled row to the daemon to cancel after the send', async () => {
+    const edited = { ...snapshot, _editScheduledId: 'row-1', _editScheduledRow: { accountId: 'acct-1' } };
+    await createComposeSend({ snapshot: edited, mode: 'new', replyTo: null, account })();
     expect(cancelSchedule).not.toHaveBeenCalled();
-
-    sendEmail.mockResolvedValueOnce({ messageId: '<one@example.test>' });
-    await sendFn();
-    expect(cancelSchedule).toHaveBeenCalledWith('row-1');
-  });
-
-  it('does not fail a send that went out when cancelling the old row fails', async () => {
-    sendEmail.mockResolvedValue({ messageId: '<one@example.test>' });
-    cancelSchedule.mockRejectedValueOnce(new Error('daemon unavailable'));
-    const edited = { ...snapshot, _editScheduledId: 'row-1', _editScheduledRow: { accountId: 'acct-1' } };
-
-    await expect(createComposeSend({ snapshot: edited, mode: 'new', replyTo: null, account })()).resolves.toBeUndefined();
+    expect(sendParams()[0].cancelScheduledId).toBe('row-1');
   });
 
   /// Due inside the undo window: the row would fire while this copy waits, so
@@ -233,9 +314,9 @@ describe('createComposeSend', () => {
     expect(edited._editScheduledId).toBeUndefined();
     expect(edited._editScheduledRow).toBeUndefined();
 
-    sendEmail.mockResolvedValueOnce({ messageId: '<one@example.test>' });
     await sendFn();
     expect(cancelSchedule).toHaveBeenCalledTimes(1);
+    expect(sendParams()[0].cancelScheduledId).toBeNull();
   });
 
   it('keeps an edited row due after the send delay queued until the send is out', async () => {
@@ -243,52 +324,54 @@ describe('createComposeSend', () => {
     const sendFn = createComposeSend({ snapshot: edited, mode: 'new', replyTo: null, account });
     expect(cancelSchedule).not.toHaveBeenCalled();
 
-    sendEmail.mockResolvedValueOnce({ messageId: '<one@example.test>' });
     await sendFn();
-    expect(cancelSchedule).toHaveBeenCalledWith('row-1');
+    expect(sendParams()[0].cancelScheduledId).toBe('row-1');
   });
 
-  it('never cancels a scheduled row for an ordinary send', async () => {
-    sendEmail.mockResolvedValue({ messageId: '<one@example.test>' });
+  it('never names a scheduled row for an ordinary send', async () => {
     await createComposeSend({ snapshot, mode: 'new', replyTo: null, account })();
     expect(cancelSchedule).not.toHaveBeenCalled();
+    expect(sendParams()[0].cancelScheduledId).toBeNull();
   });
 
   it('deletes a draft from its original account after the sender changes', async () => {
-    sendEmail.mockResolvedValue({ messageId: '<one@example.test>' });
     const sender = { id: 'acct-b', email: 'sender-b@example.test', name: 'Sender B' };
     const switchedDraft = { ...snapshot, _accountId: 'acct-b', _draftAccountId: 'acct-a' };
 
     await createComposeSend({ snapshot: switchedDraft, mode: 'new', replyTo: null, account: sender, settings: { displayName: 'Sender B' } })();
 
-    expect(deleteLocalDraft).toHaveBeenCalledWith({ accountId: 'acct-a', mailbox: 'Drafts', uid: 42 });
+    expect(cleanupDraftFor).toHaveBeenCalledWith(expect.objectContaining({ _draftAccountId: 'acct-a', _draftUid: 42 }));
   });
 });
 
 describe('the Sent copy the send leaves behind', () => {
   const appendListener = () => listeners.find(l => l.name === 'send-server-append-complete');
   const appendEvent = (payload) => ({ payload: { accountId: 'me@example.test', mailbox: 'Sent', ok: true, ...payload } });
-  const cleanupCalls = () => invoke.mock.calls.filter(([command]) => command === 'maildir_delete' || command === 'local_index_remove');
+  const sentRows = () => mailStore.useMailStore.getState().sentEmails;
 
   /// One message, one Message-ID: the wire copy carries the id the local
-  /// Sent copy was staged under, or the server's copy (and every reply to
-  /// it) can never be matched back to it.
+  /// Sent copy was staged with.
   it('sends under the Message-ID the local copy was staged with', async () => {
-    sendEmail.mockResolvedValue({ messageId: '250 OK' });
     await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
 
-    expect(sendEmail).toHaveBeenCalledWith(
-      expect.anything(), expect.objectContaining({ messageId: '<one@example.test>' }), 'Sent',
-    );
-    // Only the send carries it: the MIME build mints the id in the first place.
-    expect(buildOutgoingMime.mock.calls[0][1].messageId).toBeUndefined();
+    expect(sendParams()[0]).toMatchObject({ messageId: '<one@example.test>', sentMailbox: 'Sent', accountId: 'acct-1' });
+    // Only the send carries it: the stage mints the id in the first place.
+    expect(stageOutgoing.mock.calls[0][1].messageId).toBeUndefined();
   });
 
-  /// The daemon gives the Sent APPEND up to 60 s. A listener gone after 30 s
-  /// missed every slow server's answer, and with it the local-copy cleanup.
+  /// Graph and JMAP report their own Sent copy before compose.send answers:
+  /// the listener is up before the send, or that report is lost.
+  it('listens before it sends', async () => {
+    sendStaged.mockImplementationOnce(async () => {
+      expect(appendListener()).toBeTruthy();
+      return sentReply();
+    });
+    await createComposeSend({ snapshot, mode: 'new', replyTo: null, account })();
+  });
+
+  /// The daemon gives the Sent APPEND up to 60 s and its re-check 15 s more.
   it('keeps listening for the Sent APPEND past the daemon\'s 60 s timeout', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    sendEmail.mockResolvedValue({ messageId: '250 OK' });
     await createComposeSend({ snapshot, mode: 'new', replyTo: null, account })();
     const { unlisten } = appendListener();
 
@@ -299,20 +382,144 @@ describe('the Sent copy the send leaves behind', () => {
   });
 
   /// Same account, another message (a scheduled send, a second reply): its
-  /// APPEND says nothing about this copy, so this copy stays put.
-  it('cleans up only on its own message\'s APPEND', async () => {
-    sendEmail.mockResolvedValue({ messageId: '250 OK' });
+  /// APPEND says nothing about this row, so the row stays.
+  it('drops its row only once its own server copy is in Sent', async () => {
+    const state = mailStore.useMailStore.getState();
+    state.loadSentHeaders.mockImplementation(async () => {
+      state.sentEmails = [{ uid: 900, messageId: '<one@example.test>', _accountId: 'acct-1' }];
+    });
     await createComposeSend({ snapshot, mode: 'new', replyTo: null, account })();
     const { handler, unlisten } = appendListener();
 
     await handler(appendEvent({ messageId: '250 OK' }));
     await handler(appendEvent({ messageIdHeader: 'someone-else@example.test' }));
-    expect(cleanupCalls()).toEqual([]);
+    expect(sentRows()).toHaveLength(1);
     expect(unlisten).not.toHaveBeenCalled();
 
     await handler(appendEvent({ messageIdHeader: 'one@example.test' }));
-    expect(cleanupCalls().map(([command]) => command)).toEqual(['maildir_delete', 'local_index_remove']);
+    expect(sentRows().map(item => item.uid)).toEqual([900]);
     expect(unlisten).toHaveBeenCalled();
+  });
+
+  it('keeps the staged reply while the Sent reload brings no server copy', async () => {
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+    expect(sentRows().map(item => item.uid)).toEqual([STAGED_UID]);
+    expect(mailStore.useMailStore.getState().emails.map(item => item.uid)).toContain(STAGED_UID);
+  });
+
+  it('does not reopen Sent if the reader moved during its reload', async () => {
+    const state = mailStore.useMailStore.getState();
+    state.activateAccount = vi.fn();
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    vi.spyOn(mailStore.useMailStore, 'getState').mockImplementationOnce(() => ({
+      ...state,
+      loadSentHeaders: async () => { state.activeMailbox = 'INBOX'; },
+    }));
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+    expect(state.activateAccount).not.toHaveBeenCalled();
+    expect(state.activeMailbox).toBe('INBOX');
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the staged reply when the Sent reload fails', async () => {
+    mailStore.useMailStore.getState().loadSentHeaders.mockRejectedValueOnce(new Error('offline'));
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+    expect(sentRows().map(item => item.uid)).toEqual([STAGED_UID]);
+  });
+
+  it('never leaves the reply out of Sent between APPEND and reload', async () => {
+    const state = mailStore.useMailStore.getState();
+    let stagedAtReload = false;
+    state.loadSentHeaders.mockImplementation(async () => {
+      stagedAtReload = sentRows().some(item => item.uid === STAGED_UID);
+      state.sentEmails = [{ uid: 900, messageId: '<one@example.test>', _accountId: 'acct-1' }];
+    });
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+    expect(stagedAtReload).toBe(true);
+  });
+
+  it('drops the staged row from an open Sent folder once the server copy lands', async () => {
+    const state = mailStore.useMailStore.getState();
+    state.loadSentHeaders.mockImplementation(async () => {
+      state.sentEmails = [{ uid: 900, messageId: '<one@example.test>', _accountId: 'acct-1' }];
+    });
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    expect(state.emails.map(item => item.uid)).toContain(STAGED_UID);
+    state.localEmails = [...state.emails];
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+    expect(state.emails.map(item => item.uid)).toEqual([900]);
+    expect(state.localEmails.map(item => item.uid)).not.toContain(STAGED_UID);
+  });
+
+  it('keeps the server copy visible when the active Sent refresh fails', async () => {
+    const { deriveDisplayRows } = await import('../../stores/slices/messageListSlice');
+    const state = mailStore.useMailStore.getState();
+    state.updateSortedEmails.mockImplementation(() => {
+      state.sortedEmails = deriveDisplayRows({
+        emails: state.emails, activeAccountId: state.activeAccountId, activeMailbox: state.activeMailbox,
+      });
+    });
+    state.activateAccount = vi.fn().mockRejectedValue(new Error('offline'));
+    state.loadSentHeaders.mockImplementation(async () => {
+      state.sentEmails = [{ uid: 900, messageId: '<one@example.test>', _accountId: 'acct-1' }];
+    });
+
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    expect(state.sortedEmails.map(item => item.uid)).toContain(STAGED_UID);
+    await listeners.find(l => l.name === 'send-server-append-complete')
+      .handler({ payload: { accountId: account.email, mailbox: 'Sent', ok: true, messageIdHeader: 'one@example.test' } });
+
+    expect(state.sortedEmails.map(item => item.uid)).toContain(900);
+    expect(state.sortedEmails.map(item => item.uid)).not.toContain(STAGED_UID);
+  });
+
+  it('removes a rebuilt staged row by Message-ID when its UID changed', async () => {
+    const state = mailStore.useMailStore.getState();
+    sendStaged.mockResolvedValueOnce({ ...sentReply(), entry: row({ uid: STAGED_UID + 1 }) });
+    state.loadSentHeaders.mockImplementation(async () => {
+      state.sentEmails = [...state.sentEmails, { uid: 900, messageId: '<one@example.test>', _accountId: 'acct-1' }];
+    });
+
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    state.localEmails = [...state.emails];
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+
+    for (const rows of [state.sentEmails, state.emails, state.localEmails]) {
+      expect(rows.some(item => item._optimistic)).toBe(false);
+    }
+    expect(state.sentEmails.map(item => item.uid)).toEqual([900]);
+    expect(state.emails.map(item => item.uid)).toEqual([900]);
+  });
+
+  it('preserves a server copy whose UID equals the staged UID', async () => {
+    const state = mailStore.useMailStore.getState();
+    state.loadSentHeaders.mockImplementation(async () => {
+      state.sentEmails = [...state.sentEmails, { uid: STAGED_UID, messageId: '<one@example.test>', _accountId: 'acct-1' }];
+    });
+
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+
+    expect(state.sentEmails.map(item => item.uid)).toEqual([STAGED_UID]);
+    expect(state.emails.map(item => item.uid)).toEqual([STAGED_UID]);
+    expect(state.sentEmails[0]).not.toHaveProperty('_optimistic');
+    expect(state.emails[0]).not.toHaveProperty('_optimistic');
+  });
+
+  it('matches the server copy by canonical Message-ID', async () => {
+    const state = mailStore.useMailStore.getState();
+    let stagedAtReload = false;
+    state.loadSentHeaders.mockImplementation(async () => {
+      stagedAtReload = state.sentEmails.some(item => item.uid === STAGED_UID);
+      state.sentEmails = [{ uid: 900, messageId: ' <one@example.test>', _accountId: 'acct-1' }];
+    });
+    await createComposeSend({ snapshot, mode: 'reply', replyTo: { uid: 7 }, account })();
+    await appendListener().handler(appendEvent({ messageIdHeader: 'one@example.test' }));
+    expect(stagedAtReload).toBe(true);
+    expect(state.emails.map(item => item.uid)).not.toContain(STAGED_UID);
   });
 });
 
@@ -325,17 +532,15 @@ describe('a reply sent from an account that is not the active one', () => {
   const otherSnapshot = { ...snapshot, _accountId: 'acct-b', _fromAddress: 'yoda@example.test', _draftUid: null, _draftMailbox: null };
 
   it('stages a copy stamped with its own account and Sent folder', async () => {
-    sendEmail.mockResolvedValue({ messageId: '250 OK' });
-
     await createComposeSend({ snapshot: otherSnapshot, mode: 'reply', replyTo: { uid: 7 }, account: other })();
 
+    expect(stageOutgoing.mock.calls[0][2]).toMatchObject({ accountId: 'acct-b', mailbox: 'Sent' });
     expect(mailStore.useMailStore.getState().sentEmails[0]).toMatchObject({
       _accountId: 'acct-b', _accountEmail: 'yoda@example.test', _mailbox: 'Sent', _optimistic: true,
     });
   });
 
   it('reloads that account\'s Sent once the APPEND lands', async () => {
-    sendEmail.mockResolvedValue({ messageId: '250 OK' });
     const state = mailStore.useMailStore.getState();
     state.loadSentHeaders.mockClear();
 
@@ -347,76 +552,41 @@ describe('a reply sent from an account that is not the active one', () => {
   });
 });
 
-// "Remind me if no reply": the reminder is recorded once the send is out,
-// under the Message-ID the message was built with (the SMTP reply's id is the
-// server's queue id, which no reply names). Premium, IMAP only, and never a
-// reason for a send that went out to fail.
+// "Remind me if no reply": the daemon records it once the send is out, under
+// the Message-ID the message was staged with, never on Graph (src-daemon
+// handlers/compose.rs). The app's part is the Premium gate and the
+// account's own addresses.
 describe('a send with a follow-up reminder', () => {
-  const DAY = 24 * 60 * 60 * 1000;
-  const created = () => daemonCall.mock.calls.filter(([method]) => method === 'follow_up.create').map(([, params]) => params);
-
-  it('records the reminder once the message is out', async () => {
-    sendEmail.mockResolvedValueOnce({ messageId: 'queued-as-1234' });
-    const before = Date.now();
+  it('asks the daemon for the reminder with the account\'s own addresses', async () => {
     await createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account, settings: {} })();
 
-    expect(created()).toHaveLength(1);
-    const [params] = created();
-    expect(params).toMatchObject({
-      accountId: 'acct-1', messageId: '<one@example.test>', subject: 'A subject',
-      recipients: 'recipient@example.test', sentMailbox: 'Sent',
-    });
-    expect(params.sentAt).toBeGreaterThanOrEqual(before);
-    expect(params.remindAt - params.sentAt).toBe(3 * DAY);
-    // Every address that is the sender: a message from any of them is no reply.
-    expect(params.ownAddresses).toEqual(expect.arrayContaining(['alias@example.test', 'me@example.test']));
+    expect(sendParams()[0].remindDays).toBe(3);
+    expect(sendParams()[0].ownAddresses).toEqual(expect.arrayContaining(['me@example.test']));
   });
 
-  // The local archive, the Sent row and the staged copy's cleanup must not
-  // wait on the daemon: a reminder is never worth a slower send.
-  it('does not hold up the send while the reminder is recorded', async () => {
-    sendEmail.mockResolvedValueOnce({});
-    daemonCall.mockImplementation((method) => (method === 'follow_up.create' ? new Promise(() => {}) : Promise.resolve({})));
-    const sent = createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account, settings: {} })();
-    const outcome = await Promise.race([sent.then(() => 'sent'), new Promise(r => setTimeout(() => r('held'), 500))]);
-    expect(outcome).toBe('sent');
-    expect(mailStore.useMailStore.getState().sentEmails).toHaveLength(1);
+  it('asks for it on a JMAP and a Graph account alike: the daemon knows which it can check', async () => {
+    const jmap = { ...account, jmapSessionUrl: 'https://api.example.test/jmap/session', jmapAuth: 'bearer' };
+    await createComposeSend({ snapshot: { ...snapshot, _remindDays: 2 }, mode: 'new', account: jmap, settings: {} })();
+    await createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account: { ...account, oauth2Transport: 'graph' }, settings: {} })();
+    expect(sendParams().map(p => p.remindDays)).toEqual([2, 3]);
   });
 
-  it('records nothing when the send fails', async () => {
-    sendEmail.mockRejectedValueOnce(new Error('offline'));
-    await expect(createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account, settings: {} })()).rejects.toThrow('offline');
-    expect(created()).toEqual([]);
-  });
-
-  it('records nothing without the reminder, without Premium, or on a Graph account', async () => {
-    sendEmail.mockResolvedValue({});
+  it('asks for none without the reminder or without Premium', async () => {
     await createComposeSend({ snapshot, mode: 'new', account, settings: {} })();
     await createComposeSend({ snapshot: { ...snapshot, _remindDays: 0 }, mode: 'new', account, settings: {} })();
-    await createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account: { ...account, oauth2Transport: 'graph' }, settings: {} })();
     billing.premium = false;
     await createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account, settings: {} })();
-    expect(created()).toEqual([]);
-  });
-
-  it('a reminder that cannot be recorded never fails a send that went out', async () => {
-    sendEmail.mockResolvedValueOnce({});
-    daemonCall.mockRejectedValueOnce(new Error('daemon down'));
-    await expect(createComposeSend({ snapshot: { ...snapshot, _remindDays: 1 }, mode: 'new', account, settings: {} })()).resolves.toBeUndefined();
-    expect(created()).toHaveLength(1);
+    expect(sendParams().map(p => p.remindDays)).toEqual([0, 0, 0]);
   });
 
   it('a scheduled send carries the reminder to the daemon, which records it when it goes out', async () => {
     const scheduled = { ...snapshot, _remindDays: 7, _scheduleDraft: { localTime: '2026-10-01T09:00', tz: 'Europe/Vilnius' } };
     await scheduleCompose({ snapshot: scheduled, account, settings: {} });
     expect(createSchedule).toHaveBeenCalledWith(expect.objectContaining({
-      remindDays: 7, ownAddresses: expect.arrayContaining(['alias@example.test', 'me@example.test']),
+      remindDays: 7, ownAddresses: expect.arrayContaining(['me@example.test']),
     }));
     await scheduleCompose({ snapshot: { ...scheduled, _remindDays: 3, _editScheduledId: 'row-1', _editScheduledRow: { accountId: 'acct-1' } }, account, settings: {} });
     expect(replaceSchedule).toHaveBeenCalledWith('row-1', expect.objectContaining({ remindDays: 3 }));
-    await scheduleCompose({ snapshot: { ...scheduled, _remindDays: 3, _editScheduledId: 'row-2', _editScheduledRow: { accountId: 'acct-1' } }, account: { ...account, oauth2Transport: 'graph' }, settings: {} });
-    expect(replaceSchedule).toHaveBeenLastCalledWith('row-2', expect.objectContaining({ remindDays: 0 }));
-    expect(created()).toEqual([]);
   });
 });
 
@@ -434,7 +604,7 @@ describe('scheduleCompose', () => {
     expect(ensureFreshToken).not.toHaveBeenCalled();
     expect(createSchedule).not.toHaveBeenCalled();
     expect(replaceSchedule).not.toHaveBeenCalled();
-    expect(deleteLocalDraft).not.toHaveBeenCalled();
+    expect(cleanupDraftFor).not.toHaveBeenCalled();
   });
 
   it('rejects an incomplete schedule before touching account credentials', async () => {
@@ -457,7 +627,7 @@ describe('scheduleCompose', () => {
     await expect(scheduleCompose({ snapshot: scheduledSnapshot, account, settings: { displayName: 'Alias name' } }))
       .rejects.toThrow('daemon unavailable');
 
-    expect(deleteLocalDraft).not.toHaveBeenCalled();
+    expect(cleanupDraftFor).not.toHaveBeenCalled();
   });
 
   const editSnapshot = (accountId = 'acct-1') => ({
@@ -479,7 +649,7 @@ describe('scheduleCompose', () => {
       email: expect.objectContaining({ to: 'recipient@example.test', subject: 'A subject' }),
       localTime: '2026-10-02T10:00', tz: 'Europe/Vilnius', fireAt: expect.any(Number), sentMailbox: 'Sent',
     }));
-    expect(deleteLocalDraft).toHaveBeenCalledWith({ accountId: 'acct-1', mailbox: 'Drafts', uid: 42 });
+    expect(cleanupDraftFor).toHaveBeenCalledWith(expect.objectContaining({ ...snapshot, _editScheduledId: 'row-1', _scheduleDraft: { localTime: '2026-10-02T10:00', tz: 'Europe/Vilnius' } }));
   });
 
   it('keeps everything when the daemon refuses the edit because the row already fired', async () => {
@@ -488,7 +658,7 @@ describe('scheduleCompose', () => {
     await expect(scheduleCompose({ snapshot: editSnapshot(), account })).rejects.toThrow('E_SCHEDULED_NOT_EDITABLE');
 
     expect(createSchedule).not.toHaveBeenCalled();
-    expect(deleteLocalDraft).not.toHaveBeenCalled();
+    expect(cleanupDraftFor).not.toHaveBeenCalled();
   });
 
   /// A row is bound to the account whose vault holds it: an edit moved to
@@ -513,7 +683,7 @@ describe('scheduleCompose', () => {
     await expect(scheduleCompose({ snapshot: editSnapshot('acct-other'), account })).rejects.toThrow('E_SCHEDULED_NOT_EDITABLE');
 
     expect(createSchedule).not.toHaveBeenCalled();
-    expect(deleteLocalDraft).not.toHaveBeenCalled();
+    expect(cleanupDraftFor).not.toHaveBeenCalled();
   });
 
   it('keeps the draft when the new row fails after the old one was cancelled', async () => {
@@ -522,6 +692,77 @@ describe('scheduleCompose', () => {
     await expect(scheduleCompose({ snapshot: editSnapshot('acct-other'), account })).rejects.toThrow('daemon unavailable');
 
     expect(cancelSchedule).toHaveBeenCalledWith('row-1');
-    expect(deleteLocalDraft).not.toHaveBeenCalled();
+    expect(cleanupDraftFor).not.toHaveBeenCalled();
   });
+});
+
+
+describe('accepted delivery is separate from terminal cleanup', () => {
+  it.each(['unknown', 'pending'])('keeps sent success and Sent bookkeeping after %s cleanup', async state => {
+    const cleanupDraft = vi.fn(state === 'unknown' ? async () => { throw Error('cleanup RPC lost'); }
+      : async () => ({ discarded: true, cleanup: 'pending' }));
+    const frozen = { ...snapshot, _draftId: 'captured', _draftUid: null, _draftAccountId: 'old-account' };
+    const send = createComposeSend({ snapshot: frozen, account, mode: 'reply', replyTo: { uid: 7 }, cleanupDraft });
+    expect(cleanupDraft).not.toHaveBeenCalled();
+    await expect(send()).resolves.toBeUndefined();
+    expect(sendStaged).toHaveBeenCalledTimes(1); expect(stageOutgoing).toHaveBeenCalledTimes(1);
+    expect(cleanupDraft).toHaveBeenCalledWith(expect.objectContaining({ _draftId: 'captured', _draftAccountId: 'old-account' }), 'sent');
+    expect(mailStore.useMailStore.getState().sentEmails).toHaveLength(1); expect(markAnswered).toHaveBeenCalledTimes(1);
+  });
+  it('uses the canonical captured ID without a UID in the standalone send fallback', async () => {
+    await createComposeSend({ snapshot: { ...snapshot, _draftId: 'no-uid', _draftUid: null }, account })();
+    expect(cleanupDraftFor).toHaveBeenCalledWith(expect.objectContaining({ _draftId: 'no-uid', _draftUid: null }));
+  });
+  it.each([false, true])('keeps accepted schedule create/replace after cleanup rejects (edit=%s)', async edit => {
+    const cleanupDraft = vi.fn().mockRejectedValue(Error('lost cleanup'));
+    const data = { ...snapshot, _draftId: 'schedule-draft', _scheduleDraft: { localTime: '2099-01-01T09:00', tz: 'UTC' },
+      ...(edit ? { _editScheduledId: 'row-1', _editScheduledRow: { accountId: 'acct-1' } } : {}) };
+    await expect(scheduleCompose({ snapshot: data, account, cleanupDraft })).resolves.toBeUndefined();
+    expect(edit ? replaceSchedule : createSchedule).toHaveBeenCalledTimes(1); expect(cancelSchedule).not.toHaveBeenCalled();
+    expect(cleanupDraft).toHaveBeenCalledWith(expect.objectContaining({ _draftId: 'schedule-draft' }), 'scheduled');
+  });
+  it('never starts terminal cleanup for an unaccepted send or schedule', async () => {
+    const cleanupDraft = vi.fn(); sendStaged.mockRejectedValueOnce(Error('offline'));
+    await expect(createComposeSend({ snapshot, account, cleanupDraft })()).rejects.toThrow('offline');
+    createSchedule.mockRejectedValueOnce(Error('schedule offline'));
+    await expect(scheduleCompose({ snapshot: { ...snapshot, _scheduleDraft: { localTime: '2099-01-01T09:00', tz: 'UTC' } }, account, cleanupDraft })).rejects.toThrow('schedule offline');
+    expect(cleanupDraft).not.toHaveBeenCalled();
+  });
+});
+
+
+// With the existing physical UID path, a lost discard RPC used to reject an
+// already accepted send and invite the real outbox's transport retry.
+describe('accepted physical draft cleanup cannot become a delivery failure', () => {
+  it('keeps SMTP acceptance and Sent projection when the actual draft deletion rejects', async () => {
+    cleanupDraftFor.mockRejectedValueOnce(Error('discard acknowledgement lost'));
+    await expect(createComposeSend({ snapshot, account, mode: 'new' })()).resolves.toBeUndefined();
+    expect(sendStaged).toHaveBeenCalledTimes(1); expect(cleanupDraftFor).toHaveBeenCalledTimes(1);
+    expect(mailStore.useMailStore.getState().sentEmails).toHaveLength(1);
+  });
+  it('keeps an accepted schedule when the actual draft deletion rejects', async () => {
+    cleanupDraftFor.mockRejectedValueOnce(Error('discard acknowledgement lost'));
+    await expect(scheduleCompose({ snapshot: { ...snapshot, _scheduleDraft: { localTime: '2099-01-01T09:00', tz: 'UTC' } }, account })).resolves.toBeUndefined();
+    expect(createSchedule).toHaveBeenCalledTimes(1); expect(cleanupDraftFor).toHaveBeenCalledTimes(1);
+    expect(cancelSchedule).not.toHaveBeenCalled();
+  });
+});
+
+
+it('the actual outbox finishes accepted mail after cleanup error and Undo never cleans a draft', async () => {
+  const { createComposeSlice } = await import('../../stores/slices/composeSlice');
+  let state;
+  const get = () => state;
+  const set = update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; };
+  state = createComposeSlice(set, get);
+  const cleanupDraft = vi.fn().mockRejectedValue(Error('cleanup acknowledgement lost'));
+  const data = { ...snapshot, _draftId: 'outbox-owned' };
+  const compose = { mode: 'new', initialData: data };
+  state.queueSend(compose, createComposeSend({ snapshot: data, account, cleanupDraft }), 60);
+  expect(state.cancelPendingSend()).toBe(compose);
+  expect(cleanupDraft).not.toHaveBeenCalled(); expect(sendStaged).not.toHaveBeenCalled();
+  state.queueSend(compose, createComposeSend({ snapshot: data, account, cleanupDraft }), 0);
+  await vi.waitFor(() => expect(state.outboxItems[0]?.status).toBe('sent'));
+  expect(sendStaged).toHaveBeenCalledTimes(1); expect(cleanupDraft).toHaveBeenCalledTimes(1);
+  expect(state.outboxItems[0].error).toBeNull();
 });

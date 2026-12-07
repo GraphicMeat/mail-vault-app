@@ -9,15 +9,25 @@ mod ai_gate;
 mod attachment_extract;
 mod auth;
 mod auto_tag_worker;
-mod eviction_worker;
-mod hoarder_worker;
+mod backup_worker;
 mod backup_zip;
+#[cfg(feature = "blitz-render")]
+mod blitz;
+mod bulk_worker;
+mod recent_actions;
+mod arrival;
 mod channel;
 pub mod classification;
 mod classification_worker;
+mod cleanup_worker;
 pub mod contacts_index;
 pub mod credentials;
 pub mod custody;
+mod eviction_worker;
+mod hoarder_worker;
+mod pipeline_focus;
+mod ordinary_runner;
+mod graph_body;
 // imap now lives in mailvault_core (shared with src-tauri).
 pub use mailvault_core::graph;
 pub use mailvault_core::imap;
@@ -25,30 +35,71 @@ pub use mailvault_core::imap;
 // ONE OAuth2Manager instance in DaemonState (see server.rs), src-tauri no
 // longer references this module at all.
 pub use mailvault_core::oauth2;
+mod account_lifecycle;
+mod account_removal;
+mod account_workflows;
+#[cfg(test)]
+mod draft_contract_tests;
+mod drive_gate;
 mod events;
 mod export_fetch;
+mod follow_up_worker;
+mod signin_watch;
+mod folder_move_job;
+mod format_migration_job;
 mod handlers;
 mod idle_watch;
 mod inference;
 mod insights;
 mod ipc;
-mod learning;
+mod job_support;
+#[cfg(test)]
+mod test_gates;
+mod jmap_push;
+mod jmap_sessions;
+mod launch_resync;
+#[cfg(test)]
+mod jmap_test_support;
+pub mod llm;
 mod mbox;
+mod message_delete;
+mod delete_queue;
+#[cfg(test)]
+mod message_delete_characterization_tests;
+#[cfg(test)]
+mod mutation_retry_tests;
 mod mbox_upload;
 mod mbox_upload_job;
 mod migration;
 mod netgate;
+#[cfg(test)]
+mod oauth_mock_tests;
+mod oauth_tokens;
+mod people_index;
+mod row_identity_job;
+mod people_snapshot;
 mod raw_message;
-pub mod llm;
 mod restore;
+mod rpc_registry;
 mod scheduled_send_worker;
-mod server;
 pub mod search_index;
+mod server;
+mod state;
+#[cfg(test)]
+mod test_support;
 mod snapshot;
 mod snooze_worker;
-mod follow_up_worker;
-mod vault_gap;
+mod startup;
 pub mod sync_engine;
+mod sync_observation;
+mod refresh_worker;
+mod sync_jmap;
+mod transport_switch;
+mod complete_fill;
+#[cfg(any(debug_assertions, test))]
+#[path = "../../src-core/src/test_keychain.rs"]
+mod test_keychain;
+mod vault_gap;
 
 // Note: backup, external_location modules require tauri::AppHandle for data
 // dirs and event emission (backup is Phase 3's still-open remainder, blocked
@@ -61,19 +112,20 @@ pub mod sync_engine;
 #[cfg(target_os = "macos")]
 embed_plist::embed_info_plist!("../Info.plist");
 
+use mailvault_core::log_redact;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tracing::{info, warn, error, Level};
-use mailvault_core::log_redact;
+use tracing::{error, info, warn, Level};
+use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::fmt::writer::MakeWriterExt;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::prelude::*;
-use tracing_appender::rolling::{RollingFileAppender, Rotation};
 
 /// The app data dir, resolved by the same `mailvault_core::paths` the app
 /// uses, so both processes open the same `app.db`, logs and pid file.
 fn get_data_dir() -> PathBuf {
-    mailvault_core::paths::app_data_dir().unwrap_or_else(|_| PathBuf::from(".").join(mailvault_core::paths::APP_IDENTIFIER))
+    mailvault_core::paths::app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from(".").join(mailvault_core::paths::APP_IDENTIFIER))
 }
 
 /// Where the mail itself lives. Defaults to the app data dir; follows the
@@ -119,7 +171,9 @@ fn resolve_vault_location(app_dir: &PathBuf) -> VaultLocationInfo {
     // `app.db`'s `vault` slot — the app writes it when the user relocates the
     // vault (it was `vault-meta.json`, which `app_db`'s import retires).
     let path = match mailvault_core::app_db::with(app_dir, |conn| {
-        Ok(mailvault_core::app_db::locations::display_path(conn, "vault"))
+        Ok(mailvault_core::app_db::locations::display_path(
+            conn, "vault",
+        ))
     }) {
         Ok(Some(p)) => p,
         _ => return default(),
@@ -129,12 +183,29 @@ fn resolve_vault_location(app_dir: &PathBuf) -> VaultLocationInfo {
     // app uses, so the two processes never disagree about a folder that holds
     // e.g. only `custody/` — with custody opening here (Task 2.9a/b), that
     // divergence used to decide where a second, orphaned store could open.
-    if mailvault_core::vault_layout::read_marker(&dir).is_some() || mailvault_core::vault_layout::looks_like_vault(&dir) {
-        return VaultLocationInfo { dir, ok: true, display_path: path, is_custom: true, last_error: None };
+    if mailvault_core::vault_layout::read_marker(&dir).is_some()
+        || mailvault_core::vault_layout::looks_like_vault(&dir)
+    {
+        return VaultLocationInfo {
+            dir,
+            ok: true,
+            display_path: path,
+            is_custom: true,
+            last_error: None,
+        };
     }
-    warn!("Configured mail storage {} is not reachable — mail operations disabled until it is back", path);
+    warn!(
+        "Configured mail storage {} is not reachable — mail operations disabled until it is back",
+        path
+    );
     let last_error = "The folder is reachable but does not contain your mail. If the drive was remounted elsewhere, choose the folder again.".to_string();
-    VaultLocationInfo { dir: app_dir.clone(), ok: false, display_path: path, is_custom: true, last_error: Some(last_error) }
+    VaultLocationInfo {
+        dir: app_dir.clone(),
+        ok: false,
+        display_path: path,
+        is_custom: true,
+        last_error: Some(last_error),
+    }
 }
 
 // Phase 6: production code calls `resolve_vault_location` directly now (it
@@ -150,7 +221,8 @@ fn resolve_mail_dir(app_dir: &PathBuf) -> (PathBuf, bool) {
 /// shared with the app. Inside the App Sandbox the home is the container
 /// home, which the app and this sidecar both see.
 fn ipc_dir() -> PathBuf {
-    let dir = mailvault_core::paths::ipc_dir().unwrap_or_else(|_| PathBuf::from(".").join(".mailvault"));
+    let dir =
+        mailvault_core::paths::ipc_dir().unwrap_or_else(|_| PathBuf::from(".").join(".mailvault"));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -177,20 +249,25 @@ fn setup_logging(data_dir: &PathBuf) -> tracing_appender::non_blocking::WorkerGu
 
     // Standard (INFO, addresses masked) unless the app's settings ask for
     // Verbose; `logs.set_verbosity` switches it while running.
-    let settings = std::fs::read_to_string(data_dir.join("frontend-settings.json")).unwrap_or_default();
-    log_redact::set_verbose(log_redact::verbose_from_settings(&settings));
+    let settings = mailvault_core::settings_doc::SettingsDoc::shared(data_dir).read();
+    log_redact::set_verbose(settings.is_ok_and(|s| log_redact::verbose_from_document(&s)));
     let salt = log_redact::load_or_create_salt(data_dir);
     // Network Activity masks an address in a result with the token the logs use.
     mailvault_core::net_activity::set_salt(salt);
     let tee = non_blocking.and(std::io::stderr);
     tracing_subscriber::fmt()
         .with_max_level(Level::DEBUG)
-        .with_writer(move || log_redact::RedactingWriter { inner: MakeWriter::make_writer(&tee), salt })
+        .with_writer(move || log_redact::RedactingWriter {
+            inner: MakeWriter::make_writer(&tee),
+            salt,
+        })
         .with_ansi(false)
         .with_target(true)
         .with_thread_ids(true)
         .finish()
-        .with(tracing_subscriber::filter::filter_fn(|m| *m.level() <= log_redact::max_level()))
+        .with(tracing_subscriber::filter::filter_fn(|m| {
+            *m.level() <= log_redact::max_level()
+        }))
         .init();
 
     info!("Daemon logging initialized at {:?}", log_dir);
@@ -222,7 +299,10 @@ fn acquire_singleton_lock(data_dir: &PathBuf) -> Option<std::fs::File> {
 
     let lock_path = data_dir.join("daemon.lock");
     let file = match std::fs::OpenOptions::new()
-        .read(true).write(true).create(true).truncate(false)
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
         .open(&lock_path)
     {
         Ok(f) => f,
@@ -279,13 +359,52 @@ fn extract_pdf_subprocess_main() -> i32 {
     }
 }
 
+/// Debug-only test hook for the render worker: hang or die on the sentinels
+/// so the host's timeout and crash paths are testable. No-op in release. The
+/// crash is an abort, not a panic: the worker catches panics per document.
+#[cfg(all(feature = "blitz-render", debug_assertions))]
+fn render_test_hook(html: &str) {
+    if html == blitz::HANG_SENTINEL {
+        loop {
+            std::thread::park();
+        }
+    }
+    if html == blitz::PANIC_SENTINEL {
+        std::process::abort();
+    }
+}
+#[cfg(all(feature = "blitz-render", not(debug_assertions)))]
+fn render_test_hook(_: &str) {}
+
 fn main() {
+    // The Blitz render worker: no runtime, no logging, no network. stdin/stdout only.
+    #[cfg(feature = "blitz-render")]
+    if std::env::args().nth(1).as_deref() == Some("--render-worker") {
+        mailvault_render::raster::want_gpu(std::env::args().any(|a| a == "--gpu"));
+        let stdin = std::io::BufReader::new(std::io::stdin());
+        let stdout = std::io::LineWriter::new(std::io::stdout());
+        let code = match mailvault_render::worker::run(stdin, stdout, render_test_hook) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+        std::process::exit(code);
+    }
+    // Settings' GPU check: ask for an adapter, paint one frame, print the answer.
+    // A process of its own, so a driver that crashes takes nothing with it.
+    #[cfg(feature = "blitz-render")]
+    if std::env::args().nth(1).as_deref() == Some("--render-gpu-probe") {
+        println!("{}", serde_json::to_string(&mailvault_render::raster::probe()).unwrap_or_default());
+        std::process::exit(0);
+    }
     // Before any runtime or logging exists: this process only extracts one PDF.
     #[cfg(not(target_os = "macos"))]
     if std::env::args().nth(1).as_deref() == Some("--extract-pdf") {
         std::process::exit(extract_pdf_subprocess_main());
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("mailvault-daemon: cannot start the async runtime: {e}");
@@ -302,7 +421,10 @@ fn main() {
 ///
 /// Known ceiling, unchanged by this fix: the sweep runs only here, so a drive
 /// mounted after the daemon started waits for the next daemon restart.
-fn startup_eml_migration(mail_dir: &Path, mail_dir_ok: bool) -> mailvault_core::maildir::EmlMigrationStats {
+fn startup_eml_migration(
+    mail_dir: &Path,
+    mail_dir_ok: bool,
+) -> mailvault_core::maildir::EmlMigrationStats {
     if !mail_dir_ok {
         info!("Maildir .eml migration skipped: the mail storage folder is not reachable");
         return Default::default();
@@ -313,7 +435,7 @@ fn startup_eml_migration(mail_dir: &Path, mail_dir_ok: bool) -> mailvault_core::
 /// Flush the contacts index to disk, refusing while the vault is unreachable
 /// or mid-move (final fix wave I-1). Extracted for testing: the ticker in
 /// `daemon_main` cannot be unit-tested directly.
-fn flush_contacts_if_open(state: &Arc<server::DaemonState>) {
+fn flush_contacts_if_open(state: &Arc<state::DaemonState>) {
     let _ = handlers::common::with_vault_write(state, |_root| {
         state.contacts.flush_dirty();
         Ok::<(), String>(())
@@ -336,7 +458,10 @@ async fn daemon_main() {
         std::process::id()
     );
     info!("Data directory: {:?}", data_dir);
-    info!("Mail directory: {:?} (available: {})", mail_dir, mail_dir_ok);
+    info!(
+        "Mail directory: {:?} (available: {})",
+        mail_dir, mail_dir_ok
+    );
 
     // Singleton guard — exit if another daemon owns the lock. A daemon that was
     // just told to shut down (`daemon.shutdown`) may still hold the lock for a
@@ -413,7 +538,8 @@ async fn daemon_main() {
     let inference_engine = Arc::new(inference::InferenceEngine::new());
 
     let imap_pool = Arc::new(imap::ImapPool::new());
-    let contacts = contacts_index::ContactsState::new(mail_dir.clone());
+    let account_lifecycle = account_lifecycle::AccountLifecycle::default();
+    let contacts = contacts_index::ContactsState::new(mail_dir.clone(), account_lifecycle.clone());
     // Connectivity gate. Its watchdog parks on a notify while online, so it
     // costs nothing until something actually fails.
     let net = netgate::NetGate::new();
@@ -428,6 +554,7 @@ async fn daemon_main() {
         Arc::clone(&net),
         Arc::clone(&vault_closed),
         Arc::clone(&vault_gate),
+        account_lifecycle.clone(),
     ));
 
     // IDLE watchers. 30 s first backoff, doubling — a provider that refuses
@@ -450,19 +577,43 @@ async fn daemon_main() {
     // Network Activity: each recorded event goes to the app live and to the
     // store in app.db (`handlers::net_activity::listener`).
     let net_log = Arc::new(mailvault_core::net_log::NetLog::start(&data_dir));
-    mailvault_core::net_activity::subscribe(Box::new(handlers::net_activity::listener(events.clone(), Arc::clone(&net_log))));
-    let search_index_state = search_index::SearchIndexState::new(mail_dir.clone(), data_dir.clone(), mail_dir_ok, events.clone());
+    mailvault_core::net_activity::subscribe(Box::new(handlers::net_activity::listener(
+        events.clone(),
+        Arc::clone(&net_log),
+    )));
+    let search_index_state = search_index::SearchIndexState::new(
+        mail_dir.clone(),
+        data_dir.clone(),
+        mail_dir_ok,
+        events.clone(),
+    );
 
     // Keyed by the CONFIGURED vault, not `mail_dir`: an unplugged drive falls
     // back to `data_dir`, and opening the registry under that root would wipe
     // the real vault's rows for a session that cannot read them anyway.
-    let vault_registry = server::open_vault_registry(&data_dir, Path::new(&vault_location.display_path), &search_index_state);
+    let vault_registry = state::open_vault_registry(
+        &data_dir,
+        Path::new(&vault_location.display_path),
+        &search_index_state,
+    );
 
     let custody = custody::CustodyState::default();
     sync_eng.attach_custody_db(Arc::clone(&custody.db));
     search_index_state.attach_custody_db(Arc::clone(&custody.db));
     contacts.attach_db(Arc::clone(&custody.db));
-    let state = Arc::new(server::DaemonState {
+    #[cfg(feature = "blitz-render")]
+    let blitz = {
+        let pool = Arc::new(blitz::RenderPool::new(|| {
+            blitz::RenderHost::new(
+                events.clone(),
+                blitz::WorkerCommand::current_exe().expect("current_exe"),
+            )
+        }));
+        blitz::spawn_reaper(Arc::clone(&pool));
+        pool
+    };
+    let state = Arc::new(state::DaemonState {
+        recent: Default::default(),
         token,
         data_dir: mail_dir.clone(),
         app_dir: data_dir.clone(),
@@ -480,22 +631,33 @@ async fn daemon_main() {
         imap_pool,
         oauth2: oauth2::OAuth2Manager::new(),
         sync_engine: sync_eng,
+        sync_observation: Default::default(),
+        refresh: Default::default(),
         idle,
         contacts: Arc::clone(&contacts),
         net,
         shutdown: Arc::new(tokio::sync::Notify::new()),
         events,
+        #[cfg(feature = "blitz-render")]
+        blitz,
         search_index: Arc::clone(&search_index_state),
         vault_registry,
         search_runs: std::sync::Mutex::new(std::collections::HashMap::new()),
         prefetch_lock: std::sync::Mutex::new(()),
         prefetch_high_water: std::sync::Mutex::new(Vec::new()),
         journal: std::sync::Mutex::new(()),
+        delete_queue: Default::default(),
+        signin_watch: Default::default(),
+        bulk: std::sync::Mutex::new(mailvault_core::bulk::Coordinator::load(&data_dir)),
         custody,
         run_tokens: std::sync::Mutex::new(std::collections::HashMap::new()),
         backup_runs: std::sync::Mutex::new(std::collections::HashMap::new()),
         insights: insights::InsightsSnapshots::default(),
         scheduled_send: scheduled_send_worker::ScheduledSendState::default(),
+        tokens: oauth_tokens::TokenStore::default(),
+        account_admission: Default::default(),
+        account_lifecycle,
+        zip_intents: Default::default(),
         snooze: snooze_worker::SnoozeState::default(),
         follow_up: follow_up_worker::FollowUpState::default(),
         auto_tag_worker,
@@ -505,146 +667,20 @@ async fn daemon_main() {
         raw_messages: raw_message::RawMessages::default(),
         import_rehome_running: Default::default(),
         mbox_uploads: Default::default(),
+        folder_moves: Default::default(),
+        format_migration: Default::default(),
         net_log,
         abd: Default::default(),
+        cleanup: Default::default(),
+        backup_worker: Default::default(),
+        jmap: Default::default(),
     });
     // An IDLE arrival's body is stored through the daemon's own vault write.
     state.idle.set_daemon(&state);
-
-    // Custody, before the socket exists (Task 2.9b Step 1): a route that
-    // reads an entry must never be served by a store that is not open yet.
-    // Only the OPEN is awaited here — schema migration, a few milliseconds.
-    //
-    // The legacy JSON import is not (2026-09-20): it used to run inside
-    // `open_into`, and on a vault whose header sidecars are still on disk it
-    // took 416 s, during which the socket did not exist at all — the app
-    // showed an endless mail loader and "Helper Not Running" while the daemon
-    // process was plainly there. It runs on its own thread below, once the
-    // socket is up, taking the custody lock one mailbox at a time. A mailbox
-    // not imported yet reads as "no cached headers", never as wrong headers:
-    // the import only ever INSERTs rows the store does not have.
-    {
-        let custody_state = Arc::clone(&state);
-        let started = std::time::Instant::now();
-        let outcome = tokio::task::spawn_blocking(move || custody::open_into(&custody_state)).await;
-        let took = started.elapsed();
-        match outcome {
-            Ok(Ok(())) => {
-                if took > std::time::Duration::from_secs(2) {
-                    warn!("custody store: open took {:?} — the app only waits 3s for the daemon socket", took);
-                } else {
-                    info!("custody store: opened in {:?}", took);
-                }
-            }
-            // `open_into` already logged the reason; this line is only about
-            // timing, so it must not repeat "opened in" over a failure.
-            Ok(Err(e)) => warn!("custody store: failed to open in {:?}: {e}", took),
-            // A panic here would otherwise leave `custody.error` at `None`
-            // (task-2.11 carry-in M3): `VaultAlertBanner` renders nothing for
-            // a `None` error while every custody route still answers `custody
-            // store unavailable: closed`. Record it so the banner has
-            // something to show.
-            Err(join_err) => {
-                let msg = format!("custody store: startup open panicked: {join_err}");
-                error!("{msg}");
-                *state.custody.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(msg);
-            }
-        }
-    }
-
-    // The one-time legacy import, off the startup path (see above).
-    custody::spawn_legacy_import(Arc::clone(&state));
-
-    // Start background classification queue worker
-    classification_worker::start_classification_worker(Arc::clone(&state));
-
-    // Scheduled Send's worker: a catch-up pass over anything already due
-    // (the normal case — the daemon dies with the app in on-demand mode),
-    // then sleeps until the next fire_at or a wake from handlers::scheduled.
-    scheduled_send_worker::start(Arc::clone(&state));
-    // Snooze's worker: same catch-up-then-sleep shape.
-    snooze_worker::start(Arc::clone(&state));
-    // Follow-up reminders' worker: same catch-up-then-sleep shape.
-    follow_up_worker::start(Arc::clone(&state));
-    // Watches keychain access so a locked keychain is noticed without waiting
-    // for something to ask for credentials; an unlock wakes the queued sends
-    // and the snoozes it held back.
-    {
-        let state = Arc::clone(&state);
-        credentials::start_watcher(move || {
-            state.scheduled_send.wake();
-            state.snooze.wake();
-            state.follow_up.wake();
-        });
-    }
-    // A portable copy watches the drive it runs from.
-    handlers::portable::watch_drive(Arc::clone(&state));
-
-    // Auto Tags' standing worker: sweeps enabled rules over newly-cached
-    // headers on every wake from a sync/IDLE arrival (see `idle`'s
-    // `set_auto_tag_notify` above and `handlers::handle_sync_now`) — never
-    // polls the vault on its own.
-    auto_tag_worker::start(Arc::clone(&state));
-
-    // Download modes' eviction worker (Track H): deletes working-cache
-    // copies a mode no longer keeps, only with fresh proof the server still
-    // has each message. First pass after launch settles, then daily, and at
-    // once on `storage.fetch_mode_changed`.
-    eviction_worker::start(Arc::clone(&state));
-
-    // The deleted-mail bin's purge: hourly, past the Settings retention.
-    handlers::deleted::start(Arc::clone(&state));
-
-    // Hoarder (Track H4, Premium): downloads every folder's full history in
-    // the background for Hoarder accounts with `fetchModePremium`. Paced,
-    // one message at a time on the background lane; see its module doc.
-    hoarder_worker::start(Arc::clone(&state));
-
-    // Archive & delete jobs (Premium): one dedicated OS thread at background
-    // priority, its own runtime; resumes whatever the last daemon left
-    // unfinished. See `abd_worker`.
-    abd_worker::start(Arc::clone(&state));
-
-    // Its own OS thread; it opens nothing until the app configures it.
-    search_index::start(Arc::clone(&state.search_index));
-
-    // Insights' 300s snapshot expiry sweeper (Task 3.6), same 30s loop and
-    // Weak-reference exit condition as the app's version.
-    state.insights.start_cleanup();
-
-    // Debounced flush of the contacts index to disk (every 30s). Gated like
-    // every other vault write (final fix wave I-1): ungated, dirty entries
-    // accumulated before a `vault_close` used to land in the OLD root mid
-    // vault-move copy, and `contacts_index` was never in `VAULT_DIRS`, so the
-    // leftover was neither carried by the move nor cleaned up.
-    {
-        let state = Arc::clone(&state);
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                let state = Arc::clone(&state);
-                // spawn_blocking: `flush_dirty` does disk I/O and must never
-                // run on a tokio worker (global constraint).
-                let _ = tokio::task::spawn_blocking(move || flush_contacts_if_open(&state)).await;
-            }
-        });
-    }
-
-    // Per-account transfer counters → `<app_data_dir>/transfer_stats/*.daemon.json`.
-    // The app writes the `*.app.json` half; neither process locks the other's.
-    {
-        let app_dir = data_dir.clone();
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                mailvault_core::transfer_stats::global().flush(&app_dir, "daemon");
-            }
-        });
-    }
+    // The JMAP sync works through the state (sessions, ledgers, custody).
+    state.sync_engine.set_daemon(&state);
+    // Every worker, watcher and store a route reads, in order (`startup::steps`).
+    startup::run(startup::Phase::BeforeSocket, &state).await;
 
     let socket_path = get_socket_path(&data_dir);
 
@@ -656,13 +692,15 @@ async fn daemon_main() {
     let idle_cleanup = Arc::clone(&state.idle);
     let shutdown_cleanup = Arc::clone(&state.shutdown);
     let uploads_cleanup = Arc::clone(&state);
+    let moves_cleanup = Arc::clone(&state);
     tokio::spawn(async move {
         let ctrl_c = tokio::signal::ctrl_c();
 
         #[cfg(unix)]
         {
             use tokio::signal::unix::{signal, SignalKind};
-            let mut sigterm = signal(SignalKind::terminate()).expect("failed to register SIGTERM handler");
+            let mut sigterm =
+                signal(SignalKind::terminate()).expect("failed to register SIGTERM handler");
 
             tokio::select! {
                 _ = ctrl_c => info!("Received SIGINT"),
@@ -679,6 +717,7 @@ async fn daemon_main() {
             }
         }
 
+        uploads_cleanup.tokens.stop_persistence();
         // Stop the IDLE watchers first: a session parked in IDLE answers
         // nothing, so it would eat the whole 2s LOGOUT budget below.
         idle_cleanup.shutdown().await;
@@ -690,12 +729,27 @@ async fn daemon_main() {
         // Alongside it, every mbox upload holds at its next message boundary
         // and checkpoints (1.2s at most, all jobs at once): killed mid-message,
         // one without a Message-ID would go up again on resume.
+        // A storage format conversion holds first, at its next message (one
+        // message is milliseconds), its journal left `running` so the next
+        // start carries on. Every folder move holds at its next message too
+        // (1.2s at most), its journal checkpointed for a resume.
+        let moves = tokio::task::spawn_blocking(move || {
+            folder_move_job::pause_all_and_wait(&moves_cleanup, std::time::Duration::from_millis(1200))
+        });
         let uploads = tokio::task::spawn_blocking(move || {
-            mbox_upload_job::pause_all_and_wait(&uploads_cleanup, std::time::Duration::from_millis(1200))
+            format_migration_job::pause_all_and_wait(
+                &uploads_cleanup,
+                std::time::Duration::from_millis(600),
+            );
+            mbox_upload_job::pause_all_and_wait(
+                &uploads_cleanup,
+                std::time::Duration::from_millis(1200),
+            )
         });
         let _ = tokio::join!(
             tokio::time::timeout(std::time::Duration::from_secs(2), pool_cleanup.shutdown()),
             uploads,
+            moves,
         );
 
         mailvault_core::transfer_stats::global().flush(&data_dir_cleanup, "daemon");
@@ -715,6 +769,8 @@ async fn daemon_main() {
     // occupied, not earlier: everything above (the search index worker's
     // signal sender, the classification worker, the insights sweeper) must be
     // installed before the first request can land.
+    // `state` moves into the server below.
+    let after_socket = Arc::clone(&state);
     {
         let thread_data_dir = data_dir.clone();
         let spawned = server::spawn_on_own_thread(state, socket_path.clone(), move |why| {
@@ -728,6 +784,9 @@ async fn daemon_main() {
             std::process::exit(1);
         }
     }
+
+    // What waits for the socket: the storage format conversion's resume.
+    startup::run(startup::Phase::AfterSocket, &after_socket).await;
 
     // Nothing left to await here: the shutdown task above owns exiting the
     // process, and the server runs on its own thread until it does.
@@ -887,7 +946,11 @@ mod tests {
             serde_json::json!({"app": "mailvault", "vaultId": "abc", "createdAt": 1}).to_string(),
         )
         .unwrap();
-        std::fs::write(app.join("vault-meta.json"), serde_json::json!({"displayPath": vault.to_string_lossy()}).to_string()).unwrap();
+        std::fs::write(
+            app.join("vault-meta.json"),
+            serde_json::json!({"displayPath": vault.to_string_lossy()}).to_string(),
+        )
+        .unwrap();
 
         let info = resolve_vault_location(&app);
         assert!(info.ok);
@@ -902,14 +965,25 @@ mod tests {
     fn resolve_vault_location_keeps_the_configured_display_path_when_unreachable() {
         let app = scratch("loc-missing-app");
         let vault = scratch("loc-missing-vault");
-        std::fs::write(app.join("vault-meta.json"), serde_json::json!({"displayPath": vault.to_string_lossy()}).to_string()).unwrap();
+        std::fs::write(
+            app.join("vault-meta.json"),
+            serde_json::json!({"displayPath": vault.to_string_lossy()}).to_string(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&vault);
 
         let info = resolve_vault_location(&app);
         assert!(!info.ok);
         assert!(info.is_custom);
-        assert_eq!(info.dir, app, "the daemon's own working root falls back to app_dir");
-        assert_eq!(info.display_path, vault.to_string_lossy(), "the user must still see which folder is missing");
+        assert_eq!(
+            info.dir, app,
+            "the daemon's own working root falls back to app_dir"
+        );
+        assert_eq!(
+            info.display_path,
+            vault.to_string_lossy(),
+            "the user must still see which folder is missing"
+        );
         assert!(info.last_error.is_some());
         let _ = std::fs::remove_dir_all(&app);
     }
@@ -922,13 +996,17 @@ mod tests {
     fn a_flush_while_vault_closed_writes_nothing() {
         let mail = scratch("contacts-flush-closed-mail");
         let app = scratch("contacts-flush-closed-app");
-        let state = server::DaemonState::for_test(mail.clone(), app.clone(), true);
+        let state = state::DaemonState::for_test(mail.clone(), app.clone(), true);
+        std::fs::write(app.join("accounts.json"), r#"[{"id":"acc1"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&app)).unwrap());
         state.contacts.seed_dirty_for_test("acc1");
-        state.vault_closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        state
+            .vault_closed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
 
         flush_contacts_if_open(&state);
 
-        let stored = |state: &server::DaemonState| {
+        let stored = |state: &state::DaemonState| {
             crate::custody::with_conn(state, |c| {
                 Ok(mailvault_core::custody::contacts::load(c, "acc1").len())
             })
@@ -942,7 +1020,9 @@ mod tests {
 
         // Control: with the vault open, the same dirty entry does get
         // written — proves the gate, not something else, is what refused it.
-        state.vault_closed.store(false, std::sync::atomic::Ordering::SeqCst);
+        state
+            .vault_closed
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         state.contacts.seed_dirty_for_test("acc1");
         flush_contacts_if_open(&state);
         assert_eq!(stored(&state), 1);

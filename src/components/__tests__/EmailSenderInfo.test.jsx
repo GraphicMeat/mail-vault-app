@@ -3,11 +3,11 @@
 // A collapsed thread row has to answer "who was this sent to" without being
 // opened: the recipient line is the second line of every thread message, and
 // only `More` (date, message-id, source) waits behind the expand. The
-// single-email header keeps its contract — recipient line and More together
-// appear on expand.
+// single-email header is the same: who sent it to whom is never folded away.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import '../../services/workflows/bindStoreActions';
 
 vi.mock('framer-motion', () => ({
   motion: { div: React.forwardRef((props, ref) => React.createElement('div', { ...props, ref })) },
@@ -42,9 +42,22 @@ describe('EmailSenderInfo thread variant', () => {
 });
 
 describe('EmailSenderInfo single variant', () => {
-  it('keeps the recipient line behind the expand', () => {
-    render(<EmailSenderInfo email={EMAIL} variant="single" expanded={false} />);
-    expect(screen.queryByText(/^To:/)).toBeNull();
+  it('names the recipients while collapsed, without the More control', () => {
+    render(<EmailSenderInfo email={{ ...EMAIL, cc: [{ name: 'Copy', address: 'copy@mock.test' }] }} variant="single" expanded={false} />);
+    expect(screen.getByText(/^To: me@mock\.test/)).toBeTruthy();
+    expect(screen.getByText(/CC: Copy/)).toBeTruthy();
+    expect(screen.queryByText('More')).toBeNull();
+    expect(screen.queryByText(/^Message-ID:/)).toBeNull();
+  });
+
+  // The chevron beside the time IS the details toggle here: no second
+  // More link under it doing the same thing one step later.
+  it('the chevron opens the details directly, with no More link', () => {
+    render(<EmailSenderInfo email={{ ...EMAIL, messageId: '<m1@mock.test>' }} variant="single" expanded />);
+    expect(screen.queryByText('More')).toBeNull();
+    expect(screen.queryByText('Less')).toBeNull();
+    expect(screen.getByText(/<m1@mock\.test>/)).toBeTruthy();
+    expect(screen.getByText('View Source')).toBeTruthy();
   });
 });
 
@@ -209,10 +222,69 @@ describe('EmailSenderInfo BIMI logo', () => {
     expect(screen.queryByTestId('bimi-logo')).toBeNull();
   });
 
-  it('never asks without a DMARC pass', () => {
-    daemonCall.mockClear();
-    render(<EmailSenderInfo email={brand('mx.test; dkim=pass; dmarc=fail header.from=brand.test')} variant="single" />);
-    expect(daemonCall).not.toHaveBeenCalled();
+  // The daemon decides: without a DMARC pass it answers no logo and looks nothing up.
+  it('draws nothing without a DMARC pass, as the daemon answers', async () => {
+    daemonCall.mockReset();
+    daemonCall.mockResolvedValue({ logo: null });
+    const failed = 'mx.test; dkim=pass; dmarc=fail header.from=brand.test';
+    render(<EmailSenderInfo email={brand(failed)} variant="single" />);
+    await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledWith('bimi_logo', { domain: 'brand.test', authenticationResults: failed }));
     expect(screen.queryByTestId('bimi-logo')).toBeNull();
+  });
+});
+
+// A message sent to sixty people must not push its body off the screen: the
+// To/CC lines fold to one line with an ellipsis, and a toggle opens them.
+// jsdom has no layout, so the overflow is stubbed on the element widths.
+describe('EmailSenderInfo recipient fold', () => {
+  const MANY = { ...EMAIL, to: Array.from({ length: 60 }, (_, i) => ({ address: `r${i}@mock.test` })) };
+  let restore = [];
+  const stubWidths = (scroll, client) => {
+    for (const [prop, value] of [['scrollWidth', scroll], ['clientWidth', client]]) {
+      const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => value });
+      restore.push(() => (before
+        ? Object.defineProperty(HTMLElement.prototype, prop, before)
+        : delete HTMLElement.prototype[prop]));
+    }
+  };
+  afterEach(() => { restore.forEach(fn => fn()); restore = []; });
+
+  it('folds a list wider than one line and offers to show it all', () => {
+    stubWidths(4000, 400);
+    render(<EmailSenderInfo email={MANY} variant="single" expanded={false} onToggle={vi.fn()} />);
+    const line = screen.getByTestId('recipient-lines');
+    expect(line.className).toContain('truncate');
+    const toggle = screen.getByTestId('recipients-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toBe('Show all');
+  });
+
+  it('unfolds on the toggle without folding the message, and folds back', () => {
+    stubWidths(4000, 400);
+    const onToggle = vi.fn();
+    render(<EmailSenderInfo email={MANY} variant="thread" expanded onToggle={onToggle} />);
+    fireEvent.click(screen.getByTestId('recipients-toggle'));
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(screen.getByTestId('recipient-lines').className).not.toContain('truncate');
+    expect(screen.getByTestId('recipients-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('recipients-toggle').textContent).toBe('Show less');
+    fireEvent.click(screen.getByTestId('recipients-toggle'));
+    expect(screen.getByTestId('recipient-lines').className).toContain('truncate');
+  });
+
+  it('shows no toggle when the recipients fit on one line', () => {
+    stubWidths(200, 400);
+    render(<EmailSenderInfo email={EMAIL} variant="single" expanded={false} onToggle={vi.fn()} />);
+    expect(screen.queryByTestId('recipients-toggle')).toBeNull();
+  });
+
+  it('folds again when the next message opens', () => {
+    stubWidths(4000, 400);
+    const { rerender } = render(<EmailSenderInfo email={MANY} variant="single" expanded={false} onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('recipients-toggle'));
+    expect(screen.getByTestId('recipient-lines').className).not.toContain('truncate');
+    rerender(<EmailSenderInfo email={{ ...MANY, uid: 2 }} variant="single" expanded={false} onToggle={vi.fn()} />);
+    expect(screen.getByTestId('recipient-lines').className).toContain('truncate');
   });
 });

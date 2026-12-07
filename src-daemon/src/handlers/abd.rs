@@ -20,13 +20,13 @@ use crate::abd_worker::{
 };
 use crate::handlers::common;
 use crate::ipc::RpcResponse;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::abd::graph_ops::TokenLease;
 use mailvault_core::abd::state as jobfile;
 use mailvault_core::abd::{
     summarize, DateScope, DeleteMode, JobFile, LocalCounts, Mode, NewJob, Provider, Scope, Selection, Timing, YearBounds,
 };
-use mailvault_core::{maildir, transfer_limits, vault_files};
+use mailvault_core::{maildir, message_store, transfer_limits};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -44,6 +44,48 @@ pub(crate) const E_NO_JOB: &str = "E_ABD_NO_JOB: There is no job for this accoun
 
 /// The drive and vault counts behind a summary are reused for this long.
 const COUNTS_TTL: Duration = Duration::from_secs(60);
+
+#[cfg(test)]
+struct StartSavePause {
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+    done: std::sync::mpsc::Sender<()>,
+}
+
+#[cfg(test)]
+fn start_save_pauses() -> &'static std::sync::Mutex<HashMap<std::path::PathBuf, StartSavePause>> {
+    static PAUSES: std::sync::OnceLock<std::sync::Mutex<HashMap<std::path::PathBuf, StartSavePause>>> = std::sync::OnceLock::new();
+    PAUSES.get_or_init(Default::default)
+}
+
+#[cfg(test)]
+fn pause_start_save(app_dir: &Path) -> Option<impl Drop> {
+    struct Done(std::sync::mpsc::Sender<()>);
+    impl Drop for Done { fn drop(&mut self) { let _ = self.0.send(()); } }
+    let pause = lock(start_save_pauses()).remove(app_dir)?;
+    let done = Done(pause.done);
+    let _ = pause.entered.send(());
+    let _ = pause.release.recv();
+    Some(done)
+}
+
+#[cfg(test)]
+fn start_enqueue_pauses() -> &'static std::sync::Mutex<HashMap<std::path::PathBuf, StartSavePause>> {
+    static PAUSES: std::sync::OnceLock<std::sync::Mutex<HashMap<std::path::PathBuf, StartSavePause>>> = std::sync::OnceLock::new();
+    PAUSES.get_or_init(Default::default)
+}
+
+#[cfg(test)]
+async fn pause_after_start_save(app_dir: &Path) {
+    struct Done(std::sync::mpsc::Sender<()>);
+    impl Drop for Done { fn drop(&mut self) { let _ = self.0.send(()); } }
+    let Some(pause) = lock(start_enqueue_pauses()).remove(app_dir) else { return };
+    let _ = common::blocking(move || {
+        let _done = Done(pause.done);
+        let _ = pause.entered.send(());
+        let _ = pause.release.recv();
+    }).await;
+}
 
 // ── Params ──────────────────────────────────────────────────────────────────
 
@@ -114,7 +156,9 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 fn preview(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String> {
     let account_id = account_arg(state, params)?;
     let preview_id = text(params, "previewId")?;
-    state.abd.send(WorkerCmd::Preview { account_id, preview_id: preview_id.clone() })?;
+    let original = state.account_lifecycle.capture(&account_id)
+        .map_err(|e| format!("{E_PREVIEW_EXPIRED} ({e:?})"))?;
+    state.abd.send(WorkerCmd::Preview { account_id, preview_id: preview_id.clone(), original })?;
     Ok(json!({ "previewId": preview_id }))
 }
 
@@ -143,10 +187,9 @@ fn local_counts(
         paths.push(info.path.as_str());
     }
     for path in paths {
-        let cur = vault_files::cur_path(&root, account, path);
-        counts.archived.insert(path.to_string(), maildir::archived_file_map(&cur).into_keys().collect());
+        counts.archived.insert(path.to_string(), message_store::archived_paths(&root, account, path).into_keys().collect());
         if let (Some(map), Some(m)) = (on_drive.as_mut(), mirror_root) {
-            let dir = Path::new(m).join(&entry.email).join(path).join("cur");
+            let dir = maildir::mirror_cur(Path::new(m), &entry.email, path)?;
             map.insert(path.to_string(), maildir::mirror_file_map(&dir).into_keys().collect());
         }
     }
@@ -201,8 +244,9 @@ async fn start(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String
     let mirror = opt_text(params, "mirrorRoot");
 
     // One job per account. A finished one is replaced; one whose file cannot be
-    // read is not (the user dismisses it first).
-    if state.abd.handle(&account).map_or(false, |h| !h.is_over()) {
+    // read is not (the user dismisses it first). An auto-cleanup run working
+    // on the account counts as a job too: the two engines never share one.
+    if state.abd.handle(&account).map_or(false, |h| !h.is_over()) || state.cleanup.holds(&account) {
         return Err(E_JOB_EXISTS.to_string());
     }
     let dir = jobfile::job_dir(&state.app_dir, &account)?;
@@ -233,6 +277,8 @@ async fn start(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String
     if !can_delete || (delete_mode == DeleteMode::MoveToTrashAndEmpty && !can_empty) {
         return Err(E_CANNOT_DELETE.to_string());
     }
+    let owner = state.account_lifecycle.try_operation(&[entry.original.clone()])
+        .map_err(|e| format!("{E_PREVIEW_EXPIRED} ({e:?})"))?;
 
     let mut job = JobFile::create(NewJob {
         account_id: account.clone(),
@@ -260,12 +306,24 @@ async fn start(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String
             jobs.remove(&handle.account_id);
         }
     };
+    // Checked again now the job is registered: a cleanup run holds the
+    // account before it looks at `jobs`, so of the two one sees the other.
+    if state.cleanup.holds(&account) {
+        undo(state, &handle);
+        return Err(E_JOB_EXISTS.to_string());
+    }
 
     // The job exists on disk before the worker hears of it: a crash between the
     // two leaves a file the next start reads, not a job nobody knows about.
     let saved = {
         let (dir, first) = (dir.clone(), job.clone());
+        let save_owner = owner.clone();
+        #[cfg(test)]
+        let app_dir = state.app_dir.clone();
         common::blocking(move || -> Result<(), String> {
+            let _owner = save_owner;
+            #[cfg(test)]
+            let _done = pause_start_save(&app_dir);
             jobfile::remove_job(&dir)?;
             jobfile::save_job(&dir, &first)
         })
@@ -275,6 +333,8 @@ async fn start(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String
         undo(state, &handle);
         return Err(format!("Could not start the job: {e}"));
     }
+    #[cfg(test)]
+    pause_after_start_save(&state.app_dir).await;
     match &mirror {
         Some(m) if mode == Mode::ArchiveBackupDelete => {
             lock(&state.abd.mirrors).insert(account.clone(), m.clone());
@@ -285,10 +345,14 @@ async fn start(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String
     }
     let job_id = handle.job_id.clone();
     state.events.emit(PROGRESS_EVENT, handle.frame());
-    if let Err(e) = state.abd.send(WorkerCmd::Start { job: Box::new(job), preview: Arc::clone(&entry.listing), handle: Arc::clone(&handle) }) {
+    let cleanup_owner = owner.clone();
+    if let Err(e) = state.abd.send(WorkerCmd::Start { job: Box::new(job), preview: Arc::clone(&entry.listing), handle: Arc::clone(&handle), original: entry.original.clone(), owner }) {
         undo(state, &handle);
         let dir = dir.clone();
-        let _ = common::blocking(move || jobfile::remove_job(&dir)).await;
+        let _ = common::blocking(move || {
+            let _owner = cleanup_owner;
+            jobfile::remove_job(&dir)
+        }).await;
         return Err(e);
     }
     // The listing has done its work; do not hold it for the rest of its life.
@@ -393,7 +457,12 @@ async fn dismiss(state: &Arc<DaemonState>, params: &Value) -> Result<Value, Stri
         return Err(E_JOB_UNFINISHED.to_string());
     }
     let dir = jobfile::job_dir(&state.app_dir, &account)?;
+    let original = state.account_lifecycle.capture(&account)
+        .map_err(|e| format!("Could not dismiss the job: {e:?}"))?;
+    let permit = state.account_lifecycle.try_commit(&[original])
+        .map_err(|e| format!("Could not dismiss the job: {e:?}"))?;
     let removed = common::blocking(move || -> Result<bool, String> {
+        let _permit = permit;
         if let Ok(Some(j)) = jobfile::load_job(&dir) {
             if !j.status.is_finished() {
                 return Err(E_JOB_UNFINISHED.to_string());

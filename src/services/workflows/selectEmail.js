@@ -3,7 +3,6 @@
 import * as db from '../db';
 import * as api from '../api';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { ensureFreshToken } from '../authUtils';
 import { hasRealAttachments, hydrateInlineImages } from '../attachmentUtils';
 import { isGraphAccount, graphMessageToEmail } from '../graphConfig';
 import { getGraphMessageId, resolveGraphMessageId } from '../cacheManager';
@@ -174,7 +173,7 @@ async function _autoMarkRead(useMailStore, { email, accountId, mailbox, uid, acc
 // ── _prefetchAdjacentEmails workflow ──
 
 export async function _prefetchAdjacentEmails(currentUid) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const { sortedEmails, activeAccountId, activeMailbox, emailCache } = get();
@@ -233,8 +232,7 @@ export async function _prefetchAdjacentEmails(currentUid) {
         // body loads on click instead.
         const graphId = nextEmail._graphId || getGraphMessageId(prefetchAccountId, prefetchMailbox, uid);
         if (!graphId) continue;
-        const freshAccount = await ensureFreshToken(account);
-        const graphMsg = await api.graphGetMessage(freshAccount.oauth2AccessToken, graphId);
+        const graphMsg = await api.graphGetMessage(account, graphId);
         const email = graphMessageToEmail(graphMsg, uid);
         get().addToCache(cacheKey, email, cacheLimitMB, { prefetch: true });
       } else {
@@ -299,7 +297,7 @@ function _snippetWhileLoading({ get, publish, selectedEmailId, accountId, mailbo
 async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
   cancelInsightsSelection();
   const generation = _insightsSelectionGeneration;
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const openedView = get();
   const isCurrent = () => generation === _insightsSelectionGeneration
@@ -325,7 +323,7 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
     isArchived: header.isArchived ?? header.source === 'vault',
   });
   const publish = patch => { if (isCurrent()) useMailStore.setState(patch); };
-  publish({ selectedThread: null, selectedEmailId, selectedEmail: null, loadingEmail: true,
+  publish({ selectedThread: null, selectedEmailId, selectedEmail: null, loadingEmail: true, readerAnchor: null,
     selectedEmailSource: source, lastSelectedAccountId: accountId, error: null });
   try {
     if (!localOnly && header.uidValidity != null) {
@@ -343,19 +341,17 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
       if (!isCurrent()) return false;
       if (email) actualSource = localOnly ? 'local-only' : 'local';
     }
-    let freshAccount = account;
+    const freshAccount = account;
     let graphId = null;
     if (!email) {
       if (localOnly) throw new Error(t('insights.messageUnavailable'));
       _snippetWhileLoading({ get, publish, selectedEmailId, accountId, mailbox, row: header,
         build: text => stamp({ text, _bodyLoading: true }) });
-      freshAccount = await ensureFreshToken(account);
-      if (!isCurrent()) return false;
       if (isGraphAccount(freshAccount)) {
-        graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row: header, token: freshAccount.oauth2AccessToken });
+        graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row: header, account: freshAccount });
         if (!isCurrent()) return false;
         if (!graphId) throw new Error(t('insights.messageUnavailable'));
-        const graphMsg = await api.graphGetMessage(freshAccount.oauth2AccessToken, graphId);
+        const graphMsg = await api.graphGetMessage(freshAccount, graphId);
         email = graphMessageToEmail(graphMsg, uid);
       } else {
         email = await api.fetchEmailLight(freshAccount, uid, mailbox, accountId);
@@ -367,7 +363,7 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
       throw new Error(t('insights.messageChanged'));
     }
     if (graphId && isCurrent()) {
-      api.graphCacheMime(freshAccount.oauth2AccessToken, graphId, accountId, mailbox, uid)
+      api.graphCacheMime(freshAccount, graphId, mailbox, uid)
         .catch(error => console.warn('[selectEmail] Background MIME cache failed:', error));
     }
     email = await hydrateInlineImages(email, accountId, mailbox);
@@ -382,8 +378,8 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
     // message. Delayed marks are cancelled when the Insights detail closes.
     email = await _autoMarkRead(useMailStore, {
       email, accountId, mailbox, uid, isCurrent,
-      // The token the body was read with; a Graph message resolves its id from
-      // the header row's own `_graphId` first.
+      // The account the body was read for; a Graph message resolves its id
+      // from the header row's own `_graphId` first.
       account: freshAccount, row: header,
       // A note or a vault-only copy has no server to write to; its folder is
       // named by the vault itself, so the vault copy needs no row to prove it.
@@ -423,7 +419,7 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
   if (locationOverride) return _selectExplicitEmail(uid, source, mailboxOverride, locationOverride);
   cancelInsightsSelection();
   const generation = _insightsSelectionGeneration;
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const openedView = get();
   const isCurrent = () => generation === _insightsSelectionGeneration
@@ -480,7 +476,7 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
     if (!isCurrent()) return;
   }
   // A draft the user wrote here reopens in compose, not the viewer — before
-  // the token refresh below, because continuing a local draft needs no server
+  // any server work below, because continuing a local draft needs no server
   // at all. The index read that proves provenance is gated on the flag the
   // autosave writes (bare 'draft'; an IMAP draft carries '\Draft'), so
   // opening an ordinary message costs nothing extra. Imported here rather than
@@ -488,16 +484,14 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
   // the store this workflow is reached FROM.
   const selectedRow = () => _rowOf(get(), accountId, mailbox, realUid, clickedRow);
   const clickedHeader = selectedRow();
-  if (clickedHeader?.flags?.includes('draft')) {
+  if (clickedHeader?.draftId || clickedHeader?.flags?.includes('draft')) {
     const { openLocalDraft } = await import('../localDrafts');
     if (!isCurrent()) return;
-    if (await openLocalDraft(accountId, mailbox, realUid)) return;
+    if (await openLocalDraft(accountId, mailbox, realUid, clickedHeader?.draftId)) return;
     if (!isCurrent()) return;
   }
 
-  let account = unified?.account || state.accounts.find(a => a.id === accountId);
-  account = await ensureFreshToken(account);
-  if (!isCurrent()) return;
+  const account = unified?.account || state.accounts.find(a => a.id === accountId);
   const cacheKey = `${accountId}-${mailbox}-${realUid}`;
   const cacheLimitMB = useSettingsStore.getState().cacheLimitMB;
 
@@ -535,6 +529,7 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
       precedence: e.precedence ?? row?.precedence,
       // Same gap: the SPF/DKIM shield (SenderVerificationBadge) reads these.
       authenticationResults: e.authenticationResults ?? row?.authenticationResults,
+      dkimSignature: e.dkimSignature ?? row?.dkimSignature,
       returnPath: e.returnPath ?? row?.returnPath,
       // The subject line's shields read the verdicts the list painted on the
       // row; a body read carries none of its own.
@@ -542,6 +537,13 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
       _replyToMismatch: e._replyToMismatch ?? row?._replyToMismatch,
       _linkAlert: e._linkAlert ?? row?._linkAlert,
       _trackerInfo: e._trackerInfo ?? row?._trackerInfo,
+      // Native provenance of the row that was clicked, never a later one under
+      // the same key: delete everywhere from the reader proves the message by
+      // it. Without it the proof named no identity, the purge took the list
+      // row for a replacement and left it on screen while the daemon deleted it.
+      _nativeIdentity: e._nativeIdentity ?? clickedHeader?._nativeIdentity,
+      _graphId: e._graphId ?? clickedHeader?._graphId,
+      _jmapId: e._jmapId ?? clickedHeader?._jmapId,
     };
   };
 
@@ -619,24 +621,22 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
       throw new Error(t('errors.noLocalCopyUidMismatch'));
     } else if (account && isGraphAccount(account)) {
       // 3a. Graph API: fetch full message by Graph message ID
-      const freshAccount = await ensureFreshToken(account);
-      if (!isCurrent()) return;
-      const token = freshAccount.oauth2AccessToken;
+      const freshAccount = account;
 
       // Row `_graphId` first, then the positional map, then a relist — the
       // ladder now lives in cacheManager and is shared with the delete, move
       // and mark-read paths, which used to read the map raw.
-      const graphId = await resolveGraphMessageId(accountId, mailbox, realUid, { row: headerRow, token });
+      const graphId = await resolveGraphMessageId(accountId, mailbox, realUid, { row: headerRow, account: freshAccount });
       if (!isCurrent()) return;
 
       if (graphId) {
-        const graphMsg = await api.graphGetMessage(token, graphId);
+        const graphMsg = await api.graphGetMessage(freshAccount, graphId);
         if (!isCurrent()) return;
         email = graphMessageToEmail(graphMsg, realUid);
         actualSource = 'server';
         get().addToCache(cacheKey, email, cacheLimitMB);
 
-        api.graphCacheMime(token, graphId, accountId, mailbox, realUid)
+        api.graphCacheMime(freshAccount, graphId, mailbox, realUid)
           .catch(e => console.warn('[selectEmail] Background MIME cache failed:', e));
 
         email = await _autoMarkRead(useMailStore, {

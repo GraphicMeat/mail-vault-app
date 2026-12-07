@@ -3,14 +3,14 @@ import { EmailRow, CompactEmailRow, listRowHeight } from '../EmailRow';
 import { SelectionActionBarView } from '../SelectionActionBar';
 import { QuickActionWheelInPlace } from '../QuickActions';
 import { EmailActionBar } from '../email/EmailActionBar';
-import { ChoiceCards } from '../ui/ChoiceCards';
 import { normalizeListPreviewLines, useSettingsStore } from '../../stores/settingsStore';
-import { QUICK_ACTION_MODES } from '../../utils/quickActions';
 import { QUICK_ACTION_PRESETS, activeQuickActionPreset } from '../../utils/quickActionPresets';
 import { getSenderName } from '../../utils/emailParser';
 import { displayText } from '../../utils/bidiText';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
+import { DesktopViewEnv } from './DesktopViewEnv';
+import { QuickActionPresetsView } from './views/QuickActionsView';
 
 // Quick actions are the one Appearance setting whose examples are the real
 // thing: the list row, the selection bar and the reader toolbar, over the
@@ -32,7 +32,6 @@ const NOOP_READER = Object.freeze(Object.fromEntries([
   'onViewSource', 'onExport', 'onToggleEmailTheme',
 ].map(name => [name, NOOP])));
 
-const layoutLabelKey = mode => `quickActions.layout.${mode === 'favorite-menu' ? 'favoriteMenu' : mode}`;
 
 // One surface drawn by its own component, `config` in place of the saved set.
 // `list` draws it where it sits: a row between two neighbours, the bar under
@@ -115,38 +114,18 @@ export function CardSample({ surface, config, rows }) {
 }
 
 /**
- * The action sets of other mail apps, each drawn as the row it gives. One
- * click sets all three surfaces of `scope` (null: All views); the set the
- * scope shows exactly is marked, none when it has been changed since.
+ * The action sets of other mail apps as plain chips. One click sets all three
+ * surfaces of `scope` (null: All views); the set the scope shows exactly is
+ * marked, none when it has been changed since. The live preview beside them
+ * shows the result, so the chips draw no rows of their own.
  */
-export function QuickActionPresets({ scope, rows }) {
-  const t = useT();
-  const id = useId();
+export function QuickActionPresets({ scope }) {
   const quickActions = useSettingsStore(state => state.quickActions);
   const apply = useSettingsStore(state => state.applyQuickActionPreset);
   const active = activeQuickActionPreset(quickActions, scope);
-  return <section className="quick-actions-presets" aria-labelledby={id}>
-    <div className="quick-actions-presets-heading">
-      <h5 id={id}>{t('quickActions.presets')}</h5>
-      {!active && <span data-testid="quick-actions-preset-custom">{t('quickActions.preset.custom')}</span>}
-    </div>
-    <p className="text-xs text-mail-text-muted">{t('quickActions.presetHint')}</p>
-    <ChoiceCards pressed label={t('quickActions.presets')} value={active} onChange={presetId => apply(presetId, scope)}
-      options={QUICK_ACTION_PRESETS.map(preset => ({
-        value: preset.id,
-        label: t(preset.labelKey),
-        preview: <CardSample surface="row" config={preset.surfaces.row} rows={rows} />,
-      }))} />
-  </section>;
+  return <DesktopViewEnv>
+    <QuickActionPresetsView presets={QUICK_ACTION_PRESETS} active={active} onApply={presetId => apply(presetId, scope)} />
+  </DesktopViewEnv>;
 }
 
-/** Layout as cards, each the surface in that layout. */
-export function QuickActionLayoutCards({ surface, config, rows, onChange }) {
-  const t = useT();
-  return <ChoiceCards label={t('quickActions.layout')} value={config.mode} onChange={onChange}
-    options={QUICK_ACTION_MODES.map(mode => ({
-      value: mode,
-      label: t(layoutLabelKey(mode)),
-      preview: <CardSample surface={surface} config={{ ...config, mode }} rows={rows} />,
-    }))} />;
-}
+export { QuickActionModeTiles, QuickActionPaletteDots } from './views/QuickActionsEditorView';

@@ -1,0 +1,14 @@
+{
+  "2e01ec913b9b": "Des solutions aux problèmes les plus fréquents : la limite quotidienne de bande passante de Gmail, la correction orthographique qui ne souligne rien sous Linux, un dossier ajouté sur le serveur qui ne s’affiche pas encore et Outlook.com qui refuse IMAP.",
+  "e470dbab2c26": "MailVault indique qu’Outlook a refusé IMAP (« User is authenticated but not connected »). Comment résoudre le problème ?",
+  "9b9d3ffe58a2": "MailVault indique qu’Outlook a refusé IMAP (« User is authenticated but not connected »). Comment résoudre le problème ?",
+  "f54c065b2704": "<strong>Ce que cela signifie.</strong> Outlook.com, Hotmail et Live.com ont un réglage web, <strong>Autoriser les appareils et les applications à utiliser IMAP</strong>. S’il est désactivé, Microsoft accepte votre connexion et l’autorisation IMAP demandée par MailVault, puis son serveur IMAP refuse la connexion avec ce message : <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">User is authenticated but not connected.</code> Votre mot de passe est correct et MailVault fonctionne : activer le réglage règle le problème aussitôt.",
+  "bded621c0c56": "Activer IMAP dans Outlook.com :",
+  "d76ff6b82ba3": "Ouvrez <a href=\"https://outlook.live.com/mail/options/mail/forwarding\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Outlook sur le web &rarr; Paramètres &rarr; Courrier &rarr; Transfert et IMAP</a> en étant connecté avec le même compte Microsoft.",
+  "53601bb9ce80": "Sous <strong>POP et IMAP</strong>, activez <strong>Autoriser les appareils et les applications à utiliser IMAP</strong>.",
+  "4c705cedaf5d": "Cliquez sur <strong>Enregistrer</strong>.",
+  "62fe4412d7f4": "De retour dans MailVault, ajoutez à nouveau le compte ou choisissez encore une fois <strong>Changer et se reconnecter</strong>.",
+  "b023d2483d75": "Paramètres d’Outlook.com, section POP et IMAP, avec Autoriser les appareils et les applications à utiliser IMAP activé",
+  "f56cf45aeaa1": "Le réglage dans Outlook.com, activé.",
+  "01285074afa6": "<strong>Mise à jour, novembre 2026 :</strong> lors de nos tests en novembre 2026, les comptes personnels Outlook.com, Hotmail et Live.com fonctionnent en IMAP avec une connexion OAuth2 via l'application Microsoft propre à MailVault. La seule condition est le réglage Outlook.com <strong>Autoriser les appareils et les applications à utiliser IMAP</strong> : s'il est désactivé, le serveur répond « User is authenticated but not connected » après une connexion réussie. MailVault connecte toujours ces comptes via Microsoft Graph par défaut, et vous pouvez choisir IMAP à la place. Voir <a href=\"/faq/troubleshooting.html#outlook-imap-not-connected\" class=\"text-primary-500 hover:text-primary-600 underline\">comment activer IMAP dans Outlook.com</a>."
+}

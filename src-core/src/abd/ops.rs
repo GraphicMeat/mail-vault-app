@@ -6,7 +6,7 @@
 
 use super::plan::{AllMailMap, FolderPlan};
 use super::state::{FolderRole, JobFile};
-use super::throttle::{classify_graph, classify_imap, Signal};
+use super::throttle::{classify_graph, classify_imap, classify_jmap, Signal};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -58,12 +58,7 @@ pub struct MoveResult {
     pub graph_new_ids: Option<Vec<(u32, String)>>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Caps {
-    pub uidplus: bool,
-    pub move_cmd: bool,
-    pub gmail_ext: bool,
-}
+pub use crate::imap::abd_cmds::{Caps, VALIDITY_CHANGED};
 
 #[derive(Debug, Clone)]
 pub enum OpsError {
@@ -84,10 +79,6 @@ pub enum OpsError {
     ValidityChanged(String),
     Other(String),
 }
-
-/// The marker a raw IMAP command puts in its error when the SELECT it ran
-/// under reports another UIDVALIDITY than the job expected.
-pub const VALIDITY_CHANGED: &str = "ABD_VALIDITY_CHANGED";
 
 impl OpsError {
     pub fn text(&self) -> String {
@@ -125,6 +116,14 @@ impl OpsError {
     pub fn from_graph(err: &str) -> OpsError {
         let (sig, retry) = classify_graph(err);
         OpsError::from_signal(sig, retry, err)
+    }
+
+    /// A JMAP error as the engine should react to it (`classify_jmap`). The
+    /// text is the error's own `Display` (its `E_JMAP_*` code first), with
+    /// every address masked: a server's description can echo one.
+    pub fn from_jmap(err: &crate::jmap::JmapError) -> OpsError {
+        let (sig, retry) = classify_jmap(err);
+        OpsError::from_signal(sig, retry, &crate::log_redact::redact(&err.to_string(), b"abd-jmap-ops"))
     }
 }
 

@@ -2,7 +2,7 @@ import { sanitizeForExport } from './exportSanitize';
 import { t } from '../../i18n/index.js';
 import { formatDateTime } from '../../utils/dateFormat.js';
 import { REDACT_CSS } from './exportRedact';
-import { stripInlineColorImportant } from '../../utils/emailIframeTemplate';
+import { stripInlineColorImportant, keepImageProportions } from '../../utils/emailIframeTemplate';
 
 // One width, one scale, used by the rasterizer, the packer and the HTML
 // document alike. A baked iframe height is only honest while the column that
@@ -45,7 +45,8 @@ export function formatStamp(date) {
   return formatDateTime(date);
 }
 
-export function headerCardHtml(message) {
+// `hideTo`: no To row (a social card whose recipients stay private).
+export function headerCardHtml(message, { hideTo = false } = {}) {
   const row = (label, value) => value
     ? `<tr><td class="mv-l">${esc(label)}</td><td class="mv-v">${esc(value)}</td></tr>`
     : '';
@@ -53,7 +54,7 @@ export function headerCardHtml(message) {
   <h1 class="mv-subject">${esc(message.subject || t('svc.exportDocument.noSubject'))}</h1>
   <table class="mv-meta">
     ${row(t('common.from'), addressLine(message.from))}
-    ${row(t('common.to'), addressLine(message.to))}
+    ${hideTo ? '' : row(t('common.to'), addressLine(message.to))}
     ${row(t('svc.exportDocument.cc'), addressLine(message.cc))}
     ${row(t('svc.exportDocument.date'), formatStamp(message.date))}
   </table>
@@ -133,6 +134,7 @@ export const PANEL_CSS = `
   .mv-row { display: flex; align-items: flex-start; gap: 10px; padding: 1px 0; }
   .mv-k { width: 64px; flex: none; color: #6b7280; }
   .mv-val { min-width: 0; overflow-wrap: anywhere; }
+  .mv-alg { color: #6b7280; }
   .mv-sep { margin-top: 8px; padding-top: 8px; border-top: 1px solid #e3e5ea; }
   .mv-muted { color: #6b7280; }
   .mv-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #6b7280; }
@@ -170,18 +172,19 @@ const PANEL_DARK_CSS = `
 // default to the whole light document every other export gets. `extrasHtml`:
 // boxes under the header block (sender details, links), never in a body-only part.
 // `width`: the column in CSS px when it is not EXPORT_WIDTH_PX (the Email width
-// slider); the rasterizer's frame and canvas take the same width.
-export function buildMessageDocument({ message, bodyHtml, account, mailbox, stats, redactStyle, part, theme = 'light', extraHead = '', extrasHtml = '', width }) {
+// slider); the rasterizer's frame and canvas take the same width. `hideTo`: the
+// header block leaves out its To row.
+export function buildMessageDocument({ message, bodyHtml, account, mailbox, stats, redactStyle, part, theme = 'light', extraHead = '', extrasHtml = '', width, hideTo = false }) {
   const dark = theme === 'dark';
   const extras = part !== 'body' && extrasHtml ? extrasHtml : '';
   const headDarkCss = part === 'head' && dark ? HEAD_DARK_CSS + (extras ? PANEL_DARK_CSS : '') : '';
   // Dark Reader needs an inline `!important` colour's priority gone, as in the reader.
-  const body = sanitizeForExport(part === 'body' && dark ? stripInlineColorImportant(bodyHtml) : bodyHtml);
+  const body = keepImageProportions(sanitizeForExport(part === 'body' && dark ? stripInlineColorImportant(bodyHtml) : bodyHtml));
   const widthCss = Number.isFinite(width) && width > 0 ? `body { max-width: ${Math.round(width)}px; }` : '';
   return `<!doctype html>
 <html><head><meta charset="utf-8"><style>${EXPORT_CSS}${widthCss}${extras ? PANEL_CSS : ''}${headDarkCss}${redactStyle ? REDACT_CSS[redactStyle] : ''}</style>${extraHead}</head>
 <body>
-${part === 'body' ? '' : headerCardHtml(message)}${extras ? `\n<section class="mv-panels">${extras}</section>` : ''}
+${part === 'body' ? '' : headerCardHtml(message, { hideTo })}${extras ? `\n<section class="mv-panels">${extras}</section>` : ''}
 ${part === 'head' ? '' : `<main class="mv-body">${body}</main>`}
 ${account && !part ? provenanceHtml({ account, mailbox, messages: [message], stats }) : ''}
 </body></html>`;

@@ -1,0 +1,75 @@
+/* Blitz reader text layer: transparent, fitted DOM text over the tiles. */
+.mv-blitz-text {
+  --mv-blitz-text-font: sans-serif; /* keep in step with LAYER_FONT in text/TextLayer.jsx */
+  user-select: text;
+  -webkit-user-select: text;
+  /* No cursor here: the layer covers the box, so it inherits the box's (a link
+     with no text, such as an image link, shows its pointer through it). */
+  /* The flow math (left = x - sum of earlier widths) assumes these. */
+  direction: ltr;
+  text-align: left;
+  text-indent: 0;
+  word-spacing: normal;
+  text-transform: none;
+  font-weight: normal;
+  font-style: normal;
+  /* The spans' z-index below stays inside the layer: transparent text must
+     never rise over app chrome that overlaps the reader. */
+  isolation: isolate;
+}
+/* A root's lines wrap at the <wbr> between its 0 px wide line wrappers, and
+   only there (TextLayer.jsx Root). line-height 0: no strut, so a line box is
+   exactly as tall as its spans. font-size 0: WebKit counts the root's own
+   font into a selected line's highlight even at line-height 0, which made
+   each highlight taller than its line and overlap the next root's. Every
+   text span sets its own size. */
+.mv-blitz-text .mv-blitz-root {
+  white-space: normal;
+  line-height: 0;
+  font-size: 0;
+}
+.mv-blitz-text span {
+  color: transparent;
+  font-family: var(--mv-blitz-text-font);
+  vertical-align: top;
+  white-space: pre;
+  cursor: text;
+}
+/* Text above every root's empty hit area: a later root's padding must not
+   cover an earlier root's text (a float, a column). */
+.mv-blitz-text span[data-node] {
+  position: relative;
+  z-index: 1;
+}
+/* The height of lines the worker left out (unselectable), so the next line box
+   sits where its line is drawn. Never a caret position. */
+.mv-blitz-text .mv-blitz-gap {
+  display: inline-block;
+  width: 0;
+  cursor: inherit;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mv-blitz-text[data-hover="true"],
+.mv-blitz-text[data-hover="true"] span { cursor: pointer; }
+/* The app paints every selection in its accent (styles/index.css ::selection).
+   The iframe never sees that rule; this one restores the iframe's colours
+   (selectionColors.js writes the variables per theme). */
+.mv-blitz-text span::selection {
+  background-color: var(--mv-blitz-sel-bg, rgba(128, 188, 255, 0.6));
+  color: transparent;
+}
+/* Window not focused: the engine's own inactive highlight (selectionColors.js),
+   as the iframe shows it. A rule of its own: an engine without :window-inactive
+   drops this rule and keeps the one above. */
+.mv-blitz-text span::selection:window-inactive {
+  background-color: var(--mv-blitz-sel-inactive-bg, var(--mv-blitz-sel-bg, rgba(128, 188, 255, 0.6)));
+  color: transparent;
+}
+/* Dark: the opaque highlight is lightened over the tiles, so it shows on the
+   dark paper and the light glyphs keep their colour over it. Only while the
+   layer holds a selection (BlitzTiles.jsx): a blended layer as tall as the
+   message costs scrolling. */
+.mv-blitz-text[data-sel-blend] {
+  mix-blend-mode: lighten;
+}

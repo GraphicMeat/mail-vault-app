@@ -79,7 +79,7 @@ async fn run(app: tauri::AppHandle, mut rx: UnboundedReceiver<String>) {
     let mut warned = false;
     while !STOPPING.load(SeqCst) {
         match connect(&app).await {
-            Ok((lines, writer)) => {
+            Ok((lines, writer, owner)) => {
                 while rx.try_recv().is_ok() {} // queued for a connection that is gone
                 // connect() can block for seconds inside ensure_daemon_running
                 // (e.g. behind a vault-switch daemon restart); re-check here,
@@ -92,12 +92,13 @@ async fn run(app: tauri::AppHandle, mut rx: UnboundedReceiver<String>) {
                 warned = false;
                 info!("daemon channel connected");
                 let _ = app.emit("daemon-reconnected", json!({}));
-                // The app fails every export in flight on a reconnect; their
-                // folders' scoped access goes with them.
-                crate::export_folder::release_all(&app, "the daemon channel reconnected");
-                // Same for a backup-drive hold of an archive/delete job: the
-                // app re-attaches through `abd_attach` once it is connected.
-                crate::abd::release_all(&app, "the daemon channel reconnected");
+                // A job's terminal frame may be lost with the old connection:
+                // the app fails every export in flight and re-attaches an
+                // archive/delete job, so their holds go (`native_lease::KINDS`).
+                crate::native_lease::release_on_reset(&app, "the daemon channel reconnected");
+                crate::bulk::reconcile_after_channel_change(&app);
+                crate::backup::access_connected(&app, owner.clone());
+                crate::backup::reconcile_surface_retirement();
                 // Nudges dropped while disconnected: one full pass catches them (spec §3.2).
                 // Runs on the first connect too (CONNECTED is already true above, addendum
                 // C3). Harmless on a fresh daemon (unconfigured until 1.8's re-push); catches
@@ -134,6 +135,7 @@ async fn run(app: tauri::AppHandle, mut rx: UnboundedReceiver<String>) {
                     }
                 };
                 CONNECTED.store(false, SeqCst);
+                crate::backup::access_disconnected(&app, &owner);
                 info!("daemon channel closed");
                 if connected_at.elapsed() >= MIN_LIVE_TO_RESET_BACKOFF {
                     backoff = None;
@@ -169,7 +171,7 @@ async fn read_line<R: tokio::io::AsyncBufRead + Unpin>(lines: &mut Lines<R>) -> 
 /// forever.
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-async fn connect(app: &tauri::AppHandle) -> Result<(Lines<BufReader<DaemonRead>>, DaemonWrite), String> {
+async fn connect(app: &tauri::AppHandle) -> Result<(Lines<BufReader<DaemonRead>>, DaemonWrite, String), String> {
     let (socket, token_path) = crate::daemon_ipc_paths()?;
     // Both ensure_daemon_running (blocking: socket check, heartbeat, possible
     // restart) and the token file read are blocking I/O — neither belongs on
@@ -204,12 +206,14 @@ async fn connect(app: &tauri::AppHandle) -> Result<(Lines<BufReader<DaemonRead>>
         tokio::io::split(stream)
     };
     let mut lines = BufReader::new(r).lines();
+    let owner=uuid::Uuid::new_v4().to_string();
+    let surface_generation=crate::backup::begin_surface_generation();
     let handshake = async {
         write_line(&mut w, &json!({"token": token.trim()})).await?;
         if read_line(&mut lines).await?.get("error").is_some() {
             return Err("daemon rejected the token".to_string());
         }
-        write_line(&mut w, &json!({"jsonrpc": "2.0", "method": "channel.open", "params": {}, "id": 1})).await?;
+        write_line(&mut w, &json!({"jsonrpc": "2.0", "method": "channel.open", "params": {"backupOwner":owner,"backupSurfaceGeneration":surface_generation}, "id": 1})).await?;
         let opened = read_line(&mut lines).await?;
         if let Some(err) = opened.get("error") {
             return Err(format!("channel.open refused (daemon too old?): {err}"));
@@ -219,7 +223,33 @@ async fn connect(app: &tauri::AppHandle) -> Result<(Lines<BufReader<DaemonRead>>
     tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake)
         .await
         .map_err(|_| "channel handshake timed out".to_string())??;
-    Ok((lines, w))
+    Ok((lines, w, owner))
+}
+
+/// The same event hook drives the real pump and the connected native fixture.
+/// Scheduling remains asynchronous; this callback never awaits reconciliation.
+pub(crate) fn schedule_backup_access_event(name: &str, schedule: impl FnOnce()) {
+    if matches!(
+        name,
+        "backup-access-needed" | "backup-access-release" | "daemon-events-lagged"
+    ) {
+        schedule();
+    }
+}
+#[cfg(test)]
+#[test]
+fn backup_access_event_hook_schedules_only_native_reconciliation_triggers() {
+    let count = std::cell::Cell::new(0);
+    for name in [
+        "backup-access-needed",
+        "backup-access-release",
+        "daemon-events-lagged",
+        "backup-progress",
+        "settings-changed",
+    ] {
+        schedule_backup_access_event(name, || count.set(count.get() + 1));
+    }
+    assert_eq!(count.get(), 3);
 }
 
 /// Reads daemon events and re-emits them to the frontend. Never writes —
@@ -230,37 +260,27 @@ async fn pump<R: tokio::io::AsyncBufRead + Unpin>(app: &tauri::AppHandle, mut li
             line = lines.next_line() => match line {
                 Ok(Some(l)) => {
                     if let Some((name, payload)) = parse_event(&l) {
-                        // A backup run is fire-and-forget (Task 5): its Tauri
-                        // command returned as soon as the daemon ACKed the
-                        // start, still holding the mirror's security-scoped
-                        // access, and the run's terminal frame is the only
-                        // thing that says it can be let go. Cloned only for
-                        // this one event name; the frontend is served first.
-                        let finished_backup = (name == "backup-progress").then(|| payload.clone());
-                        // An attachment export holds its folder the same way
-                        // (`export_folder.rs`): its final frame lets go, and a
-                        // lag may have eaten one, so it lets every job go.
-                        let export_frame = (name == crate::export_folder::EXPORT_PROGRESS).then(|| payload.clone());
-                        // An archive/delete job holds the backup drive the same way
-                        // (`abd.rs`): its terminal frame, or one saying it paused
-                        // for the drive, lets go.
-                        let abd_frame = (name == crate::abd::ABD_PROGRESS).then(|| payload.clone());
+                        // A job holding a folder's scoped access (`native_lease`):
+                        // its terminal frame lets go, after the frontend is served.
+                        // Cloned only for those event names.
+                        let lease_frame = crate::native_lease::is_lease_event(&name).then(|| payload.clone());
+                        // A bulk operation's hold has its own attempt protocol (`bulk.rs`).
+                        let bulk_frame = (name == "bulk-progress").then(|| payload.clone());
                         let lagged = name == "daemon-events-lagged";
+                        if name == "settings-changed" {
+                            crate::follow_settings_log_level(&payload);
+                        }
                         if app.emit(&name, payload).is_err() {
                             debug!("daemon channel: failed to emit {name} to the frontend");
                         }
-                        if let Some(progress) = finished_backup {
-                            crate::backup::release_after_terminal_progress(app, &progress);
+                        if let Some(frame) = lease_frame {
+                            crate::native_lease::after_event(app, &name, &frame);
                         }
-                        if let Some(frame) = export_frame {
-                            crate::export_folder::release_after_final_frame(app, &frame);
-                        }
-                        if let Some(frame) = abd_frame {
-                            crate::abd::release_after_frame(app, &frame);
-                        }
+                        if let Some(frame) = bulk_frame {crate::bulk::release_after_frame(app,&frame);}
+                        schedule_backup_access_event(&name, || crate::backup::reconcile_native_access(app));
                         if lagged {
-                            crate::export_folder::release_all(app, "the daemon event stream lagged");
-                            crate::abd::release_all(app, "the daemon event stream lagged");
+                            crate::bulk::reconcile_after_channel_change(app);
+                            crate::native_lease::release_on_reset(app, "the daemon event stream lagged");
                         }
                     }
                 }

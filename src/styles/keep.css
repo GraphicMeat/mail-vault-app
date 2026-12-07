@@ -1,0 +1,124 @@
+/* The dock of kept emails (components/keep/KeepDockView.jsx), in both apps. One round bubble per
+   sender: the count (or the initial) is the bubble's only content, centred on both axes. */
+.keep-dock {
+  position: fixed;
+  top: max(var(--keep-top), var(--keep-top-inset, 0px));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 8px;
+}
+.keep-dock[data-side='right'] { right: 12px; flex-wrap: wrap-reverse; } /* extra columns grow toward the screen, not off it */
+.keep-dock[data-side='left'] { left: 12px; }
+
+.keep-grip {
+  width: 28px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: grab;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.keep-grip:active { cursor: grabbing; }
+.keep-grip-dots {
+  width: 16px;
+  height: 6px;
+  background-image: radial-gradient(circle, var(--mail-text-muted) 1.2px, transparent 1.5px);
+  background-size: 6px 6px;
+  background-position: center;
+}
+
+.keep-stack { position: relative; }
+
+.keep-bubble {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  text-align: center;
+  font-weight: 700;
+  font-size: 18px;
+  cursor: pointer;
+  color: var(--mail-accent-text);
+  background: var(--mail-accent-tint);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.keep-bubble[data-group] { background: var(--mail-accent-fill); color: #fff; }
+.keep-count { font-variant-numeric: tabular-nums; }
+
+.keep-panel {
+  position: absolute;
+  top: 0;
+  width: max-content;
+  min-width: 200px;
+  max-width: min(280px, calc(100vw - 88px));
+  z-index: 1; /* above the bubbles of a second dock column, which sit toward the panel */
+  padding: 6px;
+  border: 1px solid var(--mail-border);
+  border-radius: 12px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+/* The gap between a bubble and its panel counts as the panel, so a pointer crossing it keeps the hover. */
+.keep-panel::before { content: ''; position: absolute; top: 0; bottom: 0; width: 8px; }
+.keep-dock[data-side='right'] .keep-panel::before { right: -9px; }
+.keep-dock[data-side='left'] .keep-panel::before { left: -9px; }
+.keep-panel[data-flip] { top: auto; bottom: 0; }
+/* The panel opens toward the middle of the screen. */
+.keep-dock[data-side='right'] .keep-panel { right: calc(100% + 8px); }
+.keep-dock[data-side='left'] .keep-panel { left: calc(100% + 8px); }
+
+.keep-panel-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; }
+.keep-panel-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-panel-count { color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
+.keep-rows { margin: 0; padding: 0; list-style: none; max-height: min(52vh, 270px); overflow-y: auto; }
+.keep-row-wrap { display: flex; align-items: center; gap: 2px; }
+.keep-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.keep-row:hover, .keep-row:focus-visible { background: var(--mail-accent-tint); }
+.keep-row-subject { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-x {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mail-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.keep-x:hover, .keep-x:focus-visible { background: var(--mail-surface-hover, var(--mail-accent-tint)); color: var(--mail-text); }
+
+@media (pointer: coarse) {
+  .keep-bubble { width: 48px; height: 48px; font-size: 19px; }
+  .keep-grip { width: 44px; height: 24px; }
+  .keep-x { width: 44px; height: 44px; }
+  .keep-row { min-height: 44px; }
+}

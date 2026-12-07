@@ -10,8 +10,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { rustNonTestCode, shellSource } from './helpers/rustSources.js';
 
-const main = readFileSync('src-tauri/src/main.rs', 'utf8');
+const main = shellSource();
 const handlerList = main.slice(main.indexOf('generate_handler!['), main.indexOf(']', main.indexOf('generate_handler![')));
 
 // Task 2.6: the vault read family and the attachment cache.
@@ -157,14 +158,11 @@ describe('custody.db has exactly one opener, and it is the daemon (Task 2.9b)', 
     expect(sources.length).toBeGreaterThan(10);
   });
 
-  // Task 3.7 deleted `insights.rs` and `insights_tests.rs`, the app's only
-  // pair using this declaration, so nothing in `src-tauri/src` is exempt any
-  // more. The mechanism stays: it is what stops a future `*_tests.rs` from
-  // being exempt by its name alone.
-  it('exemption needs a real #[cfg(test)] module declaration, and no app source claims one now', () => {
-    expect(sources.filter(([f]) => isCfgTestModuleFile(f)).map(([f]) => f)).toEqual([]);
-    // Not vacuous: the matcher still recognises the declaration shape, it
-    // just has nothing left in the app to match against.
+  // Native backup access has one actual cfg(test)-only module. File names
+  // alone never grant an exemption to code shipped in the application.
+  it('exemption needs the real #[cfg(test)] backup module declaration', () => {
+    expect(sources.filter(([f]) => isCfgTestModuleFile(f)).map(([f]) => f)).toEqual(['backup_native_access_tests.rs']);
+    // A planted name still needs the declaration shape.
     expect(declFor('planted_tests.rs').test('#[cfg(test)]\n#[path = "planted_tests.rs"]\nmod tests;')).toBe(true);
     // A bare path declaration without the cfg(test) attribute is not one.
     expect(declFor('planted_tests.rs').test('#[path = "planted_tests.rs"]\nmod tests;')).toBe(false);
@@ -187,9 +185,8 @@ describe('custody.db has exactly one opener, and it is the daemon (Task 2.9b)', 
   // Borrowing a connection from core is what would actually take the
   // EXCLUSIVE lock, so it is forbidden in everything the shipped binary runs.
   // A file is exempt only when `isCfgTestModuleFile` proves it is loaded
-  // through a `#[cfg(test)]` module declaration (M4). Since Task 3.7 no app
-  // file claims that exemption, so this now covers every source in the
-  // directory.
+  // through a `#[cfg(test)]` module declaration (M4). Every shipped source
+  // remains checked, including arbitrary files named *_tests.rs.
   it.each([
     ['custody::db::open', /custody::db::open\b/],
     ['custody::entries::', /custody::entries::/],
@@ -201,7 +198,8 @@ describe('custody.db has exactly one opener, and it is the daemon (Task 2.9b)', 
 
   it('the three mirror-broker forwarders reach the daemon, not a local writer', () => {
     const forwarders = readFileSync(`${dir}/vault_flags.rs`, 'utf8');
-    expect(forwarders).toMatch(/daemon_call_blocking/);
+    // Through backup.rs's bounded forwarder, which resolves, calls and releases.
+    expect(forwarders).toMatch(/crate::backup::forward\(/);
     expect(forwarders).not.toMatch(/apply_everywhere|rename_dirs|adopt_dirs/);
   });
 });
@@ -290,16 +288,9 @@ describe('app-side vault writers are a closed, named list (Task 2.11)', () => {
   const VAULT_PATH_MARKER = /\bcur_dir\b|\bcur_path\b|maildir_cur_path/;
   // Test fixtures (`#[cfg(test)] mod tests { .. }`) write scratch `.eml`
   // files under a tempdir, not the real vault; `restore.rs` and `backup.rs`
-  // both do this. Only the first real `mod <name> { .. }` test block is cut;
-  // an earlier lone `#[cfg(test)]` on a single non-test-module item (e.g.
-  // `main.rs`'s `find_msg_file_by_uid`) must not truncate real production
-  // code that follows it.
-  const MOD_TESTS_BLOCK = /#\[cfg\(test\)\]\s*\n\s*mod\s+\w+\s*\{/;
-  const withoutTestModules = (body) => {
-    const m = MOD_TESTS_BLOCK.exec(body);
-    MOD_TESTS_BLOCK.lastIndex = 0;
-    return m ? body.slice(0, m.index) : body;
-  };
+  // both do this. Test items are dropped, and the production code after
+  // them is still checked.
+  const withoutTestModules = rustNonTestCode;
   const hasRawVaultWrite = (body) => {
     const src = withoutTestModules(body);
     const re = new RegExp(RAW_WRITE_CALL.source, 'g');

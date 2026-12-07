@@ -2,6 +2,7 @@
 
 import * as db from '../../services/db';
 import { useSettingsStore } from '../settingsStore';
+import { accountsInScope } from '../../services/accountGroups';
 import { getAccountCacheMailboxes as _getAccountMailboxes } from '../../services/cacheManager';
 import { _resolveMailboxPath, vaultKey, vaultKeys } from './unifiedHelpers';
 import { setArchivedGroup, deriveArchivedUnion } from './messageListSlice';
@@ -52,6 +53,11 @@ export const createUiSlice = (set, get) => ({
   } }),
   clearSettingsRequest: () => set({ settingsRequest: null }),
 
+  // The once-a-day reminder that server actions are still owed:
+  // { count } while it shows (services/workflows/pendingActionsReminder.js).
+  pendingActionsReminder: null,
+  dismissPendingActionsReminder: () => set({ pendingActionsReminder: null }),
+
   // Bulk save progress
   bulkSaveProgress: null, // { total, completed, errors, active }
   exportProgress: null, // { total, completed, active, mode: 'export'|'import' }
@@ -60,20 +66,20 @@ export const createUiSlice = (set, get) => ({
   // Bulk operations modal + session.
   // The session outlives the modal: closing the modal minimizes to
   // BulkSelectionBubble, keeping the selection so it can be amended by hand.
-  // A session belongs to exactly one (account, mailbox, viewMode) — it's
+  // A session belongs to exactly one (account, mailbox, viewMode, unifiedGroup) — it's
   // bound at creation and EmailList ends it if the user navigates away from
-  // that triple, otherwise a minimized selection for Spam could silently
+  // that scope, otherwise a minimized selection for Spam could silently
   // pick up Sent's rows once the user looks elsewhere, or "All" from server
   // view could silently mean something else once view mode flips to local.
   bulkModalOpen: false,
-  bulkSession: null, // { active: true, step: 1|2, range, action, accountId, mailbox, viewMode }
+  bulkSession: null, // { active: true, step: 1|2, range, action, accountId, mailbox, viewMode, unifiedGroup }
 
   openBulkModal: () => {
     const existing = get().bulkSession;
-    const { activeAccountId, activeMailbox, viewMode } = get();
+    const { activeAccountId, activeMailbox, viewMode, unifiedGroup } = get();
     set({
       bulkModalOpen: true,
-      bulkSession: existing || { active: true, step: 1, range: null, action: null, accountId: activeAccountId, mailbox: activeMailbox, viewMode },
+      bulkSession: existing || { active: true, step: 1, range: null, action: null, accountId: activeAccountId, mailbox: activeMailbox, viewMode, unifiedGroup },
     });
   },
 
@@ -88,7 +94,7 @@ export const createUiSlice = (set, get) => ({
   },
 
   endBulkSession: () => {
-    set({ bulkModalOpen: false, bulkSession: null, selectedEmailIds: new Set() });
+    set({ bulkModalOpen: false, bulkSession: null, selectedEmailIds: new Set(), selectedEmailSnapshots: new Map() });
   },
 
   // Error state — errorType lets a caveated-success message use the
@@ -117,16 +123,17 @@ export const createUiSlice = (set, get) => ({
       // Refresh local state in background for up-to-date archive data
       if (get().unifiedInbox) {
         // Unified mode: refresh local data for all accounts using resolved folder paths
-        const { accounts, unifiedFolder } = get();
+        const { accounts, unifiedFolder, unifiedGroup } = get();
         const targetFolder = unifiedFolder || 'INBOX';
-        const { hiddenAccounts } = useSettingsStore.getState();
+        const scopeSettings = useSettingsStore.getState();
         const allLocalEmails = [];
         const allSavedIds = new Set();
+        const archivedReads = [];
         // Pairs whose vault read came back unknown: they keep what the store
         // already holds for them instead of dropping out of the union.
         let savedUnknown = false;
         const localsUnknown = [];
-        const viewedAccounts = accounts.filter(a => !hiddenAccounts[a.id]);
+        const viewedAccounts = accountsInScope(accounts, { ...scopeSettings, group: unifiedGroup });
         // Every viewed account contributes one pair even if its own read
         // throws (see messageListSlice's deriveArchivedUnion): a pair with no
         // cached entry just contributes nothing, which is the same as today.
@@ -150,7 +157,7 @@ export const createUiSlice = (set, get) => ({
               // I-5: a null (unknown) read keeps this group's own last-known
               // ids (setArchivedGroup skips a null write) instead of the
               // whole pass losing this account.
-              setArchivedGroup(account.id, localFolder, vault?.archived ?? null);
+              archivedReads.push([account.id, localFolder, vault?.archived ?? null]);
               if (!locals) { localsUnknown.push([account.id, localFolder]); return; }
               for (const e of locals) {
                 allLocalEmails.push({ ...e, _accountEmail: account.email, _accountId: account.id, _mailbox: localFolder });
@@ -160,7 +167,10 @@ export const createUiSlice = (set, get) => ({
         ).then(() => {
           // The reads yielded: publish only onto the view they were made for.
           const live = get();
-          if (!live.unifiedInbox || (live.unifiedFolder || 'INBOX') !== targetFolder) return;
+          if (!live.unifiedInbox || live.unifiedGroup !== unifiedGroup || (live.unifiedFolder || 'INBOX') !== targetFolder) return;
+          const liveAccounts = accountsInScope(live.accounts, { ...useSettingsStore.getState(), group: live.unifiedGroup });
+          if (liveAccounts.length !== viewedAccounts.length || viewedAccounts.some((account, index) => account.id !== liveAccounts[index].id)) return;
+          for (const [accountId, mailbox, archived] of archivedReads) setArchivedGroup(accountId, mailbox, archived);
           const archivedEmailIds = deriveArchivedUnion(live.archivedEmailIds, viewPairs);
           const kept = (live.localEmails || []).filter(e => localsUnknown.some(([a, m]) => e._accountId === a && e._mailbox === m));
           set({

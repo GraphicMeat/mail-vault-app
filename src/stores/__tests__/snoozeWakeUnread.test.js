@@ -6,6 +6,9 @@
 // finds them equal (condstore-noop) and never reads a cache row: the message
 // came back to the list still read, and the inbox badge did not count it.
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { guardViewCounts } from '../../test/viewCountsGuard';
+
+guardViewCounts();
 import { serverUids } from '../slices/serverUids';
 
 if (!globalThis.window) {
@@ -23,7 +26,24 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 vi.mock('../../services/daemonClient', async (importOriginal) => ({
   ...(await importOriginal()),
-  daemonCall: vi.fn().mockResolvedValue([]),
+  daemonCall: vi.fn().mockImplementation(async (method, params) => {
+    if (method !== 'counts.unread') return [];
+    const counts = { ...params.baseline };
+    const cache = params.cache;
+    let wrote = params.op === 'recountRows' && Array.isArray(cache?.emails)
+      && !(cache.totalEmails > cache.emails.length);
+    if (wrote) counts[params.accountId] = cache.emails.filter(row => !row.flags?.includes('\\Seen')
+      && !params.projection?.snoozes?.some(s => s.accountId === params.accountId
+        && s.snoozedMailbox === '' && s.state === 'snoozed' && s.messageId === row.messageId)).length;
+    if (params.op === 'shift') {
+      for (const entry of params.entries || []) {
+        if (entry.mailbox !== 'INBOX' || params.mode === 'unreadOnly' && entry.row?.flags?.includes('\\Seen')) continue;
+        counts[entry.accountId] = Math.max(0, (counts[entry.accountId] || 0) + params.sign);
+        wrote = true;
+      }
+    }
+    return { counts, rows: [], total: 0, wrote };
+  }),
 }));
 
 const mockGetEmailHeadersMeta = vi.fn();
@@ -107,6 +127,7 @@ vi.mock('../settingsStore', () => ({
       linkSafetyEnabled: false,
       markAsReadMode: 'manual',
       markAsReadDelay: 3,
+      setUnreadPerAccount: counts => mockSetUnread('a1', counts.a1),
       setUnreadForAccount: (...a) => mockSetUnread(...a),
       addSearchToHistory: () => {},
     }),
@@ -114,6 +135,7 @@ vi.mock('../settingsStore', () => ({
 }));
 
 const { useMailStore } = await import('../mailStore');
+await import('../../services/workflows/bindStoreActions');
 const { initSnooze, useSnoozeStore } = await import('../snoozeStore');
 const { invalidateChatAndThreadCaches } = await import('../slices/messageListSlice');
 const { saveRestoreDescriptor } = await import('../../services/cacheManager');
@@ -121,6 +143,8 @@ const { saveRestoreDescriptor } = await import('../../services/cacheManager');
 const A1 = { id: 'a1', email: 'me@one.co', imapHost: 'h', password: 'x' };
 const A2 = { id: 'a2', email: 'me@two.co', imapHost: 'h', password: 'x' };
 const LOCAL = { id: 'local', accountId: 'a1', fromMailbox: 'INBOX', snoozedMailbox: '', uidInSnoozed: 5, messageId: '<held@x>', wakeAt: 1, state: 'snoozed' };
+const localWake = { id: 'local', state: 'woken', woke: true,
+  arrival: { kind: 'local-wake', wakeRef: { instanceId: 'native-1', gen: 4 } } };
 
 const row = (uid, messageId, flags, extra = {}) => ({
   uid, messageId, flags, subject: `Message ${uid}`, source: 'server',
@@ -199,12 +223,12 @@ describe('a woken local snooze comes back unread', () => {
     }
 
     it('shows the message unread and counts it on the badge, though the reload reads nothing', async () => {
-      await wakeAndReload({ id: 'local', state: 'woken', woke: true });
+      await wakeAndReload(localWake);
 
       expect(shown('a1', 5)).toBe(true);
       expect(flagsOf('a1', 5)).not.toContain('\\Seen');
       expect(flagsOf('a1', 4)).toContain('\\Seen');
-      expect(lastUnread('a1')).toBe(1);
+      await vi.waitFor(() => expect(lastUnread('a1')).toBe(1));
     });
 
     // A local undo never touched the server's \Seen (handlers/snooze.rs).
@@ -235,13 +259,13 @@ describe('a woken local snooze comes back unread', () => {
     });
 
     it('shows the message unread, counts it on its account, and a repaint from the caches agrees', async () => {
-      await fire({ id: 'local', state: 'woken', woke: true });
+      await fire(localWake);
       await vi.waitFor(() => expect(mockRefreshCurrentView).toHaveBeenCalled());
 
       expect(shown('a1', 5)).toBe(true);
       expect(flagsOf('a1', 5)).not.toContain('\\Seen');
       expect(flagsOf('a2', 5)).toContain('\\Seen');
-      expect(lastUnread('a1')).toBe(1);
+      await vi.waitFor(() => expect(lastUnread('a1')).toBe(1));
 
       // The change feed's repaint of All Inboxes (useEmailScheduler) reads
       // each account's cache, which the daemon's sync already patched.

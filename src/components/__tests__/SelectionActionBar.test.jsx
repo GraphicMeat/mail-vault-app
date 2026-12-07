@@ -44,13 +44,15 @@ vi.mock('../MoveToFolderDropdown', () => ({
   MoveToFolderDropdown: () => React.createElement('div', { 'data-testid': 'move-dropdown' }),
 }));
 
+// Selection keys of the open folder's rows: account, folder and uid.
+const K = (mailbox, ...uids) => uids.map(uid => `acct-1:${mailbox}:${uid}`);
 const selectionFixtureRows = [1, 2].map(uid => ({
   uid, _accountId: 'acct-1', _mailbox: 'INBOX', source: 'server', flags: [], isArchived: false,
 }));
 const useMailStoreMock = create(() => ({
   activeAccountId: 'acct-1', activeMailbox: 'INBOX', accounts: [{ id: 'acct-1' }], mailboxes: [],
   emails: selectionFixtureRows, sortedEmails: selectionFixtureRows, localEmails: [], sentEmails: [],
-  selectedEmailIds: new Set([1, 2]),
+  selectedEmailIds: new Set(K('INBOX', 1, 2)),
   archivedEmailIds: new Set(),
   clearSelection: vi.fn(),
   saveSelectedLocally: vi.fn(),
@@ -92,6 +94,9 @@ vi.mock('../../stores/searchStore', () => ({
 }));
 
 import { SelectionActionBar } from '../SelectionActionBar';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { useTagStore } from '../../stores/tagStore';
+import { DEFAULT_QUICK_ACTIONS } from '../../utils/quickActions';
 
 function quickAction(title) {
   const visible = screen.queryByTitle(title);
@@ -106,7 +111,7 @@ describe('SelectionActionBar delete confirmation', () => {
     useMailStoreMock.setState({
       activeAccountId: 'acct-1', activeMailbox: 'INBOX', accounts: [{ id: 'acct-1' }], mailboxes: [],
       emails: selectionFixtureRows, sortedEmails: selectionFixtureRows, localEmails: [], sentEmails: [],
-      selectedEmailIds: new Set([1, 2]),
+      selectedEmailIds: new Set(K('INBOX', 1, 2)),
       archivedEmailIds: new Set(),
       clearSelection: vi.fn(),
       saveSelectedLocally: vi.fn(),
@@ -137,19 +142,41 @@ describe('SelectionActionBar delete confirmation', () => {
     expect(copy.textContent).not.toMatch(/backup/i);
   });
 
+  // The delete rule (owner decision 1): outside Trash a server delete moves the
+  // mail to Trash, so the confirmation must not call it permanent there.
+  it('says an INBOX delete moves the mail to Trash, never that it cannot be undone', () => {
+    render(<SelectionActionBar />);
+    fireEvent.click(quickAction('Delete from server'));
+    const copy = screen.getByText(/Delete 2 emails from the server\?/);
+    expect(copy.textContent).toMatch(/Deleted mail goes to Trash on the server/);
+    expect(copy.textContent).not.toMatch(/cannot be undone|gone for good/i);
+  });
+
+  // Inside Trash the delete is permanent: the custody clause applies.
+  const inTrash = (archived) => {
+    const rows = selectionFixtureRows.map(row => ({ ...row, _mailbox: 'Trash', isArchived: archived }));
+    useMailStoreMock.setState({
+      activeMailbox: 'Trash',
+      selectedEmailIds: new Set(K('Trash', 1, 2)),
+      mailboxes: [{ path: 'INBOX' }, { path: 'Trash', specialUse: '\\Trash' }],
+      emails: rows, sortedEmails: rows,
+      archivedEmailIds: new Set(archived ? ['acct-1:Trash:1', 'acct-1:Trash:2'] : []),
+      backedUpKeys: new Set(['acct-1:Trash:1', 'acct-1:Trash:2']),
+    });
+  };
+
   // The fixture's two selected uids are not in archivedEmailIds, so the vault
   // clause must be the permanent one. The bug this guards: the bar used to say
   // "This cannot be undone" for every server delete, archived or not.
-  it('says a server delete is permanent only when the vault has no copy', () => {
+  it('says a delete in Trash is permanent only when the vault has no copy', () => {
+    inTrash(false);
     render(<SelectionActionBar />);
     fireEvent.click(quickAction('Delete from server'));
     expect(screen.getByText(/No copy is in your vault, so this cannot be undone\./)).toBeTruthy();
   });
 
-  it('promises the vault copy survives when every selected message is archived', () => {
-    // As the store has it: the archived ids and the rows derived from them.
-    const archivedRows = selectionFixtureRows.map(row => ({ ...row, isArchived: true }));
-    useMailStoreMock.setState({ archivedEmailIds: new Set(['acct-1:INBOX:1', 'acct-1:INBOX:2']), emails: archivedRows, sortedEmails: archivedRows });
+  it('promises the vault copy survives when every selected message in Trash is archived', () => {
+    inTrash(true);
     render(<SelectionActionBar />);
     fireEvent.click(quickAction('Delete from server'));
 
@@ -236,6 +263,20 @@ describe('SelectionActionBar delete confirmation', () => {
     await waitFor(() => expect(useMailStoreMock.getState().deleteSelectedFromServer).toHaveBeenCalledTimes(1));
     expect(useMailStoreMock.getState().purgeSelectedEverywhere).not.toHaveBeenCalled();
   });
+
+  // Cancel deletes nothing. (Focus return is not checked here: this file's
+  // motion double mints a new component per render, so the bar remounts and
+  // the trigger it noted is gone.)
+  it.each([['Delete from server'], ['Delete everywhere']])('Cancel after %s closes the confirm and deletes nothing', async (title) => {
+    render(<SelectionActionBar />);
+    fireEvent.click(quickAction(title));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => { await new Promise(r => requestAnimationFrame(() => r())); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(useMailStoreMock.getState().deleteSelectedFromServer).not.toHaveBeenCalled();
+    expect(useMailStoreMock.getState().purgeSelectedEverywhere).not.toHaveBeenCalled();
+  });
 });
 
 // W6. The destroying actions refuse a row they cannot place — which account,
@@ -251,7 +292,7 @@ describe('SelectionActionBar refusal reporting', () => {
     useMailStoreMock.setState({
       activeAccountId: 'acct-1', activeMailbox: 'INBOX', accounts: [{ id: 'acct-1' }], mailboxes: [],
       emails: selectionFixtureRows, sortedEmails: selectionFixtureRows, localEmails: [], sentEmails: [],
-      selectedEmailIds: new Set([1, 2]),
+      selectedEmailIds: new Set(K('INBOX', 1, 2)),
       archivedEmailIds: new Set(),
       error: null,
       clearSelection: vi.fn(),
@@ -265,7 +306,8 @@ describe('SelectionActionBar refusal reporting', () => {
       backedUpKeys: new Set(['acct-1:INBOX:1', 'acct-1:INBOX:2']),
     });
   });
-  afterEach(() => { consoleError.mockRestore(); cleanup(); });
+  const savedQuickActions = useSettingsStore.getState().quickActions;
+  afterEach(() => { consoleError.mockRestore(); cleanup(); useSettingsStore.setState({ quickActions: savedQuickActions }); });
 
   const confirmVia = (trigger, confirmLabel) => {
     fireEvent.click(quickAction(trigger));
@@ -281,12 +323,58 @@ describe('SelectionActionBar refusal reporting', () => {
       expect(useMailStoreMock.getState().error).toBe(tr('list.deleteFailed', { err: REFUSAL })));
   });
 
+  // Unarchive removes the vault's copy, the only one for a local-only row: a
+  // refusal is reported like a delete's, and the selection stays put.
+  it('puts a refused unarchive on screen and keeps the selection', async () => {
+    const removeLocalEmails = vi.fn().mockRejectedValue(new Error(REFUSAL));
+    useMailStoreMock.setState({ archivedEmailIds: new Set(['acct-1:INBOX:1']), removeLocalEmails });
+    render(<SelectionActionBar />);
+    confirmVia('Unarchive selected', 'Unarchive');
+
+    await waitFor(() =>
+      expect(useMailStoreMock.getState().error).toBe(tr('list.unarchiveFailed', { err: REFUSAL })));
+    expect(removeLocalEmails).toHaveBeenCalledTimes(1);
+    expect(useMailStoreMock.getState().clearSelection).not.toHaveBeenCalled();
+  });
+
   it('puts a refused purge on screen too', async () => {
     render(<SelectionActionBar />);
     confirmVia('Delete everywhere', 'Delete everywhere');
 
     await waitFor(() =>
       expect(useMailStoreMock.getState().error).toBe(tr('list.deleteFailed', { err: REFUSAL })));
+  });
+
+  // A refused move says so, not "Delete failed". Spam and a saved Move
+  // target are not on the default bar: put them there for these two.
+  const withMoveActions = () => {
+    const { defaults } = DEFAULT_QUICK_ACTIONS;
+    const entries = [...defaults.selection.entries,
+      { id: 'spam', action: 'spam' }, { id: 'move:Archive', action: 'move', params: { mailbox: 'Archive' } }];
+    useSettingsStore.setState({ quickActions: { ...DEFAULT_QUICK_ACTIONS, defaults: { ...defaults, selection: { ...defaults.selection, entries } } } });
+    const moveEmails = vi.fn().mockRejectedValue(new Error(REFUSAL));
+    useMailStoreMock.setState({ mailboxes: [{ path: 'Junk', specialUse: '\\Junk' }, { path: 'Archive' }], moveEmails });
+    return moveEmails;
+  };
+
+  it('names a refused move to Junk as such', async () => {
+    const moveEmails = withMoveActions();
+    render(<SelectionActionBar />);
+    fireEvent.click(quickAction('Move to Junk'));
+
+    await waitFor(() =>
+      expect(useMailStoreMock.getState().error).toBe(tr('list.spamFailed', { err: REFUSAL })));
+    expect(moveEmails).toHaveBeenCalledWith(K('INBOX', 1, 2), 'Junk');
+  });
+
+  it('names a refused move to a saved folder as such', async () => {
+    const moveEmails = withMoveActions();
+    render(<SelectionActionBar />);
+    fireEvent.click(quickAction('Move: Archive'));
+
+    await waitFor(() =>
+      expect(useMailStoreMock.getState().error).toBe(tr('list.moveFailed', { err: REFUSAL })));
+    expect(moveEmails).toHaveBeenCalledWith(K('INBOX', 1, 2), 'Archive');
   });
 
   // Mark and save SKIP a row they cannot place and carry on with the rest, so
@@ -308,7 +396,7 @@ describe('SelectionActionBar refusal reporting', () => {
 describe('SelectionActionBar selection count', () => {
   beforeEach(() => {
     useMailStoreMock.setState({
-      selectedEmailIds: new Set(Array.from({ length: 65 }, (_, i) => i + 1)),
+      selectedEmailIds: new Set(K('INBOX', ...Array.from({ length: 65 }, (_, i) => i + 1))),
       archivedEmailIds: new Set(),
       getSelectionSummary: vi.fn(() => ({ threads: 52, emails: 65 })),
     });
@@ -337,7 +425,7 @@ describe('SelectionActionBar selection count', () => {
 describe('SelectionActionBar move dropdown', () => {
   beforeEach(() => {
     useMailStoreMock.setState({
-      selectedEmailIds: new Set([1, 2]),
+      selectedEmailIds: new Set(K('INBOX', 1, 2)),
       archivedEmailIds: new Set(),
       getSelectionSummary: vi.fn(() => ({ threads: 2, emails: 2 })),
       clearSelection: vi.fn(),
@@ -369,7 +457,7 @@ describe('SelectionActionBar export', () => {
   beforeEach(() => {
     openExport.mockClear();
     useMailStoreMock.setState({
-      selectedEmailIds: new Set([1, 2]),
+      selectedEmailIds: new Set(K('INBOX', 1, 2)),
       archivedEmailIds: new Set(),
       activeMailbox: 'INBOX',
       sortedEmails: [row(1), row(2), row(3)],
@@ -416,11 +504,94 @@ describe('SelectionActionBar export', () => {
     expect(sent[0]._mailbox).toBe('INBOX');
   });
 
-  it('opens nothing when no selected key resolves to a loaded row', () => {
-    useMailStoreMock.setState({ selectedEmailIds: new Set([99]), sortedEmails: [row(1), row(2)] });
+  // A button that does nothing reads as broken: the bar says why.
+  it('opens nothing and says so when no selected key resolves to a loaded row', () => {
+    useMailStoreMock.setState({ selectedEmailIds: new Set(K('INBOX', 99)), sortedEmails: [row(1), row(2)], error: null });
     render(<SelectionActionBar />);
     fireEvent.click(quickAction('Export selected'));
     expect(openExport).not.toHaveBeenCalled();
+    expect(useMailStoreMock.getState().error).toBe(tr('selection.exportNothing'));
+  });
+
+  // A saved view's rows live in the search pool, not the folder's list: the
+  // export filtered `sortedEmails` alone and found none of them.
+  it('exports the rows of a saved view, which no folder list holds', () => {
+    searchResultRows = [row(7, 'acct-1', 'Archive'), row(8, 'acct-1', 'Archive')];
+    useMailStoreMock.setState({ sortedEmails: [row(1), row(2)], selectedEmailIds: new Set(['acct-1:Archive:7', 'acct-1:Archive:8']) });
+    try {
+      render(<SelectionActionBar />);
+      fireEvent.click(quickAction('Export selected'));
+      expect(openExport).toHaveBeenCalledTimes(1);
+      expect(openExport.mock.calls[0][0].messages.map(m => m.uid)).toEqual([7, 8]);
+    } finally {
+      searchResultRows = [];
+    }
+  });
+});
+
+// Tagging a selection tags every selected message, the ones no loaded list
+// holds as well (the bulk modal's range, a view selected past what it
+// renders), and a refused tag says so.
+describe('SelectionActionBar tag', () => {
+  const TAG = { id: 't1', name: 'Receipts', color: '' };
+  const loaded = { uid: 1, _accountId: 'acct-1', _mailbox: 'INBOX', source: 'server', flags: [], messageId: '<1@x>' };
+  const savedQuickActions = useSettingsStore.getState().quickActions;
+  const savedTags = useTagStore.getState();
+  let applyTagToRows;
+
+  beforeEach(() => {
+    const { defaults } = DEFAULT_QUICK_ACTIONS;
+    const entries = [{ id: 'tag:t1', action: 'tag', params: { tagId: 't1' } }, ...defaults.selection.entries];
+    useSettingsStore.setState({ quickActions: { ...DEFAULT_QUICK_ACTIONS, defaults: { ...defaults, selection: { ...defaults.selection, entries } } } });
+    applyTagToRows = vi.fn().mockResolvedValue(true);
+    useTagStore.setState({ tags: [TAG], applyTagToRows });
+    useMailStoreMock.setState({
+      activeAccountId: 'acct-1', activeMailbox: 'INBOX', accounts: [{ id: 'acct-1' }], mailboxes: [],
+      emails: [loaded], sortedEmails: [loaded], localEmails: [], sentEmails: [],
+      selectedEmailIds: new Set(K('INBOX', 1, 2, 3)),
+      // Keys 2 and 3 were never rendered: only their snapshots name them.
+      selectedEmailSnapshots: new Map([
+        [K('INBOX', 2)[0], { accountId: 'acct-1', mailbox: 'INBOX', uid: 2, messageId: '<2@x>' }],
+        [K('INBOX', 3)[0], { accountId: 'acct-1', mailbox: 'INBOX', uid: 3, messageId: '<3@x>' }],
+      ]),
+      archivedEmailIds: new Set(),
+      error: null,
+      getSelectionSummary: vi.fn(() => ({ threads: 3, emails: 3 })),
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    useSettingsStore.setState({ quickActions: savedQuickActions });
+    useTagStore.setState({ tags: savedTags.tags, applyTagToRows: savedTags.applyTagToRows });
+    useMailStoreMock.setState({ selectedEmailSnapshots: undefined });
+  });
+
+  it('tags every selected key, loaded or not', async () => {
+    render(<SelectionActionBar />);
+    fireEvent.click(quickAction('Receipts'));
+    await waitFor(() => expect(applyTagToRows).toHaveBeenCalledTimes(1));
+    const [rows, tagId] = applyTagToRows.mock.calls[0];
+    expect(tagId).toBe('t1');
+    expect(rows.map(r => [r.location.accountId, r.location.mailbox, r.email.uid])).toEqual([
+      ['acct-1', 'INBOX', 1], ['acct-1', 'INBOX', 2], ['acct-1', 'INBOX', 3],
+    ]);
+    expect(rows[1].email.messageId).toBe('<2@x>');
+    expect(rows.map(r => r.offScreen)).toEqual([undefined, true, true]);
+  });
+
+  // A key with no row and no snapshot is no evidence of what it names: the
+  // bar keeps treating the selection as unresolved there.
+  it('keeps the tag off for a key nothing else names', () => {
+    useMailStoreMock.setState({ selectedEmailIds: new Set(K('INBOX', 1, 4)) });
+    render(<SelectionActionBar />);
+    expect(quickAction('Receipts').disabled).toBe(true);
+  });
+
+  it('says so when the tag is refused', async () => {
+    applyTagToRows.mockResolvedValue(false);
+    render(<SelectionActionBar />);
+    fireEvent.click(quickAction('Receipts'));
+    await waitFor(() => expect(useMailStoreMock.getState().error).toBe(tr('selection.tagFailed')));
   });
 });
 
@@ -491,7 +662,7 @@ describe('SelectionActionBar in a folder kept on this computer', () => {
       activeAccountId: 'acct-1', activeMailbox: LOCAL, accounts: [{ id: 'acct-1' }], mailboxes: [],
       localFolders: { 'acct-1': [{ name: LOCAL, dir: 'MBOX_import_2026-09-29', kind: 'import' }] },
       emails: [], sortedEmails: rows, localEmails: rows, sentEmails: [],
-      selectedEmailIds: new Set([1, 2]),
+      selectedEmailIds: new Set(K(LOCAL, 1, 2)),
       archivedEmailIds: new Set([`acct-1:${LOCAL}:1`, `acct-1:${LOCAL}:2`]),
       clearSelection: vi.fn(),
       saveSelectedLocally: vi.fn(),

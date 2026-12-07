@@ -14,6 +14,7 @@ vi.mock('../../../stores/settingsStore', () => ({
     setState: (patch) => { Object.assign(h.settings, patch); },
   },
   hasPremiumAccess: (profile) => profile?.premiumAccess === true,
+  FETCH_MODES: ['onDemand', 'keepRecent', 'indexOnly', 'hoarder'],
 }));
 vi.mock('../../../stores/themeStore', () => ({ useThemeStore: { getState: () => h.theme } }));
 vi.mock('../../../stores/safeStorage', () => ({ flushSafeStorage: (...a) => h.flush(...a) }));
@@ -35,6 +36,7 @@ beforeEach(() => {
     displayNames: { A: 'Alice', B: 'Bob' },
     sendAsAddresses: {},
     accountColors: { B: '#fff' },
+    accountGroups: { A: 'Personal', B: 'Work' },
     hiddenAccounts: {},
     accountOrder: ['B', 'A'],
     notificationSettings: { enabled: true, sound: 'chime', accounts: { A: { enabled: false }, B: { enabled: true } }, mutedViewIds: [] },
@@ -42,6 +44,12 @@ beforeEach(() => {
 });
 
 describe('collectSettings', () => {
+  it('keeps fold state on this device', async () => {
+    h.settings.collapsedAccountGroups = { Work: true };
+    expect(JSON.stringify(collectSettings(['A']))).not.toContain('collapsedAccountGroups');
+    await applySettings({ appSettings: { collapsedAccountGroups: 42 } }, {}, { applyGlobal: true });
+    expect(h.settings.collapsedAccountGroups).toEqual({ Work: true });
+  });
   it('only carries allowlisted globals and the selected accounts', () => {
     const snap = collectSettings(['A']);
     const json = JSON.stringify(snap);
@@ -60,7 +68,28 @@ describe('collectSettings', () => {
   });
 });
 
+it('exports groups only for selected accounts', () => {
+  expect(collectSettings(['A']).accountSettings.accountGroups).toEqual({ A: 'Personal' });
+});
+
 describe('applySettings', () => {
+  it('remaps group account ids', async () => {
+    await applySettings({ accountSettings: { accountGroups: { X: 'Study', D: 'Work' } } }, { X: 'X2' });
+    expect(h.settings.accountGroups).toEqual({ A: 'Personal', B: 'Work', X2: 'Study' });
+  });
+  it('reuses existing group casing on import', async () => {
+    await applySettings({ accountSettings: { accountGroups: { X: 'work' } } }, { X: 'X2' });
+    expect(h.settings.accountGroups.X2).toBe('Work');
+  });
+  it('never takes group casing from a removed account on import', async () => {
+    h.settings.accountGroups = { removed: 'work', A: 'Work' };
+    await applySettings({ accountSettings: { accountGroups: { X: 'Work' } } }, { X: 'X2' }, { existingIds: ['A'] });
+    expect(h.settings.accountGroups).toEqual({ A: 'Work', X2: 'Work' });
+  });
+  it('ignores malformed imported group names', async () => {
+    await applySettings({ accountSettings: { accountGroups: { X: { label: 'Bad' }, Y: 42, Z: 'Study' } } }, { X: 'X2', Y: 'Y2', Z: 'Z2' });
+    expect(h.settings.accountGroups).toEqual({ A: 'Personal', B: 'Work', Z2: 'Study' });
+  });
   // A file from a build before settings v15 holds a view's quick actions as
   // whole copies of All views; they arrive as what the view changes.
   it('imports per-view quick actions as what each view sets differently', async () => {
@@ -114,6 +143,20 @@ describe('applySettings', () => {
     await applySettings(snap, { A: 'A2' }, { applyGlobal: false });
     expect(h.settings.aliases.A2).toEqual([{ address: 'a-desk@example.test', name: 'Desk', source: 'manual' }]);
     expect(h.settings.dismissedAliases.A2).toEqual(['a-old@example.test']);
+  });
+
+  // Each folder's own pick of views to hide is keyed by account: it goes
+  // with the account it belongs to, re-keyed, and never as a global.
+  it('carries each account\'s per-folder hide picks along, re-keyed', async () => {
+    h.settings.hideViewMailByMailbox = { A: { INBOX: ['v1'] }, B: { Work: [] } };
+    h.settings.hideViewMailByAccount = { A: ['v2'], B: [] };
+    const snap = collectSettings(['A']);
+    expect(snap.accountSettings.hideViewMailByMailbox).toEqual({ A: { INBOX: ['v1'] } });
+    expect(snap.appSettings.hideViewMailByMailbox).toBeUndefined();
+
+    await applySettings(snap, { A: 'A2' }, { applyGlobal: true });
+    expect(h.settings.hideViewMailByMailbox).toEqual({ A: { INBOX: ['v1'] }, B: { Work: [] }, A2: { INBOX: ['v1'] } });
+    expect(h.settings.hideViewMailByAccount).toEqual({ A: ['v2'], B: [], A2: ['v2'] });
   });
 
   it('never maps an id through an inherited property of idMap', async () => {

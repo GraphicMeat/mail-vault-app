@@ -53,9 +53,9 @@ vi.mock('../email/FullViewEmailModal', () => ({ FullViewEmailModal: () => null }
 vi.mock('../TagChips', () => ({ TagChips: () => null }));
 vi.mock('../LinkSafetyModal', () => ({ LinkSafetyModal: () => null }));
 vi.mock('../../i18n/index.js', () => ({ t: key => key, tErr: key => key, getLocale: () => 'en', useT: () => key => key }));
-vi.mock('../../utils/trackerDetect', () => ({ scanTrackers: () => ({ trackers: [], cleanedBodyHtml: '' }), summarizeTrackers: () => null }));
-vi.mock('../../services/trackerVerdicts', () => ({ recordTrackerSummary: vi.fn() }));
-vi.mock('../../utils/linkSafety', () => ({ scanEmailLinks: () => ({ modifiedBodyHtml: '', indicatorStyle: '', maxAlertLevel: null }), checkLinkAlert: vi.fn() }));
+vi.mock('../../services/rowVerdicts', () => ({ recordTrackerSummary: vi.fn(), recordLinkAlert: vi.fn() }));
+vi.mock('../../services/bodyScan', async (orig) => (await import('../../test/bodyScan')).stubBodyScan(orig, () => (
+  { trackers: [], count: 0, https: 0, summary: null, html: '', alerts: [], maxAlertLevel: null, scanned: true })));
 vi.mock('../../stores/settingsStore', () => ({
   useSettingsStore: Object.assign(selector => selector(mocks.settings), { getState: () => mocks.settings }),
   isTrackerBlockingActive: () => false,
@@ -78,7 +78,7 @@ vi.mock('../../stores/themeStore', () => ({
 vi.mock('../../services/cacheManager', () => ({ getAccountCacheMailboxes: accountId => mocks.folders[accountId] || [] }));
 vi.mock('../../services/workflows/messageMutations', () => ({
   applyFlagToKeys: (...args) => mocks.applyFlagToKeys(...args),
-  purgeEverywhere: (...args) => mocks.purgeEverywhere(...args),
+  purgeEverywhereReporting: (...args) => mocks.purgeEverywhere(...args),
 }));
 
 let ChatBubbleView;
@@ -201,17 +201,21 @@ describe('chat bubble configurable actions', () => {
     let releasePurge;
     mocks.purgeEverywhere.mockImplementationOnce(() => new Promise(resolve => { releasePurge = resolve; }));
     await confirm();
-    await waitFor(() => expect(mocks.purgeEverywhere).toHaveBeenCalledWith([key]));
+    await waitFor(() => expect(mocks.purgeEverywhere).toHaveBeenCalledWith([key], { scope: expect.objectContaining({ keys: [key], targetHints: [expect.objectContaining({ uid: 76, accountId: ACCOUNT_B.id, mailbox: 'Sent' })] }) }));
     mailStore.setState({ selectedEmailIds: new Set(['new-selection']) });
     releasePurge({ deleted: 1, failed: 0 });
     await waitFor(() => expect(mailStore.getState().selectedEmailIds).toEqual(new Set(['new-selection'])));
     expect(mailStore.getState().setSelection).not.toHaveBeenCalled();
     cleanup();
 
+    // No backup drive: stale backup keys prove nothing, so the purge names
+    // the server alone (the reader offers it whatever the custody).
     mailStore.setState({ backedUpKeys: new Set([key]), backedUpScopes: new Set([`${ACCOUNT_B.id}:Sent`]), backupConfigured: false });
     renderChat(email({ uid: 76 }));
     fireEvent.mouseEnter(screen.getByRole('group').parentElement.parentElement);
-    expect(screen.queryByTestId('chat-action-deleteEverywhere')).toBeNull();
+    fireEvent.click(actionButton('deleteEverywhere'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getAllByRole('button').at(-1).textContent.trim()).toBe('rowMenu.deleteServer');
   });
 
   it('moves, marks read, and stars with the full account-mailbox key', async () => {

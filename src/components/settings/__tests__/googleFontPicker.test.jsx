@@ -17,6 +17,7 @@ import { AppearanceSettings } from '../AppearanceSettings';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useFontStore } from '../../../services/fontService';
 import { t } from '../../../i18n';
+import '../../../services/workflows/bindStoreActions';
 
 let installed;
 let downloadAnswer;
@@ -162,5 +163,21 @@ describe('Text settings with Google Fonts', () => {
     fireEvent.click(screen.getByRole('button', { name: t('settings.text.moreFonts') }));
     fireEvent.click(await within(row('Lora')).findByRole('button', { name: t('fonts.picker.remove', { family: 'Lora' }) }));
     await waitFor(() => expect(useSettingsStore.getState().appFont).toBe('instrument-sans'));
+  });
+});
+
+describe('Google Fonts tracking notice', () => {
+  it('warns in the picker that Google can see the download', () => {
+    render(<GoogleFontPicker open onClose={() => {}} onPick={vi.fn()} />);
+    const note = screen.getByRole('note');
+    expect(note.textContent).toContain(t('settings.text.googleFontsTracking'));
+    expect(document.body.textContent).not.toMatch(/no personal data/i);
+  });
+
+  it('warns beside More fonts in Text settings', () => {
+    render(<AppearanceSettings initialSection="text" />);
+    const note = screen.getByRole('note');
+    expect(note.textContent).toContain(t('settings.text.googleFontsTracking'));
+    expect(document.body.textContent).not.toMatch(/no personal data/i);
   });
 });

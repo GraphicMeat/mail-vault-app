@@ -57,7 +57,6 @@ vi.mock('../../api', () => ({
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
   graphMoveEmails: (...a) => mockGraphMoveEmails(...a),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: (...a) => mockMoveEmails(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -82,7 +81,7 @@ vi.mock('../../cacheManager', () => ({
   getAccountCacheMailboxes: () => null,
   listGraphMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   getGraphMessageId: () => graphId,
-  resolveGraphMessageId: async () => graphId,
+  resolveGraphMessageId: async (acct, mb, uid, opts) => opts?.row?._graphId ?? graphId,
   clearGraphIdMap: () => {},
 }));
 
@@ -120,9 +119,12 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 
 const ACCOUNT = { id: 'a1', email: 'a1@x' };
+// The selection key of a row of the open folder: account, folder and uid.
+const k = (uid, mailbox = 'INBOX') => `${ACCOUNT.id}:${mailbox}:${uid}`;
 
 const row = (uid, extra = {}) => ({
   uid, messageId: `m${uid}@mock`, subject: `m${uid}`, flags: [],
@@ -163,6 +165,8 @@ beforeEach(() => {
   netOnline = true;
   graphId = null;
   mockMoveEmails.mockResolvedValue({ success: true, moved: 2, newUids: [41, 42] });
+  mockQueueOp.mockResolvedValue(1);
+  useMailStore.setState({ error: null, errorType: null, undo: null });
 });
 
 describe('moveEmails', () => {
@@ -174,15 +178,15 @@ describe('moveEmails', () => {
       callOrder.push('moveEmails');
       return { success: true, moved: 2, newUids: [41, 42] };
     });
-    primeStore({ emails: [row(7), row(8)], selected: [7, 8] });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)] });
 
-    const result = await useMailStore.getState().moveEmails([7, 8], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7), k(8)], 'Archive');
 
     expect(mockQueueOp).toHaveBeenCalledWith({
       op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7, 8], arg: { target: 'Archive' },
     });
     expect(mockClearOps).toHaveBeenCalledWith({
-      op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7, 8], arg: { target: 'Archive' },
+      id: 1, op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7, 8], arg: { target: 'Archive' },
     });
     // The journal has to precede the round trip (a reload in between must not
     // lose the intent) and clear only after it (only success clears it).
@@ -204,12 +208,12 @@ describe('moveEmails', () => {
   // the moved copy by and, on Graph, the message id, and only the server's row
   // is the one the server knows (the vault copy's fields are a mirror of it).
   it('a key both the server row and the vault copy hold is moved as the server row', async () => {
-    primeStore({ emails: [row(7, { messageId: 'server@mock' })], selected: [7] });
+    primeStore({ emails: [row(7, { messageId: 'server@mock' })], selected: [k(7)] });
     useMailStore.setState({
       localEmails: [row(7, { messageId: 'vault@mock', _accountId: ACCOUNT.id, _mailbox: 'INBOX' })],
     });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(result.moved[0].messageIds).toEqual(['server@mock']);
   });
@@ -218,7 +222,7 @@ describe('moveEmails', () => {
     mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: null });
     primeStore({ emails: [row(7)] });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     // Never a guess: a made-up uid addresses a different message.
     expect(result.moved[0].dstUids).toBeNull();
@@ -228,7 +232,7 @@ describe('moveEmails', () => {
     netOnline = false;
     primeStore({ emails: [row(7), row(8)] });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(mockQueueOp).toHaveBeenCalledWith({
       op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: { target: 'Archive' },
@@ -268,32 +272,242 @@ describe('moveEmails', () => {
     // selectedEmailIds holds 9 from an unrelated bulk-select elsewhere in the
     // list; this move targets only row 7 (e.g. via that row's own menu). It
     // must clear 7 from the selection without touching 9.
-    primeStore({ emails: [row(7), row(9)], selected: [9] });
+    primeStore({ emails: [row(7), row(9)], selected: [k(9)] });
 
-    await useMailStore.getState().moveEmails([7], 'Archive');
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([9]);
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([9]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(9)]);
   });
 
-  it('a Graph group is not journalled', async () => {
+  describe('a Graph group', () => {
     const graphAccount = { id: 'a1', email: 'a1@x', oauth2Transport: 'graph', oauth2AccessToken: 'tok' };
-    graphId = 'gid';
-    primeStore({
-      emails: [row(7)],
-      account: graphAccount,
-      mailboxes: [{ name: 'Archive', path: 'Archive', _graphFolderId: 'gfolder', children: [] }],
+    const ARCHIVE = [{ name: 'Archive', path: 'Archive', _graphFolderId: 'gfolder', children: [] }];
+    const graphArg = (ids) => ({ target: 'Archive', graph: true, ids, targetFolderId: 'gfolder' });
+
+    it('is journalled with its Graph ids before the call and cleared once it lands', async () => {
+      graphId = 'gid';
+      const callOrder = [];
+      mockQueueOp.mockImplementation(async () => { callOrder.push('queueOp'); return 5; });
+      mockGraphMoveEmails.mockImplementation(async (_a, ids) => { callOrder.push('graphMoveEmails'); return { success: true, moved: ids.length, done: ids, gone: [], failed: [] }; });
+      mockClearOps.mockImplementation(async () => { callOrder.push('clearOps'); });
+      primeStore({ emails: [row(7)], account: graphAccount, mailboxes: ARCHIVE });
+
+      const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
+
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['gid'], 'gfolder');
+      expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
+      expect(mockClearOps).toHaveBeenCalledWith({ id: 5, op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
+      expect(callOrder).toEqual(['queueOp', 'graphMoveEmails', 'clearOps']);
+      expect(mockMoveEmails).not.toHaveBeenCalled();
+      // A live Graph move still has no undo: no destination uid comes back.
+      expect(result.moved).toEqual([]);
+      expect(useMailStore.getState().emails).toEqual([]);
     });
 
-    const result = await useMailStore.getState().moveEmails([7], 'Archive');
+    it('a partial failure: moved and already-gone rows leave, the failed one stays on screen and journalled', async () => {
+      mockGraphMoveEmails.mockResolvedValue({
+        success: true, moved: 1, done: ['g7'], gone: ['g8'], failed: [{ messageId: 'g9', error: 'ErrorQuotaExceeded' }],
+      });
+      primeStore({ emails: [row(7, { _graphId: 'g7' }), row(8, { _graphId: 'g8' }), row(9, { _graphId: 'g9' })], account: graphAccount, mailboxes: ARCHIVE });
 
-    expect(mockGraphMoveEmails).toHaveBeenCalledWith('tok', ['gid'], 'gfolder');
-    // Graph is addressed by a per-session message id, not a replayable uid —
-    // replayOps would only throw the entry away again.
+      const result = await useMailStore.getState().moveEmails([k(7), k(8), k(9)], 'Archive');
+
+      // One call for the whole folder.
+      expect(mockGraphMoveEmails).toHaveBeenCalledTimes(1);
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['g7', 'g8', 'g9'], 'gfolder');
+      // Only what landed is cleared, by the entry's id.
+      const arg = graphArg({ 7: 'g7', 8: 'g8', 9: 'g9' });
+      expect(mockClearOps).toHaveBeenCalledTimes(1);
+      expect(mockClearOps).toHaveBeenCalledWith({ id: 1, op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7, 8], arg });
+      expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([9]);
+      expect(result.notMoved).toBe(1);
+      const { error, errorType } = useMailStore.getState();
+      expect(error).toMatch(/keeps trying/i);
+      expect(errorType).toBe('warning');
+    });
+
+    it('a call that fails outright keeps every row and the journal: "not moved yet", not thrown', async () => {
+      graphId = 'gid';
+      mockGraphMoveEmails.mockRejectedValue(new Error('Graph 503'));
+      primeStore({ emails: [row(7)], account: graphAccount, mailboxes: ARCHIVE });
+
+      const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
+
+      expect(mockClearOps).not.toHaveBeenCalled();
+      expect(result.notMoved).toBe(1);
+      expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
+      expect(useMailStore.getState().error).toMatch(/Graph 503/);
+    });
+
+    it('offline it is journalled and deferred like an IMAP move: the rows leave, the undo forgets the entry', async () => {
+      netOnline = false;
+      graphId = 'gid';
+      mockQueueOp.mockResolvedValue(9);
+      primeStore({ emails: [row(7), row(8)], account: graphAccount, mailboxes: ARCHIVE });
+
+      const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
+
+      expect(mockGraphMoveEmails).not.toHaveBeenCalled();
+      expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
+      expect(mockClearOps).not.toHaveBeenCalled();
+      expect(result.moved).toHaveLength(1);
+      expect(result.moved[0]).toMatchObject({ deferred: true, journalId: 9, srcUids: [7] });
+      expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([8]);
+
+      await useMailStore.getState().undo.run();
+      expect(mockClearOps).toHaveBeenCalledWith(expect.objectContaining({ id: 9, op: 'move', uids: [7], arg: graphArg({ 7: 'gid' }) }));
+    });
+  });
+});
+
+// A Sent message moved to another folder leaves its old uid behind in places a
+// slow reader still holds: the Sent cache, and a background fill's pages read
+// before the move. Both would put it back in the Sent mirror, so the move
+// retires the uid at once: a tombstone for every reader, and the cache row cut.
+describe('moveEmails retires the uid it moved away from', () => {
+  const sentRow = (uid) => row(uid, { _accountId: ACCOUNT.id, _mailbox: 'Sent', _fromSentFolder: true });
+
+  it('tombstones a moved INBOX row and a merged Sent row alike', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: [41] });
+    primeStore({ emails: [row(7)] });
+    const sent = sentRow(5);
+    useMailStore.setState({ sentEmails: [sent] });
+
+    await useMailStore.getState().moveEmails([k(7), _selKey(sent)], 'Archive');
+
+    const ts = useMailStore.getState().deleteTombstones;
+    expect(ts.has('a1|INBOX|7')).toBe(true);
+    expect(ts.has('a1|Sent|5')).toBe(true);
+  });
+
+  it('cuts the moved Sent row out of the Sent cache, not only the active folder\'s', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: [41] });
+    primeStore({ emails: [row(7)] });
+    const sent = sentRow(5);
+    useMailStore.setState({ sentEmails: [sent] });
+
+    await useMailStore.getState().moveEmails([_selKey(sent)], 'Archive');
+
+    expect(mockSaveEmailHeaders).toHaveBeenCalledWith('a1', 'Sent', [], null, { removedUids: [5] });
+    expect(useMailStore.getState().sentEmails).toEqual([]);
+  });
+
+  it('a failed move tombstones nothing: the row never left', async () => {
+    mockMoveEmails.mockRejectedValue(new Error('server said no'));
+    // Not journalled: nothing will finish it, so the move fails out loud.
+    mockQueueOp.mockResolvedValueOnce(null);
+    primeStore({ emails: [row(7)] });
+
+    await expect(useMailStore.getState().moveEmails([k(7)], 'Archive')).rejects.toThrow('server said no');
+
+    expect(useMailStore.getState().deleteTombstones.size).toBe(0);
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
+  });
+
+  it('undoing a move that was only journalled lifts its tombstone: the message never left', async () => {
+    netOnline = false;
+    primeStore({ emails: [row(7)] });
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
+
+    await useMailStore.getState().runUndo();
+
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(false);
+  });
+
+  // A JMAP message keeps its id, so its uid, through a move: moved back, it is
+  // back under the uid the move retired, and must not stay hidden by it.
+  it('undoing a JMAP move shows the message under its old uid again', async () => {
+    const jmap = { id: 'a1', email: 'a1@x', jmapSessionUrl: 'https://jmap.mock.test/session' };
+    primeStore({ emails: [row(7)], account: jmap });
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
+
+    await useMailStore.getState().runUndo();
+
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(false);
+  });
+
+  it('cancelling a journalled move shows its message again', async () => {
+    netOnline = false;
+    primeStore({ emails: [row(7)] });
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
+
+    const { showQueuedRows } = await import('../messageMutations');
+    await showQueuedRows({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7] });
+
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(false);
+  });
+});
+
+// What a move across folders does when one part of it cannot happen.
+describe('moveEmails: import-range uids and partial failures', () => {
+  const IMPORT = 0xC0000009;
+  const sentRow = (uid) => row(uid, { _accountId: ACCOUNT.id, _mailbox: 'Sent', _fromSentFolder: true });
+
+  // A local-only mbox import filed into a server folder after a Graph to IMAP
+  // switch: no server holds it, and Outlook answers BAD for the whole set.
+  it('leaves an import-range uid where it is and moves the rest', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: [41] });
+    primeStore({ emails: [row(7), row(IMPORT)], selected: [k(7), k(IMPORT)] });
+
+    const result = await useMailStore.getState().moveEmails([k(7), k(IMPORT)], 'Archive');
+
+    expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: { target: 'Archive' } });
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [7], 'INBOX', 'Archive');
+    expect(result.moved[0]).toMatchObject({ srcUids: [7], messageIds: ['m7@mock'] });
+    expect(result.skippedImport).toBe(1);
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([IMPORT]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual([k(IMPORT)]);
+  });
+
+  it('a selection of import-range uids sends nothing and journals nothing', async () => {
+    primeStore({ emails: [row(IMPORT)], selected: [k(IMPORT)] });
+
+    const result = await useMailStore.getState().moveEmails([k(IMPORT)], 'Archive');
+
     expect(mockQueueOp).not.toHaveBeenCalled();
     expect(mockMoveEmails).not.toHaveBeenCalled();
-    expect(result.moved).toEqual([]);
-    // The rows still leave the list: the move happened, it just has no undo.
+    expect(result).toMatchObject({ moved: [], skippedImport: 1 });
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([IMPORT]);
+  });
+
+  it('when the second folder fails, the first folder\'s rows still leave the list and get their undo', async () => {
+    mockMoveEmails.mockImplementation(async (_a, uids, from) => {
+      if (from === 'Sent') throw new Error('Sent refused');
+      return { success: true, moved: uids.length, newUids: [41] };
+    });
+    // INBOX journalled, Sent not: nothing will finish the Sent half.
+    mockQueueOp.mockImplementation(async ({ mailbox }) => (mailbox === 'Sent' ? null : 1));
+    primeStore({ emails: [row(7)] });
+    const sent = sentRow(5);
+    useMailStore.setState({ sentEmails: [sent] });
+
+    await expect(useMailStore.getState().moveEmails([k(7), _selKey(sent)], 'Archive')).rejects.toThrow('Sent refused');
+
     expect(useMailStore.getState().emails).toEqual([]);
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(true);
+    expect(useMailStore.getState().deleteTombstones.has('a1|Sent|5')).toBe(false);
+    expect(useMailStore.getState().sentEmails.map(e => e.uid)).toEqual([5]);
+    expect(useMailStore.getState().undo).toMatchObject({ labelKey: 'undo.moved', labelParams: { count: 1 } });
+    expect(useMailStore.getState().moveProgress).toBeNull();
+  });
+
+  it('a refused move the journal keeps is "not moved yet", not a failure: the rows stay, MailVault keeps trying', async () => {
+    mockMoveEmails.mockRejectedValue(new Error('NO server busy'));
+    primeStore({ emails: [row(7)] });
+
+    const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
+
+    expect(mockClearOps).not.toHaveBeenCalled();
+    expect(result.moved).toEqual([]);
+    expect(result.notMoved).toBe(1);
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
+    const { error, errorType } = useMailStore.getState();
+    expect(error).toMatch(/server busy/);
+    expect(error).toMatch(/keeps trying/i);
+    expect(errorType).toBe('warning');
   });
 });

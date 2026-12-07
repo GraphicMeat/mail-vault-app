@@ -31,6 +31,8 @@ vi.mock('../../api', () => ({
   fetchEmails: vi.fn().mockResolvedValue({ emails: [], totalEmails: 0 }),
   checkMailboxStatus: vi.fn().mockResolvedValue(null),
   fetchMailboxes: vi.fn().mockResolvedValue([]),
+  // The daemon lists (and stores) IMAP/JMAP folders: the server's answer, as fetchMailboxes was before.
+  loadMailboxes: vi.fn().mockResolvedValue({ mailboxes: [], source: 'server', suspectEmpty: false, changed: true }),
   searchAllUids: vi.fn().mockResolvedValue([]),
   fetchHeadersByUids: vi.fn().mockResolvedValue({ emails: [] }),
   fetchChangedFlags: vi.fn().mockResolvedValue([]),
@@ -69,7 +71,7 @@ vi.mock('../../../stores/settingsStore', () => ({
     }),
   },
 }));
-vi.mock('../../transport', () => ({ getDaemonHealth: () => ({ alive: false }) }));
+vi.mock('../../transport', () => ({ getDaemonHealth: () => ({ alive: false }), send: vi.fn().mockResolvedValue(null) }));
 vi.mock('../../syncProbe', () => ({
   mailboxIsUnchanged: vi.fn().mockResolvedValue(false),
   markVerified: vi.fn(),
@@ -82,8 +84,13 @@ vi.mock('../../syncService', () => ({
   watchAccount: vi.fn(),
   unwatchAccount: vi.fn(),
 }));
+const mockRefreshFolderStatus = vi.fn().mockResolvedValue(null);
+vi.mock('../folderStatus', () => ({
+  refreshFolderStatus: (...args) => mockRefreshFolderStatus(...args),
+}));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { forget: forgetMemo } = await import('../../headerMemo');
 
 const A = { id: 'acct-a', email: 'a@mock.test', password: 'pw' };
@@ -146,6 +153,29 @@ describe('activateAccount remembers the folder the user chose', () => {
     expect(setLastMailbox).toHaveBeenCalledWith(A.id, 'INBOX');
   });
 
+  it('drops a pending reply follow when a descriptor restores the old selection', async () => {
+    primeOn(A, 'Archive');
+    useMailStore.setState({ followReply: { emailId: 7, replyId: '<reply@example.test>' } });
+    mockGetRestoreDescriptor.mockImplementation((id, mailbox) =>
+      id === A.id && mailbox === 'INBOX' ? { ...descriptorFor(A, 'INBOX'), selectedUid: 7 } : null);
+
+    await useMailStore.getState().activateAccount(A.id, 'INBOX');
+
+    expect(useMailStore.getState().selectedEmailId).toBe(`${A.id}:INBOX:7`);
+    expect(useMailStore.getState().followReply).toBeNull();
+  });
+
+  it('starts one closed-folder sweep for a foreground descriptor paint', async () => {
+    primeOn(A, 'Archive');
+    mockGetRestoreDescriptor.mockImplementation((id, mailbox) =>
+      id === A.id && mailbox === 'INBOX' ? descriptorFor(A, 'INBOX') : null);
+
+    await useMailStore.getState().activateAccount(A.id, 'INBOX');
+
+    expect(mockRefreshFolderStatus).toHaveBeenCalledTimes(1);
+    expect(mockRefreshFolderStatus).toHaveBeenCalledWith(A, MAILBOXES, 'INBOX');
+  });
+
   it('looks the incoming account up by the folder it was asked for, not the outgoing one', async () => {
     primeOn(A, 'Archive');
 
@@ -162,5 +192,6 @@ describe('activateAccount remembers the folder the user chose', () => {
     await useMailStore.getState().activateAccount(A.id, 'INBOX', { _backgroundRefresh: true });
 
     expect(setLastMailbox).not.toHaveBeenCalled();
+    expect(mockRefreshFolderStatus).not.toHaveBeenCalled();
   });
 });

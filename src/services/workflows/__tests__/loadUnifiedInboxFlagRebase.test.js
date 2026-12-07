@@ -32,6 +32,8 @@ vi.mock('../../db', () => ({
 vi.mock('../../api', () => ({
   vaultApplyFlags: vi.fn().mockResolvedValue({}),
   fetchMailboxes: vi.fn().mockResolvedValue([]),
+  // The daemon lists (and stores) IMAP/JMAP folders: the server's answer, as fetchMailboxes was before.
+  loadMailboxes: vi.fn().mockResolvedValue({ mailboxes: [], source: 'server', suspectEmpty: false, changed: true }),
 }));
 vi.mock('../../authUtils', () => ({
   ensureFreshToken: (a) => Promise.resolve(a),
@@ -59,7 +61,15 @@ vi.mock('../../../stores/settingsStore', () => ({
     }),
   },
 }));
-vi.mock('../../transport', () => ({ getDaemonHealth: () => ({ alive: false }) }));
+vi.mock('../../transport', () => ({
+  getDaemonHealth: () => ({ alive: false }),
+  send: async (method, params) => {
+    if (method === 'get_app_data_dir') return '/synthetic';
+    if (method === 'folders.status' && params?.op === 'refresh') return { rows: [] };
+    if (method === 'folders.status' && params?.op === 'invalidate') return { invalidated: true };
+    throw new Error(`unexpected native transport method: ${method}`);
+  },
+}));
 vi.mock('../../syncProbe', () => ({
   mailboxIsUnchanged: vi.fn(), markVerified: vi.fn(), invalidate: vi.fn(),
 }));
@@ -68,6 +78,7 @@ vi.mock('../../syncService', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { applySeenLocally } = await import('../messageMutations');
 

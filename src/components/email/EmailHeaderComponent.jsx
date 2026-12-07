@@ -10,25 +10,78 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldAlert,
+  Shield,
   AlertTriangle,
   Info,
 } from 'lucide-react';
-import { checkSenderVerification, parseAuthResults } from '../../utils/senderCheck';
+import { NO_VERDICT, shownIssues, verdictTooltip } from '../../services/senderVerdict';
+import { useSenderVerdict } from '../../hooks/useSenderVerdict';
+import { daemonCall } from '../../services/daemonClient';
+import { useMailStore } from '../../stores/mailStore';
+import { accountEmailOf } from '../../stores/slices/unifiedHelpers';
 import { getSenderName } from '../../utils/emailParser';
 import { useViewportShift } from '../../hooks/useViewportShift';
 import { t, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useCaptureSenderDetails } from '../../hooks/useCaptureSenderDetails';
+import { usePrivacyStore } from '../../stores/privacyStore';
+import { formatRecipientLine } from '../../utils/recipientLine';
 
 // ── Auth Detail Popover ────────────────────────────────────────────────
 
-export function AuthDetailPopover({ email, onClose, anchorRect }) {
+const KEY_TYPE_NAMES = { rsa: 'RSA', ed25519: 'Ed25519', ed448: 'Ed448' };
+
+/** A `dkim_key` answer as the popover prints it: `RSA 2048-bit`, `Ed25519 256-bit`. Empty for none or a revoked key. */
+export function formatDkimKey(key) {
+  if (!key || key.revoked) return '';
+  const name = KEY_TYPE_NAMES[key.keyType] || key.keyType;
+  return key.bits ? `${name} ${key.bits}-bit` : name;
+}
+
+// DKIM key lookups for this session: one DNS ask per selector and domain, however
+// many messages and popovers share them. A miss or a failure is not kept, so a
+// later open asks again.
+const dkimKeyLookups = new Map();
+
+export function _resetDkimKeyLookups() { dkimKeyLookups.clear(); }
+
+// The signer's published key (type and size), asked of the daemon when the popover
+// shows a passing DKIM result that names its selector and domain.
+function useDkimKey(email, signature, passed) {
+  const [key, setKey] = useState(null);
+  const domain = signature?.domain;
+  const selector = signature?.selector;
+  useEffect(() => {
+    setKey(null);
+    if (!passed || !domain || !selector) return undefined;
+    let live = true;
+    const id = `${selector}\n${domain}`;
+    if (!dkimKeyLookups.has(id)) {
+      // Network Activity shows the lookup as the account whose message asked.
+      const accountEmail = accountEmailOf(email, useMailStore.getState());
+      const lookup = daemonCall('dkim_key', { domain, selector, accountEmail })
+        .then(result => result?.key || null, () => null)
+        .then(found => { if (!found) dkimKeyLookups.delete(id); return found; });
+      dkimKeyLookups.set(id, lookup);
+    }
+    dkimKeyLookups.get(id).then(found => { if (live) setKey(found); });
+    return () => { live = false; };
+  }, [domain, selector, passed]);
+  return key;
+}
+
+// `verdict`: the badge's answer, handed over so the popover paints in one
+// pass; without one the popover asks for its own.
+export function AuthDetailPopover({ email, verdict: given = null, onClose, anchorRect }) {
   const t = useT();
   const popoverRef = useRef(null);
-  const auth = useMemo(() => parseAuthResults(email?.authenticationResults), [email?.authenticationResults]);
-  const verification = useMemo(() => checkSenderVerification(email), [email?.from, email?.replyTo, email?.returnPath, email?.authenticationResults]);
+  const asked = useSenderVerdict(given ? null : email);
+  const verdict = given || asked || NO_VERDICT;
+  const auth = verdict.auth || NO_VERDICT.auth;
   const hasAuth = auth.spf !== null || auth.dkim !== null || auth.dmarc !== null;
+  const dkimSignature = verdict.dkim;
+  const dkimKey = formatDkimKey(useDkimKey(email, dkimSignature, auth.dkim === 'pass'));
 
   // Check reply-to match
   const fromDomain = email?.from?.address?.split('@')[1]?.toLowerCase() || '';
@@ -50,7 +103,7 @@ export function AuthDetailPopover({ email, onClose, anchorRect }) {
     return <span className="inline-block w-2 h-2 rounded-full bg-mail-text-muted" />;
   };
 
-  const senderIssues = verification.issues?.filter(i => i.level === 'danger' || i.level === 'warning') || [];
+  const senderIssues = shownIssues(verdict, t);
 
   // Fixed position from the anchor, with viewport edge detection. Rendered via
   // portal — an inline absolute popover gets clipped/overlapped inside
@@ -114,10 +167,12 @@ export function AuthDetailPopover({ email, onClose, anchorRect }) {
             <span className="text-mail-text-muted w-12">{t('email.header.spf')}</span>
             <span className="text-mail-text">{auth.spf || 'none'}</span>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             <StatusDot result={auth.dkim} />
             <span className="text-mail-text-muted w-12">{t('email.header.dkim')}</span>
             <span className="text-mail-text">{auth.dkim || 'none'}</span>
+            {dkimSignature?.algorithm && <span className="text-mail-text-muted">{dkimSignature.algorithm}</span>}
+            {dkimKey && <span className="text-mail-text-muted">{dkimKey}</span>}
           </div>
           <div className="flex items-center gap-2 text-xs">
             <StatusDot result={auth.dmarc} />
@@ -134,7 +189,7 @@ export function AuthDetailPopover({ email, onClose, anchorRect }) {
         </div>
       ) : senderIssues.length === 0 ? (
         <div className="text-xs text-mail-text-muted border-t border-mail-border pt-2">
-          {t('email.header.noAuthenticationDataAvailableEmail')}
+          {verdict.status === 'unavailable' ? t('util.senderCheck.senderNotChecked') : t('email.header.noAuthenticationDataAvailableEmail')}
         </div>
       ) : null}
     </div>
@@ -153,16 +208,18 @@ export function SenderVerificationBadge({ email, size = 14 }) {
   // A social capture of the app window asks this message for its popover, open
   // inline (no anchor: it hangs under the badge, where the shot can see it).
   const captured = useCaptureSenderDetails(email);
-  const { status, tooltip } = useMemo(
-    () => checkSenderVerification(email),
-    [email?.from, email?.replyTo, email?.returnPath, email?.authenticationResults]
-  );
+  const t = useT();
+  const verdict = useSenderVerdict(email);
+  const status = verdict?.status || 'none';
+  const tooltip = verdictTooltip(verdict, t);
 
   // No shield to click when there is nothing to flag, but a capture still shows the box.
   if (status === 'none' && !captured) return null;
 
-  const colorClass = status === 'verified' ? 'text-mail-success' : status === 'warning' ? 'text-mail-warning' : 'text-mail-danger';
-  const Icon = status === 'verified' ? ShieldCheck : status === 'warning' ? AlertTriangle : ShieldAlert;
+  // 'unavailable': the daemon could not be asked, so nothing was checked.
+  const colorClass = status === 'verified' ? 'text-mail-success' : status === 'warning' ? 'text-mail-warning'
+    : status === 'unavailable' ? 'text-mail-text-muted' : 'text-mail-danger';
+  const Icon = status === 'verified' ? ShieldCheck : status === 'warning' ? AlertTriangle : status === 'unavailable' ? Shield : ShieldAlert;
 
   return (
     <span className="relative inline-flex items-center flex-shrink-0">
@@ -178,9 +235,9 @@ export function SenderVerificationBadge({ email, size = 14 }) {
         <Icon size={size} />
       </button>}
       {captured ? (
-        <AuthDetailPopover email={email} anchorRect={null} onClose={noop} />
+        <AuthDetailPopover email={email} verdict={verdict} anchorRect={null} onClose={noop} />
       ) : popoverAnchor && (
-        <AuthDetailPopover email={email} anchorRect={popoverAnchor} onClose={() => setPopoverAnchor(null)} />
+        <AuthDetailPopover email={email} verdict={verdict} anchorRect={popoverAnchor} onClose={() => setPopoverAnchor(null)} />
       )}
     </span>
   );
@@ -191,6 +248,7 @@ export function SenderVerificationBadge({ email, size = 14 }) {
 export function EmailHeader({ email, expanded, onToggle, showRaw, onToggleRaw, loadingRaw, showInsights, onToggleInsights }) {
   const t = useT();
   const pa = usePrivateAttr();
+  const hideTo = usePrivacyStore(s => s.captureHideTo);
   return (
     <div
       className="p-4 border-b border-mail-border cursor-pointer"
@@ -225,14 +283,17 @@ export function EmailHeader({ email, expanded, onToggle, showRaw, onToggleRaw, l
             </button>
           </div>
 
-          <div className="text-sm text-mail-text-muted">
-            {t('email.header.to', { to: (Array.isArray(email.to) ? email.to : []).map(x => pa(x.name || x.address, 'name')).join(', ') || t('settings.cleanup.unknown') })}
-            {email.cc?.length > 0 && (
-              <span className="ml-2">
-                {t('email.header.cc', { cc: email.cc.map(c => pa(c.name || c.address, 'name')).join(', ') })}
-              </span>
-            )}
-          </div>
+          {/* A social capture can leave the To row out (privacyStore.captureHideTo): the live layout changes, so the shot's frame rects stay true. */}
+          {(!hideTo || email.cc?.length > 0) && (
+            <div className="text-sm text-mail-text-muted">
+              {!hideTo && t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}
+              {email.cc?.length > 0 && (
+                <span className={hideTo ? '' : 'ml-2'}>
+                  {t('email.header.cc', { cc: formatRecipientLine(email.cc, pa) })}
+                </span>
+              )}
+            </div>
+          )}
 
           <AnimatePresence>
             {expanded && (

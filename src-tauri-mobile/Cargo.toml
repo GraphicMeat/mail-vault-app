@@ -1,0 +1,56 @@
+[package]
+name = "mailvault-mobile"
+version = "0.1.0"
+description = "Thin Tauri v2 mobile shell: window, OS integration, and daemon_rpc forwarded to the in-process engine"
+edition = "2021"
+publish = false
+
+[lib]
+# The generated Android project loads lib<name>.so and the iOS project links lib<name>.a.
+name = "mailvault_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Seeds mobile.db with synthetic rows for the perf gate; never in a shipping build.
+perf-gate = ["mailvault-mobile-engine/perf-gate"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+# Reads the notification strings out of the locale catalogs (build.rs).
+serde_json = "1.0"
+
+[dependencies]
+# Core plus one in-repo plugin (native/: system previewer, share sheet, links out). Never add
+# mailvault-core here with `tls-rustls`: workspace feature unification would move the desktop
+# build onto rustls.
+tauri = { version = "2", features = [] }
+tauri-plugin-mv-native = { path = "native" }
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+mailvault-mobile-engine = { path = "../src-mobile-engine" }
+# The platform secret store behind the engine's SecretStore (src/secrets.rs).
+keyring-core = "1"
+# The camera for "Import from computer" (the desktop's set-up QR code). Official Tauri plugin,
+# MIT OR Apache-2.0. Mobile only (the crate is empty on a host build), but listed for every target so
+# its build script registers the permissions the capability names. Same 2.5 line as the npm side.
+tauri-plugin-barcode-scanner = "2.5"
+# The taps of feedback (src/mobile/haptics.js): UIKit feedback generators on iOS, the vibrator on
+# Android. Official Tauri plugin, MIT OR Apache-2.0. Mobile only (empty on a host build), but
+# listed for every target so its build script registers the permissions the capability names.
+tauri-plugin-haptics = "2.4"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# "protected": the data-protection keychain, the one an iOS app has.
+apple-native-keyring-store = { version = "1", features = ["protected"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "1"
+# Core's rustls verifier on Android needs the app's JNI context before the first handshake
+# (lib.rs, from the context tao stores in ndk-context). Same jni major the verifier uses.
+rustls-platform-verifier = "0.6"
+jni = "0.21"
+ndk-context = "0.1"
+
+[dev-dependencies]
+# The shared-engine test opens mobile.db in a scratch dir.
+tempfile = "3"

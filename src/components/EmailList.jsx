@@ -5,27 +5,24 @@ import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useSyncStore } from '../stores/syncStore';
-import { selectionKey, rowKey, spansMailboxes, emailKey as messageKey, emailScopeKey, resolveEmailLocation, viewOwnAddresses } from '../stores/slices/unifiedHelpers';
+import { selectionKey, emailScopeKey, resolveEmailLocation, viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
-import { useViewStore, viewLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp, currentListView } from '../stores/viewStore';
+import { useViewStore, viewLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
 import { useSettingsStore, getAccountInitial, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
-import { shouldPrefetch } from '../services/cachePressure';
-import { backfillTrackerVerdicts } from '../services/trackerVerdicts';
-import { buildThreads, groupBySender, getSenderName, filterUnread, threadRowMembers, emailsInRowRange } from '../utils/emailParser';
-import { getLinkAlertLevel, getAlertsForEmails } from '../utils/linkSafety';
+import { rowStamp, groupBySender, getSenderName, filterUnread, threadRowMembers } from '../utils/emailParser';
+import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
 import { listRowGround } from '../utils/listRowGround';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { formatCount } from '../utils/formatCount';
-import { archivedSelectionKeys, loadedRows } from '../utils/quickActionFacts';
 import { Button } from './ui/Button';
 import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon, getSenderAlertLevel } from './SenderAlertIcon';
 import { motion, AnimatePresence } from 'framer-motion';
-import { formatEmailDate, formatDateOnly } from '../utils/dateFormat';
+import { formatEmailDate } from '../utils/dateFormat';
 import { SearchBar } from './SearchBar';
 import { ExplorerView } from './ExplorerView';
 import { ViewUnavailableState } from './ViewUnavailableState';
@@ -53,11 +50,12 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { BulkOperationsModal } from './BulkOperationsModal';
+import { HideViewMailButton } from './HideViewMailButton';
 import { FollowUpPinnedRows } from './FollowUpPinnedRows';
+import { LifecyclePinnedRows } from './LifecyclePinnedRows';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { BulkSelectionBubble } from './BulkSelectionBubble';
 import { BulkOperationProgress } from './BulkOperationProgress';
-import { bulkOperationManager } from '../services/BulkOperationManager';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { EmailRow, CompactEmailRow, listRowHeight } from './EmailRow';
 import { ThreadRow, CompactThreadRow } from './ThreadRow';
@@ -68,9 +66,22 @@ import { useRowSwipe } from '../hooks/useRowSwipe';
 import { TagChips } from './TagChips';
 import { ConnectedStateIcon, StateTooltip } from './email/MessageStateIcon';
 import { t, useT } from '../i18n/index.js';
+import { formatPurgeEverywhereOutcome } from '../utils/purgeOutcome';
 import { cleanPreviewText } from '../utils/previewText';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+import { useDeferredThreads } from '../hooks/emailList/useDeferredThreads';
+import { useThreadedDisplay } from '../hooks/emailList/useThreadedDisplay';
+import { useRowAppearance } from '../hooks/emailList/useRowAppearance';
+import { useBulkActions } from '../hooks/emailList/useBulkActions';
+import { useRowMenuState } from '../hooks/emailList/useRowMenuState';
+import { useSenderAccordion } from '../hooks/emailList/useSenderAccordion';
+import { useListHeaderMetrics } from '../hooks/emailList/useListHeaderMetrics';
+import { useRowSelection } from '../hooks/emailList/useRowSelection';
+import { useSelectAll } from '../hooks/emailList/useSelectAll';
+import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
+import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
+import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
 
 // Labels describe what the list shows; users choose a mode directly.
 const THREAD_MODE_LABEL = {
@@ -82,9 +93,6 @@ const THREAD_MODE_LABEL = {
 // One identity for "no siblings", so the memo below keeps a stable result
 // while nothing is open and the rows it feeds do not all repaint.
 const EMPTY_SET = Object.freeze(new Set());
-// The row-appear fade in index.css, plus a frame.
-const ROW_APPEAR_MS = 300;
-
 const ROW_HEIGHT_DEFAULT = listRowHeight(false);
 
 // Order-sensitive 32-bit digest of a row list's uids, for cache keys that
@@ -96,49 +104,7 @@ function uidDigest(rows) {
   return h;
 }
 
-function getDateRange(emails) {
-  if (!emails || emails.length === 0) return null;
-  let oldest = null;
-  let newest = null;
-  for (const e of emails) {
-    const d = e.date ? new Date(e.date) : null;
-    if (!d || isNaN(d)) continue;
-    if (!oldest || d < oldest) oldest = d;
-    if (!newest || d > newest) newest = d;
-  }
-  if (!oldest || !newest) return null;
-  const fmt = (d) => formatDateOnly(d, { alwaysShowYear: true });
-  if (oldest.toDateString() === newest.toDateString()) return fmt(newest);
-  return `${fmt(oldest)} – ${fmt(newest)}`;
-}
-
-// purgeEverywhere's four outcome counts aren't mutually exclusive — one run
-// can produce several at once (e.g. a few uids held back for resync AND a
-// few backup copies queued) — so every non-zero count gets its own clause
-// instead of an if/else chain that would silently report only the first.
-// A clean run (nothing held back, nothing queued, nothing failed) returns
-// null: there's nothing to warn about, the list already reflects the delete.
-export function formatPurgeEverywhereOutcome(result) {
-  if (!result) return null;
-  const { deleted = 0, failed = 0, queuedBackup = 0, needsResync = 0 } = result;
-  if (!failed && !queuedBackup && !needsResync) return null;
-
-  const clauses = [`${deleted} removed.`];
-  if (failed > 0) {
-    clauses.push(t('list.deleteFailedOnServer', { count: failed }));
-  }
-  if (queuedBackup > 0) {
-    clauses.push(t('list.backupWillBeRemoved', { count: queuedBackup }));
-  }
-  if (needsResync > 0) {
-    // The UID space couldn't be trusted, so these were held back entirely —
-    // no server delete, no vault purge, no backup purge. Without this clause
-    // a user selecting only stale-UID messages sees "0 removed" and nothing
-    // else, with no hint that retrying won't help until the mailbox resyncs.
-    clauses.push(t('list.skippedNeedsResync', { count: needsResync }));
-  }
-  return clauses.join(' ');
-}
+export { formatPurgeEverywhereOutcome };
 
 // Archive, Back up & Delete keeps a message on the server unless both the vault and the
 // backup drive proved they hold it. A clean run (nothing kept) has nothing to say: the
@@ -197,14 +163,7 @@ export function MailboxCustodyStatus({ vaultShare, vaultShareLabel, searchActive
   </div>;
 }
 
-// Where a delete or unarchive confirmation hands focus back: the row trigger
-// that opened it or, once that row stopped being live and its hover bar (the
-// trigger with it) unmounted, the row's own first control.
-export function confirmationReturnTarget(saved) {
-  const { trigger, row } = saved || {};
-  if (trigger?.isConnected) return trigger;
-  return row?.isConnected ? row.querySelector('input, button, [tabindex="0"]') : null;
-}
+export { confirmationReturnTarget } from '../hooks/emailList/useRowMenuState';
 
 // A sender-view message row mounts its quick actions the way EmailRow does:
 // only while hovered or focused, or while a menu opened from them is up.
@@ -245,7 +204,23 @@ function EmailListComponent({ stacked = false }) {
   // Why the open view could not be worked out (the index is rebuilding, off
   // or closed), or null. Said in place of the rows, not as an empty list.
   const viewUnavailable = useViewStore(s => (s.activeViewId ? s.unavailableReason : null));
+  // A view runs on the daemon. Until its rows land, everything the list holds
+  // belongs to the folder behind it, so none of that may be drawn as the view.
+  const viewLoading = useViewStore(s => !!s.activeViewId && s.loading);
+  // What the open view holds, from the daemon: the rows on screen are one page.
+  // Narrowed to one of its folders, it is that folder's count.
+  const viewTotal = useViewStore(s => {
+    if (!s.activeViewId) return undefined;
+    if (s.activeFolderKey) return s.viewFolders?.find(folder => folder.key === s.activeFolderKey)?.count;
+    return s.counts[s.activeViewId];
+  });
   const closeView = useViewStore(s => s.closeView);
+  // "Hide view mail" is a folder's switch: inside a view the view's rows are
+  // the point, and with no views there is nothing for it to hide.
+  const viewCount = useViewStore(s => s.views.length);
+  const activeViewId = useViewStore(s => s.activeViewId);
+  const hideToggleOffered = !activeViewId && viewCount > 0;
+  const hideViewMail = useSettingsStore(s => s.hideViewMail);
   const searchResults = useSearchStore(s => s.searchResults);
   const searchHasAttachments = useSearchStore(s => !!s.searchFilters?.hasAttachments);
   const flagSeq = useUiStore(s => s._flagSeq);
@@ -256,6 +231,10 @@ function EmailListComponent({ stacked = false }) {
   const loadMoreEmails = useMessageListStore(s => s.loadMoreEmails);
   const selectEmail = useSelectionStore(s => s.selectEmail);
   const selectEmailRow = useCallback((key, email, mailbox = email._mailbox, source = email.source) =>
+    selectEmail(key, source, mailbox, null, email), [selectEmail]);
+  // One callback for every row (the row passes its own message): an inline
+  // closure per row is a new prop each render and defeats the rows' React.memo.
+  const openEmailRow = useCallback((key, source, mailbox, email) =>
     selectEmail(key, source, mailbox, null, email), [selectEmail]);
   const selectThread = useSelectionStore(s => s.selectThread);
   const syncSelectedThread = useSelectionStore(s => s.syncSelectedThread);
@@ -289,6 +268,7 @@ function EmailListComponent({ stacked = false }) {
   const saveEmailsLocally = useAccountStore(s => s.saveEmailsLocally);
   const toggleFlagged = useAccountStore(s => s.toggleFlagged);
   const unifiedInbox = useAccountStore(s => s.unifiedInbox);
+  const unifiedGroup = useAccountStore(s => s.unifiedGroup);
   const accountColors = useSettingsStore(s => s.accountColors);
   // Stable actions ref — object identity doesn't change unless actions change (they don't)
   const rowActions = useMemo(() => ({ saveEmailLocally, removeLocalEmail, removeLocalEmails, deleteEmailFromServer, saveEmailsLocally, toggleFlagged }), [saveEmailLocally, removeLocalEmail, removeLocalEmails, deleteEmailFromServer, saveEmailsLocally, toggleFlagged]);
@@ -347,8 +327,8 @@ function EmailListComponent({ stacked = false }) {
       },
     };
   }, [savedGrouping, fieldSchemas, fieldValues, activeAccountId, t]);
-  const explorerContext = useMemo(() => ({ activeAccountId, activeMailbox, viewMode, unifiedInbox, mailboxScope }),
-    [activeAccountId, activeMailbox, viewMode, unifiedInbox, mailboxScope]);
+  const explorerContext = useMemo(() => ({ activeAccountId, activeMailbox, viewMode, unifiedInbox, unifiedGroup, mailboxScope }),
+    [activeAccountId, activeMailbox, viewMode, unifiedInbox, unifiedGroup, mailboxScope]);
   const setEmailListGrouping = useSettingsStore(s => s.setEmailListGrouping);
   const threadMode = useSettingsStore(s => s.threadMode);
   const emailRowHighlight = useSettingsStore(s => s.emailRowHighlight);
@@ -373,9 +353,9 @@ function EmailListComponent({ stacked = false }) {
   const minimizeBulkModal = useMailStore(s => s.minimizeBulkModal);
   const bulkSession = useMailStore(s => s.bulkSession);
   const endBulkSession = useMailStore(s => s.endBulkSession);
-  const [bulkOpProgress, setBulkOpProgress] = useState(null);
+  const { bulkOpProgress, setBulkOpProgress, handleBulkConfirm, handleBulkCancel } = useBulkActions({ formatArchiveBackupDeleteOutcome });
 
-  // A bulk session is bound to the (account, mailbox, viewMode) it was opened
+  // A bulk session is bound to the (account, mailbox, viewMode, unifiedGroup) it was opened
   // against. The modal never unmounts on minimize, so a session for Spam
   // would otherwise sit there picking up Sent's rows once the user navigates
   // away — activateAccount already clears selectedEmailIds on account/mailbox
@@ -384,61 +364,27 @@ function EmailListComponent({ stacked = false }) {
   // just cleared. viewMode is bound too: "All" means a different pool of
   // messages in local-only view than in server view, even for the same
   // mailbox, so toggling it invalidates a session just as surely as
-  // switching folders does.
+  // switching folders does. A different unified group invalidates it too.
   useEffect(() => {
     if (!bulkSession?.active) return;
-    if (bulkSession.accountId !== activeAccountId || bulkSession.mailbox !== activeMailbox || bulkSession.viewMode !== viewMode) {
+    if (bulkSession.accountId !== activeAccountId || bulkSession.mailbox !== activeMailbox || bulkSession.viewMode !== viewMode || (bulkSession.unifiedGroup ?? null) !== (unifiedGroup ?? null)) {
       endBulkSession();
     }
-  }, [bulkSession, activeAccountId, activeMailbox, viewMode, endBulkSession]);
+  }, [bulkSession, activeAccountId, activeMailbox, viewMode, unifiedGroup, endBulkSession]);
 
   // The mirror is scanned from exactly one place. Keying on archivedEmailIds is
-  // what makes that enough: all fourteen paths that load archived state end by
-  // replacing that Set, so account switch, folder switch, archive and unarchive
+  // what makes that enough for archive changes: all fourteen paths that load
+  // archived state replace that Set, so account switch, folder switch, archive and unarchive
   // all land here without threading a call through any of them.
+  // A group switch can change the scanned accounts without replacing the Set.
   useEffect(() => {
     refreshBackedUpUids();
-  }, [activeAccountId, activeMailbox, unifiedInbox, archivedEmailIds, refreshBackedUpUids]);
+  }, [activeAccountId, activeMailbox, unifiedInbox, unifiedGroup, archivedEmailIds, refreshBackedUpUids]);
 
   // Sender-grouped accordion state
   const [senderGroups, setSenderGroups] = useState(null);
   const senderGroupCacheRef = useRef({ fingerprint: null, groups: null });
-  const [expandedSender, setExpandedSender] = useState(null);
-  const [expandedTopics, setExpandedTopics] = useState(new Set());
-  const [expandedEmail, setExpandedEmail] = useState(null);
-  const [focusedRow, setFocusedRow] = useState(null);
-  // Lifted row menu state — only one menu can be active at a time. A row
-  // mounts its quick actions only while hovered or focused; the row whose
-  // menu (or the folder/snooze picker it opened) is up stays mounted through
-  // this, after the pointer has left it.
-  const [activeMenuRowId, setActiveMenuRowId] = useState(null);
-  // Pending delete confirmation lifted out of rows so the modal escapes the
-  // virtualizer's transform stacking context.
-  // { executor, copy: { title, description, confirmLabel } } | null
-  const [pendingDelete, setPendingDelete] = useState(null);
-  const confirmationReturnRef = useRef(null);
-  // Lifted saving state — tracks which rows have active save operations
-  const [savingRowIds, setSavingRowIds] = useState(() => new Set());
-  const startSaving = useCallback((id) => setSavingRowIds(prev => { const next = new Set(prev); next.add(id); return next; }), []);
-  const stopSaving = useCallback((id) => setSavingRowIds(prev => { const next = new Set(prev); next.delete(id); return next; }), []);
-
-  // Rows are React.memo'd, so every prop has to be referentially stable or the
-  // whole render window re-renders on any list state change. These four are the
-  // ones each row used to receive as a freshly-minted closure or object.
-  const openRowMenu = useCallback((id) => setActiveMenuRowId(id), []);
-  // A row closing its own menu must not release another row's.
-  const closeRowMenu = useCallback((id) => setActiveMenuRowId(current => (id === undefined || current === id ? null : current)), []);
-  const handleRowActionStart = useCallback((_event, trigger, entry) => {
-    if (['delete', 'deleteServer', 'deleteEverywhere', 'unarchive'].includes(entry?.action)) {
-      confirmationReturnRef.current = { trigger, row: trigger?.closest?.('.group') };
-    }
-  }, []);
-  // `options` carries `confirmOptional`, which is what lets the
-  // skip-confirmation setting reach this delete — see DeleteConfirmModal.
-  const requestRowDelete = useCallback((executor, copy, options) => {
-    setActiveMenuRowId(null);
-    setPendingDelete({ executor, copy, ...options });
-  }, []);
+  const { activeMenuRowId, setActiveMenuRowId, deleteConfirmation, savingRowIds, setSavingRowIds, startSaving, stopSaving, openRowMenu, closeRowMenu, handleRowActionStart, requestRowDelete } = useRowMenuState();
   const scrollContainerRef = useRef(null);
   // Two-finger trackpad swipes on the chronological list's rows (not the
   // sender grouping, not the explorer). The row is found under the pointer
@@ -460,94 +406,7 @@ function EmailListComponent({ stacked = false }) {
     return () => observer.disconnect();
   }, []);
 
-  const expandedSenderRef = useRef(expandedSender);
-  const expandedTopicsRef = useRef(expandedTopics);
-  const expandedEmailRef = useRef(expandedEmail);
-  const focusedRowRef = useRef(focusedRow);
-  const senderGroupsRef = useRef(senderGroups);
-
-  useEffect(() => { expandedSenderRef.current = expandedSender; }, [expandedSender]);
-  useEffect(() => { expandedTopicsRef.current = expandedTopics; }, [expandedTopics]);
-  useEffect(() => { expandedEmailRef.current = expandedEmail; }, [expandedEmail]);
-  useEffect(() => { focusedRowRef.current = focusedRow; }, [focusedRow]);
-  useEffect(() => { senderGroupsRef.current = senderGroups; }, [senderGroups]);
-
-  useEffect(() => {
-    if (isExplorer || emailListGrouping !== 'sender') return;
-
-    const handleKeyDown = (e) => {
-      if (e.defaultPrevented || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      const groups = senderGroupsRef.current;
-      if (!groups?.length) return;
-
-      if (e.key === 'j' || e.key === 'k') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const items = [];
-        for (const sender of groups) {
-          items.push({ type: 'sender', senderEmail: sender.senderEmail });
-          if (expandedSenderRef.current === sender.senderEmail) {
-            sender.topics.forEach((topic) => {
-              const topicKey = `${sender.senderEmail}-${topic.topicId}`;
-              items.push({ type: 'topic', senderEmail: sender.senderEmail, topicKey });
-              if (expandedTopicsRef.current.has(topicKey)) {
-                topic.emails.forEach(email => {
-                  items.push({ type: 'email', senderEmail: sender.senderEmail, topicKey, emailUid: email.uid });
-                });
-              }
-            });
-          }
-        }
-
-        const current = focusedRowRef.current;
-        const currentIdx = current ? items.findIndex(item =>
-          item.type === current.type &&
-          item.senderEmail === current.senderEmail &&
-          item.topicKey === current.topicKey &&
-          item.emailUid === current.emailUid
-        ) : -1;
-
-        const nextIdx = e.key === 'j'
-          ? Math.min(currentIdx + 1, items.length - 1)
-          : Math.max(currentIdx - 1, 0);
-
-        setFocusedRow(items[nextIdx] || null);
-      }
-
-      if (e.key === 'Enter' && focusedRowRef.current) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const fr = focusedRowRef.current;
-        if (fr.type === 'sender') {
-          setExpandedSender(expandedSenderRef.current === fr.senderEmail ? null : fr.senderEmail);
-          setExpandedTopics(new Set());
-          setExpandedEmail(null);
-        } else if (fr.type === 'topic') {
-          setExpandedTopics(prev => {
-            const next = new Set(prev);
-            if (next.has(fr.topicKey)) next.delete(fr.topicKey);
-            else next.add(fr.topicKey);
-            return next;
-          });
-          setExpandedEmail(null);
-        } else if (fr.type === 'email') {
-          if (expandedEmailRef.current === fr.emailUid) {
-            setExpandedEmail(null);
-          } else {
-            setExpandedEmail(fr.emailUid);
-            const groups = senderGroupsRef.current;
-            const sender = groups.find(s => s.senderEmail === fr.senderEmail);
-            const topic = sender?.topics.find(t => `${fr.senderEmail}-${t.topicId}` === fr.topicKey);
-            const email = topic?.emails.find(e => e.uid === fr.emailUid);
-            if (email) selectEmailRow(rowKey(email, spansMailboxes(useMailStore.getState())), email);
-          }
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isExplorer, emailListGrouping, selectEmailRow]);
+  const { expandedSender, setExpandedSender, expandedTopics, setExpandedTopics, expandedEmail, setExpandedEmail, focusedRow, setFocusedRow } = useSenderAccordion({ senderGroups, isExplorer, emailListGrouping, selectEmailRow });
 
   useEffect(() => {
     setFocusedRow(null);
@@ -577,14 +436,9 @@ function EmailListComponent({ stacked = false }) {
     setExpandedEmail(null);
     setFocusedRow(null);
     setActiveMenuRowId(null);
-    setPendingDelete(null);
+    deleteConfirmation.dismiss();
   }, [activeAccountId, activeMailbox]);
 
-  // Pull-to-refresh
-  const [pullDistance, setPullDistance] = useState(0);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const pullStartY = useRef(null);
-  const isPulling = useRef(false);
 
   // sortedEmails is already combined (server + local-only), flagged (isLocal, isArchived, source),
   // and sorted by updateSortedEmails(). Use directly to avoid redundant 17k-object spread + sort.
@@ -608,25 +462,7 @@ function EmailListComponent({ stacked = false }) {
   // placeholders for good. A skeleton only ever means "still loading".
   const skeletonOn = showSkeleton && loading;
 
-  const dateRange = useMemo(() => getDateRange(displayEmails), [displayEmails]);
-
-  // What share of the loaded window is already on this machine. A claim about
-  // the rows the list is holding, never about the server total — the meter and
-  // the sentence beside it read off the same two numbers, so colour is never
-  // the only carrier. Null (renders nothing) when nothing is loaded.
-  const vaultShare = useMemo(() => {
-    const loaded = sortedEmails.length;
-    if (!loaded) return null;
-    let inVault = 0;
-    for (const e of sortedEmails) if (e.isArchived) inVault++;
-    return { loaded, inVault, pct: Math.round((inVault / loaded) * 100) };
-  }, [sortedEmails]);
-
-  // ponytail: the "loaded" suffix only earns its place while the server still
-  // holds rows this window hasn't paged in — otherwise it invites a scroll that
-  // can never move either number. Vault view is never partial in that sense:
-  // its rows come off disk, while totalEmails keeps counting the server.
-  const windowIsPartial = viewMode !== 'local' && sortedEmails.length < totalEmails;
+  const { dateRange, vaultShare, hidingViewMail, shownTotal, windowIsPartial } = useListHeaderMetrics({ displayEmails, sortedEmails, hideViewMail, activeViewId, searchActive, unifiedInbox, activeMailbox, activeAccountId, mailboxScope, totalEmails, viewMode });
 
   // Count emails with alerts — used in fingerprints to invalidate caches when alerts change
   const alertCount = useMemo(() => {
@@ -637,10 +473,6 @@ function EmailListComponent({ stacked = false }) {
     return count;
   }, [displayEmails]);
 
-  // Deferred threading — buildThreads(17k+) is too slow for synchronous render.
-  // Show flat list instantly, then compute threads in background and re-render.
-  const threadCache = useRef({ fingerprint: '', threads: new Map() });
-  const [deferredThreads, setDeferredThreads] = useState(null); // null = not computed yet
 
   // Threads unfolded in place (expandable mode). Reset with the list, and
   // whenever the mode changes: a folded row must not remember a stale unfold.
@@ -679,38 +511,7 @@ function EmailListComponent({ stacked = false }) {
     [mergedEmails, flagSeq, viewMode, archivedSize, alertCount, activeAccountId, activeMailbox]
   );
 
-  // Compute threads in a deferred callback to avoid blocking render
-  useEffect(() => {
-    // Flat mode still builds threads when the marking mode needs them: they
-    // answer "which rows are siblings", never "which rows group".
-    if (isExplorer || !mergedEmails || searchActive || (threadMode === 'flat' && emailRowHighlight !== 'selection')) {
-      setDeferredThreads(null);
-      return;
-    }
-
-    // Use cached threads if fingerprint matches
-    if (threadCache.current.fingerprint === threadFingerprint) {
-      setDeferredThreads(threadCache.current.threads);
-      syncSelectedThread(threadCache.current.threads);
-      return;
-    }
-
-    // Schedule thread computation after paint — keeps UI responsive
-    // Note: requestIdleCallback is NOT available in WebKit/Safari (Tauri macOS webview)
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (cancelled) return; // Guard against stale callback after view change
-      const threads = buildThreads(mergedEmails);
-      threadCache.current = { fingerprint: threadFingerprint, threads };
-      setDeferredThreads(threads);
-      // The reader's open thread is a snapshot of one of these. This is the
-      // only place the whole pool is threaded, so it is where the snapshot is
-      // re-read — a reply sent from inside a thread reaches the pane here.
-      syncSelectedThread(threads);
-    }, 0);
-
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [isExplorer, mergedEmails, threadFingerprint, searchActive, viewMode, threadMode, emailRowHighlight, syncSelectedThread]);
+  const { threadCache, deferredThreads, setDeferredThreads } = useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread });
 
   // Deferred sender grouping computation
   useEffect(() => {
@@ -726,7 +527,7 @@ function EmailListComponent({ stacked = false }) {
       : displayEmails;
     const fp = `sender-${activeAccountId}-${activeMailbox}-${mergesSent}-${emails.length}-${uidDigest(emails)}-${emails[0]?.uid}-${emails[emails.length - 1]?.uid}-${archivedSize}-${userAddress}-${sentEmails.length}-${alertCount}-${unreadOnly}-${unreadKeep.size}`;
 
-    if (senderGroupCacheRef.current.fingerprint === fp) {
+    if (senderGroupCacheRef.current.fingerprint === fp && senderGroupCacheRef.current.emails === emails) {
       if (senderGroups !== senderGroupCacheRef.current.groups) {
         setSenderGroups(senderGroupCacheRef.current.groups);
       }
@@ -737,150 +538,19 @@ function EmailListComponent({ stacked = false }) {
     const timer = setTimeout(() => {
       if (cancelled) return;
       const groups = groupBySender(emails, userAddress);
-      senderGroupCacheRef.current = { fingerprint: fp, groups };
+      senderGroupCacheRef.current = { fingerprint: fp, emails, groups };
       setSenderGroups(groups);
     }, 0);
 
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isExplorer, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId]);
 
-  // ── Cached display-row builder ──
-  // Separates structural rebuilds (membership/order) from lightweight flag-freshening passes.
-  // Structural rebuild: when thread set or display email UIDs change.
-  // Freshening: when only flags/archived state change, reuse existing rows and update email refs.
-  const displayRowCache = useRef({ deferredThreads: null, rows: [], displayEmails: null });
+  const { displayRowCache, emailKey, threadedDisplay } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder });
 
-  // Account, folder AND uid. `freshen` below swaps a thread's rows for the
-  // list's current copies by this key, and an INBOX thread holds the Sent
-  // copies merged in for context — keyed by uid alone, a reply of yours whose
-  // Sent uid matched an INBOX uid in the same thread was replaced by that
-  // INBOX message, and drawn as it.
-  const emailKey = messageKey;
 
-  const threadedDisplay = useMemo(() => {
-    // `threadMode === 'flat'` explicitly: threads may now exist in flat mode
-    // purely to answer which rows are siblings, and must never regroup the list.
-    const isFlat = searchActive || threadMode === 'flat' || !deferredThreads || deferredThreads.size === 0;
+  const { rowKeyOf, isFreshRow } = useRowAppearance({ threadedDisplay, emailKey });
 
-    const cache = displayRowCache.current;
-
-    if (isFlat) {
-      // Flat list — reuse row array if displayEmails identity hasn't changed
-      if (cache.displayEmails === displayEmails && cache.rows.length === displayEmails.length) {
-        return cache.rows;
-      }
-      // Rebuild — either structural change or flag-only change (new sortedEmails array)
-      const rows = displayEmails.map(email => ({ type: 'email', email }));
-      displayRowCache.current = { deferredThreads: null, rows, displayEmails };
-      return rows;
-    }
-
-    // Threaded path — build lookup for freshening
-    const freshByKey = new Map();
-    for (const e of displayEmails) {
-      freshByKey.set(emailKey(e), e);
-    }
-    const freshen = (e) => freshByKey.get(emailKey(e)) || e;
-
-    // Reuse cached rows only when thread model AND display emails are both unchanged.
-    // deferredThreads is a new Map on every recomputation, so identity check is reliable.
-    if (cache.deferredThreads === deferredThreads && cache.displayEmails === displayEmails
-        && cache.expandedThreads === expandedThreads && cache.threadMode === threadMode
-        && cache.threadSortOrder === threadSortOrder) {
-      return cache.rows;
-    }
-
-    // Structural rebuild — filter, sort, wrap
-    const result = [];
-    for (const thread of deferredThreads.values()) {
-      if (thread.emails.some(e => freshByKey.has(emailKey(e)))) {
-        result.push(thread);
-      }
-    }
-    result.sort((a, b) => b.lastDate - a.lastDate);
-
-    const rows = [];
-    const unfold = threadMode === 'expandable';
-    for (const thread of result) {
-      if (thread.messageCount === 1) {
-        rows.push({ type: 'email', email: freshen(thread.emails[0]) });
-      } else {
-        thread.emails = thread.emails.map(freshen);
-        thread.lastEmail = freshen(thread.lastEmail) || thread.emails[thread.emails.length - 1];
-        rows.push({ type: 'thread', thread });
-        if (unfold && expandedThreads.has(thread.threadId)) {
-          // The whole conversation, the Sent copies an INBOX list merges in
-          // included: a reply you wrote is part of what you unfold. Each row
-          // carries its own folder (`_mailbox`), so opening one opens the
-          // right message and ticking one keys by folder (selectionKey). The
-          // thread row's own checkbox and menu still act on threadRowMembers.
-          const ordered = threadSortOrder === 'newest-first' ? [...thread.emails].reverse() : thread.emails;
-          for (const email of ordered) rows.push({ type: 'thread-member', email, threadId: thread.threadId });
-        }
-      }
-    }
-
-    displayRowCache.current = { deferredThreads, rows, displayEmails, expandedThreads, threadMode, threadSortOrder };
-    return rows;
-  }, [displayEmails, searchActive, deferredThreads, emailKey, expandedThreads, threadMode, threadSortOrder]);
-
-  // Rows that joined the list since the last paint fade in: a batch landing
-  // while All Inboxes fills, new mail, the first rows after a skeleton. A list
-  // replaced wholesale (a folder switch with rows on both sides) does not
-  // animate, nor does the first paint. A row stays marked for the length of
-  // its animation, whatever re-derives meanwhile (threads land right after the
-  // flat pass), so the fade is never cut short. Keys are committed after
-  // render so a StrictMode double render cannot swallow them.
-  // A thread row goes by its newest message, the row that stood for it in the
-  // flat pass before the threads were built, so threading does not fade it.
-  const rowKeyOf = useCallback(r => emailKey(r.type === 'thread' ? r.thread.lastEmail : r.email), [emailKey]);
-  const committedRowKeys = useRef(null);
-  const appearedAt = useRef(new Map());
-  useMemo(() => {
-    const prev = committedRowKeys.current;
-    const now = performance.now();
-    for (const [k, t] of appearedAt.current) if (now - t > ROW_APPEAR_MS) appearedAt.current.delete(k);
-    if (!prev) return;
-    const fresh = [];
-    let overlap = prev.size === 0;
-    for (const r of threadedDisplay) {
-      const k = rowKeyOf(r);
-      if (prev.has(k)) overlap = true;
-      else fresh.push(k);
-    }
-    if (overlap) for (const k of fresh) if (!appearedAt.current.has(k)) appearedAt.current.set(k, now);
-  }, [threadedDisplay, rowKeyOf]);
-  useEffect(() => { committedRowKeys.current = new Set(threadedDisplay.map(rowKeyOf)); }, [threadedDisplay, rowKeyOf]);
-  const isFreshRow = (item) => {
-    const t = appearedAt.current.get(rowKeyOf(item));
-    return t !== undefined && performance.now() - t < ROW_APPEAR_MS;
-  };
-
-  // Through the helper: a uid is unique only inside one mailbox of one account,
-  // and a key built here by hand is a key the store cannot read back.
-  // Stable: it reads the store at call time, and the explorer's Unread cut
-  // memoizes on it.
-  const selKey = useCallback((email) => selectionKey(email, useMailStore.getState()), []);
-
-  // Checkbox ticks. Shift held ticks every row between the last box ticked
-  // (or, before any, the open message) and this one. Refs keep the callbacks
-  // stable: the rows are memoized.
-  const rowsRef = useRef(threadedDisplay);
-  rowsRef.current = threadedDisplay;
-  const selectionAnchorRef = useRef(null);
-  const checkRows = useCallback((emails, selected, shiftKey) => {
-    const target = selKey(emails[0]);
-    const anchor = selectionAnchorRef.current ?? useMailStore.getState().selectedEmailId;
-    const range = shiftKey && anchor ? emailsInRowRange(rowsRef.current, anchor, target, selKey) : null;
-    setEmailsSelected(range || emails, range ? true : selected);
-    selectionAnchorRef.current = target;
-  }, [selKey, setEmailsSelected]);
-  const checkEmailRow = useCallback((uid, accountId, mailbox, shiftKey) => {
-    const email = { uid, _accountId: accountId || undefined, _mailbox: mailbox || undefined };
-    checkRows([email], !useMailStore.getState().selectedEmailIds.has(selKey(email)), shiftKey);
-  }, [checkRows, selKey]);
-  useEffect(() => { if (selectedEmailIds.size === 0) selectionAnchorRef.current = null; }, [selectedEmailIds]);
-  useEffect(() => { selectionAnchorRef.current = null; }, [activeAccountId, activeMailbox]);
+  const { selKey, checkRows, checkEmailRow } = useRowSelection({ threadedDisplay, setEmailsSelected, selectedEmailIds, activeAccountId, activeMailbox });
 
   // The rest of the open message's conversation, as selection keys. A merged
   // Sent copy shares its uid with an INBOX message, so the set is keyed the way
@@ -901,7 +571,7 @@ function EmailListComponent({ stacked = false }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emailRowHighlight, selectedEmailId, deferredThreads]);
 
-  const allSelected = displayEmails.length > 0 && selectedEmailIds.size === displayEmails.length;
+  const { allSelected, selectAllShown } = useSelectAll({ displayEmails, selectedEmailIds, activeViewId, selKey, setEmailsSelected });
 
   const rowCount = threadedDisplay.length;
 
@@ -943,23 +613,7 @@ function EmailListComponent({ stacked = false }) {
     return null;
   }, [senderGroups, emailListGrouping, selectedEmailId]);
 
-  const SENDER_ROW_HEIGHT = 56;
-  const TOPIC_ROW_HEIGHT = 52;
-  const SENDER_EMAIL_ROW_HEIGHT = 44;
-  const EMAIL_BODY_HEIGHT = 120;
-
-  // Identity-based key functions — stable keys prevent row shell churn during re-renders
-  const getSenderItemKey = useCallback((index) => {
-    const item = senderFlatItems[index];
-    if (!item) return index;
-    switch (item.type) {
-      case 'sender': return `s-${item.sender.senderEmail}`;
-      case 'topic': return `t-${item.topicKey}`;
-      case 'sender-email': return `e-${item.email._accountId || ''}:${item.email.uid}`;
-      case 'email-body': return `b-${item.email._accountId || ''}:${item.email.uid}`;
-      default: return index;
-    }
-  }, [senderFlatItems]);
+  const { senderVirtualizer } = useSenderVirtualizer({ senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping });
 
   const getChronoItemKey = useCallback((index) => {
     const item = threadedDisplay[index];
@@ -970,24 +624,6 @@ function EmailListComponent({ stacked = false }) {
     return `em-${item.email._accountId || ''}:${item.email.uid}`;
   }, [threadedDisplay]);
 
-  const senderVirtualizer = useVirtualizer({
-    count: senderFlatItems.length,
-    getScrollElement: () => scrollContainerRef.current,
-    estimateSize: (index) => {
-      const item = senderFlatItems[index];
-      if (!item) return SENDER_ROW_HEIGHT;
-      switch (item.type) {
-        case 'sender': return SENDER_ROW_HEIGHT;
-        case 'topic': return TOPIC_ROW_HEIGHT;
-        case 'sender-email': return SENDER_EMAIL_ROW_HEIGHT;
-        case 'email-body': return EMAIL_BODY_HEIGHT;
-        default: return SENDER_ROW_HEIGHT;
-      }
-    },
-    getItemKey: getSenderItemKey,
-    overscan: 5,
-    enabled: !isExplorer && emailListGrouping === 'sender',
-  });
 
   // Date scrubber (list mode only): a header band on each month's first row.
   // Heights change, indices do not — rows stay 1:1 with threadedDisplay.
@@ -1030,230 +666,54 @@ function EmailListComponent({ stacked = false }) {
     histogramEligible: windowIsPartial && !unifiedInbox && activeMailbox !== 'UNIFIED' && !searchActive && !unreadOnly,
   });
 
-  // Diagnostic: trace loading spinner condition
-  useEffect(() => {
-    if (loading && rowCount === 0) {
-      const state = useMailStore.getState();
-      console.log('[EmailList] SPINNER VISIBLE — loading=%s, rowCount=%d, emails=%d, sortedEmails=%d, viewMode=%s, activeMailbox=%s',
-        loading, rowCount, state.emails.length, state.sortedEmails.length, state.viewMode, state.activeMailbox);
-    }
-  }, [loading, rowCount]);
+  useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
 
-  // Reset scroll position when switching mailbox, account, or view mode
-  useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
-    }
-  }, [activeMailbox, activeAccountId, viewMode]);
+  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
 
-  // Auto-load more emails when approaching the end of the loaded list
-  useEffect(() => {
-    if (isExplorer || searchActive || loadingMore || !hasMoreEmails || viewMode === 'local') return;
-    const items = virtualizer.getVirtualItems();
-    const lastVisible = items[items.length - 1];
-    if (lastVisible && lastVisible.index >= threadedDisplay.length - 20) {
-      const timer = setTimeout(() => { loadMoreEmails(); }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [isExplorer, virtualizer, threadedDisplay.length, hasMoreEmails, loadingMore, searchActive, viewMode, loadMoreEmails]);
-
-  // Tracker verdicts for rows nobody has opened. The scan needs a body and the
-  // header cache has none, so the glyph used to appear only on messages that
-  // had been read — invisible on a list of a thousand tracked newsletters.
-  // Bodies already in the vault answer for free; this reads only what is on
-  // screen, and only once per message.
-  useEffect(() => {
-    if (isExplorer) return;
-    const container = scrollContainerRef.current;
-    let timer = null;
-    const run = () => {
-      const headers = [];
-      for (const item of virtualizer.getVirtualItems()) {
-        const row = threadedDisplay[item.index];
-        if (!row) continue;
-        if (row.type === 'thread') headers.push(...row.thread.emails);
-        else if (row.email) headers.push(row.email);
-      }
-      backfillTrackerVerdicts(headers);
-    };
-    // Settle, then read. Mid-fling the visible window is a different set every
-    // frame, and each one would cost a vault read per row.
-    const arm = () => { clearTimeout(timer); timer = setTimeout(run, 400); };
-    arm();
-    container?.addEventListener('scroll', arm, { passive: true });
-    return () => { clearTimeout(timer); container?.removeEventListener('scroll', arm); };
-  }, [isExplorer, virtualizer, threadedDisplay]);
-
-  // Idle memory trim — after scrolling settles, check pressure and trim if needed
-  const scrollIdleTimerRef = useRef(null);
-  useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    const handleScroll = () => {
-      // Re-arm pagination from the real scroll position. The auto-load effect
-      // above cannot fire on scroll — the virtualizer instance is referentially
-      // stable, so that effect's deps only change when the DATA changes. It
-      // keeps a running load chain going but can never restart a dead one,
-      // which left the list permanently stuck when the chain died silently
-      // (offline blip, aborted probe). loadMoreEmails self-guards against
-      // double-entry via `loadingMore`.
-      if (currentListView() !== 'explorer'
-        && container.scrollTop + container.clientHeight >= container.scrollHeight - 20 * ROW_HEIGHT_DEFAULT) {
-        const { hasMoreEmails, loadingMore, viewMode, loadMoreEmails } = useMailStore.getState();
-        if (hasMoreEmails && !loadingMore && viewMode !== 'local' && !useSearchStore.getState().searchActive) {
-          loadMoreEmails();
-        }
-      }
-      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
-      scrollIdleTimerRef.current = setTimeout(() => {
-        if (!shouldPrefetch()) {
-          const { evictPrefetchEntries } = useMailStore.getState();
-          if (evictPrefetchEntries) evictPrefetchEntries();
-        }
-      }, 1500);
-    };
-    container.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      container.removeEventListener('scroll', handleScroll);
-      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
-    };
-  }, []);
-
-  // Pull-to-refresh handlers
-  const PULL_THRESHOLD = 80;
-
-  const handleTouchStart = useCallback((e) => {
-    if (scrollContainerRef.current?.scrollTop === 0 && !isRefreshing) {
-      pullStartY.current = e.touches[0].clientY;
-      isPulling.current = true;
-    }
-  }, [isRefreshing]);
-
-  const handleTouchMove = useCallback((e) => {
-    if (!isPulling.current || pullStartY.current === null) return;
-    const y = e.touches[0].clientY;
-    const distance = Math.max(0, (y - pullStartY.current) * 0.5);
-    if (distance > 0 && scrollContainerRef.current?.scrollTop === 0) {
-      setPullDistance(Math.min(distance, PULL_THRESHOLD * 1.5));
-    }
-  }, []);
-
-  const handleTouchEnd = useCallback(async () => {
-    if (!isPulling.current) return;
-    isPulling.current = false;
-    pullStartY.current = null;
-
-    if (pullDistance >= PULL_THRESHOLD) {
-      setIsRefreshing(true);
-      setPullDistance(PULL_THRESHOLD * 0.6);
-      try {
-        await useMailStore.getState().refreshCurrentView();
-      } finally {
-        setIsRefreshing(false);
-        setPullDistance(0);
-      }
-    } else {
-      setPullDistance(0);
-    }
-  }, [pullDistance]);
-
-  const handleBulkConfirm = async ({ action, uids }) => {
-    const { activeAccountId, accounts, activeMailbox } = useMailStore.getState();
-    let account = accounts.find(a => a.id === activeAccountId);
-    if (!account) return;
-
-    // The run consumes the selection; the session is done either way.
-    useMailStore.getState().endBulkSession();
-
-    // Handle unarchive separately — not a bulk operation manager action
-    if (action === 'unarchive') {
-      const state = useMailStore.getState();
-      const { removeLocalEmails, archivedEmailIds } = state;
-      // Only archived messages have anything to remove, read by the selection
-      // bar's rule: a key's own row, or the open folder's uids for a bare
-      // key. One call for the run: one vault delete and one re-read per
-      // (account, mailbox).
-      const rows = loadedRows(state, useSearchStore.getState().searchResults);
-      const targets = archivedSelectionKeys(uids, rows, archivedEmailIds, state);
-      try { if (targets.length) await removeLocalEmails(targets); } catch (e) { console.error('Failed to unarchive the selection:', e); }
-      useMailStore.getState().updateSortedEmails();
-      return;
-    }
-
-    try {
-      // The selection's keys can name any account and folder; a bare uid
-      // names the open folder's message only where the view is one folder.
-      await bulkOperationManager.start({
-        type: action,
-        accountId: activeAccountId,
-        account,
-        accounts,
-        localFolders: useMailStore.getState().localFolders,
-        mailbox: activeMailbox,
-        spans: spansMailboxes(useMailStore.getState()),
-        uids,
-        onProgress: (op) => setBulkOpProgress({ ...op }),
-      });
-
-      if (bulkOperationManager.operation?.status === 'complete') {
-        await useMailStore.getState().loadEmails();
-      }
-
-      // Only delete_everywhere and archive_backup_delete populate `result`
-      // (BulkOperationManager.js) — null for every other action type, so this is a
-      // no-op for them. The two shapes differ, so each has its own formatter.
-      const opResult = bulkOperationManager.operation?.result;
-      const skipped = bulkOperationManager.operation?.skipped || 0;
-      const skippedLocal = bulkOperationManager.operation?.skippedLocal || 0;
-      // What the manager refused (no one folder to run it in, or a folder no
-      // server holds) is said, not dropped.
-      const outcomeMessage = [
-        action === 'archive_backup_delete' ? formatArchiveBackupDeleteOutcome(opResult) : formatPurgeEverywhereOutcome(opResult),
-        skipped > 0 ? t('bulk.result.skippedNoFolder', { count: skipped }) : null,
-        skippedLocal > 0 ? t('bulk.result.skippedLocalFolder', { count: skippedLocal }) : null,
-      ].filter(Boolean).join(' ') || null;
-      if (outcomeMessage) {
-        // Reuses the store's `error` field, the one feedback channel already
-        // wired to a Toast at the app root (App.jsx renders it off `error`/
-        // `errorType`/`errorTypeFor`/`clearError`). `failed`/`queuedBackup`/
-        // `needsResync` are caveats on a run that otherwise succeeded, not a
-        // hard failure — `errorType: 'warning'` gets the warning-styled, 8s
-        // Toast per docs/modal-standards.md instead of the default
-        // error-red one. `errorTypeFor` must be set to this exact message:
-        // App.jsx only trusts `errorType` when the two still match, which is
-        // what stops this warning from tinting an unrelated later error.
-        useMailStore.setState({ error: outcomeMessage, errorType: 'warning', errorTypeFor: outcomeMessage });
-      }
-    } catch (err) {
-      console.error('[EmailList] Bulk operation failed:', err);
-    }
-  };
-
-  const handleBulkCancel = async () => {
-    await bulkOperationManager.cancel();
-    setBulkOpProgress(null);
-  };
 
   const mailboxTitle = activeView ? viewLabel(activeView, t)
     : searchActive ? t('list.searchResults')
-    : activeMailbox === 'UNIFIED' ? t('sidebar.allInboxes')
+    : activeMailbox === 'UNIFIED' ? (unifiedGroup || t('sidebar.allInboxes'))
       : activeMailbox === 'INBOX' ? t('sidebar.inbox')
         : decodeImapUtf7(activeMailbox.includes('.') ? activeMailbox.split('.').pop() : activeMailbox.includes('/') ? activeMailbox.split('/').pop() : activeMailbox);
-  const mailboxSummary = formatListCount({ shown: displayEmails.length, loaded: sortedEmails.length, total: totalEmails, unreadOnly });
+  const mailboxSummary = viewLoading ? ''
+    // A view's rows are its own: the folder behind it has no say in the count.
+    : activeView && searchActive ? formatListCount({ shown: displayEmails.length, loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })
+      : formatListCount({
+        shown: displayEmails.length, loaded: sortedEmails.length, unreadOnly,
+        // Never fewer than the rows on screen: the daemon's count and the
+        // server's total are read at different moments.
+        total: hidingViewMail ? Math.max(displayEmails.length, shownTotal) : totalEmails,
+      });
   const mailboxScopeLabel = mailboxScope && t('list.acrossFolders', { count: mailboxScope.paths.length });
   const vaultShareLabel = vaultShare && t(windowIsPartial ? 'list.vaultShareLoaded' : 'list.vaultShare', {
     inVault: formatCount(vaultShare.inVault), loaded: formatCount(vaultShare.loaded),
   });
+
+  // Placeholders while a folder switch or a view is still loading.
+  const skeletonRows = (
+    <div data-testid="email-list-skeleton" className="flex flex-col">
+      {Array.from({ length: 12 }, (_, i) => (
+        <div key={i} style={{ height: ROW_HEIGHT }} className="flex items-center gap-3 px-4 border-b border-mail-border animate-pulse">
+          <div className="w-4 h-4 rounded bg-mail-border/50" />
+          <div className="w-4 h-4 rounded bg-mail-border/30" />
+          <div className="w-32 h-3.5 rounded bg-mail-border/40" />
+          <div className="flex-1 h-3.5 rounded bg-mail-border/30" />
+          <div className="w-16 h-3 rounded bg-mail-border/20" />
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
       <div data-tauri-drag-region data-testid="email-list-header" className="mail-list-header">
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
-            <h2 data-testid="mailbox-title" className="text-lg font-semibold text-mail-text truncate" title={mailboxTitle}>
-              {mailboxTitle}
+            <h2 data-testid="mailbox-title" className="text-lg font-semibold text-mail-text truncate" title={unifiedGroup && activeMailbox === 'UNIFIED' ? pa(mailboxTitle, 'name') : mailboxTitle}>
+              {unifiedGroup && activeMailbox === 'UNIFIED' ? <Private kind="name">{mailboxTitle}</Private> : mailboxTitle}
             </h2>
-            <MailboxHeaderSummary summary={mailboxSummary} scope={mailboxScopeLabel} dateRange={dateRange} searchActive={searchActive} />
+            <MailboxHeaderSummary summary={mailboxSummary} scope={mailboxScopeLabel} dateRange={dateRange} searchActive={searchActive || viewLoading} />
           </div>
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
@@ -1271,7 +731,7 @@ function EmailListComponent({ stacked = false }) {
             <Search size={16} /><span>{t('workspace.search')}</span>
           </button>
         </div>
-        <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive} />
+        <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
       </div>
       <div className="mail-list-toolbar" role="toolbar" aria-label={t('workspace.listControls')}>
         {/* Searching has already narrowed the list to the hits, so "select
@@ -1282,7 +742,7 @@ function EmailListComponent({ stacked = false }) {
           title={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
           aria-label={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
           onClick={() => allSelected ? clearSelection()
-            : searchActive ? setEmailsSelected(displayEmails, true)
+            : searchActive ? selectAllShown()
             : openBulkModal()}>
           {allSelected ? <CheckSquare size={18} className="text-mail-accent-text" /> : <Square size={18} />}
         </Button>
@@ -1308,6 +768,10 @@ function EmailListComponent({ stacked = false }) {
           data-testid="timeline-toggle" className={`mail-toolbar-button ${timelineVisible ? 'is-active' : ''}`}
           aria-pressed={timelineVisible} title={t('list.timelineToggle')}
           onClick={toggleTimelineVisible}><Clock3 size={14} /><span className="mail-toolbar-label">{t('list.timeline')}</span></button>}
+        {/* Every mode: the hide filters the folder's rows, which the explorer
+            draws too. Icon-only at every width, like Reset: its words are its
+            name and tooltip, so the labelled toolbar never has to fit them. */}
+        {hideToggleOffered && <HideViewMailButton />}
         {/* The switch is pinned to the right edge and always last: the controls
             before it come and go with the mode, and it must not move under the
             pointer when they do. */}
@@ -1349,6 +813,8 @@ function EmailListComponent({ stacked = false }) {
       <div className="relative flex-1 min-h-0 flex flex-col">
       {/* Due follow-up reminders sit above the list, never in it. */}
       <FollowUpPinnedRows hidden={searchActive} />
+      {/* So do MailVault's own notes about Premium. */}
+      <LifecyclePinnedRows hidden={searchActive} />
       <div
         ref={scrollContainerRef}
         onTouchStart={handleTouchStart}
@@ -1374,10 +840,12 @@ function EmailListComponent({ stacked = false }) {
         )}
         {activeView && viewUnavailable ? (
           <ViewUnavailableState reason={viewUnavailable} />
+        ) : viewLoading ? (
+          skeletonRows
         ) : isExplorer ? (
           <ExplorerView emails={searchActive ? searchResults : sortedEmails}
             conversationEmails={mergedEmails || (searchActive ? searchResults : sortedEmails)}
-            context={explorerContext} rootLabel={searchActive ? t('list.searchResults') : activeMailbox === 'UNIFIED' ? t('sidebar.allInboxes') : activeMailbox === 'INBOX' ? t('sidebar.inbox') : decodeImapUtf7(activeMailbox)}
+            context={explorerContext} rootLabel={searchActive ? t('list.searchResults') : activeMailbox === 'UNIFIED' ? (unifiedGroup ? pa(unifiedGroup, 'name') : t('sidebar.allInboxes')) : activeMailbox === 'INBOX' ? t('sidebar.inbox') : decodeImapUtf7(activeMailbox)}
             unreadOnly={unreadOnly} selectedEmailId={selectedEmailId} unreadKeep={unreadKeep}
             selectedEmailIds={selectedEmailIds} getSelectionKey={selKey}
             onSetSelection={setEmailsSelected} onOpenThread={selectThread} rowHeight={ROW_HEIGHT}
@@ -1403,18 +871,7 @@ function EmailListComponent({ stacked = false }) {
                 derivedFrom={searchActive ? searchResults : sortedEmails} />;
             }} />
         ) : (loading && rowCount === 0) || skeletonOn ? (
-          /* Skeleton rows — lightweight placeholders during transitions */
-          <div className="flex flex-col">
-            {Array.from({ length: 12 }, (_, i) => (
-              <div key={i} style={{ height: ROW_HEIGHT }} className="flex items-center gap-3 px-4 border-b border-mail-border animate-pulse">
-                <div className="w-4 h-4 rounded bg-mail-border/50" />
-                <div className="w-4 h-4 rounded bg-mail-border/30" />
-                <div className="w-32 h-3.5 rounded bg-mail-border/40" />
-                <div className="flex-1 h-3.5 rounded bg-mail-border/30" />
-                <div className="w-16 h-3 rounded bg-mail-border/20" />
-              </div>
-            ))}
-          </div>
+          skeletonRows
         ) : rowCount === 0 ? (
           <div
             data-testid="email-list-empty-state"
@@ -1640,7 +1097,7 @@ function EmailListComponent({ stacked = false }) {
                           // stamped `_mailbox` is the answer.
                           const mailbox = item.email._mailbox
                             || (item.email._fromSentFolder ? getSentMailboxPath(item.email._accountId || item.email._srcAccountId) : null);
-                          selectEmailRow(rowKey(item.email, spansMailboxes(useMailStore.getState())), item.email, mailbox);
+                          selectEmailRow(selectionKey(item.email, useMailStore.getState()), item.email, mailbox);
                           if (layoutMode !== 'three-column') {
                             setExpandedEmail(expandedEmail === selKey(item.email) ? null : selKey(item.email));
                           }
@@ -1718,18 +1175,21 @@ function EmailListComponent({ stacked = false }) {
         ) : (
           /* Virtualized chronological scroll rendering */
           /*
-            `derivedFrom` below is read by no row. It exists so React.memo can
-            see a change it structurally cannot: deriveDisplayRows writes
-            isLocal/isArchived/source onto the store's OWN email objects in place
-            (messageListSlice.js — copying every row on every derivation is what
-            this list cannot afford), so archiving a message, restoring it, or
+            `stamp` below is read by no row. It exists so React.memo can see a
+            change it structurally cannot: deriveDisplayRows writes
+            isLocal/isArchived/source onto the store's OWN email objects in
+            place (messageListSlice.js — copying every row on every derivation
+            is what this list cannot afford), and the verdict scans write the
+            alert marks the same way, so archiving a message, restoring it, or
             proving it gone from the server never changes a row's `email`
             identity. Every other row prop is referentially stable, so the memo
             bails and the row paints its mount-time state forever. A comparator
             cannot save this — with one shared object, prev.email.isArchived and
-            next.email.isArchived are the same read. `displayEmails` IS replaced
-            on every re-derivation, which makes its identity the honest stamp,
-            and covers any field the derivation starts mutating later.
+            next.email.isArchived are the same read. rowStamp reads exactly
+            those fields off the row's own message(s): it moves when this row's
+            paint moved, and for no other row. (It used to be the whole
+            `displayEmails` array, replaced on every derivation — which
+            repainted every visible row for any change to any one message.)
           */
           <div key={`${activeAccountId}-${viewMode}`} style={{ height: virtualizer.getTotalSize() + 'px', position: 'relative' }}>
             {virtualizer.getVirtualItems().map((vr) => {
@@ -1778,7 +1238,8 @@ function EmailListComponent({ stacked = false }) {
                       isSaving={savingRowIds.has(rowId)}
                       onStartSaving={startSaving}
                       onStopSaving={stopSaving}
-                      derivedFrom={displayEmails}
+                      stamp={rowStamp(item.thread)}
+                      rowEmails={item.thread.emails}
                       expandable={threadMode === 'expandable'}
                       expanded={expandedThreads.has(item.thread.threadId)}
                       onToggleExpand={toggleThreadExpanded}
@@ -1810,7 +1271,7 @@ function EmailListComponent({ stacked = false }) {
                     isSelected={selectedEmailId === selKey(item.email)}
                     isRelated={relatedKeys.has(selKey(item.email))}
                     isChecked={selectedEmailIds.has(selKey(item.email))}
-                    onSelect={(key, source, mailbox) => selectEmailRow(key, item.email, mailbox, source)}
+                    onSelect={openEmailRow}
                     onToggleSelection={checkEmailRow}
                     style={rowStyle}
                     actions={rowActions}
@@ -1824,7 +1285,7 @@ function EmailListComponent({ stacked = false }) {
                     isSaving={savingRowIds.has(item.email.uid)}
                     onStartSaving={startSaving}
                     onStopSaving={stopSaving}
-                    derivedFrom={displayEmails}
+                    stamp={rowStamp(item.email)}
                     // The thread rows' disclosure column, reserved on every
                     // row of an unfolding list so the text lines up.
                     threadSlot={threadMode === 'expandable' && !searchActive}
@@ -1835,7 +1296,7 @@ function EmailListComponent({ stacked = false }) {
           </div>
         )}
       </div>
-      {showScrubber && !skeletonOn && (
+      {showScrubber && !skeletonOn && !viewLoading && (
         <DateScrubber scrollRef={scrollContainerRef} virtualizer={virtualizer} buckets={monthList}
           segments={scrubber.segments} onJump={scrubber.jump} loading={scrubber.jumping} headerActions={headerActions} />
       )}
@@ -1869,10 +1330,7 @@ function EmailListComponent({ stacked = false }) {
         onCancel={handleBulkCancel}
         onDismiss={() => setBulkOpProgress(null)}
       />
-      <DeleteConfirmModal pending={pendingDelete} onClose={() => {
-        setPendingDelete(null);
-        requestAnimationFrame(() => confirmationReturnTarget(confirmationReturnRef.current)?.focus?.());
-      }} />
+      <DeleteConfirmModal {...deleteConfirmation.modalProps} />
     </div>
   );
 }

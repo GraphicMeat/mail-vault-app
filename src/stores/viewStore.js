@@ -4,24 +4,17 @@ import { useMailStore } from './mailStore';
 import { useSearchStore } from './searchStore.js';
 import { useFieldStore } from './fieldStore';
 import { useSettingsStore } from './settingsStore';
+import { useViewHideStore } from './viewHideStore';
 import { ownAddresses } from '../utils/ownAddresses';
 import { getAccountCacheMailboxes } from '../services/cacheManager';
-import { flattenMailboxes, resolveEmailLocation } from './slices/unifiedHelpers.js';
+import { flattenMailboxes, resolveEmailLocation, rowIdentity, selectionKey, emailKey } from './slices/unifiedHelpers.js';
 import { parseSearchQuery } from '../utils/searchQuery';
+import { normalizeSender } from '../utils/senderRules';
+import { appendTerms, parseGroups, serializeGroups } from '../utils/queryGroups';
 import { runAttachmentExport, startExportJob, viewExportKey } from '../services/attachmentExport';
 
-/// What a view is called. A starter carries no name in the database — storing
-/// "Needs reply" there would pin one language into the store — so it is
-/// translated by its builtin id, unless the person renamed it.
-export function viewLabel(view, translate) {
-  if (view?.name) return view.name;
-  // The caller hands its own translator in: this module imports none, and the
-  // parameter is named in full because the translator-in-scope scanner reads
-  // comments too and a one-letter call written anywhere here looks to it like
-  // a missing import.
-  if (view?.builtin) return translate(`views.builtin.${view.builtin}`);
-  return '';
-}
+// What a view is called (a starter by its builtin id): shared with the phone.
+export { viewLabel } from '../utils/viewLabel.js';
 
 /// The part of a view's saved definition its layout comes from. A layout
 /// change made against a different one is stale: an edit in Settings must not
@@ -64,16 +57,28 @@ export function currentListView() {
   return view ? effectiveViewConfig(view, settings).listView : settings.emailListView;
 }
 
-/// How many views a free account may keep. The starters count: they are
-/// ordinary rows a person can delete, so a free account that wants a view of
-/// its own makes room by dropping one it never opens.
-export const MAX_FREE_VIEWS = 3;
+// How many views a free account may keep, and whether there is room for one more: shared with
+// the phone (utils/viewLimit.js).
+import { viewLimitReached } from '../utils/viewLimit.js';
+export { MAX_FREE_VIEWS, viewLimitReached } from '../utils/viewLimit.js';
 
-/// Is there room for one more view? The only place the cap is decided — both
-/// doors that make a view (the + in Settings, "save this search") ask here,
-/// and hiding a button is never the guard.
-export function viewLimitReached(views, premium) {
-  return !premium && (views?.length || 0) >= MAX_FREE_VIEWS;
+/// Does the view search for no words at all? Adding words to such a view
+/// narrows it from "everything its filters find" to those words, so the
+/// builder warns first. Read through the parser: a saved `|| &&` is no words.
+export function viewQueryIsEmpty(view) {
+  return !serializeGroups(parseGroups(view?.def?.query || ''));
+}
+
+const normalizedSenders = list => [...new Set((list || []).map(normalizeSender).filter(Boolean))];
+
+/// What the index calls a message (`MSG_KEY_SQL`): its Message-ID without the
+/// brackets, else its folder and uid. Null for a row that names no folder, so
+/// a view is never told to drop a key that no message holds.
+export function viewMessageKey(email) {
+  const id = String(email?.messageId ?? '').replace(/^[<>\s]+|[<>\s]+$/g, '');
+  if (id) return id;
+  const folder = email?.vaultDir || null;
+  return folder && email?.uid != null ? `u:${folder}:${email.uid}` : null;
 }
 
 /// The folders of one account, and which of them are its bin, junk and
@@ -117,12 +122,24 @@ let runGeneration = 0;
 /// The editor's preview runs its own generation: a keystroke in Settings must
 /// not cancel the view somebody has open on the mail screen.
 let previewGeneration = 0;
+/// The count on its way, and the one queued behind it (`refreshCounts`).
+let countsInFlight = null;
+let countsNext = null;
+/// The membership ask on its way, and the one queued behind it
+/// (`refreshHiddenMembers`).
+let hiddenInFlight = null;
+let hiddenNext = null;
+/// Bumped whenever the view on screen changes: a folder list that lands for
+/// the view before it is dropped.
+let foldersGeneration = 0;
 
 export const useViewStore = create((set, get) => ({
   views: [],
   /// View id → how many messages it holds, straight from the daemon. Never
   /// counted from the rows on screen: those are one page of one view.
   counts: {},
+  /// The hide picker's last known numbers (`loadPickerMembers`), or null.
+  pickerMembers: null,
   activeViewId: null,
   /// The sidebar's + asked for a new view; the Views settings page consumes
   /// this once on open. A prop cannot cross that gap — Settings is a window of
@@ -132,6 +149,43 @@ export const useViewStore = create((set, get) => ({
   /// "off"), or null. An empty list is a different statement.
   unavailableReason: null,
   loading: false,
+  /// The folders the open view finds mail in (`views.folders`), for the
+  /// sidebar under its row: `[{ key, role?, name, count, targets }]`. Always
+  /// the whole view's, and never a folder it finds nothing in.
+  viewFolders: [],
+  /// The one of them the view is narrowed to, or null for all of it.
+  activeFolderKey: null,
+
+  /// Asks which folders the open view finds mail in. A folder that emptied
+  /// drops out, and when it was the one on screen the whole view comes back.
+  refreshFolders: async () => {
+    const id = get().activeViewId;
+    if (!id) return;
+    const mine = foldersGeneration;
+    let reply;
+    try {
+      reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload() });
+    } catch {
+      return;
+    }
+    if (mine !== foldersGeneration || get().activeViewId !== id || !reply?.available) return;
+    const folders = (reply.folders || []).filter(folder => folder?.key && folder.count > 0);
+    set({ viewFolders: folders });
+    if (get().rerunUnanswered()) return;
+    const open = get().activeFolderKey;
+    if (open && !folders.some(folder => folder.key === open)) await get().openView(id, { folder: null });
+  },
+
+  /// The index just answered (counts, folders), so a view on screen it could
+  /// not answer before is run again: opened before the index after a
+  /// relaunch, the badges came back and the list stayed on "cannot be shown".
+  /// True when it asked. Not for `off`, which the index answering never ends.
+  rerunUnanswered: () => {
+    const { activeViewId, unavailableReason, loading } = get();
+    if (!activeViewId || !unavailableReason || unavailableReason === 'off' || loading) return false;
+    void get().openView(activeViewId);
+    return true;
+  },
 
   loadViews: async () => {
     const views = await daemonCall('views.list', {});
@@ -139,30 +193,93 @@ export const useViewStore = create((set, get) => ({
     return get().views;
   },
 
-  /// `keepOnEmpty`: the daemon answers `{}` while the index cannot count, and a
-  /// change made mid-build should not blank badges that were true a moment ago.
-  refreshCounts: async ({ keepOnEmpty = false } = {}) => {
+  /// The hide picker's numbers: `{ view: { account: { mailbox: [uid] } } }`,
+  /// each view's own mail as the lists show it, or null when the daemon
+  /// cannot say (index building, call failed). Null shows no numbers and
+  /// blocks no pick.
+  loadPickerMembers: async () => {
     try {
-      const counts = await daemonCall('views.counts', { accounts: accountsPayload() });
-      const next = counts && typeof counts === 'object' ? counts : {};
-      if (keepOnEmpty && !Object.keys(next).length) return;
-      set({ counts: next });
+      const reply = await daemonCall('views.picker_members', { accounts: accountsPayload() });
+      const members = reply?.available && reply.members && typeof reply.members === 'object' ? reply.members : null;
+      // Kept for the picker's next open, which shows it at once while this
+      // asks again. An unknown answer keeps the last known one.
+      if (members) set({ pickerMembers: members });
+      return members;
     } catch {
-      // A count that would not come is not worth an error in the sidebar.
+      return null;
     }
   },
 
-  openView: async (view) => {
+  /// `keepOnEmpty`:the daemon answers `{}` while the index cannot count, and a
+  /// change made mid-build should not blank badges that were true a moment ago.
+  /// One count at a time. Each runs every view over every account on the
+  /// index lock a view being opened waits on, and opening a view, saving one,
+  /// a tag change and the scheduler below all ask: run side by side they
+  /// stacked into seconds of lock the next click queued behind. A call made
+  /// while one runs gets the single count that starts after it.
+  refreshCounts: ({ keepOnEmpty = false } = {}) => {
+    if (countsInFlight) {
+      countsNext ??= countsInFlight.then(() => {
+        countsNext = null;
+        return get().refreshCounts({ keepOnEmpty });
+      });
+      return countsNext;
+    }
+    // Beside the count, not behind it: the folders under the open view are
+    // what a person looks at once it opens.
+    void get().refreshFolders();
+    countsInFlight = (async () => {
+      try {
+        const counts = await daemonCall('views.counts', { accounts: accountsPayload() });
+        const next = counts && typeof counts === 'object' ? counts : {};
+        if (keepOnEmpty && !Object.keys(next).length) return;
+        set({ counts: next });
+        // `{}` is the index not answering; anything else is it answering.
+        if (Object.keys(next).length) get().rerunUnanswered();
+        // Whatever changed what a view counts changed what it holds. Not on
+        // the early return above: an index mid-build would answer "unknown"
+        // and briefly show every hidden message again.
+        void refreshHiddenMembers();
+        // The hide picker's numbers, once, so its first open has them.
+        if (!get().pickerMembers) void get().loadPickerMembers();
+      } catch {
+        // A count that would not come is not worth an error in the sidebar.
+      } finally {
+        countsInFlight = null;
+      }
+    })();
+    return countsInFlight;
+  },
+
+  /// Narrows the open view to one of its folders (`viewFolders`).
+  openViewFolder: (key) => {
+    const { activeViewId, viewFolders } = get();
+    if (!activeViewId || !viewFolders.some(folder => folder.key === key)) return Promise.resolve(false);
+    return get().openView(activeViewId, { folder: key });
+  },
+
+  /// `folder`: a key of `viewFolders`, to show only that folder of the view,
+  /// or null for all of it. Left out, a re-run of the view on screen (an
+  /// edit saved, the index done building) keeps the folder it was narrowed to.
+  openView: async (view, { folder } = {}) => {
     const id = typeof view === 'string' ? view : view?.id;
     if (!id) return false;
     const mine = ++runGeneration;
     // The search box is not what is on screen any more; leaving the query and
     // its filters behind would let a later restart run a search nobody typed.
     useSearchStore.getState().clearSearch();
-    set({ activeViewId: id, loading: true, unavailableReason: null });
+    const sameView = get().activeViewId === id;
+    if (!sameView) foldersGeneration += 1;
+    const folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
+    const targets = folderKey ? get().viewFolders.find(folder => folder.key === folderKey)?.targets : null;
+    set({
+      activeViewId: id, loading: true, unavailableReason: null,
+      activeFolderKey: targets ? folderKey : null,
+      ...(sameView ? {} : { viewFolders: [] }),
+    });
     let reply;
     try {
-      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload() });
+      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...(targets ? { folder: targets } : {}) });
     } catch (error) {
       if (mine !== runGeneration) return false;
       set({ loading: false, unavailableReason: 'error' });
@@ -198,7 +315,11 @@ export const useViewStore = create((set, get) => ({
       }
       if (mine !== runGeneration) return false;
     }
-    set({ loading: false });
+    set(state => ({
+      loading: false,
+      // The badge counts the whole view, never one folder of it.
+      ...(typeof reply.total === 'number' && !targets ? { counts: { ...state.counts, [id]: reply.total } } : {}),
+    }));
     useSearchStore.getState().showRows(rows);
     // The badge beside every view is only true as of its last count, and
     // opening one is the moment a person looks at them.
@@ -206,9 +327,53 @@ export const useViewStore = create((set, get) => ({
     return true;
   },
 
+  /// Select every message the open view finds: what its badge counts, not
+  /// the rows the list renders (the newest 500). The daemon names each one
+  /// (`members`) with its Message-ID, so the selection's snapshots carry the
+  /// evidence an action on a row never rendered needs. Resolves the number
+  /// selected, or null when the view changed (or could not answer) first.
+  selectAllInView: async () => {
+    const id = get().activeViewId;
+    if (!id) return null;
+    const mine = runGeneration;
+    let reply;
+    try {
+      const { activeFolderKey, viewFolders } = get();
+      const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
+      reply = await daemonCall('views.evaluate', {
+        viewId: id, accounts: accountsPayload(), members: true, ...(targets ? { folder: targets } : {}),
+      });
+    } catch (error) {
+      console.warn('[views] could not list the view to select it:', error?.message || error);
+      return null;
+    }
+    if (mine !== runGeneration || get().activeViewId !== id || !reply?.available) return null;
+    const mail = useMailStore.getState();
+    // A message deleted this session is still in the vault the index reads;
+    // openView leaves it out of the rows, and the selection does too.
+    // (searchStore.showRows, by the same `emailKey`)
+    const tombstones = mail.deleteTombstones;
+    const rows = (reply.members || [])
+      .filter(m => m?.accountId && m.mailbox && m.uid != null)
+      // The member's whole identity, as the daemon stamped it on the row
+      // (`views.rs` Member): a tick on it snapshots what a delete proves.
+      .map(m => ({
+        uid: m.uid, accountId: m.accountId, mailbox: m.mailbox, _accountId: m.accountId, _mailbox: m.mailbox,
+        messageId: m.messageId ?? null,
+        ...(m.source ? { source: m.source } : {}),
+        ...(m.nativeIdentity ? { nativeIdentity: m.nativeIdentity } : {}),
+        ...(m.identityPending === true ? { identityPending: true } : {}),
+        ...(m.localIdentity ? { localIdentity: m.localIdentity } : {}),
+      }))
+      .filter(row => !tombstones?.size || !tombstones.has(emailKey(row)));
+    mail.setSelection(rows.map(row => selectionKey(row, mail)), rows);
+    return rows.length;
+  },
+
   closeView: () => {
     runGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null });
+    foldersGeneration += 1;
+    set({ activeViewId: null, unavailableReason: null, loading: false, viewFolders: [], activeFolderKey: null });
     useSearchStore.getState().clearSearch();
   },
 
@@ -247,6 +412,138 @@ export const useViewStore = create((set, get) => ({
     return { ok: true, view: saved };
   },
 
+  /// The builder's words added to a saved view, each as a group of its own
+  /// (`appendTerms`); every other filter is kept, and a view that already has
+  /// every word is not saved again. Answers `{ ok: true,
+  /// wasEmpty }`, `wasEmpty` saying the view searched for no words before, or
+  /// `{ ok: false, reason: 'missing' }` for a view that is gone.
+  addTermsToView: async (viewId, terms) => {
+    let view = get().views.find(saved => saved.id === viewId);
+    if (!view) view = (await get().loadViews()).find(saved => saved.id === viewId);
+    if (!view) return { ok: false, reason: 'missing' };
+    const wasEmpty = viewQueryIsEmpty(view);
+    const before = view.def?.query || '';
+    const query = appendTerms(before, terms);
+    // Every word already its own group: nothing to save, nothing to re-run.
+    if (query === appendTerms(before, [])) return { ok: true, wasEmpty };
+    await get().saveView({ ...view, def: { ...(view.def || {}), query } });
+    return { ok: true, wasEmpty };
+  },
+
+  /// A new view of the builder's words, named after the first, reading the
+  /// email's account and, when given, its folder. Through `createView`, so the
+  /// free cap is decided in the one place: answers what it answers.
+  createViewFromTerms: async (terms, { accountId, mailbox = null, senders = [] } = {}, premium) => {
+    const allowed = normalizedSenders(senders);
+    const name = (terms || []).map(term => String(term ?? '').trim()).find(Boolean) || allowed[0] || '';
+    const view = {
+      id: globalThis.crypto?.randomUUID?.() || `view-${Date.now()}`,
+      name,
+      icon: 'tag',
+      // The daemon puts a new view last on its own (see the Views page).
+      position: 0,
+      builtin: null,
+      def: {
+        query: appendTerms('', terms),
+        accounts: accountId ? [accountId] : [],
+        mailboxes: mailbox ? [mailbox] : [],
+        ...(allowed.length ? { senders: allowed } : {}),
+      },
+    };
+    return get().createView(view, premium);
+  },
+
+  /// Rewrite a view's sender rules and save it, or save nothing when the rules
+  /// come out as they were. `change(def)` returns the new `{ senders,
+  /// excludeSenders, excludeRecipients, excludeMessages, notFromMe }`. A rule is one or the other: allowing a
+  /// sender lifts its block and blocking it lifts its allowance.
+  /// `{ ok: false, reason: 'missing' }` for a view that is gone.
+  changeViewRules: async (viewId, change) => {
+    let view = get().views.find(saved => saved.id === viewId);
+    if (!view) view = (await get().loadViews()).find(saved => saved.id === viewId);
+    if (!view) return { ok: false, reason: 'missing' };
+    const def = view.def || {};
+    const next = change(def);
+    const same = ['senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages', 'notFromMe']
+      .every(key => JSON.stringify(next[key] ?? def[key] ?? []) === JSON.stringify(def[key] ?? []));
+    if (!same) await get().saveView({ ...view, def: { ...def, ...next } });
+    return { ok: true };
+  },
+
+  /// Only mail from these senders (an address, or a domain with its subdomains).
+  addSendersToView: (viewId, senders) => {
+    const add = normalizedSenders(senders);
+    return get().changeViewRules(viewId, def => ({
+      senders: normalizedSenders([...(def.senders || []), ...add]),
+      excludeSenders: normalizedSenders(def.excludeSenders).filter(sender => !add.includes(sender)),
+    }));
+  },
+
+  /// Never mail from these senders.
+  blockSendersInView: (viewId, senders) => {
+    const block = normalizedSenders(senders);
+    return get().changeViewRules(viewId, def => ({
+      senders: normalizedSenders(def.senders).filter(sender => !block.includes(sender)),
+      excludeSenders: normalizedSenders([...(def.excludeSenders || []), ...block]),
+    }));
+  },
+
+  /// Forget a sender's rule, allowed or blocked.
+  removeSendersFromView: (viewId, senders) => {
+    const drop = normalizedSenders(senders);
+    return get().changeViewRules(viewId, def => ({
+      senders: normalizedSenders(def.senders).filter(sender => !drop.includes(sender)),
+      excludeSenders: normalizedSenders(def.excludeSenders).filter(sender => !drop.includes(sender)),
+    }));
+  },
+
+  /// Never mail sent to this address, or let it back.
+  setRecipientBlockedInView: (viewId, address, blocked) => {
+    const [name] = normalizedSenders([address]);
+    return get().changeViewRules(viewId, def => {
+      const others = normalizedSenders(def.excludeRecipients).filter(item => item !== name);
+      if (blocked && others.length !== (def.excludeRecipients || []).length) return {};
+      return { excludeRecipients: blocked && name ? [...others, name] : others };
+    });
+  },
+
+  /// None of the mail any of the person's accounts and aliases sent: the
+  /// view's own Not from me setting, which the daemon resolves per account.
+  hideOwnMailInView: viewId => get().changeViewRules(viewId, () => ({ notFromMe: true })),
+
+  /// Forget every message kept out one by one.
+  clearKeptOutMessages: viewId => get().changeViewRules(viewId, () => ({ excludeMessages: [] })),
+
+  /// This one message does not belong, whoever sent it.
+  /// `{ ok: false, reason: 'unkeyed' }` for a row that cannot be keyed.
+  keepMessageOutOfView: async (viewId, email) => {
+    const key = viewMessageKey(email);
+    if (!key) return { ok: false, reason: 'unkeyed' };
+    return get().changeViewRules(viewId, def => ({ excludeMessages: [...new Set([...(def.excludeMessages || []), key])] }));
+  },
+
+  /// Who sends what a view's words find, its sender rules left off:
+  /// `{ available, senders: [{ address, name, count, own }] }`.
+  loadViewSenders: (def, limit = 20) => daemonCall('views.senders', { def, accounts: accountsPayload(), limit }),
+
+  /// The open email's distinctive terms:
+  /// `{ available, keywords: [{ term, tf, df, kind, source }] }`, `kind` one
+  /// of `identifier`, `phrase`, `word`, `source` `body` or `attachment`. With
+  /// `withAttachments` the daemon reads the email's attachments too (slower,
+  /// so asked for after the first answer). The email is placed the
+  /// way every other row action places it (`rowIdentity`); one that cannot be
+  /// placed (a unified row with no stamp) has no words to offer. A message the
+  /// daemon cannot find rejects.
+  loadKeywords: async (email, { withAttachments = false } = {}) => {
+    const where = rowIdentity(email, useMailStore.getState());
+    if (!where || where.uid == null) return { available: false, keywords: [] };
+    return daemonCall('views.keywords', withAttachments ? { ...where, withAttachments: true } : where);
+  },
+
+  /// Who sends and what subjects carry one word, across the person's accounts:
+  /// `{ available, total, senders, subjects }`.
+  loadKeywordDetail: (term) => daemonCall('views.keyword_detail', { term, accounts: accountsPayload() }),
+
   /// Every real attachment a definition finds — or, for a search, the rows on
   /// screen — written flat into `destDir` by the daemon, as a job whose
   /// progress sits under `viewExportKey` while it runs. Answers
@@ -254,8 +551,14 @@ export const useViewStore = create((set, get) => ({
   /// `folder` is the one the person picked, `destDir` the new folder inside
   /// it: the shell holds the picked folder's access for the job
   /// (`startExportJob`).
-  exportAttachments: (def, destDir, folder) => runAttachmentExport(viewExportKey(get().activeViewId), jobId =>
-    startExportJob('views.export_attachments', folder, { def, accounts: accountsPayload(), destDir, jobId })),
+  exportAttachments: (def, destDir, folder) => runAttachmentExport(viewExportKey(get().activeViewId), jobId => {
+    // The view narrowed to one of its folders downloads that folder's.
+    const { activeFolderKey, viewFolders } = get();
+    const targets = activeFolderKey ? viewFolders.find(entry => entry.key === activeFolderKey)?.targets : null;
+    return startExportJob('views.export_attachments', folder, {
+      def, accounts: accountsPayload(), destDir, jobId, ...(targets ? { folder: targets } : {}),
+    });
+  }),
   exportRowAttachments: (rows, destDir, folder) => runAttachmentExport(viewExportKey(null), jobId =>
     startExportJob('views.export_attachments', folder, {
       messages: rows.filter(row => row._accountId && row._mailbox && row.uid != null)
@@ -348,9 +651,96 @@ async function runScheduledCounts() {
   }
 }
 
+const hideViewMailOn = () => !!useSettingsStore.getState?.()?.hideViewMail;
+/// The views picked to hide, or null for never picked (every view).
+const hideViewMailViews = () => {
+  const ids = useSettingsStore.getState?.()?.hideViewMailViews;
+  return Array.isArray(ids) ? ids : null;
+};
+/// Each folder's own pick, account -> mailbox -> view ids.
+const hideViewMailByMailbox = () => {
+  const picks = useSettingsStore.getState?.()?.hideViewMailByMailbox;
+  return picks && typeof picks === 'object' ? picks : {};
+};
+/// Each account's own pick, account -> view ids.
+const hideViewMailByAccount = () => {
+  const picks = useSettingsStore.getState?.()?.hideViewMailByAccount;
+  return picks && typeof picks === 'object' ? picks : {};
+};
+/// Nothing to hide anywhere: the all-accounts pick is empty and no account
+/// or folder picked a view of its own.
+const nothingPicked = () => hideViewMailViews()?.length === 0
+  && !Object.values(hideViewMailByAccount()).some(ids => ids?.length)
+  && !Object.values(hideViewMailByMailbox()).some(boxes => Object.values(boxes || {}).some(ids => ids?.length));
+
+/// Which messages the saved views hold, for the lists that leave them out
+/// (`useViewHideStore`). Only asked while `hideViewMail` is on; off, the
+/// membership is forgotten so nothing stays hidden. The daemon runs every
+/// view over every account on the index lock for this, so one ask at a time
+/// and an ask made during one gets the single ask that starts after it, as
+/// `refreshCounts` does. A failure leaves the membership unknown, which
+/// shows everything.
+export function refreshHiddenMembers() {
+  if (!hideViewMailOn() || nothingPicked()) {
+    // A queued ask finds the setting off and asks nothing.
+    useViewHideStore.getState().clear();
+    return Promise.resolve();
+  }
+  if (hiddenInFlight) {
+    hiddenNext ??= hiddenInFlight.then(() => {
+      hiddenNext = null;
+      return refreshHiddenMembers();
+    });
+    return hiddenNext;
+  }
+  hiddenInFlight = (async () => {
+    try {
+      const viewIds = hideViewMailViews();
+      const byAccount = hideViewMailByAccount();
+      const byMailbox = hideViewMailByMailbox();
+      const reply = await daemonCall('views.hidden_members', {
+        accounts: accountsPayload(),
+        ...(viewIds ? { viewIds } : {}),
+        ...(Object.keys(byAccount).length ? { viewIdsByAccount: byAccount } : {}),
+        ...(Object.keys(byMailbox).length ? { viewIdsByMailbox: byMailbox } : {}),
+      });
+      // Turned off (or every view unpicked) while the answer was on its way:
+      // it must not hide anything.
+      if (!hideViewMailOn() || nothingPicked()) useViewHideStore.getState().clear();
+      else useViewHideStore.getState().setMembers(reply);
+    } catch {
+      useViewHideStore.getState().clear();
+    } finally {
+      hiddenInFlight = null;
+    }
+  })();
+  return hiddenInFlight;
+}
+
+/// The setting flipped or the picked views (all folders or one) changed: on asks, off forgets. Also fires when the persisted
+/// settings load at launch. `subscribe?.`: many specs mock the settings store
+/// with `getState` alone, and importing this module must not throw there.
+let stopHideViewMailWatch = null;
+function watchHideViewMail() {
+  stopHideViewMailWatch?.();
+  stopHideViewMailWatch = useSettingsStore.subscribe?.((state, previous) => {
+    if (state.hideViewMail === previous?.hideViewMail
+      && state.hideViewMailViews === previous?.hideViewMailViews
+      && state.hideViewMailByMailbox === previous?.hideViewMailByMailbox
+      && state.hideViewMailByAccount === previous?.hideViewMailByAccount) return;
+    void refreshHiddenMembers();
+  }) || null;
+}
+watchHideViewMail();
+
 export function __resetViewCountsForTests() {
   clearTimeout(countsTimer);
   countsTimer = null;
   countsRunning = false;
   countsAgain = false;
+  countsInFlight = null;
+  countsNext = null;
+  hiddenInFlight = null;
+  hiddenNext = null;
+  watchHideViewMail();
 }

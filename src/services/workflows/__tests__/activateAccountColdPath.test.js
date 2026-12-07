@@ -55,11 +55,14 @@ vi.mock('../../db', () => ({
 const mockFetchEmails = vi.fn();
 const mockCheckMailboxStatus = vi.fn();
 const mockFetchMailboxes = vi.fn().mockResolvedValue([]);
+const serverListing = (mailboxes) => ({ mailboxes, source: 'server', suspectEmpty: false });
+const mockLoadMailboxes = vi.fn().mockResolvedValue(serverListing([]));
 const mockSearchAllUids = vi.fn().mockResolvedValue([]);
 vi.mock('../../api', () => ({
   fetchEmails: (...a) => mockFetchEmails(...a),
   checkMailboxStatus: (...a) => mockCheckMailboxStatus(...a),
   fetchMailboxes: (...a) => mockFetchMailboxes(...a),
+  loadMailboxes: (...a) => mockLoadMailboxes(...a),
   searchAllUids: (...a) => mockSearchAllUids(...a),
   fetchHeadersByUids: vi.fn().mockResolvedValue({ emails: [] }),
   fetchChangedFlags: vi.fn().mockResolvedValue([]),
@@ -103,15 +106,23 @@ vi.mock('../../../stores/settingsStore', () => ({
   },
 }));
 const mockGetDaemonHealth = vi.fn().mockReturnValue({ alive: false });
+const mockTransportSend = vi.fn(async (method, params) => {
+  if (method === 'get_app_data_dir') return '/synthetic';
+  if (method === 'folders.status' && params?.op === 'refresh') return { rows: [] };
+  if (method === 'folders.status' && params?.op === 'invalidate') return { invalidated: true };
+  throw new Error(`unexpected native transport method: ${method}`);
+});
 vi.mock('../../transport', () => ({
   getDaemonHealth: () => mockGetDaemonHealth(),
+  send: (...args) => mockTransportSend(...args),
 }));
 const mockMailboxIsUnchanged = vi.fn();
+const mockMarkVerified = vi.fn();
 const mockSyncNow = vi.fn().mockResolvedValue({ started: true, ticket: 1 });
 const mockWaitForSync = vi.fn();
 vi.mock('../../syncProbe', () => ({
   mailboxIsUnchanged: (...a) => mockMailboxIsUnchanged(...a),
-  markVerified: vi.fn(),
+  markVerified: (...a) => mockMarkVerified(...a),
   invalidate: vi.fn(),
 }));
 const mockWatchAccount = vi.fn();
@@ -127,6 +138,7 @@ vi.mock('../../syncService', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 // Real module — an in-memory, module-level cache (see headerMemo.js). Not
 // mocked, but explicitly cleared per test below so a header set memoized by
 // one test's activation can't be recalled (and reconciled against an io that
@@ -192,10 +204,12 @@ beforeEach(() => {
   mockGetArchivedEmailIds.mockResolvedValue(new Set());
   mockGetSavedEmailIds.mockResolvedValue(new Set());
   mockFetchMailboxes.mockResolvedValue([]);
+  mockLoadMailboxes.mockResolvedValue(serverListing([]));
   mockGetRestoreDescriptor.mockReturnValue(null);
   mockGetDaemonHealth.mockReturnValue({ alive: false });
   mockSearchAllUids.mockResolvedValue([]);
   mockResolveServerAccount.mockImplementation(resolveNow);
+  mockMarkVerified.mockResolvedValue({ marked: true });
   forgetMemo(ACCOUNT.id);
 });
 
@@ -495,6 +509,31 @@ describe('activateAccount probe.unchanged branch (daemon alive)', () => {
     // The latency guarantee: once proven, an unchanged mailbox costs one
     // probe, never a sync.now/wait.for round trip.
     expect(mockSyncNow).not.toHaveBeenCalled();
+    expect(mockMarkVerified).not.toHaveBeenCalled();
+  });
+
+  it('awaits only the proof from its exact unchanged native probe', async () => {
+    primeActiveForBackgroundRefresh();
+    mockMailboxIsUnchanged.mockResolvedValue({
+      unchanged: true, reason: 'modseq-match', verificationRef: 'proof-42',
+    });
+    let markEntered;
+    let releaseMark;
+    const entered = new Promise(resolve => { markEntered = resolve; });
+    const held = new Promise(resolve => { releaseMark = resolve; });
+    mockMarkVerified.mockImplementation(() => { markEntered(); return held; });
+
+    const activation = useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX', { _backgroundRefresh: true });
+    let completed = false;
+    void activation.then(() => { completed = true; }, () => { completed = true; });
+    await entered;
+    expect(completed).toBe(false);
+    expect(mockSyncNow).not.toHaveBeenCalled();
+    expect(mockMarkVerified).toHaveBeenCalledExactlyOnceWith(ACCOUNT.id, 'INBOX', {
+      verificationRef: 'proof-42',
+    });
+    releaseMark({ marked: true });
+    await activation;
   });
 
   it('an unproven false falls through to a real sync instead of short-circuiting', async () => {
@@ -510,6 +549,7 @@ describe('activateAccount probe.unchanged branch (daemon alive)', () => {
     // that actually distinguishes this fix from a no-op.
     expect(mockSyncNow).toHaveBeenCalled();
     expect(mockWaitForSync).toHaveBeenCalled();
+    expect(mockMarkVerified).toHaveBeenCalledExactlyOnceWith(ACCOUNT.id, 'INBOX', { ticket: 1 });
     // And the fall-through did its job: the sync's own completeness proof
     // (already covered by the daemon-sync describe block above) re-establishes true.
     expect(useMailStore.getState().serverUids.complete).toBe(true);
@@ -529,6 +569,18 @@ describe('activateAccount probe.unchanged branch (daemon alive)', () => {
 
     expect(mockSyncNow).toHaveBeenCalled();
     expect(useMailStore.getState().serverUids.complete).toBe(true);
+  });
+
+  it('never marks a failed native sync ticket', async () => {
+    primeActiveForBackgroundRefresh();
+    mockMailboxIsUnchanged.mockResolvedValue({ unchanged: false, reason: 'modseq-advanced' });
+    mockWaitForSync.mockResolvedValue({ success: false, error: 'failed' });
+
+    await useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX', { _backgroundRefresh: true });
+
+    expect(mockSyncNow).toHaveBeenCalled();
+    expect(mockWaitForSync).toHaveBeenCalledWith(1, 30000);
+    expect(mockMarkVerified).not.toHaveBeenCalled();
   });
 });
 
@@ -672,24 +724,33 @@ describe('activateAccount: a forced refetch bypasses a fresh mailbox cache', () 
     mockFetchEmails.mockResolvedValue({ total: 0, emails: [] });
   }
 
-  it('a fresh, complete cache is left alone without the force', async () => {
+  it('a fresh cache is left alone: the daemon is not asked at all', async () => {
     primeCold();
     primeFreshMailboxCache();
+    const cachedAt = Date.now() - 1000;
+    mockGetCachedMailboxEntry.mockResolvedValue({
+      fetchedAt: cachedAt,
+      mailboxes: [{ path: 'INBOX' }, { path: 'Archive' }],
+    });
 
     await useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX');
 
-    expect(mockFetchMailboxes).not.toHaveBeenCalled();
+    // The app's own freshness check stands; no IPC for a list that is not due.
+    expect(mockLoadMailboxes).not.toHaveBeenCalled();
+    expect(useMailStore.getState().mailboxes).toEqual([{ path: 'INBOX' }, { path: 'Archive' }]);
+    expect(useMailStore.getState().mailboxesFetchedAt).toBe(cachedAt);
+    expect(mockSaveMailboxes).not.toHaveBeenCalled();
   });
 
   it('forces a live folder fetch even though the cache is fresh and complete', async () => {
     primeCold();
     primeFreshMailboxCache();
-    mockFetchMailboxes.mockResolvedValue([{ path: 'INBOX' }, { path: 'Archive' }]);
+    mockLoadMailboxes.mockResolvedValue(serverListing([{ path: 'INBOX' }, { path: 'Archive' }]));
     forceMailboxRefetch(ACCOUNT.id);
 
     await useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX');
 
-    expect(mockFetchMailboxes).toHaveBeenCalled();
+    expect(mockLoadMailboxes).toHaveBeenCalledWith(expect.objectContaining({ id: ACCOUNT.id }), { force: true });
   });
 });
 

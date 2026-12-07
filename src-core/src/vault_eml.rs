@@ -53,6 +53,9 @@ pub struct LightEmail {
 pub struct HeaderMeta {
     #[serde(rename = "authenticationResults", default, skip_serializing_if = "Option::is_none")]
     pub authentication_results: Option<String>,
+    /// `a=`, `d=`, `s=` of the DKIM-Signature (`dkim::signature_summary`).
+    #[serde(rename = "dkimSignature", default, skip_serializing_if = "Option::is_none")]
+    pub dkim_signature: Option<String>,
     #[serde(rename = "returnPath", default, skip_serializing_if = "Option::is_none")]
     pub return_path: Option<String>,
     #[serde(rename = "listId", default, skip_serializing_if = "Option::is_none")]
@@ -73,6 +76,7 @@ impl HeaderMeta {
             .filter(|v| !v.is_empty());
         HeaderMeta {
             authentication_results: get("Authentication-Results"),
+            dkim_signature: get("DKIM-Signature").and_then(|v| crate::dkim::signature_summary(&v)),
             return_path: get("Return-Path"),
             list_id: get("List-Id"),
             list_unsubscribe: get("List-Unsubscribe"),
@@ -82,36 +86,22 @@ impl HeaderMeta {
     }
 }
 
-/// The flags a vault file name carries, as the Maildir words AND as the IMAP
-/// names — `seen` and `\Seen` both, for a file named `12:2,AS.eml`.
-///
-/// Every row in the app asks `flags.includes('\Seen')`; a row built from its
-/// .eml used to get the words alone and render unread whatever the file said.
-/// The words stay, because `build_maildir_filename` and the archived checks
-/// read them; the names are what the rest of the app reads.
-pub fn parse_flags_from_filename(filename: &str) -> Vec<String> {
-    let Some(flags_part) = crate::maildir::info_flags(filename) else { return Vec::new() };
-    let mut flags = Vec::new();
-    for c in flags_part.chars() {
-        match c {
-            'A' => flags.push("archived".to_string()),
-            'D' => flags.push("draft".to_string()),
-            'F' => flags.push("flagged".to_string()),
-            'R' => flags.push("replied".to_string()),
-            'S' => flags.push("seen".to_string()),
-            'T' => flags.push("trashed".to_string()),
-            _ => {}
-        }
-    }
-    for (word, name) in [("seen", "\\Seen"), ("flagged", "\\Flagged"), ("replied", "\\Answered")] {
-        if flags.iter().any(|f| f == word) {
-            flags.push(name.to_string());
-        }
-    }
-    flags
-}
+pub use crate::maildir::parse_flags_from_filename;
 
 pub use crate::maildir::find_by_uid as find_file_by_uid;
+
+// Parse address structure before decoding encoded words: a decoded display
+// name may contain a comma that is not a recipient separator.
+fn address_header(headers: &[mailparse::MailHeader<'_>], name: &str) -> Vec<MaildirAddress> {
+    let Some(header) = headers.iter().find(|h| h.get_key().eq_ignore_ascii_case(name)) else { return Vec::new() };
+    match mailparse::addrparse_header(header) {
+        Ok(addresses) => addresses.iter().flat_map(|address| match address {
+            mailparse::MailAddr::Single(info) => vec![MaildirAddress { name: info.display_name.clone(), address: info.addr.clone() }],
+            mailparse::MailAddr::Group(group) => group.addrs.iter().map(|info| MaildirAddress { name: info.display_name.clone(), address: info.addr.clone() }).collect(),
+        }).collect(),
+        Err(_) => parse_address_str(&header.get_value()),
+    }
+}
 
 pub fn parse_address_str(header_value: &str) -> Vec<MaildirAddress> {
     match mailparse::addrparse(header_value) {
@@ -163,9 +153,7 @@ pub fn walk_mime_parts_light(
 
     if is_attachment || is_inline_non_text {
         let size = part.get_body_raw().map(|b| b.len()).unwrap_or(0);
-        let filename = disposition.params.get("filename")
-            .or_else(|| part.ctype.params.get("name"))
-            .cloned();
+        let filename = crate::mime::attachment_filename(part);
         let content_id = part.headers.iter()
             .find(|h| h.get_key().eq_ignore_ascii_case("Content-ID"))
             .map(|h| h.get_value());
@@ -178,9 +166,9 @@ pub fn walk_mime_parts_light(
             content_id,
         });
     } else if content_type == "text/plain" && text_body.is_none() {
-        *text_body = part.get_body().ok();
+        *text_body = crate::mime::body_text(part).ok();
     } else if content_type == "text/html" && html_body.is_none() {
-        *html_body = part.get_body().ok();
+        *html_body = crate::mime::body_text(part).ok();
     }
 }
 
@@ -255,25 +243,16 @@ pub fn parse_eml_bytes_light(raw: &[u8], uid: u32, flags: Vec<String>) -> Result
     let message_id = get_header("Message-ID");
     let date = get_header("Date");
 
-    let from_str = get_header("From").unwrap_or_default();
-    let from_addrs = parse_address_str(&from_str);
+    let from_addrs = address_header(headers, "From");
     let from = from_addrs.into_iter().next().unwrap_or(MaildirAddress {
         name: Some("Unknown".to_string()),
         address: "unknown@unknown.com".to_string(),
     });
 
-    let to = get_header("To")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
-    let cc = get_header("Cc")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
-    let bcc = get_header("Bcc")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
-    let reply_to = get_header("Reply-To")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
+    let to = address_header(headers, "To");
+    let cc = address_header(headers, "Cc");
+    let bcc = address_header(headers, "Bcc");
+    let reply_to = address_header(headers, "Reply-To");
 
     let mut text_body: Option<String> = None;
     let mut html_body: Option<String> = None;
@@ -343,10 +322,7 @@ pub fn read_light_at(cur_dir: &Path, uid: u32, hint: Option<&Path>) -> Option<Li
 }
 
 pub fn part_filename(part: &mailparse::ParsedMail) -> String {
-    let disposition = part.get_content_disposition();
-    disposition.params.get("filename")
-        .or_else(|| part.ctype.params.get("name"))
-        .cloned()
+    crate::mime::attachment_filename(part)
         .unwrap_or_else(|| "attachment".to_string())
 }
 
@@ -418,9 +394,7 @@ pub fn walk_mime_parts(
         if let Ok(body) = part.get_body_raw() {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::STANDARD.encode(&body);
-            let filename = disposition.params.get("filename")
-                .or_else(|| part.ctype.params.get("name"))
-                .cloned();
+            let filename = crate::mime::attachment_filename(part);
             let content_id = part.headers.iter()
                 .find(|h| h.get_key().eq_ignore_ascii_case("Content-ID"))
                 .map(|h| h.get_value());
@@ -435,9 +409,9 @@ pub fn walk_mime_parts(
             });
         }
     } else if content_type == "text/plain" && text_body.is_none() {
-        *text_body = part.get_body().ok();
+        *text_body = crate::mime::body_text(part).ok();
     } else if content_type == "text/html" && html_body.is_none() {
-        *html_body = part.get_body().ok();
+        *html_body = crate::mime::body_text(part).ok();
     }
 }
 
@@ -462,25 +436,16 @@ pub fn parse_eml_bytes(raw: &[u8], uid: u32, flags: Vec<String>) -> Result<Parse
     let message_id = get_header("Message-ID");
     let date = get_header("Date");
 
-    let from_str = get_header("From").unwrap_or_default();
-    let from_addrs = parse_address_str(&from_str);
+    let from_addrs = address_header(headers, "From");
     let from = from_addrs.into_iter().next().unwrap_or(MaildirAddress {
         name: Some("Unknown".to_string()),
         address: "unknown@unknown.com".to_string(),
     });
 
-    let to = get_header("To")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
-    let cc = get_header("Cc")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
-    let bcc = get_header("Bcc")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
-    let reply_to = get_header("Reply-To")
-        .map(|v| parse_address_str(&v))
-        .unwrap_or_default();
+    let to = address_header(headers, "To");
+    let cc = address_header(headers, "Cc");
+    let bcc = address_header(headers, "Bcc");
+    let reply_to = address_header(headers, "Reply-To");
 
     let mut text_body: Option<String> = None;
     let mut html_body: Option<String> = None;
@@ -572,6 +537,20 @@ Subject: Hi\r\n\r\nbody";
             "attachments": [], "hasAttachments": false, "isArchived": false,
         })).unwrap();
         assert!(old.meta.authentication_results.is_none());
+    }
+
+    #[test]
+    fn a_light_parse_carries_the_dkim_summary_not_the_signature() {
+        let raw = b"From: Brand <news@brand.test>\r\n\
+DKIM-Signature: v=1; a=rsa-sha256; d=brand.test; s=k1; bh=abc=; b=zzz=\r\n\
+Subject: Hi\r\n\r\nbody";
+        let email = serde_json::to_value(parse_eml_bytes_light(raw, 3, Vec::new()).unwrap()).unwrap();
+        assert_eq!(email["dkimSignature"], "a=rsa-sha256; d=brand.test; s=k1");
+        assert!(!email.to_string().contains("zzz"), "the signature itself is not stored");
+        let row: serde_json::Value = serde_json::from_str(&light_row_json(raw, 3).unwrap()).unwrap();
+        assert_eq!(row["dkimSignature"], "a=rsa-sha256; d=brand.test; s=k1");
+        let bare = serde_json::to_value(parse_eml_bytes_light(PLAIN_EMAIL, 1, Vec::new()).unwrap()).unwrap();
+        assert!(bare.get("dkimSignature").is_none());
     }
 
     #[test]
@@ -1036,5 +1015,74 @@ iVBORw0KGgo=\r\n\
         assert!(seven.flags.iter().any(|f| f == "\\Seen"));
 
         assert!(read_light_at(cur, 8, Some(&cur.join(format!("8{INFO_PREFIX}.eml")))).is_none(), "no uid-8 file anywhere");
+    }
+
+    // Lithuanian letters reached the reader as nothing at all ("Šeimos" -> "eimos")
+    // for some bodies; every charset / transfer-encoding pairing must come through whole.
+    #[test]
+    fn lithuanian_letters_survive_every_charset_and_transfer_encoding() {
+        use base64::Engine;
+        const TEXT: &str = "Šios akimirkos laukėme ilgai: čia pat žaliasis ąžuolas, įėjimas, ūkis, ęsti. ŠČŽĄĘĖĮŲŪ ščžąęėįųū";
+        // windows-1257 and iso-8859-13 agree on every Lithuanian letter.
+        let legacy = |c: char| -> u8 {
+            match c {
+                'Š' => 0xD0, 'š' => 0xF0, 'Ž' => 0xDE, 'ž' => 0xFE, 'Č' => 0xC8, 'č' => 0xE8,
+                'Ą' => 0xC0, 'ą' => 0xE0, 'Ę' => 0xC6, 'ę' => 0xE6, 'Ė' => 0xCB, 'ė' => 0xEB,
+                'Į' => 0xC1, 'į' => 0xE1, 'Ų' => 0xD8, 'ų' => 0xF8, 'Ū' => 0xDB, 'ū' => 0xFB,
+                c => c as u8,
+            }
+        };
+        let qp = |bytes: &[u8]| -> String {
+            bytes.iter().map(|b| if b.is_ascii_alphanumeric() || *b == b' ' { (*b as char).to_string() } else { format!("={b:02X}") }).collect()
+        };
+        let utf8 = TEXT.as_bytes().to_vec();
+        let one_byte: Vec<u8> = TEXT.chars().map(legacy).collect();
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+
+        let meta = |bytes: &[u8]| [b"<meta charset=\"windows-1257\">".to_vec(), bytes.to_vec()].concat();
+        let cases: Vec<(&str, &str, Vec<u8>)> = vec![
+            ("; charset=utf-8", "8bit", utf8.clone()),
+            ("; charset=utf-8", "quoted-printable", qp(&utf8).into_bytes()),
+            ("; charset=utf-8", "base64", b64(&utf8).into_bytes()),
+            ("; charset=UTF-8", "7bit", utf8.clone()),
+            ("; charset=windows-1257", "8bit", one_byte.clone()),
+            ("; charset=windows-1257", "quoted-printable", qp(&one_byte).into_bytes()),
+            ("; charset=windows-1257", "base64", b64(&one_byte).into_bytes()),
+            ("; charset=iso-8859-13", "8bit", one_byte.clone()),
+            ("; charset=iso-8859-13", "quoted-printable", qp(&one_byte).into_bytes()),
+            ("; charset=ISO-8859-13", "base64", b64(&one_byte).into_bytes()),
+            ("; charset=\"windows-1257\"", "8bit", one_byte.clone()),
+            // No usable label: a bare U+FFFD per byte is invisible in Blitz, so the
+            // letters vanish. UTF-8 bytes read as UTF-8, then the body's own <meta>.
+            ("", "8bit", utf8.clone()),
+            ("", "quoted-printable", qp(&utf8).into_bytes()),
+            ("", "base64", b64(&utf8).into_bytes()),
+            ("; charset=", "8bit", utf8.clone()),
+            ("; charset=x-unknown", "8bit", utf8.clone()),
+            ("; charset=x-unknown", "quoted-printable", qp(&utf8).into_bytes()),
+            ("; charset=us-ascii", "8bit", utf8.clone()),
+            ("; charset=us-ascii", "quoted-printable", qp(&utf8).into_bytes()),
+            ("; charset=latin-7", "8bit", one_byte.clone()),
+            ("; charset=win1257", "quoted-printable", qp(&one_byte).into_bytes()),
+            ("", "8bit", meta(&one_byte)),
+            ("; charset=x-unknown", "quoted-printable", qp(&meta(&one_byte)).into_bytes()),
+        ];
+        let mut failures = Vec::new();
+        for (cs, cte, payload) in cases {
+            for ctype in ["text/plain", "text/html"] {
+                // A <meta> only means anything to an html part.
+                if ctype == "text/plain" && payload.starts_with(b"<meta") {
+                    continue;
+                }
+                let mut raw = format!("From: a@x.test\r\nSubject: s\r\nMIME-Version: 1.0\r\nContent-Type: {ctype}{cs}\r\nContent-Transfer-Encoding: {cte}\r\n\r\n").into_bytes();
+                raw.extend_from_slice(&payload);
+                let parsed = parse_eml_bytes(&raw, 1, vec![]).unwrap();
+                let got = if ctype == "text/plain" { parsed.text } else { parsed.html };
+                if !got.as_deref().is_some_and(|g| g.contains(TEXT)) {
+                    failures.push(format!("{ctype}{cs} {cte}: {got:?}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "lost letters:\n{}", failures.join("\n"));
     }
 }

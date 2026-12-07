@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cómo hacer una copia de seguridad de Yahoo Mail en tu ordenador — MailVault</title>
-  <meta name="description" content="Yahoo Mail no admite contraseñas de aplicación, algo que despista a casi todas las guías de copias. Así se copia de verdad una cuenta de Yahoo Mail a tu propio ordenador sin ninguna.">
+  <meta name="description" content="Haz una copia de seguridad de Yahoo Mail con una contraseña de aplicación e IMAP. Guarda un archivo local con MailVault y conserva una segunda copia en otra unidad.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/es/guides/yahoo-mail-backup.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://mailvaultapp.com/es/guides/yahoo-mail-backup.html">
   <meta property="og:title" content="Cómo hacer una copia de seguridad de Yahoo Mail en tu ordenador — MailVault">
-  <meta property="og:description" content="Yahoo Mail no admite contraseñas de aplicación, algo que despista a casi todas las guías de copias. Así se copia de verdad una cuenta de Yahoo Mail a tu propio ordenador sin ninguna.">
+  <meta property="og:description" content="Haz una copia de seguridad de Yahoo Mail con una contraseña de aplicación e IMAP. Guarda un archivo local con MailVault y conserva una segunda copia en otra unidad.">
   <meta property="og:image:alt" content="MailVault: búsqueda rápida. Correo privado. Tuyo para siempre. Gratis para macOS, Windows y Linux, con un adelanto de la app.">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Cómo hacer una copia de seguridad de Yahoo Mail en tu ordenador — MailVault">
-  <meta name="twitter:description" content="Yahoo Mail no admite contraseñas de aplicación, algo que despista a casi todas las guías de copias. Así se copia de verdad una cuenta de Yahoo Mail a tu propio ordenador sin ninguna.">
+  <meta name="twitter:description" content="Haz una copia de seguridad de Yahoo Mail con una contraseña de aplicación e IMAP. Guarda un archivo local con MailVault y conserva una segunda copia en otra unidad.">
   <meta name="twitter:image:alt" content="MailVault: búsqueda rápida. Correo privado. Tuyo para siempre. Gratis para macOS, Windows y Linux, con un adelanto de la app.">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -35,10 +35,10 @@
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "Cómo hacer una copia de seguridad de Yahoo Mail en tu ordenador",
-  "description": "Yahoo Mail no admite contraseñas de aplicación, algo que despista a casi todas las guías de copias. Así se copia de verdad una cuenta de Yahoo Mail a tu propio ordenador sin ninguna.",
+  "description": "Haz una copia de seguridad de Yahoo Mail con una contraseña de aplicación e IMAP. Guarda un archivo local con MailVault y conserva una segunda copia en otra unidad.",
   "url": "https://mailvaultapp.com/es/guides/yahoo-mail-backup.html",
   "datePublished": "2026-07-15",
-  "dateModified": "2026-07-15",
+  "dateModified": "2026-10-22",
   "author": {
     "@type": "Organization",
     "name": "MailVault"
@@ -66,7 +66,7 @@
       "name": "¿Yahoo Mail admite contraseñas de aplicación?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Yahoo Mail no ofrece contraseñas específicas de aplicación como Gmail o iCloud. Si una herramienta de copia te pide generar una precisamente para Yahoo, esa indicación está desfasada: conéctate con tu inicio de sesión normal de Yahoo mediante el flujo de conexión IMAP estándar del cliente."
+        "text": "Sí. Para una app como MailVault que no usa la página de acceso de Yahoo, genera una contraseña de aplicación en Seguridad de la cuenta de Yahoo → Conexiones externas y úsala en lugar de tu contraseña habitual. Yahoo decide qué cuentas pueden crear una."
       }
     },
     {
@@ -74,15 +74,15 @@
       "name": "¿Cuáles son los ajustes IMAP de Yahoo?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Servidor IMAP imap.mail.yahoo.com en el puerto 993 con SSL/TLS. Para enviar, servidor SMTP smtp.mail.yahoo.com en el puerto 465 o 587 con SSL/TLS."
+        "text": "Servidor IMAP imap.mail.yahoo.com en el puerto 993 con SSL/TLS. Para enviar correo, usa el servidor SMTP smtp.mail.yahoo.com en el puerto 465 con SSL/TLS o el puerto 587 con STARTTLS."
       }
     },
     {
       "@type": "Question",
-      "name": "¿Por qué copiar Yahoo Mail si ya da 1 TB de almacenamiento gratis?",
+      "name": "¿Por qué hacer una copia de Yahoo Mail si la cuenta ya tiene almacenamiento en línea?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Con Yahoo, el problema no suele ser el límite de almacenamiento. Las razones habituales son querer un archivo sin conexión independiente de cualquier proveedor, prepararse para migrar a otro servicio de correo o, simplemente, quedarse tranquilo después del historial de cambios de propiedad y de incidentes de seguridad de Yahoo."
+        "text": "La ayuda actual de Yahoo indica 20 GB de almacenamiento gratuito, así que comprueba el cupo que muestra tu cuenta. Una copia local también te da un archivo sin conexión independiente de Yahoo y una copia que conservar al cambiar de proveedor."
       }
     },
     {
@@ -90,7 +90,7 @@
       "name": "¿Puedo seguir usando IMAP con Yahoo Mail en 2026?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí. Yahoo sigue admitiendo el acceso estándar por IMAP y SMTP para clientes de correo de terceros mediante su flujo de inicio de sesión habitual."
+        "text": "Sí. Yahoo sigue admitiendo el acceso estándar por IMAP y SMTP para clientes de terceros, mediante una contraseña de aplicación si no usan la página de acceso de Yahoo."
       }
     }
   ]
@@ -151,8 +151,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/guides/yahoo-mail-backup.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/guides/yahoo-mail-backup.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Saltar al contenido</a>
@@ -160,7 +161,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/es/" aria-label="Inicio de MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">por Graphic Meat</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/es/" aria-label="Inicio de MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">por Graphic Meat</a></div>
 <nav class="mv-navlinks" aria-label="Navegación principal"><a href="/es/features.html">Funciones</a><a href="/es/pricing.html">Precios</a><a href="/es/faq.html">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -200,7 +201,7 @@
 </div>
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
-  <main id="main" class="pt-24 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Temas de ayuda</summary><nav aria-label="Temas del centro de ayuda"><a href="/es/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Ayuda de MailVault</a><a href="/es/faq/getting-started.html">Primeros pasos</a><a href="/es/faq/storage-and-vault.html">Almacenamiento y tu bóveda</a><a href="/es/faq/providers.html">Proveedores de correo</a><a href="/es/faq/backup-and-restore.html">Copias de seguridad y restauración</a><a href="/es/faq/explorer-and-insights.html">Explorer e Estadísticas</a><a href="/es/faq/scheduled-send.html">Envío programado</a><a href="/es/faq/premium.html">Gratis y Premium</a><a href="/es/faq/your-questions.html">Tus preguntas</a><a href="/es/faq/troubleshooting.html">Solución de problemas</a><a href="/es/docs.html#guides" class="mv-help-divider">Guías prácticas</a><a href="/es/docs.html#articles">Artículos</a><a href="/es/features.html">Referencia de funciones</a><a href="/changelog.html">Notas de la versión</a></nav><div class="mv-help-version"><div>Versión <span translate="no">2.25.0</span></div><div>Revisado el <time datetime="2026-10-22">22 de octubre de 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 
       <a href="/es/" class="inline-flex items-center gap-1 text-sm text-primary-500 hover:text-primary-600 transition-colors mb-8">
@@ -210,7 +211,7 @@
 
       <article>
         <header class="mb-8">
-          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">Cómo hacer una copia de seguridad de Yahoo Mail en tu ordenador</h1>
+          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">Cómo hacer una copia de seguridad de Yahoo Mail en tu ordenador</h1><!-- help-intro:start --><form class="mv-help-search" action="/es/docs.html" method="get" role="search"><label for="help-q">Buscar en la documentación, las preguntas frecuentes y los artículos</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Buscar en todas las guías y respuestas" required><button type="submit">Búsqueda</button></div></form><!-- help-intro:end --><!-- help-contents:start --><!-- help-contents:end -->
           <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
             <span>6 min de lectura</span>
           </div>
@@ -218,31 +219,23 @@
 
         <div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
 
-          <p>
-            Yahoo Mail ha cambiado de dueño y de infraestructura varias veces a lo largo de los años, y sus opciones de seguridad de la cuenta han ido cambiando con ello. Muchos tutoriales antiguos de copia de seguridad te dicen que generes una "contraseña de aplicación" en Yahoo y la uses para conectar un cliente de correo por IMAP. Ese consejo ya no vale &mdash; <strong>Yahoo Mail no admite contraseñas específicas de aplicación</strong> como sí hacen Gmail o iCloud. Si una herramienta te pide que generes una precisamente para Yahoo, está siguiendo un flujo obsoleto que hoy no funcionará en la mayoría de cuentas.
-          </p>
+          <p>Yahoo admite contraseñas de aplicación para clientes de correo de terceros. En Seguridad de la cuenta de Yahoo, abre Conexiones externas y crea una contraseña de aplicación para MailVault. Cópiala en el campo de contraseña al añadir tu cuenta de Yahoo. Consulta las <a href="https://help.yahoo.com/kb/SLN15241.html" target="_blank" rel="noopener">instrucciones de Yahoo sobre contraseñas de aplicación</a>.</p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">Qué funciona de verdad con Yahoo Mail</h3>
 
-          <p>
-            Yahoo sigue admitiendo del todo el acceso IMAP para clientes de correo de terceros: simplemente te conectas con su flujo de inicio de sesión estándar en lugar de con una contraseña de aplicación. En la práctica, eso significa:
-          </p>
+          <p>MailVault se conecta a Yahoo mediante IMAP. Usa estos ajustes:</p>
 
           <ul class="list-disc pl-6 space-y-2">
             <li><strong>Servidor IMAP</strong>: <code>imap.mail.yahoo.com</code>, puerto 993, SSL/TLS.</li>
-            <li><strong>Servidor SMTP</strong> (si también vas a enviar): <code>smtp.mail.yahoo.com</code>, puerto 465 o 587, SSL/TLS.</li>
-            <li><strong>Inicio de sesión</strong>: usa las credenciales normales de tu cuenta de Yahoo con el flujo de conexión habitual del cliente. Según los ajustes de seguridad de tu cuenta, Yahoo puede pedirte que apruebes el nuevo dispositivo o cliente la primera vez.</li>
+            <li><strong>Servidor SMTP</strong>: <code>smtp.mail.yahoo.com</code>, puerto 465 con SSL/TLS o puerto 587 con STARTTLS.</li>
+            <li><strong>Inicio de sesión</strong>: introduce tu dirección de correo de Yahoo completa y una contraseña de aplicación de Yahoo, no la contraseña habitual de tu cuenta.</li>
           </ul>
 
-          <p>
-            Si tu cliente de correo insiste en una contraseña de aplicación y los ajustes de tu cuenta de Yahoo ya no ofrecen forma de generarla, puede que el soporte de Yahoo de ese cliente esté roto o desfasado: no es que tu cuenta tenga nada mal.
-          </p>
+          <p>Si Yahoo no te permite crear una contraseña de aplicación, sigue sus indicaciones de seguridad de la cuenta. No uses tu contraseña habitual en su lugar ni desactives la verificación en dos pasos.</p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">Por qué copiar Yahoo Mail</h3>
 
-          <p>
-            Yahoo da a las cuentas gratuitas 1 TB de almacenamiento, que es generoso, así que quedarse sin espacio rara vez es el motivo para copiar Yahoo Mail. Las razones más habituales son:
-          </p>
+          <p>La cuota de un buzón no es una copia de seguridad. Conserva una copia aparte por estos motivos:</p>
 
           <ul class="list-disc pl-6 space-y-2">
             <li>Yahoo se ha vendido y reestructurado varias veces, y los cambios de producto o los incidentes de seguridad han hecho que quienes llevan mucho tiempo con ella desconfíen, con razón, de dejarla como única copia de su historial de correo.</li>
@@ -252,17 +245,15 @@
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">Copiar Yahoo Mail con MailVault</h3>
 
-          <p>
-            MailVault es una app de correo de escritorio gratuita para macOS, Windows y Linux que se conecta a Yahoo Mail mediante su conexión IMAP estándar &mdash; sin contraseña de aplicación ni trucos. Añade tu cuenta de Yahoo, inicia sesión con normalidad y MailVault descarga tu correo como archivos <code>.eml</code> individuales guardados en una estructura Maildir estándar en tu disco. Cada correo es su propio archivo, así que puedes recorrer tu archivo, buscar en él y abrirlo directamente, o apuntar más adelante otro cliente de correo a los mismos archivos si alguna vez quieres.
-          </p>
+          <p>En MailVault, añade una cuenta, elige Yahoo Mail e introduce tu dirección de correo y tu contraseña de aplicación. Archiva las carpetas que quieras conservar y después abre los mensajes y adjuntos guardados sin conexión para comprobar la copia. Maildir, el formato predeterminado de la bóveda, guarda cada mensaje como un archivo <code>.eml</code>. Conserva una segunda copia en otra unidad antes de eliminar nada de Yahoo.</p>
 
           <p>
             El archivado manual de todo tu buzón de Yahoo es gratis e ilimitado en MailVault. Si quieres que tu copia de Yahoo se actualice sola según un horario en lugar de archivar por tandas, eso forma parte de MailVault Premium ($4/mes o $25/año; 14 días de prueba gratis en el plan anual).
           </p>
 
           <div class="mt-8 p-6 rounded-xl bg-primary-50 dark:bg-primary-900/20 border border-primary-200 dark:border-primary-800">
-            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-3">Copia Yahoo Mail sin contraseña de aplicación</p>
-            <p class="text-sm mb-4">MailVault se conecta a Yahoo mediante su inicio de sesión estándar y archiva tu correo como archivos .eml individuales. Gratis, con el código fuente publicado en GitHub.</p>
+            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-3">Haz una copia de seguridad de Yahoo Mail con una contraseña de aplicación</p>
+            <p class="text-sm mb-4">Conecta Yahoo por IMAP con una contraseña de aplicación y archiva tu correo en local. Las copias de seguridad manuales son gratuitas y el código fuente está en GitHub.</p>
             <div class="flex flex-wrap gap-3">
               <a href="/es/#download" class="inline-flex lamp-bg text-white px-6 py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity">
                 Descargar MailVault
@@ -277,22 +268,22 @@
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">¿Yahoo Mail admite contraseñas de aplicación?</p>
-            <p>No. Yahoo Mail no ofrece contraseñas específicas de aplicación como Gmail o iCloud. Si una herramienta de copia te pide generar una precisamente para Yahoo, esa indicación está desfasada: conéctate con tu inicio de sesión normal de Yahoo mediante el flujo de conexión IMAP estándar del cliente.</p>
+            <p>Sí. Para una app como MailVault que no usa la página de acceso de Yahoo, genera una contraseña de aplicación en Seguridad de la cuenta de Yahoo → Conexiones externas y úsala en lugar de tu contraseña habitual. Yahoo decide qué cuentas pueden crear una.</p>
           </div>
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">¿Cuáles son los ajustes IMAP de Yahoo?</p>
-            <p>Servidor IMAP imap.mail.yahoo.com en el puerto 993 con SSL/TLS. Para enviar, servidor SMTP smtp.mail.yahoo.com en el puerto 465 o 587 con SSL/TLS.</p>
+            <p>Servidor IMAP imap.mail.yahoo.com en el puerto 993 con SSL/TLS. Para enviar correo, usa el servidor SMTP smtp.mail.yahoo.com en el puerto 465 con SSL/TLS o el puerto 587 con STARTTLS.</p>
           </div>
 
           <div class="pt-2">
-            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">¿Por qué copiar Yahoo Mail si ya da 1 TB de almacenamiento gratis?</p>
-            <p>Con Yahoo, el problema no suele ser el límite de almacenamiento. Las razones habituales son querer un archivo sin conexión independiente de cualquier proveedor, prepararse para migrar a otro servicio de correo o, simplemente, quedarse tranquilo después del historial de cambios de propiedad y de incidentes de seguridad de Yahoo.</p>
+            <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">¿Por qué hacer una copia de Yahoo Mail si la cuenta ya tiene almacenamiento en línea?</p>
+            <p>La ayuda actual de Yahoo indica 20 GB de almacenamiento gratuito, así que comprueba el cupo que muestra tu cuenta. Una copia local también te da un archivo sin conexión independiente de Yahoo y una copia que conservar al cambiar de proveedor.</p>
           </div>
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">¿Puedo seguir usando IMAP con Yahoo Mail en 2026?</p>
-            <p>Sí. Yahoo sigue admitiendo el acceso estándar por IMAP y SMTP para clientes de correo de terceros mediante su flujo de inicio de sesión habitual.</p>
+            <p>Sí. Yahoo sigue admitiendo el acceso estándar por IMAP y SMTP para clientes de terceros, mediante una contraseña de aplicación si no usan la página de acceso de Yahoo.</p>
           </div>
 
           <p class="text-sm text-slate-500 dark:text-slate-400 mt-6">
@@ -303,16 +294,16 @@
       </article>
 
     </div>
-  </main>
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>Verlo en MailVault</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/es/manual-backup.webp"><img src="/assets/help-media/es/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="Crear una copia de todas las cuentas y comprobar que termina · MailVault version 2.20.0 es" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>Crear una copia de todas las cuentas y comprobar que termina</figcaption><video controls playsinline preload="none" poster="/assets/help-media/es/manual-backup.jpg" aria-label="Crear una copia de todas las cuentas y comprobar que termina · MailVault version 2.20.0 es" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/es/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/es/manual-backup.vtt" srclang="es" label="Español" default></video></figure><details class="mv-help-contents"><summary>Transcripción del vídeo</summary><p>Iniciar la copia de seguridad de todas las cuentas en los ajustes de copia de seguridad. Seguir el progreso hasta que termine la copia.</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versión <span translate="no">2.25.0</span></div><div>Revisado el <time datetime="2026-10-22">22 de octubre de 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creación de Graphic Meat</p><h2 id="studio-title">Conoce a las personas detrás de MailVault.</h2><p>Somos Graphic Meat, un estudio de productos independiente que crea software útil desde 2013. MailVault es una de las cosas que hacemos. Ven a conocernos y descubre en qué más estamos trabajando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conoce Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, el estudio detrás de MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Más de Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Convierte tus fotos en un libro listo para imprimir.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Un espacio de trabajo local para notas y código.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Mueve tu correo a un proveedor nuevo.</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/es/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/es/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>Lee tu correo. Conserva tu correo.</p>
 </div>
-<nav aria-label="Explora MailVault"><a href="/es/use-cases.html">Casos de uso</a><a href="/es/blog.html">Blog</a><a href="/changelog.html">Novedades</a><a href="/es/mentioned-in.html">Menciones</a><a href="/es/faq.html">FAQ</a><a href="/es/docs.html">Ayuda</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Código en GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Comunidad ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contacta con el equipo ↗</a>
+<nav aria-label="Explora MailVault"><a href="/es/use-cases.html">Casos de uso</a><a href="/es/blog.html">Blog</a><a href="/changelog.html">Novedades</a><a href="/es/mentioned-in.html">Menciones</a><a href="/es/faq.html">FAQ</a><a href="/es/docs.html">Ayuda</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Código en GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Comunidad ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contacta con el equipo ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -326,6 +317,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Captura del producto"><button type="button">Cerrar captura</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

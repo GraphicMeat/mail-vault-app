@@ -3,14 +3,15 @@ use lettre::message::header::MessageId;
 use lettre::message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::{Credentials, Mechanism};
 use lettre::transport::smtp::client::{Tls, TlsParameters};
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::{AsyncSmtpTransport, Message, Tokio1Executor};
 use serde::Deserialize;
 use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::graph::{GraphClient, SendMailError};
 use crate::imap::ImapConfig;
-use crate::net_activity::{NetEvent, Pending, Protocol};
+use crate::jmap::{Identity, ImportResult, JmapClient, JmapError};
+use crate::net_activity::{with_purpose, NetEvent, Pending, Protocol};
 
 #[derive(Debug, Deserialize)]
 pub struct OutgoingAttachment {
@@ -78,51 +79,16 @@ pub struct BuiltMime {
     pub raw_rfc2822: Vec<u8>,
 }
 
-/// Split a recipient line on commas, but never inside a quoted display name
-/// (`"Doe, John" <j@d.com>`) or inside angle brackets. A naive split turns an
-/// address-book name with a comma into two broken recipients.
-fn split_address_line(raw: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-    let mut in_angle = false;
-    let mut chars = raw.chars();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' if in_quotes => {
-                current.push(ch);
-                if let Some(next) = chars.next() {
-                    current.push(next);
-                }
-            }
-            '"' => {
-                in_quotes = !in_quotes;
-                current.push(ch);
-            }
-            '<' if !in_quotes => {
-                in_angle = true;
-                current.push(ch);
-            }
-            '>' if !in_quotes => {
-                in_angle = false;
-                current.push(ch);
-            }
-            ',' if !in_quotes && !in_angle => {
-                if !current.trim().is_empty() {
-                    out.push(current.trim().to_string());
-                }
-                current.clear();
-            }
-            _ => current.push(ch),
-        }
-    }
-    if !current.trim().is_empty() {
-        out.push(current.trim().to_string());
-    }
-    out
+/// Split a recipient line into its addresses: core's one recipient
+/// tokenizer (`compose_prep::split_recipients`), so the builder splits a
+/// list exactly where the recipient check does (`,` `;` and line breaks,
+/// never inside a quoted display name like `"Doe, John" <j@d.com>` or inside
+/// angle brackets). A list the check accepts is a list this builds.
+pub(crate) fn split_address_line(raw: &str) -> Vec<String> {
+    crate::recipient_split::split_recipients(raw)
 }
 
-/// Parse a comma-separated recipient string into a list of mailboxes.
+/// Parse a recipient string (`split_address_line`) into a list of mailboxes.
 /// Empty entries (e.g. trailing commas, "a, ,b") are skipped so a stray
 /// comma doesn't cause a send failure.
 fn parse_address_list(raw: &str) -> Result<Vec<Mailbox>, String> {
@@ -139,67 +105,7 @@ fn parse_address_list(raw: &str) -> Result<Vec<Mailbox>, String> {
 /// Build the MIME message without sending. Lets callers stage raw bytes in
 /// Drafts via IMAP APPEND before the SMTP submission.
 pub fn build_mime(account: &ImapConfig, email: &OutgoingEmail) -> Result<BuiltMime, String> {
-    build_mime_opts(account, email, false)
-}
-
-/// A compose send builds its MIME twice over the wire: `smtp_build_mime` stages
-/// the local Sent copy, then `smtp_send_email` sends the same message. With a
-/// 6 MB attachment that second build is seconds of base64 decode and encode,
-/// and it re-stamps `Date:`, so the sent bytes differ from the staged copy's.
-/// `build_mime_staged` keeps the build for `send_email` to pick up instead.
-struct Staged {
-    /// Content fingerprint with the Message-ID left out: the send names the id
-    /// the build chose, the build request did not carry one.
-    key: u64,
-    message_id: String,
-    at: std::time::Instant,
-    built: BuiltMime,
-}
-
-static STAGED: std::sync::Mutex<Vec<Staged>> = std::sync::Mutex::new(Vec::new());
-/// Each entry holds the message twice (bytes and `Message`), so only a few.
-const STAGED_MAX: usize = 3;
-/// Past the longest undo-send delay (5 min), with room for a slow compose.
-const STAGED_TTL: Duration = Duration::from_secs(30 * 60);
-
-/// What the build is a function of. Anything not in here cannot change the
-/// bytes, and anything in here that differs means the staged build is stale.
-fn staging_key(account: &ImapConfig, email: &OutgoingEmail) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&account.email, account.from_address(), &account.name).hash(&mut h);
-    (&email.to, &email.subject, &email.text, &email.html).hash(&mut h);
-    (&email.cc, &email.bcc, &email.in_reply_to, &email.references).hash(&mut h);
-    for a in email.attachments.iter().flatten() {
-        (&a.filename, &a.content, &a.content_type, &a.cid).hash(&mut h);
-    }
-    h.finish()
-}
-
-/// `build_mime`, remembering the result for the `send_email` that follows it.
-pub fn build_mime_staged(account: &ImapConfig, email: &OutgoingEmail) -> Result<BuiltMime, String> {
-    let built = build_mime(account, email)?;
-    if let Some(message_id) = message_id_of(&built.raw_rfc2822) {
-        let key = staging_key(account, email);
-        let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
-        staged.retain(|s| s.key != key && s.at.elapsed() < STAGED_TTL);
-        staged.push(Staged { key, message_id, at: std::time::Instant::now(), built: built.clone() });
-        let over = staged.len().saturating_sub(STAGED_MAX);
-        staged.drain(..over);
-    }
-    Ok(built)
-}
-
-/// The staged build for this exact message, if there is one. Only a send that
-/// names the staged Message-ID can take it (the id is how the local copy and
-/// the server's stay one message), and it can be taken once.
-fn take_staged(account: &ImapConfig, email: &OutgoingEmail) -> Option<BuiltMime> {
-    let wanted = email.message_id.as_deref()?;
-    let key = staging_key(account, email);
-    let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
-    staged.retain(|s| s.at.elapsed() < STAGED_TTL);
-    let at = staged.iter().position(|s| s.key == key && s.message_id == wanted)?;
-    Some(staged.remove(at).built)
+    build_mime_opts(account, email, false, false)
 }
 
 /// Same bytes, for a message that is not going anywhere yet.
@@ -212,13 +118,111 @@ fn take_staged(account: &ImapConfig, email: &OutgoingEmail) -> Option<BuiltMime>
 /// with no recipients there is simply no `To:` header — an honest draft rather
 /// than one addressed to a placeholder.
 pub fn build_draft_mime(account: &ImapConfig, email: &OutgoingEmail) -> Result<BuiltMime, String> {
-    build_mime_opts(account, email, true)
+    build_mime_opts(account, email, true, false)
+}
+
+/// Editable local drafts reopen their envelope from these bytes. Unlike a
+/// frozen scheduled/send message, this local-only copy retains Bcc. Callers
+/// must prepare a fresh outgoing message through the existing send owner.
+///
+/// It is also the one builder that never refuses recipient text. Autosave runs
+/// on every typing pause, so To holds `prime@` for a moment and the save must
+/// not fail on it; and the draft is reopened from these bytes, so whatever was
+/// typed has to come back. To, Cc and Bcc are therefore written as header text
+/// after the build (see `recipient_header_line`), never as typed mailboxes.
+/// Nothing here is ever submitted: a reopened draft goes through `build_mime`
+/// like any other message, and that still refuses a bad address.
+pub fn build_local_draft_mime(account: &ImapConfig, email: &OutgoingEmail) -> Result<Vec<u8>, String> {
+    // Same for the sender: an alias that is not an address yet still saves. The
+    // draft's row keeps it as picked, and that is what a reopen reads From from.
+    let is_address = |text: &str| text.parse::<lettre::Address>().is_ok();
+    let sendable;
+    let account = if is_address(account.from_address()) {
+        account
+    } else {
+        sendable = ImapConfig {
+            from_email: (!is_address(&account.email)).then(|| "draft@mailvault.local".to_string()),
+            ..account.clone()
+        };
+        &sendable
+    };
+    let built = build_mime_opts(account, email, true, true)?;
+    let mut raw = built.raw_rfc2822;
+    for (name, text) in [
+        ("To", Some(email.to.as_str())),
+        ("Cc", email.cc.as_deref()),
+        ("Bcc", email.bcc.as_deref()),
+    ] {
+        if let Some(line) = text.and_then(|text| recipient_header_line(name, text)) {
+            raw = insert_header_line(raw, name, line);
+        }
+    }
+    // The text exactly as typed, for reopening (see `DRAFT_TYPED_HEADERS`).
+    for (header, text) in [
+        (DRAFT_TYPED_HEADERS[0].1, Some(email.to.as_str())),
+        (DRAFT_TYPED_HEADERS[1].1, email.cc.as_deref()),
+        (DRAFT_TYPED_HEADERS[2].1, email.bcc.as_deref()),
+    ] {
+        if let Some(line) = text.and_then(|text| typed_header_line(header, text)) {
+            raw = insert_header_line(raw, header, line);
+        }
+    }
+    Ok(raw)
+}
+
+/// The private headers a LOCAL draft keeps the recipient text in, as the user
+/// typed it, keyed by the field they restore. The To/Cc/Bcc headers beside
+/// them are parsed back into addresses, which loses a trailing comma and, when
+/// one entry has no `@`, splits nothing at all; these give the text back
+/// whole. Only `build_local_draft_mime` writes them, and `build_mime` and
+/// `build_draft_mime` build their headers from scratch, so no sent or
+/// scheduled message carries them. A reader (`local_draft_recipients`) prefers
+/// them and falls back to the parsed headers when they are absent.
+pub const DRAFT_TYPED_HEADERS: [(&str, &str); 3] = [
+    ("to", "X-MailVault-Draft-To"),
+    ("cc", "X-MailVault-Draft-Cc"),
+    ("bcc", "X-MailVault-Draft-Bcc"),
+];
+
+/// `Name: value\r\n` with `raw` as the value, or None when it is blank.
+/// Control characters, CR and LF among them, become spaces, so the value cannot
+/// end its header line or start another; lettre folds it and encodes non-ASCII
+/// as RFC 2047, the way it does a Subject.
+fn typed_header_line(name: &'static str, raw: &str) -> Option<String> {
+    use lettre::message::header::{HeaderName, HeaderValue, Headers};
+    let typed: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if typed.trim().is_empty() {
+        return None;
+    }
+    let mut headers = Headers::new();
+    headers.insert_raw(HeaderValue::new(HeaderName::new_from_ascii_str(name), typed));
+    Some(headers.to_string())
+}
+
+/// The recipient text a local draft was saved with: `{"to": ..., "cc": ...,
+/// "bcc": ...}`, each key present only when its private header is, decoded
+/// from the header. None for bytes that carry none (a draft saved before these
+/// headers existed, or made elsewhere).
+pub fn local_draft_recipients(raw: &[u8]) -> Option<serde_json::Value> {
+    let (headers, _) = mailparse::parse_headers(raw).ok()?;
+    let mut out = serde_json::Map::new();
+    for (field, header) in DRAFT_TYPED_HEADERS {
+        let value = headers.iter().find(|h| h.get_key().eq_ignore_ascii_case(header)).map(|h| h.get_value());
+        if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+            out.insert(field.to_string(), serde_json::Value::String(value));
+        }
+    }
+    if out.is_empty() { None } else { Some(serde_json::Value::Object(out)) }
 }
 
 fn build_mime_opts(
     account: &ImapConfig,
     email: &OutgoingEmail,
     allow_no_recipients: bool,
+    // The editable local draft (`build_local_draft_mime`) and nothing else:
+    // attachments keep their exact bytes, and the recipients are not built
+    // here at all (the caller writes them as header text).
+    local_draft: bool,
 ) -> Result<BuiltMime, String> {
     // Identity, not credentials: `from_address()` honours the per-account
     // send-as override. Authentication still uses `account.email`.
@@ -231,17 +235,23 @@ fn build_mime_opts(
         // Purelymail rejects that header ("501 5.1.7 Invalid or unparseable
         // From address"). A name that is just an address says nothing: drop
         // it, and never let it name the login under a send-as override.
-        let name = account.name.as_deref().map(str::trim).filter(|n| {
+        // A control character in the name makes lettre panic while it writes
+        // the header (its Display impl errors), so none reach it.
+        let name = account.name.as_deref().map(|n| n.replace(char::is_control, " "));
+        let name = name.as_deref().map(str::trim).filter(|n| {
             !n.is_empty() && !n.eq_ignore_ascii_case(from_address) && !n.eq_ignore_ascii_case(&account.email)
         });
         Mailbox::new(name.map(String::from), addr)
     };
 
-    let to_mailboxes = parse_address_list(&email.to)
-        .map_err(|e| format!("Invalid to address: {}", e))?;
-    let no_recipients =
-        to_mailboxes.is_empty() && email.cc.as_deref().unwrap_or("").trim().is_empty()
-            && email.bcc.as_deref().unwrap_or("").trim().is_empty();
+    let to_mailboxes = if local_draft {
+        Vec::new()
+    } else {
+        parse_address_list(&email.to).map_err(|e| format!("Invalid to address: {}", e))?
+    };
+    let no_recipients = local_draft
+        || (to_mailboxes.is_empty() && email.cc.as_deref().unwrap_or("").trim().is_empty()
+            && email.bcc.as_deref().unwrap_or("").trim().is_empty());
     if to_mailboxes.is_empty() && !allow_no_recipients {
         return Err("Invalid to address: no recipients".to_string());
     }
@@ -296,18 +306,20 @@ fn build_mime_opts(
     // prove at compile time that the header type exists in the current lettre.
     let _phantom_header: Option<MessageId> = None;
 
-    if let Some(ref cc) = email.cc {
-        if let Ok(list) = parse_address_list(cc) {
-            for mb in list {
-                builder = builder.cc(mb);
+    if !local_draft {
+        if let Some(ref cc) = email.cc {
+            if let Ok(list) = parse_address_list(cc) {
+                for mb in list {
+                    builder = builder.cc(mb);
+                }
             }
         }
-    }
 
-    if let Some(ref bcc) = email.bcc {
-        if let Ok(list) = parse_address_list(bcc) {
-            for mb in list {
-                builder = builder.bcc(mb);
+        if let Some(ref bcc) = email.bcc {
+            if let Ok(list) = parse_address_list(bcc) {
+                for mb in list {
+                    builder = builder.bcc(mb);
+                }
             }
         }
     }
@@ -342,6 +354,13 @@ fn build_mime_opts(
             .and_then(|s| ContentType::parse(s).ok())
             .unwrap_or_else(|| ContentType::parse("application/octet-stream").unwrap());
         Ok((bytes, ct))
+    };
+
+    let attachment_body = |bytes: Vec<u8>| -> Result<lettre::message::Body, String> {
+        if local_draft {
+            lettre::message::Body::new_with_encoding(bytes, lettre::message::header::ContentTransferEncoding::Base64)
+                .map_err(|_| "local draft attachment encoding failed".into())
+        } else { Ok(lettre::message::Body::new(bytes)) }
     };
 
     // Helper: assemble the body-only section (what the reader sees as the message).
@@ -412,7 +431,7 @@ fn build_mime_opts(
                 let (bytes, ct) = decoded(att)?;
                 let cid = att.cid.as_deref().unwrap_or_default().trim().to_string();
                 related = related.singlepart(
-                    Attachment::new_inline_with_name(cid, att.filename.clone()).body(bytes, ct),
+                    Attachment::new_inline_with_name(cid, att.filename.clone()).body(attachment_body(bytes)?, ct),
                 );
             }
             body = Body::Multi(related);
@@ -427,7 +446,7 @@ fn build_mime_opts(
             };
             for att in &regular {
                 let (bytes, ct) = decoded(att)?;
-                mixed = mixed.singlepart(Attachment::new(att.filename.clone()).body(bytes, ct));
+                mixed = mixed.singlepart(Attachment::new(att.filename.clone()).body(attachment_body(bytes)?, ct));
             }
             body = Body::Multi(mixed);
         }
@@ -451,7 +470,7 @@ fn build_mime_opts(
 /// (RFC 8314) whatever the flag says: the account form saves `smtpSecure:false`
 /// without asking, so a stored false carries no choice. `Some(true)` forces the
 /// wrapper on any other port.
-fn use_implicit_tls(smtp_secure: Option<bool>, smtp_port: u16) -> bool {
+pub(crate) fn use_implicit_tls(smtp_secure: Option<bool>, smtp_port: u16) -> bool {
     smtp_port == 465 || smtp_secure == Some(true)
 }
 
@@ -591,16 +610,43 @@ fn friendly_graph_send_error(login: &str, from_addr: &str, err: &SendMailError) 
 }
 
 /// A send failure no retry may follow: a login the server refused, a sender
-/// it will not send as, a message over Graph's size limit, and a Graph send
-/// that may already have gone out (a retry would send it twice). Everything
-/// else (a connection that never opened, a throttle, a server fault) is worth
-/// another try. Scheduled Send's retry ladder reads this.
+/// it will not send as, a message over Graph's or a JMAP server's size limit,
+/// a JMAP account that cannot send at all or refused this message, and a
+/// Graph or JMAP send that may already have gone out (a retry would send it
+/// twice). Everything else (a connection that never opened, a throttle, a
+/// server fault) is worth another try. Scheduled Send's retry ladder reads this.
 pub fn is_terminal_send_error(msg: &str) -> bool {
     msg.contains("Authentication failed for")
         || msg.contains("refused to send as")
         || msg.contains(SIGN_IN_AGAIN)
         || msg.contains(GRAPH_SIZE_LIMIT)
         || msg.contains(MAY_HAVE_GONE_OUT)
+        || is_terminal_jmap_send_error(msg)
+}
+
+/// The JMAP codes `is_terminal_send_error` ends a send on: credentials the
+/// server refused or that are missing, no identity for the From address, no
+/// submission right, a message over `maxSizeUpload`, and a submission the
+/// server refused for the message itself (`E_JMAP_SUBMIT:<SetError type>`,
+/// RFC 8621 §7.5). A submission refused for any other reason (`serverFail`)
+/// is worth another try.
+fn is_terminal_jmap_send_error(msg: &str) -> bool {
+    const REFUSALS: [&str; 8] = [
+        "forbiddenFrom",
+        "forbiddenMailFrom",
+        "forbiddenToSend",
+        "tooManyRecipients",
+        "noRecipients",
+        "invalidRecipients",
+        "invalidEmail",
+        "tooLarge",
+    ];
+    if ["E_JMAP_AUTH:", "E_JMAP_NO_IDENTITY:", "E_JMAP_NO_SUBMISSION:", "E_JMAP_TOO_LARGE:"].iter().any(|code| msg.starts_with(code)) {
+        return true;
+    }
+    msg.strip_prefix("E_JMAP_SUBMIT:")
+        .map(|rest| rest.split(':').next().unwrap_or_default())
+        .is_some_and(|kind| REFUSALS.contains(&kind))
 }
 
 /// `raw` with a `Bcc:` header naming `bcc`, unless it already has one (then it
@@ -615,6 +661,68 @@ fn with_bcc_header(raw: Vec<u8>, bcc: &[Mailbox]) -> Vec<u8> {
     if bcc.is_empty() {
         return raw;
     }
+    let mut headers = lettre::message::header::Headers::new();
+    headers.set(lettre::message::header::Bcc::from(bcc.iter().cloned().collect::<lettre::message::Mailboxes>()));
+    insert_header_line(raw, "Bcc", headers.to_string())
+}
+
+/// `Name: value\r\n` for the recipient text of a LOCAL draft, or None when
+/// there is none. A valid entry is rendered by lettre exactly as a typed
+/// mailbox would be (a non-ASCII display name becomes an RFC 2047 encoded
+/// word, quoted where needed). An entry that does not parse (`prime@`, `bad`,
+/// `Zoë <zoe@x`) is kept as typed, with control characters, CR and LF among
+/// them, replaced by spaces and any non-ASCII encoded the way lettre encodes a
+/// Subject. The value therefore cannot end its header line or start another.
+/// Empty entries are skipped, as for a valid list.
+fn recipient_header_line(name: &str, raw: &str) -> Option<String> {
+    use lettre::message::header::{HeaderName, HeaderValue, Headers, To};
+    // lettre writes `To: value\r\n`, the value already folded.
+    let value_of = |headers: Headers| {
+        let text = headers.to_string();
+        text.strip_prefix("To: ").and_then(|t| t.strip_suffix("\r\n")).map(str::to_string)
+    };
+    let mut value = String::new();
+    // Width of the line being written, to fold between entries near 76.
+    let mut column = name.len() + 2;
+    for token in split_address_line(raw) {
+        let piece = match token.parse::<Mailbox>() {
+            Ok(mailbox) => {
+                let mut headers = Headers::new();
+                headers.set(To::from(std::iter::once(mailbox).collect::<lettre::message::Mailboxes>()));
+                value_of(headers)
+            }
+            Err(_) => {
+                let typed: String = token.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+                let mut headers = Headers::new();
+                headers.insert_raw(HeaderValue::new(HeaderName::new_from_ascii_str("To"), typed));
+                value_of(headers)
+            }
+        };
+        let Some(piece) = piece else { continue };
+        if !value.is_empty() {
+            value.push(',');
+            let first_line = piece.split("\r\n").next().unwrap_or("").len();
+            if column + 1 + first_line > 76 {
+                value.push_str("\r\n ");
+                column = 1;
+            } else {
+                value.push(' ');
+                column += 2;
+            }
+        }
+        value.push_str(&piece);
+        column = match piece.rfind("\r\n") {
+            Some(at) => piece.len() - at - 2,
+            None => column + piece.len(),
+        };
+    }
+    if value.is_empty() { None } else { Some(format!("{name}: {value}\r\n")) }
+}
+
+/// Put one CRLF-terminated header line at the end of `raw`'s header block, in
+/// the block's own line ending, unless a header of that name is already there
+/// (the message's own wins).
+fn insert_header_line(raw: Vec<u8>, name: &str, line: String) -> Vec<u8> {
     // The first blank line ends the header block, whichever line ending it
     // has: a CRLF one further down a bare-LF message is in its body.
     let crlf_end = raw.windows(4).position(|w| w == b"\r\n\r\n");
@@ -626,18 +734,14 @@ fn with_bcc_header(raw: Vec<u8>, bcc: &[Mailbox]) -> Vec<u8> {
         (None, None) => (None, true),
     };
     let block = &raw[..block_end.unwrap_or(0)];
-    let has_bcc = block
+    let prefix = format!("{name}:");
+    let present = block
         .split(|b| *b == b'\n')
-        .any(|line| line.len() >= 4 && line[..4].eq_ignore_ascii_case(b"bcc:"));
-    if has_bcc {
+        .any(|l| l.len() >= prefix.len() && l[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes()));
+    if present {
         return raw;
     }
-    let mut headers = lettre::message::header::Headers::new();
-    headers.set(lettre::message::header::Bcc::from(bcc.iter().cloned().collect::<lettre::message::Mailboxes>()));
-    let mut line = headers.to_string();
-    if !crlf {
-        line = line.replace("\r\n", "\n");
-    }
+    let line = if crlf { line } else { line.replace("\r\n", "\n") };
     let at = block_end.unwrap_or(0);
     let mut out = Vec::with_capacity(raw.len() + line.len());
     out.extend_from_slice(&raw[..at]);
@@ -656,6 +760,19 @@ fn message_id_of(raw: &[u8]) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// The display name in the From header of `raw`, as the message was built:
+/// what a draft's `from` must carry to match it. Read from the bytes, not
+/// the account, because a frozen message was built under the name of the
+/// address it was written for (an alias has its own).
+fn from_name_of(raw: &[u8]) -> Option<String> {
+    let (headers, _) = mailparse::parse_headers(raw).ok()?;
+    let from = headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("From"))?;
+    match mailparse::addrparse_header(from).ok()?.first()? {
+        mailparse::MailAddr::Single(info) => info.display_name.clone().filter(|n| !n.trim().is_empty()),
+        _ => None,
+    }
+}
+
 /// Send through Microsoft Graph instead of SMTP. An Outlook.com account signed
 /// in with Microsoft holds a Graph token that SMTP refuses (discussion #22),
 /// so `send_built` and `send_raw` both branch here for it, before anything
@@ -667,16 +784,224 @@ async fn send_via_graph(account: &ImapConfig, raw: Vec<u8>, bcc: &[Mailbox]) -> 
     };
     // The SMTP path's budget: a minute, plus a second per 50 KB, capped.
     let timeout = Duration::from_secs(60 + (raw.len() / 50_000) as u64).min(Duration::from_secs(600));
-    info!("[smtp] Sending {} bytes via Microsoft Graph (sendMail)", raw.len());
-
     let client = GraphClient::for_send(token).for_account(&account.email);
-    client
-        .send_mime(&raw, timeout)
-        .await
-        .map_err(|e| friendly_graph_send_error(&account.email, account.from_address(), &e))?;
+    // `sendMail` sends as the mailbox whatever the MIME's From says: an
+    // address other than the login goes out as a draft with that `from`.
+    let from = account.from_address();
+    let as_login = from.eq_ignore_ascii_case(account.email.trim());
+    info!(
+        "[smtp] Sending {} bytes via Microsoft Graph ({})",
+        raw.len(),
+        if as_login { "sendMail" } else { "draft as an alias" }
+    );
+    let sent = if as_login {
+        client.send_mime(&raw, timeout).await
+    } else {
+        client.send_mime_as(&raw, from, from_name_of(&raw).as_deref(), timeout).await
+    };
+    sent.map_err(|e| friendly_graph_send_error(&account.email, from, &e))?;
 
     let message_id = message_id_of(&raw).unwrap_or_default();
     info!("Email sent via Microsoft Graph: {}", message_id);
+    Ok(SendResult { message_id, raw_rfc2822: raw, server_saved_sent: true })
+}
+
+// ── JMAP (RFC 8621 §7: Identity, EmailSubmission) ───────────────────────────
+
+/// The budget for a JMAP `EmailSubmission/set`: a minute, plus a second per
+/// 50 KB, capped (the SMTP and Graph send sizing).
+fn jmap_send_timeout(bytes: usize) -> Duration {
+    Duration::from_secs(60 + (bytes / 50_000) as u64).min(Duration::from_secs(600))
+}
+
+/// A JMAP session of its own for `account` (ruling R2: core cannot reach the
+/// daemon's `JmapSessions`), every request shown in Network Activity under
+/// `purpose`. A JMAP account with no usable credentials (`jmap_auth()` is
+/// `None`) is `E_JMAP_AUTH` before any request leaves.
+async fn jmap_connect(account: &ImapConfig, purpose: &'static str) -> Result<JmapClient, String> {
+    let Some(auth) = account.jmap_auth() else {
+        return Err(format!("E_JMAP_AUTH: there is no password or API token for {} to send with", account.email));
+    };
+    let url = account.jmap_session_url.as_deref().unwrap_or_default().trim().to_string();
+    with_purpose(purpose, JmapClient::connect(&url, auth, &account.email)).await.map_err(|e| e.to_string())
+}
+
+fn jmap_no_submission(account: &ImapConfig) -> String {
+    format!(
+        "E_JMAP_NO_SUBMISSION: the server does not let {} send with these credentials (an API token needs the Submission scope)",
+        account.email
+    )
+}
+
+/// The identities `account` may send as (`Identity/get`), for the alias list.
+/// Needs the submission capability, as sending does.
+pub async fn jmap_identities(account: &ImapConfig) -> Result<Vec<Identity>, String> {
+    let client = jmap_connect(account, crate::net_activity::ALIAS_LOOKUP_PURPOSE).await?;
+    if !client.has_submission() {
+        return Err(jmap_no_submission(account));
+    }
+    client.identities().await.map_err(|e| e.to_string())
+}
+
+/// The identity to send `from` as: the one with exactly that address
+/// (case-insensitive), else a wildcard `*@<from's domain>`. `None` when the
+/// server lists neither: it would refuse the submission.
+///
+/// The brief's third rule (the login's identity when From is the login) is
+/// the first rule for that address, so it needs no branch of its own.
+fn pick_identity<'a>(identities: &'a [Identity], from: &str) -> Option<&'a Identity> {
+    let from = from.trim();
+    if let Some(exact) = identities.iter().find(|i| i.email.trim().eq_ignore_ascii_case(from)) {
+        return Some(exact);
+    }
+    let (_, domain) = from.rsplit_once('@')?;
+    identities
+        .iter()
+        .find(|i| i.email.trim().strip_prefix("*@").is_some_and(|d| d.eq_ignore_ascii_case(domain)))
+}
+
+/// What a failed `EmailSubmission/set` means: the error, and whether the
+/// imported copy may be destroyed. `None` is the send's own clock running out.
+///
+/// Only an answer is a refusal: a method error or SetError
+/// (`E_JMAP_SUBMIT:<type>`), a 401/403 or 429/503 the server answered
+/// instead, or another 3xx or 4xx status (`Protocol("HTTP 3xx/4xx")`): the
+/// request was turned away before any method ran (RFC 8620 §3.6.1), so
+/// nothing was sent (`E_JMAP_SUBMIT:serverFail`). No answer (a transport
+/// failure or the clock), a 5xx, and an answer that does not read
+/// (`Protocol`) mean the request may have reached the server and the message
+/// may be out, `onSuccessUpdateEmail` may already have filed it in Sent:
+/// worded `MAY_HAVE_GONE_OUT` (terminal, never retried) and kept.
+fn jmap_submit_failure(err: Option<&JmapError>) -> (String, bool) {
+    match err {
+        None => (
+            format!("The mail server did not confirm the send in time (timed out). Check Sent before trying again: {MAY_HAVE_GONE_OUT}."),
+            false,
+        ),
+        Some(JmapError::Protocol(m)) if http_refusal(m) => {
+            (format!("E_JMAP_SUBMIT:serverFail: the server turned the request away ({m})"), true)
+        }
+        Some(e @ (JmapError::Transport(_) | JmapError::Protocol(_))) => (
+            format!("The mail server did not confirm the send ({e}). Check Sent before trying again: {MAY_HAVE_GONE_OUT}."),
+            false,
+        ),
+        Some(JmapError::Method { kind, description }) => (
+            format!("E_JMAP_SUBMIT:{kind}: {}", description.as_deref().unwrap_or("the server refused the message")),
+            true,
+        ),
+        Some(e) => (e.to_string(), true),
+    }
+}
+
+/// `Protocol("HTTP <status>")` for a 3xx or 4xx status: the client's own
+/// wording of a status line with no JMAP problem body (`check_status`).
+fn http_refusal(m: &str) -> bool {
+    m.strip_prefix("HTTP ").and_then(|s| s.trim().parse::<u16>().ok()).is_some_and(|s| (300..500).contains(&s))
+}
+
+/// JSON Pointer escaping for a patch path segment (RFC 6901).
+fn jmap_pointer(segment: &str) -> String {
+    segment.replace('~', "~0").replace('/', "~1")
+}
+
+/// Send through JMAP instead of SMTP (RFC 8621 §7.5): a JMAP account has no
+/// SMTP server. `send_built` and `send_raw` both branch here for it.
+///
+/// 1. The identity for `account.from_address()` (`pick_identity`), else
+///    `E_JMAP_NO_IDENTITY` before anything is uploaded.
+/// 2. `bcc` written into the bytes (`with_bcc_header`, as for Graph) and no
+///    `envelope`: the server takes the recipients from To, Cc and Bcc and
+///    strips Bcc on delivery. The Sent copy keeps the Bcc line.
+/// 3. Upload, then `Email/import` into the role=drafts mailbox with `$seen`
+///    and `$draft`; with no drafts mailbox, straight into Sent with `$seen`.
+/// 4. `EmailSubmission/set` for that email, its `onSuccessUpdateEmail` moving
+///    it from Drafts to Sent and dropping `$draft`. Sent is the role=sent
+///    mailbox, else the inbox (a server with no Sent mailbox still keeps a
+///    copy); an account with neither is refused before the upload.
+///
+/// A refused submission destroys the imported copy, so a retry does not leave
+/// a second one; a submission with no answer within `timeout` may have gone
+/// out (`jmap_submit_failure`). The imported id is not recorded as the
+/// daemon's own (ruling R2): it ends in Sent, which never counts as arrival.
+pub async fn send_via_jmap(
+    account: &ImapConfig,
+    raw: Vec<u8>,
+    bcc: &[Mailbox],
+    timeout: Duration,
+) -> Result<SendResult, String> {
+    let client = jmap_connect(account, "send").await?;
+    if !client.has_submission() {
+        return Err(jmap_no_submission(account));
+    }
+    let from = account.from_address();
+    let identities = client.identities().await.map_err(|e| e.to_string())?;
+    let Some(identity) = pick_identity(&identities, from) else {
+        return Err(format!("E_JMAP_NO_IDENTITY: the server lists no identity for {from}, so it will not send as that address"));
+    };
+
+    let (boxes, _) = client.mailboxes().await.map_err(|e| e.to_string())?;
+    let role = |r: &str| {
+        boxes.iter().find(|m| m.role.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(r))).map(|m| m.id.clone())
+    };
+    let drafts = role("drafts");
+    let Some(sent) = role("sent").or_else(|| role("inbox")) else {
+        return Err("E_JMAP_PROTOCOL: the account has no Sent mailbox and no Inbox to keep the sent copy in".to_string());
+    };
+
+    let raw = with_bcc_header(raw, bcc);
+    let max_upload = client.limits().max_size_upload;
+    if raw.len() as u64 > max_upload {
+        return Err(format!(
+            "E_JMAP_TOO_LARGE: this message is {} bytes and the server takes at most {} bytes",
+            raw.len(),
+            max_upload
+        ));
+    }
+    info!("[smtp] Sending {} bytes via JMAP (EmailSubmission) as identity {}", raw.len(), identity.id);
+    let blob_id = client.upload(&raw).await.map_err(|e| e.to_string())?;
+    let (target, keywords) = match &drafts {
+        Some(d) => (d.clone(), vec!["$seen".to_string(), "$draft".to_string()]),
+        None => (sent.clone(), vec!["$seen".to_string()]),
+    };
+    let (email_id, ours) = match client.import(&blob_id, &[target], &keywords, None).await.map_err(|e| e.to_string())? {
+        ImportResult::Created(imported) => (imported.id, true),
+        // The server already holds this message (a Message-ID dedupe): send
+        // that one, and never destroy it, it is not this send's.
+        ImportResult::AlreadyExists { existing_id } => (existing_id, false),
+    };
+    let on_success = match &drafts {
+        Some(d) if *d != sent => {
+            let mut patch = serde_json::Map::new();
+            patch.insert(format!("mailboxIds/{}", jmap_pointer(d)), serde_json::Value::Null);
+            patch.insert(format!("mailboxIds/{}", jmap_pointer(&sent)), serde_json::Value::Bool(true));
+            patch.insert("keywords/$draft".to_string(), serde_json::Value::Null);
+            serde_json::Value::Object(patch)
+        }
+        Some(_) => serde_json::json!({"keywords/$draft": null}),
+        None => serde_json::Value::Null,
+    };
+
+    let failure = match tokio::time::timeout(timeout, client.submit(&email_id, &identity.id, None, on_success)).await {
+        Ok(Ok(submission_id)) => {
+            info!("[smtp] JMAP submission {} created for email {}", submission_id, email_id);
+            None
+        }
+        Ok(Err(e)) => Some(jmap_submit_failure(Some(&e))),
+        Err(_) => Some(jmap_submit_failure(None)),
+    };
+    if let Some((msg, refused)) = failure {
+        if refused && ours {
+            match client.destroy(std::slice::from_ref(&email_id)).await {
+                Ok(outcome) if outcome.failed.is_empty() => {}
+                Ok(outcome) => warn!("[smtp] could not destroy the unsent JMAP copy {}: {:?}", email_id, outcome.failed),
+                Err(e) => warn!("[smtp] could not destroy the unsent JMAP copy {}: {}", email_id, e),
+            }
+        }
+        return Err(msg);
+    }
+
+    let message_id = message_id_of(&raw).unwrap_or_default();
+    info!("Email sent via JMAP: {}", message_id);
     Ok(SendResult { message_id, raw_rfc2822: raw, server_saved_sent: true })
 }
 
@@ -803,71 +1128,324 @@ fn test_outcome<E: std::fmt::Display>(
 }
 
 /// Send a pre-built MIME message via SMTP, or via Microsoft Graph for a Graph
-/// account (`send_via_graph`). Returns the server response line as
+/// account (`send_via_graph`), or JMAP. Returns the server response line as
 /// `message_id` (existing behavior preserved) and echoes the raw bytes so the
-/// caller can APPEND to Sent post-success.
+/// caller can APPEND to Sent post-success. [`send_built_phased`] with the
+/// failure's text only.
 pub async fn send_built(
     account: &ImapConfig,
     email: &OutgoingEmail,
     built: BuiltMime,
 ) -> Result<SendResult, String> {
-    if account.uses_graph() {
+    send_built_phased(account, email, built).await.map_err(|e| e.message)
+}
+
+/// Which side of the point of no return a send failed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendPhase {
+    /// The server never had the whole message: the connection, TLS, the
+    /// sign-in, MAIL/RCPT/DATA, or an explicit refusal of the message. A
+    /// retry cannot send it twice.
+    NotSent,
+    /// The message may have been accepted: the connection broke or timed out
+    /// after the payload started, or the reply to it never came (Graph's
+    /// `MAY_HAVE_GONE_OUT`). Never sent again on its own.
+    MayHaveSent,
+}
+
+/// A failed [`send_built_phased`]: where it failed, whether the server gave a
+/// permanent (5xx) answer, and the same text `send_built` would give.
+#[derive(Debug, Clone)]
+pub struct PhasedSendError {
+    pub phase: SendPhase,
+    pub permanent: bool,
+    pub message: String,
+}
+
+impl PhasedSendError {
+    fn not_sent(message: String) -> Self {
+        PhasedSendError { phase: SendPhase::NotSent, permanent: false, message }
+    }
+
+    /// A Graph or JMAP failure: only its "may have gone out" text is past the
+    /// point of no return.
+    fn from_http(message: String) -> Self {
+        let phase = if message.contains(MAY_HAVE_GONE_OUT) { SendPhase::MayHaveSent } else { SendPhase::NotSent };
+        PhasedSendError { phase, permanent: false, message }
+    }
+}
+
+/// [`send_built`], with the failure placed before or after the point of no
+/// return. Over SMTP the session is driven step by step (connect, TLS,
+/// AUTH, MAIL, RCPT, DATA, then the payload) so a failure before the payload
+/// is `NotSent`, and an I/O error or timeout during the payload or while
+/// waiting for its reply is `MayHaveSent`; a 4xx/5xx reply to the payload is
+/// a refusal (`NotSent`). Graph and JMAP send over HTTP, and only their
+/// "may have gone out" text is `MayHaveSent`. Every send, both apps, goes
+/// through this step loop; the `String` forms are wrappers.
+pub async fn send_built_phased(
+    account: &ImapConfig,
+    email: &OutgoingEmail,
+    built: BuiltMime,
+) -> Result<SendResult, PhasedSendError> {
+    if account.uses_graph() || account.uses_jmap() {
         // The Bcc `build_mime` put on the envelope, which lettre left out of
         // the bytes. A list that does not parse it dropped, and so does this.
+        // JMAP also reads recipients off the headers.
         let bcc = email.bcc.as_deref().and_then(|b| parse_address_list(b).ok()).unwrap_or_default();
-        return send_via_graph(account, built.raw_rfc2822, &bcc).await;
+        let raw = built.raw_rfc2822;
+        let sent = if account.uses_graph() {
+            send_via_graph(account, raw, &bcc).await
+        } else {
+            let timeout = jmap_send_timeout(raw.len());
+            send_via_jmap(account, raw, &bcc, timeout).await
+        };
+        return sent.map_err(PhasedSendError::from_http);
     }
+    let attachment_bytes: usize = email.attachments.as_ref().map(|v| v.iter().map(|a| a.content.len()).sum()).unwrap_or(0);
+    let io_timeout = Duration::from_secs(60 + (attachment_bytes / 50_000) as u64).min(Duration::from_secs(600));
+    let BuiltMime { message, raw_rfc2822 } = built;
+    let envelope = message.envelope().clone();
+    drop(message);
+    smtp_phased(account, envelope, raw_rfc2822, io_timeout, false).await
+}
+
+/// [`send_staged`] with the failure placed before or after the point of no
+/// return, as [`send_built_phased`] places it: over SMTP the session is
+/// driven step by step, and Graph's or JMAP's "may have gone out" is
+/// `MayHaveSent`. A bad address list fails before anything is sent.
+pub async fn send_staged_phased(
+    account: &ImapConfig,
+    email: &OutgoingEmail,
+    raw: Vec<u8>,
+) -> Result<SendResult, PhasedSendError> {
+    let lenient = |list: &Option<String>| list.as_deref().and_then(|l| parse_address_list(l).ok()).unwrap_or_default();
+    let bcc = lenient(&email.bcc);
+    if account.uses_graph() {
+        return send_via_graph(account, raw, &bcc).await.map_err(PhasedSendError::from_http);
+    } else if account.uses_jmap() {
+        let timeout = jmap_send_timeout(raw.len());
+        return send_via_jmap(account, raw, &bcc, timeout).await.map_err(PhasedSendError::from_http);
+    }
+    let from: lettre::Address =
+        account.from_address().parse().map_err(|e| PhasedSendError::not_sent(format!("Invalid from email: {}", e)))?;
+    let to = parse_address_list(&email.to).map_err(|e| PhasedSendError::not_sent(format!("Invalid to address: {}", e)))?;
+    let rcpt: Vec<lettre::Address> = to.into_iter().chain(lenient(&email.cc)).chain(bcc).map(|mb| mb.email).collect();
+    if rcpt.is_empty() {
+        return Err(PhasedSendError::not_sent("Invalid to address: no recipients".to_string()));
+    }
+    let envelope = lettre::address::Envelope::new(Some(from), rcpt)
+        .map_err(|e| PhasedSendError::not_sent(format!("Failed to build envelope: {}", e)))?;
+    let io_timeout = raw_io_timeout(raw.len());
+    smtp_phased(account, envelope, raw, io_timeout, true).await
+}
+
+/// [`send_raw`] with the failure placed before or after the point of no
+/// return (see [`send_staged_phased`]).
+pub async fn send_raw_phased(
+    account: &ImapConfig,
+    envelope: &FrozenEnvelope,
+    raw_rfc2822: Vec<u8>,
+) -> Result<SendResult, PhasedSendError> {
+    let from: lettre::Address = envelope
+        .from
+        .parse()
+        .map_err(|e| PhasedSendError::not_sent(format!("Invalid from address '{}': {}", envelope.from, e)))?;
+    let parse_group = |group: &str| -> Result<Vec<Mailbox>, PhasedSendError> {
+        if group.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        parse_address_list(group).map_err(|e| PhasedSendError::not_sent(format!("Invalid recipient address: {}", e)))
+    };
+    let bcc = parse_group(&envelope.bcc)?;
+    let mut to: Vec<lettre::Address> = Vec::new();
+    for group in [&envelope.to, &envelope.cc] {
+        to.extend(parse_group(group)?.into_iter().map(|mb| mb.email));
+    }
+    to.extend(bcc.iter().map(|mb| mb.email.clone()));
+    if to.is_empty() {
+        return Err(PhasedSendError::not_sent("Invalid to address: no recipients".to_string()));
+    }
+    if account.uses_graph() {
+        // The frozen bytes were built without the Bcc header; it lives in the
+        // envelope, and Graph only reads headers. The identity is the frozen
+        // From's: the stored account has no send-as override (as for JMAP).
+        let mut account = account.clone();
+        account.from_email = Some(from.to_string());
+        return send_via_graph(&account, raw_rfc2822, &bcc).await.map_err(PhasedSendError::from_http);
+    } else if account.uses_jmap() {
+        // The identity is the frozen From's. Scheduled Send's account comes
+        // from the keychain record, without the send-as override compose
+        // adds per send, so `from_address()` alone would be the login.
+        let mut account = account.clone();
+        account.from_email = Some(from.to_string());
+        let timeout = jmap_send_timeout(raw_rfc2822.len());
+        return send_via_jmap(&account, raw_rfc2822, &bcc, timeout).await.map_err(PhasedSendError::from_http);
+    }
+    let lettre_envelope = lettre::address::Envelope::new(Some(from), to)
+        .map_err(|e| PhasedSendError::not_sent(format!("Failed to build envelope: {}", e)))?;
+    let io_timeout = raw_io_timeout(raw_rfc2822.len());
+    smtp_phased(account, lettre_envelope, raw_rfc2822, io_timeout, true).await
+}
+
+/// The I/O timeout for bytes that are already final: a minute, and a second
+/// more per 50 KB, at most ten minutes.
+fn raw_io_timeout(len: usize) -> Duration {
+    Duration::from_secs(60 + (len / 50_000) as u64).min(Duration::from_secs(600))
+}
+
+/// The SMTP step loop every send goes through: connect, TLS, AUTH, MAIL,
+/// RCPT, DATA, then the payload, each failure placed on its side of the point
+/// of no return (see [`send_built_phased`]). `frozen`: bytes that were
+/// final before this call (a staged copy, a scheduled `.eml`), logged as the
+/// desktop always logged them.
+async fn smtp_phased(
+    account: &ImapConfig,
+    envelope: lettre::address::Envelope,
+    raw_rfc2822: Vec<u8>,
+    io_timeout: Duration,
+    frozen: bool,
+) -> Result<SendResult, PhasedSendError> {
+    use lettre::transport::smtp::client::AsyncSmtpConnection;
+    use lettre::transport::smtp::commands::{Data, Mail, Quit, Rcpt};
+    use lettre::transport::smtp::extension::{ClientId, Extension, MailBodyParameter, MailParameter};
+
     let smtp_host = account
         .smtp_host
         .as_deref()
-        .ok_or_else(|| "SMTP host not configured".to_string())?;
+        .ok_or_else(|| PhasedSendError::not_sent("SMTP host not configured".to_string()))?;
     let smtp_port = account.smtp_port.unwrap_or(587);
+    let from_addr = account.from_address().to_string();
+    let friendly = |e: &lettre::transport::smtp::Error| friendly_smtp_error(smtp_host, smtp_port, &from_addr, &e.to_string());
+    let credentials = if account.is_oauth2() {
+        let token = account
+            .access_token
+            .as_deref()
+            .ok_or_else(|| PhasedSendError::not_sent("OAuth2 access token missing for SMTP".to_string()))?;
+        (Credentials::new(account.email.clone(), token.to_string()), vec![Mechanism::Xoauth2])
+    } else {
+        let password = account
+            .password
+            .as_deref()
+            .ok_or_else(|| PhasedSendError::not_sent("Password missing for SMTP".to_string()))?;
+        (
+            Credentials::new(account.email.clone(), password.to_string()),
+            lettre::transport::smtp::authentication::DEFAULT_MECHANISMS.to_vec(),
+        )
+    };
+    let hello = ClientId::default();
+    if frozen {
+        info!(
+            "[smtp] Sending a frozen message ({} bytes) via {}:{} (implicit_tls={}, oauth2={})",
+            raw_rfc2822.len(),
+            smtp_host,
+            smtp_port,
+            use_implicit_tls(account.smtp_secure, smtp_port),
+            account.is_oauth2()
+        );
+    } else {
+        info!(
+            "[smtp] Sending via {}:{} (implicit_tls={}, oauth2={})",
+            smtp_host,
+            smtp_port,
+            use_implicit_tls(account.smtp_secure, smtp_port),
+            account.is_oauth2()
+        );
+    }
 
-    let attachment_bytes: usize = email
-        .attachments
-        .as_ref()
-        .map(|v| v.iter().map(|a| a.content.len()).sum())
-        .unwrap_or(0);
-    let io_timeout = Duration::from_secs(60 + (attachment_bytes / 50_000) as u64).min(Duration::from_secs(600));
-
-    let transport = build_transport(account, io_timeout)?;
-
-    info!(
-        "[smtp] Sending via {}:{} (implicit_tls={}, oauth2={})",
-        smtp_host,
-        smtp_port,
-        use_implicit_tls(account.smtp_secure, smtp_port),
-        account.is_oauth2()
-    );
-
-    let BuiltMime { message, raw_rfc2822 } = built;
-
-    let conn = smtp_event(account, smtp_host, smtp_port, "send", raw_rfc2822.len() as u64);
-    let sent = transport.send(message).await;
-    settle(conn, &sent);
-    let response =
-        sent.map_err(|e| friendly_smtp_error(smtp_host, smtp_port, account.from_address(), &e.to_string()))?;
-
-    let message_id = response
-        .message()
-        .collect::<Vec<_>>()
-        .join("");
-
-    info!("Email sent via SMTP: {}", message_id);
-    Ok(SendResult { message_id, raw_rfc2822, server_saved_sent: false })
+    let conn_event = smtp_event(account, smtp_host, smtp_port, "send", raw_rfc2822.len() as u64);
+    let out: Result<SendResult, PhasedSendError> = async {
+        // Everything up to and including DATA: a failure here sent nothing.
+        let before = |e: lettre::transport::smtp::Error| PhasedSendError {
+            phase: SendPhase::NotSent,
+            permanent: e.is_permanent(),
+            message: friendly(&e),
+        };
+        let plaintext = plaintext_requested() && is_loopback_host(smtp_host);
+        let mut conn = if plaintext {
+            warn!("[smtp] MAILVAULT_SMTP_PLAINTEXT=1 — TLS DISABLED for loopback {}:{}", smtp_host, smtp_port);
+            AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, None, None).await.map_err(before)?
+        } else {
+            let mut tls_builder = TlsParameters::builder(smtp_host.to_string());
+            if is_loopback_host(smtp_host) {
+                tls_builder = tls_builder.dangerous_accept_invalid_certs(true);
+            }
+            let tls = tls_builder.build_rustls().map_err(|e| PhasedSendError::not_sent(format!("TLS params error: {}", e)))?;
+            if use_implicit_tls(account.smtp_secure, smtp_port) {
+                AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, Some(tls), None)
+                    .await
+                    .map_err(before)?
+            } else {
+                let mut c = AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, None, None)
+                    .await
+                    .map_err(before)?;
+                c.starttls(tls, &hello).await.map_err(before)?;
+                c
+            }
+        };
+        conn.auth(&credentials.1, &credentials.0).await.map_err(before)?;
+        let mut options = Vec::new();
+        let non_ascii = envelope.from().is_some_and(|a| !AsRef::<str>::as_ref(a).is_ascii())
+            || envelope.to().iter().any(|a| !AsRef::<str>::as_ref(a).is_ascii());
+        if non_ascii {
+            if !conn.server_info().supports_feature(Extension::SmtpUtfEight) {
+                return Err(PhasedSendError::not_sent(format!(
+                    "SMTP server {}:{} does not accept non-ASCII addresses (no SMTPUTF8).",
+                    smtp_host, smtp_port
+                )));
+            }
+            options.push(MailParameter::SmtpUtfEight);
+        }
+        if !raw_rfc2822.is_ascii() {
+            if !conn.server_info().supports_feature(Extension::EightBitMime) {
+                return Err(PhasedSendError::not_sent(format!(
+                    "SMTP server {}:{} does not accept 8-bit messages (no 8BITMIME).",
+                    smtp_host, smtp_port
+                )));
+            }
+            options.push(MailParameter::Body(MailBodyParameter::EightBitMime));
+        }
+        conn.command(Mail::new(envelope.from().cloned(), options)).await.map_err(before)?;
+        for to in envelope.to() {
+            conn.command(Rcpt::new(to.clone(), vec![])).await.map_err(before)?;
+        }
+        conn.command(Data).await.map_err(before)?;
+        // The payload: from here a broken connection may follow an acceptance.
+        let response = conn.message(&raw_rfc2822).await.map_err(|e| PhasedSendError {
+            phase: if e.is_transient() || e.is_permanent() { SendPhase::NotSent } else { SendPhase::MayHaveSent },
+            permanent: e.is_permanent(),
+            message: friendly(&e),
+        })?;
+        let _ = conn.command(Quit).await;
+        let message_id = response.message().collect::<Vec<_>>().join("");
+        if frozen {
+            info!("Frozen email sent via SMTP: {}", message_id);
+        } else {
+            info!("Email sent via SMTP: {}", message_id);
+        }
+        Ok(SendResult { message_id, raw_rfc2822, server_saved_sent: false })
+    }
+    .await;
+    settle(conn_event, &out.as_ref().map_err(|e| e.message.clone()));
+    out
 }
 
 /// Convenience: build + send in one call. Preserved for callers that don't
 /// need Drafts staging.
 pub async fn send_email(account: &ImapConfig, email: &OutgoingEmail) -> Result<SendResult, String> {
-    let built = match take_staged(account, email) {
-        Some(staged) => {
-            info!("[send:reuse_staged_mime] bytes={}", staged.raw_rfc2822.len());
-            staged
-        }
-        None => build_mime(account, email)?,
-    };
+    let built = build_mime(account, email)?;
     send_built(account, email, built).await
+}
+
+/// Send `raw`, the bytes `build_mime` made for `email` and compose staged in
+/// the vault, as they are. Every attempt of one send is then the same
+/// message, byte for byte the copy the user keeps: a rebuild re-stamps
+/// `Date:` and draws a new MIME boundary (and costs seconds of base64 for a
+/// large attachment). The envelope is the one `build_mime` gives lettre: the
+/// sending address, and To, Cc and Bcc read the way the build reads them, so
+/// a Cc or Bcc list the build dropped is dropped here too.
+pub async fn send_staged(account: &ImapConfig, email: &OutgoingEmail, raw: Vec<u8>) -> Result<SendResult, String> {
+    send_staged_phased(account, email, raw).await.map_err(|e| e.message)
 }
 
 /// The recipients a frozen `.eml` was addressed to, kept alongside it because
@@ -886,76 +1464,14 @@ pub struct FrozenEnvelope {
 }
 
 /// Send bytes that were built and frozen at an earlier time (Scheduled Send)
-/// rather than just now.
-///
-/// `send_built`/`send_email` call `transport.send(message)`, and lettre's
-/// default `send()` re-derives both the envelope AND the raw bytes from the
-/// `lettre::Message` object at send time (`message.formatted()`,
-/// `message.envelope()`) — there is no "replay this `Message` verbatim" mode,
-/// and no constructor that parses a `Message` back out of raw `.eml` bytes.
-/// That makes `send_built` unusable for a message frozen to disk in an
-/// earlier process: the whole point of freezing is to replay the exact bytes,
-/// and a `Message` object does not survive a restart. `send_raw` goes
-/// straight to `AsyncTransport::send_raw(envelope, bytes)` instead, so the
-/// envelope has to travel with the frozen bytes (`FrozenEnvelope`, stored
-/// alongside them) rather than being read back off a `Message`. A Graph
-/// account sends the same bytes through `send_via_graph`, the envelope's Bcc
-/// written into them.
+/// rather than just now, exactly as they are, on the envelope frozen with
+/// them (`FrozenEnvelope`: a `lettre::Message` does not survive a restart and
+/// cannot be parsed back out of `.eml` bytes). A Graph account sends the same
+/// bytes through `send_via_graph`, and a JMAP account through `send_via_jmap`
+/// as the envelope's From, the envelope's Bcc written into them either way.
+/// [`send_raw_phased`] with the failure's text only.
 pub async fn send_raw(account: &ImapConfig, envelope: &FrozenEnvelope, raw_rfc2822: Vec<u8>) -> Result<SendResult, String> {
-    let from: lettre::Address = envelope
-        .from
-        .parse()
-        .map_err(|e| format!("Invalid from address '{}': {}", envelope.from, e))?;
-    let parse_group = |group: &str| -> Result<Vec<Mailbox>, String> {
-        if group.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-        parse_address_list(group).map_err(|e| format!("Invalid recipient address: {}", e))
-    };
-    let bcc = parse_group(&envelope.bcc)?;
-    let mut to: Vec<lettre::Address> = Vec::new();
-    for group in [&envelope.to, &envelope.cc] {
-        to.extend(parse_group(group)?.into_iter().map(|mb| mb.email));
-    }
-    to.extend(bcc.iter().map(|mb| mb.email.clone()));
-    if to.is_empty() {
-        return Err("Invalid to address: no recipients".to_string());
-    }
-    if account.uses_graph() {
-        // The frozen bytes were built without the Bcc header; it lives in the
-        // envelope, and Graph only reads headers.
-        return send_via_graph(account, raw_rfc2822, &bcc).await;
-    }
-
-    let smtp_host = account
-        .smtp_host
-        .as_deref()
-        .ok_or_else(|| "SMTP host not configured".to_string())?;
-    let smtp_port = account.smtp_port.unwrap_or(587);
-    let io_timeout = Duration::from_secs(60 + (raw_rfc2822.len() / 50_000) as u64).min(Duration::from_secs(600));
-    let transport = build_transport(account, io_timeout)?;
-
-    let lettre_envelope =
-        lettre::address::Envelope::new(Some(from), to).map_err(|e| format!("Failed to build envelope: {}", e))?;
-
-    info!(
-        "[smtp] Sending a frozen message ({} bytes) via {}:{} (implicit_tls={}, oauth2={})",
-        raw_rfc2822.len(),
-        smtp_host,
-        smtp_port,
-        use_implicit_tls(account.smtp_secure, smtp_port),
-        account.is_oauth2()
-    );
-
-    let conn = smtp_event(account, smtp_host, smtp_port, "send", raw_rfc2822.len() as u64);
-    let sent = transport.send_raw(&lettre_envelope, &raw_rfc2822).await;
-    settle(conn, &sent);
-    let response =
-        sent.map_err(|e| friendly_smtp_error(smtp_host, smtp_port, account.from_address(), &e.to_string()))?;
-
-    let message_id = response.message().collect::<Vec<_>>().join("");
-    info!("Frozen email sent via SMTP: {}", message_id);
-    Ok(SendResult { message_id, raw_rfc2822, server_saved_sent: false })
+    send_raw_phased(account, envelope, raw_rfc2822).await.map_err(|e| e.message)
 }
 
 #[cfg(test)]
@@ -1055,6 +1571,119 @@ mod tests {
         assert!(raw.contains("To: someone@example.com"));
     }
 
+    #[test]
+    fn local_draft_writes_valid_recipients_as_the_sending_builder_does() {
+        let mut email = outgoing();
+        email.to = "Jos\u{e9} <jose@x.com>, b@x.com".to_string();
+        email.cc = Some("c@x.com".to_string());
+        email.bcc = Some("d@x.com".to_string());
+        let acct = account("me@x.com", None);
+        let sent = String::from_utf8(build_mime(&acct, &email).unwrap().raw_rfc2822).unwrap();
+        let local = String::from_utf8(build_local_draft_mime(&acct, &email).unwrap()).unwrap();
+        let line = |raw: &str, name: &str| {
+            raw.split("\r\n\r\n").next().unwrap().split("\r\n").find(|l| l.starts_with(name)).map(str::to_string)
+        };
+        for name in ["To:", "Cc:"] {
+            assert!(line(&sent, name).is_some());
+            assert_eq!(line(&local, name), line(&sent, name), "{name}");
+        }
+        assert_eq!(line(&local, "Bcc:").as_deref(), Some("Bcc: d@x.com"));
+        assert!(line(&sent, "Bcc:").is_none(), "a sent message never carries Bcc");
+    }
+
+    #[test]
+    fn local_draft_folds_a_long_recipient_list_on_entry_boundaries() {
+        let mut email = outgoing();
+        email.to = (0..30).map(|i| format!("person{i}@example.com")).collect::<Vec<_>>().join(", ") + ", prime@";
+        let raw = String::from_utf8(build_local_draft_mime(&account("me@x.com", None), &email).unwrap()).unwrap();
+        let headers = raw.split("\r\n\r\n").next().unwrap();
+        assert!(headers.split("\r\n").all(|l| l.len() <= 78), "{headers}");
+        let mail = mailparse::parse_mail(raw.as_bytes()).unwrap();
+        use mailparse::MailHeaderMap;
+        let to = mail.headers.get_first_value("To").unwrap();
+        assert_eq!(to.split(',').count(), 31);
+        assert!(to.ends_with("prime@"));
+    }
+
+    #[test]
+    fn only_the_local_draft_builder_tolerates_an_unparseable_recipient() {
+        let mut email = outgoing();
+        email.to = "a@x.com, prime@".to_string();
+        let acct = account("me@x.com", None);
+        assert!(build_mime(&acct, &email).is_err());
+        assert!(build_draft_mime(&acct, &email).is_err());
+        assert!(build_local_draft_mime(&acct, &email).is_ok());
+    }
+
+    #[test]
+    fn local_draft_keeps_the_typed_text_in_private_headers_only_for_non_empty_fields() {
+        let acct = account("me@x.com", None);
+        let mut email = outgoing();
+        email.to = "a@x.com, prime@".to_string();
+        email.cc = Some("bad,".to_string());
+        email.bcc = Some("   ".to_string());
+        let raw = build_local_draft_mime(&acct, &email).unwrap();
+        let typed = local_draft_recipients(&raw).unwrap();
+        assert_eq!(typed, serde_json::json!({"to": "a@x.com, prime@", "cc": "bad,"}));
+        let head = String::from_utf8(raw).unwrap().to_lowercase();
+        assert!(!head.contains("x-mailvault-draft-bcc"));
+        email.to = String::new();
+        email.cc = None;
+        email.bcc = None;
+        assert!(local_draft_recipients(&build_local_draft_mime(&acct, &email).unwrap()).is_none());
+    }
+
+    #[test]
+    fn typed_headers_fold_long_text_on_word_boundaries() {
+        let acct = account("me@x.com", None);
+        let mut email = outgoing();
+        email.to = (0..40).map(|i| format!("person{i}@example.com")).collect::<Vec<_>>().join(", ") + ", prime@";
+        email.cc = Some((0..40).map(|i| format!("Zo\u{eb} {i} <z{i}@example.com>")).collect::<Vec<_>>().join(", "));
+        let raw = build_local_draft_mime(&acct, &email).unwrap();
+        let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = std::str::from_utf8(&raw[..end]).unwrap();
+        assert!(head.split("\r\n").all(|l| l.len() <= 78), "{head}");
+        let typed = local_draft_recipients(&raw).unwrap();
+        assert_eq!(typed["to"], email.to.as_str());
+        assert_eq!(typed["cc"], email.cc.as_deref().unwrap());
+    }
+
+    #[test]
+    fn typed_text_with_one_word_longer_than_a_line_still_round_trips() {
+        // lettre cannot break a single ASCII word, so such a line stays long;
+        // the text must still come back whole.
+        let acct = account("me@x.com", None);
+        let mut email = outgoing();
+        email.to = format!("a@x.com, {}", "x".repeat(2500));
+        let raw = build_local_draft_mime(&acct, &email).unwrap();
+        assert_eq!(local_draft_recipients(&raw).unwrap()["to"], email.to.as_str());
+    }
+
+    #[test]
+    fn typed_headers_cannot_be_ended_by_the_text_they_hold() {
+        let acct = account("me@x.com", None);
+        let mut email = outgoing();
+        email.to = "a@x.com\r\nX-Injected: 1\u{85}\u{0}\tz".to_string();
+        let raw = build_local_draft_mime(&acct, &email).unwrap();
+        let mail = mailparse::parse_mail(&raw).unwrap();
+        use mailparse::MailHeaderMap;
+        assert!(mail.headers.get_first_value("X-Injected").is_none());
+        assert_eq!(local_draft_recipients(&raw).unwrap()["to"], "a@x.com  X-Injected: 1   z");
+    }
+
+    #[test]
+    fn sending_builders_never_write_the_typed_headers() {
+        let acct = account("me@x.com", None);
+        let mut email = outgoing();
+        email.to = "a@x.com".to_string();
+        email.cc = Some("c@x.com".to_string());
+        email.bcc = Some("d@x.com".to_string());
+        for raw in [build_mime(&acct, &email).unwrap().raw_rfc2822, build_draft_mime(&acct, &email).unwrap().raw_rfc2822] {
+            assert!(!String::from_utf8(raw).unwrap().to_lowercase().contains("x-mailvault-draft"));
+        }
+        assert!(local_draft_recipients(&build_local_draft_mime(&acct, &email).unwrap()).is_some());
+    }
+
     // ── send-as identity ─────────────────────────────────────────────────
 
     fn account(email: &str, from_email: Option<&str>) -> ImapConfig {
@@ -1073,6 +1702,9 @@ mod tests {
             name: Some("Test User".to_string()),
             oauth2_transport: None,
             from_email: from_email.map(String::from),
+            jmap_session_url: None,
+            jmap_auth: None,
+            jmap_username: None,
         }
     }
 
@@ -1286,62 +1918,11 @@ mod tests {
         }
     }
 
-    // ── staged build reuse ───────────────────────────────────────────────
-
-    /// What compose does: stage the build with no id (the request carries
-    /// none), then send the same fields under the id the build chose.
-    fn staged_pair(subject: &str) -> (ImapConfig, OutgoingEmail, OutgoingEmail, BuiltMime) {
-        let acct = account("me@x.com", None);
-        let mut staged_email = outgoing();
-        staged_email.subject = subject.to_string();
-        let built = build_mime_staged(&acct, &staged_email).expect("build_mime_staged");
-        let id = message_id_of(&built.raw_rfc2822).expect("built message has an id");
-        let mut send_email = outgoing();
-        send_email.subject = subject.to_string();
-        send_email.message_id = Some(id);
-        (acct, staged_email, send_email, built)
-    }
-
     #[test]
-    fn a_send_under_the_staged_id_takes_the_staged_build_once() {
-        let (acct, _, send, built) = staged_pair("staged: take once");
-        let taken = take_staged(&acct, &send).expect("the staged build is there");
-        assert_eq!(taken.raw_rfc2822, built.raw_rfc2822);
-        assert!(take_staged(&acct, &send).is_none(), "a staged build goes out once");
-    }
-
-    #[test]
-    fn an_edited_message_does_not_take_the_staged_build() {
-        let (acct, _, mut send, _) = staged_pair("staged: edited body");
-        send.text = Some("a different body".to_string());
-        assert!(take_staged(&acct, &send).is_none());
-        let (acct, _, mut send, _) = staged_pair("staged: edited recipient");
-        send.to = "other@example.com".to_string();
-        assert!(take_staged(&acct, &send).is_none());
-    }
-
-    #[test]
-    fn a_different_id_or_no_id_does_not_take_the_staged_build() {
-        let (acct, _, mut send, _) = staged_pair("staged: other id");
-        send.message_id = Some("<someone.else@x.com>".to_string());
-        assert!(take_staged(&acct, &send).is_none());
-        send.message_id = None;
-        assert!(take_staged(&acct, &send).is_none());
-    }
-
-    #[test]
-    fn a_different_sender_does_not_take_the_staged_build() {
-        let (_, _, send, _) = staged_pair("staged: other sender");
-        assert!(take_staged(&account("me@x.com", Some("alias@x.com")), &send).is_none());
-    }
-
-    #[test]
-    fn the_staged_builds_are_capped() {
-        let first = staged_pair("staged: cap 0");
-        for i in 1..=STAGED_MAX {
-            staged_pair(&format!("staged: cap {i}"));
-        }
-        assert!(take_staged(&first.0, &first.2).is_none(), "the oldest staged build is dropped");
+    fn a_display_name_with_a_line_break_builds_instead_of_panicking() {
+        let built = build_mime(&named("a@x.com", None, "Rokas\r\nBcc: evil@attacker.test"), &outgoing()).unwrap();
+        let raw = String::from_utf8_lossy(&built.raw_rfc2822).to_lowercase();
+        assert!(!raw.contains("\nbcc: evil@attacker.test"), "{raw}");
     }
 
     #[test]
@@ -1407,6 +1988,102 @@ mod tests {
         assert!(is_terminal_send_error(&friendly_smtp_error("smtp.x.com", 587, "me@x.com", "535 Authentication failed")));
         assert!(is_terminal_send_error(&friendly_smtp_error("smtp.x.com", 587, "me@x.com", "SendAsDenied")));
         assert!(!is_terminal_send_error(&friendly_smtp_error("smtp.x.com", 587, "me@x.com", "operation timed out")));
+    }
+
+    fn identity(id: &str, email: &str) -> Identity {
+        Identity { id: id.into(), email: email.into(), name: String::new(), may_delete: false }
+    }
+
+    /// An exact address wins over a wildcard, case-insensitively; a wildcard
+    /// covers its own domain only; nothing else is guessed.
+    #[test]
+    fn a_jmap_identity_is_picked_by_exact_address_then_by_domain_wildcard() {
+        let ids = [identity("id1", "Alice@Example.test"), identity("id2", "*@example.test"), identity("id3", "sales@example.test")];
+        assert_eq!(pick_identity(&ids, "alice@example.test").map(|i| i.id.as_str()), Some("id1"));
+        assert_eq!(pick_identity(&ids, " SALES@example.test ").map(|i| i.id.as_str()), Some("id3"), "exact beats the wildcard");
+        assert_eq!(pick_identity(&ids, "support@EXAMPLE.test").map(|i| i.id.as_str()), Some("id2"));
+        assert!(pick_identity(&ids, "alice@other.test").is_none());
+        assert!(pick_identity(&ids, "not-an-address").is_none());
+        assert!(pick_identity(&[], "alice@example.test").is_none());
+    }
+
+    /// A refusal destroys the unsent copy and says which refusal; no answer
+    /// keeps it and says the message may be out, which no retry follows.
+    #[test]
+    fn a_jmap_submission_failure_is_a_refusal_only_when_the_server_answered() {
+        let refused = JmapError::Method { kind: "forbiddenFrom".into(), description: Some("may not send as x".into()) };
+        let (msg, destroy) = jmap_submit_failure(Some(&refused));
+        assert_eq!(msg, "E_JMAP_SUBMIT:forbiddenFrom: may not send as x");
+        assert!(destroy && is_terminal_send_error(&msg));
+
+        let (msg, destroy) = jmap_submit_failure(Some(&JmapError::Method { kind: "serverFail".into(), description: None }));
+        assert!(msg.starts_with("E_JMAP_SUBMIT:serverFail: "), "{msg}");
+        assert!(destroy && !is_terminal_send_error(&msg), "a server fault is worth another try: {msg}");
+
+        for (err, destroy_want) in [(JmapError::Unauthorized, true), (JmapError::RateLimited { retry_after: Some(3) }, true)] {
+            let (msg, destroy) = jmap_submit_failure(Some(&err));
+            assert_eq!((msg.as_str(), destroy), (err.to_string().as_str(), destroy_want));
+        }
+
+        for err in [None, Some(JmapError::Transport("connection closed".into())), Some(JmapError::Protocol("bad JMAP response".into()))] {
+            let (msg, destroy) = jmap_submit_failure(err.as_ref());
+            assert!(msg.contains(MAY_HAVE_GONE_OUT), "{err:?} -> {msg}");
+            assert!(!destroy, "{err:?}: the copy may be the Sent copy of a message that went");
+            assert!(is_terminal_send_error(&msg), "{msg}");
+            assert!(!msg.contains('\u{2014}'), "{msg}");
+        }
+    }
+
+    /// A 3xx or 4xx status line without a JMAP problem body is a request the
+    /// server turned away before any method ran: a refusal, so the unsent
+    /// copy goes and the send may be tried again. A 5xx may have run the
+    /// submission: kept, and worded as possibly sent.
+    #[test]
+    fn a_jmap_http_3xx_or_4xx_answer_is_a_refusal_and_5xx_may_have_gone_out() {
+        for status in ["HTTP 302", "HTTP 400", "HTTP 404", "HTTP 413"] {
+            let (msg, destroy) = jmap_submit_failure(Some(&JmapError::Protocol(status.into())));
+            assert_eq!(msg, format!("E_JMAP_SUBMIT:serverFail: the server turned the request away ({status})"));
+            assert!(destroy, "{status}: nothing was sent, the copy goes");
+            assert!(!is_terminal_send_error(&msg), "{status}: worth another try");
+        }
+        for status in ["HTTP 500", "HTTP 502", "HTTP x"] {
+            let (msg, destroy) = jmap_submit_failure(Some(&JmapError::Protocol(status.into())));
+            assert!(msg.contains(MAY_HAVE_GONE_OUT), "{status} -> {msg}");
+            assert!(!destroy, "{status}: may be the Sent copy of a message that went");
+        }
+    }
+
+    /// Scheduled Send ends a row on the JMAP refusals and keeps trying the rest.
+    #[test]
+    fn jmap_send_errors_are_classified_for_the_retry_ladder() {
+        for terminal in [
+            "E_JMAP_AUTH: authentication failed",
+            "E_JMAP_AUTH: there is no password or API token for a@x.test to send with",
+            "E_JMAP_NO_IDENTITY: the server lists no identity for b@x.test, so it will not send as that address",
+            "E_JMAP_NO_SUBMISSION: the server does not let a@x.test send with these credentials",
+            "E_JMAP_TOO_LARGE: this message is 9 bytes and the server takes at most 1 bytes",
+            "E_JMAP_SUBMIT:forbiddenToSend: quota",
+            "E_JMAP_SUBMIT:noRecipients: the server refused the message",
+            "E_JMAP_SUBMIT:tooManyRecipients: x",
+        ] {
+            assert!(is_terminal_send_error(terminal), "{terminal}");
+        }
+        for transient in [
+            "E_JMAP_RATE: rate limited, retry after 3s",
+            "E_JMAP_TRANSPORT: dns error",
+            "E_JMAP_PROTOCOL: HTTP 500",
+            "E_JMAP_SUBMIT:serverFail: the server refused the message",
+        ] {
+            assert!(!is_terminal_send_error(transient), "{transient}");
+        }
+    }
+
+    /// The send's budget is the SMTP and Graph one.
+    #[test]
+    fn the_jmap_send_budget_grows_with_size_and_is_capped() {
+        assert_eq!(jmap_send_timeout(0), Duration::from_secs(60));
+        assert_eq!(jmap_send_timeout(5_000_000), Duration::from_secs(160));
+        assert_eq!(jmap_send_timeout(500_000_000), Duration::from_secs(600));
     }
 
     /// A sign-in or throttle message must not read as the network being down
@@ -1602,6 +2279,17 @@ mod tests {
         use super::{account, outgoing};
         use mock_imap::{MockImap, Scenario};
 
+        /// What a server stores for `bytes`: DATA ends with `CRLF.CRLF`, and the
+        /// CRLF is the message's last line ending, so a message without one gets
+        /// one (RFC 5321 §4.1.1.4). The wire cannot tell the two apart.
+        fn on_the_wire(bytes: &[u8]) -> Vec<u8> {
+            let mut v = bytes.to_vec();
+            if !v.ends_with(b"\r\n") {
+                v.extend_from_slice(b"\r\n");
+            }
+            v
+        }
+
         /// The hatch is a process-wide env var and cargo runs these in parallel.
         static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -1699,33 +2387,7 @@ mod tests {
             let raw = String::from_utf8_lossy(&sent[0]).to_string();
             assert!(raw.contains("Message-ID: <staged.7@mock.test>\r\n"), "{raw}");
             // And the bytes handed back for the Sent APPEND are those same bytes.
-            assert_eq!(result.raw_rfc2822, sent[0]);
-        }
-
-        /// compose stages the build (`smtp_build_mime`) and then sends: the send
-        /// goes out as those staged bytes, not as a second build. The server's
-        /// copy, the Sent APPEND and the local copy are then one message.
-        #[tokio::test]
-        async fn send_email_sends_the_staged_build_instead_of_rebuilding() {
-            let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
-            std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
-            let server = MockImap::start(Scenario::new());
-            let cfg = config_for(&server);
-            let mut email = outgoing();
-            email.to = "partner@example.com".to_string();
-            email.subject = "wire: staged reuse".to_string();
-            let built = build_mime_staged(&cfg, &email).expect("build_mime_staged");
-            email.message_id = message_id_of(&built.raw_rfc2822);
-
-            let result = send_email(&cfg, &email).await;
-            std::env::remove_var("MAILVAULT_SMTP_PLAINTEXT");
-            let result = result.expect("send against the mock SMTP server");
-
-            assert!(take_staged(&cfg, &email).is_none(), "send_email must consume the staged build, not rebuild");
-            let sent = server.sent_messages();
-            assert_eq!(sent.len(), 1);
-            assert_eq!(sent[0], built.raw_rfc2822);
-            assert_eq!(result.raw_rfc2822, built.raw_rfc2822);
+            assert_eq!(on_the_wire(&result.raw_rfc2822), sent[0]);
         }
 
         /// SMTP carries Bcc on the envelope only. The Graph path puts a Bcc
@@ -1754,6 +2416,44 @@ mod tests {
             assert!(!raw.contains("hidden@example.com"), "{raw}");
             let log = server.smtp_commands();
             assert!(log.iter().any(|l| l.starts_with("RCPT TO:<hidden@example.com>")), "{log:?}");
+        }
+
+        /// Compose's staged copy goes out as it is: the bytes the build made,
+        /// not a second build, with the recipients the build put on its
+        /// envelope (Bcc there only, a Cc list it could not read left out).
+        #[tokio::test]
+        async fn send_staged_sends_the_built_bytes_on_the_builds_envelope() {
+            let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+            std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+            let server = MockImap::start(Scenario::new());
+            let cfg = config_for(&server);
+            let mut email = outgoing();
+            email.to = "partner@example.com".to_string();
+            email.cc = Some("copy@example.com".to_string());
+            email.bcc = Some("Hidden Person <hidden@example.com>".to_string());
+            let built = build_mime(&cfg, &email).expect("build_mime");
+            email.message_id = message_id_of(&built.raw_rfc2822);
+            let mut unreadable_cc = outgoing();
+            unreadable_cc.to = email.to.clone();
+            unreadable_cc.cc = Some("not an address <<".to_string());
+            unreadable_cc.bcc = email.bcc.clone();
+
+            let result = send_staged(&cfg, &email, built.raw_rfc2822.clone()).await;
+            let second = send_staged(&cfg, &unreadable_cc, built.raw_rfc2822.clone()).await;
+            std::env::remove_var("MAILVAULT_SMTP_PLAINTEXT");
+            let result = result.expect("send against the mock SMTP server");
+            second.expect("a Cc list the build dropped does not fail the send");
+
+            let sent = server.sent_messages();
+            assert_eq!(sent.len(), 2);
+            assert_eq!(sent[0], on_the_wire(&built.raw_rfc2822), "the staged bytes, not a rebuild");
+            assert_eq!(result.raw_rfc2822, built.raw_rfc2822);
+            let log = server.smtp_commands();
+            let rcpts = |who: &str| log.iter().filter(|l| l.starts_with(&format!("RCPT TO:<{who}>"))).count();
+            assert_eq!(rcpts("partner@example.com"), 2, "{log:?}");
+            assert_eq!(rcpts("copy@example.com"), 1, "{log:?}");
+            assert_eq!(rcpts("hidden@example.com"), 2, "{log:?}");
+            assert!(log.iter().any(|l| l.starts_with("MAIL FROM:<luke@mock.test>")), "{log:?}");
         }
 
         #[tokio::test]
@@ -1797,7 +2497,7 @@ mod tests {
 
             let sent = server.sent_messages();
             assert_eq!(sent.len(), 1);
-            assert_eq!(sent[0], frozen, "the server must receive the exact frozen bytes, not a re-serialization");
+            assert_eq!(sent[0], on_the_wire(&frozen), "the server must receive the exact frozen bytes, not a re-serialization");
         }
 
         #[tokio::test]

@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readStyleSheet } from '../../../styles/__tests__/readStyleSheet.js';
 
-const css = readFileSync(new URL('../../../styles/index.css', import.meta.url), 'utf8');
+const css = readStyleSheet(new URL('../../../styles/index.css', import.meta.url));
 const tokens = selector => Object.fromEntries([...css.slice(css.indexOf(selector)).split('}')[0]
   .matchAll(/--mail-([\w-]+):\s*(#[\da-f]+)/g)].map(match => [match[1], match[2]]));
 function luminance(hex) {
@@ -14,15 +14,23 @@ function contrast(a, b) {
   return (light + .05) / (dark + .05);
 }
 for (const mode of ['dark', 'light']) {
-  for (const palette of ['indigo', 'graphite']) {
+  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']) {
     describe(`${mode} ${palette}`, () => {
       const base = tokens(`[data-theme="${mode}"] {`);
-      const theme = { ...base, ...(palette === 'graphite' ? tokens(`[data-theme="${mode}"][data-palette="graphite"] {`) : {}) };
+      const theme = { ...base, ...(palette === 'indigo' ? {} : tokens(`[data-theme="${mode}"][data-palette="${palette}"] {`)) };
+      it('defines its own tokens instead of falling back to the base palette', () => {
+        if (palette !== 'indigo') expect(Object.keys(tokens(`[data-theme="${mode}"][data-palette="${palette}"] {`)).length).toBeGreaterThan(10);
+      });
       it('keeps text legible on ordinary, hovered, and selected surfaces', () => {
         for (const background of ['bg', 'surface', 'surface-hover', 'row-selected']) {
           for (const foreground of ['text', 'text-muted', 'accent-text']) {
             expect(contrast(theme[foreground], theme[background]), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5);
           }
+        }
+      });
+      it('keeps each toast type readable on its own opaque tint', () => {
+        for (const [foreground, background] of [['danger', 'danger-tint'], ['success', 'success-tint'], ['warning', 'warning-tint'], ['accent-text', 'accent-tint']]) {
+          expect(contrast(theme[foreground], theme[background]), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5);
         }
       });
       it('keeps white action labels readable at rest and on hover', () => {

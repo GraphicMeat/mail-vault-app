@@ -7,11 +7,14 @@
 export { Button } from './Button';
 export { ToggleSwitch } from './ToggleSwitch';
 export { XLogo, LinkedInLogo, DiscordLogo } from './BrandGlyphs';
+export { Avatar } from './Avatar';
 
 // Molecules — a label/control pair or small composite built from atoms.
 export { SettingRow } from './SettingRow';
 export { SettingsField, SegmentedControl } from './SettingsForm';
 export { Combobox } from './Combobox';
+export { EmailSelector, useAccountSections } from './EmailSelector';
+export { accountSections } from './emailSelectorModel';
 export { DateTimePicker } from './DateTimePicker';
 export { TypeaheadChips } from './TypeaheadChips';
 export { TomSelectField } from './TomSelectField';

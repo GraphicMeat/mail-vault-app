@@ -204,8 +204,33 @@ fn kept_reason(fs: &FolderState, uid: u32) -> Option<KeptReason> {
     fs.kept.iter().find(|(_, s)| s.contains(uid)).map(|(r, _)| *r)
 }
 
+/// The wait after `n` earlier failures in a row (0-based): `base`, doubled
+/// per failure, at most `BACKOFF_MAX_MS`. Core's one doubling backoff
+/// (`backoff::RetryPolicy`, whose attempts count from 1).
 fn backoff_ms(base: i64, n: u32) -> i64 {
-    base.saturating_mul(1i64 << n.min(20)).min(BACKOFF_MAX_MS)
+    let policy = crate::backoff::RetryPolicy::new(
+        std::time::Duration::from_millis(u64::try_from(base).unwrap_or(0)),
+        std::time::Duration::from_millis(BACKOFF_MAX_MS as u64),
+        None,
+    );
+    policy.next_delay_ms(i64::from(n) + 1)
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::*;
+
+    /// The same waits as the formula it replaced, for both bases.
+    #[test]
+    fn backoff_ms_is_the_old_doubling() {
+        let old = |base: i64, n: u32| base.saturating_mul(1i64 << n.min(20)).min(BACKOFF_MAX_MS);
+        for base in [BACKOFF_BASE_MS, TOO_MANY_BASE_MS] {
+            for n in 0..=40 {
+                assert_eq!(backoff_ms(base, n), old(base, n), "base={base} n={n}");
+            }
+            assert_eq!(backoff_ms(base, u32::MAX), old(base, u32::MAX));
+        }
+    }
 }
 
 /// A server call that waits out throttling, offline and provider limits and
@@ -256,6 +281,9 @@ struct Engine<'a, S: ServerOps, L: LocalStore, E: Env> {
     /// Per folder, this run: whether the vault's recorded generation is the
     /// plan's UIDVALIDITY, so a file already on disk may be adopted by uid.
     gen_ok: HashMap<usize, bool>,
+    /// Per folder, this run: the vault folder carries no generation stamp at
+    /// all (`keep_unarchived` only).
+    unstamped: HashMap<usize, bool>,
 }
 
 impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
@@ -288,6 +316,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
             planned_allmail: None,
             proven: HashSet::new(),
             gen_ok: HashMap::new(),
+            unstamped: HashMap::new(),
         }
     }
 
@@ -545,11 +574,11 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
 
     fn can_delete(&self) -> bool {
         self.trash_info.is_some()
-            && (self.job.caps.move_cmd || self.job.caps.uidplus || self.job.provider == Provider::Graph)
+            && (self.job.caps.move_cmd || self.job.caps.uidplus || self.job.provider.is_id_based())
     }
 
     fn can_empty(&self) -> bool {
-        self.job.caps.uidplus || self.job.provider == Provider::Graph
+        self.job.caps.uidplus || self.job.provider.is_id_based()
     }
 
     fn is_gmail_route(&self, i: usize) -> bool {
@@ -672,7 +701,22 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
         self.ensure_listing(i).await?;
         self.prelude().await?;
         let path = self.job.folders[i].path.clone();
-        let r = self.local.mirror_copy_verify(&path, &self.listings[&i], uids).await;
+        let r = if self.job.mirror_read_only {
+            // Read only: the drive's copy is checked by name and Message-ID,
+            // never written. A uid with no vault file to name is missing.
+            let plan = self.plan(i)?;
+            let expected = expected_ids(plan, uids);
+            let files: Vec<(u32, String)> = uids
+                .iter()
+                .filter_map(|u| {
+                    let name = self.listings[&i].get(u)?.file_name()?.to_string_lossy().to_string();
+                    Some((*u, name))
+                })
+                .collect();
+            self.local.mirror_verify_paths(&path, &files, &expected).await
+        } else {
+            self.local.mirror_copy_verify(&path, &self.listings[&i], uids).await
+        };
         let v = match r {
             Ok(v) => v,
             Err(LocalError::VaultUnavailable(t)) => {
@@ -693,6 +737,9 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
                 self.job.folders[i].failures.remove(&u);
             } else if badset.contains(&u) {
                 self.keep_uid(i, u, KeptReason::MirrorMismatch);
+            } else if self.job.mirror_read_only {
+                // Nothing will put it there: asking again is pointless.
+                self.keep_uid(i, u, KeptReason::MirrorMissing);
             } else {
                 self.fail(i, u, KeptReason::MirrorMissing);
             }
@@ -791,7 +838,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
     /// error, "gone" and a reply without UIDVALIDITY are `Unknown`, never
     /// "unchanged".
     async fn read_validity(&mut self, folder: &FolderInfo, recorded: Option<u32>) -> Flow<Validity> {
-        if self.job.provider == Provider::Graph {
+        if self.job.provider.is_id_based() {
             return Ok(Validity::Same);
         }
         let Some(recorded) = recorded else { return Ok(Validity::Unknown) };
@@ -821,7 +868,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
 
     /// The UIDVALIDITY a command in `via` must find, or `None` for Graph.
     fn expected_validity(&self, i: usize, via_path: &str) -> Option<u32> {
-        if self.job.provider == Provider::Graph {
+        if self.job.provider.is_id_based() {
             return None;
         }
         match self.job.gmail.as_ref() {
@@ -861,7 +908,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
         if self.job.folders[i].stale {
             return Ok(false);
         }
-        if self.job.provider == Provider::Graph || self.job.folders[i].uid_validity.is_none() {
+        if self.job.provider.is_id_based() || self.job.folders[i].uid_validity.is_none() {
             return Ok(true);
         }
         let folder = self.folder_info(i)?;
@@ -916,7 +963,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
         if let Some(b) = self.gen_ok.get(&i) {
             return Ok(*b);
         }
-        let ok = if self.job.provider == Provider::Graph {
+        let ok = if self.job.provider.is_id_based() {
             true
         } else {
             match self.job.folders[i].uid_validity {
@@ -937,6 +984,27 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
         };
         self.gen_ok.insert(i, ok);
         Ok(ok)
+    }
+
+    /// The vault folder has no generation stamp (`archive_emails` and the
+    /// scheduled backup write none until a repair stamps it). An error reads
+    /// as stamped, which never adopts a file.
+    async fn vault_unstamped(&mut self, i: usize) -> Flow<bool> {
+        if let Some(b) = self.unstamped.get(&i) {
+            return Ok(*b);
+        }
+        self.gate().await?;
+        let path = self.job.folders[i].path.clone();
+        let r = self.local.vault_generation(&path).await;
+        let none = match self.map_local(r)? {
+            Ok(g) => g.is_none(),
+            Err(t) => {
+                self.note_error(&t);
+                false
+            }
+        };
+        self.unstamped.insert(i, none);
+        Ok(none)
     }
 
     // ── downloading ─────────────────────────────────────────────────────────
@@ -1096,6 +1164,19 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
             let on_disk = self.listings.get(&i).map_or(false, |l| l.contains_key(&uid));
             if on_disk && with_id && self.vault_gen_ok(i).await? {
                 self.job.folders[i].stored.insert(uid);
+                continue;
+            }
+            if self.job.keep_unarchived {
+                // Nothing is fetched and nothing is written to the vault. A
+                // file already there under a folder that was never stamped
+                // is offered for verification against the planned (server)
+                // Message-ID; under another generation it is not, and a
+                // message without a Message-ID never is (E1).
+                if on_disk && with_id && self.vault_unstamped(i).await? {
+                    self.job.folders[i].stored.insert(uid);
+                } else {
+                    self.keep_uid(i, uid, KeptReason::VaultMissing);
+                }
                 continue;
             }
             if let Some(k) = plan.index_of(uid) {
@@ -1620,7 +1701,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
         // The Trash generation every uid below is read in, and the one the
         // expunge's own SELECT must find. Unreadable, or not the one the move
         // recorded: nothing is emptied (I5, I6).
-        let trash_validity: Option<u32> = if self.job.provider == Provider::Graph {
+        let trash_validity: Option<u32> = if self.job.provider.is_id_based() {
             None
         } else {
             let mut cur: Option<u32> = None;
@@ -1887,14 +1968,24 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
             let info: FolderInfo = sf.info.clone();
             let mut rows: Vec<ListedMsg> = sf.msgs.iter().map(|m| (*m).clone()).collect();
 
-            if preview.provider == Provider::Graph {
-                let listed: Vec<(String, Option<String>)> =
-                    rows.iter().map(|m| (m.graph_id.clone().unwrap_or_default(), m.message_id.clone())).collect();
+            if preview.provider.is_id_based() {
+                // The ledger issues uids in the order it is handed the ids. JMAP
+                // lists newest first (page after page), so a never-listed mailbox
+                // would get descending uids; hand it oldest first, as the bridge
+                // and the sync do. Ties keep the reverse of the listing order.
+                let mut order: Vec<usize> = (0..rows.len()).collect();
+                if preview.provider == Provider::Jmap {
+                    order.sort_by(|a, b| rows[*a].internal_ms.cmp(&rows[*b].internal_ms).then(b.cmp(a)));
+                }
+                let listed: Vec<(String, Option<String>)> = order
+                    .iter()
+                    .map(|&i| (rows[i].graph_id.clone().unwrap_or_default(), rows[i].message_id.clone()))
+                    .collect();
                 let r = self.local.graph_uids(&info.path, &listed).await;
                 match self.map_local(r)? {
                     Ok(uids) if uids.len() == rows.len() => {
-                        for (m, u) in rows.iter_mut().zip(uids) {
-                            m.uid = u;
+                        for (i, u) in order.into_iter().zip(uids) {
+                            rows[i].uid = u;
                         }
                     }
                     Ok(_) => {
@@ -1911,7 +2002,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
                 return Err(stop(RunExit::Failed(format!("duplicate uids in {}", info.path))));
             }
 
-            if preview.provider != Provider::Graph {
+            if !preview.provider.is_id_based() {
                 let need: Vec<u32> = rows.iter().filter(|m| m.message_id.is_none()).map(|m| m.uid).collect();
                 let mut got: HashMap<u32, Option<String>> = HashMap::new();
                 for chunk in need.chunks(ID_CHUNK) {
@@ -2006,7 +2097,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
                 sizes: rows.iter().map(|m| m.size).collect(),
                 message_ids: rows.iter().map(|m| m.message_id.clone()).collect(),
                 gm_msgids: if gmail { Some(gm_col) } else { None },
-                graph_ids: if preview.provider == Provider::Graph {
+                graph_ids: if preview.provider.is_id_based() {
                     Some(rows.iter().map(|m| m.graph_id.clone().unwrap_or_default()).collect())
                 } else {
                     None
@@ -2037,7 +2128,7 @@ impl<'a, S: ServerOps, L: LocalStore, E: Env> Engine<'a, S, L, E> {
                     return Err(paused(PauseReason::VaultUnavailable));
                 }
             };
-            let gen_ok = if preview.provider == Provider::Graph {
+            let gen_ok = if preview.provider.is_id_based() {
                 true
             } else if let Some(v) = sf.uid_validity {
                 let r = self.local.vault_generation(&info.path).await;

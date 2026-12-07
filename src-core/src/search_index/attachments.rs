@@ -124,13 +124,15 @@ impl<E: TextExtractor + 'static> TextExtractor for BoundedExtractor<E> {
     }
 }
 
-fn is_text_like(mime: &str, filename: &str) -> bool {
+/// A part `extract` reads as text with no platform extractor (text, csv, html, ...).
+pub fn is_text_like(mime: &str, filename: &str) -> bool {
     let mime = mime.to_lowercase();
     let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
     mime.starts_with("text/") || matches!(ext.as_str(), "csv" | "ics" | "md" | "markdown" | "html" | "htm" | "txt")
 }
 
-fn is_office(mime: &str, filename: &str) -> bool {
+/// A docx, xlsx or pptx part, which `extract` reads with no platform extractor.
+pub fn is_office(mime: &str, filename: &str) -> bool {
     let mime = mime.to_lowercase();
     let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
     mime.contains("officedocument") || matches!(ext.as_str(), "docx" | "xlsx" | "pptx")
@@ -172,7 +174,10 @@ fn extract_office(input: &AttachmentInput) -> Result<String, ExtractError> {
             Ok(e) => e,
             Err(_) => continue,
         };
-        let name = entry.name().to_string();
+        let name = match entry.name() {
+            Ok(n) => n.into_owned(),
+            Err(_) => continue,
+        };
         let wanted = name == "word/document.xml"
             || name == "xl/sharedStrings.xml"
             || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"));

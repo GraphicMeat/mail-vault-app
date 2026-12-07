@@ -24,6 +24,77 @@
     try { localStorage.setItem('mv-language', link.hreflang); } catch { /* optional preference */ }
   }));
   const query = new URLSearchParams(location.search);
+  // Ad source memory: a visit that arrives from a paid ad (a paid utm_medium, or an ad click
+  // id) keeps its campaign tags in this browser for 90 days, first touch wins, so a trial
+  // started later can be traced to the campaign. Every other visit stores nothing. The tags
+  // stay on this site: they leave the browser only with a checkout (web-checkout.js, and the
+  // page Stripe returns to, below). No consent bar: nothing here reaches a third party.
+  // A browser sending Global Privacy Control, or one that used the privacy page's
+  // "forget" button, is never remembered.
+  try {
+    const AD_SOURCE_KEY = 'mv-ad-source';
+    const AD_SOURCE_MS = 90 * 864e5;
+    const tag = key => (query.get(key) || '').slice(0, 200);
+    const remembered = () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(AD_SOURCE_KEY) || 'null');
+        if (saved && saved.utm_source && Date.now() - saved.at < AD_SOURCE_MS) return saved;
+      } catch { /* unreadable: same as nothing remembered */ }
+      return null;
+    };
+    const paidMedium = /^(cpc|ppc|paid|paid[-_ ]?social|ads?)$/.test(tag('utm_medium').toLowerCase());
+    const optedOut = navigator.globalPrivacyControl === true || localStorage.getItem(AD_SOURCE_KEY) === 'off';
+    if (optedOut && localStorage.getItem(AD_SOURCE_KEY) !== 'off') localStorage.removeItem(AD_SOURCE_KEY);
+    document.querySelectorAll('[data-ad-source-forget]').forEach(button => button.addEventListener('click', () => {
+      try { localStorage.setItem(AD_SOURCE_KEY, 'off'); } catch { /* nothing was kept either */ }
+      const status = document.querySelector('[data-ad-source-status]');
+      if (status) status.textContent = 'Done. This browser no longer remembers an ad, and will not in future.';
+    }));
+    if ((paidMedium || query.has('rdt_cid')) && !optedOut && !remembered()) {
+      localStorage.setItem(AD_SOURCE_KEY, JSON.stringify({
+        utm_source: tag('utm_source') || (query.has('rdt_cid') ? 'reddit' : 'ad'),
+        utm_medium: tag('utm_medium') || 'paid',
+        utm_campaign: tag('utm_campaign'),
+        utm_content: tag('utm_content'),
+        utm_term: tag('utm_term'),
+        first_landing: location.pathname.slice(0, 200),
+        first_touch: new Date().toISOString().slice(0, 10),
+        at: Date.now(),
+      }));
+    }
+    // Back from Stripe: `session_id` after a web checkout, `cs` after one started in the app.
+    // The id is a credential, so `cs` leaves the address bar before any other script runs
+    // (welcome.js does the same for `session_id`).
+    const checkout = query.get('cs') || query.get('session_id') || '';
+    if (query.has('cs')) {
+      query.delete('cs');
+      const rest = query.toString();
+      try { history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash); } catch { /* nothing more to do */ }
+    }
+    const source = remembered();
+    if (source && /^cs_(?:test|live)_[A-Za-z0-9]+$/.test(checkout)) {
+      const { at, ...tags } = source;
+      fetch('/api/billing/attribution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: checkout, ...tags }),
+        keepalive: true,
+      }).catch(() => { /* measurement only: the purchase is unaffected */ });
+    }
+  } catch { /* no storage: no ad source, the site is unaffected */ }
+  // Reddit ad measurement: only a visit that began on a Reddit ad (click id, or utm source reddit
+  // with a paid medium) pulls in the consent bar and pixel; the privacy page loads the file for
+  // its withdraw button. Everyone else downloads nothing and never reaches Reddit.
+  try {
+    const utm = key => (query.get(key) || '').toLowerCase();
+    if (query.has('rdt_cid') || (utm('utm_source') === 'reddit' && /^(cpc|ppc|paid|paid[-_ ]?social|ads?)$/.test(utm('utm_medium')))) sessionStorage.setItem('mv-reddit-ad', '1');
+    if (sessionStorage.getItem('mv-reddit-ad') === '1' || document.querySelector('[data-ad-consent-reset]')) {
+      const loader = document.createElement('script');
+      loader.src = '/assets/reddit-pixel.js?v=20261109-signup2';
+      loader.defer = true;
+      document.head.append(loader);
+    }
+  } catch { /* no storage: no ad measurement, the site is unaffected */ }
   const selectedPlan = ['free', 'yearly', 'monthly'].includes(query.get('plan')) ? query.get('plan') : 'free';
   try {
     html.classList.toggle('dark', localStorage.theme === 'dark' || (!localStorage.theme && matchMedia('(prefers-color-scheme: dark)').matches));
@@ -295,26 +366,84 @@
 
   document.querySelectorAll('[data-subscribe]').forEach(form => {
     const status = form.querySelector('[data-form-status]');
-    if (query.has('subscribed')) status.textContent = runtimeText('newsletterSubscribed', 'You’re on the list. Watch for the welcome email.');
+    const emailInput = form.elements.email;
+    const subscribedText = () => runtimeText('newsletterSubscribed', 'Almost there. Check your inbox and press the button in our email to confirm.');
+    if (query.has('subscribed')) status.textContent = subscribedText();
     if (query.has('subscribe_error')) status.textContent = runtimeText('newsletterQueryError', 'That did not go through. Check your email address and try again.');
-    form.addEventListener('submit', async e => {
+
+    // Sign-up is two steps so a typo never costs anyone a mail: the first press
+    // shows the address back, and only "send" posts it. Without JavaScript the
+    // form posts straight through; the server mails a confirm link either way.
+    const row = form.querySelector('.mv-form-row');
+    const label = form.querySelector('label');
+    const review = document.createElement('div');
+    review.className = 'mv-review';
+    review.hidden = true;
+    review.setAttribute('role', 'group');
+    const ask = document.createElement('p');
+    ask.className = 'mv-review-ask';
+    ask.id = `${emailInput.id}-review-ask`;
+    ask.textContent = runtimeText('newsletterReviewAsk', 'Send the confirmation to this address?');
+    review.setAttribute('aria-labelledby', ask.id);
+    const shown = document.createElement('p');
+    shown.className = 'mv-review-email';
+    const actions = document.createElement('div');
+    actions.className = 'mv-review-actions';
+    const sendButton = document.createElement('button');
+    sendButton.type = 'button';
+    sendButton.className = 'mv-button mv-secondary';
+    sendButton.textContent = runtimeText('newsletterReviewSend', 'Yes, send it');
+    const changeButton = document.createElement('button');
+    changeButton.type = 'button';
+    changeButton.className = 'mv-review-change';
+    changeButton.textContent = runtimeText('newsletterReviewChange', 'Change it');
+    actions.append(sendButton, changeButton);
+    review.append(ask, shown, actions);
+    form.insertBefore(review, status);
+
+    const showForm = () => {
+      review.hidden = true;
+      if (row) row.hidden = false;
+      if (label) label.hidden = false;
+    };
+    changeButton.addEventListener('click', () => { showForm(); emailInput.focus(); });
+
+    form.addEventListener('submit', e => {
       e.preventDefault();
-      const button = form.querySelector('[type="submit"]');
-      if (button.disabled) return;
-      const label = button.textContent;
-      button.disabled = true;
-      button.textContent = runtimeText('newsletterSubmitting', 'Subscribing…');
-      button.setAttribute('aria-busy', 'true');
       status.textContent = '';
+      shown.textContent = emailInput.value.trim(); // textContent: the visitor's text is never markup
+      if (row) row.hidden = true;
+      if (label) label.hidden = true;
+      review.hidden = false;
+      sendButton.focus();
+    });
+
+    sendButton.addEventListener('click', async () => {
+      if (sendButton.disabled) return;
+      const sendLabel = sendButton.textContent;
+      sendButton.disabled = true;
+      changeButton.disabled = true;
+      sendButton.textContent = runtimeText('newsletterSubmitting', 'Sending…');
+      sendButton.setAttribute('aria-busy', 'true');
+      status.textContent = '';
+      let ok = false;
       try {
         if (!navigator.onLine) throw new Error(runtimeText('newsletterOffline', 'You appear to be offline. Reconnect and try again.'));
-        const response = await fetch(form.action, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:form.elements.email.value}), signal:AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error(response.status === 429 ? runtimeText('newsletterRateLimit', 'Too many attempts. Wait a minute and try again.') : runtimeText('newsletterSaveError', 'We could not save your email. Please try again in a moment.'));
-        status.textContent = runtimeText('newsletterSubscribed', 'You’re on the list. Watch for the welcome email.');
+        const response = await fetch(form.action, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:emailInput.value.trim(), lang:document.documentElement.lang || 'en'}), signal:AbortSignal.timeout(15000) });
+        if (!response.ok) throw new Error(response.status === 429 ? runtimeText('newsletterRateLimit', 'Too many attempts. Wait a minute and try again.') : runtimeText('newsletterSaveError', 'We could not send the email. Please try again in a moment.'));
+        status.textContent = subscribedText();
         form.reset();
+        ok = true;
       } catch (error) {
         status.textContent = error.name === 'TypeError' || error.name === 'TimeoutError' ? runtimeText('newsletterReachError', 'We could not reach the server. Check your connection and try again.') : error.message;
-      } finally { button.disabled = false; button.textContent = label; button.removeAttribute('aria-busy'); }
+      } finally {
+        sendButton.disabled = false;
+        changeButton.disabled = false;
+        sendButton.textContent = sendLabel;
+        sendButton.removeAttribute('aria-busy');
+        showForm();
+        if (!ok) emailInput.focus();
+      }
     });
   });
   // Email me the download link (phones and tablets). The forms also post

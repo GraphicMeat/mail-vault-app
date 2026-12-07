@@ -8,9 +8,8 @@
 use crate::credentials::{self, SealedStore};
 use crate::handlers::common::{blocking, done, str_arg};
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -109,7 +108,12 @@ fn announce(state: &Arc<DaemonState>) {
     state.events.emit("portable-status", status_json(credentials::sealed()));
 }
 
-pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
+pub(crate) async fn route(
+    state: &Arc<DaemonState>,
+    method: &str,
+    params: &Value,
+    id: Value,
+) -> Option<RpcResponse> {
     if !method.starts_with("portable.") {
         return None;
     }
@@ -136,22 +140,39 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
     }
     if method == "portable.create" {
         if store.is_some() {
-            return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, E_FROM_PORTABLE.to_string()));
+            return Some(RpcResponse::error(
+                id,
+                ipc::INVALID_PARAMS,
+                E_FROM_PORTABLE.to_string(),
+            ));
         }
         let passphrase = Zeroizing::new(req!(str_arg(&id, params, "passphrase")));
         if passphrase.chars().count() < MIN_PASSPHRASE {
-            return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, E_PASSPHRASE_SHORT.to_string()));
+            return Some(RpcResponse::error(
+                id,
+                ipc::INVALID_PARAMS,
+                E_PASSPHRASE_SHORT.to_string(),
+            ));
         }
         let flag = |k: &str| params.get(k).and_then(Value::as_bool).unwrap_or(false);
-        let (copy_mail, copy_config, remove_from_host) = (flag("copyMail"), flag("copyConfig"), flag("removeFromHost"));
+        let (copy_mail, copy_config, remove_from_host) =
+            (flag("copyMail"), flag("copyConfig"), flag("removeFromHost"));
         // Removing from the host is only ever offered for a full copy: what
         // is not on the drive would be gone everywhere.
         if remove_from_host && !(copy_mail && copy_config) {
-            return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "removeFromHost needs copyMail and copyConfig".to_string()));
+            return Some(RpcResponse::error(
+                id,
+                ipc::INVALID_PARAMS,
+                "removeFromHost needs copyMail and copyConfig".to_string(),
+            ));
         }
         // Mail is filed under account ids: without the accounts it is unreadable.
         if copy_mail && !copy_config {
-            return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "copyMail needs copyConfig".to_string()));
+            return Some(RpcResponse::error(
+                id,
+                ipc::INVALID_PARAMS,
+                "copyMail needs copyConfig".to_string(),
+            ));
         }
         let dest = std::path::PathBuf::from(req!(str_arg(&id, params, "dest")));
         let payload = match this_app_payload() {
@@ -169,13 +190,19 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         return Some(done(id, run_create(state, req, payload).await));
     }
     let Some(store) = store else {
-        return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, E_PORTABLE_OFF.to_string()));
+        return Some(RpcResponse::error(
+            id,
+            ipc::INVALID_PARAMS,
+            E_PORTABLE_OFF.to_string(),
+        ));
     };
     Some(match method {
         "portable.unlock" => {
             let passphrase = Zeroizing::new(req!(str_arg(&id, params, "passphrase")));
             // argon2 runs here: off the async workers.
-            let result = blocking(move || store.unlock(&passphrase)).await.and_then(|r| r);
+            let result = blocking(move || store.unlock(&passphrase))
+                .await
+                .and_then(|r| r);
             if result.is_ok() {
                 announce(state);
                 // Rows the lock held back are due now, not at the next look.
@@ -192,9 +219,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let old = Zeroizing::new(req!(str_arg(&id, params, "old")));
             let new = Zeroizing::new(req!(str_arg(&id, params, "new")));
             if new.chars().count() < MIN_PASSPHRASE {
-                return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, E_PASSPHRASE_SHORT.to_string()));
+                return Some(RpcResponse::error(
+                    id,
+                    ipc::INVALID_PARAMS,
+                    E_PASSPHRASE_SHORT.to_string(),
+                ));
             }
-            let result = blocking(move || store.change_passphrase(&old, &new)).await.and_then(|r| r);
+            let result = blocking(move || store.change_passphrase(&old, &new))
+                .await
+                .and_then(|r| r);
             if result.is_ok() {
                 announce(state);
             }
@@ -202,11 +235,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
         "portable.get_credentials" => RpcResponse::success(id, credentials_reply(store)),
         "portable.set_credentials" => {
-            let blob: HashMap<String, String> = match params.get("credentials").cloned().map(serde_json::from_value) {
-                Some(Ok(b)) => b,
-                _ => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing or invalid credentials".to_string())),
-            };
-            done(id, blocking(move || store.set_credentials(blob)).await.and_then(|r| r).map(|_| Value::Null))
+            RpcResponse::error(id, ipc::METHOD_NOT_FOUND, "errors.daemonOutdated")
         }
         _ => return None,
     })
@@ -258,11 +287,19 @@ async fn reopen_vault(state: &Arc<DaemonState>) {
 /// and the index are checkpointed and nothing writes under the copier. The
 /// host is only touched after `portable::create` verified the drive copy and
 /// marked it; on removal the vault stays closed, since the app quits next.
-pub(crate) async fn run_create(state: &Arc<DaemonState>, req: CreateRequest, payload: Vec<std::path::PathBuf>) -> Result<Value, String> {
+pub(crate) async fn run_create(
+    state: &Arc<DaemonState>,
+    req: CreateRequest,
+    payload: Vec<std::path::PathBuf>,
+) -> Result<Value, String> {
     if req.copy_mail && !state.mail_dir_ok {
         return Err("The current mail storage folder is unreachable, so there is no mail to copy right now.".to_string());
     }
-    let secrets = if req.copy_config { credentials::read_host_secrets().await? } else { Default::default() };
+    let secrets = if req.copy_config {
+        credentials::read_host_secrets().await?
+    } else {
+        Default::default()
+    };
 
     crate::handlers::search_index::route(state, "vault_close", &json!({}), Value::Null).await;
     let st = Arc::clone(state);
@@ -271,7 +308,10 @@ pub(crate) async fn run_create(state: &Arc<DaemonState>, req: CreateRequest, pay
     let created = blocking(move || {
         let events = st.events.clone();
         let progress = move |phase: &str, done: usize, total: usize| {
-            events.emit("portable-create-progress", json!({"phase": phase, "done": done, "total": total}));
+            events.emit(
+                "portable-create-progress",
+                json!({"phase": phase, "done": done, "total": total}),
+            );
         };
         let opts = mailvault_core::portable::CreateOptions {
             dest: &dest,
@@ -302,10 +342,20 @@ pub(crate) async fn run_create(state: &Arc<DaemonState>, req: CreateRequest, pay
         let mail = blocking(move || {
             let mail = mailvault_core::vault_ops::remove_sources(&st.data_dir, &dirs);
             let accounts = std::fs::remove_file(st.app_dir.join("accounts.json"));
+            // Best effort companion cleanup after successful copy only.
+            for extra in mailvault_core::json_doc::companion_files(
+                &st.app_dir,
+                mailvault_core::accounts_doc::SPEC,
+            ) {
+                let _ = std::fs::remove_file(extra);
+            }
             mail && accounts.map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |_| true)
         })
         .await?;
-        let secrets = credentials::delete_host_secrets_guarded().await.map_err(|e| tracing::warn!("[portable] {e}")).is_ok();
+        let secrets = credentials::delete_host_secrets_guarded()
+            .await
+            .map_err(|e| tracing::warn!("[portable] {e}"))
+            .is_ok();
         mail && secrets
     } else {
         reopen_vault(state).await;
@@ -375,7 +425,7 @@ mod tests {
             "portable.get_credentials",
             "portable.set_credentials",
         ] {
-            let resp = crate::server::handle_request_for_test(&s, method, json!({})).await;
+            let resp = crate::test_support::handle_request_for_test(&s, method, json!({})).await;
             if let Some(err) = &resp.error {
                 assert!(!err.message.contains("Unknown method"), "{method} is not routed: {err:?}");
             }
@@ -392,6 +442,41 @@ mod tests {
             let resp = route(&s, method, &json!({"passphrase": "x", "credentials": {}, "old": "x", "new": "y"}), json!(1)).await.unwrap();
             assert!(resp.error.unwrap().message.starts_with(E_PORTABLE_OFF), "{method}");
         }
+    }
+
+    #[tokio::test]
+    async fn p6_unlocked_portable_set_credentials_refuses_without_write() {
+        let _env = crate::credentials::test_env_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.sealed");
+        let sealed = crate::credentials::TestSealedGuard::install(path.clone());
+        sealed.0.unlock("drive passphrase").unwrap();
+        let original = std::collections::HashMap::from([(
+            "live-account".to_string(),
+            r#"{"email":"live@example.com","password":"original"}"#.to_string(),
+        )]);
+        sealed.0.set_credentials(original.clone()).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let state = st();
+
+        let response = route(
+            &state,
+            "portable.set_credentials",
+            &json!({"credentials":{"live-account":"replacement","new-account":"new"}}),
+            json!(1),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.error.unwrap().message, "errors.daemonOutdated");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(sealed.0.secrets().unwrap().credentials, original);
+        let read = route(&state, "portable.get_credentials", &json!({}), json!(2))
+            .await
+            .unwrap();
+        assert_eq!(read.result.unwrap()["credentials"]["live-account"],
+                   json!(r#"{"email":"live@example.com","password":"original"}"#));
     }
 
     /// A host whose mail sits in the app data dir, one account in the (test)
@@ -436,8 +521,21 @@ mod tests {
 
     #[tokio::test]
     async fn create_seals_the_keychain_accounts_onto_the_drive_and_keeps_the_host() {
-        let _guard = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = credentials::test_env_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _restore = credentials::TestEnvRestore::capture();
         let h = host();
+        let companions = [
+            "accounts.json.lock",
+            "accounts.version.json",
+            "accounts.json.corrupt",
+            "accounts.json.bak1",
+            ".accounts.json.tmp-synthetic",
+        ];
+        for name in companions {
+            std::fs::write(h.state.app_dir.join(name), b"synthetic").unwrap();
+        }
         std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &h.creds);
         // Never the runner's real keychain for the AI key.
         std::env::set_var("MAILVAULT_TEST_AI_KEY", h.creds.with_file_name("ai_key"));
@@ -449,17 +547,54 @@ mod tests {
         let reply = reply.expect("created");
         assert_eq!(reply["removedFromHost"], json!(false));
         let data = h.dest.join("MailVault Data/data");
-        let sealed = mailvault_core::portable::read_sealed(&data.join("credentials.sealed"), "drive passphrase").unwrap();
+        let sealed = mailvault_core::portable::read_sealed(
+            &data.join("credentials.sealed"),
+            "drive passphrase",
+        )
+        .unwrap();
         assert!(sealed.credentials.contains_key("acct-1"));
-        assert!(data.join(format!("Maildir/acct/INBOX/cur/1.eml{}S", mailvault_core::maildir::INFO_PREFIX)).exists());
-        assert!(h.eml.exists() && h.creds.exists(), "nothing removed unless asked");
-        assert!(!h.state.vault_closed.load(std::sync::atomic::Ordering::SeqCst), "the vault is open again");
+        assert!(data
+            .join(format!(
+                "Maildir/acct/INBOX/cur/1.eml{}S",
+                mailvault_core::maildir::INFO_PREFIX
+            ))
+            .exists());
+        assert!(
+            h.eml.exists() && h.creds.exists(),
+            "nothing removed unless asked"
+        );
+        for name in companions {
+            assert!(
+                h.state.app_dir.join(name).exists(),
+                "keep-host removed {name}"
+            );
+        }
+        assert!(
+            !h.state
+                .vault_closed
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "the vault is open again"
+        );
     }
 
     #[tokio::test]
     async fn removal_from_the_host_happens_only_after_a_verified_copy() {
-        let _guard = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = credentials::test_env_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _restore = credentials::TestEnvRestore::capture();
         let h = host();
+        let companions = [
+            "accounts.json.lock",
+            "accounts.version.json",
+            "accounts.json.corrupt",
+            "accounts.json.bak1",
+            ".accounts.json.tmp-synthetic",
+        ];
+        for name in companions {
+            std::fs::write(h.state.app_dir.join(name), b"synthetic").unwrap();
+        }
+        std::fs::write(h.state.app_dir.join("settings.json.bak1"), b"unrelated").unwrap();
         std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &h.creds);
         // Never the runner's real keychain for the AI key.
         std::env::set_var("MAILVAULT_TEST_AI_KEY", h.creds.with_file_name("ai_key"));
@@ -467,11 +602,24 @@ mod tests {
         // A finished portable copy is already there: create refuses, so
         // nothing may leave the host.
         std::fs::create_dir_all(h.dest.join("MailVault Data")).unwrap();
-        std::fs::write(h.dest.join("MailVault Data/portable.json"), br#"{"version":1}"#).unwrap();
+        std::fs::write(
+            h.dest.join("MailVault Data/portable.json"),
+            br#"{"version":1}"#,
+        )
+        .unwrap();
         let refused = run_create(&h.state, request(&h, true), h.payload.clone()).await;
         assert!(refused.is_err());
-        assert!(h.eml.exists() && h.creds.exists(), "a failed copy removes nothing");
+        assert!(
+            h.eml.exists() && h.creds.exists(),
+            "a failed copy removes nothing"
+        );
 
+        for name in companions {
+            assert!(
+                h.state.app_dir.join(name).exists(),
+                "failed copy removed {name}"
+            );
+        }
         std::fs::remove_dir_all(h.dest.join("MailVault Data")).unwrap();
         let reply = run_create(&h.state, request(&h, true), h.payload.clone()).await;
         std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
@@ -479,8 +627,24 @@ mod tests {
 
         assert_eq!(reply.expect("created")["removedFromHost"], json!(true));
         assert!(!h.eml.exists(), "host mail removed after the verified copy");
-        assert!(!h.creds.exists(), "host credentials removed after the verified copy");
-        assert!(h.dest.join(format!("MailVault Data/data/Maildir/acct/INBOX/cur/1.eml{}S", mailvault_core::maildir::INFO_PREFIX)).exists());
+        assert!(
+            !h.creds.exists(),
+            "host credentials removed after the verified copy"
+        );
+        for name in companions {
+            assert!(
+                !h.state.app_dir.join(name).exists(),
+                "successful removal left {name}"
+            );
+        }
+        assert!(h.state.app_dir.join("settings.json.bak1").exists());
+        assert!(h
+            .dest
+            .join(format!(
+                "MailVault Data/data/Maildir/acct/INBOX/cur/1.eml{}S",
+                mailvault_core::maildir::INFO_PREFIX
+            ))
+            .exists());
     }
 
     #[tokio::test]

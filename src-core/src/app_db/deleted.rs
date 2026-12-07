@@ -11,8 +11,9 @@
 //!
 //! It lives beside app.db and never in the vault, so no vault walk, folder
 //! list, search index, count, unified view or backup ever sees it, and the
-//! daemon needs no entitlement for it. Written and read only by
-//! `src-daemon/src/handlers/deleted.rs`.
+//! daemon needs no entitlement for it. Written and read by
+//! `src-daemon/src/handlers/deleted.rs`, and on the phone by the mobile
+//! engine's `bin.rs` (its own app.db, its files in `<data_dir>/deleted`).
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -22,7 +23,7 @@ use std::path::{Path, PathBuf};
 pub const DIR: &str = "deleted";
 pub const DEFAULT_RETENTION_DAYS: i64 = 1;
 pub const MAX_RETENTION_DAYS: i64 = 30;
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+use crate::clock::DAY_MS;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +120,59 @@ pub fn capture(conn: &Connection, app_dir: &Path, c: &Capture, raw: Option<&[u8]
         return Err(e.to_string());
     }
     Ok((id, true))
+}
+
+// ── The phone's capture, in steps ──────────────────────────────────────────
+//
+// [`capture`] writes the file and the row under one connection: the daemon's way. The phone keeps
+// its `app.db` behind one lock that foreground reads share, so it looks up under the lock, writes
+// the file (durably) outside it, and only then takes the lock again for the row: the same order
+// (file, then row), never a large write under the lock.
+
+/// The live rows kept for (account, mailbox, uid), any Message-ID, newest first: the caller
+/// decides which one (if any) is the message it is deleting now.
+pub fn captures_of(conn: &Connection, app_dir: &Path, account_id: &str, mailbox: &str, uid: u32) -> Result<Vec<Deleted>, String> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {COLUMNS} FROM deleted_messages WHERE account_id = ?1 AND mailbox = ?2 AND uid = ?3 ORDER BY deleted_at DESC"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<Deleted> = stmt
+        .query_map(params![account_id, mailbox, uid], from_row)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().filter(|d| live(app_dir, &d.id, d.has_eml)).collect())
+}
+
+/// A fresh bin id.
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Writes row `id`'s bytes, durably (`fsx::write_durable`): before its row, outside any lock.
+pub fn write_eml_durable(app_dir: &Path, id: &str, raw: &[u8]) -> Result<(), String> {
+    std::fs::create_dir_all(bin_dir(app_dir)).map_err(|e| crate::fsx::io_failure("create deleted bin", &e))?;
+    crate::fsx::write_durable(&eml_path(app_dir, id), raw).map_err(|e| crate::fsx::io_failure("write deleted copy", &e))
+}
+
+/// The row of a capture whose file (when `has_eml`) [`write_eml_durable`] already wrote. A row
+/// that is there already (byte-less) takes the bytes.
+pub fn insert_captured(conn: &Connection, id: &str, c: &Capture, has_eml: bool) -> Result<(), String> {
+    let flags = serde_json::to_string(c.flags).map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO deleted_messages(id, account_id, mailbox, uid, message_id, flags, row_json, deleted_at, has_eml)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+         ON CONFLICT(id) DO UPDATE SET has_eml = MAX(has_eml, excluded.has_eml)",
+        params![id, c.account_id, c.mailbox, c.uid, c.message_id, flags, c.row.to_string(), c.deleted_at, has_eml],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Row `id`'s file only (a capture whose row could not be written).
+pub fn remove_eml(app_dir: &Path, id: &str) {
+    let _ = std::fs::remove_file(eml_path(app_dir, id));
 }
 
 /// The newest copy kept of (account, mailbox, uid), whatever its Message-ID:
@@ -220,6 +274,74 @@ pub fn purge_expired(conn: &Connection, app_dir: &Path, now_ms: i64, retention_d
     Ok(ids.len())
 }
 
+/// One page of [`list`], newest first: at most `limit` rows that come after `after` (the
+/// `(deleted_at, id)` of the last row of the page before; `None` for the first). A row whose
+/// `.eml` went missing is dropped as in [`list`]. For the phone, whose bin can hold more than a
+/// screen takes in one read.
+pub fn list_page(conn: &Connection, app_dir: &Path, after: Option<(i64, &str)>, limit: usize) -> Result<Vec<Deleted>, String> {
+    let (at, id) = after.map_or((i64::MAX, ""), |(at, id)| (at, id));
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {COLUMNS} FROM deleted_messages WHERE deleted_at < ?1 OR (deleted_at = ?1 AND id > ?2)
+             ORDER BY deleted_at DESC, id LIMIT ?3"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<Deleted> = stmt
+        .query_map(params![at, id, limit as i64], from_row)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    let (kept, gone): (Vec<_>, Vec<_>) = rows.into_iter().partition(|d| live(app_dir, &d.id, d.has_eml));
+    for d in gone {
+        remove(conn, app_dir, &d.id)?;
+    }
+    Ok(kept)
+}
+
+/// [`purge_expired`] for at most `limit` rows, oldest first: a sweep that runs in small steps.
+/// The rows named in `keep` stay whatever their age (the phone's: rows a queued delete or
+/// restore still needs). Returns how many went.
+pub fn purge_expired_some(conn: &Connection, app_dir: &Path, now_ms: i64, retention_days: i64, limit: usize, keep: &[String]) -> Result<usize, String> {
+    let cutoff = now_ms - retention_days * DAY_MS;
+    let keep = serde_json::to_string(keep).map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM deleted_messages WHERE deleted_at <= ?1 AND id NOT IN (SELECT value FROM json_each(?3))
+             ORDER BY deleted_at LIMIT ?2",
+        )
+        .map_err(|e| e.to_string())?;
+    let ids: Vec<String> = stmt
+        .query_map(params![cutoff, limit as i64, keep], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    for id in &ids {
+        remove(conn, app_dir, id)?;
+    }
+    Ok(ids.len())
+}
+
+/// Restamps when row `id` was deleted (the phone: when its delete really landed on the server,
+/// so retention counts from there and not from the capture).
+pub fn set_deleted_at(conn: &Connection, id: &str, at_ms: i64) -> Result<(), String> {
+    conn.execute("UPDATE deleted_messages SET deleted_at = ?2 WHERE id = ?1", params![id, at_ms])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The ids of at most `limit` rows of `account_id` (every row with `None`).
+pub fn ids_of_account(conn: &Connection, account_id: Option<&str>, limit: usize) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM deleted_messages WHERE ?1 IS NULL OR account_id = ?1 LIMIT ?2")
+        .map_err(|e| e.to_string())?;
+    let ids = stmt
+        .query_map(params![account_id, limit as i64], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(ids)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +431,82 @@ mod tests {
         std::fs::remove_file(eml_path(&dir, &id)).unwrap();
         assert!(list(&c, &dir).unwrap().is_empty());
         assert!(get(&c, &id).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pages_follow_the_list_order_and_meet_without_gaps() {
+        let (dir, c) = store();
+        let row = json!({});
+        // Two rows share a time: the id orders them, as in `list`.
+        for (uid, at) in [(1, 10), (2, 20), (3, 20), (4, 30), (5, 5)] {
+            capture(&c, &dir, &cap(uid, None, &row, at), Some(&b"x"[..])).unwrap();
+        }
+        let all: Vec<String> = list(&c, &dir).unwrap().into_iter().map(|d| d.id).collect();
+        let mut paged = Vec::new();
+        let mut after: Option<(i64, String)> = None;
+        loop {
+            let page = list_page(&c, &dir, after.as_ref().map(|(at, id)| (*at, id.as_str())), 2).unwrap();
+            if page.is_empty() {
+                break;
+            }
+            assert!(page.len() <= 2);
+            let last = page.last().unwrap();
+            after = Some((last.deleted_at, last.id.clone()));
+            paged.extend(page.into_iter().map(|d| d.id));
+        }
+        assert_eq!(paged, all);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bounded_purge_takes_the_oldest_first() {
+        let (dir, c) = store();
+        let row = json!({});
+        let now = 100 * DAY_MS;
+        let (oldest, _) = capture(&c, &dir, &cap(1, None, &row, now - 5 * DAY_MS), Some(&b"a"[..])).unwrap();
+        let (older, _) = capture(&c, &dir, &cap(2, None, &row, now - 3 * DAY_MS), Some(&b"b"[..])).unwrap();
+        let (fresh, _) = capture(&c, &dir, &cap(3, None, &row, now), Some(&b"c"[..])).unwrap();
+        assert_eq!(purge_expired_some(&c, &dir, now, 1, 1, &[]).unwrap(), 1);
+        assert!(get(&c, &oldest).unwrap().is_none() && !eml_path(&dir, &oldest).exists());
+        assert!(get(&c, &older).unwrap().is_some());
+        assert_eq!(purge_expired_some(&c, &dir, now, 1, 10, &[]).unwrap(), 1);
+        assert_eq!(purge_expired_some(&c, &dir, now, 1, 10, &[]).unwrap(), 0);
+        assert!(get(&c, &fresh).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bounded_purge_leaves_the_rows_it_is_told_to_keep() {
+        let (dir, c) = store();
+        let row = json!({});
+        let now = 100 * DAY_MS;
+        let (owed, _) = capture(&c, &dir, &cap(1, None, &row, now - 5 * DAY_MS), Some(&b"a"[..])).unwrap();
+        let (old, _) = capture(&c, &dir, &cap(2, None, &row, now - 3 * DAY_MS), Some(&b"b"[..])).unwrap();
+        // The kept row is the oldest: it must not fill the unit and starve the rest.
+        assert_eq!(purge_expired_some(&c, &dir, now, 1, 1, std::slice::from_ref(&owed)).unwrap(), 1);
+        assert!(get(&c, &old).unwrap().is_none());
+        assert!(get(&c, &owed).unwrap().is_some() && eml_path(&dir, &owed).exists());
+        assert_eq!(purge_expired_some(&c, &dir, now, 1, 10, std::slice::from_ref(&owed)).unwrap(), 0);
+        // Restamped when its delete lands, it is young again.
+        set_deleted_at(&c, &owed, now).unwrap();
+        assert_eq!(purge_expired_some(&c, &dir, now, 1, 10, &[]).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ids_of_an_account_leave_the_others_out() {
+        let (dir, c) = store();
+        let row = json!({});
+        let (mine, _) = capture(&c, &dir, &cap(1, None, &row, 1), None).unwrap();
+        let other = Capture { account_id: "other", ..cap(1, None, &row, 2) };
+        let (theirs, _) = capture(&c, &dir, &other, None).unwrap();
+        assert_eq!(ids_of_account(&c, Some("acc"), 10).unwrap(), vec![mine.clone()]);
+        let mut every = ids_of_account(&c, None, 10).unwrap();
+        every.sort();
+        let mut want = vec![mine, theirs];
+        want.sort();
+        assert_eq!(every, want);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

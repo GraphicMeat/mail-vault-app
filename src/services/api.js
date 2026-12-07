@@ -1,11 +1,10 @@
+import { bindNativeBatch } from './headerIdentity.js';
 // API module — routes IMAP/SMTP/OAuth2 calls through the daemon transport layer.
 // In dev mode (no __TAURI__), falls back to the sidecar HTTP server.
 // In Tauri mode, transport.send() tries daemon socket first, then Tauri invoke().
 
 import { send as transportSend } from './transport.js';
 import { t } from '../i18n/index.js';
-import { binCaptureError } from '../utils/binCapture.js';
-import { tokenOwner } from './tokenOwners.js';
 
 const IS_TAURI = typeof window !== 'undefined' && !!window.__TAURI__;
 
@@ -108,10 +107,6 @@ export async function smtpTestConnection(account) {
   return rejectFailedTest(await tauriInvoke('smtp_test_connection', { account }));
 }
 
-export async function storePassword(accountId, password) {
-  return tauriInvoke('store_password', { accountId, password });
-}
-
 export async function fetchMailboxes(account) {
   if (IS_TAURI) {
     const data = await tauriInvoke('imap_get_mailboxes', { account });
@@ -124,9 +119,26 @@ export async function fetchMailboxes(account) {
   return data.mailboxes;
 }
 
+/**
+ * The account's folder list, decided and fetched by the daemon: its stored copy
+ * when that is fresh and complete (and `force` is not set), otherwise the
+ * server's list, which it also stores. Not for a Graph account (the app lists
+ * those itself). Resolves to
+ * `{ mailboxes, fetchedAt, source: 'cache' | 'server', suspectEmpty? }`;
+ * `suspectEmpty` means the server sent no folders over a real list and nothing
+ * was stored.
+ */
+export async function loadMailboxes(account, { force = false } = {}) {
+  // The dev-mode sidecar has no daemon to keep a stored copy: it lists, as it always did.
+  if (!IS_TAURI) {
+    return { mailboxes: await fetchMailboxes(account), fetchedAt: Date.now(), source: 'server', suspectEmpty: false };
+  }
+  return tauriInvoke('mailboxes.load', { accountId: account.id, account, force });
+}
+
 export async function fetchEmails(account, mailbox = 'INBOX', page = 1, limit = 200) {
   if (IS_TAURI) {
-    return tauriInvoke('imap_get_emails', { account, mailbox, page, limit });
+    return bindNativeBatch(await tauriInvoke('imap_get_emails', { account, mailbox, page, limit }), account.id, mailbox);
   }
   return httpRequest('/emails', {
     method: 'POST',
@@ -183,7 +195,7 @@ export async function searchAllUids(account, mailbox = 'INBOX') {
 
 export async function fetchHeadersByUids(account, mailbox = 'INBOX', uids = []) {
   if (IS_TAURI) {
-    return tauriInvoke('imap_fetch_headers_by_uids', { account, mailbox, uids });
+    return bindNativeBatch(await tauriInvoke('imap_fetch_headers_by_uids', { account, mailbox, uids }), account.id, mailbox);
   }
   return httpRequest('/fetch-headers-by-uids', {
     method: 'POST',
@@ -274,17 +286,6 @@ export async function pgpRemoveKey(fingerprint) {
   return transportSend('pgp.remove_key', { fingerprint });
 }
 
-/**
- * Send-as aliases for one account (`src-daemon/src/handlers/aliases.rs`):
- * `{ provider: { status: 'ok'|'unsupported'|'denied'|'error', aliases: [{ address, name, isPrimary, verified }] },
- *    detected: [{ address, name, count, source: 'sent_from'|'delivered_to' }] }`.
- * `account` is the account as every other daemon call carries it; an OAuth
- * token must be fresh (`ensureFreshToken`) or Gmail answers `denied`.
- */
-export async function discoverAliases(account, accountId) {
-  return transportSend('aliases.discover', { account, accountId });
-}
-
 // `intent` tells the daemon why the body is fetched, which decides whether it
 // is kept on disk under the account's download mode: 'open' (default; a
 // message the user opened, kept in every mode but On Demand), 'backfill' (the
@@ -339,27 +340,103 @@ export async function updateEmailFlags(account, uid, flags, action = 'add', mail
   });
 }
 
-// `bin: false` skips the daemon's copy into the deleted-mail bin (a purge of
-// every copy, a cleanup rule over mail the vault already holds).
-export async function deleteEmail(account, uid, mailbox = 'INBOX', permanent = null, { bin = true } = {}) {
-  // Default: permanent delete for non-INBOX folders (Sent, Spam, Trash, etc.)
-  // INBOX emails get moved to Trash first (non-permanent)
-  if (permanent === null) {
-    permanent = mailbox !== 'INBOX';
+/**
+ * One flag change for many uids of one folder: one SELECT and one
+ * `UID STORE` on the daemon's side. Resolves to
+ * `{ success, written, done: [uid], skipped: [uid] }`; `skipped` are
+ * import-range uids, never sent to the server.
+ */
+export async function updateEmailFlagsBatch(account, uids, flags, action = 'add', mailbox = 'INBOX') {
+  return tauriInvoke('imap_set_flags_batch', { account, mailbox, uids, flags, action });
+}
+
+// ── the daemon's delete queue (src-daemon/src/delete_queue.rs) ──
+//
+// The daemon journals a delete before it sends it, retries it on its own
+// schedule and keeps replaying it in the background until it lands, with or
+// without a window open. The app only submits, lists and cancels.
+
+/**
+ * One (account, folder) delete. Resolves to `{ landed, queued, dropped }`:
+ * `landed` `[{kind: 'deleted', uid, trash, trashUid, binId} | {kind: 'gone', uid}]`,
+ * `queued` uids still owed (settled later by `delete-queue-landed`), and
+ * `dropped` `[{uid, reason}]` refused for good. Can take minutes; no budget.
+ *
+ * The app says what it wants; the daemon decides what that means for the
+ * folder (src-daemon/src/message_delete.rs). `mode`:
+ *   'auto'      (default) the delete rule both apps share
+ *               (src-core/src/actions/policy.rs): outside Trash a move to
+ *               Trash, inside Trash deleted for good. An account with no
+ *               Trash moves INBOX and deletes any other folder for good. The
+ *               daemon finds Trash on the server; nothing here does.
+ *   'trash'     always a move to the account's Trash.
+ *   'permanent' always removed for good.
+ * `bin: false` skips the daemon's copy into the deleted-mail bin (a cleanup
+ * rule over mail the vault already holds).
+ */
+// `shownUidValidity`: the folder generation the rows were read in, when the
+// app knows one. The daemon refuses the delete if its cache already holds
+// another; it never lets a delete through on it.
+export function deleteQueueSubmit({ accountId, mailbox, uids }, { mode = 'auto', bin = true, arg = {}, shownUidValidity } = {}) {
+  return transportSend('delete_queue.submit', { accountId, mailbox, uids, mode, bin, arg, ...(shownUidValidity ? { shownUidValidity } : {}) });
+}
+
+/**
+ * The undo of a delete, in the daemon: each item back out of Trash (by its
+ * Trash uid, else its Message-ID), else from the deleted-mail bin, one MOVE
+ * per (account, Trash, folder). The daemon re-keys the header cache and the
+ * vault and drops the bin copy; the reply says which old uid became which.
+ * `items`: `{ accountId, mailbox, uid, trash, trashUid, messageId, binId, row? }`.
+ * Answers `{ restored: [{ accountId, mailbox, uid, newUid }], failed: [{ accountId, mailbox, uid, error }] }`.
+ */
+export function restoreMessages(items) {
+  return transportSend('messages.restore', { items });
+}
+
+/** The delete entries still owed, with `attempts` and `failures` by uid. */
+export async function deleteQueueList() {
+  const list = await transportSend('delete_queue.list', {});
+  return Array.isArray(list) ? list : [];
+}
+
+/** Give up on `uids` of delete entry `id`. */
+export function deleteQueueCancel(id, uids) {
+  return transportSend('delete_queue.cancel', { id, uids });
+}
+
+/** One replay pass now. Answers its counts once the pass is over. */
+export function deleteQueueRun({ reason = 'manual' } = {}) {
+  return transportSend('delete_queue.run', { reason });
+}
+
+// A send RPC (`compose.send`, `smtp_send_email`). Two answers mean the
+// message may have gone out, and both throw with `mayHaveSent: true` so no
+// caller reads them as sent or as safely unsent: the daemon's own
+// `{ success: false, mayHaveSent: true, error }` (cut off after DATA), and a
+// lost daemon (`DAEMON_UNAVAILABLE`: crashed, quit or updated after the
+// request may have reached it, so the server may have the bytes). The second
+// is conservative: a daemon that was never reached reads the same, and the
+// user's Retry is still there. An outdated daemon ran nothing and stays a
+// plain error.
+async function invokeSend(command, args) {
+  let result;
+  try {
+    result = await transportSend(command, args);
+  } catch (error) {
+    const message = typeof error === 'string' ? error : error?.message || 'Unknown error';
+    const failed = new ApiError(message, 0);
+    if (error?.code === 'DAEMON_UNAVAILABLE') failed.mayHaveSent = true;
+    throw failed;
   }
-  if (IS_TAURI) {
-    return tauriInvoke('imap_delete_email', { account, uid, mailbox, permanent, bin })
-      .catch((e) => { throw binCaptureError(e); });
+  if (result?.mayHaveSent === true) {
+    throw Object.assign(new Error(result.error || 'The message may have gone out'), { mayHaveSent: true });
   }
-  return httpRequest(`/email/${uid}/delete`, {
-    method: 'POST',
-    body: JSON.stringify({ account, mailbox, permanent }),
-  });
+  return result;
 }
 
 export async function sendEmail(account, email, sentMailbox = null) {
   if (IS_TAURI) {
-    return tauriInvoke('smtp_send_email', { account, email, sentMailbox });
+    return invokeSend('smtp_send_email', { account, email, sentMailbox });
   }
   return httpRequest('/send', {
     method: 'POST',
@@ -377,15 +454,34 @@ export async function ensureSentMailbox(account) {
   throw new Error('ensureSentMailbox: not supported outside Tauri');
 }
 
-// Build RFC2822 MIME bytes without sending. Used by the compose flow to
-// archive outgoing mail locally before SMTP submission so the email is never
-// lost even if SMTP or the server-side Sent APPEND fails.
-// Returns { rawBase64, messageId, rawSize }.
-export async function buildOutgoingMime(account, email) {
+// Compose's send, in the daemon (src-daemon/src/handlers/compose.rs).
+// `compose.stage` builds the MIME and writes the local copy into `mailbox`
+// before anything is sent, so the email is never lost even if the send or the
+// server's Sent APPEND fails. Answers { uid, mailbox, messageId, entry }.
+// Refuses with `E_COMPOSE_BUILD:` or `E_COMPOSE_STAGE:`.
+export async function stageOutgoing(account, email, { accountId, mailbox, snippet, hasAttachments }) {
   if (IS_TAURI) {
-    return tauriInvoke('smtp_build_mime', { account, email });
+    return tauriInvoke('compose.stage', { accountId, account, email, mailbox, snippet, hasAttachments });
   }
-  throw new Error('buildOutgoingMime: not supported outside Tauri');
+  throw new Error('stageOutgoing: not supported outside Tauri');
+}
+
+// `compose.send` sends the staged message under its Message-ID; past that
+// point it never fails. Answers { success, mayHaveSent, messageId, entry }
+// (the sent row). A send cut off after the server may have taken it answers
+// { success: false, mayHaveSent: true, error }: thrown here with
+// `mayHaveSent` (as is a daemon lost mid-call, `invokeSend`), so the outbox
+// shows it as uncertain and never resends it on its own.
+export async function sendStaged(account, email, {
+  accountId, mailbox, uid, messageId, sentMailbox, snippet, hasAttachments, remindDays, ownAddresses, cancelScheduledId,
+}) {
+  if (IS_TAURI) {
+    return invokeSend('compose.send', {
+      accountId, account, email, mailbox, uid, messageId, sentMailbox, snippet, hasAttachments,
+      remindDays, ownAddresses, cancelScheduledId,
+    });
+  }
+  throw new Error('sendStaged: not supported outside Tauri');
 }
 
 // Same bytes for a message that is not going anywhere yet — a draft may still
@@ -419,7 +515,7 @@ export async function moveEmails(account, uids, sourceMailbox, targetMailbox) {
 
 export async function searchEmails(account, mailbox = 'INBOX', query, filters = {}) {
   if (IS_TAURI) {
-    return tauriInvoke('imap_search_emails', { account, mailbox, query, filters });
+    return bindNativeBatch(await tauriInvoke('imap_search_emails', { account, mailbox, query, filters }), account.id, mailbox);
   }
   return httpRequest('/search', {
     method: 'POST',
@@ -442,6 +538,37 @@ export async function searchEmails(account, mailbox = 'INBOX', query, filters = 
  */
 export async function findMessageId(account, messageId, { stopOnFirst = true } = {}) {
   return tauriInvoke('imap_find_message_id', { account, messageId, stopOnFirst });
+}
+
+// "Is the server copy gone?" for one vault message: the daemon reads its
+// custody entry, sweeps every folder for the Message-ID and stamps the answer
+// (`custody.probe_server_copy`). `messageId` and `fallbackEntry` are what the
+// app's own row knows, for a message the custody store has no entry for.
+export async function probeServerCopy(account, { accountId, mailbox, uid, messageId = null, fallbackEntry = null }) {
+  return tauriInvoke('custody.probe_server_copy', { account, accountId, mailbox, uid, messageId, fallbackEntry });
+}
+
+// The one-time code in a mail's subject and text (`message.code`):
+// `{code, needsBody}`, `needsBody` when the subject talks about a code that
+// neither held, so the body is worth reading for it.
+export async function messageCode(subject, text) {
+  return tauriInvoke('message.code', { subject: subject || '', text: text || '' });
+}
+
+// Billing's code sign-in watch (`message.signin_watch.*`): the daemon looks for
+// the mailed code in Inbox and Spam on a thread of its own, for 10 minutes or
+// until it is found, and tells every window `signin-code-watch {email, state}`.
+export async function signinWatchStart({ email, since, startedAt, accounts }) {
+  return tauriInvoke('message.signin_watch.start', { email, since, startedAt, accounts });
+}
+export async function signinWatchStop() {
+  return tauriInvoke('message.signin_watch.stop', {});
+}
+export async function signinWatchStatus() {
+  return tauriInvoke('message.signin_watch.status', {});
+}
+export async function signinWatchClaim(email) {
+  return tauriInvoke('message.signin_watch.claim', { email });
 }
 
 // ── OAuth2 API functions ────────────────────────────────────────────────────
@@ -480,34 +607,16 @@ export async function getGoogleClients() {
   return { mailvault: false, default: 'thunderbird' };
 }
 
-export async function exchangeOAuth2Code(state) {
+// `expectEmail`, the address the user typed: the daemon answers
+// `emailMatches` (is the signed-in mailbox that one, by identity) whenever the
+// provider names the signed-in address.
+export async function exchangeOAuth2Code(state, expectEmail) {
   if (IS_TAURI) {
-    return tauriInvoke('oauth2_exchange', { state });
+    return tauriInvoke('oauth2_exchange', { state, expectEmail });
   }
   return httpRequest('/oauth2/exchange', {
     method: 'POST',
-    body: JSON.stringify({ state }),
-  });
-}
-
-// `accountEmail`: Network Activity shows the refresh as that account's.
-// `clientId` is the account's `oauth2ClientId`: the Google client that issued
-// its refresh token. Absent means a legacy account (Thunderbird's client).
-export async function refreshOAuth2Token(refreshToken, provider, customClientId, tenantId, useGraph, accountEmail, clientId) {
-  if (IS_TAURI) {
-    return tauriInvoke('oauth2_refresh', {
-      refreshToken,
-      provider: provider || null,
-      customClientId: customClientId || null,
-      tenantId: tenantId || null,
-      useGraph: useGraph || false,
-      accountEmail,
-      clientId: clientId || null,
-    });
-  }
-  return httpRequest('/oauth2/refresh', {
-    method: 'POST',
-    body: JSON.stringify({ refreshToken, clientId: clientId || null }),
+    body: JSON.stringify({ state, expectEmail }),
   });
 }
 
@@ -575,15 +684,30 @@ export async function vaultAdoptMailboxDirs(accountId, accountEmail, pairs) {
 }
 
 // ── Graph API functions (personal Microsoft accounts) ─────────────────────
-// Each names the account its token is for (`accountEmail`), so Network
-// Activity shows the request as that account's.
+// Each takes the account (anything with its `id` and `email`) and names it to
+// the daemon, which sends the account's own access token, refreshed when due
+// (src-daemon/src/oauth_tokens.rs): the app never handles the token. The
+// address lets Network Activity show the request as that account's.
 
-export async function graphListFolders(accessToken) {
-  return await tauriInvoke('graph_list_folders', { accessToken, accountEmail: tokenOwner(accessToken) });
+const graphAccount = (account) => ({ accountId: account?.id, accountEmail: account?.email });
+
+export async function graphListFolders(account) {
+  return await tauriInvoke('graph_list_folders', { ...graphAccount(account) });
 }
 
-export async function graphListMessages(accessToken, folderId, top, skip) {
-  return await tauriInvoke('graph_list_messages', { accessToken, folderId, top, skip: skip || 0, accountEmail: tokenOwner(accessToken) });
+/**
+ * Add Account and Reconnect check a token the sign-in just returned, before
+ * the account is saved: the daemon holds nothing for it yet, so this one
+ * call carries the token (part of the interactive sign-in, like the code
+ * exchange that produced it).
+ */
+export async function graphProbeSignIn(accessToken, accountEmail) {
+  return await tauriInvoke('graph_list_folders', { accessToken, accountEmail });
+}
+
+// `before`: list from that receivedDateTime backwards (see graphCursor.js).
+export async function graphListMessages(account, folderId, top, skip, mailbox, before) {
+  return await tauriInvoke('graph_list_messages', { ...graphAccount(account), folderId, mailbox, top, skip: skip || 0, ...(before ? { before } : {}) });
 }
 
 /** One uid per [graphId, internetMessageId] entry, from the ledger the backup shares. */
@@ -591,50 +715,60 @@ export async function graphAllocateUids(accountId, mailbox, entries) {
   return await tauriInvoke('graph_allocate_uids', { accountId, mailbox, entries });
 }
 
-export async function graphGetMessage(accessToken, messageId) {
-  return await tauriInvoke('graph_get_message', { accessToken, messageId, accountEmail: tokenOwner(accessToken) });
+export async function graphGetMessage(account, messageId) {
+  return await tauriInvoke('graph_get_message', { ...graphAccount(account), messageId });
 }
 
 // `intent` as in fetchEmailLight: 'open' (default), 'backfill' or 'export'.
-export async function graphCacheMime(accessToken, messageId, accountId, mailbox, uid, intent = 'open') {
-  const data = await tauriInvoke('graph_cache_mime', {
-    accessToken, messageId, accountId, mailbox, uid, intent, accountEmail: tokenOwner(accessToken),
-  });
+export async function graphCacheMime(account, messageId, mailbox, uid, intent = 'open') {
+  const data = await tauriInvoke('graph_cache_mime', { ...graphAccount(account), messageId, mailbox, uid, intent });
   return data.email;
 }
 
-export async function graphSetRead(accessToken, messageId, isRead) {
-  return await tauriInvoke('graph_set_read', { accessToken, messageId, isRead, accountEmail: tokenOwner(accessToken) });
+export async function graphSetRead(account, messageId, isRead) {
+  return await tauriInvoke('graph_set_read', { ...graphAccount(account), messageId, isRead });
 }
 
-export async function graphSetFlagged(accessToken, messageId, flagged) {
-  return await tauriInvoke('graph_set_flagged', { accessToken, messageId, flagged, accountEmail: tokenOwner(accessToken) });
+export async function graphSetFlagged(account, messageId, flagged) {
+  return await tauriInvoke('graph_set_flagged', { ...graphAccount(account), messageId, flagged });
 }
 
-// `where` ({ accountId, mailbox, uid }) lets the daemon keep a copy in the
-// deleted-mail bin first; without it nothing is kept.
-export async function graphDeleteMessage(accessToken, messageId, where = {}) {
-  return await tauriInvoke('graph_delete_message', { accessToken, messageId, ...where, accountEmail: tokenOwner(accessToken) });
+// `where` ({ mailbox, uid }) lets the daemon keep a copy in the deleted-mail
+// bin first; without it nothing is kept.
+export async function graphDeleteMessage(account, messageId, where = {}) {
+  return await tauriInvoke('graph_delete_message', { ...where, ...graphAccount(account), messageId });
 }
 
-export async function graphMoveEmails(accessToken, messageIds, targetFolderId) {
-  return await tauriInvoke('graph_move_emails', { accessToken, messageIds, targetFolderId, accountEmail: tokenOwner(accessToken) });
+// Many messages of one (account, folder) in one call: `items` [{ uid, messageId }].
+// The daemon paces them (and Graph's 429s), keeps a bin copy of each, and
+// answers `{ done: [uid], failed: [{ uid, error }], binIds: { "<uid>": binId } }`;
+// a message Graph no longer has counts as done. The account named is the one
+// given, as for graphDeleteMessage.
+export async function graphDeleteMessages(account, { accountId, mailbox, items } = {}) {
+  return await tauriInvoke('graph_delete_messages', { accountId, mailbox, items, ...graphAccount(account) });
 }
 
-export async function graphCreateFolder(accessToken, displayName, parentFolderId = null) {
-  return tauriInvoke('graph_create_folder', { accessToken, displayName, parentFolderId, accountEmail: tokenOwner(accessToken) });
+// `{ success, moved, done: [messageId], gone: [messageId], failed: [{ messageId, error }] }`:
+// every message is tried, a failure never stops the rest. `gone`: no longer in
+// the source (an earlier move landed).
+export async function graphMoveEmails(account, messageIds, targetFolderId) {
+  return await tauriInvoke('graph_move_emails', { ...graphAccount(account), messageIds, targetFolderId });
 }
 
-export async function graphRenameFolder(accessToken, folderId, displayName) {
-  return tauriInvoke('graph_rename_folder', { accessToken, folderId, displayName, accountEmail: tokenOwner(accessToken) });
+export async function graphCreateFolder(account, displayName, parentFolderId = null) {
+  return tauriInvoke('graph_create_folder', { ...graphAccount(account), displayName, parentFolderId });
 }
 
-export async function graphMoveFolder(accessToken, folderId, destinationId) {
-  return tauriInvoke('graph_move_folder', { accessToken, folderId, destinationId, accountEmail: tokenOwner(accessToken) });
+export async function graphRenameFolder(account, folderId, displayName) {
+  return tauriInvoke('graph_rename_folder', { ...graphAccount(account), folderId, displayName });
 }
 
-export async function graphDeleteFolder(accessToken, folderId) {
-  return tauriInvoke('graph_delete_folder', { accessToken, folderId, accountEmail: tokenOwner(accessToken) });
+export async function graphMoveFolder(account, folderId, destinationId) {
+  return tauriInvoke('graph_move_folder', { ...graphAccount(account), folderId, destinationId });
+}
+
+export async function graphDeleteFolder(account, folderId) {
+  return tauriInvoke('graph_delete_folder', { ...graphAccount(account), folderId });
 }
 
 export async function resolveEmailSettings(domain) {
@@ -684,15 +818,6 @@ export async function vaultApplyFlags(accountId, mailbox, accountEmail, changes)
     return tauriInvoke('vault_apply_flags', { accountId, mailbox, accountEmail, changes });
   }
   return { renamed: 0, mirrored: 0, index_patched: 0, sidecars_patched: 0 };
-}
-
-// Re-file vault copies under the uids a move gave their messages
-// (`pairs`: [[oldUid, newUid]]). Answers `{ rebound }`, the pairs it moved.
-export async function vaultRebindUids(accountId, mailbox, pairs) {
-  if (IS_TAURI) {
-    return tauriInvoke('vault_rebind_uids', { accountId, mailbox, pairs });
-  }
-  return { rebound: [] };
 }
 
 export async function removeFromLocalIndex(accountId, mailbox, uid) {
@@ -851,9 +976,34 @@ export async function backupCancel(accountId) {
   return tauriInvoke('backup_cancel', { accountId });
 }
 
-// `target` ({ accountId, mailbox, uid? }) is what a click on the banner opens.
+// `target` ({ accountId, mailbox, uid?, code? }) is what a click on the banner
+// opens. A one-time code in it gives the banner Copy & delete and Delete
+// (macOS); Rust has no catalog, so their titles travel with it.
 export async function sendNotification(title, body, sound, target) {
-  return tauriInvoke('send_notification', { title, body, ...(sound ? { sound } : {}), ...(target ? { target } : {}) });
+  return tauriInvoke('send_notification', {
+    title, body, ...(sound ? { sound } : {}), ...(target ? { target } : {}),
+    ...(target?.code ? { actions: { copyDelete: t('codeBubble.copyDelete'), delete: t('common.delete') } } : {}),
+  });
+}
+
+// Whether a new-mail banner is shown (`notify.decide`, decided in the daemon by
+// src-core/src/notify_policy.rs): `{deliver, reason}` for
+// `{accountId, folder, from, viewIds, focusHeld}`.
+export async function notifyDecision(ctx) {
+  return tauriInvoke('notify.decide', ctx);
+}
+
+// In-app lifecycle messages (`lifecycle.*`, decided in the daemon by
+// src-core/src/lifecycle_mail.rs): `sync` takes the settings the decision reads
+// and answers the rows to show; the other two record what was read or dismissed.
+export async function lifecycleSync(state) {
+  return tauriInvoke('lifecycle.sync', { state });
+}
+export async function lifecycleMarkSeen(id) {
+  return tauriInvoke('lifecycle.mark_seen', { id });
+}
+export async function lifecycleDismiss(id) {
+  return tauriInvoke('lifecycle.dismiss', { id });
 }
 
 export async function previewNotificationSound(sound) {

@@ -19,13 +19,20 @@
 //! Any error (settings unreadable, listing failed, header cache unreadable,
 //! vault unlistable) evicts nothing in that scope and logs once. Hoarder,
 //! Keep Recent with window 0 and hidden accounts evict nothing. Graph
-//! accounts are skipped: the daemon cannot list a Graph folder on its own
-//! (it never refreshes an OAuth token), so their copies stay.
+//! accounts are skipped: no Graph listing is built here, so their copies
+//! stay.
+//!
+//! A JMAP account's listing (`jmap_listing`) is the folder's ids from
+//! `Email/query` read against its JMAP ledger, never the IMAP pool: a uid is
+//! on the server when the ledger names it and that id is in the listing.
+//! The ledger is only read: an id it never issued a uid to has no vault copy
+//! to evict. Ledger uids are never renumbered, so the generation is 1, the
+//! UIDVALIDITY the JMAP sync records.
 
 use crate::credentials;
 use crate::handlers::common::{blocking, with_mailbox_write};
 use crate::imap::{self, ImapConfig};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::custody::cache;
 use mailvault_core::fetch_mode::{eviction_plan, FetchMode, FetchPolicy};
 use mailvault_core::search_index::text::vault_dir_name;
@@ -34,6 +41,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{info, warn};
+#[cfg(test)]
+static P2_EVICT_GATES: crate::test_gates::Gates<std::path::PathBuf> = crate::test_gates::Gates::new();
+#[cfg(test)]
+fn p2_before_evict(path: &std::path::Path) {
+    P2_EVICT_GATES.pause(path);
+}
 
 /// The first pass waits out the launch (sync, backfill, the user's first
 /// clicks); a mode change wakes it at once.
@@ -130,6 +143,7 @@ pub(crate) async fn sweep(state: &Arc<DaemonState>) {
     }
     let now = crate::handlers::imap::now_ms();
     for (account_id, mailboxes) in accounts {
+        let Ok(stamp) = state.account_lifecycle.capture(&account_id) else { continue };
         // Hidden: no policy at all.
         let Some(policy) = FetchPolicy::from_settings(&settings, &account_id) else { continue };
         if policy.mode == FetchMode::Hoarder || (policy.mode == FetchMode::KeepRecent && policy.window_months == 0) {
@@ -145,14 +159,14 @@ pub(crate) async fn sweep(state: &Arc<DaemonState>) {
         }
         // Interaction off: a daily background pass must never be what
         // raises the keychain prompt. A locked keychain skips the account.
-        let config = match credentials::resolve_account_credentials_quiet(&account_id).await {
+        let config = match crate::oauth_tokens::resolve(state, &account_id, crate::oauth_tokens::Read::Quiet).await {
             Ok(c) => c,
             Err(e) => {
                 warn!("[evict] {account_id}: nothing evicted, credentials unavailable: {e}");
                 continue;
             }
         };
-        if config.oauth2_transport.as_deref() == Some("graph") {
+        if config.uses_graph() {
             info!("[evict] {account_id}: skipped_reason=graph_account");
             continue;
         }
@@ -167,7 +181,7 @@ pub(crate) async fn sweep(state: &Arc<DaemonState>) {
                 info!("[evict] {account_id} {mailbox}: evicted=0 skipped_reason=shared_vault_folder");
                 continue;
             }
-            evict_mailbox(state, &config, &account_id, mailbox, &policy, now).await;
+            evict_mailbox_stamped(state, &config, &account_id, mailbox, &policy, now, stamp.clone()).await;
         }
     }
 }
@@ -188,7 +202,22 @@ pub(crate) async fn evict_mailbox(
     policy: &FetchPolicy,
     now_ms: i64,
 ) -> Outcome {
-    let outcome = evict_mailbox_inner(state, config, account_id, mailbox, policy, now_ms).await;
+    let Ok(stamp) = state.account_lifecycle.capture(account_id) else {
+        return Outcome { evicted: 0, kept: 0, skipped: Some("errors.keychainBusy".into()) };
+    };
+    evict_mailbox_stamped(state, config, account_id, mailbox, policy, now_ms, stamp).await
+}
+
+async fn evict_mailbox_stamped(
+    state: &Arc<DaemonState>,
+    config: &ImapConfig,
+    account_id: &str,
+    mailbox: &str,
+    policy: &FetchPolicy,
+    now_ms: i64,
+    stamp: crate::account_lifecycle::AccountStamp,
+) -> Outcome {
+    let outcome = evict_mailbox_inner(state, config, account_id, mailbox, policy, now_ms, stamp).await;
     info!(
         "[evict] {account_id} {mailbox}: evicted={} kept={} skipped_reason={}",
         outcome.evicted,
@@ -205,12 +234,15 @@ async fn evict_mailbox_inner(
     mailbox: &str,
     policy: &FetchPolicy,
     now_ms: i64,
+    stamp: crate::account_lifecycle::AccountStamp,
 ) -> Outcome {
     let skip = |kept: usize, reason: String| Outcome { evicted: 0, kept, skipped: Some(reason) };
 
-    // Cheap first look (names only): no cache copy, no network.
+    // Cheap first look (names only): no cache copy, no network. No mailbox
+    // lock (opening the folder waits on it): each chunk reads its copies
+    // again under it before anything goes.
     let (st, acct, mb) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
-    let listed = blocking(move || with_mailbox_write(&st, &acct, &mb, |root| vault_files::list_on_disk(root, &acct, &mb, None))).await;
+    let listed = blocking(move || crate::handlers::common::vault_root(&st).and_then(|root| vault_files::list_on_disk(&root, &acct, &mb, None))).await;
     let cache_uids: Vec<u32> = match listed {
         Ok(Ok(rows)) => rows
             .into_iter()
@@ -235,16 +267,21 @@ async fn evict_mailbox_inner(
     };
 
     // The fresh listing, on the background lane, with its UIDVALIDITY.
-    let mb = mailbox.to_string();
-    let fetch = state.imap_pool.run_read(config, false, |mut session| {
-        let mb = mb.clone();
-        async move {
-            let listing = imap::search_all_uid_flags_in_generation(&mut session, &mb).await?;
-            Ok((listing, session, Some(mb)))
-        }
-    });
-    let (server_validity, server) = match tokio::time::timeout(LISTING_TIMEOUT, fetch).await {
-        Ok(Ok((validity, rows))) => (validity, rows.into_iter().map(|(uid, _)| uid).collect::<HashSet<u32>>()),
+    let listing = if config.uses_jmap() {
+        tokio::time::timeout(LISTING_TIMEOUT, jmap_listing(state, config, account_id, mailbox)).await
+    } else {
+        let mb = mailbox.to_string();
+        let fetch = state.imap_pool.run_read(config, false, |mut session| {
+            let mb = mb.clone();
+            async move {
+                let (validity, rows) = imap::search_all_uid_flags_in_generation(&mut session, &mb).await?;
+                Ok(((validity, rows.into_iter().map(|(uid, _)| uid).collect::<HashSet<u32>>()), session, Some(mb)))
+            }
+        });
+        tokio::time::timeout(LISTING_TIMEOUT, fetch).await
+    };
+    let (server_validity, server) = match listing {
+        Ok(Ok(listed)) => listed,
         Ok(Err(e)) => return skip(total, format!("server_listing_failed: {e}")),
         Err(_) => return skip(total, "server_listing_timed_out".into()),
     };
@@ -259,6 +296,8 @@ async fn evict_mailbox_inner(
         return skip(total, format!("uidvalidity server={server_validity:?} header_cache={cached_validity:?}"));
     }
 
+    #[cfg(test)] p2_before_evict(&state.app_dir);
+
     let on_server: Vec<u32> = cache_uids.into_iter().filter(|uid| server.contains(uid)).collect();
     let mut evicted = 0usize;
     let server = Arc::new(server);
@@ -267,7 +306,9 @@ async fn evict_mailbox_inner(
         let chunk: Vec<u32> = chunk.to_vec();
         let (st, acct, mb) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
         let (server, indexed, policy) = (Arc::clone(&server), Arc::clone(&indexed), policy.clone());
+        let original = stamp.clone();
         let pass = blocking(move || {
+            let _permit = st.account_lifecycle.try_commit(&[original]).map_err(|_| "errors.keychainBusy".to_owned())?;
             with_mailbox_write(&st, &acct, &mb, |root| {
                 let uids: HashSet<u32> = chunk.iter().copied().collect();
                 let copies = vault_files::cache_copies(root, &acct, &mb, &uids)?;
@@ -289,6 +330,24 @@ async fn evict_mailbox_inner(
         }
     }
     Outcome { evicted, kept: total.saturating_sub(evicted), skipped: None }
+}
+
+/// A JMAP folder's listing: the uids of the folder's JMAP ledger whose id is
+/// in it now (`all_email_ids`), under generation 1. Read-only: nothing is
+/// allocated, so an id the ledger never issued a uid to is left out (no vault
+/// copy can carry a uid it never had).
+async fn jmap_listing(
+    state: &Arc<DaemonState>,
+    config: &ImapConfig,
+    account_id: &str,
+    mailbox: &str,
+) -> Result<(Option<u32>, HashSet<u32>), String> {
+    let acct = state.jmap.get(config).await.map_err(|e| e.to_string())?;
+    let mailbox_id = acct.mailbox_id(mailbox).await.map_err(|e| e.to_string())?;
+    let ids: HashSet<String> = acct.client.all_email_ids(&mailbox_id).await.map_err(|e| e.to_string())?.into_iter().collect();
+    let path = crate::jmap_sessions::jmap_ledger_path(&crate::handlers::common::vault_root(state)?, account_id, mailbox);
+    let ledger = blocking(move || mailvault_core::graph_ledger::load(&path)).await??;
+    Ok((Some(1), ledger.into_iter().filter(|(_, id)| ids.contains(id)).map(|(uid, _)| uid).collect()))
 }
 
 #[cfg(test)]
@@ -333,6 +392,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mv-evict-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let s = DaemonState::for_test(dir.clone(), dir.clone(), true);
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acc1"},{"id":"b"}]"#).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
         crate::custody::open_into(&s).unwrap();
         let cur = cur(&dir);
         std::fs::create_dir_all(&cur).unwrap();
@@ -343,6 +404,40 @@ mod tests {
         let data = json!({"emails": emails, "uidValidity": 1, "totalEmails": listed.len()}).to_string();
         crate::custody::with_conn(&s, |c| cache::save_headers(c, ACCT, "INBOX", &data)).unwrap();
         (dir, s)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_retired_account_does_not_delete_cache_after_fresh_listing() {
+        let mock = MockImap::start(server(&[1, 2, 3], 1));
+        let (dir, state) = state(&[1, 2, 3]);
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acc1"},{"id":"b"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        let b_cur = vault_files::cur_path(&dir, "b", "INBOX");
+        std::fs::create_dir_all(&b_cur).unwrap();
+        std::fs::write(b_cur.join(format!("1{INFO_PREFIX}S.eml")), raw(1)).unwrap();
+        let b_headers = json!({"emails": [{"uid":1,"messageId":"<m1@example.com>"}], "uidValidity":1, "totalEmails":1}).to_string();
+        crate::custody::with_conn(&state, |c| cache::save_headers(c, "b", "INBOX", &b_headers)).unwrap();
+        let (entered_rx, release_tx) = P2_EVICT_GATES.hold(dir.clone());
+        let old = tokio::spawn({
+            let (state, config) = (Arc::clone(&state), config(&mock));
+            async move { evict_mailbox(&state, &config, ACCT, "INBOX", &policy(FetchMode::OnDemand, 3), now()).await }
+        });
+        entered_rx.recv_timeout(Duration::from_secs(5)).expect("fresh server listing and generation check completed");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: [ACCT.to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, ACCT).unwrap();
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        release_tx.send(()).unwrap();
+        let old_outcome = old.await.unwrap();
+        let a_files = on_disk(&dir);
+        let b_outcome = evict_mailbox(&state, &config(&mock), "b", "INBOX", &policy(FetchMode::OnDemand, 3), now()).await;
+        let b_exists = b_cur.join(format!("1{INFO_PREFIX}S.eml")).exists();
+        assert_eq!(a_files, vec![1, 2, 3], "retired A cache deleted after its listing: outcome={old_outcome:?}, files={a_files:?}, B={b_outcome:?}");
+        assert_eq!(b_outcome.evicted, 1, "independent B eviction remains available: {b_outcome:?}, exists={b_exists}");
+        assert!(!b_exists);
     }
 
     fn cur(dir: &Path) -> PathBuf {
@@ -538,7 +633,7 @@ mod tests {
     #[tokio::test]
     async fn fetch_mode_changed_wakes_the_worker() {
         let (_dir, s) = state(&[]);
-        let resp = crate::server::handle_request_for_test(&s, "storage.fetch_mode_changed", json!({})).await;
+        let resp = crate::test_support::handle_request_for_test(&s, "storage.fetch_mode_changed", json!({})).await;
         assert_eq!(resp.result, Some(json!({"ok": true})));
         tokio::time::timeout(Duration::from_secs(1), s.eviction_worker.notify.notified())
             .await
@@ -551,5 +646,35 @@ mod tests {
         assert!(!disabled_by(None));
         assert!(!disabled_by(Some("0")));
         assert!(!disabled_by(Some("")));
+    }
+
+    /// The INBOX ledger of a JMAP account, as its listings left it.
+    fn jmap_ledger(dir: &Path, pairs: &[(u32, &str)]) {
+        let ledger: mailvault_core::graph_ledger::Ledger = pairs.iter().map(|(uid, id)| (*uid, id.to_string())).collect();
+        let path = crate::jmap_sessions::jmap_ledger_path(dir, ACCT, "INBOX");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
+    }
+
+    /// A JMAP account (Task 9c): the listing is the folder's ids from
+    /// `Email/query` read against its ledger, never the IMAP pool. uid 1
+    /// (e1, on the server) goes; uid 2's email is gone from the server, so
+    /// its copy may be the last one and stays; uid 3 is archived and stays.
+    #[tokio::test]
+    async fn jmap_eviction_lists_through_the_ledger_and_keeps_the_archived_copy() {
+        use crate::jmap_test_support as support;
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (trap, port) = support::imap_trap();
+        let (dir, s) = state(&[1, 2, 3]);
+        jmap_ledger(&dir, &[(1, "e1"), (2, "gone"), (3, "e2")]);
+
+        let out = evict_mailbox(&s, &support::config(&m, port), ACCT, "INBOX", &policy(FetchMode::OnDemand, 3), now()).await;
+
+        assert_eq!(out, Outcome { evicted: 1, kept: 1, skipped: None });
+        assert_eq!(on_disk(&dir), vec![2, 3]);
+        assert!(m.count_calls("Email/query") >= 1, "listed over JMAP");
+        let ledger = mailvault_core::graph_ledger::load(&crate::jmap_sessions::jmap_ledger_path(&dir, ACCT, "INBOX")).unwrap();
+        assert_eq!(ledger.len(), 3, "the listing allocated nothing");
+        assert!(trap.accept().is_err(), "no IMAP dial");
     }
 }

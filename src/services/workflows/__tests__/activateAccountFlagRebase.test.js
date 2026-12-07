@@ -6,6 +6,9 @@
 // too). commitToStore now three-way merges the flags against the live store and
 // writes the merged rows back into the uidMap, so the sidecar write carries them.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
+guardViewCounts();
 import { serverUids } from '../../../stores/slices/serverUids';
 
 if (!globalThis.window) {
@@ -40,6 +43,8 @@ vi.mock('../../api', () => ({
   fetchEmails: (...a) => mockFetchEmails(...a),
   checkMailboxStatus: (...a) => mockCheckMailboxStatus(...a),
   fetchMailboxes: vi.fn().mockResolvedValue([]),
+  // The daemon lists (and stores) IMAP/JMAP folders: the server's answer, as fetchMailboxes was before.
+  loadMailboxes: vi.fn().mockResolvedValue({ mailboxes: [], source: 'server', suspectEmpty: false, changed: true }),
   searchAllUids: (...a) => mockSearchAllUids(...a),
   fetchHeadersByUids: vi.fn().mockResolvedValue({ emails: [] }),
   fetchChangedFlags: vi.fn().mockResolvedValue([]),
@@ -84,6 +89,12 @@ vi.mock('../../../stores/settingsStore', () => ({
 const mockGetDaemonHealth = vi.fn().mockReturnValue({ alive: false });
 vi.mock('../../transport', () => ({
   getDaemonHealth: () => mockGetDaemonHealth(),
+  send: async (method, params) => {
+    if (method === 'get_app_data_dir') return '/synthetic';
+    if (method === 'folders.status' && params?.op === 'refresh') return { rows: [] };
+    if (method === 'folders.status' && params?.op === 'invalidate') return { invalidated: true };
+    throw new Error(`unexpected native transport method: ${method}`);
+  },
 }));
 const mockSyncNow = vi.fn().mockResolvedValue({ started: true, ticket: 1 });
 const mockWaitForSync = vi.fn();
@@ -101,6 +112,7 @@ vi.mock('../../syncService', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { applySeenLocally } = await import('../messageMutations');
 const { forget: forgetMemo } = await import('../../headerMemo');
 

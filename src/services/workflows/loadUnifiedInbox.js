@@ -1,8 +1,11 @@
+import { refreshDraftProjection, projectDraftRows } from '../draftProjection';
 // ── loadUnifiedInbox workflow — unified inbox loading and folder switching ──
 
 import * as db from '../db';
 import * as api from '../api';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { accountsInScope } from '../accountGroups';
+import { abortActiveActivation } from './activateAccount';
 import { _buildRestoreDescriptor, _resolveMailboxPath, readerClearOnNavigation, rebaseFlags, emailScopeKey, vaultKey } from '../../stores/slices/unifiedHelpers';
 import { paintFlags } from '../../stores/messageRows';
 import { serverUids } from '../../stores/slices/serverUids';
@@ -21,18 +24,17 @@ const byDateDesc = (a, b) => (b.date ? new Date(b.date).getTime() : 0) - (a.date
 // left, the rows already on screen. Newest first, the load's own dedupe key.
 // Entering the view paints this at once; the disk reads widen it after.
 export function unifiedSeed(state, folder, snapshot = null) {
-  const { hiddenAccounts } = useSettingsStore.getState();
+  const scoped = accountsInScope(state.accounts, { ...useSettingsStore.getState(), group: state.unifiedGroup });
   const seen = new Set();
   const rows = [];
-  for (const account of state.accounts || []) {
-    if (hiddenAccounts[account.id]) continue;
+  for (const account of scoped) {
     const path = _resolveMailboxPath(_getAccountMailboxes(account.id) || [], folder);
     const push = (e, mailbox = path) => {
       const key = `${account.id}:${e.uid}`;
       if (!seen.has(key)) { seen.add(key); rows.push({ e, account, mailbox }); }
     };
-    for (const e of _getRestore(account.id, path, state.viewMode || 'all')?.firstWindow || []) push(e);
-    if (snapshot?.activeAccountId === account.id) for (const e of snapshot.emails || []) push(e, e._mailbox || path);
+    for (const e of projectDraftRows(_getRestore(account.id, path, state.viewMode || 'all')?.firstWindow || [], account.id, path)) push(e);
+    if (snapshot?.activeAccountId === account.id) for (const e of projectDraftRows(snapshot.emails || [], account.id, path)) push(e, e._mailbox || path);
   }
   // Tag only the rows that make the cut: the snapshot can be the whole
   // window of the account just left.
@@ -64,11 +66,12 @@ function settleLoading(get, useMailStore) {
 
 // ── setUnifiedInbox workflow ──
 
-export async function setUnifiedInbox(enabled) {
-  const { useMailStore } = await import('../../stores/mailStore');
+export async function setUnifiedInbox(enabled, group = null, membershipChanged = false) {
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   if (enabled) {
+    if (get().unifiedGroup !== group || membershipChanged) clearUnifiedFolders();
     const { activeAccountId, activeMailbox, emails: currentEmails } = get();
     const preUnifiedSnapshot = (activeMailbox === 'INBOX') ? { activeAccountId, emails: currentEmails } : null;
 
@@ -77,16 +80,19 @@ export async function setUnifiedInbox(enabled) {
       _saveRestore(_buildRestoreDescriptor(get()));
     }
 
+    abortActiveActivation();
     useMailStore.setState({
       unifiedInbox: true,
+      unifiedGroup: group,
       unifiedFolder: 'INBOX',
       activeMailbox: 'UNIFIED',
       selectedEmailId: null,
       selectedEmail: null,
       selectedEmailSource: null,
       selectedThread: null,
-      selectedEmailIds: new Set(),
-      ...paintSeed(unifiedSeed(get(), 'INBOX', preUnifiedSnapshot)),
+      followReply: null,
+      selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
+      ...paintSeed(unifiedSeed({ ...get(), unifiedGroup: group }, 'INBOX', preUnifiedSnapshot)),
     });
     settleLoading(get, useMailStore);
     get().loadUnifiedInbox(preUnifiedSnapshot, 'INBOX');
@@ -94,7 +100,7 @@ export async function setUnifiedInbox(enabled) {
     const _loadAbortController = getLoadAbortController();
     if (_loadAbortController) _loadAbortController.abort();
     clearUnifiedFolders();
-    useMailStore.setState({ unifiedInbox: false, unifiedFolder: 'INBOX', loadingProgress: null });
+    useMailStore.setState({ unifiedInbox: false, unifiedGroup: null, unifiedFolder: 'INBOX', followReply: null, loadingProgress: null });
   }
 }
 
@@ -102,7 +108,7 @@ export async function setUnifiedInbox(enabled) {
 // ── switchUnifiedFolder workflow ──
 
 export async function switchUnifiedFolder(mailbox) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   const { unifiedInbox } = get();
@@ -123,7 +129,8 @@ export async function switchUnifiedFolder(mailbox) {
       selectedEmail: null,
       selectedEmailSource: null,
       selectedThread: null,
-      selectedEmailIds: new Set(),
+      followReply: null,
+      selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
       loading: false,
     });
     get().updateSortedEmails();
@@ -137,7 +144,8 @@ export async function switchUnifiedFolder(mailbox) {
     selectedEmail: null,
     selectedEmailSource: null,
     selectedThread: null,
-    selectedEmailIds: new Set(),
+    followReply: null,
+    selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
     ...paintSeed(unifiedSeed(get(), mailbox)),
   });
   settleLoading(get, useMailStore);
@@ -148,18 +156,20 @@ export async function switchUnifiedFolder(mailbox) {
 // ── loadUnifiedInbox workflow ──
 
 export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
-  const { accounts, unifiedFolder } = get();
+  const { accounts, unifiedFolder, unifiedGroup } = get();
   const targetFolder = mailbox || unifiedFolder || 'INBOX';
-  const { hiddenAccounts } = useSettingsStore.getState();
+  const scoped = accountsInScope(accounts, { ...useSettingsStore.getState(), group: unifiedGroup });
 
   let _loadAbortController = getLoadAbortController();
   if (_loadAbortController) _loadAbortController.abort();
   _loadAbortController = new AbortController();
   setLoadAbortController(_loadAbortController);
   const signal = _loadAbortController.signal;
+  const draftFrame = await refreshDraftProjection();
+  if (signal.aborted) return;
 
   // The rows on screen as this load begins: the base every commit below merges
   // local flag writes against, advanced to what each commit puts in the store.
@@ -170,7 +180,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
 
   const mailboxesByAccount = new Map();
   await Promise.all(
-    accounts.filter(a => !hiddenAccounts[a.id]).map(async (account) => {
+    scoped.map(async (account) => {
       const cachedMailboxes = _getAccountMailboxes(account.id);
       if (cachedMailboxes?.length) {
         mailboxesByAccount.set(account.id, cachedMailboxes);
@@ -230,8 +240,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     }, 0);
   };
 
-  for (const account of accounts) {
-    if (hiddenAccounts[account.id]) continue;
+  for (const account of scoped) {
 
     const resolvedPath = _resolveMailboxPath(mailboxesByAccount.get(account.id) || [], targetFolder);
     resolvedPathsByAccount.set(account.id, resolvedPath);
@@ -265,8 +274,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
 
   if (signal.aborted) return;
 
-  if (preUnifiedSnapshot && !hiddenAccounts[preUnifiedSnapshot.activeAccountId]) {
-    const activeAccount = accounts.find(a => a.id === preUnifiedSnapshot.activeAccountId);
+  if (preUnifiedSnapshot) {
+    const activeAccount = scoped.find(a => a.id === preUnifiedSnapshot.activeAccountId);
     if (activeAccount) {
       const snapshotMailbox = _resolveMailboxPath(
         mailboxesByAccount.get(preUnifiedSnapshot.activeAccountId) || [],
@@ -323,6 +332,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     activeMailbox: 'UNIFIED',
     totalEmails: total,
     ...reader,
+    _graphCursor: null,
     hasMoreEmails: false,
     currentPage: 1,
     loading: false,
@@ -335,8 +345,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // servers, and this runs on every refresh. Not for the unified Sent and
   // Drafts views, which are the outgoing mail themselves.
   if (targetFolder === 'INBOX') {
-    for (const account of accounts) {
-      if (hiddenAccounts[account.id]) continue;
+    for (const account of scoped) {
       Promise.resolve(get().loadSentHeaders(account.id, { cacheOnly: true }))
         .catch(e => console.warn('[loadUnifiedInbox] Sent headers failed:', account.id, e?.message));
     }
@@ -398,16 +407,15 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // resolvedPathsByAccount already was above. A pair with no cached group
   // entry just contributes nothing to the derived union (see
   // messageListSlice's deriveArchivedUnion).
-  const viewPairs = accounts.filter(a => !hiddenAccounts[a.id])
+  const viewPairs = scoped
     .map(a => [a.id, resolvedPathsByAccount.get(a.id) || targetFolder]);
-  const localPromises = accounts
-    .filter(a => !hiddenAccounts[a.id])
+  const localPromises = scoped
     .map(async (account) => {
       try {
         const localFolder = resolvedPathsByAccount.get(account.id) || targetFolder;
-        const vault = await db.getVaultUidSets(account.id, localFolder);
-        let locals = await db.readLocalEmailIndex(account.id, localFolder);
-        if (!locals) locals = await db.getLocalEmails(account.id, localFolder);
+        const vault = await db.getVaultUidSets(account.id, localFolder, draftFrame);
+        let locals = await db.readLocalEmailIndex(account.id, localFolder, draftFrame);
+        if (!locals) locals = await db.getLocalEmails(account.id, localFolder, draftFrame);
         if (vault) for (const uid of vault.saved) allSavedIds.add(vaultKey(account.id, localFolder, uid));
         else savedUnknown = true;
         // I-5: a null (unknown) read keeps this group's own last-known ids
@@ -416,7 +424,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
         setArchivedGroup(account.id, localFolder, vault?.archived ?? null);
         // Unknown rows: skip this account's merge, keep its rows on screen.
         if (!locals) { localsUnknown.push([account.id, localFolder]); return; }
-        for (const e of locals) {
+        for (const e of projectDraftRows(locals, account.id, localFolder, draftFrame)) {
           allLocalEmails.push({ ...e, _accountEmail: account.email, _accountId: account.id, _mailbox: localFolder });
         }
       } catch {}

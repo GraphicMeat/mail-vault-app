@@ -138,6 +138,19 @@ temporelle, Cápsula del tiempo, Capsula del tempo, タイムカプセル, 타�
 - Numbers keep their digits; adapt only the separators and units the language
   genuinely writes differently.
 
+## Clips
+
+The feature clips are recorded per language, in the app of that language. A locale page
+names `/assets/clips/<dir>/<clip>.mp4` where the English page names `/assets/clips/en/<clip>.mp4`
+(video `src`, `poster` and poster `<img>`, light cuts included, the generator rewrites them),
+and its captions and `aria-label`s are translated like any other string. The English clips are
+in git; the other languages' files are not (`website/assets/clips/<dir>/` is ignored). They are
+built from the published clip sets with `scripts/footage/site-set.py` and put on the website
+host with `scripts/website-clips-upload.sh`, and the deploy's rsync keeps them. A locale page
+that names a clip must not go live before its upload. `verify` accepts a locale clip when the
+English file of the same name exists. A language whose recording could not be made (zh
+`ai-writing`) gets the English files copied in with `site-set.py --fallback`.
+
 ## Adding a locale
 
 Append an entry to `LOCALES` in `i18n.mjs` (`dir`, `hreflang`, `htmlLang`,
@@ -145,3 +158,45 @@ Append an entry to `LOCALES` in `i18n.mjs` (`dir`, `hreflang`, `htmlLang`,
 switcher), create `i18n/locales/<dir>/`, translate the chunks, then
 `npm run i18n`. The hreflang blocks, switcher and sitemap pick it up on the next
 `inject`/`build`.
+
+## Media descriptions and version tags
+
+Every meaningful image has descriptive `alt` text and every video has a descriptive
+`aria-label`. Decorative branding can keep empty alt text when its name is already
+provided beside it. MailVault screenshots, clips and posters also carry a version
+suffix and `data-mailvault-version` / `data-mailvault-version-kind` attributes.
+The `title` tooltip exposes the same version without changing image layout.
+
+Capture provenance lives in `website/media-versions.json`. `capture` means the
+recorded build is known; `reviewed` means the media was checked against that release
+and must say **Reviewed for MailVault version X.X.X**. These are different claims:
+never update an old screenshot to the latest capture version just because the app
+released again.
+
+Run `node ../scripts/website-media-policy.mjs` from `website/` for a dry-run report;
+add `--write` to apply known tags to English source pages before `extract`. The
+report provides `{from, to, suffix}` translation mappings and unresolved assets.
+The generator extracts and translates only the description, then appends the exact
+invariant suffix. It also preserves the version title and metadata. Keep localized
+screenshot/clip routing on every build; never replace a localized description with English.
+New media needs a manifest entry with capture evidence or an explicit compatibility
+review. Synchronize the root homepage after applying tags.
+
+## Help center
+
+Run `node ../scripts/build-help-center.mjs` before extraction (included in
+`npm run i18n`). It enhances the English FAQ, guides and articles in place and
+rebuilds the unified directory. Edit the English article bodies, not their
+generated sidebars or contents lists. Existing URLs and FAQ anchors are public
+contracts. Run the generator twice when changing it and check that the second
+run produces no further diff.
+
+New help recordings live in `assets/help-media/<locale>/`, are committed with
+their posters and captions, and are described by `help-media.json`. They come
+from the localized application on the Mac mini. Each image and video has a
+visible footer and accessible description ending in the actual capture version
+and locale, for example `MailVault version 2.20.0 en`. Translate the description,
+keep that phrase intact, and substitute the locale code for translated pages.
+Never substitute English screenshots or videos for missing localized captures.
+Keep the recording's caption track, transcript, accessible name and poster in
+the same language. Historical screenshots retain their real older version.

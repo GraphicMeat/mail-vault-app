@@ -2,6 +2,11 @@
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../renderMessageToCanvas', () => ({ renderMessageToCanvas: vi.fn(), measureMessageHeight: vi.fn() }));
+// The link verdicts are the daemon's (`body.classify_links`), answered as it answers these links.
+vi.mock('../../bodyScan', async (orig) => (await import('../../../test/bodyScan')).stubLinkVerdicts(orig, {
+  'http://claim.example/c/rokas%40example.lt?t=SECRET': 'red',
+  'javascript:run()': 'red',
+}));
 vi.mock('../../../stores/settingsStore', () => ({
   hasPremiumAccess: () => true,
   useSettingsStore: { getState: () => ({ billingProfile: { hasSubscription: true } }) },
@@ -9,6 +14,18 @@ vi.mock('../../../stores/settingsStore', () => ({
 vi.mock('../../../stores/mailStore', () => ({
   useMailStore: { getState: () => ({ accounts: [], activeAccountId: 'acct-1', activeMailbox: 'INBOX' }) },
 }));
+// The daemon's verdict on `spam` below: Reply-To on another domain, SPF and DMARC failed.
+vi.mock('../../senderVerdict', async (importOriginal) => {
+  const { stubSenderVerdicts, verdict, issue } = await import('../../../test/senderVerdicts');
+  return stubSenderVerdicts(importOriginal, () => verdict({
+    status: 'danger',
+    issues: [
+      issue('warning', 'replyAddressDiffersSender', { replyToAddr: 'collect@elsewhere.example' }),
+      issue('danger', 'senderAuthenticationFailedEmailMay', { failures: 'SPF, DMARC' }),
+    ],
+    auth: { spf: 'fail', dkim: 'none', dmarc: 'fail' },
+  }));
+});
 
 const { prepareSocialMessage } = await import('../exportService');
 const { buildNameDictionary } = await import('../../../utils/privacy/piiDetector');
@@ -77,3 +94,23 @@ describe('prepareSocialMessage: details and links', () => {
     expect(r.message.to[0].address).toBe('xxxxx@xxxxxxx.xx');
   });
 });
+
+describe('prepareSocialMessage: for the hit map', () => {
+  it('hands back the message as it reads next to the masked one, redacted or not', async () => {
+    const plain = await prepare(spam);
+    expect(plain.plainMessage).toBe(plain.message);
+    const r = await prepare(spam, { redact: { dict, format: 'image' } });
+    expect(r.plainMessage.from.name).toBe('Prize Desk');
+    expect(r.plainMessage.to[0].name).toBe('Rokas Ambrazevičius');
+    expect(r.message.to[0].name).not.toContain('Rokas');
+  });
+
+  it('lets the caller see each body mask\'s original, without the original reaching the markup', async () => {
+    const seen = [];
+    const r = await prepare(spam, { redact: { dict, format: 'image', hooks: { onText: (span, original) => { span.setAttribute('data-mv-i', String(seen.push(original) - 1)); } } } });
+    expect(seen.join(' ')).toContain('Ambrazevi');
+    expect(r.body).toContain('data-mv-i="0"');
+    noLeak(r.body);
+  });
+});
+

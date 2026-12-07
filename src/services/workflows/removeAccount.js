@@ -1,44 +1,40 @@
-// ── removeAccount workflow — disconnects, deletes account, and re-activates next ──
+// ── removeAccount workflow — native deletion followed by renderer presentation cleanup ──
 
 import * as db from '../db';
-import * as api from '../api';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { forgetAccount } from '../../stores/unreadCounts';
 import { dismissAccountFollowUps } from '../../stores/followUpStore';
-import { isGraphAccount } from '../graphConfig';
 import { unwatchAccount } from '../syncService';
 import { invalidateRestoreDescriptors as _invalidateRestore, clearGraphIdMap as _clearGraphIdMap } from '../cacheManager';
 
 
 // ── removeAccount workflow ──
 
-export async function removeAccount(accountId) {
-  const { useMailStore } = await import('../../stores/mailStore');
+export async function removeAccount(accountId, { revokeGoogle = false } = {}) {
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
-  const account = get().accounts.find(a => a.id === accountId);
-  if (account && !isGraphAccount(account)) {
-    try {
-      await api.disconnect(account);
-    } catch (e) {
-      // Ignore disconnect errors
-    }
+  const removal = await db.deleteAccount(accountId, { revokeGoogle });
+  if (!removal || removal.outcome !== 'complete' || removal.accountId !== accountId
+    || Object.keys(removal).length !== 2) {
+    const error = new Error('errors.accountRemovalIncomplete');
+    error.outcome = removal?.outcome || 'unknown';
+    error.result = removal;
+    throw error;
   }
+  useSettingsStore.getState().setAccountGroup(accountId, '');
 
-  // Drop the daemon's IDLE watcher before the row goes: it holds this
-  // account's credentials open on a connection nobody will own any more.
+  // Native removal owns session retirement. Presentation cleanup starts only
+  // after its final complete result.
   unwatchAccount(accountId);
-
-  await db.deleteAccount(accountId);
   _invalidateRestore(accountId);
   _clearGraphIdMap(accountId);
 
   const newAccounts = get().accounts.filter(a => a.id !== accountId);
-  forgetAccount(accountId);
+  await forgetAccount(accountId);
   // Its follow-up reminders end with it (snooze rows have no such rule: a
   // removed account's snoozes are left to fail at their wake).
-  dismissAccountFollowUps(accountId)
-    .catch(err => console.warn('[removeAccount] follow-up reminders not dismissed:', err));
+  dismissAccountFollowUps(accountId);
 
   useMailStore.setState({ accounts: newAccounts });
 

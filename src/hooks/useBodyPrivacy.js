@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import { usePrivacyActive, attachPeekToDocument } from './usePrivacy';
+import { useFrameEffect } from './useFrameEffect';
 import { usePrivacyStore } from '../stores/privacyStore';
 import { usePrivacyDictStore, getPrivacyDictionary, isPrivacyDictionaryReady, collectPrivacyNames } from '../utils/privacy/privacyDictionary';
 import { buildNameDictionary, unionDictionaries } from '../utils/privacy/piiDetector';
@@ -31,32 +32,11 @@ export function usePrivacyFrameGate() {
 }
 
 /**
- * A layout effect re-run when `deps` change OR the frame element does. The
- * element is read as committed, not at render: a remounted <iframe> showing
- * the same srcDoc (a branch that toggles, thread to single on one message)
- * would otherwise load its gated document with nobody listening, and stay
- * blank. Kept a layout effect, not state plus a re-render, so on mount it is
- * still attached before useSearchHighlight's passive effect.
- */
-function useFrameEffect(iframeRef, effect, deps) {
-  const current = useRef(null); // { frame, deps, cleanup }
-  useLayoutEffect(() => {
-    const frame = iframeRef?.current || null;
-    const was = current.current;
-    if (was && was.frame === frame && was.deps.every((d, i) => Object.is(d, deps[i]))) return;
-    was?.cleanup?.();
-    current.current = { frame, deps, cleanup: frame ? effect(frame) : undefined };
-  });
-  useLayoutEffect(() => () => { current.current?.cleanup?.(); current.current = null; }, []);
-}
-
-/**
  * Masks a message frame while privacy mode is on.
  *
  * MUST be called before useSearchHighlight in the same component: both run on
  * the frame's `load`, and listeners fire in the order they were added, so the
- * mask lands first. (The mask is a layout effect, so on mount it is added
- * first anyway.)
+ * mask lands first.
  *
  * The frame arrives gated (body hidden, see buildEmailIframeHtml `privacy`).
  * The gate comes off only in applyPrivacyRedaction, so the real text never
@@ -76,6 +56,8 @@ export function useBodyPrivacy(iframeRef, contentKey, { message = null, readyTim
   const active = usePrivacyActive();
   const enabled = usePrivacyStore(s => s.enabled);
   const version = usePrivacyDictStore(s => s.version);
+  // A social capture's word marks change what the same document masks.
+  const marks = usePrivacyStore(s => s.captureMarks);
   // Keyed by the names, not the object: callers often pass a fresh merge per render.
   const ownKey = useMemo(() => (message ? collectPrivacyNames({ emails: [message] }).join('\u0000') : ''), [message]);
   const ownDict = useMemo(() => (ownKey ? buildNameDictionary({ names: ownKey.split('\u0000') }) : null), [ownKey]);
@@ -129,7 +111,7 @@ export function useBodyPrivacy(iframeRef, contentKey, { message = null, readyTim
       observer?.disconnect();
       clearTimeout(timer);
     };
-  }, [contentKey, active, version, ownDict, readyTimeoutMs]);
+  }, [contentKey, active, version, ownDict, readyTimeoutMs, marks]);
 
   // Option-hold peek from inside the frame. Its own effect: a peek flips
   // `active` above, and re-running this with it would dispose the listener

@@ -3,10 +3,10 @@ import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { useAccountStore } from '../../stores/accountStore';
 import { useMailStore } from '../../stores/mailStore';
-import { resolveEmailLocation, emailScopeKey, spansMailboxes, rowKey, selectionKey, inLocalFolder } from '../../stores/slices/unifiedHelpers';
+import { resolveEmailLocation, emailScopeKey, selectionKey, inLocalFolder } from '../../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../../utils/quickActionFacts';
 import { useSelectionStore } from '../../stores/selectionStore';
-import { useSettingsStore, isTrackerBlockingActive } from '../../stores/settingsStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useThemeStore, selectTheme } from '../../stores/themeStore';
 import { getEmailColors } from '../../utils/mailChrome';
 import { getDarkReaderInlineScripts } from '../../utils/darkReaderInject';
@@ -15,15 +15,16 @@ import { X, Loader } from 'lucide-react';
 import { AttachmentItem } from '../EmailViewer';
 import { DownloadAllButton } from './AttachmentBar';
 import { getRealAttachments, replaceCidUrls } from '../../services/attachmentUtils';
-import { checkLinkAlert } from '../../utils/linkSafety';
-import { scanTrackers } from '../../utils/trackerDetect';
-import { frameBody } from '../../stores/netActivityStore';
-import { recordTrackerVerdict } from '../../services/trackerVerdicts';
+import { scanHead, remoteAllowed, LINK_ALERT_STYLE } from '../../services/bodyScan';
+import { ExternalContentBar } from './ExternalContentBar';
+import { recordTrackerSummary, recordLinkAlert } from '../../services/rowVerdicts';
 import { LinkSafetyModal } from '../LinkSafetyModal';
-import { openMailtoCompose, plainTextBodyHtml } from '../../utils/mailto';
+import { plainTextBodyHtml } from '../../utils/mailto';
 import { buildEmailIframeHtml, getEmailBodyContent, emailScriptNonce } from '../../utils/emailIframeTemplate';
+import { attachImageGestures } from '../../utils/emailImageGestures';
 import { useSearchHighlight } from '../../hooks/useSearchHighlight';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../../hooks/useBodyPrivacy';
+import { useFrameEffect } from '../../hooks/useFrameEffect';
 import { useMailFonts } from '../../hooks/useMailFonts';
 import { t as tr, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
@@ -34,14 +35,20 @@ import { TagChips } from '../TagChips';
 import { FieldStrip } from '../FieldStrip';
 import { MoveToFolderDropdown } from '../MoveToFolderDropdown';
 import { DeleteConfirmModal } from '../DeleteConfirmModal';
-import { describePurge, describeReaderDelete } from '../../utils/custodyCopy';
+import { useDeleteConfirmation } from '../../hooks/useDeleteConfirmation';
+import { describeReaderPurge, describeReaderDelete } from '../../utils/custodyCopy';
+import { serverDeleteDispositionOf } from '../../utils/deleteDisposition';
 import { useExportStore } from '../../stores/exportStore';
 import { openCompose } from '../../utils/composeOpener';
 import { replyTarget } from '../../utils/replyTarget';
-import { replySelection } from '../../utils/replySelection';
+import { altBodyQuote, replySelection } from '../../utils/replySelection';
+import { useAltBodyRenderer } from './bodyRendererRegistry';
+import { useSearchStore } from '../../stores/searchStore';
+import { useEmailLinks } from '../../hooks/useEmailLinks';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { isBackedUp as isEmailBackedUp } from './MessageStateIcon';
-import { applyFlagToKeys, purgeEverywhere } from '../../services/workflows/messageMutations';
+import { applyFlagToKeys, purgeEverywhereReporting } from '../../services/workflows/messageMutations';
+import { captureBulkScope } from '../../services/bulkSelection.js';
 
 // Full-screen modal for viewing complete email with HTML rendering
 export function FullViewEmailModal({ email: initialEmail, onClose }) {
@@ -58,20 +65,28 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   const iframeRef = useRef(null);
   const privacyOn = usePrivacyFrameGate();
   const pa = usePrivateAttr();
+  // An alternative body renderer (the Blitz module) replaces the iframe when one
+  // is registered and chosen; null keeps the iframe path exactly as before.
+  const Alt = useAltBodyRenderer('fullView');
+  const altRef = useRef(null);
+  // The same value useSearchHighlight reads, for the alternative body only.
+  const searchQuery = useSearchStore(s => (Alt && s.searchActive ? s.searchQuery : ''));
   const selectedReplyHtml = () => {
     const frame = iframeRef.current;
-    return replySelection(frame?.contentDocument?.body, frame?.contentWindow?.getSelection?.());
+    if (frame?.contentDocument) return replySelection(frame.contentDocument.body, frame.contentWindow?.getSelection?.());
+    // The selection lives in the main document, inside the alternative body's text layer.
+    return altBodyQuote(altRef.current, document.getSelection());
   };
   const [fetchedEmail, setFetchedEmail] = useState(null);
   const selectionOwnership = useRef(null);
-  const [linkSafetyAlert, setLinkSafetyAlert] = useState(null);
-  const [pendingDelete, setPendingDelete] = useState(null);
+  const deleteConfirmation = useDeleteConfirmation();
+  const setPendingDelete = deleteConfirmation.request;
   const [showMoveDropdown, setShowMoveDropdown] = useState(false);
   const moveButtonRef = useRef(null);
-  const linkSafetyEnabled = useSettingsStore(s => s.linkSafetyEnabled);
-  const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   const emailViewerTheme = useSettingsStore(s => s.emailViewerTheme);
   const [themeOverride, setThemeOverride] = useState(null);
   const theme = themeOverride ?? (emailViewerTheme === 'system' ? appTheme : emailViewerTheme);
@@ -100,11 +115,10 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   useEffect(() => {
     setFetchedEmail(null);
     setThemeOverride(null);
-    setPendingDelete(null);
+    deleteConfirmation.dismiss();
     setShowMoveDropdown(false);
     selectionOwnership.current = null;
   }, [initialIdentity]);
-  const linkSafetyClickConfirm = useSettingsStore(s => s.linkSafetyClickConfirm);
 
   // Fetch full email content if not already available
   useEffect(() => {
@@ -122,7 +136,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
       // message in a spanning view.
       try {
         const opened = useMailStore.getState();
-        const selectionId = rowKey(initialEmail, spansMailboxes(opened));
+        const selectionId = selectionKey(initialEmail, opened);
         const selection = selectEmail(selectionId, initialEmail.source || 'server');
         selectionOwnership.current = {
           generation: getSelectionGeneration(),
@@ -178,7 +192,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
     ? { ...email, _accountId: emailLocation.accountId, _mailbox: emailLocation.mailbox }
     : email;
   const isBackedUp = isEmailBackedUp(backupEmail, backupScan) === true;
-  const purgeDescription = describePurge({ server: !isLocalOnly, vault: isArchived || isLocalOnly, backup: isBackedUp }, 1);
+  const purgeDescription = describeReaderPurge({ server: !isLocalOnly, vault: isArchived || isLocalOnly, backup: isBackedUp }, 1);
   const requestDelete = (target = email) => {
     const state = useMailStore.getState();
     const location = resolveEmailLocation(target, state);
@@ -193,43 +207,55 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
         : useMailStore.getState().deleteEmailFromServer(target.uid, { accountId: explicitLocation.accountId, mailboxOverride: explicitLocation.mailbox }),
       copy: {
         title: t('viewer.deleteEmail'),
-        description: describeReaderDelete({ localOnly, localFolder: inLocalFolder(target, state), archived: isRowArchived(target, state, archivedEmailIds) }),
+        description: describeReaderDelete({ localOnly, localFolder: inLocalFolder(target, state), archived: isRowArchived(target, state, archivedEmailIds), disposition: serverDeleteDispositionOf([location], state) }),
         confirmLabel: t('common.delete'),
       },
     });
   };
 
-  // Fourth renderer, same duty: record what the body carries so the row it was
-  // opened from shows the glyph. `scanTrackers` is cached per key + body
-  // fingerprint, so this is not a second parse of the same message.
+  // Full-view is a fourth renderer of the same body; blocking holds here too.
+  // Escapes (including `&`) and turns any address into a mailto: the frame's
+  // click handler already knows what to do with.
+  const fullKey = emailScopeKey(email, useMailStore.getState());
+  const fullBody = useMemo(
+    () => replaceCidUrls(email.html || plainTextBodyHtml(email.text || email.textBody || '(No content)'), email.attachments),
+    [email],
+  );
+  // Flagged links are marked here as in every other reader: without the link
+  // scan, the click confirmation below had no mark to find.
+  const { scan: fullScan, onLink, onFrameClick, linkSafetyModal } = useEmailLinks(fullBody, { key: fullKey, accountId: email?._accountId });
+
+  // Fourth renderer, same duty: record what the body carries (trackers, a
+  // flagged link) so the row it was opened from shows the glyph. The scan is
+  // the one the frame draws.
   useEffect(() => {
-    if (!email?.html) return;
-    const key = emailScopeKey(email, useMailStore.getState());
-    if (!key) return;
-    recordTrackerVerdict(key, scanTrackers(replaceCidUrls(email.html, email.attachments), key).trackers);
-  }, [email]);
+    if (!email?.html || !fullKey || !fullScan?.scanned) return;
+    recordTrackerSummary(fullKey, fullScan.summary);
+    recordLinkAlert(fullKey, fullScan.maxAlertLevel);
+  }, [fullScan, fullKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Build full HTML content for iframe
+  // The pre-processed body (cid, tracker frame): the iframe and the alternative
+  // renderer draw the same one. Empty until the scan is in.
+  const frameBodyHtml = useMemo(() => (fullScan ? getEmailBodyContent(fullScan.html) : ''), [fullScan]);
+
+  // Build full HTML content for iframe. Empty while the alternative body draws, so
+  // the hooks below that key on it run again when the iframe comes back (!!Alt).
   const iframeContent = useMemo(() => {
-    // Escapes (including `&`, which the hand-rolled pair here used to let
-    // through) and turns any address into a mailto: the frame's click
-    // handler already knows what to do with.
-    const htmlBody = email.html || plainTextBodyHtml(email.text || email.textBody || '(No content)');
-
-    // Full-view is a fourth renderer of the same body; blocking holds here too.
-    const cidResolved = replaceCidUrls(htmlBody, email.attachments);
-    const scannedForFrame = frameBody(cidResolved, emailScopeKey(email, useMailStore.getState()), trackerBlocking).body;
+    if (Alt) return '';
     // One nonce per render: the frame's CSP runs only our nonced DR script, not
     // anything the mail carries.
     const nonce = emailScriptNonce();
+    if (!fullScan) return '';
     return buildEmailIframeHtml({
-      bodyHtml: getEmailBodyContent(scannedForFrame),
+      bodyHtml: frameBodyHtml,
       themeTag: theme,
-      extraHead: isDark ? getDarkReaderInlineScripts({ palette, nonce }) : '',
+      extraHead: `${isDark ? getDarkReaderInlineScripts({ palette, nonce }) : ''}${scanHead(fullScan)}`,
       nonce,
       privacy: privacyOn,
     });
-  }, [email, trackerBlocking, theme, palette, privacyOn]);
+  // `email` stays a dep: a new message object rebuilds the srcDoc (fresh nonce, reload), as before the split,
+  // so the handler effect below never re-attaches to a document that did not reload.
+  }, [email, frameBodyHtml, fullScan, theme, palette, customKey, privacyOn, !!Alt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intercept links and prevent native context menu in full-view iframe
   // The full-view window is a third reader of the same body — the highlight
@@ -239,42 +265,21 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   useSearchHighlight(iframeRef, iframeContent);
   useMailFonts(iframeRef);
 
-  useEffect(() => {
-    if (!iframeRef.current) return;
-    const iframe = iframeRef.current;
+  useFrameEffect(iframeRef, (iframe) => {
     const setup = () => {
       try {
         const doc = iframe.contentDocument || iframe.contentWindow?.document;
         if (!doc) return;
         doc.addEventListener('contextmenu', (e) => e.preventDefault());
-        doc.addEventListener('click', (e) => {
-          const link = e.target.closest('a');
-          if (!link || !link.href) return;
-          // An address in the body composes here instead of waking the OS mail
-          // client, which is not the vault this message lives in.
-          if (link.href.startsWith('mailto:')) {
-            e.preventDefault();
-            e.stopPropagation();
-            openMailtoCompose(link.href, email?._accountId);
-            return;
-          }
-          if (link.href.startsWith('cid:') || link.href.startsWith('tel:') || link.href.startsWith('#')) return;
-          e.preventDefault();
-          if (linkSafetyEnabled && linkSafetyClickConfirm) {
-            const alert = checkLinkAlert(link);
-            if (alert) { setLinkSafetyAlert(alert); return; }
-          }
-          import('@tauri-apps/plugin-shell').then(({ open }) => {
-              open(link.href);
-            }).catch(() => {
-              window.open(link.href, '_blank');
-            });
-        });
+        attachImageGestures(doc, () => email?.attachments);
+        doc.addEventListener('click', onFrameClick);
       } catch (e) { /* iframe access error */ }
     };
     iframe.addEventListener('load', setup);
     setup(); // in case already loaded
     return () => iframe.removeEventListener('load', setup);
+  // The frame element is tracked by useFrameEffect: the renderer switch and the
+  // loading spinner both mount a fresh iframe on the same message.
   }, [email]);
 
   return (
@@ -347,10 +352,11 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
             }}
             onToggleFlag={target => useMailStore.getState().toggleFlagged(selectionKey(target, useMailStore.getState()))}
             onDeleteEverywhere={purgeDescription && emailLocation ? target => {
-              const purge = describePurge({ server: !isLocalOnly, vault: isRowArchived(target, useMailStore.getState(), archivedEmailIds) || isLocalOnly, backup: isBackedUp }, 1);
+              const purge = describeReaderPurge({ server: !isLocalOnly, vault: isRowArchived(target, useMailStore.getState(), archivedEmailIds) || isLocalOnly, backup: isBackedUp }, 1);
               if (!purge) return;
               const key = selectionKey(target, useMailStore.getState());
-              setPendingDelete({ executor: () => purgeEverywhere([key]), copy: { title: purge.title, description: purge.description, confirmLabel: purge.label } });
+              const purgeScope = captureBulkScope([key], useMailStore.getState(), [target]);
+              setPendingDelete({ executor: () => purgeEverywhereReporting([key], { scope: purgeScope }), copy: { title: purge.title, description: purge.description, confirmLabel: purge.label } });
             } : null}
             onExport={target => useExportStore.getState().openExport({ messages: [target] })}
             onToggleEmailTheme={() => setThemeOverride(isDark ? 'light' : 'dark')}
@@ -372,6 +378,8 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
           </p>
         )}
 
+        {email.html && <ExternalContentBar scan={fullScan} className="mx-3 my-2 shrink-0" />}
+
         {/* Email Body - Full Height iframe */}
         <div className="flex-1 min-h-0 overflow-hidden relative" style={{ backgroundColor: emailColors.background }}>
           {!fetchedEmail && loadingEmail ? (
@@ -381,7 +389,15 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
                 <span className="text-sm text-mail-text-muted">{t('email.fullView.loadingEmailContent')}</span>
               </div>
             </div>
-          ) : (
+          ) : Alt ? (!fullScan ? null : (
+            <Alt
+              ref={altRef} surface="fullView" messageKey={emailScopeKey(email, useMailStore.getState())} bodyHtml={frameBodyHtml}
+              plainText={email.text || email.textBody || ''} theme={{ dark: isDark, palette }} foldQuotes={false}
+              privacy={privacyOn} message={email} searchQuery={searchQuery} accountId={email?._accountId}
+              onLink={onLink} indicatorCss={fullScan.alerts.length > 0 ? LINK_ALERT_STYLE : ''}
+              sizing="fill" className="w-full h-full" allowRemote={remoteAllowed(fullScan)}
+            />
+          )) : (
             <iframe
               ref={iframeRef}
               srcDoc={iframeContent}
@@ -409,7 +425,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
                   />
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="attachment-grid">
                 {modalAttachments.map((att, i) => (
                   <AttachmentItem
                     key={att._originalIndex}
@@ -425,17 +441,9 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
             </div>
           ) : null;
         })()}
-      <LinkSafetyModal
-        alert={linkSafetyAlert}
-        onCancel={() => setLinkSafetyAlert(null)}
-        onOpenAnyway={() => {
-          const url = linkSafetyAlert.actualUrl;
-          setLinkSafetyAlert(null);
-          import('@tauri-apps/plugin-shell').then(({ open }) => open(url)).catch(() => window.open(url, '_blank'));
-        }}
-      />
+      <LinkSafetyModal {...linkSafetyModal} />
     </Dialog>
-    <DeleteConfirmModal pending={pendingDelete} onClose={() => setPendingDelete(null)} />
+    <DeleteConfirmModal {...deleteConfirmation.modalProps} />
     </>
   );
 }

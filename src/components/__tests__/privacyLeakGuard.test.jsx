@@ -14,6 +14,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen, act } from '@testing-library/react';
 import { PEOPLE, FIXTURE_MESSAGE, expectNoLeak } from '../../test/privacyFixtures';
+import '../../services/workflows/bindStoreActions';
 
 const { bodies } = vi.hoisted(() => ({ bodies: new Map() }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
@@ -25,11 +26,30 @@ vi.mock('../../hooks/useChatBodyLoader', async () => {
   return { emailKey, useChatBodyLoader: () => ({ bodiesMapRef: { current: bodies }, registerListener: () => () => {} }) };
 });
 vi.mock('../email/EmailActionBar', () => ({ EmailActionBar: () => null }));
+// The compose picker's contacts come from the daemon; everything else keeps
+// the real client (no Tauri here, so it fails as before).
+vi.mock('../../services/daemonClient', async importOriginal => {
+  const real = await importOriginal();
+  const { PEOPLE } = await import('../../test/privacyFixtures');
+  const contact = { name: PEOPLE.names[0], address: PEOPLE.emails[0], count: 1, lastSeen: 1, accountIds: ['own'] };
+  return { ...real, daemonCall: (method, params) => (method === 'people.contacts.top' ? Promise.resolve({ latest: [contact], popular: [contact] }) : real.daemonCall(method, params)) };
+});
 vi.mock('../../services/workflows/threadReadTimer', () => ({
   startThreadReadTimer: vi.fn(async () => {}), stopThreadReadTimer: vi.fn(() => false), forgetThreadReadTimer: vi.fn(),
   cancelThreadReadTimers: vi.fn(),
 }));
 vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
+// The daemon's sender verdict on the fixture: its Reply-To (a fixture person)
+// is on another domain, so the shield warns and the popover quotes that address.
+vi.mock('../../services/senderVerdict', async (importOriginal) => {
+  const { stubSenderVerdicts, verdict, issue } = await import('../../test/senderVerdicts');
+  return stubSenderVerdicts(importOriginal, (fields) => {
+    const replyToAddr = Array.isArray(fields.replyTo) ? fields.replyTo[0]?.address : fields.replyTo?.address;
+    return replyToAddr
+      ? verdict({ status: 'warning', issues: [issue('warning', 'replyAddressDiffersSender', { replyToAddr })] })
+      : verdict();
+  });
+});
 vi.mock('../../services/db', async importOriginal => ({
   ...await importOriginal(),
   readLocalEmailIndex: async () => [],
@@ -210,9 +230,9 @@ describe('privacy leak guard', () => {
     expectNoLeak(document.body);
   });
 
-  it('compose contacts picker', () => {
+  it('compose contacts picker', async () => {
     render(<ContactsPickerButton value="" onChange={vi.fn()} fieldName="TO" />);
-    fireEvent.click(document.querySelector('button'));
+    await act(async () => { fireEvent.click(document.querySelector('button')); });
     expect(document.body.textContent).toContain(MASKED_JOANNA);
     expectNoLeak(document.body);
   });

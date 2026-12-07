@@ -330,6 +330,24 @@ pub struct ClassificationState {
     pub notify: Notify,
     /// Data directory for queue persistence and classification storage.
     data_dir: PathBuf,
+    /// Bumped by every `learning.*` write. The worker keeps each account's
+    /// parsed rules for a pass and drops them when this moves, so a rule
+    /// saved or deleted mid-pass applies to the next message.
+    pub rules_generation: std::sync::atomic::AtomicU64,
+    /// What the after-sync enqueue has already looked at, per (account,
+    /// folder). In memory: the first pass of a daemon run reads everything.
+    pub seen: std::sync::Mutex<HashMap<(String, String), SeenFolder>>,
+}
+
+/// A folder as an after-sync enqueue left it: the server uids it saw, from
+/// `lowest` to `highest`, how many, and how many imported ones.
+#[derive(Clone)]
+pub struct SeenFolder {
+    pub owner: Option<crate::imap::NativeHeaderIdentity>,
+    pub lowest: i64,
+    pub highest: i64,
+    pub rows: i64,
+    pub imports: i64,
 }
 
 impl ClassificationState {
@@ -362,7 +380,14 @@ impl ClassificationState {
             queued_ids: Mutex::new(ids),
             notify: Notify::new(),
             data_dir,
+            rules_generation: std::sync::atomic::AtomicU64::new(0),
+            seen: Default::default(),
         }
+    }
+
+    /// The account rules `learning.*` keeps have changed.
+    pub fn rules_changed(&self) {
+        self.rules_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Enqueue emails for classification, deduplicating against the queue and
@@ -374,7 +399,7 @@ impl ClassificationState {
         emails: Vec<EmailForClassification>,
         tier: QueueTier,
     ) -> usize {
-        self.enqueue_inner(account_id, emails, tier, false).await
+        self.enqueue_inner(account_id, emails, tier, false, |commit| { commit(); true }).await
     }
 
     /// Force-enqueue emails for reclassification, bypassing the "already classified" check.
@@ -385,16 +410,46 @@ impl ClassificationState {
         emails: Vec<EmailForClassification>,
         tier: QueueTier,
     ) -> usize {
-        self.enqueue_inner(account_id, emails, tier, true).await
+        self.enqueue_inner(account_id, emails, tier, true, |commit| { commit(); true }).await
     }
 
-    async fn enqueue_inner(
+    pub(crate) async fn enqueue_with_source(&self, state: std::sync::Arc<crate::state::DaemonState>,
+        origin: crate::sync_observation::Origin,
+        owners: Vec<(String, Option<crate::imap::NativeHeaderIdentity>)>,
+        emails: Vec<EmailForClassification>, tier: QueueTier) -> Option<usize> {
+        let account_id = origin.original.id().to_owned();
+        let gate_id = account_id.clone();
+        // `None`: the gate refused, so nothing here counts as looked at.
+        let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate_refused = refused.clone();
+        let count = self.enqueue_inner(&account_id, emails, tier, false, move |commit| {
+            let passed = crate::sync_observation::source_lease(&state,
+                &origin.original, &origin.hash).is_ok_and(|_lease| crate::custody::with_conn(&state, |conn| {
+                for (mailbox, expected) in &owners {
+                    let current = mailvault_core::custody::cache::native_identity(conn,
+                        &gate_id, mailbox)?;
+                    if &current != expected || current.as_ref().is_some_and(|owner|
+                        owner.origin_hash != origin.hash) {
+                        return Err("errors.bulkIdentityChanged".into());
+                    }
+                }
+                commit();
+                Ok(())
+            }).is_ok());
+            gate_refused.store(!passed, std::sync::atomic::Ordering::SeqCst);
+            passed
+        }).await;
+        (!refused.load(std::sync::atomic::Ordering::SeqCst)).then_some(count)
+    }
+
+    async fn enqueue_inner<G>(
         &self,
         account_id: &str,
         emails: Vec<EmailForClassification>,
         tier: QueueTier,
         force: bool,
-    ) -> usize {
+        gate: G,
+    ) -> usize where G: FnOnce(&mut dyn FnMut()) -> bool + Send {
         let existing = if force {
             HashMap::new() // skip classified check
         } else {
@@ -426,7 +481,6 @@ impl ClassificationState {
             .into_iter()
             .map(|e| {
                 let mid = e.message_id.clone().unwrap_or_default();
-                ids.insert(mid.clone());
                 QueueItem {
                     account_id: account_id.to_string(),
                     message_id: mid,
@@ -436,40 +490,33 @@ impl ClassificationState {
             })
             .collect();
 
-        match tier {
-            QueueTier::New => {
-                // Insert new-tier items before the first Backfill item
-                let insert_pos = queue
-                    .iter()
-                    .position(|item| item.tier == QueueTier::Backfill)
-                    .unwrap_or(queue.len());
-
-                // Insert in order (newest first) at the found position
-                for (i, item) in new_items.into_iter().enumerate() {
-                    queue.insert(insert_pos + i, item);
+        // All async locks are acquired before the final original/owner gate.
+        let mut progress = self.progress.lock().await;
+        let mut pending_items = Some(new_items);
+        let mut commit = || {
+            let new_items = pending_items.take().expect("one enqueue mutation");
+            for item in &new_items { ids.insert(item.message_id.clone()); }
+            match tier {
+                QueueTier::New => {
+                    let insert_pos = queue.iter().position(|item| item.tier == QueueTier::Backfill)
+                        .unwrap_or(queue.len());
+                    for (i, item) in new_items.into_iter().enumerate() {
+                        queue.insert(insert_pos + i, item);
+                    }
                 }
+                QueueTier::Backfill => queue.extend(new_items),
             }
-            QueueTier::Backfill => {
-                // Append backfill items at the end (already sorted newest-first)
-                queue.extend(new_items);
-            }
-        }
-
-        // Update progress
-        {
-            let mut progress = self.progress.lock().await;
             progress.queue_depth = queue.len();
             progress.total += count;
-            if !queue.is_empty() {
-                progress.phase = match queue.front().unwrap().tier {
+            if let Some(front) = queue.front() {
+                progress.phase = match front.tier {
                     QueueTier::New => "new".to_string(),
                     QueueTier::Backfill => "backfill".to_string(),
                 };
             }
-        }
-
-        // Persist queue to disk
-        self.persist_queue_locked(&queue);
+            self.persist_queue_locked(&queue);
+        };
+        if !gate(&mut commit) { return 0; }
 
         info!(
             "[queue] Enqueued {} {:?} emails for {} (queue depth: {})",
@@ -579,7 +626,7 @@ pub fn classify_single_with_model(
 
     // 2. Naive Bayes model (if trained)
     if let Some(nb) = model {
-        if nb.training_count > 0 {
+        if nb.is_usable() {
             let tokens = tokenize(email);
             let (category, confidence) = nb.predict(&tokens);
             let action = default_action_for_category(&category).to_string();
@@ -625,93 +672,6 @@ pub fn classify_single_with_model(
         source: ClassificationSource::Llm,
         snapshot,
     }
-}
-
-// ── Legacy pipeline (kept for reference, no longer the primary path) ──────
-
-/// Run the classification pipeline for an account.
-/// Phase 1: user-learned rules. Phase 2: heuristic classifier for the rest.
-/// No LLM needed — runs instantly on any machine.
-pub async fn run_pipeline(
-    data_dir: &Path,
-    state: &ClassificationState,
-    account_id: &str,
-    emails: Vec<EmailForClassification>,
-    learned_rules: &[LearnedRule],
-) -> Result<usize, String> {
-    let existing = load_classifications(data_dir, account_id);
-
-    let unclassified: Vec<_> = emails
-        .into_iter()
-        .filter(|e| {
-            let key = e.message_id.as_deref().unwrap_or("");
-            !key.is_empty() && !existing.contains_key(key)
-        })
-        .collect();
-
-    if unclassified.is_empty() {
-        info!("All emails already classified for {}", account_id);
-        return Ok(0);
-    }
-
-    {
-        let mut progress = state.progress.lock().await;
-        *progress = ClassificationProgress {
-            account_id: account_id.to_string(),
-            status: PipelineStatus::Running,
-            classified: 0,
-            total: unclassified.len(),
-            skipped_by_rules: 0,
-            queue_depth: 0,
-            phase: "legacy".to_string(),
-        };
-        *state.cancel_flag.lock().await = false;
-    }
-
-    info!(
-        "Starting classification of {} unclassified emails for {}",
-        unclassified.len(),
-        account_id
-    );
-
-    let mut new_classifications = HashMap::new();
-    let mut rule_matches = 0;
-
-    for email in &unclassified {
-        if let Some(ref mid) = email.message_id {
-            let result = classify_single(email, learned_rules);
-            if result.source == ClassificationSource::LocalRule {
-                rule_matches += 1;
-            }
-            new_classifications.insert(mid.clone(), result);
-        }
-    }
-
-    {
-        let mut progress = state.progress.lock().await;
-        progress.skipped_by_rules = rule_matches;
-        progress.classified = new_classifications.len();
-    }
-
-    info!(
-        "{} matched learned rules, {} classified by heuristics",
-        rule_matches,
-        new_classifications.len() - rule_matches
-    );
-
-    if !new_classifications.is_empty() {
-        save_classifications(data_dir, account_id, &new_classifications)?;
-    }
-
-    let total = new_classifications.len();
-    {
-        let mut progress = state.progress.lock().await;
-        progress.status = PipelineStatus::Complete;
-        progress.classified = total;
-    }
-
-    info!("Classification complete: {} emails classified for {}", total, account_id);
-    Ok(total)
 }
 
 // ── Heuristic Classifier ──────────────────────────────────────────────────
@@ -981,7 +941,43 @@ fn default_importance_for_category(category: &str) -> &'static str {
     }
 }
 
+/// Fewest labelled messages a model is trained from.
+pub const MIN_TRAINING_EXAMPLES: usize = 5;
+/// Fewest categories a model must tell apart. A one-category model answers
+/// that category for every message, at high confidence.
+pub const MIN_MODEL_CATEGORIES: usize = 2;
+/// A category with fewer labelled messages than this is left out of training.
+pub const MIN_EXAMPLES_PER_CATEGORY: usize = 2;
+
+/// Train only from enough evidence: categories with fewer than
+/// [`MIN_EXAMPLES_PER_CATEGORY`] labels are dropped, and nothing is trained
+/// when fewer than [`MIN_MODEL_CATEGORIES`] categories or
+/// [`MIN_TRAINING_EXAMPLES`] labels remain.
+pub fn train_checked(labeled: &[(EmailForClassification, String)]) -> Option<NaiveBayesModel> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for (_, category) in labeled {
+        *counts.entry(category.as_str()).or_default() += 1;
+    }
+    let kept: Vec<(EmailForClassification, String)> = labeled
+        .iter()
+        .filter(|(_, c)| counts[c.as_str()] >= MIN_EXAMPLES_PER_CATEGORY)
+        .cloned()
+        .collect();
+    let categories = counts.values().filter(|&&n| n >= MIN_EXAMPLES_PER_CATEGORY).count();
+    if categories < MIN_MODEL_CATEGORIES || kept.len() < MIN_TRAINING_EXAMPLES {
+        return None;
+    }
+    Some(NaiveBayesModel::train(&kept))
+}
+
 impl NaiveBayesModel {
+    /// Whether this model can tell categories apart: trained, on at least
+    /// [`MIN_MODEL_CATEGORIES`]. A one-category model on disk from before
+    /// that rule is ignored.
+    pub fn is_usable(&self) -> bool {
+        self.training_count > 0 && self.category_priors.len() >= MIN_MODEL_CATEGORIES
+    }
+
     /// Train a Naive Bayes model from labeled examples.
     pub fn train(labeled: &[(EmailForClassification, String)]) -> Self {
         let mut category_counts: HashMap<String, usize> = HashMap::new();
@@ -1101,28 +1097,9 @@ pub fn bootstrap_label(email: &EmailForClassification) -> Option<(&'static str, 
 
 // ── Learned Rules ──────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LearnedRule {
-    pub id: String,
-    pub rule_type: String, // "sender-action", "category-override"
-    pub pattern: RulePattern,
-    pub category: Option<String>,
-    pub importance: Option<String>,
-    pub action: Option<String>,
-    pub confidence: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RulePattern {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_domain: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_address: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub subject_contains: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub body_contains: Option<String>,
-}
+/// A rule as `learning.*` stores it, read by `mailvault_core::learned_rules`
+/// (what a rule matches and which of several wins is documented there).
+pub use mailvault_core::learned_rules::LearnedRule;
 
 struct RuleResult {
     category: String,
@@ -1131,66 +1108,34 @@ struct RuleResult {
     confidence: f64,
 }
 
-/// Compute specificity score for rule ordering.
-/// Higher = more specific = higher priority.
-fn rule_specificity(pattern: &RulePattern) -> u8 {
-    let mut score = 0u8;
-    if pattern.from_address.is_some() { score += 4; }
-    if pattern.from_domain.is_some() { score += 2; }
-    if pattern.subject_contains.is_some() { score += 1; }
-    if pattern.body_contains.is_some() { score += 1; }
-    score
-}
+const IMPORTANCES: [&str; 4] = ["high", "medium", "low", "irrelevant"];
+const ACTIONS: [&str; 4] = ["keep", "archive", "delete-from-server", "review"];
 
+/// The rule's category, with its importance and action when they are ones the
+/// app knows, else the category's defaults. A rule never suggests deleting
+/// from the server unless its category does (spam): a correction stores the
+/// action the message showed BEFORE it was corrected, so "spam-likely" fixed
+/// to "work" would otherwise mark that sender's mail for deletion.
 fn apply_rules(email: &EmailForClassification, rules: &[LearnedRule]) -> Option<RuleResult> {
-    // Sort by specificity (most specific first) for deterministic matching
-    let mut sorted: Vec<&LearnedRule> = rules.iter().collect();
-    sorted.sort_by(|a, b| rule_specificity(&b.pattern).cmp(&rule_specificity(&a.pattern)));
-
-    for rule in sorted {
-        if match_pattern(&rule.pattern, email) {
-            return Some(RuleResult {
-                category: rule.category.clone().unwrap_or_else(|| "notification".into()),
-                importance: rule.importance.clone().unwrap_or_else(|| "medium".into()),
-                action: rule.action.clone().unwrap_or_else(|| "review".into()),
-                confidence: rule.confidence,
-            });
-        }
-    }
-    None
-}
-
-fn match_pattern(pattern: &RulePattern, email: &EmailForClassification) -> bool {
-    if let Some(ref domain) = pattern.from_domain {
-        let email_domain = email.from.split('@').nth(1).unwrap_or("").split('>').next().unwrap_or("");
-        if !email_domain.eq_ignore_ascii_case(domain) {
-            return false;
-        }
-    }
-    if let Some(ref addr) = pattern.from_address {
-        // Extract just the address from "Name <addr>" format
-        let email_addr = if let Some(start) = email.from.find('<') {
-            email.from[start + 1..].trim_end_matches('>').trim()
-        } else {
-            email.from.trim()
-        };
-        if !email_addr.eq_ignore_ascii_case(addr) {
-            return false;
-        }
-    }
-    if let Some(ref substr) = pattern.subject_contains {
-        if !email.subject.to_lowercase().contains(&substr.to_lowercase()) {
-            return false;
-        }
-    }
-    if let Some(ref substr) = pattern.body_contains {
-        if !email.body_preview.to_lowercase().contains(&substr.to_lowercase()) {
-            return false;
-        }
-    }
-    // At least one pattern field must be set
-    pattern.from_domain.is_some() || pattern.from_address.is_some()
-        || pattern.subject_contains.is_some() || pattern.body_contains.is_some()
+    let rule = mailvault_core::learned_rules::best_match(rules, &email.from, &email.subject, &email.body_preview)?;
+    let category = rule.category.clone();
+    let importance = rule
+        .importance
+        .as_deref()
+        .filter(|i| IMPORTANCES.contains(i))
+        .unwrap_or_else(|| default_importance_for_category(&category));
+    let default_action = default_action_for_category(&category);
+    let action = match rule.action.as_deref() {
+        Some("delete-from-server") if default_action != "delete-from-server" => default_action,
+        Some(a) if ACTIONS.contains(&a) => a,
+        _ => default_action,
+    };
+    Some(RuleResult {
+        importance: importance.to_string(),
+        action: action.to_string(),
+        confidence: rule.confidence,
+        category,
+    })
 }
 
 #[cfg(test)]
@@ -1290,45 +1235,95 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn test_rule_matching() {
-        let email = EmailForClassification {
+    fn stored_rule(pattern: serde_json::Value, category: &str, importance: Option<&str>, action: &str) -> LearnedRule {
+        LearnedRule::from_stored(&serde_json::json!({
+            "id": "r1", "type": "sender-action", "pattern": pattern,
+            "category": category, "importance": importance, "action": action, "confidence": 0.95,
+        }))
+        .expect("a usable rule")
+    }
+
+    fn from(from: &str, subject: &str) -> EmailForClassification {
+        EmailForClassification {
             uid: 1, message_id: Some("<m@test>".into()),
-            subject: "Weekly newsletter".into(),
-            from: "news@example.com".into(),
+            subject: subject.into(), from: from.into(),
             date: "2026-04-01".into(), body_preview: String::new(), mailbox: String::new(),
             ..Default::default()
-        };
+        }
+    }
 
-        let rules = vec![LearnedRule {
-            id: "r1".into(), rule_type: "sender-action".into(),
-            pattern: RulePattern { from_domain: Some("example.com".into()), from_address: None, subject_contains: None, body_contains: None },
-            category: Some("newsletter".into()), importance: Some("low".into()),
-            action: Some("delete-from-server".into()), confidence: 0.95,
-        }];
-
-        let result = apply_rules(&email, &rules);
-        assert!(result.is_some());
-        assert_eq!(result.unwrap().category, "newsletter");
+    #[test]
+    fn test_rule_matching() {
+        let rules = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "newsletter", Some("low"), "archive")];
+        let result = apply_rules(&from("news@example.com", "Weekly newsletter"), &rules).expect("the rule matches");
+        assert_eq!((result.category.as_str(), result.importance.as_str(), result.action.as_str()), ("newsletter", "low", "archive"));
+        assert_eq!(result.confidence, 0.95);
     }
 
     #[test]
     fn test_rule_no_match() {
+        let rules = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "newsletter", None, "archive")];
+        assert!(apply_rules(&from("alice@other.com", "Hello"), &rules).is_none());
+    }
+
+    #[test]
+    fn a_one_category_model_is_not_used() {
+        let labeled: Vec<_> = (0..6).map(|i| (from("news@shop.com", &format!("Deals {i}")), "promotional".to_string())).collect();
+        let model = NaiveBayesModel::train(&labeled);
+        assert_eq!(model.category_priors.len(), 1);
         let email = EmailForClassification {
-            uid: 1, message_id: Some("<m@test>".into()),
-            subject: "Hello".into(), from: "alice@other.com".into(),
-            date: "2026-04-01".into(), body_preview: String::new(), mailbox: String::new(),
-            ..Default::default()
+            in_reply_to: Some("<x@y>".into()), to_count: 1,
+            ..from("friend@example.org", "Re: dinner")
         };
+        let got = classify_single_with_model(&email, &[], Some(&model));
+        assert_ne!(got.model_used, "naive-bayes", "a one-category model answers the same for everything");
+        assert_eq!((got.model_used.as_str(), got.category.as_str()), ("bootstrap", "personal"));
+    }
 
-        let rules = vec![LearnedRule {
-            id: "r1".into(), rule_type: "sender-action".into(),
-            pattern: RulePattern { from_domain: Some("example.com".into()), from_address: None, subject_contains: None, body_contains: None },
-            category: Some("newsletter".into()), importance: None,
-            action: Some("delete-from-server".into()), confidence: 0.95,
-        }];
+    #[test]
+    fn train_checked_needs_two_categories_with_two_examples_each() {
+        let label = |n: usize, cat: &str| (0..n).map(|i| (from("a@b.test", &format!("Note {i}")), cat.to_string())).collect::<Vec<_>>();
+        assert!(train_checked(&label(6, "promotional")).is_none(), "one category");
+        assert!(train_checked(&[label(6, "promotional"), label(1, "work")].concat()).is_none(), "a lone label is not a category");
+        assert!(train_checked(&[label(2, "promotional"), label(2, "work")].concat()).is_none(), "fewer than five labels");
+        let model = train_checked(&[label(4, "promotional"), label(2, "work"), label(1, "personal")].concat()).unwrap();
+        assert_eq!(model.category_priors.len(), 2);
+        assert_eq!(model.training_count, 6);
+    }
 
-        assert!(apply_rules(&email, &rules).is_none());
+    #[test]
+    fn a_learned_rule_beats_the_built_in_classifiers() {
+        // Header cues alone would call this a newsletter.
+        let email = EmailForClassification {
+            list_unsubscribe: true, list_id: Some("<l.example.com>".into()),
+            ..from("news@example.com", "Weekly newsletter")
+        };
+        assert_eq!(classify_single(&email, &[]).category, "newsletter");
+        let rules = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "work", None, "keep")];
+        let got = classify_single(&email, &rules);
+        assert_eq!((got.category.as_str(), got.source), ("work", ClassificationSource::LocalRule));
+        assert_eq!(got.model_used, "local-rule");
+    }
+
+    /// Learned rules store `importance: null`; the category's default fills it.
+    #[test]
+    fn a_rule_without_importance_or_with_an_unknown_action_takes_the_category_defaults() {
+        let rules = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "promotional", None, "shred")];
+        let r = apply_rules(&from("a@example.com", ""), &rules).unwrap();
+        assert_eq!((r.importance.as_str(), r.action.as_str()), ("low", "archive"));
+        let custom = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "invoices", Some("urgent"), "review")];
+        let r = apply_rules(&from("a@example.com", ""), &custom).unwrap();
+        assert_eq!((r.importance.as_str(), r.action.as_str()), ("medium", "review"));
+    }
+
+    /// Cleanup records the action the row showed before the correction, so a
+    /// spam-likely message corrected to work learns `delete-from-server`.
+    #[test]
+    fn a_rule_suggests_deleting_from_the_server_only_for_spam() {
+        let work = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "work", None, "delete-from-server")];
+        assert_eq!(apply_rules(&from("a@example.com", ""), &work).unwrap().action, "keep");
+        let spam = vec![stored_rule(serde_json::json!({"fromDomain": "example.com"}), "spam-likely", None, "delete-from-server")];
+        assert_eq!(apply_rules(&from("a@example.com", ""), &spam).unwrap().action, "delete-from-server");
     }
 
     #[test]

@@ -109,12 +109,42 @@ fn conn_key(config: &ImapConfig) -> String {
     format!("{}-{}:{}", config.email, config.host, config.effective_port())
 }
 
+/// Compare using the exact key the idle maps use, including its effective port.
+pub fn same_connection_key(a: &ImapConfig, b: &ImapConfig) -> bool {
+    conn_key(a) == conn_key(b)
+}
+
+/// `Err` for a JMAP account (`uses_jmap`): it has no IMAP server, and a path
+/// that reaches a session-opening entry with one forgot to branch on it. The
+/// first check of every such entry (`connection_slot`, `get_background`,
+/// `get_priority`, `get_background_fresh`, `run_retrying`) and of
+/// `connect_transport`, so a missed path fails with a stable code instead of
+/// sending the JMAP token to `imapHost`. Worded so `is_connection_lost` never
+/// takes it for a dead socket: no retry follows it.
+pub fn refuse_jmap(config: &ImapConfig) -> Result<(), String> {
+    if config.uses_jmap() {
+        return Err(format!("E_JMAP_NOT_IMAP: {} is a JMAP account; this path must branch on uses_jmap()", config.email));
+    }
+    Ok(())
+}
+
+/// `Err` for a Graph account (`uses_graph`): its token carries Graph scopes
+/// only and it has no IMAP folders to sweep, so a path that would open an IMAP
+/// session for it fails with a stable code instead of sending the Graph token
+/// to `imapHost`. Checked by the custody probe (`custody.probe_server_copy`).
+pub fn refuse_graph(config: &ImapConfig) -> Result<(), String> {
+    if config.uses_graph() {
+        return Err(format!("E_GRAPH_NOT_IMAP: {} is a Graph account; this path must branch on uses_graph()", config.email));
+    }
+    Ok(())
+}
+
 /// True when the error text says the *connection* died rather than the server
 /// answering. A pooled socket the peer closed while it sat idle produces this
 /// on first use and nothing else, so it is the one failure worth trying again;
 /// a tagged `NO`/`BAD` is the server's answer and repeating it changes nothing.
 pub fn is_connection_lost(err: &str) -> bool {
-    const NEEDLES: [&str; 10] = [
+    const NEEDLES: [&str; 12] = [
         "connection lost", // async_imap::error::Error::ConnectionLost
         "connection reset",
         "connection aborted",
@@ -134,10 +164,22 @@ pub fn is_connection_lost(err: &str) -> bool {
         "connection closed", // the TLS layer: "closed via error" / "closed gracefully"
         "broken pipe",
         "unexpected end of file",
-        "not connected",
+        // ENOTCONN as macOS/Windows and Linux word it, plus Windows' number.
+        // Never a bare "not connected": Outlook.com's NO to a mailbox it will
+        // not serve over IMAP is "User is authenticated but not connected".
+        "socket is not connected",
+        "transport endpoint is not connected",
+        "os error 10057",
     ];
     let lowered = err.to_ascii_lowercase();
     NEEDLES.iter().any(|n| lowered.contains(n))
+}
+
+/// A dead socket reported by the SELECT that opens an operation
+/// (`imap::select_mailbox`: `SELECT <mailbox> failed: ...`), so nothing after
+/// it was sent. `run_retrying_unsent` retries only these.
+pub fn died_at_select(err: &str) -> bool {
+    err.starts_with("SELECT ") && is_connection_lost(err)
 }
 
 /// A session checked out from the pool, guarded by a semaphore permit.
@@ -210,6 +252,22 @@ impl ImapPool {
         }
     }
 
+    /// Snapshot actual idle sessions in both lanes. Capability and semaphore
+    /// entries alone are not sessions; hold both map locks in this fixed order.
+    pub async fn idle_sessions_empty(&self) -> bool {
+        let background = self.background.lock().await;
+        let priority = self.priority.lock().await;
+        background.values().all(Vec::is_empty) && priority.values().all(Vec::is_empty)
+    }
+
+    pub async fn has_idle_sessions_for(&self, config: &ImapConfig) -> bool {
+        let key = conn_key(config);
+        let background = self.background.lock().await;
+        let priority = self.priority.lock().await;
+        background.get(&key).is_some_and(|sessions| !sessions.is_empty())
+            || priority.get(&key).is_some_and(|sessions| !sessions.is_empty())
+    }
+
     /// One of the account's `MAX_CONNECTIONS_PER_ACCOUNT` connection slots,
     /// for a socket about to be opened. `connect_transport` takes it and the
     /// socket holds it until it closes, so every connection pays, pooled or
@@ -227,6 +285,7 @@ impl ImapPool {
     /// cost is up to `SLOT_POLL` of extra wait on a full budget; a Notify on
     /// return_to_pool is the upgrade if that ever shows up.
     pub async fn connection_slot(&self, config: &ImapConfig) -> Result<OwnedSemaphorePermit, String> {
+        refuse_jmap(config)?;
         let budget = get_or_create_sem(&self.budget, &conn_key(config), MAX_CONNECTIONS_PER_ACCOUNT).await;
         let mut logged = false;
         loop {
@@ -270,12 +329,14 @@ impl ImapPool {
     /// Get or create a background connection, guarded by a per-account semaphore.
     /// At most MAX_POOL_SIZE concurrent background sessions per account — excess callers queue.
     pub async fn get_background(&self, config: &ImapConfig) -> Result<PooledSessionGuard, String> {
+        refuse_jmap(config)?;
         self.checkout(config, false, false, None).await
     }
 
     /// Get or create a priority connection, guarded by a per-account semaphore.
     /// At most MAX_POOL_SIZE concurrent priority sessions per account — excess callers queue.
     pub async fn get_priority(&self, config: &ImapConfig) -> Result<PooledSessionGuard, String> {
+        refuse_jmap(config)?;
         self.checkout(config, true, false, None).await
     }
 
@@ -283,6 +344,7 @@ impl ImapPool {
     /// attempt of `retry_once_on_dead_socket` for callers that drive the
     /// session themselves rather than through `run_read`. See `checkout`.
     pub async fn get_background_fresh(&self, config: &ImapConfig) -> Result<PooledSessionGuard, String> {
+        refuse_jmap(config)?;
         self.checkout(config, false, true, None).await
     }
 
@@ -440,6 +502,52 @@ impl ImapPool {
         self.run_retrying(config, priority, f, None).await
     }
 
+    /// Run a **UID STORE of flags** (`+FLAGS`/`-FLAGS`), once more on a
+    /// brand-new connection if the first attempt died with the socket.
+    ///
+    /// Same dead pooled socket as `run_uid_delete`: a queued flag change sat
+    /// in Unfinished server actions as `SELECT INBOX failed: connection
+    /// lost`. Adding or removing a flag is idempotent — a STORE whose reply
+    /// was lost and is sent again leaves the same flags — so the re-send is
+    /// safe wherever the socket died.
+    pub async fn run_uid_store<F, Fut, T>(
+        &self,
+        config: &ImapConfig,
+        priority: bool,
+        f: F,
+    ) -> Result<T, String>
+    where
+        F: Fn(ImapSession) -> Fut,
+        Fut: std::future::Future<Output = Result<(T, ImapSession, Option<String>), String>>,
+    {
+        self.run_retrying(config, priority, f, None).await
+    }
+
+    /// Run a mutation that is NOT safe to send twice (a move, which may be a
+    /// COPY), once more on a new connection only when the socket died at the
+    /// SELECT that comes first: then nothing was sent and asking again is the
+    /// same as asking once. A loss later surfaces, because the mutation may
+    /// have landed.
+    pub async fn run_retrying_unsent<F, Fut, T>(
+        &self,
+        config: &ImapConfig,
+        priority: bool,
+        f: F,
+    ) -> Result<T, String>
+    where
+        F: Fn(ImapSession) -> Fut,
+        Fut: std::future::Future<Output = Result<(T, ImapSession, Option<String>), String>>,
+    {
+        refuse_jmap(config)?;
+        match self.attempt(config, priority, false, &f, None).await {
+            Err(e) if died_at_select(&e) => {
+                warn!("[IMAP pool] {} — nothing was sent, retrying once on a new connection", e);
+                self.attempt(config, priority, true, &f, None).await
+            }
+            other => other,
+        }
+    }
+
     async fn run_retrying<F, Fut, T>(
         &self,
         config: &ImapConfig,
@@ -451,6 +559,7 @@ impl ImapPool {
         F: Fn(ImapSession) -> Fut,
         Fut: std::future::Future<Output = Result<(T, ImapSession, Option<String>), String>>,
     {
+        refuse_jmap(config)?;
         retry_once_on_dead_socket(|fresh| self.attempt(config, priority, fresh, &f, timings)).await
     }
 
@@ -506,16 +615,36 @@ impl ImapPool {
         // _permit drops here — the slot frees for a fresh connection
     }
 
-    /// Clear all background sessions for an account (force re-auth on next use).
-    /// Used during long backups to prevent OAuth2 token expiry.
-    pub async fn clear_background(&self, config: &ImapConfig) {
+    /// Log out the account's idle pooled sessions, both lanes, so the next
+    /// request signs in again. For a new OAuth2 token: a provider that ends a
+    /// session once the token it signed in with expires (Outlook, "Session
+    /// invalidated - AccessTokenExpired") would otherwise end them under the
+    /// next request. Sessions checked out finish their command; the budget
+    /// and the capabilities stay.
+    pub async fn retire_idle(&self, config: &ImapConfig) {
         let key = conn_key(config);
-        let mut pool = self.background.lock().await;
-        if let Some(sessions) = pool.remove(&key) {
-            info!("[IMAP pool] Cleared {} background sessions for {}", sessions.len(), key);
-            for mut s in sessions {
-                let _ = s.session.logout().await;
+        let mut to_logout = Vec::new();
+        for pool in [&self.background, &self.priority] {
+            if let Some(pooled) = pool.lock().await.remove(&key) {
+                to_logout.extend(pooled.into_iter().map(|ps| ps.session));
             }
+        }
+        if to_logout.is_empty() {
+            return;
+        }
+        info!("[IMAP pool] Retired {} idle sessions for {} after a new sign-in token", to_logout.len(), key);
+        // Out of the pool already; the LOGOUTs go on their own, bounded, so a
+        // slow server never holds up the request that asked for the token.
+        let logout = async move {
+            for mut session in to_logout {
+                let _ = async_std::future::timeout(EVICT_LOGOUT_TIMEOUT, session.logout()).await;
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(logout);
+            }
+            Err(_) => logout.await,
         }
     }
 
@@ -798,6 +927,18 @@ mod connect_retry_tests {
     }
 
     #[test]
+    fn a_server_refusal_that_says_not_connected_is_not_a_dead_socket() {
+        // Outlook.com's NO to XOAUTH2 for a mailbox it will not serve over IMAP.
+        let refused = "no response: code: None, info: Some(\"User is authenticated but not connected.\")";
+        assert!(!is_connection_lost(refused));
+        assert!(!is_connection_lost("bad response: User is authenticated but not connected."));
+        // ENOTCONN still is one, on every platform.
+        assert!(is_connection_lost("SELECT INBOX failed: io: Socket is not connected (os error 57)"));
+        assert!(is_connection_lost("SELECT INBOX failed: io: Transport endpoint is not connected (os error 107)"));
+        assert!(is_connection_lost("SELECT INBOX failed: io: A request was disallowed because the socket is not connected. (os error 10057)"));
+    }
+
+    #[test]
     fn a_rejected_credential_is_never_retryable() {
         assert!(!is_retryable_connect_error(AUTH));
         assert!(!is_retryable_connect_error(OAUTH));
@@ -1049,6 +1190,39 @@ mod connection_budget_tests {
     use mock_imap::state::synthetic_mailbox;
     use mock_imap::{Action, MockImap, Scenario, Trigger};
 
+    #[tokio::test]
+    async fn retirement_snapshot_and_disconnect_keep_other_real_session() {
+        let a_server = MockImap::start(Scenario::new());
+        let b_server = MockImap::start(Scenario::new());
+        let a = config_for(&a_server);
+        let b = config_for(&b_server);
+        let pool = ImapPool::new();
+        assert!(pool.idle_sessions_empty().await);
+        let a_background = pool.get_background(&a).await.unwrap();
+        pool.return_background(&a, a_background).await;
+        let a_priority = pool.get_priority(&a).await.unwrap();
+        pool.return_priority(&a, a_priority).await;
+        let b_background = pool.get_background(&b).await.unwrap();
+        pool.return_background(&b, b_background).await;
+        assert!(!same_connection_key(&a, &b)
+            && !pool.idle_sessions_empty().await
+            && pool.has_idle_sessions_for(&a).await
+            && pool.has_idle_sessions_for(&b).await);
+        pool.disconnect(&a).await;
+        let a_logouts = a_server.count_commands("LOGOUT");
+        let b_logouts = b_server.count_commands("LOGOUT");
+        let b_connections = b_server.connection_count();
+        let reused = pool.get_background(&b).await.unwrap();
+        pool.return_background(&b, reused).await;
+        assert!(a_logouts == 2 && b_logouts == 0 && !pool.has_idle_sessions_for(&a).await
+            && pool.has_idle_sessions_for(&b).await && !pool.idle_sessions_empty().await
+            && b_server.connection_count() == b_connections,
+            "S24_MINOR_POOL_CORE: a_logouts={a_logouts} b_logouts={b_logouts} \
+             b_connections={b_connections} b_after={}", b_server.connection_count());
+        pool.disconnect(&b).await;
+        assert!(pool.idle_sessions_empty().await);
+    }
+
     /// Six clicks and six background reads at once. Each lane alone caps at
     /// MAX_POOL_SIZE, so the two together used to open ten connections to
     /// one account; two installs like that went past Gmail's fifteen.
@@ -1219,5 +1393,73 @@ mod net_activity_tests {
         assert_ne!(e.result, "ok");
         assert!(e.result.contains("Login failed"), "the sign-in's own error: {}", e.result);
         assert!(!e.result.contains(ADDRESS), "raw address in the result: {}", e.result);
+    }
+}
+
+#[cfg(test)]
+mod jmap_refusal_tests {
+    use super::*;
+
+    /// A JMAP account as the app stores it, its `imapHost:imapPort` a
+    /// loopback port nothing listens on: a dial there fails at once with a
+    /// connect error, so any error but the refusal is a dial.
+    fn jmap_config() -> ImapConfig {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        serde_json::from_value(serde_json::json!({
+            "email": "alice@example.test",
+            "password": "tok",
+            "imapHost": "127.0.0.1",
+            "imapPort": port,
+            "jmapSessionUrl": "https://jmap.example.test/.well-known/jmap",
+            "jmapAuth": "bearer",
+        }))
+        .unwrap()
+    }
+
+    fn assert_refused(e: &str) {
+        assert!(e.starts_with("E_JMAP_NOT_IMAP: alice@example.test is a JMAP account"), "{e}");
+        assert!(!is_connection_lost(e), "a refusal is never retried on a fresh connection: {e}");
+    }
+
+    #[tokio::test]
+    async fn get_priority_refuses_a_jmap_account() {
+        let Err(e) = ImapPool::new().get_priority(&jmap_config()).await else {
+            panic!("a JMAP account got an IMAP session");
+        };
+        assert_refused(&e);
+    }
+
+    #[tokio::test]
+    async fn every_session_opening_entry_refuses_a_jmap_account() {
+        let config = jmap_config();
+        let pool = ImapPool::new();
+        let Err(e) = pool.get_background(&config).await else { panic!("get_background") };
+        assert_refused(&e);
+        let Err(e) = pool.get_background_fresh(&config).await else { panic!("get_background_fresh") };
+        assert_refused(&e);
+        let Err(e) = pool.connection_slot(&config).await else { panic!("connection_slot") };
+        assert_refused(&e);
+        let read = pool.run_read(&config, false, |session| async move { Ok(((), session, None)) }).await;
+        assert_refused(&read.expect_err("run_read"));
+        let delete = pool.run_uid_delete(&config, true, |session| async move { Ok(((), session, None)) }).await;
+        assert_refused(&delete.expect_err("run_uid_delete"));
+        let Err(e) = crate::imap::create_imap_session(&config, &pool).await else { panic!("create_imap_session") };
+        assert_refused(&e);
+        let Err(e) = crate::imap::create_imap_session_no_compress(&config, &pool).await else {
+            panic!("create_imap_session_no_compress")
+        };
+        assert_refused(&e);
+    }
+
+    /// The control: the same account without a session URL (or with a blank
+    /// one, `uses_jmap`) is an IMAP account, which dials as before.
+    #[tokio::test]
+    async fn an_imap_account_still_dials() {
+        for url in [None, Some("   ".to_string())] {
+            let mut config = jmap_config();
+            config.jmap_session_url = url;
+            let Err(e) = ImapPool::new().get_priority(&config).await else { panic!("nothing listens there") };
+            assert!(!e.starts_with("E_JMAP_NOT_IMAP"), "an IMAP account is never refused: {e}");
+        }
     }
 }

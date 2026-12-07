@@ -1,6 +1,6 @@
 import * as api from './api';
 import * as db from './db';
-import { hasValidCredentials, ensureFreshToken } from './authUtils';
+import { hasValidCredentials } from './authUtils';
 import { syncNow, waitForSync, toSyncAccount } from './syncService';
 import { getDaemonHealth } from './transport';
 import { useMailStore } from '../stores/mailStore';
@@ -88,14 +88,19 @@ export class AccountPipeline {
    * Does NOT modify Zustand active-account state — purely warms headers.json.
    * Supports both IMAP (paginated fetch) and Graph API (skip-based pagination).
    */
-  async loadHeaders(mailbox = 'INBOX') {
+  async loadHeaders(mailbox = 'INBOX', { window = false } = {}) {
     if (this._destroyed || !hasValidCredentials(this.account)) return;
 
     this._phase = 'headers';
     this.onProgress(this.state);
 
     try {
-      if (isGraphAccount(this.account)) {
+      if (window) {
+        // A folder that can hold tens of thousands of rows (Sent): the daemon
+        // syncs it, page one is listed, and nothing reads the cache or pages the
+        // folder here. The store reads the window it shows.
+        await this._refreshWindowOnly(mailbox);
+      } else if (isGraphAccount(this.account)) {
         await this._loadHeadersGraph(mailbox);
       } else {
         await this._loadHeadersImap(mailbox);
@@ -111,6 +116,32 @@ export class AccountPipeline {
     }
   }
 
+  /**
+   * Refresh one big folder without reading it: the daemon's delta sync (IMAP and
+   * JMAP), or page one from the provider (Graph, or no daemon). Touches neither
+   * `_lastLoadedEmails` (the content queue is the INBOX's) nor the whole cache.
+   */
+  async _refreshWindowOnly(mailbox) {
+    if (isGraphAccount(this.account)) {
+      await this._loadHeadersGraph(mailbox, { firstPageOnly: true });
+      return;
+    }
+    if (getDaemonHealth().alive) {
+      try {
+        const { ticket } = await syncNow(toSyncAccount(this.account, this.accountId), mailbox);
+        if (this._destroyed) return;
+        await waitForSync(ticket, 30000);
+        return;
+      } catch (e) {
+        console.warn(`[Pipeline:${this.account.email}] Daemon header sync failed for ${mailbox}:`, e.message);
+      }
+    }
+    const result = await api.fetchEmails(this.account, mailbox, 1);
+    if (result?.emails?.length > 0 && !this._destroyed) {
+      await db.saveEmailHeaders(this.accountId, mailbox, result.emails, result.hasMore ? null : result.total);
+    }
+  }
+
   /** IMAP header loading — daemon delta sync, falling back to server pagination. */
   async _loadHeadersImap(mailbox) {
     if (await this._loadHeadersViaDaemon(mailbox)) return;
@@ -122,7 +153,6 @@ export class AccountPipeline {
     let total = 0;
 
     while (hasMore && !this._destroyed && !this._paused) {
-      this.account = await ensureFreshToken(this.account);
       const result = await api.fetchEmails(this.account, mailbox, page);
       allEmails.push(...result.emails);
       total = result.total;
@@ -155,8 +185,7 @@ export class AccountPipeline {
     if (!getDaemonHealth().alive || this._destroyed) return false;
 
     try {
-      const account = await ensureFreshToken(this.account);
-      this.account = account;
+      const account = this.account;
 
       // One builder for the account shape the daemon deserializes — this was a
       // third hand-written copy of it, and it carried the same omission the
@@ -199,7 +228,7 @@ export class AccountPipeline {
     if (!meta?.totalCached) return null;
     const cached = await db.getEmailHeadersPartial(this.accountId, mailbox, meta.totalCached);
     if (!cached?.emails?.length) return null;
-    return { emails: cached.emails, totalEmails: meta.totalEmails };
+    return cached;
   }
 
   /**
@@ -223,14 +252,12 @@ export class AccountPipeline {
   }
 
   /** Graph API header loading — uses graphListFolders + graphListMessages with skip pagination */
-  async _loadHeadersGraph(mailbox) {
+  async _loadHeadersGraph(mailbox, { firstPageOnly = false } = {}) {
     console.log(`[Pipeline:${this.account.email}] Loading Graph headers for ${mailbox}...`);
 
-    this.account = await ensureFreshToken(this.account);
-    const token = this.account.oauth2AccessToken;
-
-    // 1. Fetch folder list to find the Graph folder ID
-    const graphFolders = await api.graphListFolders(token);
+    // 1. Fetch folder list to find the Graph folder ID (the daemon sends the
+    // account's token, refreshed when due)
+    const graphFolders = await api.graphListFolders(this.account);
     await adoptGraphFolderKeysFromListing(this.account, graphFolders);
     const targetFolder = graphFolders.find(f => storageKeyOf(f) === mailbox);
 
@@ -246,21 +273,25 @@ export class AccountPipeline {
     let hasMore = true;
 
     while (hasMore && !this._destroyed && !this._paused) {
-      this.account = await ensureFreshToken(this.account);
       const result = await listGraphMessages(
-        this.accountId, mailbox, this.account.oauth2AccessToken, targetFolder.id,
+        this.accountId, mailbox, this.account, targetFolder.id,
         { top: PAGE_SIZE, skip }
       );
 
       const headers = result.headers || [];
       allHeaders.push(...headers);
 
-      hasMore = !!result.nextLink && headers.length === PAGE_SIZE;
+      hasMore = !firstPageOnly && !!result.nextLink && headers.length === PAGE_SIZE;
       skip += headers.length;
 
       if (hasMore) await new Promise(r => setTimeout(r, 0));
     }
 
+    if (firstPageOnly && allHeaders.length > 0 && !this._destroyed) {
+      // One page is not the folder: no total is claimed.
+      await db.saveEmailHeaders(this.accountId, mailbox, allHeaders, null);
+      return;
+    }
     if (allHeaders.length > 0 && !this._destroyed) {
       await db.saveEmailHeaders(this.accountId, mailbox, allHeaders, allHeaders.length);
       this._lastLoadedEmails = contentQueueRows(allHeaders);
@@ -335,14 +366,6 @@ export class AccountPipeline {
   async _workerLoop(slotIndex, mailbox) {
     this._activeSlots++;
 
-    // Ensure OAuth2 token is fresh once before the loop starts
-    try {
-      const freshAccount = await ensureFreshToken(this.account);
-      if (freshAccount !== this.account) this.account = freshAccount;
-    } catch (e) {
-      console.warn(`[Pipeline:${this.account.email}] Token refresh failed before worker loop:`, e.message);
-    }
-
     const isGraph = isGraphAccount(this.account);
 
     while (!this._destroyed && !this._paused && !this._limitTimer) {
@@ -362,9 +385,7 @@ export class AccountPipeline {
             continue;
           }
           // 'backfill': the download mode's window decides what stays on disk.
-          email = await api.graphCacheMime(
-            this.account.oauth2AccessToken, graphId, this.accountId, mailbox, uid, 'backfill'
-          );
+          email = await api.graphCacheMime(this.account, graphId, mailbox, uid, 'backfill');
         } else {
           // IMAP: light fetch auto-persists .eml to Maildir in Rust, returns metadata only.
           // Background lane: the pipeline runs for the whole mailbox and must never
@@ -416,15 +437,8 @@ export class AccountPipeline {
           continue;
         }
 
+        // A refused token is the daemon's to renew before the retry.
         console.error(`[Pipeline:${this.account.email}] Failed UID ${uid}:`, error.message || error);
-        // Re-refresh token on auth errors before retrying
-        const msg = String(error.message || error).toLowerCase();
-        if (msg.includes('auth') || msg.includes('token') || msg.includes('expired')) {
-          try {
-            const freshAccount = await ensureFreshToken(this.account);
-            if (freshAccount !== this.account) this.account = freshAccount;
-          } catch (_) {}
-        }
         this._retryQueue.push(uid);
       }
 

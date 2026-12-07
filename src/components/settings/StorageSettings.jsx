@@ -3,19 +3,21 @@ import React, { useState, useEffect } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { runCleanupRules } from '../../services/cleanupEngine';
+import { cleanupStatus, cleanupRules as readCleanupRules, onCleanupRun, runCleanupNow } from '../../services/cleanupApi';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { EmailSelector, useAccountSections } from '../ui/EmailSelector';
+
+const emailOf = account => account.email;
 import { SearchIndexSettings } from './SearchIndexSettings';
+import { StorageFormatSettings } from './StorageFormatSettings';
 import { DownloadModeControl } from './DownloadModeControl';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import { send } from '../../services/transport';
 import {
   FolderOpen,
-  HardDrive,
   Shield,
   Trash2,
-  Database,
   Loader,
   Clock,
   Plus,
@@ -25,25 +27,31 @@ import {
 } from 'lucide-react';
 import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { formatDateTime } from '../../utils/dateFormat';
-import { CLEANUP_FOLDERS } from '../../utils/cleanupFolders';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { t, useT  } from '../../i18n/index.js';
-import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { t, tErr, useT } from '../../i18n/index.js';
 import { formatCount } from '../../utils/formatCount';
-import { SettingsPageLayout } from '../ui/SettingsForm';
+import { DesktopViewEnv } from './DesktopViewEnv';
+import { StorageView } from './views/StorageView';
+
+/**
+ * The folders the rule picker offers: roles, resolved per account by the
+ * daemon (src-core/src/cleanup_rules.rs). 'all' is the every-folder sentinel.
+ * None of them may be a protected folder there (`PROTECTED_FOLDERS`, Drafts):
+ * a rule that names one renders enabled and never runs.
+ */
+const CLEANUP_FOLDERS = ['all', 'INBOX', 'Sent', 'Trash', 'Junk', 'Archive'];
 
 export function StorageSettings({ accounts, onUpgrade }) {
   const t = useT();
-  const pa = usePrivateAttr();
   const priceBlurb = usePremiumPriceBlurb();
   // A native confirm() can only offer OK/Cancel, so the button on the most
   // destructive action in the app could not name what it was about to erase.
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [clearVaultError, setClearVaultError] = useState(false);
   const {
     localStoragePath,
     setLocalStoragePath,
-    hiddenAccounts,
     billingProfile,
     cleanupRules,
     addCleanupRule,
@@ -52,7 +60,6 @@ export function StorageSettings({ accounts, onUpgrade }) {
     toggleCleanupRule,
     cleanupRulesDisarmed,
     dismissCleanupRulesDisarmed,
-    cleanupLastRun,
   } = useSettingsStore();
   const isPaidUser = hasPremiumAccess(billingProfile);
 
@@ -70,6 +77,8 @@ export function StorageSettings({ accounts, onUpgrade }) {
   const [clearCacheResult, setClearCacheResult] = useState(null);
   const [cleanupForm, setCleanupForm] = useState(null); // null | { mode: 'add' } | { mode: 'edit', id }
   const [cleanupAccount, setCleanupAccount] = useState('all');
+  // The cleanup rule names its account by address, not id.
+  const cleanupAccountRows = useAccountSections(accounts, { valueFor: emailOf, hideHidden: true });
   const [cleanupFolder, setCleanupFolder] = useState('INBOX');
   const [cleanupAge, setCleanupAge] = useState(30);
   const [cleanupUnit, setCleanupUnit] = useState('days');
@@ -78,11 +87,77 @@ export function StorageSettings({ accounts, onUpgrade }) {
   const [showCleanupFirstTimeWarning, setShowCleanupFirstTimeWarning] = useState(false);
   const [cleanupRunning, setCleanupRunning] = useState(false);
   const [cleanupResult, setCleanupResult] = useState(null);
+  // The daemon runs the rules (daily, or on Run All Now) and keeps the last run.
+  const [cleanupLastRun, showCleanupLastRun] = useState(null);
+  // rule id -> the catalog key of why the daemon will not run it
+  const [cleanupRefused, setCleanupRefused] = useState({});
   const [orphanStats, setOrphanStats] = useState(null);
   const [purgingOrphans, setPurgingOrphans] = useState(false);
   const [purgeOrphansConfirm, setPurgeOrphansConfirm] = useState(false);
 
   const invoke = window.__TAURI__?.core?.invoke;
+
+  // The last run and whether one is going, and every run's end after that.
+  // A reconnect or a lagged event stream may have eaten the end: ask again.
+  useEffect(() => {
+    let alive = true;
+    const offs = [];
+    const ask = () => cleanupStatus().then((status) => {
+      if (!alive || !status) return;
+      setCleanupRunning(!!status.running);
+      if (status.lastRun) showCleanupLastRun(status.lastRun);
+    }, () => {});
+    // `start` makes one subscription. Without a Tauri runtime `listen()`
+    // rejects or throws: that is "no events here", never an unhandled
+    // rejection (which fails a vitest run and CI).
+    const keep = (start) => {
+      let sub;
+      try { sub = Promise.resolve(start()); } catch { return; }
+      sub.then((fn) => {
+        if (typeof fn !== 'function') return;
+        if (alive) offs.push(fn); else fn();
+      }, () => {});
+    };
+    keep(() => onCleanupRun((p) => {
+      if (p.state === 'running') setCleanupRunning(true);
+      if (p.state === 'done') {
+        setCleanupRunning(false);
+        if (p.lastRun) showCleanupLastRun(p.lastRun);
+      }
+    }));
+    import('@tauri-apps/api/event').then(({ listen }) => {
+      keep(() => listen('daemon-reconnected', ask));
+      keep(() => listen('daemon-events-lagged', ask));
+    }).catch(() => {});
+    ask();
+    return () => { alive = false; offs.forEach((fn) => fn()); };
+  }, []);
+
+  // While a run is going, the status is the fallback for an end event that
+  // never arrives.
+  useEffect(() => {
+    if (!cleanupRunning) return undefined;
+    const timer = setInterval(() => {
+      cleanupStatus().then((status) => {
+        if (!status) return;
+        if (!status.running) setCleanupRunning(false);
+        if (status.lastRun) showCleanupLastRun(status.lastRun);
+      }, () => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [cleanupRunning]);
+
+  // Rules the daemon reads but will not run say so on their row.
+  useEffect(() => {
+    let alive = true;
+    readCleanupRules().then((r) => {
+      if (!alive) return;
+      const refused = {};
+      for (const rule of r?.rules || []) if (rule?.id && rule.refused) refused[rule.id] = rule.refused;
+      setCleanupRefused(refused);
+    }, () => {});
+    return () => { alive = false; };
+  }, [cleanupRules]);
 
   // Check for File System Access API support
   useEffect(() => {
@@ -139,58 +214,25 @@ export function StorageSettings({ accounts, onUpgrade }) {
     }
   };
 
+  const usageText = localStorageUsage ? (
+    <>
+      {(localStorageUsage.totalMB || 0) >= 1024
+        ? t('settings.storage.gb', { localStorageUsage: ((localStorageUsage.totalMB || 0) / 1024).toFixed(2) })
+        : (localStorageUsage.totalMB || 0) >= 1
+        ? t('settings.storage.mb', { localStorageUsage: (localStorageUsage.totalMB || 0).toFixed(2) })
+        : t('settings.storage.kb', { localStorageUsage: ((localStorageUsage.totalMB || 0) * 1024).toFixed(0) })}
+      {' '}{t('settings.storage.emailsSavedParen', { count: formatCount(localStorageUsage.emailCount || 0) })}
+    </>
+  ) : (
+    usageError ? t('settings.storage.usageUnavailable') : t('settings.storage.calculating')
+  );
+
   return (
-    <SettingsPageLayout>
-      {/* Current Storage Status */}
-      <div className="settings-section">
-        <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
-          <Database size={18} className="text-mail-accent-text" />
-          {t('settings.storage.storageStatus')}
-        </h4>
-
-        <div className="flex items-center gap-3 p-3 bg-mail-local-tint border border-mail-local/20 rounded-lg mb-4">
-          <div className="w-3 h-3 bg-mail-success rounded-full" />
-          <span className="text-sm text-mail-text">
-            {t('settings.storage.emailsStoredSecurelyLocalStorage')}
-          </span>
-        </div>
-
-        <p className="text-sm text-mail-text-muted">
-          {t('settings.storage.ordinaryFilesNothingUploaded')}
-        </p>
-      </div>
-
-      {/* Download mode: how much mail stays on this computer */}
-      <div className="settings-section">
-        <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
-          <HardDrive size={18} className="text-mail-accent-text" />
-          {t('settings.storage.downloadMode')}
-        </h4>
-
-        <div className="space-y-4">
-          <DownloadModeControl onUpgrade={onUpgrade} />
-
-          {/* Local storage usage */}
-          <div className="flex items-center justify-between p-3 bg-mail-bg rounded-lg">
-            <div>
-              <div className="text-sm text-mail-text">{t('settings.storage.localStorageUsage')}</div>
-              <div className="text-xs text-mail-local">
-                {localStorageUsage ? (
-                  <>
-                    {(localStorageUsage.totalMB || 0) >= 1024
-                      ? t('settings.storage.gb', { localStorageUsage: ((localStorageUsage.totalMB || 0) / 1024).toFixed(2) })
-                      : (localStorageUsage.totalMB || 0) >= 1
-                      ? t('settings.storage.mb', { localStorageUsage: (localStorageUsage.totalMB || 0).toFixed(2) })
-                      : t('settings.storage.kb', { localStorageUsage: ((localStorageUsage.totalMB || 0) * 1024).toFixed(0) })}
-                    {' '}{t('settings.storage.emailsSavedParen', { count: formatCount(localStorageUsage.emailCount || 0) })}
-                  </>
-                ) : (
-                  usageError ? t('settings.storage.usageUnavailable') : t('settings.storage.calculating')
-                )}
-              </div>
-            </div>
-          </div>
-
+    <DesktopViewEnv>
+    <StorageView download={<DownloadModeControl onUpgrade={onUpgrade} />} usage={usageText}
+      beforeSearchIndex={<StorageFormatSettings usage={localStorageUsage} />}
+      searchIndex={<SearchIndexSettings onUpgrade={onUpgrade} />}
+      usageExtras={<>
           {/* Messages from a previous server generation.
               A UID reissue (change of mail host, or one the server did itself)
               re-numbers a mailbox, so the vault's copies get re-bound to their
@@ -285,9 +327,10 @@ export function StorageSettings({ accounts, onUpgrade }) {
                       const invoke = window.__TAURI__?.core?.invoke;
                       if (!invoke) return;
 
-                      // Stop all pipelines
-                      const { pipelineManager } = await import('../../services/EmailPipelineManager');
-                      pipelineManager.destroyAll();
+                      // Stop the daemon's download-ahead before its files are cleared; the
+                      // coordinator reports the view again when the list reloads.
+                      const { stopNative } = await import('../../services/nativePipeline');
+                      await stopNative().catch(error => console.warn('[storage] download-ahead not stopped:', error));
 
                       // Clear .eml files (preserving archived)
                       const result = await send('maildir_clear_cache');
@@ -337,10 +380,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
               {t('settings.storage.resyncStarted')}
             </div>
           )}
-        </div>
-      </div>
-
-      <SearchIndexSettings onUpgrade={onUpgrade} />
+      </>}>
 
       {/* Auto-Cleanup Rules */}
       <div data-testid="settings-auto-cleanup" className="settings-section relative overflow-hidden">
@@ -404,6 +444,12 @@ export function StorageSettings({ accounts, onUpgrade }) {
                       }`}>
                         {rule.action === 'delete' ? t('rowMenu.deleteServer') : t('settings.storage.archiveThenDelete')}
                       </span>
+                      {cleanupRefused[rule.id] && (
+                        <span className="text-xs text-mail-warning truncate" title={tErr(cleanupRefused[rule.id])}>
+                          <AlertTriangle size={12} className="inline mr-1" />
+                          {tErr(cleanupRefused[rule.id])}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 ml-3 shrink-0">
                       <ToggleSwitch label={t('settings.storage.enableRule', { folder: decodeImapUtf7(rule.folder) })}
@@ -484,19 +530,9 @@ export function StorageSettings({ accounts, onUpgrade }) {
                   {/* Account dropdown */}
                   <div>
                     <label className="text-xs text-mail-text-muted mb-1 block">{t('settings.storage.account')}</label>
-                    <select aria-label={t('settings.storage.account')}
-                      value={cleanupAccount}
-                      onChange={(e) => setCleanupAccount(e.target.value)}
-                      className="w-full px-3 py-2 text-sm bg-mail-surface border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent"
-                    >
-                      <option value="all">{t('settings.storage.allAccounts')}</option>
-                      {accounts
-                        .filter(a => !hiddenAccounts?.[a.id])
-                        .map(a => (
-                          <option key={a.id} value={a.email}>{pa(a.email, 'email')}</option>
-                        ))
-                      }
-                    </select>
+                    <EmailSelector testId="storage-cleanup-account" ariaLabel={t('settings.storage.account')}
+                      value={cleanupAccount} onChange={setCleanupAccount} sections={cleanupAccountRows}
+                      leading={[{ value: 'all', label: t('settings.storage.allAccounts') }]} />
                   </div>
 
                   {/* Folder dropdown */}
@@ -622,15 +658,15 @@ export function StorageSettings({ accounts, onUpgrade }) {
                       setCleanupRunning(true);
                       setCleanupResult(null);
                       try {
-                        // What the run did is read back off the stored last
-                        // run, which a scheduled run writes too - a line that
-                        // faded after five seconds could never report one.
-                        await runCleanupRules();
+                        // The daemon runs it; the line below is its last run,
+                        // which a daily run updates too. `cleanup-run` says
+                        // when it is over.
+                        const r = await runCleanupNow();
+                        if (!r?.started && !r?.running) setCleanupRunning(false);
                       } catch (e) {
-                        setCleanupResult(`Cleanup failed: ${e.message}`);
-                        setTimeout(() => setCleanupResult(null), 5000);
-                      } finally {
                         setCleanupRunning(false);
+                        setCleanupResult(tErr(e));
+                        setTimeout(() => setCleanupResult(null), 5000);
                       }
                     }}
                     disabled={cleanupRunning}
@@ -719,7 +755,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
           {t('settings.storage.emptiesVaultExplanation')}
         </p>
         <Button variant="dangerTint"
-          onClick={() => setShowClearConfirm(true)}
+          onClick={() => { setClearVaultError(false); setShowClearConfirm(true); }}
         >
           <Trash2 size={16} />
           {t('settings.storage.emptyVault')}
@@ -730,27 +766,42 @@ export function StorageSettings({ accounts, onUpgrade }) {
         isOpen={showClearConfirm}
         onClose={() => !clearing && setShowClearConfirm(false)}
         title={t('settings.storage.emptyVaultComputer')}
-        description="Every email in your vault, every account, and every setting is deleted from this computer. Mail still on the server can be downloaded again; anything the server no longer has has no other copy. This cannot be undone."
+        description={<>
+          {t('settings.storage.emptyVaultConfirmDescription')}
+          {clearVaultError && <span role="alert" className="block mt-3 text-mail-danger">
+            {t('settings.storage.emptyVaultFailed')}
+          </span>}
+        </>}
         confirmLabel="Empty the vault"
         destructive
         loading={clearing}
         onConfirm={async () => {
           setClearing(true);
+          setClearVaultError(false);
           try {
             const db = await import('../../services/db');
-            // Delete each account's Maildir and data
-            const accts = await db.getAccountsWithoutPasswords();
+            const accts = await db.listAccountsForRemoval();
+            if (!Array.isArray(accts) || accts.some(acct => typeof acct?.id !== 'string' || !acct.id)
+              || new Set(accts.map(acct => acct.id)).size !== accts.length) {
+              throw new Error('errors.accountsWriteFailed');
+            }
             for (const acct of accts) {
-              await db.deleteAccount(acct.id);
+              const result = await db.deleteAccount(acct.id);
+              if (result?.outcome !== 'complete' || result.accountId !== acct.id
+                || Object.keys(result).length !== 2) throw new Error('errors.accountRemovalIncomplete');
             }
           } catch (e) {
             console.error('Failed to clear Maildir data:', e);
+            setClearVaultError(true);
+            setClearing(false);
+            return;
           }
           try { localStorage.clear(); } catch { /* sandbox may block */ }
           window.location.reload();
         }}
       />
 
-    </SettingsPageLayout>
+    </StorageView>
+    </DesktopViewEnv>
   );
 }

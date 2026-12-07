@@ -1,0 +1,14 @@
+{
+  "2e01ec913b9b": "修复人们最常遇到的问题：Gmail 每日带宽上限、Linux 上拼写检查不显示下划线、服务器上新建的文件夹尚未出现，以及 Outlook.com 拒绝 IMAP。",
+  "e470dbab2c26": "MailVault 提示 Outlook 拒绝了 IMAP（“User is authenticated but not connected”）。怎么解决？",
+  "9b9d3ffe58a2": "MailVault 提示 Outlook 拒绝了 IMAP（“User is authenticated but not connected”）。怎么解决？",
+  "f54c065b2704": "<strong>这是什么意思。</strong>Outlook.com、Hotmail 和 Live.com 有一项网页设置：<strong>允许设备和应用使用 IMAP</strong>。如果它是关闭的，Microsoft 会接受你的登录和 MailVault 请求的 IMAP 权限，随后其 IMAP 服务器以这条消息拒绝连接：<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">User is authenticated but not connected.</code> 你的密码没有问题，MailVault 也工作正常：打开这项设置后立即就能解决。",
+  "bded621c0c56": "在 Outlook.com 中开启 IMAP：",
+  "d76ff6b82ba3": "用同一个 Microsoft 账户登录，打开<a href=\"https://outlook.live.com/mail/options/mail/forwarding\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Outlook 网页版 &rarr; 设置 &rarr; 邮件 &rarr; 转发和 IMAP</a>。",
+  "53601bb9ce80": "在 <strong>POP 和 IMAP</strong> 下，打开<strong>允许设备和应用使用 IMAP</strong>。",
+  "4c705cedaf5d": "点击<strong>保存</strong>。",
+  "62fe4412d7f4": "回到 MailVault，重新添加账户，或再次选择<strong>切换并重新登录</strong>。",
+  "b023d2483d75": "Outlook.com 设置中的 POP 和 IMAP 部分，允许设备和应用使用 IMAP 已打开",
+  "f56cf45aeaa1": "Outlook.com 中的这项设置，已打开。",
+  "01285074afa6": "<strong>更新（2026 年 11 月）：</strong>在我们 2026 年 11 月的测试中，个人 Outlook.com、Hotmail 和 Live.com 账户可以通过 MailVault 自己的 Microsoft 应用以 OAuth2 登录并使用 IMAP。唯一的要求是 Outlook.com 设置<strong>允许设备和应用使用 IMAP</strong>：如果它是关闭的，服务器会在登录成功后回复“User is authenticated but not connected”。MailVault 默认仍通过 Microsoft Graph 连接这些账户，你也可以改选 IMAP。参见<a href=\"/faq/troubleshooting.html#outlook-imap-not-connected\" class=\"text-primary-500 hover:text-primary-600 underline\">如何在 Outlook.com 中开启 IMAP</a>。"
+}

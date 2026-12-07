@@ -1,14 +1,20 @@
 import './e2eMotion';
 import { watchAppIcon } from './utils/appIcon';
 import React from 'react';
+import { useBackupScheduler } from './hooks/useBackupScheduler';
 import ReactDOM from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import { setLocale } from './i18n/index.js';
 import { useSettingsStore } from './stores/settingsStore';
+import './stores/settingsFollow';
+// Plugs the workflows into the mail store's actions; before any action can run.
+import './services/workflows/bindStoreActions';
 import { wireConnectivityEvents, installNetMock } from './stores/connectivityStore';
 import { watchTextAppearance } from './utils/appFont';
 import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
 import './styles/index.css';
+import './features/blitz';
+import { WindowCaption } from './components/WindowCaption';
 
 const isComposeWindow = new URLSearchParams(window.location.search).has('compose');
 const isOriginalWindow = new URLSearchParams(window.location.search).has('original');
@@ -36,7 +42,7 @@ watchQuitShortcut();
 
 // Apply the persisted language once the store has hydrated — and NOT before.
 //
-// Settings persist through Tauri (`src/stores/safeStorage.js`), so `getItem`
+// Settings persist through the daemon (`src/stores/safeStorage.js`), so `getItem`
 // returns a Promise and hydration finishes after this module runs. Reading the
 // language here would see the default `en`; worse, *publishing* it would call
 // `setState`, and persist writes that through to `safeStorage` immediately.
@@ -94,11 +100,13 @@ if (import.meta.env.VITE_E2E === '1') {
       return { status, error, progress: progress ? { loaded: progress.loaded, total: progress.total } : null };
     };
   });
-  // The scheduler itself, because "automatic backups are premium" is invisible
-  // from the DOM: a stored schedule looks identical whether or not the checker
-  // will ever act on it. The queue after a checkAndQueueDue() IS the assertion.
+  // Native scheduler controls/status only; no writable JavaScript engine.
   import('./services/backupScheduler').then(({ backupScheduler }) => {
-    window.__BACKUP_SCHEDULER__ = backupScheduler;
+    window.__BACKUP_SCHEDULER__ = Object.freeze({
+      status: () => backupScheduler.status(),
+      triggerManualBackup: id => backupScheduler.triggerManualBackup(id),
+      stopAll: () => backupScheduler.stopAll(),
+    });
   });
   // Below the stores: the two-process seam. `maildir_exists` and
   // `maildir_storage_stats` used to be answered by the daemon in a shape the
@@ -110,16 +118,16 @@ if (import.meta.env.VITE_E2E === '1') {
   // body phase runs, and a memory reading cannot say whose bytes those are:
   // the store's list, the pipeline's copy and the parse that produced both look
   // identical from outside the process. The held count IS the attribution.
-  import('./services/EmailPipelineManager').then(({ pipelineManager }) => {
-    window.__PIPELINES__ = () => [...pipelineManager.pipelines.entries()].map(([id, p]) => ({
-      id, phase: p._phase, queued: p._queue?.length ?? 0, held: p._lastLoadedEmails?.length ?? 0,
-      activeSlots: p._activeSlots ?? 0,
-    }));
+  import('./services/nativePipeline').then(({ snapshot, setNativeOnline, readNativeStatus }) => {
+    window.__PIPELINES__ = () => snapshot();
     // A spec that asserts "this screen sent no body fetch" watches every native
     // call, and background body caching sends exactly that call. Pausing it (the
-    // same pauseAll the app runs when it goes offline) is how such a window is
-    // attributed; `activeSlots` above says when the in-flight ones have landed.
-    window.__PIPELINE_CONTROL__ = { pauseAll: () => pipelineManager.pauseAll(), resumeAll: () => pipelineManager.resumeAll() };
+    // same offline report the app makes) is how such a window is attributed;
+    // `activeSlots` above says when the in-flight ones have landed.
+    window.__PIPELINE_CONTROL__ = {
+      pauseAll: () => setNativeOnline(false).then(() => readNativeStatus()).catch(() => null),
+      resumeAll: () => setNativeOnline(true).then(() => readNativeStatus()).catch(() => null),
+    };
   });
   Promise.all([import('./services/transport.js'), import('./services/db')])
     .then(([transport, db]) => {
@@ -141,6 +149,17 @@ if (import.meta.env.VITE_E2E === '1') {
 if (navigator.platform?.startsWith('Mac') || navigator.userAgent?.includes('Mac')) {
   document.documentElement.classList.add('platform-mac');
 }
+// Every app window draws into its title bar: on macOS the traffic lights float
+// over the page's top row (titleBarStyle Overlay), on Windows the app draws its
+// own caption strip (decorations:false). The main window puts them over the
+// sidebar; pop-outs (app_windows.rs) over their header, marked
+// data-window-titlebar. Linux keeps the native frame.
+const isTauriWindow = !!window.__TAURI_INTERNALS__;
+const isFramelessMain = isTauriWindow && !isAuxiliaryWindow;
+const isWindowsFrameless = isTauriWindow && navigator.userAgent?.includes('Windows');
+if (isTauriWindow) document.documentElement.classList.add('tauri-window');
+if (isFramelessMain) document.documentElement.classList.add('main-window');
+if (isWindowsFrameless) document.documentElement.classList.add('platform-win');
 
 // tauri.conf.json sets dragDropEnabled:false so Finder drops reach the page as HTML5
 // drag events — Tauri's native handler otherwise swallows them (tauri-runtime-wry
@@ -239,6 +258,7 @@ class ErrorBoundary extends React.Component {
 
 // Component that dismisses splash once mounted (proves React rendered)
 function SplashDismisser({ children }) {
+  useBackupScheduler({ main: !isAuxiliaryWindow });
   React.useEffect(() => {
     dismissSplash();
   }, []);
@@ -247,6 +267,8 @@ function SplashDismisser({ children }) {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    {/* Outside the error boundary: a crashed page must still be movable and closable. */}
+    {isWindowsFrameless && <WindowCaption />}
     <ErrorBoundary>
       {/* reducedMotion="user" makes every framer-motion animation in the app
           honour the OS "Reduce motion" setting — transforms and scales are

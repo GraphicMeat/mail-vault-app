@@ -1,5 +1,5 @@
 //! Encrypted account-transfer RPCs (`transfer.export`, `transfer.decrypt`,
-//! `transfer.apply_config`). The app never hands the daemon a user-chosen
+//! `transfer.apply_config`, and `transfer.phone_qr` for setting up the phone). The app never hands the daemon a user-chosen
 //! file path (Global constraints, architecture rule); only bytes cross this
 //! boundary, and only inside a password-derived AEAD envelope
 //! (`mailvault_core::transfer::crypto`).
@@ -10,11 +10,12 @@
 //! never on the async worker.
 use crate::credentials;
 use crate::handlers::common::{blocking, str_arg};
+use crate::handlers::people_write;
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use base64::Engine;
 use mailvault_core::app_db;
-use mailvault_core::transfer::{app_config, bundle, crypto};
+use mailvault_core::transfer::{app_config, bundle, crypto, phone};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -61,10 +62,17 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let include_app_config = params.get("includeAppConfig").and_then(Value::as_bool).unwrap_or(false);
             if include_app_config {
                 let app_dir = state.app_dir.clone();
-                let cfg = match blocking(move || app_db::with(&app_dir, |conn| app_config::snapshot(conn))).await {
+                let mut cfg = match blocking(move || app_db::with(&app_dir, |conn| app_config::snapshot(conn))).await {
                     Ok(Ok(cfg)) => cfg,
                     Ok(Err(e)) | Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e)),
                 };
+                // The people live in custody, not app.db: one vCard text, paged
+                // like the Contacts export so a big book never holds the lock long.
+                match people_write::export_text(state, None, |_, _| {}).await {
+                    Ok(text) => cfg.contacts = (!text.is_empty()).then_some(text),
+                    // an unavailable custody store must not fail the whole settings export
+                    Err(e) => tracing::warn!("transfer: contacts not exported: {e}"),
+                }
                 let cfg_json = match serde_json::to_value(cfg) {
                     Ok(v) => v,
                     Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e.to_string())),
@@ -126,6 +134,68 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             RpcResponse::success(id, bundle_val)
         }
 
+        // The accounts (with secrets) and the desktop's settings (`settings`,
+        // optional) sealed for the phone and shown as QR
+        // frames: `{frames: [svg], count, skipped: [{email, reason}]}`. No
+        // supported account is no frames, not an error.
+        "transfer.phone_qr" => {
+            let password = Zeroizing::new(req!(str_arg(&id, params, "password")));
+            if password.chars().count() < phone::MIN_PASSWORD_CHARS {
+                return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "E_TRANSFER_PASSWORD".to_string()));
+            }
+            let accounts = match params.get("accounts") {
+                Some(v) if v.is_array() => v.clone(),
+                _ => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing or invalid accounts".to_string())),
+            };
+            // The desktop's settings for the phone (optional: an older app sends none).
+            let settings = params.get("settings").filter(|v| v.is_object()).cloned();
+            let app_dir = state.app_dir.clone();
+            // argon2 and the QR rendering both stay off the async worker.
+            let built = blocking(move || -> Result<(Vec<String>, Vec<phone::Skipped>), String> {
+                // The tags, fields, views, Auto Tag rules and what of them fits (app.db); a store that cannot be read
+                // leaves that block out rather than failing the code.
+                let tags = match app_db::with(&app_dir, |conn| phone::tags::snapshot(conn, &accounts)) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        tracing::warn!("[transfer] phone code without tags: {e}");
+                        None
+                    }
+                };
+                let fields = match app_db::with(&app_dir, |conn| phone::fields::snapshot(conn, &accounts)) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        tracing::warn!("[transfer] phone code without fields: {e}");
+                        None
+                    }
+                };
+                let views = match app_db::with(&app_dir, |conn| phone::views::snapshot(conn, &accounts)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::warn!("[transfer] phone code without views: {e}");
+                        None
+                    }
+                };
+                let auto_tags = match app_db::with(&app_dir, phone::auto_tags::snapshot) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        tracing::warn!("[transfer] phone code without auto-tag rules: {e}");
+                        None
+                    }
+                };
+                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags };
+                let qr = phone::encode_phone_qr_with_blocks(&password, &accounts, settings.as_ref(), blocks).map_err(|e| e.to_string())?;
+                let svgs = qr.frames.iter().map(|f| phone::qr_svg(f)).collect::<Result<Vec<_>, _>>()?;
+                Ok((svgs, qr.skipped))
+            })
+            .await;
+            match built {
+                Ok(Ok((frames, skipped))) => {
+                    RpcResponse::success(id, serde_json::json!({ "count": frames.len(), "frames": frames, "skipped": skipped }))
+                }
+                Ok(Err(e)) | Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
+            }
+        }
+
         "transfer.apply_config" => {
             let cfg: app_config::AppConfig =
                 match serde_json::from_value(params.get("appConfig").cloned().unwrap_or_else(|| serde_json::json!({}))) {
@@ -144,9 +214,27 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             };
 
             let app_dir = state.app_dir.clone();
+            let contacts = cfg.contacts.clone();
             let report = match blocking(move || app_db::with(&app_dir, |conn| app_config::merge(conn, &cfg, &account_map))).await {
                 Ok(Ok(r)) => r,
                 Ok(Err(e)) | Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e)),
+            };
+
+            // The people go into custody, one undoable import, a chunk of cards
+            // per lock. Like the AI key below, a failure here must not read as
+            // "nothing merged": the app.db half already committed.
+            let contacts_error = match contacts {
+                Some(text) => match people_write::import_chunked(state, text).await {
+                    Ok(_) => {
+                        crate::people_snapshot::note_change();
+                        false
+                    }
+                    Err(e) => {
+                        tracing::warn!("transfer: contacts not imported: {e}");
+                        true
+                    }
+                },
+                None => false,
             };
 
             // The app.db merge above already committed. A keychain hiccup on
@@ -174,6 +262,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             };
             body.insert("aiKeyStored".to_string(), Value::Bool(ai_key_stored));
             body.insert("aiKeyError".to_string(), Value::Bool(ai_key_error));
+            body.insert("contactsError".to_string(), Value::Bool(contacts_error));
             RpcResponse::success(id, Value::Object(body))
         }
 
@@ -217,13 +306,14 @@ mod tests {
     #[tokio::test]
     async fn the_routes_are_reachable_through_the_servers_dispatch() {
         let s = st();
-        for method in ["transfer.export", "transfer.decrypt", "transfer.apply_config"] {
+        for method in ["transfer.export", "transfer.decrypt", "transfer.apply_config", "transfer.phone_qr"] {
             let params = match method {
                 "transfer.export" => json!({ "password": "correct horse battery", "bundle": sample_bundle(), "includeAppConfig": false }),
                 "transfer.decrypt" => json!({ "password": "correct horse battery", "data": "not-valid-base64!!" }),
+                "transfer.phone_qr" => json!({ "password": "short", "accounts": [] }),
                 _ => json!({ "appConfig": {}, "accountMap": {} }),
             };
-            let resp = crate::server::handle_request_for_test(&s, method, params).await;
+            let resp = crate::test_support::handle_request_for_test(&s, method, params).await;
             assert!(resp.result.is_some() || resp.error.is_some(), "{method} is not routed");
             // Unknown method is the one shape a wired-but-erroring route never
             // produces; that text is the registration-guard signal.
@@ -231,6 +321,75 @@ mod tests {
                 assert!(!err.message.contains("Unknown method"), "{method} is not routed: {err:?}");
             }
         }
+    }
+
+    fn phone_accounts() -> Value {
+        json!([
+            { "id": "a1", "email": "a@x.com", "authType": "password", "password": "pw", "imapHost": "imap.x.com", "imapPort": 993,
+              "smtpHost": "smtp.x.com", "smtpPort": 587 },
+            { "id": "a2", "email": "b@gmail.com", "authType": "oauth2", "oauth2Provider": "google", "oauth2RefreshToken": "rt",
+              "imapHost": "imap.gmail.com", "smtpHost": "smtp.gmail.com" },
+            { "id": "a3", "email": "c@x.com", "authType": "password", "password": "", "imapHost": "imap.x.com" }
+        ])
+    }
+
+    #[tokio::test]
+    async fn phone_qr_returns_svg_frames_and_names_the_skipped_accounts() {
+        let s = st();
+        let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts() })).await;
+        let out = resp.result.expect("phone_qr must succeed");
+        let frames = out["frames"].as_array().expect("frames");
+        assert!(!frames.is_empty());
+        assert_eq!(out["count"], json!(frames.len()));
+        for f in frames {
+            let svg = f.as_str().unwrap();
+            assert!(svg.contains("<svg"), "not an svg");
+            // ciphertext only: no secret, no address
+            assert!(!svg.contains("b@gmail.com") && !svg.contains("correct horse"));
+        }
+        assert_eq!(out["skipped"], json!([{ "email": "c@x.com", "reason": "no-secret" }]));
+    }
+
+    #[tokio::test]
+    async fn phone_qr_takes_the_desktop_settings_and_never_fails_on_them() {
+        let s = st();
+        let big = "x".repeat(200_000);
+        for settings in [
+            json!({ "theme": "dark", "sendDelay": 10, "templates": [{ "name": "t", "body": big }] }),
+            json!("not an object"),
+            json!(null),
+        ] {
+            let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts(), "settings": settings })).await;
+            let out = resp.result.expect("phone_qr must succeed with any settings");
+            assert!(out["count"].as_u64().unwrap() >= 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn phone_qr_refuses_a_password_under_twelve_characters() {
+        let s = st();
+        let resp = call(&s, "transfer.phone_qr", json!({ "password": "short-11-ch", "accounts": phone_accounts() })).await;
+        assert_eq!(resp.error.expect("must be refused").message, "E_TRANSFER_PASSWORD");
+    }
+
+    #[tokio::test]
+    async fn phone_qr_requires_an_accounts_array() {
+        let s = st();
+        for params in [json!({ "password": "correct horse battery" }), json!({ "password": "correct horse battery", "accounts": {} })] {
+            let resp = call(&s, "transfer.phone_qr", params).await;
+            let err = resp.error.expect("must be refused");
+            assert_eq!(err.code, ipc::INVALID_PARAMS);
+        }
+    }
+
+    #[tokio::test]
+    async fn phone_qr_with_nothing_to_send_returns_no_frames() {
+        let s = st();
+        let accounts = json!([{ "email": "c@x.com", "authType": "password", "password": "", "imapHost": "imap.x.com" }]);
+        let out = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": accounts })).await.result.unwrap();
+        assert_eq!(out["frames"], json!([]));
+        assert_eq!(out["count"], json!(0));
+        assert_eq!(out["skipped"][0]["reason"], json!("no-secret"));
     }
 
     #[tokio::test]
@@ -318,6 +477,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn export_still_succeeds_without_contacts_when_custody_is_unavailable() {
+        let _guard = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("MAILVAULT_TEST_AI_KEY", dir.path().join("ai_key"));
+
+        let s = st();
+        *mailvault_core::custody::lock(&s.custody.db) = None;
+        let exported = call(
+            &s,
+            "transfer.export",
+            json!({ "password": "correct horse battery", "bundle": sample_bundle(), "includeAppConfig": true }),
+        )
+        .await;
+        let data = exported.result.expect("export must succeed")["data"].as_str().unwrap().to_string();
+        let out = call(&s, "transfer.decrypt", json!({ "password": "correct horse battery", "data": data })).await.result.unwrap();
+        assert!(out["appConfig"].is_object(), "{out}");
+        assert!(out["appConfig"]["contacts"].is_null(), "{out}");
+
+        std::env::remove_var("MAILVAULT_TEST_AI_KEY");
+    }
+
+    #[tokio::test]
     async fn apply_config_stores_the_ai_key_only_when_the_target_has_none() {
         let _guard = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
@@ -333,6 +514,55 @@ mod tests {
         let resp2 = call(&s, "transfer.apply_config", json!({ "appConfig": {}, "accountMap": {}, "aiEndpointKey": "sk-other" })).await;
         assert_eq!(resp2.result.unwrap()["aiKeyStored"], false);
         assert_eq!(credentials::resolve_ai_endpoint_key_guarded().await.unwrap().as_deref(), Some("sk-imported"));
+
+        std::env::remove_var("MAILVAULT_TEST_AI_KEY");
+    }
+
+    /// The people live in custody.db, which app.db's snapshot/merge cannot
+    /// reach: they travel as one vCard text in `appConfig.contacts`.
+    #[tokio::test]
+    async fn contacts_travel_in_the_app_config_and_a_second_apply_adds_nothing() {
+        let _guard = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("MAILVAULT_TEST_AI_KEY", dir.path().join("ai_key"));
+        let rpc = |s: &Arc<DaemonState>, m: &'static str, p: Value| {
+            let s = Arc::clone(s);
+            async move { serde_json::to_value(crate::test_support::handle_request_for_test(&s, m, p).await).unwrap() }
+        };
+
+        let src = st();
+        let al = rpc(&src, "people.create", json!({ "displayName": "Al", "emails": ["a@x.io"], "notes": "met at the fair" })).await["result"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        rpc(&src, "people.update", json!({ "id": al, "patch": { "vip": true } })).await;
+        rpc(&src, "people.create", json!({ "displayName": "Bo", "emails": ["b@x.io"] })).await;
+
+        let exported = call(
+            &src,
+            "transfer.export",
+            json!({ "password": "correct horse battery", "bundle": sample_bundle(), "includeAppConfig": true }),
+        )
+        .await;
+        let data = exported.result.expect("export must succeed")["data"].as_str().unwrap().to_string();
+        let out = call(&src, "transfer.decrypt", json!({ "password": "correct horse battery", "data": data })).await.result.unwrap();
+        let cfg = out["appConfig"].clone();
+        let text = cfg["contacts"].as_str().expect("contacts carried").to_string();
+        assert!(text.contains("FN:Al") && text.contains("FN:Bo") && text.contains("NOTE:met at the fair"), "{text}");
+
+        let dst = st();
+        for round in 0..2 {
+            let resp = call(&dst, "transfer.apply_config", json!({ "appConfig": cfg.clone(), "accountMap": {} })).await;
+            assert_eq!(resp.result.expect("apply_config must succeed")["contactsError"], false, "round {round}");
+            let list = rpc(&dst, "people.list", json!({})).await;
+            assert_eq!(list["result"]["total"], 2, "round {round}: the second apply must add nothing");
+        }
+        let list = rpc(&dst, "people.list", json!({})).await;
+        let al = list["result"]["items"].as_array().unwrap().iter().find(|p| p["displayName"] == "Al").expect("Al came across").clone();
+        assert_eq!(al["vip"], true);
+        let card = rpc(&dst, "people.get", json!({ "id": al["id"] })).await;
+        assert_eq!(card["result"]["notes"], "met at the fair");
+        assert_eq!(card["result"]["emails"][0]["address"], "a@x.io");
 
         std::env::remove_var("MAILVAULT_TEST_AI_KEY");
     }

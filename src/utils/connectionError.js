@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { jmapErrorKey } from './jmapErrors.js';
 // Turns a backend connection failure into something a person can act on.
 //
 // The Rust side returns strings like "Connection test failed: AUTHENTICATIONFAILED
@@ -15,6 +16,16 @@ import { t } from '../i18n/index.js';
 // an IMAP refusal often carries both a status word and a socket error.
 
 const RULES = () => ([
+  // Before the password rule: the reply rides on "XOAUTH2 auth failed", yet
+  // the sign-in succeeded and Outlook.com only refuses the mailbox while
+  // "Let devices and apps use IMAP" is off. `outlookImap` asks the form for
+  // the steps.
+  {
+    match: (s) => s.includes('authenticated but not connected'),
+    problemKey: 'errors.conn.problem.outlookImapOff',
+    recoveryKey: 'errors.conn.recovery.turnOnOutlookImap',
+    flags: { outlookImap: true },
+  },
   {
     match: (s) => s.includes('authenticationfailed') || s.includes('invalid credentials')
       || s.includes('login failed') || (s.includes('auth') && s.includes('fail')),
@@ -82,6 +93,11 @@ const BY_CODE = {
     problemKey: 'errors.conn.problem.serverRejectedEmailAddressPassword',
     recoveryKey: 'errors.conn.recovery.checkBothTyposIfProvider',
   },
+  imap_disabled: {
+    problemKey: 'errors.conn.problem.outlookImapOff',
+    recoveryKey: 'errors.conn.recovery.turnOnOutlookImap',
+    flags: { outlookImap: true },
+  },
   throttled: {
     problemKey: 'errors.conn.problem.providerThrottling',
     recoveryKey: 'errors.conn.recovery.waitCloseOtherMailApps',
@@ -136,11 +152,20 @@ export function connectionFailureStatus(code, account) {
 export function describeConnectionError(err) {
   const raw = (typeof err === 'string' ? err : err?.message || String(err ?? '')).trim();
 
+  // A JMAP account's failure (jmapErrors.js JMAP_BY_CODE), by its code or the
+  // code its message starts with. Before RULES: "E_JMAP_AUTH: authentication
+  // failed" would read as the IMAP app-password problem there.
+  // A server fault (E_JMAP_PROTOCOL: a URL that is not a JMAP session, say) is
+  // left to the generic rules below: in this form "check the settings above"
+  // is the useful advice, and the raw text stays as the detail.
+  const jmapKey = jmapErrorKey(err?.errorCode) || jmapErrorKey(raw);
+  if (jmapKey && jmapKey !== 'errors.jmapServerFault') return { message: t(jmapKey), detail: raw || null };
+
   const byCode = BY_CODE[err?.errorCode];
   if (byCode) {
     const rule = err.errorCode === 'blocked_or_timeout' && !err.host ? BLOCKED_NO_HOST : byCode;
     const vars = { host: err.host, port: err.port };
-    return { message: `${t(rule.problemKey, vars)} ${t(rule.recoveryKey, vars)}`, detail: raw || null };
+    return { message: `${t(rule.problemKey, vars)} ${t(rule.recoveryKey, vars)}`, detail: raw || null, ...rule.flags };
   }
 
   if (!raw) {
@@ -150,7 +175,7 @@ export function describeConnectionError(err) {
   const lower = raw.toLowerCase();
   const rule = RULES().find(r => r.match(lower));
   if (rule) {
-    return { message: `${t(rule.problemKey)} ${t(rule.recoveryKey)}`, detail: raw };
+    return { message: `${t(rule.problemKey)} ${t(rule.recoveryKey)}`, detail: raw, ...rule.flags };
   }
 
   // Nothing matched. Still lead with what the user can do, and keep the raw

@@ -134,6 +134,165 @@ pub fn find_listed_by_uid(cur_dir: &Path, uid: u32, listed: &Path) -> Option<Pat
     }
 }
 
+/// `<mirror_root>/<email>/<mailbox>/cur`: the external backup mirror's
+/// message directory for one mailbox, the one builder for mirror paths. The
+/// mirror keys a folder by the account's email and the mailbox's own name
+/// (no `vault_dir_name`), and stays Maildir `.eml` whatever the vault's format.
+pub fn mirror_cur(mirror_root: &Path, email: &str, mailbox: &str) -> Result<PathBuf, String> {
+    if !mirror_component_safe(email)
+        || !mirror_safe(mailbox)
+        || !mailbox.split(['/', '\\']).all(mirror_component_safe)
+    {
+        return Err("errors.backupUnsafePath".to_string());
+    }
+    Ok(mirror_cur_in(&mirror_root.join(email).join(mailbox)))
+}
+
+/// Whether a mailbox avoids traversal on either separator. Kept compatible
+/// with folder operations; mirror_cur also validates each target component.
+pub fn mirror_safe(mailbox: &str) -> bool {
+    let b = mailbox.as_bytes();
+    if b.is_empty() || mailbox.contains('\0') || b[0] == b'/' || b[0] == b'\\' {
+        return false;
+    }
+    if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        return false;
+    }
+    mailbox.split(['/', '\\']).all(|step| !step.is_empty() && step != "." && step != "..")
+}
+
+fn mirror_component_safe(component: &str) -> bool {
+    let b = component.as_bytes();
+    if component.is_empty()
+        || component == "."
+        || component == ".."
+        || component.contains(['/', '\\', '\0'])
+        || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+    {
+        return false;
+    }
+    // On Unix these are literal names with no path-redirection semantics.
+    // Win32 aliases and alternate streams must be refused before Windows IO.
+    if !cfg!(windows) {
+        return true;
+    }
+    if component.ends_with(['.', ' '])
+        || component.chars().any(|c| c < ' ' || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return false;
+    }
+    let stem = component.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        && !["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|digit| matches!(digit, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        })
+}
+
+/// The message directory of the mirror's mailbox directory
+/// `mirror_mailbox_dir` (`<mirror_root>/<email>/<mailbox>`), for a caller that
+/// already holds that directory.
+pub fn mirror_cur_in(mirror_mailbox_dir: &Path) -> PathBuf {
+    mirror_mailbox_dir.join("cur")
+}
+
+/// The Maildir flag letter a flag names (`archived` or `a` → `A`, `draft` →
+/// `D`, `flagged` → `F`, `replied` → `R`, `seen` → `S`, `trashed` → `T`, any
+/// case), `None` for a flag no letter carries (`\Seen`, a keyword). The one
+/// word-to-letter mapping: `build_maildir_filename` and
+/// `message_store::flag_letters` both use it.
+pub(crate) fn flag_letter(flag: &str) -> Option<char> {
+    match flag.to_lowercase().as_str() {
+        "archived" | "a" => Some('A'),
+        "draft" | "d" => Some('D'),
+        "flagged" | "f" => Some('F'),
+        "replied" | "r" => Some('R'),
+        "seen" | "s" => Some('S'),
+        "trashed" | "t" => Some('T'),
+        _ => None,
+    }
+}
+
+/// Build a vault filename from UID and flags: `{uid}:2,{letters}.eml` (`;2,`
+/// on Windows, see `maildir::INFO_SEP`), letters sorted and deduped (A D F R S T).
+pub fn build_maildir_filename(uid: u32, flags: &[String]) -> String {
+    let mut flag_chars: Vec<char> = flags.iter().filter_map(|f| flag_letter(f)).collect();
+    flag_chars.sort();
+    flag_chars.dedup();
+    let flag_str: String = flag_chars.into_iter().collect();
+    format!("{}{}{}.eml", uid, crate::maildir::INFO_PREFIX, flag_str)
+}
+
+/// The flags a vault file name carries, as the Maildir words AND as the IMAP
+/// names — `seen` and `\Seen` both, for a file named `12:2,AS.eml`.
+///
+/// Every row in the app asks `flags.includes('\Seen')`; a row built from its
+/// .eml used to get the words alone and render unread whatever the file said.
+/// The words stay, because `build_maildir_filename` and the archived checks
+/// read them; the names are what the rest of the app reads.
+pub fn parse_flags_from_filename(filename: &str) -> Vec<String> {
+    let Some(flags_part) = crate::maildir::info_flags(filename) else { return Vec::new() };
+    let mut flags = Vec::new();
+    for c in flags_part.chars() {
+        match c {
+            'A' => flags.push("archived".to_string()),
+            'D' => flags.push("draft".to_string()),
+            'F' => flags.push("flagged".to_string()),
+            'R' => flags.push("replied".to_string()),
+            'S' => flags.push("seen".to_string()),
+            'T' => flags.push("trashed".to_string()),
+            _ => {}
+        }
+    }
+    for (word, name) in [("seen", "\\Seen"), ("flagged", "\\Flagged"), ("replied", "\\Answered")] {
+        if flags.iter().any(|f| f == word) {
+            flags.push(name.to_string());
+        }
+    }
+    flags
+}
+
+/// The mirror's file name for `uid` under `flags`: the vault's Maildir name
+/// (`<uid>:2,<FLAGS>.eml`), so the flags survive a restore from the mirror.
+/// The mirror stays Maildir `.eml` whatever the vault's format.
+pub fn mirror_filename(uid: u32, flags: &[String]) -> String {
+    build_maildir_filename(uid, flags)
+}
+
+/// The flags a mirror file's name holds, read as a vault name's
+/// (`<uid>:2,<FLAGS>[.eml]`; a legacy `<uid>.eml` holds none).
+pub fn mirror_flags(name: &str) -> Vec<String> {
+    parse_flags_from_filename(name)
+}
+
+/// Every entry of the mirror folder `dir` whose name carries a uid by the
+/// mirror's rule (`mirror_filename_uid`), as `(uid, name, path)` in `read_dir`
+/// order, directories included. A folder that will not list holds none.
+pub fn mirror_files(dir: &Path) -> Vec<(u32, String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            mirror_filename_uid(&name).map(|uid| (uid, name, entry.path()))
+        })
+        .collect()
+}
+
+/// A complete external-mirror inventory, preserving the names, paths and
+/// duplicate uids returned by `read_dir`, including directory entries.
+/// Opening or iterating the directory must succeed before any entries return.
+pub fn try_mirror_files(dir: &Path) -> std::io::Result<Vec<(u32, String, PathBuf)>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(uid) = mirror_filename_uid(&name) {
+            files.push((uid, name, entry.path()));
+        }
+    }
+    Ok(files)
+}
+
 /// The uid a message filename carries by the external mirror's rule: the text
 /// before the first `:`, `;`, `.` or `_`. The mirror has held
 /// `<uid>:2,<flags>[.eml]` (`;`-spelled on Windows, same as every other vault
@@ -345,6 +504,9 @@ use std::io::Read;
 
 pub const GENERATION_FILE: &str = ".uidvalidity";
 pub const ORPHAN_DIR: &str = "orphaned";
+/// The folder beside `cur` that holds OpenPGP messages' decrypted copies
+/// (written by `crate::pgp`).
+pub const DECRYPTED_DIR: &str = ".decrypted";
 
 /// Two-phase rename marker. A rebind can target a uid that an as-yet-unvisited
 /// file still occupies, so every rebind lands on `{final}.regen` first and the
@@ -368,6 +530,9 @@ pub struct GenerationRepair {
     pub errors: u32,
     /// The generation now recorded for this mailbox.
     pub generation: u32,
+    /// JMAP records turned back into Maildir files before the repair
+    /// (`message_store::repair_generation`): the repair works on names.
+    pub demoted: u32,
 }
 
 /// Strip the angle brackets and surrounding space so both sides of the join
@@ -376,6 +541,20 @@ pub struct GenerationRepair {
 /// this.
 pub fn normalize_message_id(raw: &str) -> String {
     raw.trim().trim_start_matches('<').trim_end_matches('>').trim().to_string()
+}
+
+/// Whether two Message-IDs can name the same message: unless BOTH sides carry
+/// an id (after [`normalize_message_id`]; a blank one is none) and the two
+/// differ, they can. Uids restart after a UIDVALIDITY change, so a uid alone can
+/// name another message, but a side with no id proves nothing against the
+/// other. Case is kept: this is the strict rule, not the folded one of
+/// `fetch_mode::same_message`.
+pub fn same_message_ids(ours: Option<&str>, other: Option<&str>) -> bool {
+    let norm = |id: Option<&str>| id.map(normalize_message_id).filter(|id| !id.is_empty());
+    match (norm(ours), norm(other)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
 }
 
 /// Which of `uids` the vault holds, split three ways: verified, missing,
@@ -550,6 +729,19 @@ pub fn read_message_id(path: &Path) -> Option<String> {
 /// `read_message_id` of a message already in memory (a server fetch).
 pub fn message_id_in(raw: &[u8]) -> Option<String> {
     message_id_of(&header_value(&String::from_utf8_lossy(header_section(raw)), "message-id:")?)
+}
+
+/// `message_id_in`, bracketed: the one form a migration or a folder move
+/// compares Message-IDs in, whichever side listed them.
+pub fn message_id_key(raw: &[u8]) -> Option<String> {
+    message_id_in(raw).map(|id| format!("<{id}>"))
+}
+
+/// A Message-ID header value as a server hands it out (Graph's
+/// `internetMessageId`, a JMAP `messageId`, a fetched header line), in
+/// `message_id_key`'s form.
+pub fn message_id_value_key(value: &str) -> Option<String> {
+    message_id_of(value).map(|id| format!("<{id}>"))
 }
 
 /// A header date as epoch seconds: RFC 2822 (`Date:`), else RFC 3339 (an
@@ -739,8 +931,10 @@ pub fn set_aside_copy(mailbox_dir: &Path, name: &str, raw: &[u8]) -> Result<Path
 ///   keeping it would answer "uid N is archived" about the wrong mail.
 ///
 /// No-ops when the recorded generation already matches, so this is cheap to
-/// call on every mailbox load.
-pub fn repair_generation(
+/// call on every mailbox load. Works on Maildir files only: a mailbox that may
+/// hold JMAP records goes through `message_store::repair_generation`, the
+/// only way in from outside the crate.
+pub(crate) fn repair_generation(
     mailbox_dir: &Path,
     current_uid_validity: u32,
     id_to_uid: &HashMap<String, u32>,
@@ -960,7 +1154,7 @@ pub fn purge_orphans(mailbox_dir: &Path) -> Result<u64, String> {
     // Their decrypted OpenPGP copies go with them (plaintext must not outlive
     // the message). A live message reusing the uid just decrypts again.
     for uid in fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|e| vault_filename_uid(&e.file_name().to_string_lossy())) {
-        let _ = fs::remove_file(mailbox_dir.join(crate::pgp::DECRYPTED_DIR).join(format!("{uid}.eml")));
+        let _ = fs::remove_file(mailbox_dir.join(DECRYPTED_DIR).join(format!("{uid}.eml")));
     }
     fs::remove_dir_all(&dir).map_err(|e| format!("Failed to remove {:?}: {}", dir, e))?;
     info!("purge_orphans: removed {} files from {:?}", removed, dir);
@@ -970,6 +1164,86 @@ pub fn purge_orphans(mailbox_dir: &Path) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rule of the reconcile join and the body tracker backfill, which
+    /// each carried a copy: bare ids compare case-sensitively, and a side with
+    /// no id (absent or blank) proves nothing, so it is let through.
+    #[test]
+    fn same_message_ids_lets_a_missing_id_through_and_compares_the_bare_ids() {
+        assert!(same_message_ids(Some("<a@x>"), Some("a@x")), "brackets are not part of the id");
+        assert!(same_message_ids(Some(" <a@x> "), Some("<a@x>")), "space is not part of the id");
+        assert!(same_message_ids(Some("<<a@x>>"), Some("a@x")), "a run of brackets is stripped");
+        assert!(!same_message_ids(Some("<a@x>"), Some("<b@x>")), "two ids that differ are two messages");
+        assert!(!same_message_ids(Some("<A@x>"), Some("<a@x>")), "the compare is case-sensitive");
+        assert!(same_message_ids(None, Some("<a@x>")), "no id on our side");
+        assert!(same_message_ids(Some("<a@x>"), None), "no id on the other side");
+        assert!(same_message_ids(None, None));
+        assert!(same_message_ids(Some("<>"), Some("<b@x>")), "an empty id is no id");
+        assert!(same_message_ids(Some("  "), Some("<b@x>")), "a blank id is no id");
+        assert!(same_message_ids(Some("<a@x>"), Some("")));
+    }
+
+    #[test]
+    fn normalize_message_id_unfolds_and_brackets() {
+        let head = b"Subject: s\r\nMessage-ID:\r\n <abc@x.test>\r\nDate: d\r\n\r\nMessage-ID: <body@x>\r\n";
+        assert_eq!(message_id_key(head).as_deref(), Some("<abc@x.test>"), "folded value joined");
+        assert_eq!(message_id_key(b"message-id:  < spaced@x >\r\n\r\n").as_deref(), Some("<spaced@x>"));
+        assert_eq!(message_id_key(b"Subject: none\r\n\r\n"), None);
+        assert_eq!(message_id_value_key("bare@x").as_deref(), Some("<bare@x>"));
+        assert_eq!(message_id_value_key(" <b@x> ").as_deref(), Some("<b@x>"));
+        assert_eq!(message_id_value_key("<a@x> (comment)").as_deref(), Some("<a@x>"));
+        assert_eq!(message_id_value_key("<>"), None);
+        assert_eq!(message_id_value_key("  "), None);
+    }
+
+    #[test]
+    fn mirror_builder_preserves_safe_layouts() {
+        let root = Path::new("mirror-root");
+        for mailbox in ["INBOX", "Work/Clients", "Darbas/客户", "a..b", ".Archive", "Reports (2025)", "a\\b"] {
+            assert!(mirror_safe(mailbox));
+            assert_eq!(mirror_cur(root, "me+tag@exämple.test", mailbox).unwrap(), root.join("me+tag@exämple.test").join(mailbox).join("cur"));
+        }
+    }
+
+    #[test]
+    fn mirror_safe_keeps_folder_operation_compatibility() {
+        for name in ["INBOX", "Projects/Alpha", "Kunden &ANw-", "a..b", "...", "R&D", "Work: 2024", "a\\b"] {
+            assert!(mirror_safe(name));
+        }
+    }
+
+    #[test]
+    fn mirror_builder_rejects_unsafe_names_on_every_platform() {
+        let root = Path::new("mirror-root");
+        for name in [
+            "", ".", "..", "../outside", "..\\outside", "x/../outside", "/outside", "\\outside",
+            "C:\\outside", "C:outside", "x/C:outside", "x/C:/outside", "x\\C:outside", "//host/share", "\\\\host\\share",
+            "a//b", "a/", "a/./b", "x\\..\\outside", "nul\0byte",
+        ] {
+            assert_eq!(mirror_cur(root, "me@x.test", name), Err("errors.backupUnsafePath".to_string()));
+            assert_eq!(mirror_cur(root, name, "INBOX"), Err("errors.backupUnsafePath".to_string()));
+        }
+        for email in ["a/b", "a\\b", "Work/Clients"] {
+            assert!(mirror_cur(root, email, "INBOX").is_err(), "email is exactly one component");
+        }
+    }
+
+    #[test]
+    fn mirror_builder_respects_platform_alias_rules_without_normalizing() {
+        let root = Path::new("mirror-root");
+        for name in [
+            "...", "Work: 2024", "name.", "name ", ".. ", "x/.. /outside", "x/CON", "con.txt", "CON .txt",
+            "AUX", "prn.eml", "NUL", "COM1", "lpt9.txt", "COM¹", "LPT².eml", "CONIN$", "CONOUT$",
+            "stream:name", "x/one:stream", "ab?b", "ab*b", "ab|b", "ab<b", "ab>b", "ab\"b", "ab\nb",
+        ] {
+            let result = mirror_cur(root, "me@x.test", name);
+            if cfg!(windows) {
+                assert_eq!(result, Err("errors.backupUnsafePath".to_string()), "{name:?}");
+            } else {
+                assert_eq!(result.unwrap(), root.join("me@x.test").join(name).join("cur"));
+            }
+        }
+    }
 
     /// `dateparse` answers `Ok(0)` for text with no year: that is unknown, not 1970.
     #[test]

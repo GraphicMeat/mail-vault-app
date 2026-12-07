@@ -14,8 +14,6 @@ pub const MAX_LIMIT: usize = 2000;
 pub struct MatchPlan {
     /// FTS string for the whole query, when ≥3 chars.
     pub whole: Option<String>,
-    /// `"t1" AND "t2"` over the long (≥3 chars) terms.
-    pub all_long: Option<String>,
     /// FTS strings for `msg_cjk`, one per CJK-short term.
     pub cjk: Vec<String>,
     /// Lowercase query when every term is Latin-short.
@@ -24,16 +22,28 @@ pub struct MatchPlan {
     pub needles: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SearchRequest {
     pub account_id: String,
+    /// Several accounts in one statement, in place of `account_id` when not
+    /// empty. Every FTS probe is uncorrelated and runs over the whole index,
+    /// so one statement per account paid for the same match once per account.
+    /// Daemon-side only: never read off an RPC's params.
+    #[serde(skip)]
+    pub account_ids: Vec<String>,
     pub query: String,
     /// Server paths; sanitized here.
     pub mailboxes: Option<Vec<String>>,
     /// Server paths to leave out, whatever else matched — how a view says
     /// "not Trash, not Spam". Applied after `mailboxes`.
     pub mailboxes_excluded: Vec<String>,
+    /// `(account, server path)`: folders whose mail counts only when it was
+    /// downloaded. A header-only row there (`reconcile::add_listed_rows`) is
+    /// left out. How a view keeps mail just deleted from coming back out of
+    /// Trash. Daemon-side only: never read off an RPC's params.
+    #[serde(skip)]
+    pub header_only_excluded: Vec<(String, String)>,
     pub sender: Option<String>,
     /// Unix seconds, inclusive.
     pub date_from: Option<i64>,
@@ -54,6 +64,17 @@ pub struct SearchRequest {
     /// Drop a message sent by any of these. "Needs reply" excludes your own
     /// sent mail this way.
     pub from_none: Vec<String>,
+    /// Keep a message only if its sender is one of these: a whole address
+    /// (`billing@acme.test`) or a domain (`acme.test`, taking its subdomains).
+    /// Exact, never a substring: `n@x.test` is not `ann@x.test`.
+    pub from_any: Vec<String>,
+    /// Drop a message from any of these senders, matched like `from_any`.
+    pub from_not: Vec<String>,
+    /// Drop a message sent to any of these whole addresses (To, Cc, Bcc).
+    /// Exact, never a substring.
+    pub to_not: Vec<String>,
+    /// Drop these messages, by `msg_key`: the ones a person said do not belong.
+    pub exclude_keys: Vec<String>,
     /// Drop a message that holds any of these words or phrases anywhere the
     /// query itself would look: the search box's `-term`.
     /// ponytail: a message whose body is not indexed yet can only be excluded
@@ -64,7 +85,7 @@ pub struct SearchRequest {
     /// from `app.db`, the rows from here. `Some(empty)` matches nothing, which
     /// is what a tag nobody has used means.
     pub msg_keys: Option<Vec<String>>,
-    /// Default 500, max 2000.
+    /// Default 500, max 2000. `Some(0)` counts and reads no page.
     pub limit: Option<usize>,
     /// Hits to skip, for a caller that walks past the cap one page at a time.
     pub offset: usize,
@@ -77,8 +98,11 @@ pub const MSG_KEY_SQL: &str =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchHit {
+    pub account_id: String,
     pub vault_dir: String,
     pub uid: u32,
+    /// The name the row's flags read off (`message_store::flags_name` of
+    /// `messages.filename` and `messages.flags`): a JMAP record's name holds none.
     pub filename: String,
     /// The Message-ID indexed for this uid, rechecked by the reader when opened.
     pub message_id: Option<String>,
@@ -95,6 +119,52 @@ pub struct SearchHit {
     /// Internal merge keys preserving SQLite's existing newest-first order across mailbox batches.
     pub date_utc: i64,
     pub row_id: i64,
+    /// The read state the header cache holds for this message, when the caller
+    /// looked it up (`None` here: the index knows only the file name's). A
+    /// result row shows it ahead of the name's.
+    pub seen: Option<bool>,
+}
+
+/// One message's read state as the header cache (the server's) holds it, for
+/// `install_header_seen`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderSeen {
+    pub account_id: String,
+    pub vault_dir: String,
+    pub uid: u32,
+    pub seen: bool,
+    /// The header's normalized Message-ID (`custody::cache::message_id_key`). A
+    /// uid alone can name another message after a UIDVALIDITY reissue: the state
+    /// applies to a vault message only when the two Message-IDs do not differ
+    /// (a side with none cannot contradict the other).
+    pub message_id: Option<String>,
+}
+
+const HEADER_SEEN_TABLE: &str = "CREATE TEMP TABLE IF NOT EXISTS header_seen \
+    (account_id TEXT NOT NULL, vault_dir TEXT NOT NULL, uid INTEGER NOT NULL, seen INTEGER NOT NULL, message_id TEXT, \
+     PRIMARY KEY (account_id, vault_dir, uid)) WITHOUT ROWID";
+
+/// Replaces the read states the `unread` filter takes ahead of a file name's.
+/// The index's `flags` come off the vault file's name, which a flag change the
+/// server reports (read on another device) never renames; the header cache is
+/// kept current by sync. A temp table, like `view_keys`: per connection, so it
+/// holds until the next call, and the cache's rows outnumber a statement's
+/// parameters. A message it names nothing for keeps its file's flags.
+pub fn install_header_seen(conn: &rusqlite::Connection, rows: &[HeaderSeen]) -> Result<(), String> {
+    conn.execute_batch(&format!("{HEADER_SEEN_TABLE}; DELETE FROM temp.header_seen;")).map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    {
+        let mut insert = tx
+            .prepare_cached("INSERT OR REPLACE INTO temp.header_seen(account_id, vault_dir, uid, seen, message_id) VALUES (?1, ?2, ?3, ?4, ?5)")
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            insert.execute(rusqlite::params![row.account_id, row.vault_dir, row.uid, row.seen, row.message_id]).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Default)]
@@ -124,6 +194,7 @@ pub struct NoteCandidate {
     pub vault_dir: String,
     pub uid: u32,
     /// The vault file name, flags and all — `starred` reads `\Flagged` off it.
+    /// A JMAP record's is `message_store::flags_name` of its row.
     pub filename: String,
     /// `messages.message_id`, when the index has it (dedupe key for I2).
     pub message_id: Option<String>,
@@ -152,7 +223,7 @@ pub fn notes_to_self_candidates(
     }
     let marks = own.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!(
-        "SELECT id, account_id, vault_dir, uid, filename, message_id, from_addr_lc, to_lc, row_json, snippet, date_utc \
+        "SELECT id, account_id, vault_dir, uid, filename, message_id, from_addr_lc, to_lc, row_json, snippet, date_utc, flags \
          FROM messages WHERE from_addr_lc IN ({marks}) AND to_lc != '' ORDER BY date_utc DESC"
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -170,7 +241,10 @@ pub fn notes_to_self_candidates(
             account_id: row.get(1).map_err(|e| e.to_string())?,
             vault_dir: row.get(2).map_err(|e| e.to_string())?,
             uid: row.get(3).map_err(|e| e.to_string())?,
-            filename: row.get(4).map_err(|e| e.to_string())?,
+            filename: crate::message_store::flags_name(
+                &row.get::<_, String>(4).map_err(|e| e.to_string())?,
+                &row.get::<_, String>(11).map_err(|e| e.to_string())?,
+            ),
             message_id: row.get(5).map_err(|e| e.to_string())?,
             from_addr_lc: row.get(6).map_err(|e| e.to_string())?,
             to_lc: row.get(7).map_err(|e| e.to_string())?,
@@ -217,13 +291,6 @@ pub fn plan_query(query: &str) -> MatchPlan {
     }
     if q.chars().count() >= 3 {
         plan.whole = Some(fts_string(&q));
-    }
-    if !long.is_empty() {
-        let all_long = long.iter().map(|t| fts_string(t)).collect::<Vec<_>>().join(" AND ");
-        // One long word is the whole query: the same MATCH twice buys nothing.
-        if plan.whole.as_ref() != Some(&all_long) {
-            plan.all_long = Some(all_long);
-        }
     }
     plan.cjk = cjk_short.iter().map(|t| fts_string(&cjk_units(t))).collect();
     plan.needles =
@@ -294,6 +361,56 @@ fn word_clause(word: &str, args: &mut Vec<Value>) -> String {
     format!("({headers} OR m.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?) OR {FILENAME_SQL})")
 }
 
+/// `%`, `_` and `\` in a LIKE operand, taken literally.
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+/// "The sender is one of these", exact. A name with an `@` is a whole address;
+/// one without is a domain and takes its subdomains (`billing.acme.test` is
+/// `acme.test`, `cme.test` is not). A substring of either never matches, which
+/// is what keeps `n@x.test` from finding `ann@x.test`. None when no name is
+/// left once blanks and a leading `@` are gone.
+fn sender_clause(names: &[String], args: &mut Vec<Value>) -> Option<String> {
+    let mut branches: Vec<&str> = Vec::new();
+    for name in names {
+        let name = name.trim().trim_start_matches('@').to_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        if name.contains('@') {
+            branches.push("m.from_addr_lc = ?");
+            args.push(Value::Text(name));
+        } else {
+            branches.push("(m.from_addr_lc LIKE ? ESCAPE '\\' OR m.from_addr_lc LIKE ? ESCAPE '\\')");
+            args.push(Value::Text(format!("%@{}", like_escape(&name))));
+            args.push(Value::Text(format!("%.{}", like_escape(&name))));
+        }
+    }
+    (!branches.is_empty()).then(|| format!("({})", branches.join(" OR ")))
+}
+
+/// The messages sent to any of `names`, whole addresses only. Receivers are
+/// stored one per line, `name <address>` or the bare address, so with the
+/// brackets read as line ends an address is a whole line. A row indexed before
+/// `to_lc` existed has them in `addrs_lc`, after the sender's own line.
+fn recipient_clause(names: &[String], args: &mut Vec<Value>) -> Option<String> {
+    let mut branches: Vec<&str> = Vec::new();
+    for name in names {
+        let name = name.trim().to_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        branches.push(
+            "instr(char(10) || replace(replace(CASE WHEN m.to_lc <> '' THEN m.to_lc \
+             ELSE substr(m.addrs_lc || char(10), instr(m.addrs_lc || char(10), char(10))) END, \
+             '<', char(10)), '>', char(10)) || char(10), ?) > 0",
+        );
+        args.push(Value::Text(format!("\n{name}\n")));
+    }
+    (!branches.is_empty()).then(|| format!("({})", branches.join(" OR ")))
+}
+
 fn like_pattern(s: &str) -> String {
     format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
 }
@@ -331,7 +448,10 @@ fn column_match_sql(queries: &[(&'static str, String)]) -> String {
         .join(" OR ")
 }
 
-pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<SearchPage, String> {
+/// The WHERE clause (over `messages m`), its bound values in order, and the
+/// match plan the page's snippet and column probes read. Every reader of a
+/// request goes through here, so a filter means the same thing in each.
+fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(String, Vec<Value>, MatchPlan), String> {
     let groups = boolean_groups(&req.query);
     let plan = match &groups {
         // Every word is a needle, so a hit's snippet and body/attachment
@@ -351,8 +471,14 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
         None => plan_query(&req.query),
     };
     // `clauses` and `args` grow together: every `?` is pushed with its value.
-    let mut clauses: Vec<String> = vec!["m.account_id = ?".into()];
-    let mut args: Vec<Value> = vec![Value::Text(req.account_id.clone())];
+    let (mut clauses, mut args): (Vec<String>, Vec<Value>) = if req.account_ids.is_empty() {
+        (vec!["m.account_id = ?".into()], vec![Value::Text(req.account_id.clone())])
+    } else {
+        (
+            vec![format!("m.account_id IN ({})", vec!["?"; req.account_ids.len()].join(","))],
+            req.account_ids.iter().cloned().map(Value::Text).collect(),
+        )
+    };
 
     if let Some(groups) = &groups {
         // Only operators and no words is no text filter at all.
@@ -373,26 +499,22 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
         for _ in 0..4 {
             args.push(Value::Text(like_pattern(like)));
         }
-    } else if plan.whole.is_some() || plan.all_long.is_some() || !plan.cjk.is_empty() {
+    } else if plan.whole.is_some() || !plan.cjk.is_empty() {
         let mut branches: Vec<String> = Vec::new();
         if let Some(w) = &plan.whole {
             branches.push("m.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?)".into());
             args.push(Value::Text(w.clone()));
         }
-        let mut all: Vec<String> = Vec::new();
-        if let Some(l) = &plan.all_long {
-            all.push("m.id IN (SELECT rowid FROM msg_fts WHERE msg_fts MATCH ?)".into());
-            args.push(Value::Text(l.clone()));
-        }
-        for c in &plan.cjk {
-            all.push("m.id IN (SELECT rowid FROM msg_cjk WHERE msg_cjk MATCH ?)".into());
-            args.push(Value::Text(c.clone()));
-        }
-        if !all.is_empty() {
+        // A query too short for a trigram is a lone CJK word; a longer one is
+        // read as typed, as one phrase.
+        if plan.whole.is_none() {
+            let all: Vec<String> = plan.cjk.iter().map(|_| "m.id IN (SELECT rowid FROM msg_cjk WHERE msg_cjk MATCH ?)".to_string()).collect();
             branches.push(format!("({})", all.join(" AND ")));
+            args.extend(plan.cjk.iter().cloned().map(Value::Text));
         }
-        // The same words in an attachment's file name: the whole query, or
-        // every word of it.
+        // The same words in an attachment's file name, where a separator is
+        // not a space (`invoice 4471` is `Invoice-4471.pdf`): the whole query,
+        // or every word of it.
         branches.push(FILENAME_SQL.into());
         args.push(Value::Text(like_pattern(&plan.needles[0])));
         let words: Vec<&String> = plan.needles.iter().skip(1).filter(|n| **n != plan.needles[0]).collect();
@@ -410,6 +532,14 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
     if !req.mailboxes_excluded.is_empty() {
         clauses.push(format!("m.vault_dir NOT IN ({})", vec!["?"; req.mailboxes_excluded.len()].join(",")));
         args.extend(req.mailboxes_excluded.iter().map(|b| Value::Text(vault_dir_name(b))));
+    }
+    if !req.header_only_excluded.is_empty() {
+        let folders = vec!["(m.account_id = ? AND m.vault_dir = ?)"; req.header_only_excluded.len()].join(" OR ");
+        clauses.push(format!("NOT (m.size = 0 AND m.mtime_ns = {} AND ({folders}))", super::reconcile::EVICTED));
+        for (account, mailbox) in &req.header_only_excluded {
+            args.push(Value::Text(account.clone()));
+            args.push(Value::Text(vault_dir_name(mailbox)));
+        }
     }
     if let Some(sender) = req.sender.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
         // `a && b || c`, the notation the query words use: every name in a
@@ -441,9 +571,20 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
     if req.has_attachments {
         clauses.push("m.has_attachments = 1".into());
     }
-    for (letter, wanted) in [('S', req.unread.map(|u| !u)), ('F', req.starred), ('R', req.answered)] {
+    for (letter, wanted) in [('F', req.starred), ('R', req.answered)] {
         let Some(wanted) = wanted else { continue };
         clauses.push(format!("instr(m.flags, '{letter}') {} 0", if wanted { ">" } else { "=" }));
+    }
+    if let Some(unread) = req.unread {
+        // The header cache's read state where it has a row (`install_header_seen`),
+        // the file name's where it has none.
+        conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
+        clauses.push(format!(
+            "COALESCE((SELECT hs.seen FROM temp.header_seen hs WHERE hs.account_id = m.account_id AND hs.vault_dir = m.vault_dir AND hs.uid = m.uid \
+             AND (hs.message_id IS NULL OR NULLIF(trim(m.message_id, '<> '), '') IS NULL OR hs.message_id = trim(m.message_id, '<> '))), \
+             instr(m.flags, 'S') > 0) = {}",
+            if unread { 0 } else { 1 }
+        ));
     }
     if !req.to_any.is_empty() {
         let mut branches = Vec::new();
@@ -461,6 +602,28 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
     for address in &req.from_none {
         clauses.push("m.from_addr_lc NOT LIKE ? ESCAPE '\\'".into());
         args.push(Value::Text(like_pattern(&address.trim().to_lowercase())));
+    }
+    if let Some(clause) = sender_clause(&req.from_any, &mut args) {
+        clauses.push(clause);
+    }
+    if let Some(clause) = sender_clause(&req.from_not, &mut args) {
+        clauses.push(format!("NOT {clause}"));
+    }
+    if let Some(clause) = recipient_clause(&req.to_not, &mut args) {
+        clauses.push(format!("NOT {clause}"));
+    }
+    let excluded: Vec<&String> = req.exclude_keys.iter().filter(|key| !key.trim().is_empty()).collect();
+    if !excluded.is_empty() {
+        // A temp table for the same reason as `view_keys`: a view may keep
+        // out more messages than a statement has parameters.
+        conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS view_excluded (k TEXT PRIMARY KEY); DELETE FROM view_excluded;")
+            .map_err(|e| e.to_string())?;
+        let mut insert =
+            conn.prepare_cached("INSERT OR IGNORE INTO temp.view_excluded(k) VALUES (?1)").map_err(|e| e.to_string())?;
+        for key in excluded {
+            insert.execute([key]).map_err(|e| e.to_string())?;
+        }
+        clauses.push(format!("{MSG_KEY_SQL} NOT IN (SELECT k FROM temp.view_excluded)"));
     }
     for term in &req.exclude_terms {
         // Normalized the way the query words are: the LIKE branch compares
@@ -487,7 +650,11 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
         clauses.push(format!("{MSG_KEY_SQL} IN (SELECT k FROM temp.view_keys)"));
     }
 
-    let where_sql = clauses.join(" AND ");
+    Ok((clauses.join(" AND "), args, plan))
+}
+
+pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<SearchPage, String> {
+    let (where_sql, args, plan) = where_clause(conn, req)?;
     let total: i64 = conn
         .query_row(
             &format!("SELECT count(*) FROM messages m WHERE {where_sql}"),
@@ -496,6 +663,9 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
         )
         .map_err(|e| e.to_string())?;
 
+    if req.limit == Some(0) {
+        return Ok(SearchPage { hits: Vec::new(), total: u64::try_from(total).unwrap_or(0), needles: plan.needles });
+    }
     // Formatted from the clamped usize only, never from request text.
     let limit = req.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let offset = req.offset;
@@ -513,12 +683,13 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
     select_args.extend(args.iter().cloned());
     let mut st = conn
         .prepare(&format!(
-            "SELECT m.vault_dir, m.uid, m.filename, m.message_id, m.row_json, ({body_match_sql}), ({attach_match_sql}), m.date_utc, m.id, m.snippet FROM messages m WHERE {where_sql} ORDER BY m.date_utc DESC, m.id DESC LIMIT {limit} OFFSET {offset}"
+            "SELECT m.vault_dir, m.uid, m.filename, m.message_id, m.row_json, ({body_match_sql}), ({attach_match_sql}), m.date_utc, m.id, m.snippet, m.flags, m.account_id FROM messages m WHERE {where_sql} ORDER BY m.date_utc DESC, m.id DESC LIMIT {limit} OFFSET {offset}"
         ))
         .map_err(|e| e.to_string())?;
     let hits = st
         .query_map(rusqlite::params_from_iter(select_args.iter()), |r| {
-            Ok(SearchHit { vault_dir: r.get(0)?, uid: r.get(1)?, filename: r.get(2)?, message_id: r.get(3)?, row_json: r.get(4)?, body_matched: r.get(5)?, attach_matched: r.get(6)?, date_utc: r.get(7)?, row_id: r.get(8)?, snippet: r.get(9)? })
+            let filename = crate::message_store::flags_name(&r.get::<_, String>(2)?, &r.get::<_, String>(10)?);
+            Ok(SearchHit { account_id: r.get(11)?, vault_dir: r.get(0)?, uid: r.get(1)?, filename, message_id: r.get(3)?, row_json: r.get(4)?, body_matched: r.get(5)?, attach_matched: r.get(6)?, date_utc: r.get(7)?, row_id: r.get(8)?, snippet: r.get(9)?, seen: None })
         })
         .map_err(|e| e.to_string())?
         // ponytail: a row that fails to decode (uid out of u32 range) is skipped, not fatal to the page.
@@ -526,6 +697,70 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
         .collect();
 
     Ok(SearchPage { hits, total: u64::try_from(total).unwrap_or(0), needles: plan.needles })
+}
+
+/// Every `(account_id, vault_dir, uid)` the request matches: the same filters
+/// as `search`, with no page cap, no row JSON and no snippet or column probes.
+/// For a caller that needs a view's whole membership as keys, not rows to show.
+/// `limit` and `offset` are ignored.
+pub fn member_keys(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Vec<(String, String, u32)>, String> {
+    let (where_sql, args, _) = where_clause(conn, req)?;
+    let mut st = conn
+        .prepare(&format!("SELECT m.account_id, m.vault_dir, m.uid FROM messages m WHERE {where_sql}"))
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?
+        // Same as `search`: a row whose uid does not decode is skipped.
+        .filter_map(Result::ok)
+        .collect();
+    Ok(rows)
+}
+
+/// How many messages a request finds in each `(account_id, vault_dir)`: the
+/// folders a view's mail sits in. Same filters as `search`, no page cap.
+pub fn folder_counts(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Vec<(String, String, u64)>, String> {
+    let (where_sql, args, _) = where_clause(conn, req)?;
+    let mut st = conn
+        .prepare(&format!(
+            "SELECT m.account_id, m.vault_dir, COUNT(*) FROM messages m WHERE {where_sql} GROUP BY m.account_id, m.vault_dir"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            Ok((r.get(0)?, r.get(1)?, u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0)))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(rows)
+}
+
+/// Who sent what a request finds, most mail first: the senders to offer a
+/// person who wants to keep some of them out of a view. Same filters as
+/// `search`, no page cap. `limit` is clamped to `MAX_LIMIT`.
+pub fn sender_counts(conn: &rusqlite::Connection, req: &SearchRequest, limit: usize) -> Result<Vec<SenderSuggestion>, String> {
+    let (where_sql, args, _) = where_clause(conn, req)?;
+    let limit = limit.clamp(1, MAX_LIMIT);
+    // The display name lives only in `row_json`; one row that is not JSON must
+    // not fail the lot.
+    let mut st = conn
+        .prepare(&format!(
+            "SELECT m.from_addr_lc,
+                    MAX(CASE WHEN json_valid(m.row_json) THEN COALESCE(json_extract(m.row_json, '$.from.name'), '') ELSE '' END),
+                    COUNT(*)
+             FROM messages m WHERE {where_sql} AND m.from_addr_lc != ''
+             GROUP BY m.from_addr_lc ORDER BY COUNT(*) DESC, m.from_addr_lc LIMIT {limit}"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            Ok(SenderSuggestion { address: r.get(0)?, name: r.get(1)?, count: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0) })
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(rows)
 }
 
 /// A sender the index has seen, or a whole domain (`@acme.test`, no name).
@@ -550,6 +785,21 @@ pub fn suggest_senders(
     prefix: &str,
     limit: usize,
 ) -> Result<Vec<SenderSuggestion>, String> {
+    suggest_senders_in(conn, accounts, &[], prefix, limit)
+}
+
+/// `suggest_senders`, limited to rows filed in `mailboxes` (server paths,
+/// sanitized like a search's). None is every folder. A search that reads one
+/// folder offers only the senders it can find there: the account's own
+/// address lives on its Sent mail, and picking it for an inbox search finds
+/// nothing.
+pub fn suggest_senders_in(
+    conn: &rusqlite::Connection,
+    accounts: &[String],
+    mailboxes: &[String],
+    prefix: &str,
+    limit: usize,
+) -> Result<Vec<SenderSuggestion>, String> {
     let p = prefix.trim().to_lowercase();
     if p.is_empty() {
         return Ok(Vec::new());
@@ -566,8 +816,15 @@ pub fn suggest_senders(
     if !accounts.is_empty() {
         sql += &format!(" AND account_id IN ({})", vec!["?"; accounts.len()].join(", "));
     }
+    if !mailboxes.is_empty() {
+        sql += &format!(" AND vault_dir IN ({})", vec!["?"; mailboxes.len()].join(", "));
+    }
     sql += " GROUP BY from_addr_lc";
-    let args: Vec<Value> = std::iter::once(p.clone()).chain(accounts.iter().cloned()).map(Value::Text).collect();
+    let args: Vec<Value> = std::iter::once(p.clone())
+        .chain(accounts.iter().cloned())
+        .chain(mailboxes.iter().map(|b| vault_dir_name(b)))
+        .map(Value::Text)
+        .collect();
     let mut st = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows: Vec<(String, String, u64)> = st
         .query_map(rusqlite::params_from_iter(args.iter()), |r| {
@@ -721,13 +978,14 @@ pub enum SearchSuggestion {
 pub fn suggest_search(
     conn: &rusqlite::Connection,
     accounts: &[String],
+    mailboxes: &[String],
     prefix: &str,
     limit: usize,
 ) -> Result<Vec<SearchSuggestion>, String> {
     if limit == 0 || prefix.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let senders = suggest_senders(conn, accounts, prefix, limit)?;
+    let senders = suggest_senders_in(conn, accounts, mailboxes, prefix, limit)?;
     let terms = suggest_terms(conn, accounts, prefix, 0, limit)?;
     let sender_room = senders.len().min((limit / 2).max(limit.saturating_sub(terms.len())));
     let term_room = terms.len().min(limit - sender_room);
@@ -789,7 +1047,6 @@ mod tests {
     fn plan_routes_terms() {
         let p = plan_query("  body of Luke message 12 ");
         assert_eq!(p.whole.as_deref(), Some("\"body of luke message 12\""));
-        assert_eq!(p.all_long.as_deref(), Some("\"body\" AND \"luke\" AND \"message\""));
         assert!(p.cjk.is_empty() && p.like.is_none());
 
         let p = plan_query("会議");
@@ -798,7 +1055,7 @@ mod tests {
 
         let p = plan_query("hi");
         assert_eq!(p.like.as_deref(), Some("hi"));
-        assert!(p.whole.is_none() && p.all_long.is_none());
+        assert!(p.whole.is_none());
 
         assert_eq!(plan_query("   "), MatchPlan::default());
     }
@@ -807,15 +1064,14 @@ mod tests {
     fn one_word_query_matches_once() {
         let p = plan_query("Invoice");
         assert_eq!(p.whole.as_deref(), Some("\"invoice\""));
-        assert_eq!(p.all_long, None, "a second identical MATCH buys nothing");
         let p = plan_query("invoice 4471");
-        assert_eq!(p.all_long.as_deref(), Some("\"invoice\" AND \"4471\""));
+        assert_eq!(p.whole.as_deref(), Some("\"invoice 4471\""), "the words stay one phrase");
     }
 
     #[test]
     fn plan_never_passes_fts_syntax_through() {
         let p = plan_query("NEAR(a b) \"x\" OR y* col:z");
-        for s in p.whole.iter().chain(p.all_long.iter()) {
+        for s in p.whole.iter() {
             // every token is inside a double-quoted string; no bare operators
             let outside: String = s.split('"').step_by(2).collect();
             assert!(outside.chars().all(|c| c == ' ' || "AND".contains(c)), "{s}");
@@ -846,24 +1102,48 @@ mod tests {
         })
     }
 
+    /// The production parser's sender: the bare address in `from_addr`, the
+    /// display name in `from_name` and in the row JSON.
+    fn addressed_parse(raw: &[u8], uid: u32, name: &str) -> Option<IndexDoc> {
+        let mut doc = parse(raw, uid, name)?;
+        let from = mailparse::addrparse(&doc.from_addr).ok()?.extract_single_info()?;
+        doc.row_json = serde_json::json!({ "from": { "name": from.display_name.clone().unwrap_or_default(), "address": from.addr } }).to_string();
+        doc.from_name = from.display_name.unwrap_or_default();
+        doc.from_addr = from.addr;
+        Some(doc)
+    }
+
     fn fixture() -> (tempfile::TempDir, SharedConn) {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().to_path_buf();
-        let db = Mutex::new(Some(db::open(&root).unwrap()));
-        let files = [
+        fixture_with(&parse)
+    }
+
+    /// `fixture` indexed the way production indexes a sender.
+    fn addressed_fixture() -> (tempfile::TempDir, SharedConn) {
+        fixture_with(&addressed_parse)
+    }
+
+    fn fixture_with(parse: ParseFn) -> (tempfile::TempDir, SharedConn) {
+        indexed(parse, [
             ("luke", "INBOX", 1, eml("Luke message 1", "Ann <ann@x.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "Body of luke message 1 for luke@mock.test.")),
             ("luke", "INBOX", 2, eml("Invoice PO 4471", "Billing <billing@acme.test>", "Tue, 08 Sep 2026 10:00:00 +0000", "please find attached")),
             ("luke", "Projects_2026", 1, eml("明日の会議について", "Ken <ken@x.test>", "Wed, 09 Sep 2026 10:00:00 +0000", "資料を添付します")),
             ("luke", "INBOX", 3, eml("Réunion budget", "Zoé <zoe@x.test>", "Thu, 10 Sep 2026 10:00:00 +0000", "Ünïcödé naïve")),
             ("vader", "INBOX", 1, eml("Vader message 1", "Sid <sid@x.test>", "Fri, 11 Sep 2026 10:00:00 +0000", "Body of vader message 1 and luke message 1 quoted")),
-        ];
+        ])
+    }
+
+    /// Mail files written to a vault and indexed the way production does.
+    fn indexed(parse: ParseFn, files: impl IntoIterator<Item = (&'static str, &'static str, u32, String)>) -> (tempfile::TempDir, SharedConn) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        let db = Mutex::new(Some(db::open(&root).unwrap()));
         for (acct, dir, uid, content) in files {
             let cur = root.join("Maildir").join(acct).join(dir).join("cur");
             std::fs::create_dir_all(&cur).unwrap();
             std::fs::write(cur.join(format!("{uid}{INFO_PREFIX}.eml")), format!("Message-ID: <{acct}.{dir}.{uid}@x.test>\r\n{content}")).unwrap();
         }
         for (a, d) in list_vault_dirs(&root.join("Maildir")).unwrap() {
-            reconcile_mailbox(&db, &root.join("Maildir"), &a, &d, IndexConfig { bodies: true, attachments: false, image_text: false }, &parse, &|| true, &mut |_| {}).unwrap();
+            reconcile_mailbox(&db, &root.join("Maildir"), &a, &d, IndexConfig { bodies: true, attachments: false, image_text: false }, parse, &|| true, &mut |_| {}).unwrap();
         }
         (tmp, db)
     }
@@ -906,6 +1186,45 @@ mod tests {
         assert_eq!(read, vec![("INBOX".to_string(), 2)]);
     }
 
+    /// The read state a caller installs (the header cache's) wins over the
+    /// file's, per message; a message it names no state for keeps the file's,
+    /// and so does one whose Message-ID the state's contradicts (a reissued
+    /// uid). It applies to the connection until the next `install_header_seen`.
+    #[test]
+    fn unread_prefers_the_installed_header_state_over_the_file_flags() {
+        let (tmp, db) = fixture();
+        star(&tmp, &db, "luke", "INBOX", 2, "S");
+        let seen = |uid: u32, seen: bool, id: Option<&str>| HeaderSeen {
+            account_id: "luke".into(), vault_dir: "INBOX".into(), uid, seen, message_id: id.map(str::to_string),
+        };
+        let install = |rows: &[HeaderSeen]| {
+            let g = crate::search_index::lock(&db);
+            install_header_seen(g.as_ref().unwrap(), rows).unwrap();
+        };
+        // uid 2: read by its file, unread on the server. uid 1: the reverse.
+        install(&[seen(2, false, Some("luke.INBOX.2@x.test")), seen(1, true, None)]);
+        let unread = uids(&db, SearchRequest { unread: Some(true), ..req("luke", "") });
+        assert!(unread.contains(&("INBOX".to_string(), 2)), "the server says uid 2 is unread");
+        assert!(!unread.contains(&("INBOX".to_string(), 1)), "the server says uid 1 is read (no Message-ID to contradict)");
+        assert_eq!(unread.len(), 3, "uid 3 and the Projects message have no installed state: their files say unread");
+        let read = uids(&db, SearchRequest { unread: Some(false), ..req("luke", "") });
+        assert_eq!(read, vec![("INBOX".to_string(), 1)]);
+
+        // The header at uid 1 is another message now: its state is not this file's.
+        install(&[seen(1, true, Some("someone.else@x.test"))]);
+        let read = uids(&db, SearchRequest { unread: Some(false), ..req("luke", "") });
+        assert_eq!(read, vec![("INBOX".to_string(), 2)], "a Message-ID mismatch leaves the file flags in charge");
+
+        // An effective row first, so clearing is what the last assertion tests.
+        install(&[seen(1, true, None)]);
+        let mut read = uids(&db, SearchRequest { unread: Some(false), ..req("luke", "") });
+        read.sort();
+        assert_eq!(read, vec![("INBOX".to_string(), 1), ("INBOX".to_string(), 2)], "uid 1 is read on the server");
+        install(&[]);
+        let read = uids(&db, SearchRequest { unread: Some(false), ..req("luke", "") });
+        assert_eq!(read, vec![("INBOX".to_string(), 2)], "installing nothing puts the file flags back in charge");
+    }
+
     #[test]
     fn answered_filters_on_the_replied_flag() {
         let (tmp, db) = fixture();
@@ -940,6 +1259,100 @@ mod tests {
         let hits = uids(&db, SearchRequest { from_none: vec!["billing@acme.test".into()], ..req("luke", "") });
         assert!(!hits.contains(&("INBOX".to_string(), 2)));
         assert_eq!(hits.len(), 3);
+    }
+
+    #[test]
+    fn from_any_is_the_whole_address_never_a_piece_of_it() {
+        let (_tmp, db) = addressed_fixture();
+        let only = |names: &[&str]| uids(&db, SearchRequest { from_any: names.iter().map(|n| n.to_string()).collect(), ..req("luke", "") });
+        assert_eq!(only(&["ann@x.test"]), vec![("INBOX".to_string(), 1)]);
+        assert!(only(&["n@x.test"]).is_empty(), "a tail of ann@x.test is not ann");
+        assert!(only(&["ann"]).is_empty(), "a bare word is a domain, and ann is not one");
+        assert_eq!(only(&["ann@x.test", "billing@acme.test"]).len(), 2, "any one of the named");
+        assert_eq!(only(&["ANN@X.TEST "]).len(), 1, "case and padding do not matter");
+    }
+
+    #[test]
+    fn from_any_a_domain_takes_its_senders_not_look_alikes() {
+        let (_tmp, db) = addressed_fixture();
+        let only = |name: &str| uids(&db, SearchRequest { from_any: vec![name.into()], ..req("luke", "") });
+        assert_eq!(only("acme.test"), vec![("INBOX".to_string(), 2)]);
+        assert_eq!(only("@acme.test"), vec![("INBOX".to_string(), 2)], "a leading @ is the same domain");
+        assert!(only("cme.test").is_empty(), "a tail of a domain is not that domain");
+        assert_eq!(only("x.test").len(), 3, "ann, ken and zoe");
+    }
+
+    #[test]
+    fn from_not_drops_an_address_or_a_whole_domain() {
+        let (_tmp, db) = addressed_fixture();
+        let kept = |names: &[&str]| uids(&db, SearchRequest { from_not: names.iter().map(|n| n.to_string()).collect(), ..req("luke", "") });
+        assert_eq!(kept(&["ann@x.test"]).len(), 3);
+        assert_eq!(kept(&["n@x.test"]).len(), 4, "a tail of an address drops nobody");
+        let no_x = kept(&["x.test"]);
+        assert_eq!(no_x, vec![("INBOX".to_string(), 2)], "only acme is left");
+    }
+
+    #[test]
+    fn to_not_drops_mail_to_the_whole_address_never_a_piece_of_it() {
+        let (_tmp, db) = addressed_fixture();
+        let set = |sql: &str| {
+            crate::search_index::lock(&db).as_ref().unwrap().execute_batch(sql).unwrap();
+        };
+        // Both shapes `addr_text` writes, as `commit_batch` joins them.
+        set("UPDATE messages SET to_lc = 'me@x.test' || char(10) || 'ann lee <ann_lee@x.test>' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 2");
+        set("UPDATE messages SET to_lc = 'bob <bob@x.test>' || char(10) || 'ann.lee@x.test' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 3");
+        let kept = |names: &[&str]| uids(&db, SearchRequest { to_not: names.iter().map(|n| n.to_string()).collect(), ..req("luke", "") });
+        let two = ("INBOX".to_string(), 2);
+        let three = ("INBOX".to_string(), 3);
+        let named = kept(&[" Ann_Lee@X.test "]);
+        assert!(!named.contains(&two), "a named second receiver counts, in any case");
+        assert_eq!(named.len(), 3, "an underscore is no wildcard: {named:?}");
+        let bare = kept(&["ann.lee@x.test"]);
+        assert!(!bare.contains(&three), "a bare receiver counts");
+        assert_eq!(bare.len(), 3);
+        assert_eq!(kept(&["lee@x.test"]).len(), 4, "a tail of an address drops nothing");
+        assert_eq!(kept(&["", " "]).len(), 4, "a blank is no rule");
+        assert_eq!(kept(&["zoe@x.test"]).len(), 4, "zoe sent uid 3, she did not receive it");
+    }
+
+    /// A row indexed before `to_lc` existed holds its receivers only in
+    /// `addrs_lc`, after the sender's own line.
+    #[test]
+    fn to_not_reads_an_old_rows_receivers_but_not_its_sender() {
+        let (_tmp, db) = addressed_fixture();
+        crate::search_index::lock(&db).as_ref().unwrap().execute_batch(
+            "UPDATE messages SET to_lc = '', addrs_lc = 'ann <ann@x.test>' || char(10) || 'bob <bob@x.test>' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 1;
+             UPDATE messages SET to_lc = '', addrs_lc = 'ann <ann@x.test>' WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = 2;",
+        ).unwrap();
+        let kept = |name: &str| uids(&db, SearchRequest { to_not: vec![name.into()], ..req("luke", "") });
+        let after_bob = kept("bob@x.test");
+        assert!(!after_bob.contains(&("INBOX".to_string(), 1)));
+        assert_eq!(after_bob.len(), 3);
+        assert_eq!(kept("ann@x.test").len(), 4, "ann only sent them");
+    }
+
+    #[test]
+    fn exclude_keys_drop_exactly_the_messages_named() {
+        let (_tmp, db) = addressed_fixture();
+        let kept = uids(&db, SearchRequest { exclude_keys: vec!["luke.INBOX.2@x.test".into()], ..req("luke", "") });
+        assert_eq!(kept.len(), 3);
+        assert!(!kept.contains(&("INBOX".to_string(), 2)));
+        let none = uids(&db, SearchRequest { exclude_keys: vec!["nobody@x.test".into()], ..req("luke", "") });
+        assert_eq!(none.len(), 4, "a key nobody holds drops nothing");
+    }
+
+    #[test]
+    fn sender_counts_read_the_senders_of_what_the_request_finds() {
+        let (_tmp, db) = addressed_fixture();
+        let g = crate::search_index::lock(&db);
+        let conn = g.as_ref().unwrap();
+        let all = sender_counts(conn, &req("luke", ""), 10).unwrap();
+        assert_eq!(all.len(), 4);
+        assert!(all.iter().all(|s| s.count == 1));
+        let billing = sender_counts(conn, &req("luke", "invoice"), 10).unwrap();
+        assert_eq!(billing, vec![SenderSuggestion { address: "billing@acme.test".into(), name: "Billing".into(), count: 1 }]);
+        let capped = sender_counts(conn, &req("luke", ""), 2).unwrap();
+        assert_eq!(capped.len(), 2);
     }
 
     #[test]
@@ -1019,6 +1432,39 @@ mod tests {
         SearchRequest { account_id: account.into(), query: q.into(), ..Default::default() }
     }
 
+    /// A saved view over every account used to run one statement per account,
+    /// and each statement re-ran the same uncorrelated FTS match over the
+    /// whole index: on a real 19-account vault a nine-phrase view cost ~0.18s
+    /// per account whatever the account held. One statement reads them all.
+    #[test]
+    fn one_statement_reads_every_account_it_names_newest_first() {
+        let (_tmp, db) = fixture();
+        let both = SearchRequest { account_ids: vec!["luke".into(), "vader".into()], ..req("", "message 1") };
+        let g = crate::search_index::lock(&db);
+        let page = search(g.as_ref().unwrap(), &both).unwrap();
+        let got: Vec<(String, String, u32)> = page.hits.iter().map(|h| (h.account_id.clone(), h.vault_dir.clone(), h.uid)).collect();
+        assert_eq!(
+            got,
+            vec![("vader".to_string(), "INBOX".to_string(), 1), ("luke".to_string(), "INBOX".to_string(), 1)],
+            "both accounts, newest first, each hit naming its account"
+        );
+        assert_eq!(page.total, 2);
+        let only_luke = SearchRequest { account_ids: vec!["luke".into()], ..req("vader", "message 1") };
+        let page = search(g.as_ref().unwrap(), &only_luke).unwrap();
+        assert_eq!(page.hits.iter().map(|h| h.account_id.as_str()).collect::<Vec<_>>(), vec!["luke"], "the list wins over account_id");
+    }
+
+    /// The sidebar's badges want a number, not a page: the page SELECT and its
+    /// body/attachment probes ran again for every view, every account.
+    #[test]
+    fn a_zero_limit_counts_without_reading_a_page() {
+        let (_tmp, db) = fixture();
+        let g = crate::search_index::lock(&db);
+        let page = search(g.as_ref().unwrap(), &SearchRequest { limit: Some(0), ..req("luke", "") }).unwrap();
+        assert_eq!(page.total, 4);
+        assert!(page.hits.is_empty(), "{:?}", page.hits);
+    }
+
     fn coverage_fixture() -> (tempfile::TempDir, rusqlite::Connection) {
         let tmp = tempfile::tempdir().unwrap();
         let conn = db::open(tmp.path()).unwrap();
@@ -1041,11 +1487,66 @@ mod tests {
         }
     }
 
+    /// A view's whole membership as keys: every filter `search` applies, and
+    /// no page cap, so a folder past MAX_LIMIT comes back whole.
+    #[test]
+    fn member_keys_honours_the_filters_and_has_no_page_cap() {
+        let (_tmp, db) = fixture();
+        {
+            let g = crate::search_index::lock(&db);
+            let conn = g.as_ref().unwrap();
+            let keys = |req: SearchRequest| {
+                let mut keys = member_keys(conn, &req).unwrap();
+                keys.sort();
+                keys
+            };
+            assert_eq!(keys(req("luke", "invoice")), vec![("luke".to_string(), "INBOX".to_string(), 2)]);
+            assert_eq!(keys(SearchRequest { mailboxes_excluded: vec!["Projects/2026".into()], ..req("luke", "") }).len(), 3);
+            assert_eq!(
+                keys(SearchRequest { msg_keys: Some(vec!["luke.INBOX.1@x.test".into()]), ..req("luke", "") }),
+                vec![("luke".to_string(), "INBOX".to_string(), 1)]
+            );
+            assert!(keys(SearchRequest { msg_keys: Some(Vec::new()), ..req("luke", "") }).is_empty());
+            // A page limit is not a membership limit.
+            assert_eq!(keys(SearchRequest { limit: Some(1), offset: 1, ..req("luke", "") }).len(), 4);
+            let both = keys(SearchRequest { account_ids: vec!["luke".into(), "vader".into()], ..req("", "message 1") });
+            assert_eq!(
+                both,
+                vec![("luke".to_string(), "INBOX".to_string(), 1), ("vader".to_string(), "INBOX".to_string(), 1)]
+            );
+        }
+
+        let (_tmp, conn) = coverage_fixture();
+        let over = MAX_LIMIT as u32 + 100;
+        conn.execute_batch("BEGIN").unwrap();
+        seed_rows(&conn, "big", "INBOX", over, 0);
+        seed_rows(&conn, "big", "Spam", 5, 0);
+        seed_rows(&conn, "other", "INBOX", 5, 0);
+        conn.execute("UPDATE messages SET flags = 'F' WHERE account_id = 'big' AND vault_dir = 'INBOX' AND uid <= 7", []).unwrap();
+        conn.execute_batch("COMMIT").unwrap();
+        let all = member_keys(&conn, &SearchRequest { mailboxes_excluded: vec!["Spam".into()], ..req("big", "") }).unwrap();
+        assert_eq!(all.len(), over as usize, "past MAX_LIMIT, uncapped");
+        assert!(all.iter().all(|(account, dir, _)| account == "big" && dir == "INBOX"));
+        let starred = member_keys(&conn, &SearchRequest { starred: Some(true), ..req("big", "") }).unwrap();
+        assert_eq!(starred.len(), 7);
+    }
+
     #[test]
     fn whole_phrase_substring_matches_like_includes_did() {
         let (_t, db) = fixture();
         assert_eq!(uids(&db, req("luke", "of luke message 1")), vec![("INBOX".into(), 1)]);
         assert_eq!(uids(&db, req("luke", "voic")), vec![("INBOX".into(), 2)]);
+    }
+
+    #[test]
+    fn words_typed_together_are_one_phrase_not_separate_words() {
+        let (_t, db) = indexed(&parse, [
+            ("luke", "INBOX", 1, eml("Registru centras", "Ann <ann@x.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "Uzsiregistruok pas mus")),
+            ("luke", "INBOX", 2, eml("Jusu uzsakymas", "Shop <shop@x.test>", "Tue, 08 Sep 2026 10:00:00 +0000", "Sutikite gauti pranesimus registruojantis, paslaugu valdymo centras")),
+            ("luke", "INBOX", 3, eml("Sveiki", "Bob <bob@x.test>", "Wed, 09 Sep 2026 10:00:00 +0000", "Kreipkites i registru centras dabar")),
+        ]);
+        // Uid 2 holds both words far apart: not the phrase.
+        assert_eq!(uids(&db, req("luke", "registru centras")), vec![("INBOX".into(), 3), ("INBOX".into(), 1)]);
     }
 
     #[test]
@@ -1427,6 +1928,22 @@ mod tests {
     }
 
     #[test]
+    fn senders_are_offered_only_from_the_folders_searched() {
+        let (_t, conn) = sender_fixture(SENDERS);
+        // The account's own address sits on its Sent mail, never on its Inbox.
+        conn.execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, from_addr_lc, from_name_lc, row_json)
+             VALUES ('a', 'Sent', 99, '99,U=99.eml', 1, 1, 1, 'me@home.test', 'me', '{\"from\":{\"address\":\"me@home.test\",\"name\":\"Me\"}}')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(addresses(&suggest_senders_in(&conn, &[], &[], "me@", 8).unwrap()), vec!["me@home.test"], "no folder named is every folder");
+        assert!(suggest_senders_in(&conn, &[], &["INBOX".into()], "me@", 8).unwrap().is_empty());
+        assert_eq!(addresses(&suggest_senders_in(&conn, &[], &["INBOX".into()], "ann", 8).unwrap()), vec!["ann@acme.test"]);
+        assert_eq!(addresses(&suggest_senders_in(&conn, &[], &["Sent".into()], "me@", 8).unwrap()), vec!["me@home.test"]);
+    }
+
+    #[test]
     fn the_limit_caps_the_list_and_a_blank_prefix_suggests_nothing() {
         let (_t, conn) = sender_fixture(SENDERS);
         assert_eq!(suggest_senders(&conn, &[], "ac", 2).unwrap().len(), 2);
@@ -1602,7 +2119,7 @@ mod tests {
             ("a", "ann@acme.test", "Ann", "Invitation to lunch"),
         ]);
         assert_eq!(
-            suggest_search(&conn, &[], "inv", 10).unwrap(),
+            suggest_search(&conn, &[], &[], "inv", 10).unwrap(),
             vec![sender("invoices@acme.test", "Acme Billing", 1), term("invoice", 2), term("invitation", 1)]
         );
     }
@@ -1615,7 +2132,7 @@ mod tests {
         let rows: Vec<(&str, &str, &str, &str)> =
             addresses.iter().zip(&subjects).map(|(a, s)| ("a", a.as_str(), "", s.as_str())).collect();
         let (_t, conn) = mixed_fixture(&rows);
-        let found = suggest_search(&conn, &[], "an", 10).unwrap();
+        let found = suggest_search(&conn, &[], &[], "an", 10).unwrap();
         let senders = found.iter().filter(|s| matches!(s, SearchSuggestion::Sender { .. })).count();
         assert_eq!((found.len(), senders), (10, 5), "both kinds overflow: half each");
     }
@@ -1627,7 +2144,7 @@ mod tests {
         let mut rows: Vec<(&str, &str, &str, &str)> = subjects.iter().map(|s| ("a", "zed@x.test", "", s.as_str())).collect();
         rows.push(("a", "anna@x.test", "", "hello"));
         let (_t, conn) = mixed_fixture(&rows);
-        let found = suggest_search(&conn, &[], "an", 10).unwrap();
+        let found = suggest_search(&conn, &[], &[], "an", 10).unwrap();
         assert_eq!(found.len(), 10);
         assert_eq!(found[0], sender("anna@x.test", "", 1));
         assert!(found[1..].iter().all(|s| matches!(s, SearchSuggestion::Term { .. })));
@@ -1640,15 +2157,15 @@ mod tests {
             ("b", "ann@acme.test", "Ann", "Annual report"),
             ("b", "anton@b.test", "Anton", "Anniversary"),
         ]);
-        assert_eq!(suggest_search(&conn, &[], "ann", 10).unwrap(), vec![sender("ann@acme.test", "Ann", 2), term("annual", 2), term("anniversary", 1)]);
-        assert_eq!(suggest_search(&conn, &["a".into()], "ann", 10).unwrap(), vec![sender("ann@acme.test", "Ann", 1), term("annual", 1)]);
+        assert_eq!(suggest_search(&conn, &[], &[], "ann", 10).unwrap(), vec![sender("ann@acme.test", "Ann", 2), term("annual", 2), term("anniversary", 1)]);
+        assert_eq!(suggest_search(&conn, &["a".into()], &[], "ann", 10).unwrap(), vec![sender("ann@acme.test", "Ann", 1), term("annual", 1)]);
     }
 
     #[test]
     fn nothing_typed_or_no_room_suggests_nothing() {
         let (_t, conn) = mixed_fixture(&[("a", "ann@acme.test", "Ann", "Annual report")]);
-        assert!(suggest_search(&conn, &[], "  ", 10).unwrap().is_empty());
-        assert!(suggest_search(&conn, &[], "ann", 0).unwrap().is_empty());
+        assert!(suggest_search(&conn, &[], &[], "  ", 10).unwrap().is_empty());
+        assert!(suggest_search(&conn, &[], &[], "ann", 0).unwrap().is_empty());
     }
 
     #[test]

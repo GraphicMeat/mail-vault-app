@@ -46,7 +46,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -105,6 +104,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { cancelInsightsSelection } = await import('../selectEmail');
 
 const ACCOUNT = { id: 'acct1', email: 'thecoldzero@mock.test' };
@@ -205,7 +205,7 @@ describe('selectEmail: vault miss opens on the index snippet', () => {
     bodyA.resolve({ uid: 500, html: '<p>the numbers</p>', flags: [] });
     await openingA;
     const state = useMailStore.getState();
-    expect(state.selectedEmailId).toBe(501);
+    expect(state.selectedEmailId).toBe(`${ACCOUNT.id}:INBOX:501`);
     expect(state.selectedEmail.html).toBe('<p>lunch</p>');
   });
 

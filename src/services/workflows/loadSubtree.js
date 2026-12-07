@@ -11,7 +11,7 @@
 // app that a row's location has to be read off the row (spansMailboxes).
 
 import * as api from '../api';
-import { hasValidCredentials, ensureFreshToken } from '../authUtils';
+import { hasValidCredentials } from '../authUtils';
 import { mailboxDescendants } from './mailboxTree';
 import { vaultKey, rebaseFlags } from '../../stores/slices/unifiedHelpers';
 
@@ -25,7 +25,7 @@ const newestFirst = (rows) =>
   [...rows].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
 export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADERS_PER_FOLDER } = {}) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const set = (patch) => useMailStore.setState(patch);
 
@@ -56,7 +56,7 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
     // them into the list. A branch load is server-backed, so they would appear
     // under a heading that has nothing to do with them.
     localEmails: [],
-    selectedEmailIds: new Set(),
+    selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
     selectedEmailId: null,
     selectedEmail: null,
     selectedThread: null,
@@ -65,8 +65,7 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
     subtreeProgress: { done: 0, total: paths.length },
   });
 
-  const fresh = await ensureFreshToken(account);
-  if (isStale()) return;
+  const fresh = account;
 
   // The true size of the branch, before a single header is fetched: STATUS is
   // one cheap round trip per folder, and the count a reader wants is the
@@ -143,7 +142,7 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
  * alone, listing a fraction of what the same click had shown.
  */
 export async function openFolder(accountId, path) {
-  const { useMailStore } = await import('../../stores/mailStore');
+  const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
   // The store holds ONE folder list: the active account's. At a cold start

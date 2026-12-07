@@ -1,3 +1,7 @@
+/* Tags on a message and its custom-field strip (labels-fields.css, shared with the phone),
+   first: the rest of this sheet never targets them, so their place in it changes nothing. */
+@import './labels-fields.css';
+
 .quick-actions {
   display: inline-flex;
   align-items: center;
@@ -140,6 +144,7 @@
 /* A flat fill, not another gradient: a paint the compositor can do on every
    mouseenter without measuring layout or blending a filter over it. */
 .quick-action-radial-item:hover:not(:disabled),
+.quick-action-radial-item[data-hot]:not(:disabled),
 .quick-action-radial-item:focus-visible:not(:disabled) {
   z-index: 2;
   color: var(--quick-action-color, var(--mail-text));
@@ -631,61 +636,6 @@
   background: var(--mail-bg);
 }
 
-.local-mail-labels,
-.quick-actions-label-list {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
-  max-width: 45%;
-  overflow: hidden;
-}
-
-.quick-actions-label-list {
-  max-width: none;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.local-mail-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 160px;
-  min-height: 18px;
-  padding: 1px 5px;
-  border: 1px solid var(--mail-border);
-  border-radius: 4px;
-  color: var(--mail-text-muted);
-  background: var(--mail-surface);
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-/* A tag that carries a colour tints its own border and text; the rest keep the
-   neutral chip. */
-.local-mail-label[style*="--tag-color"] {
-  border-color: var(--tag-color);
-  color: var(--tag-color);
-}
-
-.local-mail-label > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.local-mail-label button {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--mail-text-muted);
-  font-size: 12px;
-}
-
 /* ── Saved views ─────────────────────────────────────────────────────────── */
 
 .sidebar-views-section {
@@ -734,6 +684,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* An open view's folders, indented under its row. */
+.sidebar-view-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-view-folder-row {
+  padding-left: 30px;
+  font-size: 12.5px;
+}
+
+.sidebar-view-folder-row svg {
+  flex: 0 0 auto;
+}
+
 .sidebar-views-unavailable {
   padding: 0 8px 6px;
   font-size: 11px;
@@ -775,69 +741,6 @@
 }
 
 /* ── Custom fields ───────────────────────────────────────────────────────── */
-
-.field-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 2px 0 4px;
-  font-size: 11px;
-  color: var(--mail-text-muted);
-}
-
-.field-strip-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.field-strip-name {
-  color: var(--mail-text-muted);
-}
-
-.field-strip input[type="text"],
-.field-strip input[type="date"],
-.field-strip select {
-  padding: 1px 4px;
-  border: 1px solid var(--mail-border);
-  border-radius: 4px;
-  background: var(--mail-surface);
-  color: var(--mail-text);
-  font-size: 11px;
-  max-width: 180px;
-}
-
-.field-multi {
-  display: inline-flex;
-  gap: 6px;
-}
-
-.field-multi label {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.field-multi label.is-chosen {
-  color: var(--mail-text);
-}
-
-/* A choice that carries a colour tints the chip it was chosen on; the swatch
-   is the same idea for a native select, which cannot tint its own option. */
-.field-multi label.is-chosen[style*="--tag-color"] {
-  color: var(--tag-color);
-}
-
-.field-swatch {
-  /* An inline span ignores a width; the swatch is the only thing this element
-     is, so it takes a box of its own. */
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--tag-color);
-}
 
 .fields-list {
   display: flex;
@@ -1101,3 +1004,69 @@
   color: var(--mail-text-muted);
   white-space: nowrap;
 }
+
+/* ── Quick actions, simplified: chips, tiles, dots, one line of options ── */
+.quick-actions-presets .choice-cards { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-actions-presets .choice-card { flex-direction: row; border-radius: 999px; border-color: var(--mail-border); }
+.quick-actions-presets .choice-card-button { min-height: 30px; padding: 4px 12px; font-size: 12px; gap: 6px; }
+.quick-actions-presets .choice-card-button > svg { display: none; }
+.quick-actions-presets .choice-card-button[aria-pressed="true"] { color: var(--mail-accent-text); }
+.quick-actions-presets .choice-card:has([aria-pressed="true"]) { border-color: var(--mail-accent); background: var(--mail-accent-tint); }
+
+.quick-actions-mode-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.onboarding-appearance .quick-actions-mode-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quick-actions-mode-tiles .choice-card-button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
+.quick-actions-mode-picture { display: flex; align-items: center; justify-content: flex-end; gap: 3px; height: 34px; margin: 6px 6px 0; padding: 0 8px; border-radius: 6px; background: var(--mail-bg); color: var(--mail-accent-text); font-weight: 700; }
+.quick-actions-mode-picture > i { width: 9px; height: 9px; border-radius: 2px; background: var(--mail-accent); }
+.quick-actions-mode-picture[data-mode="radial"] { justify-content: center; }
+.quick-actions-mode-ring { width: 24px; height: 24px; border-radius: 50%; border: 3px dotted var(--mail-accent); }
+
+.quick-actions-palette-dots { display: flex; gap: 8px; }
+.quick-actions-palette-dots .choice-card { flex-direction: row; align-items: center; padding-left: 8px; }
+.quick-actions-palette-dots .choice-card-button { min-height: 32px; padding: 4px 10px 4px 8px; font-size: 12px; }
+.quick-actions-palette-dots .choice-card-button > svg { display: none; }
+.quick-actions-palette-dot { flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--mail-text-muted); }
+.quick-actions-palette-dot[data-palette="semantic"] { background: conic-gradient(#4fb38a 0 33%, #e57373 0 66%, #e0a640 0); }
+.quick-actions-palette-dot[data-palette="custom"] { background: conic-gradient(#f87171, #fbbf24, #4ade80, #22d3ee, #818cf8, #f472b6, #f87171); }
+
+.quick-actions-settings-simple { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.quick-actions-settings-simple .settings-tabbed-page > .settings-form { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; }
+.quick-actions-strip-row { display: flex; align-items: flex-start; gap: 8px; }
+.quick-actions-strip { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.quick-actions-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 2px 4px 2px 2px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); color: var(--mail-text); font-size: 12px; cursor: grab; }
+.quick-actions-chip[data-colored="true"] { border-color: color-mix(in srgb, var(--quick-action-editor-color) 55%, var(--mail-border)); }
+.quick-actions-chip[data-colored="true"] .quick-actions-chip-name { color: var(--quick-action-editor-color); }
+.quick-actions-chip:hover { border-color: var(--mail-accent); }
+.quick-actions-chip-grip { display: inline-flex; padding: 4px 1px; border-radius: 5px; color: var(--mail-text-muted); cursor: grab; }
+.quick-actions-chip-grip:focus-visible { outline: 2px solid var(--mail-accent); }
+.quick-actions-chip-color { width: 18px; height: 18px; padding: 0; border: 0; background: none; }
+.quick-actions-chip .quick-actions-remove { display: inline-flex; padding: 3px; border-radius: 5px; color: var(--mail-text-muted); }
+.quick-actions-chip .quick-actions-remove:hover { color: var(--mail-danger); background: var(--mail-surface-hover); }
+.quick-actions-add { position: relative; flex-shrink: 0; }
+.quick-actions-add-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; border: 1px dashed var(--mail-border-strong); border-radius: 8px; color: var(--mail-accent-text); }
+.quick-actions-add-button:hover, .quick-actions-add-button[aria-expanded="true"] { border-color: var(--mail-accent); background: var(--mail-accent-tint); }
+.quick-actions-picker { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: 280px; padding: 8px; border: 1px solid var(--mail-border-strong); border-radius: 12px; background: var(--mail-surface); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); }
+.quick-actions-picker input[type="search"], .quick-actions-picker-new input { width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid var(--mail-border); border-radius: 7px; background: var(--mail-bg); color: var(--mail-text); font-size: 12px; }
+.quick-actions-picker-list { max-height: 300px; margin-top: 6px; overflow-y: auto; }
+.quick-actions-picker-group { margin: 8px 6px 2px; color: var(--mail-text-muted); font-size: 11px; }
+.quick-actions-picker-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 6px; color: var(--mail-text); font-size: 12px; text-align: start; }
+.quick-actions-picker-item:hover:not(:disabled) { background: var(--mail-surface-hover); }
+.quick-actions-picker-item:disabled { color: var(--mail-text-muted); opacity: 0.6; }
+.quick-actions-picker-empty { padding: 8px; color: var(--mail-text-muted); font-size: 12px; }
+.quick-actions-picker-new { display: flex; gap: 6px; margin-top: 6px; }
+.quick-actions-picker-new button { flex-shrink: 0; padding: 4px 8px; border-radius: 7px; background: var(--mail-accent-fill); color: white; font-size: 12px; }
+.quick-actions-look { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.quick-actions-context { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 8px 12px; border: 1px solid var(--mail-border); border-radius: 10px; background: var(--mail-surface); font-size: 12px; }
+.quick-actions-context .quick-actions-favorite-row { display: flex; align-items: center; gap: 8px; min-width: 240px; }
+.quick-actions-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-top: 10px; border-top: 1px solid var(--mail-border); font-size: 12px; color: var(--mail-text-muted); }
+.quick-actions-link-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--mail-text); }
+.quick-actions-settings-simple .quick-actions-scope { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+.quick-actions-footer .quick-actions-scope-status { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.quick-actions-footer .quick-actions-scope-status button { color: var(--mail-accent-text); }
+@media (max-width: 720px) {
+  .quick-actions-look { grid-template-columns: minmax(0, 1fr); }
+  .quick-actions-mode-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.quick-actions-picker-back { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; color: var(--mail-text-muted); font-size: 12px; }
+.quick-actions-picker-back:hover { color: var(--mail-text); background: var(--mail-surface-hover); }
+.quick-actions-chip-grip { touch-action: none; }

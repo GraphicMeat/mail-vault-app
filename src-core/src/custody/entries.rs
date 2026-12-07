@@ -1,7 +1,8 @@
 //! What the app records per stored message, one JSON object per (account,
 //! raw mailbox path, uid). No field is modelled: `entry_json` is the object
-//! the caller handed over, byte for byte, so nothing a future writer adds
-//! is lost here. `mailbox_path` is the RAW server path (`Projects/2026`),
+//! the caller handed over, so nothing a future writer adds is lost here, plus
+//! the four fields that name its message (`accountId`, `mailbox`, `uid`,
+//! `messageId`; `row_identity::stored_fields`). `mailbox_path` is the RAW server path (`Projects/2026`),
 //! exactly what the per-mailbox files nested by.
 
 use crate::vault_flags::FlagChange;
@@ -38,6 +39,17 @@ pub fn read(conn: &Connection, account_id: &str, mailbox: &str) -> Result<Option
     Ok(Some(format!("[{}]", rows.join(","))))
 }
 
+/// One uid's entry, parsed. `None` when it has none.
+pub fn get(conn: &Connection, account_id: &str, mailbox: &str, uid: u32) -> Result<Option<Value>, String> {
+    let text: Option<String> = conn
+        .prepare_cached("SELECT entry_json FROM vault_entries WHERE account_id = ?1 AND mailbox_path = ?2 AND uid = ?3")
+        .map_err(err)?
+        .query_row(params![account_id, mailbox, uid], |r| r.get(0))
+        .optional()
+        .map_err(err)?;
+    text.map(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).transpose()
+}
+
 /// Replace-by-uid, one transaction. `(written, skipped)`: entries without a
 /// usable uid are skipped and counted.
 pub fn upsert(conn: &Connection, account_id: &str, mailbox: &str, entries: &[Value]) -> Result<(usize, usize), String> {
@@ -52,7 +64,11 @@ pub fn upsert(conn: &Connection, account_id: &str, mailbox: &str, entries: &[Val
                 skipped += 1;
                 continue;
             };
-            let json = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+            // The entry as handed over, plus the four fields that name its
+            // message (`row_identity::stored_fields`); nothing else is touched.
+            let mut entry = entry.clone();
+            crate::row_identity::stored_fields(&mut entry, account_id, mailbox);
+            let json = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
             stmt.execute(params![account_id, mailbox, uid, json]).map_err(err)?;
             written += 1;
         }
@@ -131,6 +147,21 @@ pub fn local_uids(conn: &Connection, account_id: &str, mailbox: &str) -> Result<
     Ok(uids)
 }
 
+/// The sent copies compose kept (`local_sent`, never a `local_draft`) among
+/// one mailbox's entries `(uid, entry)`, as (uid, Message-ID), in their order.
+/// A row with no Message-ID is left out: nothing on the server can be matched
+/// to it. Over entries read already, so no lock is held while each is looked at.
+pub fn local_sent_rows(entries: impl IntoIterator<Item = (i64, Value)>) -> Vec<(u32, String)> {
+    entries
+        .into_iter()
+        .filter(|(_, entry)| entry["source"].as_str() == Some("local_sent"))
+        .filter_map(|(uid, entry)| {
+            let mid = entry["message_id"].as_str().filter(|m| !m.trim().is_empty())?.to_string();
+            Some((u32::try_from(uid).ok()?, mid))
+        })
+        .collect()
+}
+
 /// Follow a generation repair: orphaned uids' entries go, rebound ones move
 /// to their new uid (the entry's own `uid` field too). One transaction. Every
 /// moving entry is read before any is written, so a chain (5→6, 6→7) lands
@@ -185,7 +216,7 @@ pub fn remap(conn: &Connection, account_id: &str, mailbox: &str, rebound: &[(u32
 /// already at `to` for the same uid is replaced.
 pub fn rename_mailbox(conn: &Connection, account_id: &str, from: &str, to: &str) -> Result<usize, String> {
     conn.execute(
-        "UPDATE OR REPLACE vault_entries SET mailbox_path = ?3 WHERE account_id = ?1 AND mailbox_path = ?2",
+        "UPDATE OR REPLACE vault_entries SET mailbox_path = ?3, entry_json = CASE WHEN json_valid(entry_json) AND json_type(entry_json, '$.mailbox') IS NOT NULL THEN json_set(entry_json, '$.mailbox', ?3) ELSE entry_json END WHERE account_id = ?1 AND mailbox_path = ?2",
         params![account_id, from, to],
     )
     .map_err(err)
@@ -205,6 +236,24 @@ pub fn entries_for_account(conn: &Connection, account_id: &str) -> Result<Vec<(S
         .into_iter()
         .filter_map(|(m, json)| serde_json::from_str::<Value>(&json).ok().map(|v| (m, v)))
         .collect())
+}
+
+/// Up to `limit` entries of the account after `(mailbox, uid)` in
+/// `entries_for_account`'s order, unparsed: `(mailbox, uid, entry_json)`. For
+/// a caller that reads an account a page per hold and parses after it.
+pub fn entry_page(conn: &Connection, account_id: &str, after: (&str, i64), limit: usize) -> Result<Vec<(String, i64, String)>, String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT mailbox_path, uid, entry_json FROM vault_entries
+             WHERE account_id = ?1 AND (mailbox_path, uid) > (?2, ?3) ORDER BY mailbox_path, uid LIMIT ?4",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map(params![account_id, after.0, after.1, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -249,17 +298,40 @@ mod tests {
         assert_eq!(read(&c, "b", "INBOX").unwrap(), None, "another account");
     }
 
+    /// `entry` as `upsert` stores it: every field kept, plus the four that
+    /// name its message.
+    fn stored(entry: &Value, account: &str, mailbox: &str) -> Value {
+        let mut entry = entry.clone();
+        entry["accountId"] = json!(account);
+        entry["mailbox"] = json!(mailbox);
+        if entry.get("message_id").is_none() {
+            entry["messageId"] = entry.get("messageId").cloned().unwrap_or(Value::Null);
+        }
+        entry
+    }
+
     #[test]
     fn upsert_replaces_by_uid_and_keeps_every_field_byte_for_byte() {
         let (_t, c) = store();
         assert_eq!(upsert(&c, "a", "INBOX", &[full_entry()]).unwrap(), (1, 0));
-        assert_eq!(parsed(&c, "a", "INBOX"), vec![full_entry()]);
+        assert_eq!(parsed(&c, "a", "INBOX"), vec![stored(&full_entry(), "a", "INBOX")]);
         // Re-appending the same uid with one more field replaces, never duplicates
         // (`markServerDeleted` re-appends an entry to add a field).
         let mut again = full_entry();
         again["serverAbsent"] = json!(true);
         upsert(&c, "a", "INBOX", &[again.clone()]).unwrap();
-        assert_eq!(parsed(&c, "a", "INBOX"), vec![again]);
+        assert_eq!(parsed(&c, "a", "INBOX"), vec![stored(&again, "a", "INBOX")]);
+    }
+
+    #[test]
+    fn upsert_names_the_message_and_a_rename_moves_the_name_with_it() {
+        let (_t, c) = store();
+        upsert(&c, "a", "Old", &[json!({"uid": 4, "message_id": "<n@n>", "nativeIdentity": {"stale": true}}), json!({"uid": 5})]).unwrap();
+        let rows = parsed(&c, "a", "Old");
+        assert_eq!(rows[0], json!({"uid": 4, "message_id": "<n@n>", "accountId": "a", "mailbox": "Old"}));
+        assert!(rows[1]["messageId"].is_null() && rows[1].as_object().unwrap().contains_key("messageId"));
+        rename_mailbox(&c, "a", "Old", "New").unwrap();
+        assert!(parsed(&c, "a", "New").iter().all(|row| row["mailbox"] == "New"));
     }
 
     #[test]
@@ -310,7 +382,7 @@ mod tests {
         let (_t, c) = store();
         upsert(&c, "a", "INBOX", &[json!({"uid": 7, "subject": "s", "source": "local_draft"})]).unwrap();
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &[change(7, &["\\Seen", "\\Flagged"], None)]).unwrap(), 1);
-        assert_eq!(parsed(&c, "a", "INBOX")[0], json!({"uid": 7, "subject": "s", "source": "local_draft", "flags": ["\\Seen", "\\Flagged"]}));
+        assert_eq!(parsed(&c, "a", "INBOX")[0], stored(&json!({"uid": 7, "subject": "s", "source": "local_draft", "flags": ["\\Seen", "\\Flagged"]}), "a", "INBOX"));
     }
 
     /// A star keeps the entry's read state and keywords; a mark read keeps
@@ -328,7 +400,7 @@ mod tests {
         let rows = parsed(&c, "a", "INBOX");
         assert_eq!(rows[0]["flags"], json!(["\\Seen", "$Forwarded", "\\Flagged"]));
         assert_eq!(rows[1]["flags"], json!(["\\Flagged", "\\Seen"]));
-        assert_eq!(rows[2], json!({"uid": 3, "subject": "s", "flags": ["\\Flagged"]}));
+        assert_eq!(rows[2], stored(&json!({"uid": 3, "subject": "s", "flags": ["\\Flagged"]}), "a", "INBOX"));
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &[change(1, &["\\Flagged"], Some(false))]).unwrap(), 1);
         assert_eq!(parsed(&c, "a", "INBOX")[0]["flags"], json!(["\\Seen", "$Forwarded"]));
     }
@@ -346,13 +418,37 @@ mod tests {
     }
 
     #[test]
+    fn local_sent_rows_names_only_sent_copies_with_a_message_id() {
+        let (_t, c) = store();
+        upsert(&c, "a", "Sent", &[
+            json!({"uid": 1, "source": "local_sent", "message_id": "<one@x>"}),
+            json!({"uid": 2, "source": "local_draft", "message_id": "<two@x>"}),
+            json!({"uid": 3, "source": "local_sent"}),
+            json!({"uid": 4, "message_id": "<four@x>"}),
+            json!({"uid": 5, "source": "local_sent", "message_id": 42}),
+        ]).unwrap();
+        upsert(&c, "a", "INBOX", &[json!({"uid": 6, "source": "local_sent", "message_id": "<six@x>"})]).unwrap();
+        let folder = |account: &str, mailbox: &str| {
+            entry_page(&c, account, (mailbox, i64::MIN), usize::MAX)
+                .unwrap()
+                .into_iter()
+                .filter(|(m, _, _)| m == mailbox)
+                .map(|(_, uid, json)| (uid, serde_json::from_str(&json).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(local_sent_rows(folder("a", "Sent")), vec![(1, "<one@x>".to_string())]);
+        assert!(local_sent_rows(folder("b", "Sent")).is_empty());
+    }
+
+    #[test]
     fn remap_moves_rebound_entries_and_drops_orphaned_ones_even_in_a_chain() {
         let (_t, c) = store();
         upsert(&c, "a", "INBOX", &[json!({"uid": 5, "k": "five"}), json!({"uid": 6, "k": "six"}), json!({"uid": 9, "k": "nine"}), json!({"uid": 20, "k": "stays"})]).unwrap();
         // 5 -> 6 and 6 -> 7 at once: the second pair's old uid is the first pair's new one.
         remap(&c, "a", "INBOX", &[(5, 6), (6, 7)], &[9]).unwrap();
         let rows = parsed(&c, "a", "INBOX");
-        assert_eq!(rows, vec![json!({"uid": 6, "k": "five"}), json!({"uid": 7, "k": "six"}), json!({"uid": 20, "k": "stays"})]);
+        let named = |v: Value| stored(&v, "a", "INBOX");
+        assert_eq!(rows, vec![named(json!({"uid": 6, "k": "five"})), named(json!({"uid": 7, "k": "six"})), named(json!({"uid": 20, "k": "stays"}))]);
         remap(&c, "a", "INBOX", &[(404, 405)], &[406]).unwrap(); // nothing to move: not an error
         assert_eq!(parsed(&c, "a", "INBOX").len(), 3);
     }
@@ -370,7 +466,8 @@ mod tests {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        assert_eq!(rows, vec![(5, "42".to_string()), (60, "{\"uid\":60}".to_string())]);
+        assert_eq!(rows[0], (5, "42".to_string()), "a row that is not an object stays as it is");
+        assert_eq!((rows[1].0, serde_json::from_str::<Value>(&rows[1].1).unwrap()), (60, stored(&json!({"uid": 60}), "a", "INBOX")));
     }
 
     #[test]
@@ -387,7 +484,7 @@ mod tests {
         // A row already at the destination for the same uid is replaced, not doubled.
         upsert(&c, "a", "Old", &[json!({"uid": 1, "k": "old"})]).unwrap();
         assert_eq!(rename_mailbox(&c, "a", "Old", "Archive/Projects").unwrap(), 1);
-        assert_eq!(parsed(&c, "a", "Archive/Projects"), vec![json!({"uid": 1, "k": "old"})]);
+        assert_eq!(parsed(&c, "a", "Archive/Projects"), vec![stored(&json!({"uid": 1, "k": "old"}), "a", "Archive/Projects")]);
     }
 
     #[test]

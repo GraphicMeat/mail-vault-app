@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { pickEmail } from '../../../test/pickEmail';
 
 const harness = vi.hoisted(() => ({ daemonCall: vi.fn(), listeners: new Map(), unlisten: vi.fn() }));
 
@@ -127,13 +128,13 @@ describe('Network Activity', () => {
     fireEvent.change(screen.getByLabelText('Protocol'), { target: { value: 'imap' } });
     expect(hosts()).toEqual(['a.test', 'd.test']);
     // The account is the daemon's query: the map and totals follow it too.
-    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'two@example.test' } });
+    pickEmail('net-activity-account', 'two@example.test');
     await flush();
     expect(calls('net.activity').at(-1).account).toBe('two@example.test');
     expect(calls('net.geo').at(-1).account).toBe('two@example.test');
     expect(hosts()).toEqual(['d.test']);
     fireEvent.change(screen.getByLabelText('Protocol'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Account'), { target: { value: '' } });
+    pickEmail('net-activity-account', '');
     await flush();
     fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'AI model' } });
     expect(hosts()).toEqual(['c.test']);
@@ -141,7 +142,7 @@ describe('Network Activity', () => {
 
   it('keeps a live row for another account off a table narrowed to one', async () => {
     await mount([ev({ host: 'mine.test', account: 'one@example.test' })], { summary: { accounts: ['one@example.test'] } });
-    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'one@example.test' } });
+    pickEmail('net-activity-account', 'one@example.test');
     await flush();
     await push(ev({ host: 'other.test', account: 'two@example.test' }));
     await push(ev({ host: 'mine-live.test', account: 'one@example.test' }));
@@ -279,7 +280,9 @@ describe('Network Activity', () => {
     const { container } = await mount([]);
     const text = container.textContent;
     expect(text).toContain('Connections made by MailVault and its background helper');
-    expect(text).toMatch(/Remote images and other web content inside emails/);
+    expect(text).toMatch(/Web content the standard renderer loads inside emails: remote images, counted above but not listed/);
+    expect(text).toMatch(/The Rust renderer fetches remote images itself and lists them as Email images\./);
+    expect(text).toMatch(/With either renderer, the Google Fonts an email uses are downloaded by the app, unless tracker blocking is on, and listed as Fonts; the Rust renderer loads nothing else\./);
     expect(text).toMatch(/App update downloads, and on macOS the update check too/);
     expect(text).not.toMatch(/all requests|every request|all connections|every connection/i);
     expect(text).not.toContain('—');

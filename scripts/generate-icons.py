@@ -94,3 +94,24 @@ for name in ['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
     image.resize((512, 512), resample).save(alternates / f'{name}.png')
     image.crop(image.getchannel('A').getbbox()).resize((64, 64), resample).save(alternates / f'{name}-tray.png')
     image.resize((256, 256), resample).save(ROOT / f'src/assets/mailvault-icon-{name}.png')
+
+# The mobile shell registers each additional choice as an iOS alternate / Android alias.
+import json
+for name in ['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
+    image = Image.open(ROOT / f'src/assets/icon-masters/{name}.png').convert('RGBA')
+    apple = ROOT / f'src-tauri-mobile/gen/apple/Assets.xcassets/AppIcon-{name.title()}.appiconset'
+    apple.mkdir(parents=True, exist_ok=True)
+    filename = f'AppIcon-{name.title()}-1024.png'
+    canvas = Image.new('RGBA', image.size, image.getpixel((image.width // 3, image.height * 3 // 4)))
+    canvas.alpha_composite(image)
+    canvas.convert('RGB').resize((1024, 1024), resample).save(apple / filename)
+    (apple / 'Contents.json').write_text(json.dumps({'images': [{'filename': filename, 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2) + '\n')
+    for density, size in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
+        folder = ROOT / f'src-tauri-mobile/gen/android/app/src/main/res/mipmap-{density}'
+        folder.mkdir(parents=True, exist_ok=True)
+        regular = canvas.resize((size, size), resample)
+        regular.save(folder / f'ic_launcher_{name}.png')
+        mask = Image.new('L', (size, size))
+        ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+        regular.putalpha(mask)
+        regular.save(folder / f'ic_launcher_{name}_round.png')

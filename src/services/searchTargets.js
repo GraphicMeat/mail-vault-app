@@ -1,4 +1,5 @@
-import { ensureFreshToken, hasValidCredentials } from './authUtils.js';
+import { hasValidCredentials } from './authUtils.js';
+import { accountsInScope } from './accountGroups.js';
 import { getAccountCacheMailboxes } from './cacheManager.js';
 import { mailboxDescendants, SUBTREE_PREFIX, isLocalMailbox } from './workflows/mailboxTree.js';
 import { _resolveMailboxPath, flattenMailboxes } from '../stores/slices/unifiedHelpers.js';
@@ -61,6 +62,12 @@ export function resolveLocalScope(tree, mail, folder) {
   return [resolveMailbox(tree, selected)];
 }
 
+// The folders a search's typeahead reads senders from: the ones the search
+// itself reads on the open account (none is every folder).
+export function suggestionMailboxes(mail, folder) {
+  return resolveLocalScope(mail?.mailboxes ?? [], mail, folder) ?? [];
+}
+
 export async function mailboxTreeFor(accountId, mail) {
   if (accountId === mail?.activeAccountId) return mail.mailboxes ?? [];
   return getAccountCacheMailboxes(accountId) ?? [];
@@ -70,7 +77,7 @@ export async function buildSearchTargets(mail, settings, searchFilters) {
   const folder = searchFilters?.folder || 'current';
   const crossAccountUnifiedScope = mail.unifiedInbox
     && (folder === 'current' || folder === 'all' || !!searchFilters?.everyAccount);
-  const visibleAccounts = (mail.accounts || []).filter(account => !settings?.hiddenAccounts?.[account.id]);
+  const visibleAccounts = accountsInScope(mail.accounts, { ...settings, group: crossAccountUnifiedScope ? mail.unifiedGroup : null });
   const accounts = visibleAccounts.filter(account =>
     crossAccountUnifiedScope || account.id === mail.activeAccountId);
 
@@ -82,7 +89,7 @@ export async function buildSearchTargets(mail, settings, searchFilters) {
       && hasValidCredentials(account);
     return {
       accountId: account.id,
-      account: canSearchServer ? await ensureFreshToken(account) : null,
+      account: canSearchServer ? account : null,
       localMailboxes: resolveLocalScope(tree, mail, folder),
       // The account's local folders by display name too: the daemon names a
       // hit by the known mailbox its vault dir belongs to, and a local folder

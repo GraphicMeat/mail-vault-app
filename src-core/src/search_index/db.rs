@@ -4,7 +4,7 @@ use std::path::Path;
 
 pub const DB_DIR: &str = "search_index";
 pub const DB_FILE: &str = "index.db";
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE messages (
@@ -92,6 +92,25 @@ const SCHEMA_V5: &str = "
 ALTER TABLE messages ADD COLUMN snippet TEXT;
 ";
 
+/// Attachment names were stored with RFC 2047 encoded-words left raw
+/// (`=?UTF-8?Q?...?=`). Read those messages again (`REREAD` = -1) and drop
+/// their attachment rows so the backfill records the decoded names. Rows kept
+/// without a file (negative `mtime_ns`) keep their marker.
+const SCHEMA_V6: &str = "
+CREATE TEMP TABLE v6_raw AS SELECT id FROM messages WHERE mtime_ns >= 0 AND (
+  row_json LIKE '%\"filename\":\"%=?%?=%'
+  OR id IN (SELECT message_row FROM attachments WHERE filename LIKE '%=?%?=%'));
+DELETE FROM attachments WHERE message_row IN (SELECT id FROM v6_raw);
+UPDATE messages SET mtime_ns = -1 WHERE id IN (SELECT id FROM v6_raw);
+DROP TABLE v6_raw;
+";
+
+/// Row identity (v7): a migration step, never a rebuild (a rebuild would put
+/// every saved view in "building" for a whole vault). It only records where
+/// the daemon's `row_identity_job` starts adding `accountId`, `uid` and
+/// `messageId` to each stored `row_json`, one short unit at a time.
+pub const ROW_IDENTITY_CURSOR: &str = "row_identity_cursor.messages";
+
 #[derive(Debug)]
 pub enum OpenError {
     /// Derived search data is unusable and may be replaced by the daemon worker.
@@ -113,11 +132,36 @@ impl std::fmt::Display for OpenError {
 pub fn open(vault_root: &Path) -> Result<Connection, OpenError> {
     let dir = vault_root.join(DB_DIR);
     std::fs::create_dir_all(&dir).map_err(|e| OpenError::Io(format!("create {}: {e}", dir.display())))?;
-    let path = dir.join(DB_FILE);
-    open_at(&path).map_err(|failure| match failure {
-        Fail::Rebuildable(e) => OpenError::Rebuildable(e),
-        Fail::Other(e) => e,
-    })
+    open_at(&dir.join(DB_FILE))
+}
+
+/// Open (creating if needed) an index file at any path, with no vault: the
+/// phone keeps its index in a `search.db` beside `mobile.db`. Same pragmas,
+/// migrations and failure classes as `open`.
+///
+/// The connection is the file's only one: `locking_mode=EXCLUSIVE` and no busy
+/// wait, so a second open fails fast with `OpenError::Io`. Exclusive mode also
+/// covers any database later ATTACHed to this connection, so never attach a
+/// store another connection uses (such as `mobile.db`) to it.
+pub fn open_at(path: &Path) -> Result<Connection, OpenError> {
+    open_file(path).map_err(OpenError::from)
+}
+
+/// Create (or migrate) the index tables inside a connection the caller opened,
+/// and check them. The tables are named `messages`, `attachments`, `meta`, so
+/// this is for a database that holds nothing else: never `mobile.db`, whose own
+/// `messages` and `attachments` tables would collide.
+pub fn ensure_schema(conn: &Connection) -> Result<(), OpenError> {
+    migrate(conn).and_then(|()| validate_schema(conn)).map_err(OpenError::from)
+}
+
+impl From<Fail> for OpenError {
+    fn from(failure: Fail) -> Self {
+        match failure {
+            Fail::Rebuildable(e) => OpenError::Rebuildable(e),
+            Fail::Other(e) => e,
+        }
+    }
 }
 
 /// Why `open_at` failed. Only rebuildable failures let the daemon replace the files.
@@ -163,7 +207,7 @@ fn schema_sql(e: rusqlite::Error) -> Fail {
     if retryable_sql(&e) { Fail::Other(io(e)) } else { Fail::Rebuildable(e.to_string()) }
 }
 
-fn open_at(path: &Path) -> Result<Connection, Fail> {
+fn open_file(path: &Path) -> Result<Connection, Fail> {
     let conn = Connection::open(path).map_err(sql)?;
     // The app holds one Mutex-guarded connection, so SQLITE_BUSY can only be
     // another process: waiting rusqlite's default 5 s buys nothing.
@@ -197,8 +241,7 @@ fn migrate(conn: &Connection) -> Result<(), Fail> {
     }
     if version < 1 {
         conn.execute_batch(&format!(
-            "BEGIN; {SCHEMA_V1} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1');
-             INSERT OR REPLACE INTO meta(key, value) VALUES ('{LISTED_ROWS_PENDING}', '1'); COMMIT;"
+            "BEGIN; {SCHEMA_V1} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1'); COMMIT;"
         ))
         .map_err(schema_sql)?;
     }
@@ -226,6 +269,19 @@ fn migrate(conn: &Connection) -> Result<(), Fail> {
         ))
         .map_err(schema_sql)?;
     }
+    if version < 6 {
+        conn.execute_batch(&format!(
+            "BEGIN; {SCHEMA_V6} INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '6'); COMMIT;"
+        ))
+        .map_err(schema_sql)?;
+    }
+    if version < 7 {
+        conn.execute_batch(&format!(
+            "BEGIN; INSERT OR IGNORE INTO meta(key, value) VALUES ('{ROW_IDENTITY_CURSOR}', '0'); \
+             INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '7'); COMMIT;"
+        ))
+        .map_err(schema_sql)?;
+    }
     Ok(())
 }
 
@@ -244,7 +300,7 @@ fn validate_schema(conn: &Connection) -> Result<(), Fail> {
     // index. Validate their storage classes here so malformed derived metadata
     // is classified as rebuildable instead of trapping every retry in the
     // same health-read failure. Missing keys and arbitrary text values remain valid.
-    for key in [FIRST_PASS_DONE, "bodies_enabled", LISTED_ROWS_PENDING] {
+    for key in [FIRST_PASS_DONE, "bodies_enabled"] {
         let _: Option<String> = conn
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .optional()
@@ -253,54 +309,12 @@ fn validate_schema(conn: &Connection) -> Result<(), Fail> {
     Ok(())
 }
 
-/// A read error reads as "not set". Only for values where that is harmless;
-/// a decision that would write over the stored value uses `meta_get_checked`.
-pub fn meta_get(conn: &Connection, key: &str) -> Option<String> {
-    meta_get_checked(conn, key).ok().flatten()
-}
-
-/// `Ok(None)` only when the key is not stored.
-pub fn meta_get_checked(conn: &Connection, key: &str) -> Result<Option<String>, String> {
-    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional().map_err(|e| e.to_string())
-}
+pub use crate::sqlite_meta::{meta_get, meta_get_checked, meta_set};
 
 /// Written once a full pass has reconciled every folder without interruption.
 /// A fresh or rebuilt index misses mail the scan finds until then, so searches
 /// and status report it unavailable.
 pub const FIRST_PASS_DONE: &str = "first_pass_done";
-
-/// `"1"` from the moment a fresh index is created (first build, a rebuild,
-/// corruption recovery, building again after a destroy) until a full pass has
-/// added a header-only row for every message the header cache lists in a
-/// folder but no file holds: mail evicted from the working cache, which a
-/// re-derivation from `cur/` alone would drop from search. The daemon sets it
-/// to `"0"`; an index that predates it never has it.
-pub const LISTED_ROWS_PENDING: &str = "listed_rows_pending";
-
-/// The meta key recording that one folder got its header-only rows while
-/// `LISTED_ROWS_PENDING` is set, so a pass kept open by another folder whose
-/// header cache is still partial never reads this one's cache again.
-fn listed_rows_filled_key(account_id: &str, vault_dir: &str) -> String {
-    format!("{LISTED_ROWS_PENDING}:{account_id}\n{vault_dir}")
-}
-
-pub fn listed_rows_filled(conn: &Connection, account_id: &str, vault_dir: &str) -> bool {
-    meta_get(conn, &listed_rows_filled_key(account_id, vault_dir)).is_some()
-}
-
-pub fn mark_listed_rows_filled(conn: &Connection, account_id: &str, vault_dir: &str) -> Result<(), String> {
-    meta_set(conn, &listed_rows_filled_key(account_id, vault_dir), "1")
-}
-
-/// Every folder is filled: the mark goes to `"0"` and the per-folder records
-/// with it, in one transaction.
-pub fn finish_listed_rows(conn: &Connection) -> Result<(), String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1", [format!("{LISTED_ROWS_PENDING}:")])
-        .map_err(|e| e.to_string())?;
-    meta_set(&tx, LISTED_ROWS_PENDING, "0")?;
-    tx.commit().map_err(|e| e.to_string())
-}
 
 pub fn first_pass_done(conn: &Connection) -> bool {
     first_pass_done_checked(conn).unwrap_or(false)
@@ -308,12 +322,6 @@ pub fn first_pass_done(conn: &Connection) -> bool {
 
 pub fn first_pass_done_checked(conn: &Connection) -> Result<bool, String> {
     meta_get_checked(conn, FIRST_PASS_DONE).map(|value| value.is_some())
-}
-
-pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
-    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, value])
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize, PartialEq, Eq)]
@@ -427,7 +435,7 @@ pub fn settle_unlisted_folders(coverage: &mut ScopeCoverage, maildir: &Path, acc
             // A directory of this name with no `cur/` holds nothing the
             // index or the fallback scan reads; one whose `cur/` cannot be
             // checked is unknown, so it is not absent.
-            !same_name || matches!(std::fs::metadata(path.join("cur")), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            !same_name || matches!(crate::message_store::has_message_dir(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
         })
     };
     let settled: BTreeSet<String> = coverage.unlisted_vault_dirs.iter().filter(|dir| absent(dir)).cloned().collect();
@@ -509,7 +517,7 @@ mod tests {
             let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1", [table], |r| r.get(0)).unwrap();
             assert_eq!(n, 1, "{table}");
         }
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         assert!(tmp.path().join("search_index/index.db").exists());
         assert!(!tmp.path().join("search_index/index.db-shm").exists(), "exclusive mode must not create a shared-memory file");
     }
@@ -536,7 +544,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         let flags = |uid: u32| -> String {
             conn.query_row("SELECT flags FROM messages WHERE uid = ?1", [uid], |r| r.get(0)).unwrap()
         };
@@ -607,7 +615,7 @@ mod tests {
     fn v2_migration_adds_attachments_table_and_bumps_version() {
         let tmp = tempfile::tempdir().unwrap();
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'attachments'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
     }
@@ -633,7 +641,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("5"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
         let rows: i64 = conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 1, "v1 rows survive the migration to v2");
         conn.execute(
@@ -671,6 +679,63 @@ mod tests {
         let version: String = raw.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).unwrap();
         assert_eq!(table, "attachments", "failed migration must preserve the conflicting derived table until the worker decides to rebuild");
         assert_eq!(version, "1");
+    }
+
+    #[test]
+    fn a_v5_index_rereads_messages_whose_attachment_names_were_stored_encoded() {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let conn = open(tmp.path()).unwrap();
+            let raw = r#"{"attachments":[{"filename":"=?UTF-8?Q?S=C4=85skaita=2Epdf?="}]}"#;
+            let clean = r#"{"attachments":[{"filename":"a.pdf"}]}"#;
+            for (id, mtime, json) in [(1, 5, "{}"), (2, 7, raw), (3, 9, clean), (4, -2, raw)] {
+                conn.execute(
+                    "INSERT INTO messages (id, account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, row_json) VALUES (?1, 'a', 'INBOX', ?1, 'f', 0, ?2, 0, ?3)",
+                    rusqlite::params![id, mtime, json],
+                )
+                .unwrap();
+            }
+            conn.execute("INSERT INTO attachments (message_row, part_index, filename, size, state) VALUES (1, 0, '=?utf-8?Q?Fakt=C5=ABra_?=1.pdf', 1, 'ok')", []).unwrap();
+            conn.execute("INSERT INTO attachments (message_row, part_index, filename, size, state) VALUES (3, 0, 'a.pdf', 1, 'ok')", []).unwrap();
+            meta_set(&conn, "schema_version", "5").unwrap();
+        }
+        let conn = open(tmp.path()).unwrap();
+        let mtimes: Vec<i64> = conn.prepare("SELECT mtime_ns FROM messages ORDER BY id").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(mtimes, vec![-1, -1, 9, -2]);
+        let kept: Vec<i64> = conn.prepare("SELECT message_row FROM attachments ORDER BY message_row").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(kept, vec![3]);
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some(SCHEMA_VERSION.to_string().as_str()));
+    }
+
+    /// Built from the v6 DDL: the step keeps every row as it is (no rebuild,
+    /// no rewrite) and records the row-identity cursor.
+    #[test]
+    fn a_v6_index_upgrades_to_v7_in_place_with_a_row_identity_cursor() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(DB_DIR)).unwrap();
+        {
+            let raw = rusqlite::Connection::open(tmp.path().join(DB_DIR).join(DB_FILE)).unwrap();
+            raw.execute_batch(&format!(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} {SCHEMA_V6}
+                 INSERT INTO meta VALUES ('schema_version', '6');
+                 INSERT INTO meta VALUES ('{FIRST_PASS_DONE}', '1');"
+            ))
+            .unwrap();
+            raw.execute(
+                "INSERT INTO messages (id, account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc, row_json) VALUES (1, 'a', 'INBOX', 7, 'f', 0, 5, '<m@m>', 0, '{\"subject\":\"s\"}')",
+                [],
+            )
+            .unwrap();
+        }
+        let conn = open(tmp.path()).unwrap();
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, ROW_IDENTITY_CURSOR).as_deref(), Some("0"));
+        assert_eq!(meta_get(&conn, FIRST_PASS_DONE).as_deref(), Some("1"), "no rebuild");
+        let (json, mtime): (String, i64) = conn.query_row("SELECT row_json, mtime_ns FROM messages WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(json, "{\"subject\":\"s\"}");
+        assert_eq!(mtime, 5);
     }
 
     #[test]

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { readStyleSheet } from './readStyleSheet.js';
 import { readFileSync } from 'node:fs';
 
 // The list toolbar is one row at every list width. Labelled, its controls need
 // about 600px; below that the labels are hidden (kept for assistive tech) so
 // the same controls fit down to a narrow list, instead of wrapping a second
 // row in, then out of, existence as a click adds or removes a control.
-const css = readFileSync('src/styles/index.css', 'utf8');
+const css = readStyleSheet('src/styles/index.css');
 const rule = (selector) => {
   const start = css.indexOf(`${selector} {`);
   expect(start, `${selector} in index.css`).toBeGreaterThan(-1);
@@ -34,8 +35,9 @@ describe('list toolbar labels', () => {
   });
 });
 
-// Icon-only, the controls need ~342px and the list pane can be dragged to
-// 300px. Between those the row would wrap by a few pixels at a time, so the
+// Icon-only, the controls need ~398px (the split Hide view mail button
+// included) and the list
+// pane can be dragged to 300px. Between those the row would wrap by a few pixels at a time, so the
 // thread select drops to a row of its own for the whole narrow range, and the
 // height is then the same whatever a click does.
 describe('the thread select in the narrowest list', () => {
@@ -44,7 +46,7 @@ describe('the thread select in the narrowest list', () => {
     expect(at, 'the select-on-its-own-row rule').toBeGreaterThan(-1);
     const opener = css.lastIndexOf('@container mail-list', at);
     const width = Number(css.slice(opener, at).match(/max-width: (\d+)px/)?.[1]);
-    expect(width).toBeGreaterThanOrEqual(350);
+    expect(width).toBeGreaterThanOrEqual(398);
   });
 });
 

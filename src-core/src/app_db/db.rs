@@ -17,12 +17,12 @@
 //! `pending_backup_purge` are work the user already confirmed; losing them
 //! silently is worse than reporting an unreadable store.
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
 pub const DB_FILE: &str = "app.db";
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 12;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE external_locations (
@@ -291,34 +291,38 @@ CREATE TABLE net_events (
 CREATE INDEX net_events_at ON net_events(at_ms);
 ";
 
-/// Follow-up reminders (`app_db::follow_up`): one row per sent message the
-/// user asked to be reminded about if nobody answers. Keyed on the Message-ID
-/// as sent, which is all a reply names; a send retried inserts nothing twice.
-/// `own_addresses` is a JSON array of every address the send was the user's
-/// (its From, the login, aliases): a message from any of them is no reply.
-const SCHEMA_V9: &str = "
-CREATE TABLE follow_ups (
-  id           TEXT PRIMARY KEY,
-  account_id   TEXT NOT NULL,
-  message_id   TEXT NOT NULL,
-  subject      TEXT NOT NULL DEFAULT '',
-  recipients   TEXT NOT NULL DEFAULT '',
-  sent_at      INTEGER NOT NULL,
-  remind_at    INTEGER NOT NULL,
-  created_at   INTEGER NOT NULL,
-  state        TEXT NOT NULL,
-  sent_mailbox TEXT NOT NULL DEFAULT '',
-  sent_uid     INTEGER,
-  own_addresses TEXT NOT NULL DEFAULT '[]',
-  seen         INTEGER NOT NULL DEFAULT 0,
-  announced    INTEGER NOT NULL DEFAULT 0,
-  attempts     INTEGER NOT NULL DEFAULT 0,
-  retry_at     INTEGER NOT NULL DEFAULT 0,
-  last_error   TEXT NOT NULL DEFAULT '',
-  UNIQUE (account_id, message_id)
-);
-CREATE INDEX follow_ups_due ON follow_ups(state, remind_at);
-";
+/// Follow-up reminders: app.db's schema v9 is `follow_up::TABLE_SQL`, the
+/// table the phone's `mobile.db` creates too (one DDL for both stores).
+const SCHEMA_V9: &str = super::follow_up::TABLE_SQL;
+
+// NULL retains legacy UID-only authorization. Versioned JSON binds new work
+// to the original native artifact without rewriting any existing obligation.
+const SCHEMA_V11: &str = "CREATE TABLE local_drafts(draft_id TEXT PRIMARY KEY,state_json TEXT NOT NULL);
+CREATE TABLE local_draft_locations(account_id TEXT NOT NULL,mailbox TEXT NOT NULL,uid INTEGER NOT NULL,draft_id TEXT NOT NULL,PRIMARY KEY(account_id,mailbox,uid));";
+
+const SCHEMA_V10: &str = "ALTER TABLE pending_backup_purge ADD COLUMN proof_json TEXT;";
+
+// The daemon's delete queue retries a journalled delete itself and keeps what
+// it learned: how many send rounds the entry has had and the last reason each
+// uid was refused (`{"<uid>": {"message", "at"}}`). Existing rows read as
+// never tried. Each column is added only when missing, so a store whose
+// recorded version is older than its tables (a test that rewinds it, a
+// sibling build that numbered the same step) still opens.
+const SCHEMA_V12: [(&str, &str); 2] = [
+    ("attempts", "ALTER TABLE pending_ops ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;"),
+    ("failures_json", "ALTER TABLE pending_ops ADD COLUMN failures_json TEXT NOT NULL DEFAULT '{}';"),
+];
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, OpenError> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})")).map_err(sql)?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(sql)?;
+    for name in names {
+        if name.map_err(sql)? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenError {
@@ -490,6 +494,20 @@ fn migrate(conn: &Connection) -> Result<(), OpenError> {
             ))
             .map_err(sql)?;
         }
+        if version < 10 {
+            conn.execute_batch(&format!(
+                "{SCHEMA_V10} INSERT OR REPLACE INTO meta(key,value) VALUES ('schema_version','10');"
+            )).map_err(sql)?;
+        }
+        if version < 11 { conn.execute_batch(&format!("{SCHEMA_V11} INSERT OR REPLACE INTO meta(key,value) VALUES ('schema_version','11');")).map_err(sql)?; }
+        if version < 12 {
+            for (column, ddl) in SCHEMA_V12 {
+                if !has_column(conn, "pending_ops", column)? {
+                    conn.execute_batch(ddl).map_err(sql)?;
+                }
+            }
+            conn.execute_batch("INSERT OR REPLACE INTO meta(key,value) VALUES ('schema_version','12');").map_err(sql)?;
+        }
         Ok(())
     })();
     match stepped {
@@ -539,18 +557,7 @@ fn txn<T>(conn: &Connection, behavior: TransactionBehavior, f: impl FnOnce() -> 
     Ok(out)
 }
 
-pub fn meta_get(conn: &Connection, key: &str) -> Option<String> {
-    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-        .optional()
-        .ok()
-        .flatten()
-}
-
-pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
-    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, value])
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
+pub use crate::sqlite_meta::{meta_get, meta_set};
 
 pub fn meta_clear(conn: &Connection, key: &str) -> Result<(), String> {
     conn.execute("DELETE FROM meta WHERE key = ?1", [key]).map(|_| ()).map_err(|e| e.to_string())
@@ -604,6 +611,65 @@ mod tests {
         other.join().unwrap();
         assert_eq!(wrote, Ok(()));
         assert_eq!(meta_get(&conn, "other").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn protected_purge_v9_migration_preserves_legacy_and_reopens() {
+        let dir = scratch("protected-v9");
+        {
+            let c = Connection::open(db_path(&dir)).unwrap();
+            c.execute_batch(&format!("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+                {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5}
+                {SCHEMA_V6} {SCHEMA_V7} {SCHEMA_V8} {SCHEMA_V9}
+                INSERT INTO meta VALUES ('schema_version','9');
+                INSERT INTO pending_backup_purge VALUES ('a|INBOX',7);")).unwrap();
+        }
+        {
+            let c = open(&dir).unwrap();
+            let columns: Vec<String> = c.prepare("PRAGMA table_info(pending_backup_purge)").unwrap()
+                .query_map([], |r| r.get(1)).unwrap().map(Result::unwrap).collect();
+            assert!(columns.iter().any(|name| name == "proof_json"), "existing queue must gain nullable proof storage");
+            let row: (i64,Option<String>) = c.query_row("SELECT uid,proof_json FROM pending_backup_purge", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+            assert_eq!(row,(7,None));
+            c.execute("INSERT INTO pending_backup_purge VALUES ('a|INBOX',8,'opaque future')", []).unwrap();
+        }
+        let reopened = open(&dir).unwrap();
+        let raw: String = reopened.query_row("SELECT proof_json FROM pending_backup_purge WHERE uid=8", [], |r| r.get(0)).unwrap();
+        assert_eq!(raw,"opaque future");
+    }
+
+    /// v12 gives `pending_ops` the delete queue's retry record. A journal row
+    /// written before it (work the user already confirmed) survives the step
+    /// and reads as never tried.
+    #[test]
+    fn a_v11_store_gains_the_retry_record_and_keeps_its_journal() {
+        let dir = scratch("v11");
+        {
+            let c = Connection::open(db_path(&dir)).unwrap();
+            c.execute_batch(&format!("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+                {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5}
+                {SCHEMA_V6} {SCHEMA_V7} {SCHEMA_V8} {SCHEMA_V9} {SCHEMA_V10} {SCHEMA_V11}
+                INSERT INTO meta VALUES ('schema_version','11');
+                INSERT INTO pending_ops(op, account_id, mailbox, uids_json, arg_json, at) VALUES ('delete','a','INBOX','[4,9]','{{}}',5);")).unwrap();
+        }
+        {
+            let c = open(&dir).unwrap();
+            assert_eq!(meta_get(&c, "schema_version"), Some(SCHEMA_VERSION.to_string()));
+            let row: (String, String, i64, String) = c
+                .query_row("SELECT op, uids_json, attempts, failures_json FROM pending_ops", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .unwrap();
+            assert_eq!(row, ("delete".to_string(), "[4,9]".to_string(), 0, "{}".to_string()));
+        }
+        // A second open runs no step again.
+        let again = open(&dir).unwrap();
+        let n: i64 = again.query_row("SELECT COUNT(*) FROM pending_ops", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        // A store that says 11 but already has the columns opens too.
+        again.execute_batch("UPDATE meta SET value='11' WHERE key='schema_version';").unwrap();
+        drop(again);
+        let rewound = open(&dir).unwrap();
+        assert_eq!(meta_get(&rewound, "schema_version"), Some(SCHEMA_VERSION.to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -843,7 +909,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(&dir).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("9"));
+        assert_eq!(meta_get(&conn, "schema_version"), Some(SCHEMA_VERSION.to_string()));
         let kept: i64 = conn.query_row("SELECT COUNT(*) FROM net_events", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1, "the v8 row must survive the v9 migration");
         conn.execute(

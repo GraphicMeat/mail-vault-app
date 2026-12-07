@@ -4,7 +4,9 @@
 //! in Rust before any candidate is ever handed to a model: cost control and
 //! the correctness story in one. The instruction itself is evaluated by the
 //! daemon (`src-daemon/src/handlers/auto_tags.rs`, which owns `llm::generate`)
-//! against the strict verdict format `parse_verdict` below understands.
+//! and by the phone engine (`src-mobile-engine/src/auto_tags.rs`, over its one
+//! endpoint), both through the sequence under "Evaluation" below, against the
+//! strict verdict format `parse_verdict` understands.
 //!
 //! This module never touches a mailbox, the vault or a server: `inbox_action`
 //! is a stored fact the app's views layer reads to hide a row locally.
@@ -204,9 +206,23 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<Rule>, String> {
 
 pub fn create(conn: &Connection, draft: RuleDraft) -> Result<Rule, String> {
     let id = uuid::Uuid::new_v4().to_string();
-    let at = now();
+    let at = crate::clock::now_secs();
     let enabled_at = draft.enabled.then_some(at);
     save(conn, &id, &draft, at, at, enabled_at)
+}
+
+/// A rule under a given id (one brought from another device): [`update`] when there is one,
+/// else made as [`create`] makes one, its go-forward window opening now when it is enabled.
+pub fn put(conn: &Connection, id: &str, draft: RuleDraft) -> Result<Rule, String> {
+    if id.trim().is_empty() {
+        return Err("an auto-tag rule needs an id".into());
+    }
+    if get(conn, id)?.is_some() {
+        return update(conn, id, draft);
+    }
+    let at = crate::clock::now_secs();
+    let enabled_at = draft.enabled.then_some(at);
+    save(conn, id, &draft, at, at, enabled_at)
 }
 
 pub fn update(conn: &Connection, id: &str, draft: RuleDraft) -> Result<Rule, String> {
@@ -216,11 +232,11 @@ pub fn update(conn: &Connection, id: &str, draft: RuleDraft) -> Result<Rule, Str
     // it, so re-enabling later starts fresh rather than silently catching up
     // on whatever arrived while it was off).
     let enabled_at = match (existing.enabled, draft.enabled) {
-        (false, true) => Some(now()),
+        (false, true) => Some(crate::clock::now_secs()),
         (true, true) => existing.enabled_at,
         (_, false) => None,
     };
-    save(conn, id, &draft, existing.created_at, now(), enabled_at)
+    save(conn, id, &draft, existing.created_at, crate::clock::now_secs(), enabled_at)
 }
 
 fn save(
@@ -308,9 +324,6 @@ fn row_to_rule(r: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Rule, String>> 
     })())
 }
 
-fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
 
 // ── Backfill batches (reversibility) ────────────────────────────────────
 
@@ -321,7 +334,7 @@ fn now() -> i64 {
 /// happen — the caller passes each target once) is not an error.
 pub fn record_backfill(conn: &Connection, batch_id: &str, rule_id: &str, tag_id: &str, targets: &[Target]) -> Result<(), String> {
     in_txn(conn, || {
-        let at = now();
+        let at = crate::clock::now_secs();
         let mut stmt = conn
             .prepare_cached(
                 "INSERT OR IGNORE INTO auto_tag_backfills(batch_id, rule_id, tag_id, account_id, msg_key, at) VALUES (?1,?2,?3,?4,?5,?6)",
@@ -370,7 +383,7 @@ pub fn delete_backfill_batch(conn: &Connection, batch_id: &str) -> Result<(), St
 pub fn record_decision(conn: &Connection, rule_id: &str, target: &Target, matched: bool) -> Result<(), String> {
     conn.execute(
         "INSERT OR REPLACE INTO auto_tag_decisions(rule_id, account_id, msg_key, matched, at) VALUES (?1,?2,?3,?4,?5)",
-        params![rule_id, target.account_id, target.msg_key, matched, now()],
+        params![rule_id, target.account_id, target.msg_key, matched, crate::clock::now_secs()],
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
@@ -523,6 +536,80 @@ pub fn meets_threshold(verdict: Verdict, min_confidence: f64) -> bool {
     matches!(verdict, Verdict::Match(c) if c >= min_confidence)
 }
 
+// ── Evaluation, shared by the daemon and the phone engine ───────────────
+//
+// One evaluation is, in this order: [`remote_gate`] (before anything is
+// built), the caller's own account gate (the Google mail rule), then
+// [`verdict_prompt`] with [`VERDICT_SYSTEM_PROMPT`] and [`VERDICT_MAX_TOKENS`]
+// sent to the model, and [`parse_verdict`] on its reply. [`should_assign`]
+// decides from the outcome. The daemon (`handlers/auto_tags.rs` `evaluate`,
+// async over its providers) and the phone engine (`auto_tags.rs`, its one
+// endpoint) both run exactly this sequence.
+
+/// The most tokens a verdict reply may take: the two short lines the system
+/// prompt asks for.
+pub const VERDICT_MAX_TOKENS: usize = 32;
+
+/// The refusal for a rule asked to run on a remote provider without its
+/// "Allow a remote AI provider" opt-in.
+pub const REMOTE_NOT_ALLOWED: &str = "this rule does not allow a remote provider (allow_remote is false)";
+
+/// The privacy opt-in, checked before any request is built: a remote provider
+/// (`remote`: an OpenAI-compatible endpoint, wherever it is) may run only a
+/// rule that allows one.
+pub fn remote_gate(rule: &Rule, remote: bool) -> Result<(), String> {
+    if remote && !rule.allow_remote {
+        return Err(REMOTE_NOT_ALLOWED.to_string());
+    }
+    Ok(())
+}
+
+/// Whether a verdict, or the refusal produced instead of one, assigns the
+/// tag. A refusal (unparseable text, a provider not allowed, a network error)
+/// is never a match, exactly like a plain `NoMatch` or a `Match` below the
+/// rule's own threshold: only a clean `Ok(Match(c >= min_confidence))` assigns.
+pub fn should_assign(verdict: &Result<Verdict, String>, min_confidence: f64) -> bool {
+    matches!(verdict, Ok(v) if meets_threshold(*v, min_confidence))
+}
+
+/// The rule an unsaved draft would be, for a preview of it ("preview this
+/// before you've even saved it"): no id, never enabled at any time.
+pub fn rule_from_draft(draft: RuleDraft) -> Rule {
+    Rule {
+        id: String::new(),
+        name: draft.name,
+        instruction: draft.instruction,
+        constraints: draft.constraints,
+        tag_id: draft.tag_id,
+        inbox_action: draft.inbox_action,
+        min_confidence: draft.min_confidence,
+        allow_remote: draft.allow_remote,
+        provider: draft.provider,
+        enabled: draft.enabled,
+        enabled_at: None,
+        created_at: 0,
+        updated_at: 0,
+    }
+}
+
+/// `targets` minus whichever of them already carry `tag_id`, so a backfill's
+/// own undo can never remove a tag the message carried before it ran.
+pub fn exclude_already_tagged(conn: &Connection, tag_id: &str, targets: Vec<Target>) -> Result<Vec<Target>, String> {
+    let mut per_account: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for t in &targets {
+        per_account.entry(t.account_id.clone()).or_default().push(t.msg_key.clone());
+    }
+    let mut already: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    for (account_id, keys) in per_account {
+        for (msg_key, tag_ids) in super::tags::for_messages(conn, &account_id, &keys)? {
+            if tag_ids.iter().any(|t| t == tag_id) {
+                already.insert((account_id.clone(), msg_key));
+            }
+        }
+    }
+    Ok(targets.into_iter().filter(|t| !already.contains(&(t.account_id.clone(), t.msg_key.clone()))).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,6 +726,18 @@ mod tests {
             turned_on_again.enabled_at.unwrap() >= first_enabled_at,
             "re-enabling starts a fresh window, not the old one"
         );
+    }
+
+    #[test]
+    fn put_makes_a_rule_under_its_id_then_updates_it() {
+        let c = conn();
+        let made = put(&c, "from-desktop", RuleDraft { enabled: true, ..draft("Receipts") }).unwrap();
+        assert_eq!(made.id, "from-desktop");
+        assert!(made.enabled_at.is_some(), "an enabled rule's window opens when it arrives");
+        let again = put(&c, "from-desktop", RuleDraft { enabled: true, ..draft("Receipts, again") }).unwrap();
+        assert_eq!((again.name.as_str(), again.enabled_at, again.created_at), ("Receipts, again", made.enabled_at, made.created_at));
+        assert_eq!(list(&c).unwrap().len(), 1);
+        assert!(put(&c, " ", draft("x")).is_err());
     }
 
     #[test]
@@ -959,5 +1058,46 @@ mod tests {
         assert!(meets_threshold(Verdict::Match(0.8), 0.7));
         assert!(!meets_threshold(Verdict::Match(0.5), 0.7));
         assert!(!meets_threshold(Verdict::NoMatch, 0.0));
+    }
+
+    // ── Shared evaluation pieces ─────────────────────────────────────
+
+    fn rule_of(allow_remote: bool) -> Rule {
+        Rule { allow_remote, ..rule_from_draft(draft("Receipts")) }
+    }
+
+    #[test]
+    fn a_remote_provider_needs_the_rules_opt_in_and_a_local_one_does_not() {
+        assert_eq!(remote_gate(&rule_of(false), true).unwrap_err(), REMOTE_NOT_ALLOWED);
+        assert!(REMOTE_NOT_ALLOWED.contains("allow_remote"), "the daemon's tests read this word");
+        assert!(remote_gate(&rule_of(true), true).is_ok());
+        assert!(remote_gate(&rule_of(false), false).is_ok());
+    }
+
+    #[test]
+    fn should_assign_takes_only_a_clean_match_at_or_above_the_threshold() {
+        assert!(should_assign(&Ok(Verdict::Match(0.9)), 0.7));
+        assert!(should_assign(&Ok(Verdict::Match(0.7)), 0.7));
+        assert!(!should_assign(&Ok(Verdict::Match(0.5)), 0.7));
+        assert!(!should_assign(&Ok(Verdict::NoMatch), 0.0));
+        assert!(!should_assign(&Err("refused".into()), 0.0));
+    }
+
+    #[test]
+    fn a_draft_previews_as_a_rule_that_was_never_saved_or_enabled() {
+        let rule = rule_from_draft(RuleDraft { enabled: true, ..draft("Receipts") });
+        assert_eq!(rule.id, "");
+        assert_eq!(rule.enabled_at, None);
+        assert_eq!(rule.instruction, "receipts and invoices");
+    }
+
+    #[test]
+    fn exclude_already_tagged_keeps_only_messages_without_the_tag() {
+        let c = conn();
+        let tag = super::super::tags::ensure(&c, "Receipts", "").unwrap();
+        let one = Target { account_id: "a".into(), msg_key: "one@example.com".into() };
+        let two = Target { account_id: "a".into(), msg_key: "two@example.com".into() };
+        super::super::tags::assign(&c, &tag.id, std::slice::from_ref(&one)).unwrap();
+        assert_eq!(exclude_already_tagged(&c, &tag.id, vec![one, two.clone()]).unwrap(), vec![two]);
     }
 }

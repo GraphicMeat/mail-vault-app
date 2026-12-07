@@ -4,7 +4,14 @@
 // list's rows and their (account, folder, uid), and a reminder row there IS
 // the Sent copy's identity, so any of them can reach the real Sent message.
 // Reminders are shown pinned above the list instead (FollowUpPinnedRows).
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { fakeDeleteQueueSubmit } from './fakeDeleteQueue.js';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
+guardViewCounts();
+// This suite starts deletion immediately; initialize its real recount graph
+// before the first action, while the separate cold-store checks stay lazy.
+beforeAll(() => import('../../../stores/viewStore'));
 import { serverUids } from '../../../stores/slices/serverUids';
 import { _selKey } from '../../../stores/slices/unifiedHelpers';
 
@@ -17,6 +24,8 @@ if (!globalThis.window) {
 const mockUpdateEmailFlags = vi.fn().mockResolvedValue(undefined);
 const mockGraphSetRead = vi.fn().mockResolvedValue(undefined);
 const mockDeleteEmail = vi.fn().mockResolvedValue(undefined);
+// The daemon's delete queue, answering through the per-message mock above.
+const mockDeleteQueueSubmit = vi.fn((...a) => fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
 const mockMoveEmails = vi.fn().mockResolvedValue(undefined);
 const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
 const mockQueueOp = vi.fn().mockResolvedValue(undefined);
@@ -68,7 +77,8 @@ vi.mock('../../api', () => ({
   fetchEmailLight: vi.fn().mockResolvedValue(null),
   updateEmailFlags: (...a) => mockUpdateEmailFlags(...a),
   graphSetRead: (...a) => mockGraphSetRead(...a),
-  deleteEmail: (...a) => mockDeleteEmail(...a),
+  deleteQueueSubmit: (...a) => mockDeleteQueueSubmit(...a),
+  deleteQueueList: async () => [],
   graphDeleteMessage: (...a) => mockGraphDeleteMessage(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
@@ -131,6 +141,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 const { useFollowUpStore } = await import('../../../stores/followUpStore');
 const { selectionKey } = await import('../../../stores/slices/unifiedHelpers');
@@ -180,6 +191,8 @@ function prime({ activeMailbox = 'INBOX', emails = [row(1), row(2)], sentEmails 
 
 const atSent77 = (e) => (e._mailbox === 'Sent' || e._fromSentFolder) && e.uid === 77;
 
+afterEach(() => bulkOperationManager._cleanup());
+
 describe('a due follow-up reminder and the inbox list', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -203,14 +216,21 @@ describe('a due follow-up reminder and the inbox list', () => {
     prime();
     const state = useMailStore.getState();
     const keys = state.sortedEmails.map(e => selectionKey(e, state));
+    mockSend.mockImplementationOnce(async (method, request) => {
+      if (method !== 'bulk.start') throw new Error(`Unexpected bulk RPC: ${method}`);
+      return { id: request.operationId, attemptId: request.attemptId, type: request.type, status: 'complete', total: 2, completed: 2, errors: 0 };
+    });
     await bulkOperationManager.start({
       type: 'delete', accountId: ACCT_A.id, account: ACCT_A, accounts: [ACCT_A],
       localFolders: {}, mailbox: 'INBOX', spans: false, uids: keys,
     });
 
-    const calls = mockBulkDeleteEmails.mock.calls.map(([, accountId, mailbox, uids]) => ({ accountId, mailbox, uids }));
-    expect(calls.filter(c => c.mailbox === 'Sent')).toEqual([]);
-    expect(calls).toEqual([{ accountId: ACCT_A.id, mailbox: 'INBOX', uids: [1, 2] }]);
+    const admissions = mockSend.mock.calls.filter(([method]) => method === 'bulk.start');
+    expect(admissions).toHaveLength(1);
+    expect(admissions[0][1]).toMatchObject({ type: 'delete', scope: { accountId: ACCT_A.id, mailbox: 'INBOX', spans: false, keys: [`${ACCT_A.id}:INBOX:1`, `${ACCT_A.id}:INBOX:2`], targetHints: [] } });
+    expect(admissions[0][1].scope).toEqual({ accountId: ACCT_A.id, mailbox: 'INBOX', spans: false, keys: [`${ACCT_A.id}:INBOX:1`, `${ACCT_A.id}:INBOX:2`], targetHints: [] });
+    expect(mockBulkDeleteEmails).not.toHaveBeenCalled();
+    expect(bulkOperationManager.isRunning).toBe(false);
   });
 
   // App.jsx's `#`: deleteEmailFromServer(selectedEmailId). A Sent message
@@ -251,7 +271,7 @@ describe('a due follow-up reminder and the inbox list', () => {
   it('keeps the reminder when the delete fails', async () => {
     mockDaemonCall.mockClear();
     prime({ sentEmails: [sentRow()] });
-    // Every try refused: the delete retries a refusal once (retryOnce).
+    // Refused: the daemon queue keeps it owed and retries it itself.
     mockDeleteEmail.mockRejectedValue(new Error('NO server says no'));
     await useMailStore.getState().deleteEmailFromServer(`${ACCT_A.id}:Sent:77`).catch(() => {});
     expect(mockDeleteEmail).toHaveBeenCalled();

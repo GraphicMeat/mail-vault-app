@@ -23,10 +23,15 @@ vi.mock('../../services/safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../mailStore');
+await import('../../services/workflows/bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../slices/messageListSlice');
+
+// Selection keys of the open folder's rows: account, folder and uid.
+const k = (mailbox, ...uids) => uids.map(uid => `acct-1:${mailbox}:${uid}`);
 
 beforeEach(() => {
   useMailStore.setState({
+    activeAccountId: 'acct-1',
     activeMailbox: 'INBOX.Spam',
     selectedEmailIds: new Set(),
     sortedEmails: [],
@@ -91,7 +96,7 @@ describe('bulk session', () => {
 
   it('a hand-edited checkbox survives minimize — the bubble count follows it', () => {
     useMailStore.getState().openBulkModal();
-    useMailStore.getState().setSelection([1, 2, 3]);
+    useMailStore.getState().setSelection(k('INBOX.Spam', 1, 2, 3));
     useMailStore.getState().minimizeBulkModal();
 
     useMailStore.getState().toggleEmailSelection(2);
@@ -116,6 +121,16 @@ describe('bulk session', () => {
     expect(s.bulkSession.viewMode).toBe('local');
   });
 
+  it('binds a unified bulk session to the group open at creation', () => {
+    useMailStore.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedGroup: 'Work' });
+
+    useMailStore.getState().openBulkModal();
+
+    expect(useMailStore.getState().bulkSession.unifiedGroup).toBe('Work');
+    useMailStore.getState().endBulkSession();
+    useMailStore.setState({ unifiedInbox: false, unifiedGroup: null });
+  });
+
   // The bar and the bulk modal must agree: the modal selects against the whole
   // sidecar cache, so most of a range selection can sit outside the paginated
   // render window. Threading only sees the window — those rows used to count
@@ -129,7 +144,7 @@ describe('bulk session', () => {
         { uid: 2, messageId: '<b@x>' },
       ],
     });
-    useMailStore.getState().setSelection([1, 2, 3, 4]);
+    useMailStore.getState().setSelection(k('INBOX', 1, 2, 3, 4));
 
     expect(useMailStore.getState().getSelectionSummary()).toEqual({ threads: 4, emails: 4 });
   });
@@ -142,7 +157,7 @@ describe('bulk session', () => {
         { uid: 2, messageId: '<b@x>', inReplyTo: '<a@x>' },
       ],
     });
-    useMailStore.getState().setSelection([1, 2]);
+    useMailStore.getState().setSelection(k('INBOX', 1, 2));
 
     expect(useMailStore.getState().getSelectionSummary()).toEqual({ threads: 1, emails: 2 });
   });
@@ -163,7 +178,7 @@ describe('bulk session', () => {
         { uid: 90, messageId: '<b@x>', inReplyTo: '<a@x>', _accountId: 'acct-1' },
       ],
     });
-    useMailStore.getState().setSelection([1, 3]);
+    useMailStore.getState().setSelection(k('INBOX', 1, 3));
 
     expect(useMailStore.getState().getSelectionSummary()).toEqual({ threads: 1, emails: 2 });
   });
@@ -177,18 +192,18 @@ describe('setEmailsSelected', () => {
 
   it('checks the whole row, then clears the whole row', () => {
     useMailStore.getState().setEmailsSelected(row, true);
-    expect([...useMailStore.getState().selectedEmailIds]).toEqual([1, 2, 3]);
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual(k('INBOX.Spam', 1, 2, 3));
 
     useMailStore.getState().setEmailsSelected(row, false);
     expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
   });
 
   it('follows the checkbox on a partly-selected row instead of inverting it', () => {
-    useMailStore.getState().setSelection([2]);
+    useMailStore.getState().setSelection(k('INBOX.Spam', 2));
 
     useMailStore.getState().setEmailsSelected(row, true);
 
-    expect([...useMailStore.getState().selectedEmailIds].sort()).toEqual([1, 2, 3]);
+    expect([...useMailStore.getState().selectedEmailIds].sort()).toEqual(k('INBOX.Spam', 1, 2, 3));
   });
 
   it('leaves the rest of the selection alone', () => {
@@ -221,5 +236,64 @@ describe('setEmailsSelected', () => {
 
     expect([...useMailStore.getState().selectedEmailIds].sort())
       .toEqual(['acct-2:INBOX:7', 'acct-2:Sent:7']);
+  });
+});
+
+
+describe('original bulk selection snapshots', () => {
+  const proof = { accountId: 'acct-1', mailbox: 'Work:Clients', uidValidity: 4, originHash: 'original-origin', jmapMailboxId: 'label-original' };
+  const row = () => ({ uid: 7, _accountId: 'acct-1', _mailbox: 'Work:Clients', messageId: '<selected@test>', _jmapId: 'email-original', _nativeIdentity: { ...proof }, _nativeExpectedIdentity: null });
+  beforeEach(() => useMailStore.setState({ activeAccountId: 'acct-1', activeMailbox: 'UNIFIED', unifiedInbox: true, selectedEmailIds: new Set(), selectedEmailSnapshots: new Map() }));
+  it('retains the first original across refresh, flags, offscreen and minimize until deselect/reselect', () => {
+    const original = row();
+    useMailStore.getState().setEmailsSelected([original], true);
+    const key = 'acct-1:Work:Clients:7';
+    const captured = useMailStore.getState().selectedEmailSnapshots.get(key);
+    expect(captured?.nativeIdentity).toEqual(proof);
+    original._nativeIdentity.originHash = 'mutated-after-click';
+    const replacement = { ...row(), messageId: '<replacement@test>', _jmapId: 'email-new', _nativeIdentity: { ...proof, uidValidity: 5 } };
+    useMailStore.setState({ sortedEmails: [replacement] });
+    useMailStore.getState().setEmailsSelected([replacement], true);
+    useMailStore.getState().minimizeBulkModal();
+    useMailStore.setState({ sortedEmails: [] });
+    expect(useMailStore.getState().selectedEmailSnapshots.get(key)).toBe(captured);
+    expect(captured.nativeIdentity.originHash).toBe('original-origin');
+    expect(captured.messageId).toBe('<selected@test>');
+    expect(captured.jmapId).toBe('email-original');
+    expect(Object.isFrozen(captured)).toBe(true);
+    expect(Object.isFrozen(captured.nativeIdentity)).toBe(true);
+    expect(JSON.stringify(captured)).not.toContain('ExpectedIdentity');
+    useMailStore.getState().setEmailsSelected([replacement], false);
+    expect(useMailStore.getState().selectedEmailSnapshots.size).toBe(0);
+    useMailStore.getState().setEmailsSelected([replacement], true);
+    expect(useMailStore.getState().selectedEmailSnapshots.get(key).messageId).toBe('<replacement@test>');
+  });
+  // The list checkbox hands the store a bare {uid, _accountId, _mailbox}. A
+  // snapshot of that carries no Message-ID and no native identity, and the
+  // daemon refuses every such target ("could not be deleted from the server").
+  it('a bare checkbox row takes its evidence from the row on screen', () => {
+    useMailStore.setState({ sortedEmails: [{ ...row(), source: 'server' }] });
+    useMailStore.getState().setEmailsSelected([{ uid: 7, _accountId: 'acct-1', _mailbox: 'Work:Clients' }], true);
+    const captured = useMailStore.getState().selectedEmailSnapshots.get('acct-1:Work:Clients:7');
+    expect(captured?.messageId).toBe('<selected@test>');
+    expect(captured?.nativeIdentity).toEqual(proof);
+    expect(captured?.localIdentity.source).toBe('server');
+  });
+  it('a bare toggle in a single mailbox takes its evidence from the row on screen', () => {
+    useMailStore.setState({ unifiedInbox: false, activeAccountId: 'acct-1', activeMailbox: 'Work:Clients',
+      sortedEmails: [{ ...row(), _accountId: undefined, _mailbox: undefined, source: 'server' }] });
+    useMailStore.getState().toggleEmailSelection(7, null, null, { uid: 7 });
+    const [captured] = useMailStore.getState().selectedEmailSnapshots.values();
+    expect(captured?.messageId).toBe('<selected@test>');
+    expect(captured?.nativeIdentity).toEqual(proof);
+  });
+  it('captures explicit offscreen range rows and never repairs an unresolved key from later cache', () => {
+    useMailStore.getState().setSelection(['acct-1:Work:Clients:7'], [row()]);
+    expect(useMailStore.getState().selectedEmailSnapshots.get('acct-1:Work:Clients:7')?.nativeIdentity).toEqual(proof);
+    useMailStore.getState().setSelection(['acct-1:Work:Clients:8']);
+    useMailStore.getState().setSelection(['acct-1:Work:Clients:8'], [{ ...row(), uid: 8 }]);
+    expect(useMailStore.getState().selectedEmailSnapshots.get('acct-1:Work:Clients:8')).toBeNull();
+    useMailStore.getState().endBulkSession();
+    expect(useMailStore.getState().selectedEmailSnapshots.size).toBe(0);
   });
 });

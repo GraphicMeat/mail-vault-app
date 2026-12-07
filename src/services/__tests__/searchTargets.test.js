@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
-  ensureFreshToken: vi.fn(async account => account),
   hasValidCredentials: vi.fn(account => !!(account?.password || account?.oauth2AccessToken)),
   getAccountCacheMailboxes: vi.fn(() => null),
 }));
 
 vi.mock('../authUtils.js', () => ({
-  ensureFreshToken: auth.ensureFreshToken,
   hasValidCredentials: auth.hasValidCredentials,
 }));
 vi.mock('../cacheManager.js', () => ({
@@ -20,6 +18,7 @@ const {
   resolveLocalScope,
   resolveServerScope,
   serverSearchTargets,
+  suggestionMailboxes,
 } = await import('../searchTargets.js');
 
 const account = (id, extra = {}) => ({ id, email: `${id}@example.com`, password: 'secret', ...extra });
@@ -40,8 +39,13 @@ describe('serverSearchTargets', () => {
 });
 
 describe('buildSearchTargets', () => {
+  it('limits unified group search to its accounts', async () => {
+    const mail = { accounts: [account('a'), account('b'), account('c')], activeAccountId: 'a',
+      activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX', unifiedGroup: 'Work', mailboxes: [] };
+    const targets = await buildSearchTargets(mail, { hiddenAccounts: {}, accountGroups: { a: 'Personal', b: 'Work', c: 'Work' } }, filters('current'));
+    expect(targets.map(target => target.accountId)).toEqual(['b', 'c']);
+  });
   beforeEach(() => {
-    auth.ensureFreshToken.mockReset().mockImplementation(async value => value);
     auth.hasValidCredentials.mockReset().mockImplementation(value => !!(value?.password || value?.oauth2AccessToken));
     auth.getAccountCacheMailboxes.mockReset().mockReturnValue(null);
   });
@@ -69,7 +73,7 @@ describe('buildSearchTargets', () => {
       ['c', ['Sent'], ['Sent']],
     ]);
     expect(targets[0].knownMailboxes).toEqual(['Sent Items']);
-    expect(auth.ensureFreshToken).toHaveBeenCalledTimes(2);
+    expect(targets.every(target => target.account?.id === target.accountId)).toBe(true);
   });
 
   it('in:spam resolves each account\'s own Junk by special-use in a unified view', async () => {
@@ -133,7 +137,24 @@ describe('buildSearchTargets', () => {
     expect(target.account).toBeNull();
     expect(target.serverMailboxes).toEqual([]);
     expect(target.localMailboxes).toBeNull();
-    expect(auth.ensureFreshToken).not.toHaveBeenCalled();
+  });
+
+  // The daemon answers a JMAP account's server lane with `Email/query` over
+  // its session (Task 9c): it keeps the lane like an IMAP account.
+  it('keeps a JMAP account on the server lane', async () => {
+    const jmap = account('jmap', { jmapSessionUrl: 'https://api.example.test/jmap/session', jmapAuth: 'bearer', password: 'token' });
+    const mail = {
+      accounts: [jmap],
+      activeAccountId: 'jmap',
+      activeMailbox: 'INBOX',
+      unifiedInbox: false,
+      mailboxes: [box('INBOX', 'INBOX')],
+    };
+
+    const [target] = await buildSearchTargets(mail, settings(), filters('current'));
+
+    expect(target.account).toEqual(jmap);
+    expect(target.serverMailboxes).toEqual(['INBOX']);
   });
 
   it('keeps local-only targets token-free even when server credentials exist', async () => {
@@ -150,7 +171,6 @@ describe('buildSearchTargets', () => {
     expect(target.account).toBeNull();
     expect(target.serverMailboxes).toEqual([]);
     expect(target.localMailboxes).toEqual(['INBOX']);
-    expect(auth.ensureFreshToken).not.toHaveBeenCalled();
   });
 
   it('keeps a named-folder search scoped to the active account in unified mode', async () => {
@@ -222,5 +242,25 @@ describe('buildSearchTargets', () => {
     expect(resolveLocalScope(activeTree, mail, 'current')).toEqual(['Archive']);
     await expect(mailboxTreeFor('a', mail)).resolves.toBe(activeTree);
     await expect(mailboxTreeFor('other', mail)).resolves.toBe(cachedTree);
+  });
+});
+
+describe('suggestionMailboxes', () => {
+  const tree = [box('INBOX', 'INBOX'), box('Sent', 'Sent'), box('Work', 'Work', { children: [box('2026', 'Work/2026')] })];
+
+  it('is the unified folder in the unified view, not the internal mailbox', () => {
+    const mail = { unifiedInbox: true, unifiedFolder: 'INBOX', activeMailbox: 'UNIFIED', mailboxes: tree };
+    expect(suggestionMailboxes(mail, 'current')).toEqual(['INBOX']);
+  });
+
+  it('is the open folder outside the unified view', () => {
+    const mail = { unifiedInbox: false, activeMailbox: 'Sent', mailboxes: tree };
+    expect(suggestionMailboxes(mail, 'current')).toEqual(['Sent']);
+  });
+
+  it('is a picked folder, or no limit for every folder', () => {
+    const mail = { unifiedInbox: true, unifiedFolder: 'INBOX', activeMailbox: 'UNIFIED', mailboxes: tree };
+    expect(suggestionMailboxes(mail, 'Work')).toEqual(['Work']);
+    expect(suggestionMailboxes(mail, 'all')).toEqual([]);
   });
 });

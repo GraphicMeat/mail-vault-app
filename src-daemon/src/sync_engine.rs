@@ -45,8 +45,8 @@ pub struct SyncResult {
     /// The uids `arrivals` counts, for the IDLE watcher to fetch bodies of.
     #[serde(skip)]
     pub arrival_uids: Vec<u32>,
-    /// The arrivals were already published (`note_change`) mid-sync — only a
-    /// `sync_account_announcing` sync does that.
+    /// The arrivals were already published mid-sync, before slow reconcile.
+    /// The daemon's announcing path binds that record to the original source.
     #[serde(skip)]
     pub announced: bool,
 }
@@ -66,6 +66,11 @@ pub struct ChangeRecord {
     pub new_emails: usize,
     #[serde(rename = "updatedFlags")]
     pub updated_flags: usize,
+    #[serde(rename = "arrivalUids", skip_serializing_if = "Vec::is_empty")]
+    pub arrival_uids: Vec<u32>,
+    /// Internal ownership proof for native refresh publications.
+    #[serde(skip)]
+    pub(crate) source: Option<crate::sync_observation::SourceKey>,
     pub at: u64,
 }
 
@@ -96,8 +101,46 @@ pub enum SyncStatus {
     Error,
 }
 
+/// A completed attempt can suppress only its requested origin and observed owner.
+/// `None` is a known unbound cache; an unreadable owner never creates a marker.
+#[derive(Clone, PartialEq, Eq)]
+struct BackfillCompletion {
+    requested_origin: String,
+    cache_owner: Option<imap::NativeHeaderIdentity>,
+}
+
+/// One `sync.now { complete: true }` fill in flight (`SyncEngine::begin_fill`).
+/// Dropping it lowers the flag; `owner` is false for a second request that
+/// found the folder already being filled, which then leaves the walk to the
+/// first.
+pub(crate) struct FillGuard {
+    fills: Arc<std::sync::Mutex<HashMap<String, usize>>>,
+    key: String,
+    owner: bool,
+}
+
+impl FillGuard {
+    pub(crate) fn owner(&self) -> bool { self.owner }
+}
+
+impl Drop for FillGuard {
+    fn drop(&mut self) {
+        let mut fills = self.fills.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = fills.get_mut(&self.key) {
+            *count -= 1;
+            if *count == 0 { fills.remove(&self.key); }
+        }
+    }
+}
+
+struct TicketEntry {
+    sender: tokio::sync::watch::Sender<Option<SyncResult>>,
+    observation: Option<crate::sync_observation::TicketEvidence>,
+}
+
 /// The sync engine manages background email sync for all accounts.
 pub struct SyncEngine {
+    lifecycle: crate::account_lifecycle::AccountLifecycle,
     pool: Arc<ImapPool>,
     data_dir: PathBuf,
     /// App data dir (settings + transfer stats). Distinct from `data_dir`,
@@ -110,17 +153,25 @@ pub struct SyncEngine {
     /// each other's waits. `std::sync::Mutex` so `begin` is callable from the
     /// RPC handler before it spawns, which is what closes the
     /// wait-arrives-before-the-task-starts race.
-    tickets: std::sync::Mutex<HashMap<u64, tokio::sync::watch::Sender<Option<SyncResult>>>>,
+    tickets: std::sync::Mutex<HashMap<u64, TicketEntry>>,
     next_ticket: std::sync::atomic::AtomicU64,
     contacts: Arc<ContactsState>,
     /// `account_id\x01mailbox` keys with a backfill IN FLIGHT right now.
     /// The app pauses its own pagination while this is set, so it must clear
     /// the moment the backfill stops — success or failure.
     backfilling: Mutex<HashSet<String>>,
-    /// Keys whose backfill ran and got nowhere. Kept for the life of the
-    /// process so an unfetchable mailbox can't retry in a loop — but NOT
-    /// reported as `backfilling`, or the app would wait on it forever.
-    backfill_gave_up: Mutex<HashSet<String>>,
+    /// `account_id\x01mailbox` → how many `sync.now { complete: true }` fills
+    /// are in flight (`begin_fill`). Kept apart from `backfilling`, whose key
+    /// is also the backfill's own in-flight claim: raising that one early would
+    /// make the backfill believe another run owns the folder. `is_backfilling`
+    /// reads both.
+    fills: Arc<std::sync::Mutex<HashMap<String, usize>>>,
+    /// Attempts that got nowhere, qualified by requested origin and cache owner.
+    /// Retained for that owner so an unfetchable mailbox cannot retry in a loop;
+    /// never reported as `backfilling`, or the app would wait on it forever.
+    backfill_gave_up: Mutex<HashMap<String, BackfillCompletion>>,
+    #[cfg(test)]
+    backfill_pause: std::sync::Mutex<Option<Arc<tests::BackfillPause>>>,
     /// Shut while the host has no connectivity — every sync short-circuits
     /// rather than dialling nine accounts into a dead socket.
     net: Arc<NetGate>,
@@ -162,6 +213,14 @@ pub struct SyncEngine {
     vault_closed: Arc<AtomicBool>,
     vault_gate: Arc<std::sync::RwLock<()>>,
     custody_db: std::sync::Mutex<Option<Arc<mailvault_core::custody::SharedConn>>>,
+    /// The daemon state, for the JMAP sync (`sync_jmap`), which works through
+    /// `DaemonState::jmap`, the uid ledgers and custody. Set once at startup
+    /// (`set_daemon`); weak, so the state and its engine do not keep each
+    /// other alive.
+    daemon: std::sync::OnceLock<std::sync::Weak<crate::state::DaemonState>>,
+    /// `account_id\x01mailbox` folders whose kept sent copies were checked
+    /// against the server once this run (`orphan_check_due`).
+    orphans_checked: std::sync::Mutex<HashSet<String>>,
 }
 
 impl SyncEngine {
@@ -173,6 +232,7 @@ impl SyncEngine {
         net: Arc<NetGate>,
         vault_closed: Arc<AtomicBool>,
         vault_gate: Arc<std::sync::RwLock<()>>,
+        lifecycle: crate::account_lifecycle::AccountLifecycle,
     ) -> Self {
         let (changes, _changes_rx) = tokio::sync::watch::channel(0u64);
         Self {
@@ -181,6 +241,7 @@ impl SyncEngine {
             recent: std::sync::Mutex::new(std::collections::VecDeque::new()),
             acked: std::sync::atomic::AtomicU64::new(0),
             pool,
+            lifecycle,
             data_dir,
             app_dir,
             states: Mutex::new(HashMap::new()),
@@ -188,18 +249,43 @@ impl SyncEngine {
             next_ticket: std::sync::atomic::AtomicU64::new(1),
             contacts,
             backfilling: Mutex::new(HashSet::new()),
-            backfill_gave_up: Mutex::new(HashSet::new()),
+            fills: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            backfill_gave_up: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            backfill_pause: std::sync::Mutex::new(None),
             net,
             mailbox_aliases: Mutex::new(HashMap::new()),
             sync_locks: Mutex::new(HashMap::new()),
             vault_closed,
             vault_gate,
             custody_db: std::sync::Mutex::new(None),
+            daemon: std::sync::OnceLock::new(),
+            orphans_checked: std::sync::Mutex::new(HashSet::new()),
         }
     }
 
     pub fn attach_custody_db(&self, db: Arc<mailvault_core::custody::SharedConn>) {
         *self.custody_db.lock().unwrap_or_else(|p| p.into_inner()) = Some(db);
+    }
+
+    /// Hand the engine the daemon state the JMAP sync works through. Called
+    /// once, right after the state is built (`main.rs`, `DaemonState::for_test`).
+    pub fn set_daemon(&self, state: &Arc<crate::state::DaemonState>) {
+        let _ = self.daemon.set(Arc::downgrade(state));
+    }
+
+    /// The daemon state, `None` before `set_daemon` (an engine built alone,
+    /// as the IMAP tests build one) or once the state is gone.
+    pub(crate) fn daemon_state(&self) -> Option<Arc<crate::state::DaemonState>> {
+        self.daemon.get().and_then(std::sync::Weak::upgrade)
+    }
+
+    /// The lock named `key` in `sync_locks`, made on first use. The folder
+    /// locks are `<account>\x01<mailbox>`; the JMAP sync holds
+    /// `jmap\x01<account>` for a whole account-level run.
+    pub(crate) async fn lock_for(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.sync_locks.lock().await;
+        Arc::clone(locks.entry(key.to_string()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))))
     }
 
     /// The attached store, for tests that assert on what a sync cached.
@@ -211,8 +297,15 @@ impl SyncEngine {
     }
 
     /// One cache step's inputs, cloned into a blocking task (`cache_io`).
-    fn cache_ctx(&self, account_id: &str, mailbox: &str) -> CacheCtx {
+    pub(crate) fn cache_ctx(&self, account_id: &str, mailbox: &str) -> CacheCtx {
+        self.cache_ctx_with_stamp(account_id, mailbox, self.lifecycle.capture(account_id))
+    }
+
+    pub(crate) fn cache_ctx_with_stamp(&self, account_id: &str, mailbox: &str, stamp: Result<crate::account_lifecycle::AccountStamp, crate::account_lifecycle::LifecycleError>) -> CacheCtx {
         CacheCtx {
+            lifecycle: self.lifecycle.clone(),
+            stamp,
+            owned: None,
             vault_closed: Arc::clone(&self.vault_closed),
             vault_gate: Arc::clone(&self.vault_gate),
             account: account_id.to_string(),
@@ -220,6 +313,61 @@ impl SyncEngine {
             contacts: Arc::clone(&self.contacts),
             db: self.custody_db.lock().unwrap_or_else(|p| p.into_inner()).clone(),
             app_dir: self.app_dir.clone(),
+            source_identity: None,
+            strict_origin: false,
+            expected_owner: None,
+        }
+    }
+
+    /// Observe the cache before admitting an initial cross-origin transition.
+    /// Ordinary same-origin chunks keep their captured config and never read credentials here.
+    pub(crate) async fn prepare_native_seed(&self, io: &CacheCtx, config: &ImapConfig) -> Result<NativeBatchSeed, String> {
+        let captured = config.clone();
+        let seed = cache_io(io, move |io| io.native_seed(&captured)).await?;
+        if seed.expected.get("originHash").and_then(serde_json::Value::as_str)
+            .is_some_and(|origin| origin != seed.identity.origin_hash) {
+            let current = crate::credentials::resolve_account_credentials_quiet(&seed.identity.account_id)
+                .await.map_err(|_| "errors.bulkIdentityUncertain")?;
+            if mailvault_core::bulk_worker::origin_hash(&current) != seed.identity.origin_hash {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+        }
+        Ok(seed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_hold_after_complete_chunk(&self)
+        -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+        let reached = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let pause = Arc::new(tests::BackfillPause {
+            point: tests::BackfillPausePoint::AfterChunk,
+            reached: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        // Bridge the existing one-shot test gate to a server integration test.
+        let reached_for_wait = Arc::clone(&reached);
+        let release_for_wait = Arc::clone(&release);
+        let pause_for_wait = Arc::clone(&pause);
+        tokio::spawn(async move {
+            pause_for_wait.reached.notified().await;
+            reached_for_wait.notify_one();
+            release_for_wait.notified().await;
+            pause_for_wait.release.notify_one();
+        });
+        *self.backfill_pause.lock().unwrap() = Some(pause);
+        (reached, release)
+    }
+
+    #[cfg(test)]
+    async fn pause_backfill_at(&self, point: tests::BackfillPausePoint) {
+        let pause = {
+            let mut slot = self.backfill_pause.lock().unwrap();
+            if slot.as_ref().is_some_and(|pause| pause.point == point) { slot.take() } else { None }
+        };
+        if let Some(pause) = pause {
+            pause.reached.notify_one();
+            pause.release.notified().await;
         }
     }
 
@@ -251,6 +399,21 @@ impl SyncEngine {
         new_emails: usize,
         updated_flags: usize,
     ) -> u64 {
+        self.note_change_inner(account_id, mailbox, new_emails, updated_flags, Vec::new(), None)
+    }
+
+    pub(crate) fn note_source_change(&self, source: crate::sync_observation::SourceKey,
+        arrival_uids: Vec<u32>, updated_flags: usize) -> u64 {
+        let arrivals = arrival_uids.len();
+        let account_id = source.account_id.clone();
+        let mailbox = source.mailbox.clone();
+        self.note_change_inner(&account_id, &mailbox, arrivals,
+            updated_flags, arrival_uids, Some(source))
+    }
+
+    fn note_change_inner(&self, account_id: &str, mailbox: &str, new_emails: usize,
+        updated_flags: usize, arrival_uids: Vec<u32>,
+        source: Option<crate::sync_observation::SourceKey>) -> u64 {
         // The counter is bumped under `recent`'s lock: nine accounts can idle
         // at once, and two watchers reading the same gen would hand one of the
         // two changes a number a waiter has already been told it has seen.
@@ -263,7 +426,9 @@ impl SyncEngine {
                 mailbox: mailbox.to_string(),
                 new_emails,
                 updated_flags,
-                at: unix_now(),
+                arrival_uids,
+                source,
+                at: mailvault_core::clock::now_secs_u64(),
             });
             // ponytail: 64 records. A client more than 64 changes behind still
             // gets the new gen, but with incomplete detail — it must fall back
@@ -276,6 +441,11 @@ impl SyncEngine {
             self.changes.send_replace(gen);
             gen
         };
+        // The folder's list changed: mail a sync only listed has no file to
+        // announce it to the search index. A channel send, never a wait.
+        if let Some(state) = self.daemon_state().filter(|state| state.mail_dir_ok) {
+            crate::search_index::nudge(&state.search_index, account_id, mailbox);
+        }
         gen
     }
 
@@ -318,12 +488,19 @@ impl SyncEngine {
     /// spawns the task, so a `sync.wait` that arrives first still has
     /// something to subscribe to.
     pub fn begin(&self, account_id: &str, mailbox: &str) -> u64 {
+        self.begin_with_evidence(account_id, mailbox, None)
+    }
+
+    /// Attach source evidence only at issue, before the sync child is spawned.
+    pub(crate) fn begin_with_evidence(&self, account_id: &str, mailbox: &str,
+        observation: Option<crate::sync_observation::TicketEvidence>) -> u64 {
         let ticket = self.next_ticket.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let (tx, _rx) = tokio::sync::watch::channel(None);
+        let (sender, _rx) = tokio::sync::watch::channel(None);
         let mut tickets = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
-        tickets.insert(ticket, tx);
+        tickets.insert(ticket, TicketEntry { sender, observation });
         // ponytail: 64 finished tickets kept for late waiters; a ring buffer if
-        // the linear scan ever shows up in a profile.
+        // the linear scan ever shows up in a profile. The observation proof
+        // shares this existing retention boundary.
         while tickets.len() > MAX_LIVE_TICKETS {
             let oldest = *tickets.keys().min().expect("non-empty");
             tickets.remove(&oldest);
@@ -332,21 +509,77 @@ impl SyncEngine {
         ticket
     }
 
-    /// Run a sync and resolve its ticket with the result.
+    /// Run a sync, bind its result to the issued source, then wake waiters.
     pub async fn run_ticket(&self, ticket: u64, account: &SyncAccount, mailbox: &str) -> SyncResult {
         let result = self.sync_account(account, mailbox).await;
-        if let Some(tx) = self.tickets.lock().unwrap_or_else(|e| e.into_inner()).get(&ticket) {
-            // `send` drops the value when nobody is subscribed yet — which is
-            // the normal case, since the waiter usually arrives afterwards.
-            tx.send_replace(Some(result.clone()));
-        }
+        self.settle_ticket(ticket, &result).await;
         result
+    }
+
+    /// Resolve a ticket whose sync ran outside `sync_account` (a Graph account's
+    /// newest page, `complete_fill::graph`), with the state `sync.status` shows.
+    pub(crate) async fn settle_external_ticket(&self, ticket: u64, result: SyncResult) {
+        self.states.lock().await.insert(result.account_id.clone(), SyncState {
+            account_id: result.account_id.clone(),
+            status: if result.success { SyncStatus::Idle } else { SyncStatus::Error },
+            last_sync: Some(mailvault_core::clock::now_secs_u64()),
+            last_error: result.error.clone(),
+            new_emails: result.new_emails,
+            total_emails: result.total_emails,
+        });
+        self.settle_ticket(ticket, &result).await;
+    }
+
+    /// Bind a finished sync's result to its issued source, then wake waiters.
+    async fn settle_ticket(&self, ticket: u64, result: &SyncResult) {
+        let issued = self.tickets.lock().unwrap_or_else(|error| error.into_inner())
+            .get(&ticket).and_then(|entry| entry.observation.clone());
+        let completed = if result.success {
+            match (issued.as_ref(), self.daemon.get().and_then(|weak| weak.upgrade())) {
+                (Some(evidence), Some(state)) => crate::sync_observation::complete_ticket(&state, evidence).await,
+                _ => None,
+            }
+        } else { None };
+        if let Some(entry) = self.tickets.lock().unwrap_or_else(|error| error.into_inner()).get_mut(&ticket) {
+            if let Some(evidence) = entry.observation.as_mut() { evidence.completed = completed; }
+            // `send_replace` keeps the value when nobody subscribed yet.
+            entry.sender.send_replace(Some(result.clone()));
+        }
+    }
+
+    /// Raise the `backfilling` flag for a `sync.now { complete: true }` fill.
+    /// Called by the RPC handler BEFORE it spawns and returns, and dropped by
+    /// the spawned task when it ends (every exit), so the flag is up from the
+    /// moment the app can ask and never outlives the work.
+    pub(crate) fn begin_fill(&self, account_id: &str, mailbox: &str) -> FillGuard {
+        let key = format!("{}\u{1}{}", account_id, mailbox);
+        let mut fills = self.fills.lock().unwrap_or_else(|e| e.into_inner());
+        let count = fills.entry(key.clone()).or_insert(0);
+        let owner = *count == 0;
+        *count += 1;
+        FillGuard { fills: Arc::clone(&self.fills), key, owner }
+    }
+
+    /// Forget a recorded give-up for this folder: the user asked for the whole
+    /// folder, so the automatic backfill's "got nowhere before" does not apply.
+    pub(crate) async fn forget_backfill_gave_up(&self, account_id: &str, mailbox: &str) {
+        self.backfill_gave_up.lock().await.remove(&format!("{}\u{1}{}", account_id, mailbox));
+    }
+
+    /// Only a successful, completed ticket can offer mark evidence.
+    pub(crate) fn ticket_evidence(&self, ticket: u64) -> Option<crate::sync_observation::TicketEvidence> {
+        let tickets = self.tickets.lock().unwrap_or_else(|error| error.into_inner());
+        let entry = tickets.get(&ticket)?;
+        if !entry.sender.borrow().as_ref().is_some_and(|result| result.success) {
+            return None;
+        }
+        entry.observation.as_ref().filter(|evidence| evidence.completed.is_some()).cloned()
     }
 
     /// Wait for the sync a ticket was issued for, with timeout.
     pub async fn wait_for_ticket(&self, ticket: u64, timeout_ms: u64) -> Result<SyncResult, String> {
         let mut rx = match self.tickets.lock().unwrap_or_else(|e| e.into_inner()).get(&ticket) {
-            Some(tx) => tx.subscribe(),
+            Some(entry) => entry.sender.subscribe(),
             None => return Err(format!("Unknown sync ticket {}", ticket)),
         };
         // Already finished — a sync can complete between sync.now and sync.wait.
@@ -383,11 +616,44 @@ impl SyncEngine {
 
     async fn sync_account_with(&self, account: &SyncAccount, mailbox: &str, announce: bool) -> SyncResult {
         let account_id = &account.id;
+        let stamp = match self.lifecycle.capture(account_id) {
+            Ok(stamp) => stamp,
+            Err(_) => return SyncResult {
+                account_id: account_id.clone(), mailbox: mailbox.to_string(),
+                new_emails: 0, arrivals: 0, updated_flags: 0, total_emails: 0,
+                success: false, error: Some("errors.keychainBusy".into()), offline: false,
+                error_code: None, arrival_uids: Vec::new(), announced: false,
+            },
+        };
+        self.sync_account_with_stamp(account, mailbox, announce, stamp, false, None).await
+    }
+
+    /// The IDLE watcher retains its entry stamp and ticket through provider IO,
+    /// early arrival publication and the final flag/repaint record.
+    pub(crate) async fn sync_account_announcing_with_original(&self, account: &SyncAccount,
+        mailbox: &str, stamp: crate::account_lifecycle::AccountStamp,
+        evidence: &crate::sync_observation::TicketEvidence) -> SyncResult {
+        self.sync_account_with_stamp(account, mailbox, true, stamp, true, Some(evidence)).await
+    }
+
+    /// An admitted refresh keeps its original account epoch across every lock
+    /// wait and cache write. Legacy entries still capture at their old entry.
+    pub(crate) async fn sync_account_with_original(&self, account: &SyncAccount, mailbox: &str,
+        stamp: crate::account_lifecycle::AccountStamp,
+        evidence: &crate::sync_observation::TicketEvidence) -> SyncResult {
+        self.sync_account_with_stamp(account, mailbox, false, stamp, true, Some(evidence)).await
+    }
+
+    async fn sync_account_with_stamp(&self, account: &SyncAccount, mailbox: &str,
+        announce: bool, stamp: crate::account_lifecycle::AccountStamp, strict_origin: bool,
+        evidence: Option<&crate::sync_observation::TicketEvidence>) -> SyncResult {
+        let account_id = &account.id;
 
         // Every account that syncs teaches the gate its server, before the
         // short-circuit below: the watchdog's probe dials it too, and must
         // know it while the gate is shut and no sync gets further than here.
-        self.net.register_host(&account.imap_config.host, account.imap_config.effective_port());
+        let (gate_host, gate_port) = gate_target(&account.imap_config);
+        self.net.register_host(&gate_host, gate_port);
 
         // No connectivity: return without touching the network. This is the
         // whole point of the gate — nine accounts times one sync tick is nine
@@ -444,7 +710,7 @@ impl SyncEngine {
 
         info!("[sync] Starting sync for {} ({})", account.email, mailbox);
 
-        let mut result = self.do_sync(account, mailbox, announce).await;
+        let mut result = self.do_sync(account, mailbox, announce, &stamp, strict_origin, evidence).await;
 
         // Teach the gate what just happened. A success is proof of reach; a
         // connect-shaped failure only *asks* — `note_failure` probes and the
@@ -466,7 +732,7 @@ impl SyncEngine {
             states.insert(account_id.clone(), SyncState {
                 account_id: account_id.clone(),
                 status: if result.success { SyncStatus::Idle } else { SyncStatus::Error },
-                last_sync: Some(unix_now()),
+                last_sync: Some(mailvault_core::clock::now_secs_u64()),
                 last_error: result.error.clone(),
                 new_emails: result.new_emails,
                 total_emails: result.total_emails,
@@ -478,11 +744,42 @@ impl SyncEngine {
                 "[sync] Sync complete for {}: {} new, {} flag updates, {} total",
                 account.email, result.new_emails, result.updated_flags, result.total_emails
             );
+            // A body-cache copy whose message left the folder goes with it.
+            if let Some(state) = self.daemon_state() {
+                let (held, mailbox_owned) = (stamp.clone(), mailbox.to_string());
+                match crate::handlers::common::blocking(move || crate::handlers::custody::drop_stale_cache_copies(&state, &held, &mailbox_owned)).await {
+                    Ok(Ok(0)) => {}
+                    Ok(Ok(removed)) => info!("[sync] dropped {} cached copies no longer in {} for {}", removed, mailbox, account.email),
+                    Ok(Err(error)) | Err(error) => warn!("[sync] dropping stale cached copies in {} failed: {}", mailbox, error),
+                }
+            }
+            // A sent copy compose kept after its APPEND failed, while the
+            // server filed its own (Gmail does from SMTP): the server's has
+            // just been fetched, and the two would show as one message twice.
+            // In the background, off the folder lock; no network unless the
+            // folder holds such a copy.
+            if let Some(state) = self.daemon_state().filter(|_| self.orphan_check_due(account_id, mailbox, result.arrivals)) {
+                let (config, held) = (account.imap_config.clone(), stamp.clone());
+                let (id, local_mb, server_mb) = (account_id.clone(), mailbox.to_string(), result.mailbox.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = crate::handlers::compose::retire_orphan_sent_copies(&state, &config, held, &id, &local_mb, &server_mb).await {
+                        warn!("[send:orphan_copy_check_fail] account={} mailbox={} error={}", config.email, local_mb, e);
+                    }
+                });
+            }
         } else {
             warn!("[sync] Sync failed for {}: {:?}", account.email, result.error);
         }
 
         result
+    }
+
+    /// Whether a successful sync of this folder checks its kept sent copies
+    /// against the server: once per run (copies left by an older build), then
+    /// only when the sync brought mail in, the server's copy among it.
+    fn orphan_check_due(&self, account_id: &str, mailbox: &str, arrivals: usize) -> bool {
+        let first = self.orphans_checked.lock().unwrap_or_else(|e| e.into_inner()).insert(format!("{}\x01{}", account_id, mailbox));
+        first || arrivals > 0
     }
 
     /// The path this account actually serves for `requested`, as far as we know.
@@ -535,9 +832,20 @@ impl SyncEngine {
         account: &SyncAccount,
         mailbox: &str,
         announce: bool,
+        stamp: &crate::account_lifecycle::AccountStamp,
+        strict_origin: bool,
+        evidence: Option<&crate::sync_observation::TicketEvidence>,
     ) -> SyncResult {
+        // A JMAP account never reaches the IMAP pool: its account-level sync
+        // runs here, inside `sync_account_with`'s gate, folder lock and
+        // `SyncState` bookkeeping, exactly where an IMAP sync would open its
+        // session.
+        if account.imap_config.uses_jmap() {
+            return crate::sync_jmap::sync_jmap(self, account, mailbox, announce, stamp, strict_origin, evidence).await;
+        }
         let account_id = account.id.clone();
-        let outcome = retry_once_on_dead_socket(|fresh| self.sync_on(account, mailbox, fresh, announce)).await;
+        let outcome = retry_once_on_dead_socket(|fresh|
+            self.sync_on(account, mailbox, fresh, announce, stamp, strict_origin, evidence)).await;
         match outcome {
             Ok((delta, mailbox)) => SyncResult {
                 account_id,
@@ -573,6 +881,9 @@ impl SyncEngine {
         mailbox: &str,
         fresh: bool,
         announce: bool,
+        stamp: &crate::account_lifecycle::AccountStamp,
+        strict_origin: bool,
+        evidence: Option<&crate::sync_observation::TicketEvidence>,
     ) -> Result<(SyncDelta, String), String> {
         let account_id = &account.id;
         let config = &account.imap_config;
@@ -591,7 +902,7 @@ impl SyncEngine {
         // the folder is not there.
         let requested = mailbox;
         let mut mailbox = self.alias_for(account_id, requested).await;
-        let mut outcome = self.sync_mailbox(&mut session, account, &mailbox, has_condstore, announce).await;
+        let mut outcome = self.sync_mailbox(&mut session, account, &mailbox, has_condstore, announce, stamp, strict_origin, evidence).await;
 
         if matches!(&outcome, Err(e) if imap::is_missing_mailbox(e)) {
             if mailbox != requested {
@@ -608,7 +919,7 @@ impl SyncEngine {
                 // asking the server to resolve it: `resolve_mailbox` answers
                 // None for an exact match, so this is the only path that finds
                 // a plain folder by the requested name in the same tick.
-                outcome = self.sync_mailbox(&mut session, account, requested, has_condstore, announce).await;
+                outcome = self.sync_mailbox(&mut session, account, requested, has_condstore, announce, stamp, strict_origin, evidence).await;
             }
         }
         if matches!(&outcome, Err(e) if imap::is_missing_mailbox(e)) {
@@ -617,7 +928,7 @@ impl SyncEngine {
                     "[sync] {} has no '{}' — syncing '{}' instead",
                     account.email, requested, actual
                 );
-                outcome = self.sync_mailbox(&mut session, account, &actual, has_condstore, announce).await;
+                outcome = self.sync_mailbox(&mut session, account, &actual, has_condstore, announce, stamp, strict_origin, evidence).await;
                 mailbox = actual;
             }
         }
@@ -650,13 +961,20 @@ impl SyncEngine {
         mailbox: &str,
         has_condstore: bool,
         announce: bool,
+        stamp: &crate::account_lifecycle::AccountStamp,
+        strict_origin: bool,
+        evidence: Option<&crate::sync_observation::TicketEvidence>,
     ) -> Result<SyncDelta, String> {
         let account_id = &account.id;
+        let io = self.cache_ctx_with_stamp(account_id, mailbox, Ok(stamp.clone())).strict_origin(strict_origin);
+        let seed = self.prepare_native_seed(&io, &account.imap_config).await?;
 
         let (total, uid_validity, server_uid_next, highest_modseq) =
             imap::check_mailbox_status(session, mailbox, has_condstore).await?;
 
-        let io = self.cache_ctx(account_id, mailbox);
+        let io = io.for_source(&account.imap_config, uid_validity);
+        let selected_identity = imap::NativeHeaderIdentity::new(&account.imap_config, account_id, mailbox, uid_validity);
+        let native_owner_ok = seed.expected == serde_json::json!(selected_identity);
         let (cached, sidecar_count) = cache_io(&io, |io| Ok(io.meta_and_count())).await?;
 
         let uid_validity_ok = match (cached.as_ref().and_then(|c| c.uid_validity), uid_validity) {
@@ -668,7 +986,7 @@ impl SyncEngine {
         // the cold-path gate and the delta arithmetic below cannot disagree
         // about which UIDNEXT a legacy cache has.
         let cached_uid_next = cached.as_ref().and_then(|c| c.sync_uid_next.or(c.uid_next));
-        let can_delta = sidecar_count > 0 && uid_validity_ok && cached_uid_next.is_some();
+        let can_delta = sidecar_count > 0 && uid_validity_ok && native_owner_ok && cached_uid_next.is_some();
 
         // ── Cold path: no usable cache — fetch the first page ──
         if !can_delta {
@@ -684,15 +1002,17 @@ impl SyncEngine {
                     "[sync] UIDVALIDITY changed for {} ({}) — clearing {} cached sidecars",
                     account.email, mailbox, sidecar_count
                 );
-                cache_io(&io, |io| io.wipe()).await?;
+                // Replacement is committed with the fetched batch and its prefetch seed.
                 None
             };
-            let (headers, _total, _has_more, _skipped) =
-                imap::fetch_emails_page(session, mailbox, 1, 500).await?;
+            let ((headers, _total, _has_more, _skipped), fetched_validity) =
+                imap::fetch_emails_page_bound(session, mailbox, 1, 500).await?;
+            if fetched_validity != uid_validity { return Err("errors.bulkIdentityChanged".into()); }
             let new_emails = headers.len();
             cache_io(&io, move |io| {
-                io.write_meta(total, uid_validity, server_uid_next, highest_modseq, preserved_reconcile, Some(total))?;
-                io.write_headers(&headers)
+                io.write_bound_headers(&headers, &seed, fetched_validity)?;
+                let identity = imap::NativeHeaderIdentity { uid_validity: fetched_validity, ..seed.identity };
+                io.write_meta_for(total, fetched_validity, server_uid_next, highest_modseq, preserved_reconcile, Some(total), Some(&identity))
             })
             .await?;
             info!("[sync] Full page sync for {} ({}): {} headers", account.email, mailbox, new_emails);
@@ -720,20 +1040,25 @@ impl SyncEngine {
 
         // 1. New arrivals — UIDs at or above the last known UIDNEXT.
         let mut new_headers = Vec::new();
+        let mut fetched_validity = uid_validity;
         if server_next > cached_uid_next {
             let gap = server_next - cached_uid_next;
             if gap > MAX_DELTA_UID_GAP {
                 // Too far behind for a range fetch to be cheaper than a page.
-                let (headers, _t, _h, _s) =
-                    imap::fetch_emails_page(session, mailbox, 1, 500).await?;
+                let ((headers, _t, _h, _s), validity) =
+                    imap::fetch_emails_page_bound(session, mailbox, 1, 500).await?;
+                fetched_validity = validity;
                 new_headers = headers;
             } else {
                 let uids: Vec<u32> = (cached_uid_next..server_next).collect();
-                let (headers, _t) =
-                    imap::fetch_headers_by_uids(session, mailbox, &uids).await?;
+                let ((headers, _t), validity) =
+                    imap::fetch_headers_by_uids_bound(session, mailbox, &uids).await?;
+                fetched_validity = validity;
                 new_headers = headers;
             }
         }
+
+        if fetched_validity != uid_validity { return Err("errors.bulkIdentityChanged".into()); }
 
         // Of those, the ones that are really a DELIVERY. Two things disqualify
         // a fetched header: it sits below the baseline (the page fetched for a
@@ -758,11 +1083,24 @@ impl SyncEngine {
         // below — see `sync_account_announcing`. The headers go in first, so
         // the app's repaint finds the rows; the meta waits for the end as
         // before, so a sync that fails later is retried from the same place.
-        let announced = announce && arrivals > 0;
-        if announced {
+        let mut announced = false;
+        if announce && arrivals > 0 {
             let headers = new_headers.clone();
-            cache_io(&io, move |io| io.write_headers(&headers)).await?;
-            self.note_change(account_id, mailbox, arrivals, 0);
+            let seed = seed.clone();
+            cache_io(&io, move |io| io.write_bound_headers(&headers, &seed, fetched_validity)).await?;
+            if let Some(evidence) = evidence {
+                if let Some(state) = self.daemon.get().and_then(|weak| weak.upgrade()) {
+                    if let Some(source) = crate::sync_observation::complete_ticket_in_mailbox(
+                        &state, evidence, mailbox).await {
+                        announced = crate::sync_observation::publish_sources(&state, evidence,
+                            vec![(source, arrival_uids.clone(), 0)]).await.is_ok();
+                    }
+                }
+            } else {
+                // Standalone engine callers keep the original unqualified API.
+                self.note_change(account_id, mailbox, arrivals, 0);
+                announced = true;
+            }
         }
 
         // 2. Flag changes — CONDSTORE tells us exactly which UIDs moved.
@@ -858,6 +1196,8 @@ impl SyncEngine {
         // with it the app's tally, so the next sync asks again.
         let listing_needed = counts_disagree || holes_suspected;
         if (counts_disagree && !explained) || reconcile_due || holes_suspected {
+            // A row written from here on may be newer than the listing.
+            let searched_at = now_ms();
             match imap::search_all_uid_flags(session, mailbox).await {
                 Ok(listed) if listed.is_empty() && total > 0 => {
                     warn!("[sync] UID SEARCH returned 0 but EXISTS={} — skipping prune", total);
@@ -868,7 +1208,7 @@ impl SyncEngine {
                 Ok(listed) => {
                     let server_uid_count = listed.len();
                     let uids: Vec<u32> = listed.iter().map(|(uid, _)| *uid).collect();
-                    let pruned = cache_io(&io, move |io| io.prune(&uids)).await?;
+                    let pruned = cache_io(&io, move |io| io.prune(&uids, searched_at)).await?;
                     reconciled_at = Some(now_ms());
                     let healed = match self.heal_holes(session, account, &io, mailbox, &listed, cached_uid_next).await {
                         Ok(n) => n,
@@ -897,11 +1237,11 @@ impl SyncEngine {
 
         let new_count = new_headers.len();
         cache_io(&io, move |io| {
-            io.write_meta(total, uid_validity, server_uid_next, highest_modseq, reconciled_at, sync_total)?;
-            if new_headers.is_empty() || announced {
-                return Ok(());
+            if !new_headers.is_empty() && !announced {
+                io.write_bound_headers(&new_headers, &seed, fetched_validity)?;
             }
-            io.write_headers(&new_headers)
+            let identity = imap::NativeHeaderIdentity { uid_validity: fetched_validity, ..seed.identity };
+            io.write_meta_for(total, fetched_validity, server_uid_next, highest_modseq, reconciled_at, sync_total, Some(&identity))
         })
         .await?;
 
@@ -1030,20 +1370,29 @@ impl SyncEngine {
         }
         let owed = self.owed_uids(&account.id, mailbox).await?;
         holes.retain(|uid| !owed.contains(uid));
+        // A uid the server lists but never serves is the backfill's to retry.
+        let (dead, _, dead_at) = cache_io(io, |io| Ok(io.unfetchable())).await?;
+        let dead: HashSet<u32> = if (now_ms() as i64).saturating_sub(dead_at) < UNFETCHABLE_RETRY_MS {
+            dead.into_iter().collect()
+        } else {
+            HashSet::new()
+        };
+        holes.retain(|uid| !dead.contains(uid));
         holes.sort_unstable_by(|a, b| b.cmp(a));
         holes.truncate(HEAL_MAX_PER_SYNC);
         if holes.is_empty() {
             return Ok(0);
         }
 
-        let (headers, _total) = imap::fetch_headers_by_uids(session, mailbox, &holes).await?;
+        let ((headers, _total), validity) = imap::fetch_headers_by_uids_bound(session, mailbox, &holes).await?;
+        let identity = imap::NativeHeaderIdentity::new(&account.imap_config, &account.id, mailbox, validity);
         let owed = self.owed_uids(&account.id, mailbox).await?;
         let wanted: HashSet<u32> = holes.iter().copied().filter(|uid| !owed.contains(uid)).collect();
         let headers: Vec<ImapEmailHeader> = headers.into_iter().filter(|h| wanted.contains(&h.uid)).collect();
         if headers.is_empty() {
             return Ok(0);
         }
-        let restored = cache_io(io, move |io| io.restore(&headers)).await?;
+        let restored = cache_io(io, move |io| io.restore_bound(&headers, &identity)).await?;
         if !restored.is_empty() {
             info!(
                 "[sync] Restored {} header rows the server still lists for {} ({}): {:?}",
@@ -1060,7 +1409,7 @@ impl SyncEngine {
     /// outcome this must never have. (Past the open, `ops::read` still answers
     /// empty on a query error and an entry's unparseable uid list reads as
     /// no uids, the same as every other journal reader.)
-    async fn owed_uids(&self, account_id: &str, mailbox: &str) -> Result<HashSet<u32>, String> {
+    pub(crate) async fn owed_uids(&self, account_id: &str, mailbox: &str) -> Result<HashSet<u32>, String> {
         let (app_dir, account_id, mailbox) = (self.app_dir.clone(), account_id.to_string(), mailbox.to_string());
         tokio::task::spawn_blocking(move || {
             mailvault_core::app_db::with(&app_dir, |conn| Ok(mailvault_core::app_db::ops::read(conn)))
@@ -1093,6 +1442,9 @@ impl SyncEngine {
     /// this the two would race, each re-downloading what the other just wrote.
     pub async fn is_backfilling(&self, account_id: &str) -> bool {
         let prefix = format!("{}\u{1}", account_id);
+        if self.fills.lock().unwrap_or_else(|e| e.into_inner()).keys().any(|k| k.starts_with(&prefix)) {
+            return true;
+        }
         self.backfilling.lock().await.iter().any(|k| k.starts_with(&prefix))
     }
 
@@ -1105,8 +1457,59 @@ impl SyncEngine {
     pub async fn sidecar_shortfall(&self, account_id: &str, mailbox: &str, total: u32) -> usize {
         let io = self.cache_ctx(account_id, mailbox);
         // A directory listing: never on the caller's worker thread.
-        let cached = cache_io(&io, |io| Ok(io.sidecar_count())).await.unwrap_or(0);
+        let cached = cache_io(&io, |io| Ok(io.sidecar_count() + io.unfetchable_count())).await.unwrap_or(0);
         (total as usize).saturating_sub(cached)
+    }
+
+    pub(crate) async fn sidecar_shortfall_with_stamp(&self, stamp: &crate::account_lifecycle::AccountStamp,
+        mailbox: &str, total: u32) -> Result<usize, String> {
+        let io = self.cache_ctx_with_stamp(stamp.id(), mailbox, Ok(stamp.clone()));
+        let cached = cache_io(&io, |io| Ok(io.sidecar_count() + io.unfetchable_count())).await?;
+        Ok((total as usize).saturating_sub(cached))
+    }
+
+    /// Refresh Complete has a strict outcome. Existing sync.now backfill keeps
+    /// its legacy best-effort marker behavior in `backfill_mailbox`.
+    pub(crate) async fn backfill_mailbox_with_stamp(&self, account: &SyncAccount, mailbox: &str,
+        stamp: &crate::account_lifecycle::AccountStamp, total: u32) -> Result<(), String> {
+        if account.imap_config.uses_jmap() { return Err("errors.bulkIdentityUncertain".into()); }
+        if !self.net.is_online() { return Err("errors.syncOffline".into()); }
+        let key = format!("{}\u{1}{}", account.id, mailbox);
+        let io = self.cache_ctx_with_stamp(&account.id, mailbox, Ok(stamp.clone()));
+        let owner = cache_io(&io, |io| io.native_owner()).await?;
+        let completion = BackfillCompletion {
+            requested_origin: mailvault_core::bulk_worker::origin_hash(&account.imap_config),
+            cache_owner: owner,
+        };
+        let observed_marker = self.backfill_gave_up.lock().await.get(&key).cloned();
+        if observed_marker.as_ref() == Some(&completion) {
+            return Err("errors.syncHeadersIncomplete".into());
+        }
+        if !self.backfilling.lock().await.insert(key.clone()) {
+            return Err("errors.operationRunning".into());
+        }
+        let result = self.run_backfill_with_stamp(account, mailbox, Some(stamp.clone()), Some(total)).await;
+        self.backfilling.lock().await.remove(&key);
+        let short = match &result {
+            Ok(_) => self.sidecar_shortfall_with_stamp(stamp, mailbox, total).await,
+            Err(_) => Err("errors.syncHeadersIncomplete".into()),
+        };
+        let mark_completion = match (&result, &short) {
+            (Ok(_), Ok(0)) => false,
+            (Ok(_), _) => true,
+            (Err(error), _) => !error.contains("unparseable")
+                && !matches!(error.as_str(), "errors.bulkIdentityChanged" | "errors.bulkIdentityUncertain"),
+        };
+        let mut markers = self.backfill_gave_up.lock().await;
+        if markers.get(&key) == observed_marker.as_ref() {
+            if mark_completion { markers.insert(key.clone(), completion); }
+            else { markers.remove(&key); }
+        }
+        drop(markers);
+        result?;
+        let short = short?;
+        if short != 0 { return Err("errors.syncHeadersIncomplete".into()); }
+        Ok(())
     }
 
     /// Fill the sidecar cache up to the server's full message list.
@@ -1115,6 +1518,12 @@ impl SyncEngine {
     /// delays `sync.wait`. Writes headers chunk by chunk rather than at the end,
     /// so the app's cache-drain sees progress while this is still running.
     pub async fn backfill_mailbox(&self, account: &SyncAccount, mailbox: &str) {
+        // A JMAP account has no IMAP backfill: its older mail is listed when
+        // the app pages the mailbox (`imap_get_emails` over JMAP). This path
+        // would dial `imapHost` through the IMAP pool with the account's token.
+        if account.imap_config.uses_jmap() {
+            return;
+        }
         // Offline: return *without* marking the key as gave-up. A backfill that
         // never dialled has not been proven unfetchable, and gave-up keys last
         // the life of the process — one dropped Wi-Fi would strand the mailbox
@@ -1123,8 +1532,15 @@ impl SyncEngine {
             return;
         }
         let key = format!("{}\u{1}{}", account.id, mailbox);
-        if self.backfill_gave_up.lock().await.contains(&key) {
-            return; // a previous attempt got nowhere — don't re-scan every sync
+        let io = self.cache_ctx(&account.id, mailbox);
+        let owner = cache_io(&io, |io| io.native_owner()).await;
+        let completion = owner.ok().map(|cache_owner| BackfillCompletion {
+            requested_origin: mailvault_core::bulk_worker::origin_hash(&account.imap_config),
+            cache_owner,
+        });
+        let observed_marker = self.backfill_gave_up.lock().await.get(&key).cloned();
+        if completion.is_some() && observed_marker == completion {
+            return; // the same origin and cache owner already got nowhere
         }
         if !self.backfilling.lock().await.insert(key.clone()) {
             return; // already in flight
@@ -1136,12 +1552,14 @@ impl SyncEngine {
         // this is set, so leaving it on a failure strands the mailbox loading
         // forever with nothing actually fetching.
         self.backfilling.lock().await.remove(&key);
+        #[cfg(test)]
+        self.pause_backfill_at(tests::BackfillPausePoint::BeforeCompletion).await;
 
-        match fetched {
-            Ok(n) if n > 0 => {}
+        let mark_completion = match fetched {
+            Ok(n) if n > 0 => false,
             Ok(_) => {
                 info!("[backfill] Nothing fetched for {} ({}) — not retrying this session", account.email, mailbox);
-                self.backfill_gave_up.lock().await.insert(key);
+                true
             }
             Err(e) => {
                 warn!("[backfill] Failed for {} ({}): {}", account.email, mailbox, e);
@@ -1152,17 +1570,32 @@ impl SyncEngine {
                 // mailbox itself can't be fetched. A poisoned page is a page, not
                 // an unfetchable mailbox: leave it out of `backfill_gave_up` so
                 // the next sync tick's backfill retries it. Every other error
-                // (dead socket, server refusal, ...) still gives up, since that
-                // set is never cleared except by a process restart.
-                if !e.contains("unparseable") {
-                    self.backfill_gave_up.lock().await.insert(key);
-                }
+                // (dead socket, server refusal, ...) still gives up for this
+                // observed owner. A refused ownership response says nothing
+                // about a future current-owner run.
+                !e.contains("unparseable") && !matches!(e.as_str(), "errors.bulkIdentityChanged" | "errors.bulkIdentityUncertain")
+            }
+        };
+        let mut markers = self.backfill_gave_up.lock().await;
+        // A may finish after a newer B attempt. Neither install nor cleanup
+        // may replace a marker that A did not observe on admission.
+        if markers.get(&key) == observed_marker.as_ref() {
+            if mark_completion {
+                if let Some(completion) = completion { markers.insert(key, completion); }
+            } else {
+                markers.remove(&key);
             }
         }
     }
 
     async fn run_backfill(&self, account: &SyncAccount, mailbox: &str) -> Result<usize, String> {
-        retry_once_on_dead_socket(|fresh| self.backfill_on(account, mailbox, fresh)).await
+        self.run_backfill_with_stamp(account, mailbox, None, None).await
+    }
+
+    async fn run_backfill_with_stamp(&self, account: &SyncAccount, mailbox: &str,
+        stamp: Option<crate::account_lifecycle::AccountStamp>, expected_total: Option<u32>) -> Result<usize, String> {
+        retry_once_on_dead_socket(|fresh|
+            self.backfill_on(account, mailbox, fresh, stamp.clone(), expected_total)).await
     }
 
     async fn backfill_on(
@@ -1170,6 +1603,8 @@ impl SyncEngine {
         account: &SyncAccount,
         mailbox: &str,
         fresh: bool,
+        stamp: Option<crate::account_lifecycle::AccountStamp>,
+        expected_total: Option<u32>,
     ) -> Result<usize, String> {
         let config = &account.imap_config;
         let guard = if fresh {
@@ -1180,7 +1615,7 @@ impl SyncEngine {
         let PooledSessionGuard { mut session, last_selected: _, _permit } = guard;
 
         let outcome = self
-            .backfill_with_session(&mut session, account, mailbox)
+            .backfill_with_session(&mut session, account, mailbox, stamp, expected_total)
             .await;
 
         let guard = PooledSessionGuard {
@@ -1203,21 +1638,66 @@ impl SyncEngine {
         session: &mut imap::ImapSession,
         account: &SyncAccount,
         mailbox: &str,
+        stamp: Option<crate::account_lifecycle::AccountStamp>,
+        expected_total: Option<u32>,
     ) -> Result<usize, String> {
-        let io = self.cache_ctx(account.id.as_str(), mailbox);
-        let server_uids = imap::search_all_uids(session, mailbox, false).await?;
+        let strict = stamp.is_some();
+        let io = match stamp {
+            Some(stamp) => self.cache_ctx_with_stamp(account.id.as_str(), mailbox, Ok(stamp)).strict_origin(true),
+            None => self.cache_ctx(account.id.as_str(), mailbox),
+        };
+        let seed = self.prepare_native_seed(&io, &account.imap_config).await?;
+        #[cfg(test)]
+        self.pause_backfill_at(tests::BackfillPausePoint::BeforeListing).await;
+        let (listed_validity, listed) = imap::search_all_uid_flags_in_generation(session, mailbox).await?;
+        let io = if strict { io.for_source(&account.imap_config, listed_validity) } else { io };
+        let server_uids: Vec<u32> = listed.into_iter().map(|(uid, _)| uid).collect();
+        if expected_total.is_some_and(|expected| server_uids.len() != expected as usize) {
+            return Err("errors.syncHeadersIncomplete".into());
+        }
+        let expected_uids = strict.then(|| server_uids.clone());
+        let listed_identity = imap::NativeHeaderIdentity::new(&account.imap_config, &account.id, mailbox, listed_validity);
+        let (coverage_seed, read_uids) = (seed.clone(), !server_uids.is_empty());
+        let listed_identity_for_read = listed_identity.clone();
+        let have = cache_io(&io, move |io| io.listed_cache_uids(&coverage_seed, &listed_identity_for_read, read_uids)).await?;
         if server_uids.is_empty() {
             return Ok(0);
         }
-
-        let have = cache_io(&io, |io| Ok(io.cached_uids())).await?;
+        // UIDs an earlier pass asked for and the server never served are not
+        // asked for again (a launch used to repeat them every time), until
+        // they are a day old: a server that was only having a bad moment gets
+        // another chance. A strict Refresh Complete asks for everything.
+        let (dead_before, dead_validity, dead_at) = cache_io(&io, |io| Ok(io.unfetchable())).await?;
+        let now = now_ms() as i64;
+        let skip: HashSet<u32> = if !strict && dead_validity.is_some() && dead_validity == listed_validity
+            && now.saturating_sub(dead_at) < UNFETCHABLE_RETRY_MS {
+            dead_before.iter().copied().collect()
+        } else {
+            HashSet::new()
+        };
+        let listed_set: HashSet<u32> = server_uids.iter().copied().collect();
         // Newest first — the user is looking at the top of the list.
         let mut missing: Vec<u32> = server_uids
             .into_iter()
-            .filter(|u| !have.contains(u))
+            .filter(|u| !have.contains(u) && !skip.contains(u))
             .collect();
         missing.sort_unstable_by(|a, b| b.cmp(a));
+        let mut returned: HashSet<u32> = HashSet::new();
+        // Every exit records what is still unfetchable: the skipped UIDs the
+        // server still lists, plus what this pass asked for and never got.
+        let remember = |returned: &HashSet<u32>| {
+            let mut dead: Vec<u32> = skip.iter().copied().filter(|u| listed_set.contains(u)).collect();
+            dead.extend(missing.iter().copied().filter(|u| !returned.contains(u)));
+            dead.sort_unstable();
+            let mut before = dead_before.clone();
+            before.sort_unstable();
+            let at = if skip.is_empty() { now } else { dead_at };
+            (dead != before || (at != dead_at && !dead.is_empty())).then_some((dead, at))
+        };
         if missing.is_empty() {
+            if let (Some((dead, at)), Some(validity)) = (remember(&returned), listed_validity) {
+                cache_io(&io, move |io| io.write_unfetchable(validity, &dead, at)).await?;
+            }
             return Ok(0);
         }
 
@@ -1228,19 +1708,43 @@ impl SyncEngine {
 
         let mut written = 0usize;
         for chunk in missing.chunks(BACKFILL_CHUNK) {
-            let (headers, _total) =
-                imap::fetch_headers_by_uids(session, mailbox, chunk).await?;
+            let seed = seed.clone();
+            let ((headers, _total), validity) =
+                imap::fetch_headers_by_uids_bound(session, mailbox, chunk).await?;
+            if validity != listed_validity { return Err("errors.bulkIdentityChanged".into()); }
             if headers.is_empty() {
-                warn!("[backfill] Empty response for a {}-UID chunk — stopping", chunk.len());
-                break;
+                // One chunk the server answers with nothing says nothing about
+                // the older chunks: stopping here left them unasked for good.
+                warn!("[backfill] Empty response for a {}-UID chunk — going on to the next", chunk.len());
+                continue;
             }
+            returned.extend(headers.iter().map(|h| h.uid));
             let chunk_len = headers.len();
-            cache_io(&io, move |io| io.write_headers(&headers)).await?;
+            cache_io(&io, move |io| io.write_bound_headers(&headers, &seed, validity)).await?;
             written += chunk_len;
             info!(
                 "[backfill] {} ({}): {}/{} headers cached",
                 account.email, mailbox, written, missing.len()
             );
+            #[cfg(test)]
+            self.pause_backfill_at(tests::BackfillPausePoint::AfterChunk).await;
+        }
+
+        if let (Some((dead, at)), Some(validity)) = (remember(&returned), listed_validity) {
+            if !dead.is_empty() {
+                info!("[backfill] {} ({}): {} listed UIDs never served — not asking again for a day", account.email, mailbox, dead.len());
+            }
+            cache_io(&io, move |io| io.write_unfetchable(validity, &dead, at)).await?;
+        }
+
+        if let Some(expected_uids) = expected_uids {
+            let coverage_seed = seed.clone();
+            let listed_identity = listed_identity.clone();
+            let covered = cache_io(&io, move |io|
+                io.listed_cache_uids(&coverage_seed, &listed_identity, true)).await?;
+            if !expected_uids.iter().all(|uid| covered.contains(uid)) {
+                return Err("errors.syncHeadersIncomplete".into());
+            }
         }
 
         Ok(written)
@@ -1260,7 +1764,36 @@ impl SyncEngine {
 // the classification walk off the worker threads).
 
 #[derive(Clone)]
-struct CacheCtx {
+pub(crate) struct NativeBatchSeed {
+    identity: imap::NativeHeaderIdentity,
+    expected: serde_json::Value,
+}
+
+impl NativeBatchSeed {
+    pub(crate) fn matches(&self, identity: &imap::NativeHeaderIdentity) -> bool {
+        self.expected == serde_json::json!(identity)
+    }
+    pub(crate) fn identity(&self) -> &imap::NativeHeaderIdentity { &self.identity }
+    pub(crate) fn expected_owner(&self) -> Result<Option<imap::NativeHeaderIdentity>, String> {
+        serde_json::from_value(self.expected.clone())
+            .map_err(|_| "errors.bulkIdentityUncertain".to_owned())
+    }
+}
+
+/// What a completed walk may take out of the cache (`finish_native_walk`).
+pub(crate) struct WalkPrune {
+    /// The uids cached before the walk's first provider request: a row another
+    /// writer saved while it ran is never in it.
+    pub baseline: HashSet<u32>,
+    /// Uids the op journal owes a delete or move: not this walk's to remove.
+    pub protect: HashSet<u32>,
+}
+
+#[derive(Clone)]
+pub(crate) struct CacheCtx {
+    lifecycle: crate::account_lifecycle::AccountLifecycle,
+    stamp: Result<crate::account_lifecycle::AccountStamp, crate::account_lifecycle::LifecycleError>,
+    owned: Option<crate::account_lifecycle::LocalCommitPermit>,
     vault_closed: Arc<AtomicBool>,
     vault_gate: Arc<std::sync::RwLock<()>>,
     account: String,
@@ -1269,9 +1802,52 @@ struct CacheCtx {
     db: Option<Arc<mailvault_core::custody::SharedConn>>,
     /// Where the classifications live: mail the server lost leaves Cleanup.
     app_dir: PathBuf,
+    source_identity: Option<imap::NativeHeaderIdentity>,
+    strict_origin: bool,
+    expected_owner: Option<serde_json::Value>,
 }
 
 impl CacheCtx {
+    fn commit(&self) -> Result<crate::account_lifecycle::LocalCommitPermit, String> {
+        if let Some(expected) = self.source_identity.as_ref().filter(|_| self.strict_origin) {
+            let listing = mailvault_core::accounts_doc::list(
+                &mailvault_core::accounts_doc::shared(&self.app_dir))
+                .map_err(|_| "errors.bulkIdentityUncertain".to_owned())?;
+            if !mailvault_core::accounts_doc::authoritative_ids(&listing.accounts).contains(&self.account) {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+            let row = listing.accounts.iter().find(|row|
+                row.get("id").and_then(serde_json::Value::as_str) == Some(self.account.as_str()));
+            let current = row.and_then(|row| crate::credentials::config_from_record(row).ok())
+                .ok_or("errors.bulkIdentityUncertain")?;
+            if mailvault_core::bulk_worker::origin_hash(&current) != expected.origin_hash {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+        }
+        if let Some(permit) = &self.owned { return Ok(permit.clone()); }
+        let stamp = self.stamp.as_ref().map_err(|_| "errors.keychainBusy".to_owned())?;
+        self.lifecycle.try_commit(std::slice::from_ref(stamp)).map_err(|_| "errors.keychainBusy".to_owned())
+    }
+    pub(crate) fn strict_origin(mut self, strict: bool) -> Self {
+        self.strict_origin = strict;
+        self
+    }
+    pub(crate) fn expect_native_seed(mut self, seed: &NativeBatchSeed) -> Self {
+        self.expected_owner = Some(seed.expected.clone());
+        self
+    }
+    pub(crate) fn for_source(&self, config: &ImapConfig, validity: Option<u32>) -> Self {
+        let mut io = self.clone();
+        io.source_identity = Some(imap::NativeHeaderIdentity::new(config, &self.account, &self.mailbox, validity));
+        io
+    }
+
+    pub(crate) fn for_jmap_source(&self, config: &ImapConfig, mailbox_id: &str) -> Self {
+        let mut io = self.for_source(config, Some(1));
+        io.source_identity.as_mut().unwrap().jmap_mailbox_id = Some(mailbox_id.into());
+        io
+    }
+
     /// Times the custody lock like `custody::with_conn` does: this holds the
     /// same connection directly.
     #[track_caller]
@@ -1281,27 +1857,159 @@ impl CacheCtx {
         let guard = attached.lock().unwrap_or_else(|p| p.into_inner());
         let acquired = std::time::Instant::now();
         let Some(conn) = guard.as_ref() else { return Ok(None) };
+        if self.strict_origin {
+            if let Some(expected) = &self.expected_owner {
+                let current = mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox)?;
+                if serde_json::json!(current) != *expected
+                    && !(expected.is_null() && current.as_ref() == self.source_identity.as_ref()) {
+                    return Err("errors.bulkIdentityChanged".into());
+                }
+            }
+        }
         let result = f(conn).map(Some);
         drop(guard);
         crate::custody::note_lock_timing(caller, asked, acquired);
         result
     }
 
+    fn native_owner(&self) -> Result<Option<imap::NativeHeaderIdentity>, String> {
+        self.with_db(|conn| mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox))?
+            .ok_or_else(|| "errors.bulkIdentityUncertain".into())
+    }
+
+    /// The publication expectation is observed before FETCH, never repaired after it.
+    pub(crate) fn native_seed(&self, config: &ImapConfig) -> Result<NativeBatchSeed, String> {
+        let expected = self.native_owner()?;
+        Ok(NativeBatchSeed { identity: self.source_identity.clone().unwrap_or_else(|| imap::NativeHeaderIdentity::new(config, &self.account, &self.mailbox, None)), expected: serde_json::json!(expected) })
+    }
+
+    /// Coverage and its owner are one custody read, including before zero-work exits.
+    /// An empty provider listing needs only metadata, never a UID-set scan.
+    fn listed_cache_uids(&self, seed: &NativeBatchSeed, listed: &imap::NativeHeaderIdentity, read_uids: bool) -> Result<HashSet<u32>, String> {
+        self.with_db(|conn| {
+            let current = mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox)?;
+            if serde_json::json!(current) != seed.expected && current.as_ref() != Some(listed) {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+            if read_uids && current.as_ref() == Some(listed) {
+                mailvault_core::custody::cache::uid_set(conn, &self.account, &self.mailbox)
+            } else {
+                Ok(HashSet::new())
+            }
+        })?.ok_or_else(|| "errors.bulkIdentityUncertain".into())
+    }
+
+    pub(crate) fn write_bound_headers(&self, headers: &[ImapEmailHeader], seed: &NativeBatchSeed, validity: Option<u32>) -> Result<(), String> {
+        let permit = self.commit()?;
+        self.vault_open()?;
+        let mut identity = seed.identity.clone();
+        identity.uid_validity = validity;
+        let value = serde_json::json!({"emails": headers, "nativeIdentity": identity, "nativeExpectedIdentity": seed.expected});
+        let now = mailvault_core::people::model::now_ms();
+        let added = self.with_db(|conn| mailvault_core::custody::cache::save_headers_reporting_new(conn, &self.account, &self.mailbox, &value.to_string(), now))?.ok_or("errors.bulkIdentityUncertain")?;
+        let written: Vec<_> = headers.iter().filter(|h| added.contains(&h.uid)).cloned().collect();
+        self.contacts.observe_headers_owned(self.stamp.as_ref().unwrap(), &permit, &self.mailbox, &written);
+        Ok(())
+    }
+
+    /// The end of a provider walk that ran to its last page: every listed uid
+    /// the walk wrote (`listed` less `unwritten`, the rows it left out on
+    /// purpose) is held under the seed's owner. With `prune`, the folder is
+    /// exactly the listed set (the caller proved the provider's own count), so
+    /// the rows that were cached before the walk (`prune.baseline`), are not
+    /// listed and are not protected leave the cache by the same removal a
+    /// provider-side disappearance uses everywhere else (`remove`): rows only,
+    /// no vault copy, no custody stamp. Returns the uids removed.
+    pub(crate) fn finish_native_walk(&self, seed: &NativeBatchSeed, listed: &HashSet<u32>,
+        unwritten: &HashSet<u32>, prune: Option<&WalkPrune>) -> Result<Vec<u32>, String> {
+        let _permit = self.commit()?;
+        if prune.is_some() { self.vault_open()?; }
+        let gone = self.require_db(|conn| {
+            let current = mailvault_core::custody::cache::native_identity(conn, &self.account, &self.mailbox)?;
+            if current.as_ref() != Some(&seed.identity) {
+                return Err("errors.bulkIdentityChanged".into());
+            }
+            let held = mailvault_core::custody::cache::uid_set(conn, &self.account, &self.mailbox)?;
+            if !listed.iter().filter(|uid| !unwritten.contains(uid)).all(|uid| held.contains(uid)) {
+                return Err("errors.syncHeadersIncomplete".into());
+            }
+            let Some(prune) = prune else { return Ok(Vec::new()) };
+            let gone: Vec<u32> = prune.baseline.iter().copied()
+                .filter(|uid| held.contains(uid) && !listed.contains(uid) && !prune.protect.contains(uid))
+                .collect();
+            if !gone.is_empty() {
+                mailvault_core::custody::cache::remove_headers(conn, &self.account, &self.mailbox, &gone)?;
+            }
+            Ok(gone)
+        })?;
+        if !gone.is_empty() {
+            crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &gone);
+        }
+        Ok(gone)
+    }
+
     /// Everything a sync step needs to know about what is already cached.
     fn meta_and_count(&self) -> (Option<CachedMeta>, usize) {
         let read = self.with_db(|conn| {
-            let meta = mailvault_core::custody::cache::load_meta(conn, &self.account, &self.mailbox)?;
+            let meta = mailvault_core::custody::cache::stored_meta(conn, &self.account, &self.mailbox)?;
             let count = mailvault_core::custody::cache::count(conn, &self.account, &self.mailbox)?;
-            Ok((meta.as_deref().and_then(cached_meta_from_json), count))
+            Ok((meta.as_ref().map(cached_meta_from_json), count))
         });
         read.ok().flatten().unwrap_or((None, 0))
     }
 
-    fn cached_uids(&self) -> HashSet<u32> {
-        self.with_db(|conn| mailvault_core::custody::cache::uid_set(conn, &self.account, &self.mailbox))
+    /// Not a snapshot (`held_uids`); a failed page reads as empty, as a
+    /// failed read did, never as part of the folder.
+    pub(crate) fn cached_uids(&self) -> HashSet<u32> {
+        self.held_uids(crate::custody::UID_PAGE, crate::custody::pause, |f| self.with_db(f))
             .ok()
             .flatten()
             .unwrap_or_default()
+    }
+
+    /// The folder's cached uids, a page of the key index per hold of the
+    /// custody lock through `hold` (`with_db` or `require_db`): one hold for a
+    /// big folder's every uid took seconds. A row written meanwhile may or may
+    /// not be in it.
+    fn held_uids(&self, page: usize, mut between: impl FnMut(std::time::Duration),
+        hold: impl Fn(&dyn Fn(&mailvault_core::custody::Connection) -> Result<Vec<u32>, String>) -> Result<Option<Vec<u32>>, String>) -> Result<Option<HashSet<u32>>, String> {
+        let (mut out, mut after) = (HashSet::new(), -1i64);
+        loop {
+            let started = std::time::Instant::now();
+            let Some(raw) = hold(&|conn| mailvault_core::custody::cache::held_uid_page(conn, &self.account, &self.mailbox, after, page))? else { return Ok(None) };
+            let held = started.elapsed();
+            let full = raw.len() == page;
+            after = raw.last().map_or(after, |uid| i64::from(*uid));
+            out.extend(raw);
+            if !full {
+                return Ok(Some(out));
+            }
+            between(held);
+        }
+    }
+
+    /// The UIDs the server lists but never served, as `cache::unfetchable`.
+    fn unfetchable(&self) -> (Vec<u32>, Option<u32>, i64) {
+        self.with_db(|conn| mailvault_core::custody::cache::unfetchable(conn, &self.account, &self.mailbox))
+            .ok()
+            .flatten()
+            .unwrap_or((Vec::new(), None, 0))
+    }
+
+    /// The unfetchable uids still accounted for, as `cache::unfetchable_count`.
+    fn unfetchable_count(&self) -> usize {
+        self.with_db(|conn| mailvault_core::custody::cache::unfetchable_count(conn, &self.account, &self.mailbox))
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+    }
+
+    fn write_unfetchable(&self, validity: u32, uids: &[u32], at: i64) -> Result<(), String> {
+        let _permit = self.commit()?;
+        self.vault_open()?;
+        self.require_db(|conn| {
+            mailvault_core::custody::cache::save_unfetchable(conn, &self.account, &self.mailbox, validity, uids, at)
+        })
     }
 
     fn sidecar_count(&self) -> usize {
@@ -1320,11 +2028,21 @@ impl CacheCtx {
         &self,
         f: impl FnOnce(&mailvault_core::custody::Connection) -> Result<T, String>,
     ) -> Result<T, String> {
-        self.with_db(f)?
+        self.with_db(|conn| {
+            if let Some(source) = &self.source_identity {
+                // The meta row only: this runs before every write of a sync.
+                let meta = mailvault_core::custody::cache::stored_meta(conn, &self.account, &self.mailbox)?;
+                if let Some(current) = meta.as_ref().and_then(|v| v.get("nativeIdentity")).filter(|v| !v.is_null()) {
+                    let current: imap::NativeHeaderIdentity = serde_json::from_value(current.clone()).map_err(|e| e.to_string())?;
+                    if &current != source { return Err("errors.bulkIdentityChanged".into()); }
+                }
+            }
+            f(conn)
+        })?
             .ok_or_else(|| "custody store is not open — nothing to cache into".to_string())
     }
 
-    fn write_meta(
+    pub(crate) fn write_meta(
         &self,
         total: u32,
         uid_validity: Option<u32>,
@@ -1333,11 +2051,16 @@ impl CacheCtx {
         last_reconcile: Option<u64>,
         sync_total: Option<u32>,
     ) -> Result<(), String> {
+        self.write_meta_for(total, uid_validity, uid_next, highest_modseq, last_reconcile, sync_total, None)
+    }
+
+    pub(crate) fn write_meta_for(&self, total: u32, uid_validity: Option<u32>, uid_next: Option<u32>, highest_modseq: Option<u64>, last_reconcile: Option<u64>, sync_total: Option<u32>, identity: Option<&imap::NativeHeaderIdentity>) -> Result<(), String> {
+        let _permit = self.commit()?;
         self.vault_open()?;
         // `syncTotalEmails` is the daemon's own copy of EXISTS. `None` writes a
         // JSON null, which the meta merge skips — the stored baseline survives
         // a sync that could not account for the count it just saw.
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             "totalEmails": total, "uidValidity": uid_validity, "uidNext": uid_next,
             "highestModseq": highest_modseq, "lastReconcile": last_reconcile, "lastSynced": now_ms(),
             "syncTotalEmails": sync_total, "syncUidNext": uid_next,
@@ -1347,6 +2070,7 @@ impl CacheCtx {
             // trigger, never by the expunge gate's arithmetic) restarts.
             mailvault_core::custody::cache::APP_REMOVED_SINCE_SYNC: sync_total.map(|_| 0),
         });
+        if let Some(identity) = identity { value["nativeIdentity"] = serde_json::json!(identity); }
         self.require_db(|conn| {
             mailvault_core::custody::cache::save_headers(conn, &self.account, &self.mailbox, &value.to_string())
         })
@@ -1354,45 +2078,53 @@ impl CacheCtx {
 
     /// The header rows and the contacts observation — the two things that
     /// always follow a header fetch.
-    fn write_headers(&self, headers: &[ImapEmailHeader]) -> Result<(), String> {
+    pub(crate) fn write_headers(&self, headers: &[ImapEmailHeader]) -> Result<(), String> {
+        let permit = self.commit()?;
         self.vault_open()?;
         let value = serde_json::json!({"emails": headers});
-        self.require_db(|conn| {
-            mailvault_core::custody::cache::save_headers(conn, &self.account, &self.mailbox, &value.to_string())
+        let now = mailvault_core::people::model::now_ms();
+        let added = self.require_db(|conn| {
+            mailvault_core::custody::cache::save_headers_reporting_new(conn, &self.account, &self.mailbox, &value.to_string(), now)
         })?;
         info!("[sync] Cache written: {} headers", headers.len());
-        self.contacts.observe_headers(&self.account, &self.mailbox, headers);
+        // Only rows new to the cache: a delta fetch from the daemon's UIDNEXT
+        // can repeat uids the app already cached and counted.
+        let written: Vec<ImapEmailHeader> = headers.iter().filter(|h| added.contains(&h.uid)).cloned().collect();
+        self.contacts.observe_headers_owned(self.stamp.as_ref().unwrap(), &permit, &self.mailbox, &written);
         Ok(())
     }
 
     /// The hole heal's write: only uids with no row are written (a row written
     /// since the fetch is newer), and the meta is left alone. Returns the uids
     /// written.
-    fn restore(&self, headers: &[ImapEmailHeader]) -> Result<Vec<u32>, String> {
+    fn restore_bound(&self, headers: &[ImapEmailHeader], identity: &imap::NativeHeaderIdentity) -> Result<Vec<u32>, String> {
+        let permit = self.commit()?;
         self.vault_open()?;
         let rows = match serde_json::to_value(headers).map_err(|e| e.to_string())? {
             serde_json::Value::Array(rows) => rows,
             _ => return Ok(Vec::new()),
         };
-        let restored = self.require_db(|conn| {
-            mailvault_core::custody::cache::restore_missing_headers(conn, &self.account, &self.mailbox, &rows)
-        })?;
+        let restored = self.with_db(|conn| {
+            mailvault_core::custody::cache::restore_missing_headers_bound(conn, &self.account, &self.mailbox, &rows, identity)
+        })?.ok_or("errors.bulkIdentityUncertain")?;
         if !restored.is_empty() {
             let written: Vec<ImapEmailHeader> =
                 headers.iter().filter(|h| restored.contains(&h.uid)).cloned().collect();
-            self.contacts.observe_headers(&self.account, &self.mailbox, &written);
+            self.contacts.observe_headers_owned(self.stamp.as_ref().unwrap(), &permit, &self.mailbox, &written);
         }
         Ok(restored)
     }
 
-    fn patch_flags(&self, changes: &[(u32, Vec<String>)]) -> Result<usize, String> {
+    pub(crate) fn patch_flags(&self, changes: &[(u32, Vec<String>)]) -> Result<usize, String> {
+        let _permit = self.commit()?;
         self.vault_open()?;
         self.require_db(|conn| {
             mailvault_core::custody::cache::patch_flags(conn, &self.account, &self.mailbox, changes)
         })
     }
 
-    fn remove(&self, uids: &[u32]) -> Result<usize, String> {
+    pub(crate) fn remove(&self, uids: &[u32]) -> Result<usize, String> {
+        let _permit = self.commit()?;
         self.vault_open()?;
         let removed =
             self.require_db(|conn| mailvault_core::custody::cache::remove_headers(conn, &self.account, &self.mailbox, uids))?;
@@ -1400,14 +2132,34 @@ impl CacheCtx {
         Ok(removed)
     }
 
-    fn prune(&self, live: &[u32]) -> Result<usize, String> {
+    /// Drops the cached rows `live` (a UID SEARCH asked at `searched_at`) does
+    /// not list.
+    fn prune(&self, live: &[u32], searched_at: u64) -> Result<usize, String> {
+        self.prune_in(live, searched_at, (crate::custody::UID_PAGE, PRUNE_CHUNK), || std::thread::sleep(std::time::Duration::from_millis(2)))
+    }
+
+    /// `prune`: the uids are read a page per hold, then deleted a chunk per
+    /// hold of the custody lock (a big folder's prune held it for all of
+    /// them). The read is no snapshot and need not be: a row written since the
+    /// SEARCH is spared by the delete itself.
+    fn prune_in(&self, live: &[u32], searched_at: u64, (page, chunk): (usize, usize), mut between: impl FnMut()) -> Result<usize, String> {
+        let _permit = self.commit()?;
         self.vault_open()?;
         let live_set: HashSet<u32> = live.iter().copied().collect();
-        let gone: Vec<u32> = self.cached_uids().into_iter().filter(|u| !live_set.contains(u)).collect();
-        let pruned = self.require_db(|conn| {
-            mailvault_core::custody::cache::prune_headers(conn, &self.account, &self.mailbox, live)
-        })?;
-        crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &gone);
+        let cached = self.held_uids(page, |_| between(), |f| self.require_db(f).map(Some))?.unwrap_or_default();
+        let mut gone: Vec<u32> = cached.into_iter().filter(|u| !live_set.contains(u)).collect();
+        gone.sort_unstable();
+        let searched_at = i64::try_from(searched_at).unwrap_or(i64::MAX);
+        let mut pruned = 0;
+        for (i, uids) in gone.chunks(chunk).enumerate() {
+            if i > 0 {
+                between();
+            }
+            let removed = self.require_db(|conn| mailvault_core::custody::cache::remove_headers_written_by(conn, &self.account, &self.mailbox, uids, searched_at))?;
+            // Per chunk: a later chunk that fails must not keep these in Cleanup.
+            crate::classification::forget_at(&self.app_dir, &self.account, &self.mailbox, &removed);
+            pruned += removed.len();
+        }
         Ok(pruned)
     }
 
@@ -1415,6 +2167,7 @@ impl CacheCtx {
     /// sidecar directory is kept for the Outlook uid ledger that shares it,
     /// which a uid generation change must never take with it.
     fn wipe(&self) -> Result<(), String> {
+        let _permit = self.commit()?;
         self.vault_open()?;
         self.require_db(|conn| {
             mailvault_core::custody::cache::clear_headers(conn, Some(&self.account), Some(&self.mailbox))
@@ -1439,10 +2192,9 @@ impl CacheCtx {
     }
 }
 
-/// `CachedMeta` from the stored metadata blob (`load_meta`'s JSON).
-fn cached_meta_from_json(text: &str) -> Option<CachedMeta> {
-    let meta: serde_json::Value = serde_json::from_str(text).ok()?;
-    Some(CachedMeta {
+/// `CachedMeta` from the stored metadata (`cache::stored_meta`).
+fn cached_meta_from_json(meta: &serde_json::Value) -> CachedMeta {
+    CachedMeta {
         uid_validity: meta.get("uidValidity").and_then(|v| v.as_u64()).map(|v| v as u32),
         uid_next: meta.get("uidNext").and_then(|v| v.as_u64()).map(|v| v as u32),
         highest_modseq: meta.get("highestModseq").and_then(|v| v.as_u64()),
@@ -1454,17 +2206,38 @@ fn cached_meta_from_json(text: &str) -> Option<CachedMeta> {
         app_removed_since_sync: meta
             .get(mailvault_core::custody::cache::APP_REMOVED_SINCE_SYNC)
             .and_then(|v| v.as_u64()),
-    })
+    }
 }
 
 /// Run one cache step on a blocking thread. Never call the `CacheCtx` methods
 /// directly from an async fn — that is the bug this exists to prevent.
-async fn cache_io<T: Send + 'static>(
+pub(crate) async fn cache_io<T: Send + 'static>(
     ctx: &CacheCtx,
     f: impl FnOnce(CacheCtx) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let ctx = ctx.clone();
-    tokio::task::spawn_blocking(move || f(ctx)).await.map_err(|e| format!("cache task failed: {e}"))?
+    let mut ctx = ctx.clone();
+    tokio::task::spawn_blocking(move || {
+        ctx.owned = Some(ctx.commit()?);
+        f(ctx)
+    }).await.map_err(|e| format!("cache task failed: {e}"))?
+}
+
+/// A strict JMAP cache step owns the account exclusion in its blocking child.
+/// An abandoned async waiter cannot release the exclusion before this write.
+pub(crate) async fn cache_io_strict<T: Send + 'static>(
+    state: &Arc<crate::state::DaemonState>, ctx: &CacheCtx,
+    expected_hash: &str,
+    f: impl FnOnce(CacheCtx) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let state = Arc::clone(state);
+    let mut ctx = ctx.clone();
+    let hash = expected_hash.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let original = ctx.stamp.as_ref().map_err(|_| "errors.keychainBusy".to_owned())?;
+        let _lease = crate::sync_observation::source_lease(&state, original, &hash)?;
+        ctx.owned = Some(ctx.commit()?);
+        f(ctx)
+    }).await.map_err(|e| format!("cache task failed: {e}"))?
 }
 
 // ── Tauri-compatible cache format ────────────────────────────────────────────
@@ -1516,6 +2289,9 @@ struct SyncDelta {
     announced: bool,
 }
 
+/// Header rows a prune deletes per hold of the custody lock.
+const PRUNE_CHUNK: usize = 500;
+
 /// A UIDNEXT jump larger than this is cheaper to resolve with a page fetch
 /// than with a sparse UID range fetch.
 const MAX_DELTA_UID_GAP: u32 = 500;
@@ -1530,25 +2306,32 @@ const FLAG_REFRESH_WINDOW: u32 = 1000;
 /// UIDs per backfill fetch. Sidecars are written after each chunk so the app's
 /// cache-drain can consume them while the rest is still downloading.
 const BACKFILL_CHUNK: usize = 1000;
+use mailvault_core::custody::cache::UNFETCHABLE_RETRY_MS;
 
 /// Most rows one sync puts back into holes in the header cache (see
 /// `heal_holes`), newest first; the rest wait for the next listing. One
 /// `fetch_headers_by_uids` chunk.
 const HEAL_MAX_PER_SYNC: usize = 200;
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-fn unix_now() -> u64 {
-    now_ms() / 1000
-}
+use crate::job_support::now_ms;
 
 /// Finished tickets kept around so a late `sync.wait` still finds its result.
 const MAX_LIVE_TICKETS: usize = 64;
+
+/// The server the network gate learns from an account (`register_host`): a
+/// JMAP account's session host on its https port (443 unless the URL names
+/// one), else `imapHost` on the IMAP port. Never `imapHost:993` for JMAP.
+fn gate_target(config: &ImapConfig) -> (String, u16) {
+    if config.uses_jmap() {
+        let session = config.jmap_session_url.as_deref().and_then(|u| url::Url::parse(u.trim()).ok());
+        if let Some(url) = session.as_ref().filter(|u| u.host_str().is_some()) {
+            let host = url.host_str().unwrap_or_default().to_string();
+            return (host, url.port_or_known_default().unwrap_or(443));
+        }
+        return (config.host.clone(), 443);
+    }
+    (config.host.clone(), config.effective_port())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1607,15 +2390,37 @@ mod tests {
     /// `SyncEngine::cache_ctx` builds one.
     fn ctx(dir: &Path, closed: bool) -> CacheCtx {
         let conn = mailvault_core::custody::db::open(dir).unwrap();
+        let lifecycle = crate::account_lifecycle::AccountLifecycle::default();
+        lifecycle.seed(&mailvault_core::accounts_doc::Listing { accounts: vec![serde_json::json!({"id":"acc1"})], version: 0, recovered: None });
         CacheCtx {
+            stamp: lifecycle.capture("acc1"),
+            owned: None,
+            lifecycle: lifecycle.clone(),
             vault_closed: Arc::new(AtomicBool::new(closed)),
             vault_gate: Arc::new(std::sync::RwLock::new(())),
             account: "acc1".into(),
             mailbox: "INBOX".into(),
-            contacts: ContactsState::new(dir.to_path_buf()),
+            contacts: ContactsState::new(dir.to_path_buf(), lifecycle),
             db: Some(Arc::new(std::sync::Mutex::new(Some(conn)))),
             app_dir: dir.to_path_buf(),
+            source_identity: None,
+            strict_origin: false,
+            expected_owner: None,
         }
+    }
+
+    /// A header reaches the contacts index once, the first time it is
+    /// cached: a delta fetch from the daemon's UIDNEXT can hand back uids the
+    /// app already cached (and fed to the index through `save_email_cache`).
+    #[test]
+    fn a_header_already_cached_is_not_counted_again() {
+        let dir = scratch_dir("contacts-once");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1)]).unwrap();
+        c.write_headers(&[test_header(1), test_header(2)]).unwrap();
+        let snap = c.contacts.get_snapshot(&["acc1".to_string()]);
+        let a = snap["acc1"].iter().find(|e| e.address == "a@b.test").unwrap();
+        assert_eq!(a.count, 2, "uid 1 and uid 2, each once");
     }
 
     /// H3b round 3: the app's own removals never move the expunge gate's
@@ -1709,7 +2514,7 @@ mod tests {
         assert_eq!(missing, vec![9, 12]);
 
         // Prune: uid 11 was expunged server-side, the metadata must survive.
-        assert_eq!(c.prune(&[10]).unwrap(), 1);
+        assert_eq!(c.prune(&[10], now_ms()).unwrap(), 1);
         assert_eq!(c.cached_uids().into_iter().collect::<Vec<_>>(), vec![10]);
         assert_eq!(c.meta_and_count().0.unwrap().total_emails, Some(42));
 
@@ -1717,6 +2522,75 @@ mod tests {
         c.wipe().unwrap();
         assert_eq!(c.sidecar_count(), 0);
 
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_prune_deletes_a_chunk_per_hold() {
+        let dir = scratch_dir("prune-chunks");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1), test_header(2), test_header(3), test_header(4), test_header(5)]).unwrap();
+        let mut gaps = 0;
+        let db = Arc::clone(c.db.as_ref().unwrap());
+        assert_eq!(c.prune_in(&[2], now_ms(), (2, 2), || {
+            gaps += 1;
+            assert!(db.try_lock().is_ok(), "the lock is held across pages and chunks");
+        }).unwrap(), 4);
+        assert_eq!(gaps, 3, "five uids read by pages of two, four deleted by chunks of two");
+        assert_eq!(c.cached_uids().into_iter().collect::<Vec<_>>(), vec![2]);
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The prune's read is not a snapshot: a row written since the SEARCH
+    /// was asked stays, wherever its uid falls.
+    #[test]
+    fn a_row_written_while_a_prune_reads_stays() {
+        let dir = scratch_dir("prune-mid-read");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1), test_header(2), test_header(3), test_header(5)]).unwrap();
+        let searched_at = now_ms();
+        let mut wrote = false;
+        let pruned = c.prune_in(&[2], searched_at, (2, 10), || {
+            if !std::mem::replace(&mut wrote, true) {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+                c.write_headers(&[test_header(4), test_header(9)]).unwrap();
+            }
+        }).unwrap();
+        assert!(wrote, "the read took more than one page");
+        assert_eq!(pruned, 3, "1, 3 and 5: cached before the SEARCH and not listed");
+        let mut left: Vec<u32> = c.cached_uids().into_iter().collect();
+        left.sort_unstable();
+        assert_eq!(left, vec![2, 4, 9]);
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A row cached before the SEARCH that the SEARCH does not list goes,
+    /// whatever its uid: not only the server writes this cache.
+    #[test]
+    fn a_prune_drops_an_unlisted_row_cached_before_the_search_whatever_its_uid() {
+        let dir = scratch_dir("prune-above-uidnext");
+        let c = ctx(&dir, false);
+        c.write_headers(&[test_header(1), test_header(2), test_header(9)]).unwrap();
+        assert_eq!(c.prune(&[1, 2], now_ms()).unwrap(), 1);
+        drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A row of the import uid range is never on the server: a reconcile drops
+    /// it, as it did before the read was bounded by UIDNEXT.
+    #[test]
+    fn a_prune_still_drops_an_unlisted_row_of_the_import_range() {
+        let dir = scratch_dir("prune-import-range");
+        let c = ctx(&dir, false);
+        let imported = mailvault_core::message_store::import_uid_floor() + 1;
+        c.write_headers(&[test_header(1), test_header(2), test_header(imported)]).unwrap();
+        assert_eq!(c.prune(&[1, 2], now_ms()).unwrap(), 1);
+        let mut left: Vec<u32> = c.cached_uids().into_iter().collect();
+        left.sort_unstable();
+        assert_eq!(left, vec![1, 2]);
         drop(c);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1737,7 +2611,7 @@ mod tests {
 
         c.remove(&[1]).unwrap();
         assert_eq!(keys(), vec!["<2>", "<3>", "<9>", "<x1>"], "an expunge forgets that uid");
-        c.prune(&[3]).unwrap();
+        c.prune(&[3], now_ms()).unwrap();
         assert_eq!(keys(), vec!["<3>", "<9>", "<x1>"], "a reconcile forgets what the server no longer lists");
         c.wipe().unwrap();
         assert_eq!(keys(), vec!["<x1>"], "a new UIDVALIDITY forgets the whole folder, not another");
@@ -1758,7 +2632,7 @@ mod tests {
             c.write_meta(1, None, None, None, None, Some(1)).unwrap_err(),
             c.write_headers(&[test_header(1)]).unwrap_err(),
             c.patch_flags(&[(1, vec!["\\Seen".to_string()])]).unwrap_err(),
-            c.prune(&[]).unwrap_err(),
+            c.prune(&[], now_ms()).unwrap_err(),
             c.wipe().unwrap_err(),
         ] {
             assert!(err.starts_with("E_VAULT_UNAVAILABLE:"), "{err}");
@@ -1786,6 +2660,7 @@ mod tests {
 
     fn test_header(uid: u32) -> ImapEmailHeader {
         ImapEmailHeader {
+            jmap_id: None,
             uid,
             seq: uid,
             display_index: None,
@@ -1809,6 +2684,7 @@ mod tests {
             reply_to: None,
             return_path: None,
             authentication_results: None,
+            dkim_signature: None,
             list_unsubscribe: None,
             list_unsubscribe_post: None,
             list_id: None,
@@ -1865,12 +2741,34 @@ mod tests {
 
         assert!(!engine.is_backfilling("acc1").await);
 
-        engine.backfill_gave_up.lock().await.insert(key.clone());
+        engine.backfill_gave_up.lock().await.insert(key.clone(), BackfillCompletion { requested_origin: "fixture".into(), cache_owner: None });
         assert!(!engine.is_backfilling("acc1").await, "gave-up key must not read as in-flight");
 
         engine.backfilling.lock().await.insert(key);
         assert!(engine.is_backfilling("acc1").await, "in-flight key must read as in-flight");
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A `sync.now { complete: true }` fill reads as in-flight from `begin_fill`
+    /// until its guard drops, for the whole account, without touching the
+    /// backfill's own claim; a second request does not own the walk.
+    #[tokio::test]
+    async fn a_fill_guard_raises_the_flag_until_dropped_and_only_the_first_owns_the_walk() {
+        let dir = scratch_dir("fill_flag");
+        let engine = engine_for(&dir);
+        assert!(!engine.is_backfilling("acc1").await);
+        let first = engine.begin_fill("acc1", "Sent");
+        assert!(engine.is_backfilling("acc1").await, "up before any work ran");
+        assert!(!engine.is_backfilling("acc2").await, "another account is unaffected");
+        assert!(engine.backfilling.lock().await.is_empty(), "the backfill's own claim stays free");
+        let second = engine.begin_fill("acc1", "Sent");
+        assert!(first.owner() && !second.owner());
+        drop(first);
+        assert!(engine.is_backfilling("acc1").await, "the second request still holds it");
+        drop(second);
+        assert!(!engine.is_backfilling("acc1").await, "every exit clears it");
+        assert!(engine.begin_fill("acc1", "Sent").owner(), "a finished fill leaves the folder free");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1985,15 +2883,90 @@ mod tests {
         engine_with_net(dir, gate(true))
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_actual_cachectx_rejects_retired_empty_owner_and_new_mailbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::state::DaemonState::for_test(dir.path().join("vault"), dir.path().to_path_buf(), true);
+        fs::write(dir.path().join("accounts.json"), r#"[{"id":"a"},{"id":"b"}]"#).unwrap();
+        state.account_lifecycle.seed(
+            &mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(dir.path())).unwrap(),
+        );
+        let ctx = state.sync_engine.cache_ctx("a", "new-folder");
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let old = tokio::task::spawn_blocking(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            ctx.write_meta(1, None, None, None, None, None)
+        });
+        entered_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("real CacheCtx child entered");
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["a".to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, "a").unwrap();
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + std::time::Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        release_tx.send(()).unwrap();
+        let result = old.await.unwrap();
+        let a_meta = crate::custody::with_conn(&state, |conn| mailvault_core::custody::cache::load_meta(conn, "a", "new-folder")).unwrap();
+        let b_result = state.sync_engine.cache_ctx("b", "INBOX").write_meta(1, None, None, None, None, None);
+        let b_meta = crate::custody::with_conn(&state, |conn| mailvault_core::custody::cache::load_meta(conn, "b", "INBOX")).unwrap();
+        assert!(a_meta.is_none(), "retired A CacheCtx recreated metadata-only new mailbox; result={result:?}, B={b_result:?}");
+        assert!(result.is_err(), "retired CacheCtx must report lifecycle refusal");
+        assert!(b_result.is_ok() && b_meta.is_some(), "independent B CacheCtx writes");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_admitted_sql_contact_child_survives_waiter_loss() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::state::DaemonState::for_test(dir.path().join("vault"), dir.path().to_path_buf(), true);
+        fs::write(dir.path().join("accounts.json"), r#"[{"id":"a"},{"id":"b"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(dir.path())).unwrap());
+        let ctx = state.sync_engine.cache_ctx("a", "INBOX");
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let waiter = tokio::spawn(async move {
+            cache_io(&ctx, move |io| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                let mut header = test_header(7);
+                header.from.address = "owner@example.com".into();
+                let result = io.write_headers(&[header]);
+                done_tx.send(result.clone()).unwrap();
+                result
+            }).await
+        });
+        entered_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("admitted real child entered");
+        waiter.abort();
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["a".to_owned()].into(), ..Default::default() },
+        );
+        let claim = state.account_lifecycle.try_close(lease, "a").unwrap();
+        assert_eq!(claim.wait_local_until(tokio::time::Instant::now() + std::time::Duration::from_millis(100)).await.err(), Some(crate::account_lifecycle::LifecycleError::Busy), "dropped waiter cannot release child's permit");
+        let b = state.sync_engine.cache_ctx("b", "INBOX").write_meta(1, None, None, None, None, None);
+        assert!(b.is_ok(), "B remains independent: {b:?}");
+        release_tx.send(()).unwrap();
+        assert!(done_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().is_ok(), "admitted A SQL/contact child finishes while Closing");
+        claim.wait_local_until(tokio::time::Instant::now() + std::time::Duration::from_secs(5)).await.unwrap();
+        let rows = crate::custody::with_conn(&state, |conn| mailvault_core::custody::cache::load_by_uids(conn, "a", "INBOX", &[7])).unwrap();
+        assert!(!rows.is_empty(), "admitted child wrote real SQL");
+        assert!(state.contacts.get_snapshot(&["a".into()])["a"].iter().any(|row| row.address == "owner@example.com"), "same permit covers contact observation");
+    }
+
     fn engine_with_net(dir: &Path, net: Arc<NetGate>) -> SyncEngine {
+        let lifecycle = crate::account_lifecycle::AccountLifecycle::default();
+        lifecycle.seed(&mailvault_core::accounts_doc::Listing { accounts: vec![serde_json::json!({"id":"acc1"})], version: 0, recovered: None });
         let engine = SyncEngine::new(
             Arc::new(imap::ImapPool::new()),
             dir.to_path_buf(),
             dir.to_path_buf(),
-            ContactsState::new(dir.to_path_buf()),
+            ContactsState::new(dir.to_path_buf(), lifecycle.clone()),
             net,
             Arc::new(AtomicBool::new(false)),
             Arc::new(std::sync::RwLock::new(())),
+            lifecycle,
         );
         // The header cache is `custody.db`: without one attached every cache
         // write fails, which is exactly what production does too.
@@ -2034,10 +3007,10 @@ mod tests {
     /// The sync metadata one mailbox has stored.
     fn cached_meta(engine: &SyncEngine, mailbox: &str) -> CachedMeta {
         with_store(engine, |c| {
-            let blob = mailvault_core::custody::cache::load_meta(c, "acc1", mailbox)
+            let meta = mailvault_core::custody::cache::stored_meta(c, "acc1", mailbox)
                 .unwrap()
                 .expect("meta written");
-            cached_meta_from_json(&blob).expect("meta parses")
+            cached_meta_from_json(&meta)
         })
     }
 
@@ -2332,21 +3305,21 @@ mod tests {
             engine.mailbox_aliases.lock().await.contains_key(&alias_key),
             "precondition: the alias is remembered"
         );
-        drop(first);
 
         // Same account, and now the folder the alias points at is gone.
-        let second = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+        let second = &first;
+        second.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
         let result = engine.sync_account(&account_for(&second), "Sent").await;
         assert!(!result.success, "there is no Sent folder to sync");
         assert!(
             !engine.mailbox_aliases.lock().await.contains_key(&alias_key),
             "an alias that no longer resolves must be dropped, not kept forever"
         );
-        drop(second);
 
         // The user makes a plain "Sent" — no \Sent attribute, so only the
         // requested name itself can find it.
-        let third = MockImap::start(
+        let third = &first;
+        third.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 2))
                 .mailbox(synthetic_mailbox("Sent", 2)),
@@ -2378,10 +3351,10 @@ mod tests {
         );
         let result = engine.sync_account(&account_for(&first), "Sent").await;
         assert_eq!(result.mailbox, "[Google Mail]/Sent Mail", "precondition: aliased");
-        drop(first);
 
         // Provider folder gone, plain "Sent" (no \Sent attribute) in its place.
-        let second = MockImap::start(
+        let second = &first;
+        second.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 2))
                 .mailbox(synthetic_mailbox("Sent", 3)),
@@ -2391,6 +3364,295 @@ mod tests {
         assert_eq!(result.mailbox, "Sent");
         assert_eq!(result.new_emails, 3);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn store_native_test_config(path: &Path, account: &SyncAccount) {
+        let config = &account.imap_config;
+        let record = serde_json::json!({"email": config.email, "imapHost": config.host, "imapPort": config.port, "password": "fixture"});
+        fs::write(path, serde_json::json!({"acc1": record.to_string()}).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", path);
+    }
+
+    #[tokio::test]
+    async fn reviewed_native_stale_operation_entry_cannot_take_newer_origin() {
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let dir = scratch_dir("stale_native_entry");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let (account_a, account_b) = (account_for(&a), account_for(&b));
+        let engine = engine_for(&dir);
+        store_native_test_config(&dir.join("config.json"), &account_b);
+        let io = engine.cache_ctx("acc1", "INBOX");
+        let seed_b = io.native_seed(&account_b.imap_config).unwrap();
+        io.write_bound_headers(&[test_header(3)], &seed_b, Some(1)).unwrap();
+        let before = with_store(&engine, |c| mailvault_core::custody::cache::load_headers(c, "acc1", "INBOX", None, mailvault_core::custody::cache::HeaderOrder::Arrival).unwrap());
+        let result = engine.sync_account(&account_a, "INBOX").await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert!(!result.success, "a stale captured account must not acquire a newer origin");
+        assert_eq!(with_store(&engine, |c| mailvault_core::custody::cache::load_headers(c, "acc1", "INBOX", None, mailvault_core::custody::cache::HeaderOrder::Arrival).unwrap()), before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn reviewed_native_current_origin_transition_is_admitted() {
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let dir = scratch_dir("current_native_transition");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+        let (account_a, account_b) = (account_for(&a), account_for(&b));
+        let engine = engine_for(&dir);
+        assert!(engine.sync_account(&account_a, "INBOX").await.success);
+        store_native_test_config(&dir.join("config.json"), &account_b);
+        let result = engine.sync_account(&account_b, "INBOX").await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert!(result.success, "an intended current-config origin change must be admitted: {:?}", result.error);
+        assert_eq!(cached_uid_set(&engine, "INBOX"), HashSet::from([1, 2]));
+        assert!(engine.cache_ctx("acc1", "INBOX").native_seed(&account_b.imap_config).unwrap().matches(&imap::NativeHeaderIdentity::new(&account_b.imap_config, "acc1", "INBOX", Some(1))));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Test synchronization is per engine and removed from non-test builds.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum BackfillPausePoint { BeforeListing, AfterChunk, BeforeCompletion }
+
+    pub(super) struct BackfillPause {
+        pub(super) point: BackfillPausePoint,
+        pub(super) reached: tokio::sync::Notify,
+        pub(super) release: tokio::sync::Notify,
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_backfill_pins_origin_between_chunks() {
+        let dir = scratch_dir("native_chunk_owner");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", (BACKFILL_CHUNK * 2) as u32)));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let (account_a, account_b) = (account_for(&a), account_for(&b));
+        let engine = Arc::new(engine_for(&dir));
+        let pause = Arc::new(BackfillPause { point: BackfillPausePoint::AfterChunk, reached: tokio::sync::Notify::new(), release: tokio::sync::Notify::new() });
+        *engine.backfill_pause.lock().unwrap() = Some(pause.clone());
+        let running = engine.clone();
+        let job = tokio::spawn(async move { running.run_backfill(&account_a, "INBOX").await });
+        tokio::time::timeout(Duration::from_secs(10), pause.reached.notified()).await.expect("the actual first chunk must publish");
+        assert_eq!(cached_count(&engine, "INBOX"), BACKFILL_CHUNK);
+        let io = engine.cache_ctx("acc1", "INBOX");
+        let seed_b = io.native_seed(&account_b.imap_config).unwrap();
+        io.write_bound_headers(&[test_header(3)], &seed_b, Some(1)).unwrap();
+        pause.release.notify_one();
+        assert_eq!(job.await.unwrap().unwrap_err(), "errors.bulkIdentityChanged");
+        assert_eq!(cached_uid_set(&engine, "INBOX"), HashSet::from([3]), "later A chunks cannot adopt B as a new replacement expectation");
+        assert!(io.native_seed(&account_b.imap_config).unwrap().matches(&imap::NativeHeaderIdentity::new(&account_b.imap_config, "acc1", "INBOX", Some(1))));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_backfill_conflict_allows_a_fresh_current_owner() {
+        let dir = scratch_dir("native_retry_owner");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10)).fault(Trigger::nth("FETCH", 1), Action::Delay(Duration::from_millis(400))));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let (account_a, account_b) = (account_for(&a), account_for(&b));
+        let engine = Arc::new(engine_for(&dir));
+        let running = engine.clone();
+        let job = tokio::spawn(async move { running.backfill_mailbox(&account_a, "INBOX").await });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while a.count_commands("UID FETCH") == 0 { tokio::time::sleep(Duration::from_millis(1)).await; }
+        }).await.expect("the actual A FETCH must be in flight");
+        let io = engine.cache_ctx("acc1", "INBOX");
+        let seed_b = io.native_seed(&account_b.imap_config).unwrap();
+        io.write_bound_headers(&[test_header(3)], &seed_b, Some(1)).unwrap();
+        job.await.unwrap();
+        let poisoned = engine.backfill_gave_up.lock().await.contains_key("acc1\u{1}INBOX");
+        engine.backfill_mailbox(&account_b, "INBOX").await;
+        assert!(!poisoned, "an ownership race is not a process-lifetime provider failure");
+        assert_eq!(cached_uid_set(&engine, "INBOX"), HashSet::from([1, 2, 3]), "fresh current-owner backfill must still run");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    async fn owner_changes_during_native_listing(empty: bool) {
+        let dir = scratch_dir("native_listing_owner");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10)));
+        let (account_a, account_b) = (account_for(&a), account_for(&b));
+        let engine = Arc::new(engine_for(&dir));
+        assert!(engine.sync_account(&account_a, "INBOX").await.success);
+        a.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", if empty { 0 } else { 3 })));
+        let pinned = engine.cache_ctx("acc1", "INBOX").native_seed(&account_a.imap_config).unwrap();
+        let listed = imap::NativeHeaderIdentity::new(&account_a.imap_config, "acc1", "INBOX", Some(1));
+        let pause = Arc::new(BackfillPause { point: BackfillPausePoint::BeforeListing, reached: tokio::sync::Notify::new(), release: tokio::sync::Notify::new() });
+        *engine.backfill_pause.lock().unwrap() = Some(pause.clone());
+        let running = engine.clone();
+        let job = tokio::spawn(async move { running.backfill_mailbox(&account_a, "INBOX").await });
+        tokio::time::timeout(Duration::from_secs(5), pause.reached.notified()).await.expect("the actual old-owner seed must be pinned before listing");
+        app_fetched_headers(&engine, &account_b, "INBOX", &[1, 2, 3], serde_json::json!({"totalEmails": 10, "uidNext": 11})).await;
+        let before = with_store(&engine, |c| mailvault_core::custody::cache::load_headers(c, "acc1", "INBOX", None, mailvault_core::custody::cache::HeaderOrder::Arrival).unwrap());
+        pause.release.notify_one();
+        job.await.unwrap();
+        assert_eq!(engine.cache_ctx("acc1", "INBOX").listed_cache_uids(&pinned, &listed, !empty).unwrap_err(), "errors.bulkIdentityChanged");
+        assert!(!engine.is_backfilling("acc1").await, "the refused listing must clear in-flight state");
+        assert_eq!(with_store(&engine, |c| mailvault_core::custody::cache::load_headers(c, "acc1", "INBOX", None, mailvault_core::custody::cache::HeaderOrder::Arrival).unwrap()), before, "old listing cannot change any B row or proof");
+        assert!(!engine.backfill_gave_up.lock().await.contains_key("acc1\u{1}INBOX"), "coverage from another owner is not a successful zero-work result");
+        engine.backfill_mailbox(&account_b, "INBOX").await;
+        assert_eq!(cached_uid_set(&engine, "INBOX"), (1..=10).collect(), "fresh B must fill its remaining native headers");
+        assert!(!engine.is_backfilling("acc1").await);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_listing_owner_changes_with_overlapping_coverage() {
+        owner_changes_during_native_listing(false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_listing_owner_changes_before_empty_result() {
+        owner_changes_during_native_listing(true).await;
+    }
+
+    async fn completion_marker_allows_new_owner(same_origin: bool, delayed: bool, failed: bool, unbound: bool) {
+        let dir = scratch_dir("native_completion_owner");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10)));
+        let account_a = account_for(&a);
+        let account_b = if same_origin { account_a.clone() } else { account_for(&b) };
+        let engine = Arc::new(engine_for(&dir));
+        if !unbound { assert!(engine.sync_account(&account_a, "INBOX").await.success); }
+        if failed {
+            a.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3))
+                .fault(Trigger::on("SELECT"), Action::RefuseWith("NO".into(), "fixture refusal".into())));
+        }
+        let paused = if delayed {
+            let pause = Arc::new(BackfillPause { point: BackfillPausePoint::BeforeCompletion, reached: tokio::sync::Notify::new(), release: tokio::sync::Notify::new() });
+            *engine.backfill_pause.lock().unwrap() = Some(pause.clone());
+            let (running, source) = (engine.clone(), account_a.clone());
+            let job = tokio::spawn(async move { running.backfill_mailbox(&source, "INBOX").await });
+            tokio::time::timeout(Duration::from_secs(5), pause.reached.notified()).await.expect("A must complete before marker insertion");
+            assert!(!engine.is_backfilling("acc1").await);
+            Some((pause, job))
+        } else {
+            engine.backfill_mailbox(&account_a, "INBOX").await;
+            assert_eq!(engine.backfill_gave_up.lock().await.len(), 1, "same-owner zero or ordinary failure still suppresses repeated work");
+            let before = a.commands();
+            engine.backfill_mailbox(&account_a, "INBOX").await;
+            let mut refreshed = account_a.clone();
+            refreshed.imap_config.password = Some("refreshed secret".into());
+            engine.backfill_mailbox(&refreshed, "INBOX").await;
+            assert_eq!(a.commands(), before, "same-owner and secret-only retries remain suppressed");
+            None
+        };
+        let validity = if same_origin && !unbound { 2 } else { 1 };
+        if same_origin { a.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10).with_uid_validity(validity))); }
+        app_fetched_headers(&engine, &account_b, "INBOX", &[1, 2, 3], serde_json::json!({"totalEmails": 10, "uidNext": 11})).await;
+        let before = with_store(&engine, |c| mailvault_core::custody::cache::load_headers(c, "acc1", "INBOX", None, mailvault_core::custody::cache::HeaderOrder::Arrival).unwrap());
+        if let Some((pause, job)) = paused {
+            pause.release.notify_one();
+            job.await.unwrap();
+            assert_eq!(with_store(&engine, |c| mailvault_core::custody::cache::load_headers(c, "acc1", "INBOX", None, mailvault_core::custody::cache::HeaderOrder::Arrival).unwrap()), before, "late A completion cannot change B proof or rows");
+        }
+        engine.backfill_mailbox(&account_b, "INBOX").await;
+        assert_eq!(cached_uid_set(&engine, "INBOX"), (1..=10).collect(), "an A marker cannot suppress a new native owner");
+        assert!(engine.cache_ctx("acc1", "INBOX").native_seed(&account_b.imap_config).unwrap().matches(&imap::NativeHeaderIdentity::new(&account_b.imap_config, "acc1", "INBOX", Some(validity))));
+        assert!(!engine.is_backfilling("acc1").await);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn reviewed_native_completion_marker_changes_origin() {
+        completion_marker_allows_new_owner(false, false, false, false).await;
+    }
+    #[tokio::test]
+    async fn reviewed_native_completion_marker_changes_generation() {
+        completion_marker_allows_new_owner(true, false, false, false).await;
+    }
+    #[tokio::test]
+    async fn reviewed_native_completion_marker_unbound_becomes_bound() {
+        completion_marker_allows_new_owner(true, false, true, true).await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_completion_marker_delayed_zero() {
+        completion_marker_allows_new_owner(false, true, false, false).await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_completion_marker_delayed_failure() {
+        completion_marker_allows_new_owner(false, true, true, false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reviewed_native_completion_marker_preserves_newer_marker() {
+        let dir = scratch_dir("native_completion_newer_marker");
+        let a = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        let b = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10)));
+        let (account_a, account_b) = (account_for(&a), account_for(&b));
+        let engine = Arc::new(engine_for(&dir));
+        assert!(engine.sync_account(&account_a, "INBOX").await.success);
+        let pause = Arc::new(BackfillPause { point: BackfillPausePoint::BeforeCompletion, reached: tokio::sync::Notify::new(), release: tokio::sync::Notify::new() });
+        *engine.backfill_pause.lock().unwrap() = Some(pause.clone());
+        let running = engine.clone();
+        let job = tokio::spawn(async move { running.backfill_mailbox(&account_a, "INBOX").await });
+        tokio::time::timeout(Duration::from_secs(5), pause.reached.notified()).await.unwrap();
+        app_fetched_headers(&engine, &account_b, "INBOX", &[1, 2, 3], serde_json::json!({"totalEmails": 10, "uidNext": 11})).await;
+        engine.backfill_mailbox(&account_b, "INBOX").await;
+        engine.backfill_mailbox(&account_b, "INBOX").await;
+        let key = "acc1\u{1}INBOX";
+        let newer = engine.backfill_gave_up.lock().await.get(key).cloned();
+        assert!(newer.is_some());
+        pause.release.notify_one();
+        job.await.unwrap();
+        assert!(engine.backfill_gave_up.lock().await.get(key) == newer.as_ref(), "late A cannot overwrite B's completion marker");
+        let commands = b.commands();
+        engine.backfill_mailbox(&account_b, "INBOX").await;
+        assert_eq!(b.commands(), commands, "B's same-owner marker remains useful");
+        assert_eq!(cached_uid_set(&engine, "INBOX"), (1..=10).collect());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    async fn generation_changed_native_backfill(keep_partial: bool) {
+        let dir = scratch_dir("native_backfill_generation");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 50)));
+        let account = account_for(&server);
+        let engine = engine_for(&dir);
+        assert!(engine.sync_account(&account, "INBOX").await.success);
+        if keep_partial { drop_cached(&engine, "INBOX", &(41..=50).collect::<Vec<_>>()); }
+        server.mutate(|state| {
+            state.mailboxes[0] = synthetic_mailbox("INBOX", 50).with_uid_validity(2);
+            state.mailboxes[0].messages[49].raw = b"From: replacement@example.test\r\nSubject: replacement generation\r\n\r\nbody".to_vec();
+        });
+        engine.backfill_mailbox(&account, "INBOX").await;
+        assert_eq!(cached_count(&engine, "INBOX"), 50, "every required UID in the actual new generation must be fetched");
+        let identity = imap::NativeHeaderIdentity::new(&account.imap_config, "acc1", "INBOX", Some(2));
+        assert!(engine.cache_ctx("acc1", "INBOX").native_seed(&account.imap_config).unwrap().matches(&identity), "even entirely reused UIDs must acquire their actual fetched generation");
+        let rows = with_store(&engine, |c| mailvault_core::custody::cache::load_by_uids(c, "acc1", "INBOX", &[50]).unwrap());
+        assert_eq!(rows[0]["subject"], "replacement generation", "a retained old numeric UID is not a new-generation header");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn reviewed_native_backfill_generation_partial_reused_uids() {
+        generation_changed_native_backfill(true).await;
+    }
+
+    #[tokio::test]
+    async fn reviewed_native_backfill_generation_all_reused_uids() {
+        generation_changed_native_backfill(false).await;
+    }
+
+    #[test]
+    fn native_batch_sync_seed_rejects_late_origin_rows_and_mutations() {
+        let dir = scratch_dir("native_seed");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+        let engine = engine_for(&dir);
+        let account = account_for(&server);
+        let io = engine.cache_ctx("acc1", "INBOX");
+        let a = io.native_seed(&account.imap_config).unwrap();
+        let mut config_b = account.imap_config.clone();
+        config_b.port = Some(server.port() + 1);
+        let b = io.native_seed(&config_b).unwrap();
+        io.write_bound_headers(&[test_header(8)], &b, Some(1)).unwrap();
+        assert!(io.write_bound_headers(&[test_header(7)], &a, Some(1)).is_err());
+        let old = io.for_source(&account.imap_config, Some(1));
+        assert!(old.patch_flags(&[(8, vec!["\\Seen".into()])]).is_err());
+        assert!(old.remove(&[8]).is_err());
+        assert!(io.cached_uids().contains(&8));
+        assert!(!io.cached_uids().contains(&7));
+        assert!(io.native_seed(&config_b).unwrap().matches(&imap::NativeHeaderIdentity::new(&config_b, "acc1", "INBOX", Some(1))));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2405,6 +3667,8 @@ mod tests {
         assert_eq!(result.new_emails, 30);
 
         assert_eq!(cached_count(&engine, "INBOX"), 30);
+        let proof = engine.cache_ctx("acc1", "INBOX").native_seed(&account_for(&server).imap_config).unwrap();
+        assert!(proof.matches(&imap::NativeHeaderIdentity::new(&account_for(&server).imap_config, "acc1", "INBOX", Some(1))));
         let meta = cached_meta(&engine, "INBOX");
         assert_eq!(meta.total_emails, Some(30));
         assert_eq!(meta.uid_next, Some(31));
@@ -2494,7 +3758,6 @@ mod tests {
 
         let before = cached_count(&engine, "INBOX");
         assert_eq!(before, 40, "precondition: a warm cache to lose");
-        drop(account_server);
 
         // Same mailbox, SAME SIZE, with the keepalive splice armed on FETCH.
         //
@@ -2505,7 +3768,8 @@ mod tests {
         // only FETCH issued is the reconcile's `UID FETCH 1:*`, which is the
         // command under test. The reconcile still fires because a cold sync
         // leaves `lastReconcile` unset, so the timed reconcile is due.
-        let poisoned = MockImap::start(
+        let poisoned = &account_server;
+        poisoned.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 40))
                 .fault(
@@ -2541,12 +3805,12 @@ mod tests {
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 40);
-        drop(warm);
 
         // Server returns a quarter of the UIDs but still reports EXISTS=40.
         // Equal size for the same reason as the poisoned-reconcile test above:
         // the reconcile must be the only FETCH, or the assertion is timing-dependent.
-        let truncating = MockImap::start(
+        let truncating = &warm;
+        truncating.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 40))
                 .fault(Trigger::on("FETCH"), Action::PartialSearchResult(0.25)),
@@ -2577,12 +3841,12 @@ mod tests {
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 20);
-        drop(warm);
 
         // Three messages really are gone — EXISTS agrees with the UID list.
         let mut smaller = synthetic_mailbox("INBOX", 20);
         smaller.messages.retain(|m| ![5u32, 6, 7].contains(&m.uid));
-        let shrunk = MockImap::start(Scenario::new().mailbox(smaller));
+        let shrunk = &warm;
+        shrunk.reset_scenario(Scenario::new().mailbox(smaller));
         let result = engine.sync_account(&account_for(&shrunk), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
 
@@ -2774,6 +4038,19 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// A frontend-native cache write in tests comes from actual same-SELECT headers.
+    async fn app_fetched_headers(engine: &SyncEngine, account: &SyncAccount, mailbox: &str, uids: &[u32], mut meta: serde_json::Value) {
+        let io = engine.cache_ctx(&account.id, mailbox);
+        let seed = io.native_seed(&account.imap_config).unwrap();
+        let PooledSessionGuard { mut session, _permit, .. } = engine.pool.get_background(&account.imap_config).await.unwrap();
+        let ((headers, _), validity) = imap::fetch_headers_by_uids_bound(&mut session, mailbox, uids).await.unwrap();
+        engine.pool.return_background(&account.imap_config, PooledSessionGuard { session, last_selected: Some(mailbox.to_owned()), _permit }).await;
+        meta["emails"] = serde_json::json!(headers);
+        meta["nativeIdentity"] = serde_json::json!(imap::NativeHeaderIdentity::new(&account.imap_config, &account.id, mailbox, validity));
+        meta["nativeExpectedIdentity"] = seed.expected;
+        app_wrote_meta(engine, mailbox, meta);
+    }
+
     /// What the app writes into the shared header-cache metadata. It owns
     /// `totalEmails` too, which is the whole point of these tests.
     fn app_wrote_meta(engine: &SyncEngine, mailbox: &str, meta: serde_json::Value) {
@@ -2795,7 +4072,6 @@ mod tests {
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 20, "precondition: a warm cache");
-        drop(warm);
 
         // The app's own sync lands first: the fresh count, and a reconcile stamp
         // so the timed reconcile is NOT what rescues this test.
@@ -2807,7 +4083,8 @@ mod tests {
 
         let mut smaller = synthetic_mailbox("INBOX", 20);
         smaller.messages.retain(|m| m.uid != 6);
-        let shrunk = MockImap::start(Scenario::new().mailbox(smaller));
+        let shrunk = &warm;
+        shrunk.reset_scenario(Scenario::new().mailbox(smaller));
         let result = engine.sync_account(&account_for(&shrunk), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
 
@@ -2832,7 +4109,6 @@ mod tests {
         let warm = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 20)));
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
-        drop(warm);
 
         let keep: Vec<u32> = (10..=20).collect();
         drop_cached(&engine, "INBOX", &keep);
@@ -2847,7 +4123,8 @@ mod tests {
         // uid 15 is gone from the server and IS one of the rows still cached.
         let mut smaller = synthetic_mailbox("INBOX", 20);
         smaller.messages.retain(|m| m.uid != 15);
-        let shrunk = MockImap::start(Scenario::new().mailbox(smaller));
+        let shrunk = &warm;
+        shrunk.reset_scenario(Scenario::new().mailbox(smaller));
         let result = engine.sync_account(&account_for(&shrunk), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
 
@@ -2871,7 +4148,6 @@ mod tests {
         let warm = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 20)));
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
-        drop(warm);
 
         let keep: Vec<u32> = (10..=20).collect();
         drop_cached(&engine, "INBOX", &keep);
@@ -2887,7 +4163,8 @@ mod tests {
         // this test silently stops testing anything.
         let mut smaller = synthetic_mailbox("INBOX", 20);
         smaller.messages.retain(|m| m.uid != 15);
-        let poisoned = MockImap::start(
+        let poisoned = &warm;
+        poisoned.reset_scenario(
             Scenario::new()
                 .mailbox(smaller.clone())
                 .fault(Trigger::on("FETCH"), Action::InjectMidLine("* OK Still here\r\n".into())),
@@ -2903,11 +4180,11 @@ mod tests {
             cached_uid_set(&engine, "INBOX").contains(&15),
             "precondition: the failed listing pruned nothing"
         );
-        drop(poisoned);
 
         // Next sync, healthy server, nothing else changed: the divergence is
         // still unaccounted for, so it must be retried now rather than in 6h.
-        let healthy = MockImap::start(Scenario::new().mailbox(smaller));
+        let healthy = &warm;
+        healthy.reset_scenario(Scenario::new().mailbox(smaller));
         let result = engine.sync_account(&account_for(&healthy), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
         assert!(
@@ -2931,23 +4208,13 @@ mod tests {
         let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 50)));
         let engine = engine_for(&dir);
 
-        // 10 of 50, written the way the app writes it: no daemon baseline at
-        // all, which is also the state of every cache upgraded into this build.
-        // `highestModseq` matches the server's, so CONDSTORE reports no flag
-        // changes and the reconcile's `UID FETCH 1:*` would be the only one.
-        let emails: Vec<_> = (41..=50u32)
-            .map(|uid| serde_json::json!({"uid":uid,"flags":[],"subject":format!("Message {uid}")}))
-            .collect();
-        app_wrote_meta(
-            &engine,
-            "INBOX",
-            serde_json::json!({
-                "emails": emails, "totalEmails": 50, "uidValidity": 1, "uidNext": 51,
-                "highestModseq": 1, "lastReconcile": now_ms(),
-            }),
-        );
-
+        // Ten actual native headers, with the app's metadata and no daemon baseline.
         let account = account_for(&server);
+        app_fetched_headers(&engine, &account, "INBOX", &(41..=50).collect::<Vec<_>>(), serde_json::json!({
+            "totalEmails": 50, "uidValidity": 1, "uidNext": 51, "highestModseq": 1, "lastReconcile": now_ms(),
+        })).await;
+        server.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 50)));
+
         for pass in 1..=2 {
             let result = engine.sync_account(&account, "INBOX").await;
             assert!(result.success, "sync {} failed: {:?}", pass, result.error);
@@ -2984,22 +4251,14 @@ mod tests {
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 20, "precondition: a warm cache");
-        drop(warm);
 
-        // Five arrived. The app refreshed first, cached the newest two, and
-        // wrote the server's UIDNEXT, its count and a fresh reconcile stamp.
-        let rows: Vec<_> = (24..=25u32)
-            .map(|uid| serde_json::json!({"uid":uid,"flags":[],"subject":format!("Message {uid}")}))
-            .collect();
-        app_wrote_meta(
-            &engine,
-            "INBOX",
-            serde_json::json!({
-                "emails": rows, "totalEmails": 25, "uidNext": 26, "lastReconcile": now_ms(),
-            }),
-        );
-
-        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 25)));
+        // Five arrived; the app fetched the newest two from that same endpoint.
+        let server = &warm;
+        server.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 25)));
+        app_fetched_headers(&engine, &account_for(server), "INBOX", &[24, 25], serde_json::json!({
+            "totalEmails": 25, "uidNext": 26, "lastReconcile": now_ms(),
+        })).await;
+        server.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 25)));
         let result = engine.sync_account(&account_for(&server), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
 
@@ -3037,7 +4296,6 @@ mod tests {
         let first = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10)));
         engine.sync_account(&account_for(&first), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 10);
-        drop(first);
 
         app_wrote_meta(
             &engine,
@@ -3053,7 +4311,8 @@ mod tests {
             msg.modseq = 50;
         }
         changed.highest_modseq = 50;
-        let second = MockImap::start(Scenario::new().mailbox(changed));
+        let second = &first;
+        second.reset_scenario(Scenario::new().mailbox(changed));
 
         let result = engine.sync_account(&account_for(&second), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
@@ -3080,13 +4339,15 @@ mod tests {
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&first), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 15);
-        drop(first);
 
-        let reissued = MockImap::start(
+        let reissued = &first;
+        reissued.reset_scenario(
             Scenario::new().mailbox(synthetic_mailbox("INBOX", 4).with_uid_validity(99)),
         );
         let result = engine.sync_account(&account_for(&reissued), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
+        assert_eq!((result.arrivals, result.arrival_uids.as_slice()), (0, &[][..]),
+            "a reissued UID space is historical fill, not a real arrival");
 
         assert_eq!(
             cached_count(&engine, "INBOX"),
@@ -3107,25 +4368,35 @@ mod tests {
         let account = account_for(&server);
         let engine = engine_for(&dir);
 
-        // A cache holding 10 of 50 — the partly-cached state after an aborted load.
-        with_store(&engine, |c| {
-            let emails: Vec<_> = (41..=50u32)
-                .map(|uid| serde_json::json!({"uid":uid,"flags":[],"subject":format!("Message {uid}")}))
-                .collect();
-            mailvault_core::custody::cache::save_headers(
-                c,
-                "acc1",
-                "INBOX",
-                &serde_json::json!({"emails":emails,"totalEmails":50,"uidValidity":1,"uidNext":51}).to_string(),
-            )
-            .unwrap();
-        });
+        // Ten actual native headers, the state after an aborted native load.
+        app_fetched_headers(&engine, &account, "INBOX", &(41..=50).collect::<Vec<_>>(), serde_json::json!({
+            "totalEmails": 50, "uidValidity": 1, "uidNext": 51,
+        })).await;
+        server.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 50)));
 
         engine.backfill_mailbox(&account, "INBOX").await;
 
         assert_eq!(cached_count(&engine, "INBOX"), 50, "backfill should complete the mailbox");
         assert!(!engine.is_backfilling("acc1").await, "in-flight flag must clear");
+        let fetches: Vec<_> = server.commands().into_iter().filter(|line| line.contains("UID FETCH") && line.contains("BODY.PEEK[HEADER.FIELDS")).collect();
+        assert_eq!(fetches.len(), 1, "only the missing native headers are fetched: {fetches:?}");
+        assert!(fetches[0].contains("UID FETCH 1:40 "), "retained proved UIDs must not be fetched again: {fetches:?}");
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn native_legacy_backfill_fetches_retained_unproved_uids_before_binding() {
+        let dir = scratch_dir("legacy_backfill_proof");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 50)));
+        let account = account_for(&server);
+        let engine = engine_for(&dir);
+        app_wrote_meta(&engine, "INBOX", serde_json::json!({"emails": [{"uid": 50, "subject": "unproved stale row"}], "totalEmails": 50}));
+        engine.backfill_mailbox(&account, "INBOX").await;
+        assert_eq!(cached_count(&engine, "INBOX"), 50);
+        let rows = with_store(&engine, |c| mailvault_core::custody::cache::load_by_uids(c, "acc1", "INBOX", &[50]).unwrap());
+        assert_ne!(rows[0]["subject"], "unproved stale row");
+        assert!(engine.cache_ctx("acc1", "INBOX").native_seed(&account.imap_config).unwrap().matches(&imap::NativeHeaderIdentity::new(&account.imap_config, "acc1", "INBOX", Some(1))));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3168,12 +4439,12 @@ mod tests {
         let engine = engine_for(&dir);
         engine.sync_account(&account_for(&warm), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 3, "precondition: a fully cached mailbox");
-        drop(warm);
         drop_cached(&engine, "INBOX", &[1]);
 
         // Same mailbox on a server whose header line for UID 2 is unreadable,
         // every time.
-        let poisoned = MockImap::start(
+        let poisoned = &warm;
+        poisoned.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 3))
                 .fault(Trigger::with("FETCH", "BODYSTRUCTURE"), Action::PoisonFetchUid(2)),
@@ -3184,7 +4455,7 @@ mod tests {
 
         assert_eq!(cached_count(&engine, "INBOX"), 2, "uid 3 must arrive on the first pass; uid 2 is the poison");
         assert!(
-            !engine.backfill_gave_up.lock().await.contains(&key),
+            !engine.backfill_gave_up.lock().await.contains_key(&key),
             "a pass that wrote headers is progress, not a give-up"
         );
         assert_eq!(
@@ -3198,7 +4469,7 @@ mod tests {
         // nothing fetched rests the mailbox for the session, as it always has.
         engine.backfill_mailbox(&account, "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 2);
-        assert!(engine.backfill_gave_up.lock().await.contains(&key));
+        assert!(engine.backfill_gave_up.lock().await.contains_key(&key));
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3221,9 +4492,90 @@ mod tests {
         engine.backfill_mailbox(&account_for(&server), "INBOX").await;
 
         assert!(
-            engine.backfill_gave_up.lock().await.contains(&format!("acc1\u{1}INBOX")),
+            engine.backfill_gave_up.lock().await.contains_key(&format!("acc1\u{1}INBOX")),
             "a dropped connection is not a poisoned page — it must still give up"
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A UID the server lists but never serves a header for used to keep the
+    /// mailbox "partial" for good: the give-up lived in memory, so every
+    /// launch listed the whole mailbox and asked for the dead UIDs again, and
+    /// the probe never trusted the cache (`partial-cache`). It is remembered
+    /// in the cache's own metadata now, counted as accounted for, and never
+    /// asked for again by the backfill.
+    #[tokio::test]
+    async fn an_unfetchable_uid_is_remembered_across_a_restart_and_not_asked_for_again() {
+        let dir = scratch_dir("backfill_dead_uid_restart");
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 3)));
+        {
+            let engine = engine_for(&dir);
+            engine.sync_account(&account_for(&server), "INBOX").await;
+            assert_eq!(cached_count(&engine, "INBOX"), 3, "precondition: a fully cached mailbox");
+            drop_cached(&engine, "INBOX", &[1, 3]);
+            server.reset_scenario(
+                Scenario::new()
+                    .mailbox(synthetic_mailbox("INBOX", 3))
+                    .fault(Trigger::with("FETCH", "BODYSTRUCTURE"), Action::PoisonFetchUid(2)),
+            );
+            engine.backfill_mailbox(&account_for(&server), "INBOX").await;
+            assert_eq!(cached_count(&engine, "INBOX"), 2, "uid 2 is the poison");
+
+            let meta = with_store(&engine, |c| mailvault_core::custody::cache::load_meta(c, "acc1", "INBOX").unwrap().unwrap());
+            let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+            assert_eq!(meta["unfetchable"], serde_json::json!(1), "the dead uid is counted: {meta}");
+            assert_eq!(meta["totalCached"], serde_json::json!(2), "totalCached stays the exact row count: {meta}");
+            assert!(meta.get("unfetchableUids").is_none(), "the uid list stays inside the daemon: {meta}");
+            assert_eq!(mailvault_core::sync_policy::cache_preflight(Some(&meta)), None,
+                "every message the server can serve is cached: not partial");
+            assert_eq!(engine.sidecar_shortfall("acc1", "INBOX", 3).await, 0, "nothing left to backfill");
+        }
+
+        // A restart: a new engine over the same store, nothing in memory.
+        let engine = engine_for(&dir);
+        let before = server.commands().len();
+        engine.backfill_mailbox(&account_for(&server), "INBOX").await;
+        let refetched: Vec<_> = server.commands()[before..].iter()
+            .filter(|line| line.contains("BODY.PEEK[HEADER.FIELDS")).cloned().collect();
+        assert!(refetched.is_empty(), "the dead uid is not asked for again after a restart: {refetched:?}");
+        assert_eq!(cached_count(&engine, "INBOX"), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// One backfill chunk the server answers with nothing used to end the
+    /// walk (`break`), so every older chunk was never asked for and the cache
+    /// stayed short however many times the backfill ran.
+    #[tokio::test]
+    async fn an_empty_backfill_chunk_does_not_stop_the_older_chunks() {
+        let dir = scratch_dir("backfill_empty_chunk");
+        let n = BACKFILL_CHUNK as u32 + 100;
+        let mut scenario = Scenario::new().mailbox(synthetic_mailbox("INBOX", n));
+        // uid n is cached, so the newest missing chunk is 100..=n-1; it comes
+        // back empty, sub-fetch by sub-fetch. The older chunk is 1..=99.
+        let floor = n - BACKFILL_CHUNK as u32;
+        let mut top = n - 1;
+        while top >= floor {
+            let low = top.saturating_sub(199).max(floor);
+            scenario = scenario.fault(
+                Trigger::with("FETCH", &format!("{low}:{top} ")),
+                Action::Respond("OK".into(), "FETCH completed".into()),
+            );
+            top = low - 1;
+        }
+        let server = MockImap::start(scenario);
+        let account = account_for(&server);
+        let engine = engine_for(&dir);
+        app_fetched_headers(&engine, &account, "INBOX", &[n], serde_json::json!({
+            "totalEmails": n, "uidValidity": 1, "uidNext": n + 1,
+        })).await;
+
+        engine.backfill_mailbox(&account, "INBOX").await;
+
+        let cached = cached_uid_set(&engine, "INBOX");
+        assert!((1..floor).all(|uid| cached.contains(&uid)),
+            "the older chunk is still fetched after an empty one: {} cached", cached.len());
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3320,9 +4672,8 @@ mod tests {
         let warm = engine.sync_account(&account_for(&healthy), "INBOX").await;
         assert!(warm.success, "precondition: a warm cache to lose: {:?}", warm.error);
         assert_eq!(cached_count(&engine, "INBOX"), 5);
-        drop(healthy);
-
-        let dead = MockImap::start(
+        let dead = &healthy;
+        dead.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 5))
                 .fault(Trigger::on("SELECT"), Action::DropConnection),
@@ -3330,6 +4681,7 @@ mod tests {
         let result = engine.sync_account(&account_for(&dead), "INBOX").await;
 
         assert!(!result.success, "EOF on SELECT is not an empty mailbox");
+        assert!(dead.count_commands("SELECT") > 0, "the negative control must actually exercise SELECT EOF");
         assert_eq!(cached_count(&engine, "INBOX"), 5, "a dead socket must not prune the cache");
 
         let _ = fs::remove_dir_all(&dir);
@@ -3410,9 +4762,9 @@ mod tests {
         let t1 = engine.begin("acc1", "INBOX");
         engine.run_ticket(t1, &account_for(&first), "INBOX").await;
         assert!(engine.wait_for_ticket(t1, 1000).await.is_ok(), "precondition: one completed sync");
-        drop(first);
 
-        let second = MockImap::start(
+        let second = &first;
+        second.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 6))
                 .fault(
@@ -3451,9 +4803,9 @@ mod tests {
         let settled = engine.get_state("acc1").await.expect("a completed sync records a state");
         let t1 = settled.last_sync.expect("a completed sync stamps last_sync");
         assert_eq!(settled.total_emails, 30);
-        drop(first);
 
-        let second = MockImap::start(
+        let second = &first;
+        second.reset_scenario(
             Scenario::new()
                 .mailbox(synthetic_mailbox("INBOX", 30))
                 .fault(
@@ -3553,7 +4905,6 @@ mod tests {
         let first = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 10)));
         engine.sync_account(&account_for(&first), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 10);
-        drop(first);
 
         // Same ten messages; uid 5 was read and starred since.
         let mut changed = synthetic_mailbox("INBOX", 10);
@@ -3563,7 +4914,8 @@ mod tests {
             msg.modseq = 50;
         }
         changed.highest_modseq = 50;
-        let second = MockImap::start(Scenario::new().mailbox(changed));
+        let second = &first;
+        second.reset_scenario(Scenario::new().mailbox(changed));
 
         let result = engine.sync_account(&account_for(&second), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
@@ -3596,11 +4948,11 @@ mod tests {
         );
         engine.sync_account(&account_for(&first), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 10);
-        drop(first);
 
         let mut changed = synthetic_mailbox("INBOX", 10);
         changed.by_uid_mut(5).expect("uid 5").flags = vec!["\\Seen".to_string()];
-        let second = MockImap::start(Scenario::new().mailbox(changed).without_cap("CONDSTORE"));
+        let second = &first;
+        second.reset_scenario(Scenario::new().mailbox(changed).without_cap("CONDSTORE"));
 
         let result = engine.sync_account(&account_for(&second), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
@@ -3637,9 +4989,9 @@ mod tests {
         let first = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 12)));
         engine.sync_account(&account_for(&first), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 12);
-        drop(first);
 
-        let emptied = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")));
+        let emptied = &first;
+        emptied.reset_scenario(Scenario::new().mailbox(Mailbox::new("INBOX")));
         let result = engine.sync_account(&account_for(&emptied), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
 
@@ -3660,9 +5012,9 @@ mod tests {
         let first = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 5)));
         engine.sync_account(&account_for(&first), "INBOX").await;
         assert_eq!(cached_count(&engine, "INBOX"), 5);
-        drop(first);
 
-        let second = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 700)));
+        let second = &first;
+        second.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 700)));
         let account = account_for(&second);
         let result = engine.sync_account(&account, "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
@@ -3697,8 +5049,8 @@ mod tests {
 
         // …and the next sync, now that there is a cache to compare against,
         // counts what really landed.
-        drop(server);
-        let grown = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 43)));
+        let grown = &server;
+        grown.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 43)));
         let result = engine.sync_account(&account_for(&grown), "INBOX").await;
         assert!(result.success, "sync failed: {:?}", result.error);
         assert_eq!(result.arrivals, 3);
@@ -3785,6 +5137,7 @@ mod tests {
                 uids: uids.to_vec(),
                 arg,
                 at: 0,
+                ..Default::default()
             },
         )
         .unwrap();

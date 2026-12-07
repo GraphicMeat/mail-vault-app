@@ -12,6 +12,9 @@
 // 3. Marking the open message unread from the reader must leave it open, on
 //    every surface, and must not be re-marked by the countdown it cancelled.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
+guardViewCounts();
 import { selectionKey, rowKey, spansMailboxes } from '../../../stores/slices/unifiedHelpers';
 import { serverUids } from '../../../stores/slices/serverUids';
 import { filterUnread } from '../../../utils/emailParser';
@@ -67,7 +70,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
   checkMailboxStatus: vi.fn().mockResolvedValue({ exists: 0 }),
@@ -129,6 +131,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 const { applyFlagToKeys } = await import('../messageMutations');
@@ -217,7 +220,7 @@ describe('delay mode: a server write that landed always repaints the row', () =>
 
     await vi.waitFor(() => expect(listSeen(1)).toBe(true));
     // The reader belongs to message 2 now: its copy is not message 1's.
-    expect(useMailStore.getState().selectedEmailId).toBe(2);
+    expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:2`);
     expect(useMailStore.getState().selectedEmail?.flags || []).not.toContain('\\Seen');
     expect(listSeen(2)).toBe(false);
   });
@@ -366,13 +369,13 @@ describe('marking the open message from the reader', () => {
 
       await toggleFromReader(true);
       expect(listSeen(1)).toBe(true);
-      expect(useMailStore.getState().selectedEmailId).toBe(1);
+      expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:1`);
       expect(useMailStore.getState().selectedEmail?.uid).toBe(1);
       expect(visible()).toBe(true);
 
       await toggleFromReader(false);
       expect(listSeen(1)).toBe(false);
-      expect(useMailStore.getState().selectedEmailId).toBe(1);
+      expect(useMailStore.getState().selectedEmailId).toBe(`${ACCT_A.id}:INBOX:1`);
       expect(useMailStore.getState().selectedEmail?.flags).not.toContain('\\Seen');
       expect(visible()).toBe(true);
     });

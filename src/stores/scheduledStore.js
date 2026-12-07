@@ -1,10 +1,19 @@
 import { create } from 'zustand';
 import { daemonCall } from '../services/daemonClient';
 import { zonedTimeToEpoch, resolveSuggestedTz } from '../utils/scheduledTime';
+import { listenTo } from '../services/listenTo.js';
 
 // Rows from `scheduled.*` (src-daemon/src/handlers/scheduled.rs). Modeled on
 // tagStore.js: one flat list, refetched on mount, patched in place from the
 // `scheduled-send` daemon event and from this store's own RPC replies.
+/// Rows still waiting on the worker or on the user: `queued`, `failed`, and
+/// `uncertain` (may have gone out; only the user's Retry or Discard ends it).
+/// The Sidebar's Scheduled badge.
+const PENDING = new Set(['queued', 'failed', 'uncertain']);
+export function scheduledPendingCount(rows) {
+  return (rows || []).filter(r => PENDING.has(r.status)).length;
+}
+
 export const useScheduledStore = create((set, get) => ({
   rows: [],
 
@@ -94,14 +103,6 @@ export const useScheduledStore = create((set, get) => ({
   },
 }));
 
-async function listenTo(event, cb) {
-  try {
-    const { listen } = await import('@tauri-apps/api/event');
-    return await listen(event, (e) => cb(e.payload));
-  } catch {
-    return () => {};
-  }
-}
 
 let _initialized = false;
 

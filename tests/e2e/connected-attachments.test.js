@@ -24,11 +24,13 @@
  *      a folder inside it holding both files
  *   9. Dragging a row cancels the browser drag and starts a native one on
  *      the real path (WebDriver cannot perform the OS drag itself)
+ *  10. Every button stays inside its row, and the name stays readable, at
+ *      every reader width
  */
 
 import { isAbsolute } from 'node:path';
 import { waitForApp, waitForEmails, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
-import { ATTACHMENT_SUBJECT, ATTACHMENT_PNG, ATTACHMENT_PDF } from './mockImap.js';
+import { ATTACHMENT_SUBJECT, ATTACHMENT_PNG, ATTACHMENT_PDF, EXPORT_ATTACHMENT_SUBJECT, EXPORT_ATTACHMENT_INLINE_NAME } from './mockImap.js';
 
 const activate = (id) => browser.execute((accountId) => {
   window.__MAIL_STORE__.getState().activateAccount(accountId, 'INBOX');
@@ -249,6 +251,48 @@ describe('Connected Attachments', function () {
     }
   });
 
+  // Two fixed columns left a row narrower than its own four buttons, so in a
+  // narrow reader they ran out of the row and over the file's size.
+  it('keeps every button inside its row at any reader width', async function () {
+    const measured = await browser.execute(() => {
+      const section = document.querySelector('[data-testid="attachment-item"]').parentElement.parentElement;
+      const before = section.getAttribute('style');
+      try {
+        return [240, 320, 480, 640, 900].map((width) => {
+          section.style.cssText = `width:${width}px;max-width:none;box-sizing:border-box`;
+          const items = [...section.querySelectorAll('[data-testid="attachment-item"]')];
+          const edge = section.getBoundingClientRect();
+          return {
+            width,
+            columns: new Set(items.map((el) => Math.round(el.getBoundingClientRect().left))).size,
+            items: items.map((item) => {
+              const box = item.getBoundingClientRect();
+              const text = item.querySelector('.truncate').getBoundingClientRect();
+              const buttons = [...item.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+              return {
+                buttons: buttons.length,
+                spills: box.right > edge.right + 1
+                  || buttons.some((b) => b.right > box.right || b.left < box.left || b.bottom > box.bottom),
+                overlaps: buttons.some((b) => b.left < text.right && b.right > text.left
+                  && b.top < text.bottom && b.bottom > text.top),
+                nameWidth: Math.round(text.width),
+              };
+            }),
+          };
+        });
+      } finally {
+        if (before === null) section.removeAttribute('style');
+        else section.setAttribute('style', before);
+      }
+    });
+    console.log('[attachment-layout]', JSON.stringify(measured));
+    const bad = measured.filter(({ items }) => items.length !== 2
+      || items.some((i) => i.buttons < 3 || i.spills || i.overlaps || i.nameWidth < 100));
+    expect(bad).toEqual([]);
+    // A wide reader still shows two columns.
+    expect(measured.at(-1).columns).toBe(2);
+  });
+
   it('caches every attachment on its own once the setting is on', async function () {
     // The PNG was only previewed so far — never downloaded.
     expect(await itemText(ATTACHMENT_PNG)).not.toContain('Click to open');
@@ -410,6 +454,38 @@ describe('Connected Attachments', function () {
       expect(args.item).toHaveLength(1);
       expect(isAbsolute(args.item[0])).toBe(true);
       expect(args.item[0].endsWith(ATTACHMENT_PDF)).toBe(true);
+      expect(args.image.startsWith('data:image/png;base64,')).toBe(true);
+    } finally {
+      expect(await removeInvokeProbe()).toBe(true);
+    }
+  });
+
+  it('starts a native drag for an inline image in the reader', async function () {
+    expect(await installInvokeProbe()).toBe(true);
+    try {
+      await browser.execute(() => window.__SETTINGS_STORE__.setState({ emailRenderer: 'web' }));
+      await activate(luke.id);
+      await browser.waitUntil(() => clickRow(EXPORT_ATTACHMENT_SUBJECT), {
+        timeout: 30_000, interval: 250, timeoutMsg: 'the inline-image fixture never appeared',
+      });
+      await browser.waitUntil(() => browser.execute(() => [...document.querySelectorAll('iframe')]
+        .some((frame) => frame.contentDocument?.querySelector('img[alt="logo"]')?.getAttribute('src')?.startsWith('data:image/png;base64,'))), {
+        timeout: 30_000, interval: 250, timeoutMsg: 'the web reader never rendered the inline CID image',
+      });
+      expect(await browser.execute(() => {
+        const frame = [...document.querySelectorAll('iframe')]
+          .find((candidate) => candidate.contentDocument?.querySelector('img[alt="logo"]'));
+        const image = frame.contentDocument.querySelector('img[alt="logo"]');
+        const event = new Event('dragstart', { bubbles: true, cancelable: true });
+        image.dispatchEvent(event);
+        return event.defaultPrevented;
+      })).toBe(true);
+      await browser.waitUntil(async () => (await invokedCommands()).includes('plugin:drag|start_drag'), {
+        timeout: 30_000, interval: 250,
+      });
+      const [args] = await invokedWith('plugin:drag|start_drag');
+      expect(args.item[0]).toContain('mailvault-export');
+      expect(args.item[0].endsWith(EXPORT_ATTACHMENT_INLINE_NAME)).toBe(true);
       expect(args.image.startsWith('data:image/png;base64,')).toBe(true);
     } finally {
       expect(await removeInvokeProbe()).toBe(true);

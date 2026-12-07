@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import * as explorerModule from '../ExplorerView';
 import { useSettingsStore } from '../../stores/settingsStore';
+import '../../services/workflows/bindStoreActions';
 
 vi.mock('../../stores/safeStorage', () => ({ safeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } }));
-vi.mock('../../services/trackerVerdicts', () => ({ backfillTrackerVerdicts: vi.fn() }));
+vi.mock('../../services/rowVerdicts', () => ({ backfillTrackerVerdicts: vi.fn() }));
 
 const emails = [
   { uid: 1, _accountId: 'a', _mailbox: 'INBOX', from: { name: 'Shop', address: 'shop@example.test' }, subject: 'Invoice September', date: '2026-09-09T12:00:00', flags: [], isArchived: true, messageId: '<sep@test>' },
@@ -82,6 +83,21 @@ describe('Explorer browsing', () => {
     second.unmount();
     mount({ context: { ...context, activeAccountId: 'another' } });
     expect(screen.getByRole('button', { name: 'Open group 2026' })).toBeTruthy();
+  });
+
+  it('keeps a separate drill path for each account group and for All Inboxes', () => {
+    const work = { ...context, unifiedGroup: 'Work' };
+    const first = mount({ context: work }); enter('2026'); enter('September'); first.unmount();
+    const personal = mount({ context: { ...context, unifiedGroup: 'Personal' } });
+    expect(screen.getByRole('button', { name: 'Open group 2026' })).toBeTruthy();
+    enter('2025');
+    personal.unmount();
+    const all = mount();
+    expect(screen.getByRole('button', { name: 'Open group 2026' })).toBeTruthy();
+    all.unmount();
+    mount({ context: work });
+    expect(screen.getByText('Invoice September')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open group 2026' })).toBeNull();
   });
 
   it('searches only the current group and narrows group selection', () => {

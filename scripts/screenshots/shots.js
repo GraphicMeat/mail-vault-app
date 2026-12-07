@@ -1087,6 +1087,8 @@ describe('MailVault marketing screenshots', function () {
     });
 
     await step('settings-security', async () => {
+      await openSettings(); // SHOTS_ONLY can skip the step that opened it
+      await browser.pause(500);
       await clickByText(L('settings.tab.privacySecurity'));
       if (!(await clickByText(L('settings.tab.security')))) throw new Error('security tab not found');
       await expectState((s) => s.settings && s.text.includes(L('settings.security.linkSafetyScanning')), 'security tab not on screen');

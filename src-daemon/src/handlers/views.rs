@@ -7,36 +7,16 @@
 use crate::handlers::common::{blocking, done};
 use crate::handlers::vault_files::ExportJob;
 use crate::ipc::RpcResponse;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::app_db;
 use serde_json::Value;
 use std::sync::Arc;
 
 use app_db::views::{self, View, ViewDef};
 use mailvault_core::search_index::query::SearchRequest;
+// What a view asks the index, worked out in core so the phone engine asks the same.
+use mailvault_core::view_eval::{definition, filter_keys, own_addresses, request_for, ViewAccount as Account};
 use std::collections::HashMap;
-
-/// One account the view runs over, as the app already knows it.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Account {
-    account_id: String,
-    /// The account's own address, for "addressed to me" / "not from me".
-    #[serde(default)]
-    address: String,
-    /// Its other own addresses (default From, aliases), which count for
-    /// "addressed to me" / "not from me" as the login does.
-    #[serde(default)]
-    aliases: Vec<String>,
-    /// Server paths, so a row can name the mailbox it came from rather than
-    /// the vault directory it is stored in.
-    #[serde(default)]
-    known_mailboxes: Vec<String>,
-    /// IMAP special-use attribute to server path, for this account. A folder
-    /// name is a per-mailbox word, so "not the bin" is only answerable here.
-    #[serde(default)]
-    special_use: HashMap<String, String>,
-}
 
 /// One message a search put on screen.
 #[derive(Debug, serde::Deserialize)]
@@ -51,8 +31,19 @@ fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
-fn accounts_of(params: &Value) -> Result<Vec<Account>, String> {
-    serde_json::from_value(params.get("accounts").cloned().unwrap_or(Value::Null)).map_err(|e| format!("accounts: {e}"))
+/// The accounts a call runs over, each with the folders of the daemon's own
+/// cached folder list added (`ViewAccount::fill_from_listing`): the app sends
+/// only the folders of accounts it showed lately, and a folder missing here
+/// reads as local-only, so its mail would be neither counted nor hidden.
+fn accounts_of(state: &DaemonState, params: &Value) -> Result<Vec<Account>, String> {
+    let mut accounts: Vec<Account> =
+        serde_json::from_value(params.get("accounts").cloned().unwrap_or(Value::Null)).map_err(|e| format!("accounts: {e}"))?;
+    for account in &mut accounts {
+        if let Some(listing) = crate::handlers::mail_search::cached_folder_listing(state, &account.account_id) {
+            account.fill_from_listing(&listing);
+        }
+    }
+    Ok(accounts)
 }
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
@@ -100,13 +91,13 @@ fn export_attachments(state: &Arc<DaemonState>, params: &Value, job: &mut Export
             .map(|m| (m.account_id, m.mailbox, m.uid))
             .collect(),
         None => {
-            let accounts = accounts_of(params)?;
+            let accounts = accounts_of(state, params)?;
             let (mut def, keys) = app_db::with(app_dir, |conn| {
                 let def = definition(conn, params)?;
                 Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
             })?;
             def.has_attachments = true;
-            messages_of(state, &def, &accounts, &keys)?
+            messages_of(state, &def, &accounts, &keys, folder_param(params)?.as_ref())?
         }
     };
     // An unreachable vault fails the export whole, as before; a message it
@@ -145,17 +136,55 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
             app_db::with(app_dir, |conn| views::reorder(conn, &ids).map(|_| Value::Null))
         }
         "views.evaluate" => {
-            let accounts = accounts_of(params)?;
+            let accounts = accounts_of(state, params)?;
             let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(500) as usize;
+            // One folder of the view (`views.folders` targets): account -> mailbox.
+            let folder = folder_param(params)?;
             // Every app.db read happens here, before the index lock is taken.
             let (def, keys) = app_db::with(app_dir, |conn| {
                 let def = definition(conn, params)?;
                 Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
             })?;
-            evaluate(state, &def, &accounts, &keys, limit)
+            // `members`: every message the view finds, past the rows the list
+            // renders, for select-all. Named, never rendered.
+            if params.get("members").and_then(Value::as_bool) == Some(true) {
+                return match members_of(state, &def, &accounts, &keys, folder.as_ref())? {
+                    Err(reason) => Ok(serde_json::json!({ "available": false, "reason": reason, "members": [] })),
+                    Ok(members) => {
+                        let total = members.len();
+                        Ok(serde_json::json!({ "available": true, "members": members, "total": total }))
+                    }
+                };
+            }
+            evaluate(state, &def, &accounts, &keys, limit, folder.as_ref())
+        }
+        // The folders an open view finds mail in, for the sidebar under it:
+        // `{ available, folders: [{ key, role?, name, count, targets }] }`.
+        // Always the whole view, never one folder of it. A folder holding none
+        // of its mail is left out.
+        "views.folders" => {
+            let accounts = accounts_of(state, params)?;
+            let (def, keys) = app_db::with(app_dir, |conn| {
+                let def = definition(conn, params)?;
+                Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
+            })?;
+            folders(state, &def, &accounts, &keys)
+        }
+        // Who sends what the view's words find, for the builder's "keep these
+        // out" suggestions: `{ available, senders: [{ address, name, count,
+        // own }] }`. The view's own sender rules are left off, so a sender it
+        // blocks stays on the list to be allowed again.
+        "views.senders" => {
+            let accounts = accounts_of(state, params)?;
+            let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(30).min(100) as usize;
+            let (def, keys) = app_db::with(app_dir, |conn| {
+                let def = definition(conn, params)?;
+                Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
+            })?;
+            senders(state, &def, &accounts, &keys, limit)
         }
         "views.counts" => {
-            let accounts = accounts_of(params)?;
+            let accounts = accounts_of(state, params)?;
             let (all, keys) = app_db::with(app_dir, |conn| {
                 views::ensure_starters(conn)?;
                 let all = views::list(conn)?;
@@ -169,7 +198,7 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
             for view in &all {
                 let empty = HashMap::new();
                 let per_view = keys.get(&view.id).unwrap_or(&empty);
-                let reply = evaluate(state, &view.def, &accounts, per_view, 0)?;
+                let reply = evaluate(state, &view.def, &accounts, per_view, 0, None)?;
                 // Zero is a claim about the mail. An index that cannot answer
                 // has not made it, so the whole reply is empty rather than a
                 // column of confident noughts.
@@ -180,6 +209,55 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
             }
             Ok(Value::Object(counts))
         }
+        // Every message any saved view finds, per account and mailbox, for
+        // the list that hides view mail. Background work: not foreground.
+        // `viewIds` narrows it to the views the person picked; absent is all.
+        // `viewIdsByMailbox` (account -> mailbox -> ids) is a folder's own
+        // pick, which replaces `viewIds` in that folder alone.
+        "views.hidden_members" => {
+            let accounts = accounts_of(state, params)?;
+            let picked: Option<Vec<String>> = params
+                .get("viewIds")
+                .map(|ids| serde_json::from_value(ids.clone()).map_err(|e| format!("viewIds: {e}")))
+                .transpose()?;
+            let picks = Picks {
+                default: picked,
+                by_account: optional_param(params, "viewIdsByAccount")?,
+                by_mailbox: optional_param(params, "viewIdsByMailbox")?,
+            };
+            let (all, keys) = app_db::with(app_dir, |conn| {
+                views::ensure_starters(conn)?;
+                let mut all = views::list(conn)?;
+                // A view only some account or folder picked still runs, for it.
+                all.retain(|view| picks.names_anywhere(&view.id));
+                let mut keys = HashMap::new();
+                for view in &all {
+                    keys.insert(view.id.clone(), filter_keys(conn, &view.def, &accounts)?);
+                }
+                Ok((all, keys))
+            })?;
+            hidden_members(state, &all, &accounts, &keys, &picks)
+        }
+        // The hide picker's numbers: each view's own members per account and
+        // mailbox, as the lists show them. Background work, as above.
+        "views.picker_members" => {
+            let accounts = accounts_of(state, params)?;
+            let (all, keys) = app_db::with(app_dir, |conn| {
+                views::ensure_starters(conn)?;
+                let all = views::list(conn)?;
+                let mut keys = HashMap::new();
+                for view in &all {
+                    keys.insert(view.id.clone(), filter_keys(conn, &view.def, &accounts)?);
+                }
+                Ok((all, keys))
+            })?;
+            picker_members(state, &all, &accounts, &keys)
+        }
+        // The reader pane's view builder: the open message's distinctive
+        // words. Foreground: a person is looking at the message.
+        "views.keywords" => keywords(state, params),
+        // The senders and subjects behind one of those words, on hover.
+        "views.keyword_detail" => keyword_detail(state, params),
         // The editor's sender typeahead: `[{ address, name, count }]`, from
         // the same index the view runs on. No accounts named is every account.
         "views.suggest_senders" => {
@@ -203,99 +281,309 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
     }
 }
 
-/// The definition to run: a saved view by id, or one handed over inline (which
-/// is how "save this search as a view" previews before it is saved).
-fn definition(conn: &app_db::Connection, params: &Value) -> Result<ViewDef, String> {
-    if let Some(id) = params.get("viewId").and_then(Value::as_str) {
-        return views::get(conn, id)?.map(|view| view.def).ok_or_else(|| format!("no such view: {id}"));
-    }
-    serde_json::from_value(params.get("def").cloned().unwrap_or(Value::Null)).map_err(|e| format!("def: {e}"))
+/// Candidate words of a message probed against the index.
+const KEYWORD_CANDIDATES: usize = 150;
+/// Ranked words a `views.keywords` reply holds.
+const KEYWORDS_KEPT: usize = 15;
+/// Reference numbers and street addresses it holds, each.
+const KEYWORD_IDENTIFIERS_KEPT: usize = 6;
+const KEYWORD_PHRASES_KEPT: usize = 6;
+/// Candidate words read from attachment text.
+const KEYWORD_ATTACHMENT_CANDIDATES: usize = 60;
+/// `views.keywords` replies kept, most recently used last.
+const KEYWORD_CACHE_CAP: usize = 64;
+/// Hits a `views.keyword_detail` aggregates (the index's per-query cap).
+const DETAIL_HITS: usize = 2000;
+/// Senders and subjects a `views.keyword_detail` reply names.
+const DETAIL_TOP: usize = 10;
+
+/// Recent `views.keywords` replies. Reopening a message asks again, and its
+/// answer is a read of the message plus up to 150 index probes that move only
+/// as the mailbox grows.
+fn keyword_cache() -> &'static std::sync::Mutex<std::collections::VecDeque<(String, Value)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<(String, Value)>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
 }
 
-/// Per account, the identities that satisfy every tag and every field
-/// condition the view names. Absent when the view narrows on neither — which
-/// is not the same as an empty list, and the difference is "show everything"
-/// against "show nothing".
-fn filter_keys(
-    conn: &app_db::Connection,
-    def: &ViewDef,
-    accounts: &[Account],
-) -> Result<HashMap<String, Vec<String>>, String> {
-    let mut keys = HashMap::new();
-    if !narrows_by_metadata(def) {
-        return Ok(keys);
+fn cached_keywords(key: &str) -> Option<Value> {
+    let mut cache = keyword_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let at = cache.iter().position(|(k, _)| k == key)?;
+    let entry = cache.remove(at)?;
+    let reply = entry.1.clone();
+    cache.push_back(entry);
+    Some(reply)
+}
+
+fn cache_keywords(key: String, reply: Value) {
+    let mut cache = keyword_cache().lock().unwrap_or_else(|p| p.into_inner());
+    cache.retain(|(k, _)| *k != key);
+    cache.push_back((key, reply));
+    while cache.len() > KEYWORD_CACHE_CAP {
+        cache.pop_front();
     }
-    for account in accounts {
-        let mut allowed: Option<std::collections::BTreeSet<String>> = None;
-        if !def.tags.is_empty() {
-            let carried = app_db::tags::messages_with_every_tag(conn, &account.account_id, &def.tags)?;
-            allowed = Some(carried.into_iter().collect());
+}
+
+/// `{ available, keywords: [{ term, tf, df, kind, source }] }`: the open
+/// message's most distinctive terms. `kind` is `identifier` (a reference
+/// number, at most 6), `phrase` (a street address, at most 6) or `word` (at
+/// most 15), each kind best first, in that order. `source` is `body` or
+/// `attachment`; attachment text is read only with `withAttachments`. The
+/// words: The text is what the index
+/// itself stores for the message (subject and stripped body); each word's
+/// document frequency is one index probe, the lock released between probes
+/// so a click never waits behind the whole list, and each probe stops
+/// counting where the "too common" cut would drop the word anyway. An index
+/// that cannot answer (off, closed, still building) is `available: false`
+/// with no words, cached or not.
+fn keywords(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String> {
+    use mailvault_core::search_index::keywords::{candidates, df_cap, identifiers, phrases, rank};
+    let account_id = params.get("accountId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("Missing accountId")?;
+    let mailbox = params.get("mailbox").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("Missing mailbox")?;
+    let uid = params.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()).ok_or("Missing uid")?;
+    // Attachment text is read only when asked for: the first answer must not
+    // wait on a PDF.
+    let with_attachments = params.get("withAttachments").and_then(Value::as_bool).unwrap_or(false);
+    let unavailable = || serde_json::json!({ "available": false, "keywords": [] });
+    let index = &state.search_index;
+    // The readiness gate comes before the cache: an index switched off or
+    // rebuilding answers nothing, whatever it said earlier.
+    let Ok(row) = crate::search_index::indexed_message(index, account_id, mailbox, uid)? else {
+        return Ok(unavailable());
+    };
+    // A message whose body the index holds has every word of it counted at
+    // least once, so a word the index never saw is noise. One not indexed
+    // yet keeps such words: the mailbox has simply not read it.
+    let body_indexed = row.as_ref().is_some_and(|row| row.body_indexed);
+    // Every answer is kept, an unread body's too: stepping through a folder
+    // the indexer has not reached (or an On Demand one) would otherwise read,
+    // maybe fetch, the message and probe the index again on every keypress.
+    // What the index holds of the message is in the key (no row, body not
+    // read, body indexed), so the indexer reaching it changes the key and
+    // the answer is worked out again. The Message-ID tells a uid reused
+    // after a mailbox reset from the message it used to name (for a message
+    // the index has no row for, the header cache's), and the data dir keeps
+    // two daemon states (tests) apart. No Message-ID anywhere: not cached.
+    let held = match &row {
+        None => "none",
+        Some(_) if body_indexed => "body",
+        Some(_) => "listed",
+    };
+    let message_id = match &row {
+        Some(row) => row.message_id.clone(),
+        None => listed_message_id(state, account_id, mailbox, uid),
+    };
+    let key = message_id
+        .filter(|id| !id.is_empty())
+        .map(|id| format!("{}|{account_id}|{mailbox}|{uid}|{id}|{held}|{with_attachments}", state.data_dir.display()));
+    if let Some(reply) = key.as_deref().and_then(cached_keywords) {
+        return Ok(reply);
+    }
+    let Ok(total) = crate::search_index::total_docs(index)? else { return Ok(unavailable()) };
+    // Called on a blocking thread (`route`), so it may wait here.
+    let raw = tokio::runtime::Handle::current()
+        .block_on(crate::raw_message::raw_message(state, account_id, mailbox, uid, true))?;
+    let doc = crate::search_index::index_doc_from_light(&raw, uid, "")
+        .ok_or_else(|| format!("Email UID {uid} could not be parsed"))?;
+    let att_text = if with_attachments { crate::search_index::attachment_texts(&raw).join("\n") } else { String::new() };
+    let body_text = format!("{}\n{}", doc.subject, doc.body_text);
+    let cap = df_cap(total);
+    let gone = std::cell::Cell::new(false);
+    // A word the index never saw is noise only when the whole message came
+    // from the index's own reading of it: attachment text is not indexed.
+    let drop_unseen = body_indexed && att_text.is_empty();
+    let rank_kind = |cands: Vec<(String, u32)>, keep: usize| {
+        rank(
+            cands,
+            total,
+            |term| {
+                // A person is waiting on every probe: the indexer stays parked
+                // for the whole loop, not just its first lock hold.
+                crate::search_index::note_foreground(index);
+                match crate::search_index::term_doc_count(index, term, cap)? {
+                    Ok(df) => Ok(df),
+                    Err(reason) => {
+                        gone.set(true);
+                        Err(reason.to_string())
+                    }
+                }
+            },
+            keep,
+            drop_unseen,
+        )
+    };
+    let mut keywords: Vec<Value> = Vec::new();
+    for (kind, keep, from_body, from_att) in [
+        (
+            "identifier",
+            KEYWORD_IDENTIFIERS_KEPT,
+            identifiers(&body_text, KEYWORD_CANDIDATES),
+            identifiers(&att_text, KEYWORD_CANDIDATES),
+        ),
+        (
+            "phrase",
+            KEYWORD_PHRASES_KEPT,
+            phrases(&body_text, KEYWORD_CANDIDATES),
+            phrases(&att_text, KEYWORD_CANDIDATES),
+        ),
+        (
+            "word",
+            KEYWORDS_KEPT,
+            candidates(&doc.subject, &doc.body_text, KEYWORD_CANDIDATES),
+            candidates("", &att_text, KEYWORD_ATTACHMENT_CANDIDATES),
+        ),
+    ] {
+        // Body first; a term in both counts once, at both counts, from the body.
+        let mut merged: Vec<(String, u32)> = from_body;
+        let mut source: HashMap<String, &str> = merged.iter().map(|(t, _)| (t.to_lowercase(), "body")).collect();
+        for (term, tf) in from_att {
+            match merged.iter_mut().find(|(t, _)| t.to_lowercase() == term.to_lowercase()) {
+                Some(known) => known.1 = known.1.saturating_add(tf),
+                None => {
+                    source.insert(term.to_lowercase(), "attachment");
+                    merged.push((term, tf));
+                }
+            }
         }
-        for filter in &def.fields {
-            let matched: std::collections::BTreeSet<String> =
-                app_db::fields::messages_matching(conn, &account.account_id, filter)?.into_iter().collect();
-            allowed = Some(match allowed {
-                Some(existing) => existing.intersection(&matched).cloned().collect(),
-                None => matched,
-            });
+        let ranked = rank_kind(merged, keep);
+        // The index went away between probes: unknown, not "no keywords".
+        if gone.get() {
+            return Ok(unavailable());
         }
-        keys.insert(account.account_id.clone(), allowed.unwrap_or_default().into_iter().collect());
+        for k in ranked? {
+            let from = source.get(&k.term.to_lowercase()).copied().unwrap_or("body");
+            keywords.push(serde_json::json!({ "term": k.term, "tf": k.tf, "df": k.df, "kind": kind, "source": from }));
+        }
     }
-    Ok(keys)
+    let reply = serde_json::json!({ "available": true, "keywords": keywords });
+    if let Some(key) = key {
+        cache_keywords(key, reply.clone());
+    }
+    Ok(reply)
 }
 
-/// Whether the view narrows on anything `app.db` holds rather than the index.
-fn narrows_by_metadata(def: &ViewDef) -> bool {
-    !def.tags.is_empty() || !def.fields.is_empty()
+/// The Message-ID the header cache lists for `uid`, if it lists one (the
+/// check `raw_message` makes of a copy it did not read from the vault). A
+/// store that cannot be read names none.
+fn listed_message_id(state: &DaemonState, account_id: &str, mailbox: &str, uid: u32) -> Option<String> {
+    let rows = crate::custody::with_conn(state, |conn| {
+        mailvault_core::custody::cache::load_by_uids(conn, account_id, mailbox, &[uid])
+    })
+    .ok()?;
+    let row = rows.into_iter().next()?;
+    row.get("messageId").or_else(|| row.get("message_id")).and_then(Value::as_str).map(str::to_string)
 }
 
-/// The login and every alias, lowercased, deduped, blanks dropped.
-fn own_addresses(account: &Account) -> Vec<String> {
+/// A subject without its reply and forward prefixes (`Re: Fwd: re:`).
+fn base_subject(subject: &str) -> &str {
+    let mut rest = subject.trim();
+    loop {
+        let Some(colon) = rest.find(':').filter(|&at| at <= 4) else { return rest };
+        if !matches!(rest[..colon].trim().to_ascii_lowercase().as_str(), "re" | "fw" | "fwd") {
+            return rest;
+        }
+        rest = rest[colon + 1..].trim_start();
+    }
+}
+
+/// The key with the highest count; equal counts go to the smallest key.
+fn most_frequent(counts: &std::collections::BTreeMap<String, u64>) -> Option<&String> {
+    counts.iter().fold(None, |best: Option<(&String, u64)>, (key, &n)| match best {
+        Some((_, top)) if top >= n => best,
+        _ => Some((key, n)),
+    })
+    .map(|(key, _)| key)
+}
+
+/// `accounts` as account ids: plain strings, or objects carrying `accountId`
+/// (the shape `views.evaluate` takes).
+fn account_ids_of(params: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for raw in std::iter::once(&account.address).chain(account.aliases.iter()) {
-        let address = raw.trim().to_lowercase();
-        if !address.is_empty() && !out.contains(&address) {
-            out.push(address);
+    for entry in params.get("accounts").and_then(Value::as_array).into_iter().flatten() {
+        let id = entry.as_str().or_else(|| entry.get("accountId").and_then(Value::as_str)).unwrap_or("");
+        if !id.is_empty() && !out.iter().any(|known| known == id) {
+            out.push(id.to_string());
         }
     }
     out
 }
 
-fn request_for(def: &ViewDef, account: &Account, keys: &HashMap<String, Vec<String>>, now: i64) -> SearchRequest {
-    let own = own_addresses(account);
-    let (date_from, date_to) = views::date_window(def, now);
-    SearchRequest {
-        account_id: account.account_id.clone(),
-        query: def.query.clone(),
-        mailboxes: (!def.mailboxes.is_empty()).then(|| def.mailboxes.clone()),
-        mailboxes_excluded: def
-            .mailboxes_excluded
-            .iter()
-            .cloned()
-            .chain(def.exclude_special.iter().filter_map(|use_| account.special_use.get(use_).cloned()))
-            .collect(),
-        sender: def.sender.clone(),
-        // "The last N days" and "last month" are resolved now, not when the
-        // view was saved.
-        date_from,
-        date_to,
-        has_attachments: def.has_attachments,
-        unread: def.unread,
-        starred: def.starred,
-        answered: def.answered,
-        to_any: if def.to_me { own.clone() } else { Vec::new() },
-        from_none: if def.not_from_me { own } else { Vec::new() },
-        exclude_terms: Vec::new(),
-        // A tag or field filter with no identities behind it matches nothing,
-        // which is the correct answer for a tag nobody has used.
-        msg_keys: narrows_by_metadata(def).then(|| keys.get(&account.account_id).cloned().unwrap_or_default()),
-        limit: None,
-        offset: 0,
+/// `{ available, total, senders: [{ name, address, count }], subjects:
+/// [{ subject, sender, count }] }` for the messages a search for `term`
+/// finds across `accounts` (`total` is every match; the lists are read from
+/// the first 2000, the index's per-query cap). Senders group by lowercased
+/// address; subjects by their text without `Re:`/`Fwd:`, case aside, each
+/// naming its most frequent sender. Ten of each, most first; equal counts in
+/// key order. No accounts named is every account.
+fn keyword_detail(state: &DaemonState, params: &Value) -> Result<Value, String> {
+    use std::collections::{BTreeMap, HashMap};
+    let term = params.get("term").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).ok_or("Missing term")?;
+    let reply = |available: bool, total: u64, senders: Vec<Value>, subjects: Vec<Value>| {
+        serde_json::json!({ "available": available, "total": total, "senders": senders, "subjects": subjects })
+    };
+    let mut account_ids = account_ids_of(params);
+    // No accounts named is every account, as in the editor's typeaheads.
+    if account_ids.is_empty() {
+        account_ids = match crate::search_index::indexed_accounts(&state.search_index)? {
+            Ok(all) => all,
+            Err(_) => return Ok(reply(false, 0, Vec::new(), Vec::new())),
+        };
+        if account_ids.is_empty() {
+            return Ok(reply(true, 0, Vec::new(), Vec::new()));
+        }
     }
-}
-
-fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    let request = SearchRequest { account_ids, query: term.to_string(), limit: Some(DETAIL_HITS), ..Default::default() };
+    let page = match crate::search_index::search_page(&state.search_index, &request)? {
+        Ok(page) => page,
+        Err(_) => return Ok(reply(false, 0, Vec::new(), Vec::new())),
+    };
+    // address -> (count, name -> count)
+    let mut senders: HashMap<String, (u64, BTreeMap<String, u64>)> = HashMap::new();
+    // subject key -> (shown text, count, address -> count)
+    let mut subjects: HashMap<String, (String, u64, BTreeMap<String, u64>)> = HashMap::new();
+    for hit in &page.hits {
+        let row: Value = serde_json::from_str(&hit.row_json).unwrap_or(Value::Null);
+        let address = row.pointer("/from/address").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+        let name = row.pointer("/from/name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if !address.is_empty() {
+            let entry = senders.entry(address.clone()).or_default();
+            entry.0 += 1;
+            if !name.is_empty() {
+                *entry.1.entry(name).or_default() += 1;
+            }
+        }
+        let subject = base_subject(row.get("subject").and_then(Value::as_str).unwrap_or(""));
+        if !subject.is_empty() {
+            let entry = subjects.entry(subject.to_lowercase()).or_insert_with(|| (subject.to_string(), 0, BTreeMap::new()));
+            entry.1 += 1;
+            if !address.is_empty() {
+                *entry.2.entry(address).or_default() += 1;
+            }
+        }
+    }
+    let shown_sender = |address: &str| -> String {
+        senders.get(address).and_then(|(_, names)| most_frequent(names)).cloned().unwrap_or_else(|| address.to_string())
+    };
+    let mut top_senders: Vec<(&String, &(u64, BTreeMap<String, u64>))> = senders.iter().collect();
+    top_senders.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then_with(|| a.0.cmp(b.0)));
+    let sender_rows: Vec<Value> = top_senders
+        .into_iter()
+        .take(DETAIL_TOP)
+        .map(|(address, (count, names))| {
+            serde_json::json!({ "name": most_frequent(names).cloned().unwrap_or_default(), "address": address, "count": count })
+        })
+        .collect();
+    let mut top_subjects: Vec<(&String, &(String, u64, BTreeMap<String, u64>))> = subjects.iter().collect();
+    top_subjects.sort_by(|a, b| b.1 .1.cmp(&a.1 .1).then_with(|| a.0.cmp(b.0)));
+    let subject_rows: Vec<Value> = top_subjects
+        .into_iter()
+        .take(DETAIL_TOP)
+        .map(|(_, (shown, count, by))| {
+            let sender = most_frequent(by).map(|address| shown_sender(address)).unwrap_or_default();
+            serde_json::json!({ "subject": shown, "sender": sender, "count": count })
+        })
+        .collect();
+    Ok(reply(true, page.total, sender_rows, subject_rows))
 }
 
 /// Every message a view finds as `(account, mailbox, uid)`, walked page by
@@ -306,26 +594,114 @@ fn messages_of(
     def: &ViewDef,
     accounts: &[Account],
     keys: &HashMap<String, Vec<String>>,
+    folder: Option<&Folder>,
 ) -> Result<Vec<(String, String, u32)>, String> {
+    let members = members_of(state, def, accounts, keys, folder)?.map_err(|reason| format!("search index unavailable: {reason}"))?;
+    Ok(members.into_iter().map(|m| (m.account_id, m.mailbox, m.uid)).collect())
+}
+
+/// One message a view finds, named the way its rendered row is
+/// (`stamp_local_row`'s `_accountId` / `_mailbox`), with the Message-ID the
+/// index holds: the evidence a selection snapshot carries for it. It carries
+/// the custody stamp its row would (`source`, `serverDeleted`,
+/// `serverAbsent`, ...), so a member past the rendered rows that the server
+/// has lost reads as `local-only` exactly as its row does.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Member {
+    account_id: String,
+    mailbox: String,
+    uid: u32,
+    message_id: Option<String>,
+    source: String,
+    is_archived: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_deleted: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_absent: Option<Value>,
+    #[serde(rename = "_origin", skip_serializing_if = "Option::is_none")]
+    origin: Option<Value>,
+    #[serde(rename = "_localOnlyFolder", skip_serializing_if = "std::ops::Not::not")]
+    local_only_folder: bool,
+    /// The row identity its rendered row carries (`row_identity::stamp`):
+    /// a vault hit's folder generation is pending (`null` + `identityPending`),
+    /// a local-only one carries `localIdentity` instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_identity: Option<Value>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    identity_pending: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_identity: Option<Value>,
+}
+
+/// Every message a view finds, walked page by page past the index's
+/// per-query cap. The inner error is an index that could not answer. The
+/// index lock is taken per page and released before any file is read.
+fn members_of(
+    state: &DaemonState,
+    def: &ViewDef,
+    accounts: &[Account],
+    keys: &HashMap<String, Vec<String>>,
+    folder: Option<&Folder>,
+) -> Result<Result<Vec<Member>, String>, String> {
     use mailvault_core::search_index::query::MAX_LIMIT;
-    let now = now_secs();
+    let now = mailvault_core::clock::now_secs();
     let mut out = Vec::new();
     // Mail indexed mid-walk shifts later pages by a row; the same message
     // twice would land as `photo.png` and `photo (1).png`.
     let mut seen = std::collections::HashSet::new();
     for account in accounts.iter().filter(|account| def.accounts.is_empty() || def.accounts.contains(&account.account_id)) {
         let mut request = SearchRequest { limit: Some(MAX_LIMIT), ..request_for(def, account, keys, now) };
+        if let Some(folder) = folder {
+            let Some(mailbox) = folder.get(&account.account_id) else { continue };
+            request.mailboxes = Some(vec![mailbox.clone()]);
+        }
+        // The custody proof `evaluate` stamps rows with, read once per
+        // account and never under the index lock.
+        let mut custody: Option<HashMap<(String, u32), Value>> = None;
         loop {
-            let page = crate::search_index::search_page_reply(&state.search_index, &request)?
-                .map_err(|reason| format!("search index unavailable: {reason}"))?
-                .page;
+            let page = match crate::search_index::search_page_reply(&state.search_index, &request)? {
+                Ok(reply) => reply.page,
+                Err(reason) => return Ok(Err(reason.to_string())),
+            };
+            if custody.is_none() && !page.hits.is_empty() {
+                custody = Some(
+                    crate::custody::read_account_entries(state, &account.account_id)
+                    .map(crate::handlers::mail_search::custody_by_vault_uid)
+                    .unwrap_or_default(),
+                );
+            }
+            let empty = HashMap::new();
+            let custody_ref = custody.as_ref().unwrap_or(&empty);
             for hit in &page.hits {
-                let (mailbox, local_only, _) =
-                    crate::handlers::mail_search::mailbox_for_vault_dir(&hit.vault_dir, &account.known_mailboxes);
-                let mailbox = if local_only { hit.vault_dir.clone() } else { mailbox };
-                let message = (account.account_id.clone(), mailbox, hit.uid);
-                if seen.insert(message.clone()) {
-                    out.push(message);
+                let is_archived = mailvault_core::message_store::flags_in_name(&hit.filename).iter().any(|f| f == "archived");
+                let mut row = serde_json::json!({ "uid": hit.uid, "isArchived": is_archived });
+                crate::handlers::mail_search::stamp_local_row(
+                    &mut row,
+                    &account.account_id,
+                    &hit.vault_dir,
+                    &account.known_mailboxes,
+                    false,
+                    custody_ref,
+                );
+                let field = |key: &str| row.get(key).cloned();
+                let mailbox = row.get("_mailbox").and_then(Value::as_str).unwrap_or_default().to_owned();
+                if seen.insert((account.account_id.clone(), mailbox.clone(), hit.uid)) {
+                    out.push(Member {
+                        account_id: account.account_id.clone(),
+                        mailbox,
+                        uid: hit.uid,
+                        message_id: hit.message_id.clone(),
+                        source: row.get("source").and_then(Value::as_str).unwrap_or("local").to_owned(),
+                        is_archived,
+                        server_deleted: field("serverDeleted"),
+                        server_absent: field("serverAbsent"),
+                        origin: field("_origin"),
+                        local_only_folder: row.get("_localOnlyFolder").and_then(Value::as_bool) == Some(true),
+                        native_identity: field("nativeIdentity"),
+                        identity_pending: row.get("identityPending").and_then(Value::as_bool) == Some(true),
+                        local_identity: field("localIdentity"),
+                    });
                 }
             }
             if page.hits.len() < MAX_LIMIT {
@@ -334,7 +710,231 @@ fn messages_of(
             request.offset += page.hits.len();
         }
     }
-    Ok(out)
+    Ok(Ok(out))
+}
+
+/// Uids per custody lock hold in `hidden_members`.
+const HIDDEN_MEMBERS_UNIT: usize = 900;
+
+/// The views picked to hide: `default` everywhere (None is every view), an
+/// account's own pick in place of it in that account, and a folder's own pick
+/// in place of both in that folder. `[]` hides nothing where it applies.
+struct Picks {
+    default: Option<Vec<String>>,
+    by_account: HashMap<String, Vec<String>>,
+    by_mailbox: HashMap<String, HashMap<String, Vec<String>>>,
+}
+
+impl Picks {
+    fn names_anywhere(&self, view: &str) -> bool {
+        let named = |ids: &Vec<String>| ids.iter().any(|id| id == view);
+        self.default.as_ref().is_none_or(named)
+            || self.by_account.values().any(named)
+            || self.by_mailbox.values().flat_map(HashMap::values).any(named)
+    }
+
+    /// The pick that holds in this account's folders that have none of their own.
+    fn in_account(&self, view: &str, account: &str) -> bool {
+        match self.by_account.get(account) {
+            Some(ids) => ids.iter().any(|id| id == view),
+            None => self.default.as_ref().is_none_or(|ids| ids.iter().any(|id| id == view)),
+        }
+    }
+
+    /// Whether `view` can hide anything in `account` at all.
+    fn runs_for(&self, view: &str, account: &str) -> bool {
+        self.in_account(view, account)
+            || self
+                .by_mailbox
+                .get(account)
+                .is_some_and(|boxes| boxes.values().any(|ids| ids.iter().any(|id| id == view)))
+    }
+
+    fn in_mailbox(&self, view: &str, account: &str, mailbox: &str) -> bool {
+        match self.by_mailbox.get(account).and_then(|boxes| boxes.get(mailbox)) {
+            Some(ids) => ids.iter().any(|id| id == view),
+            None => self.in_account(view, account),
+        }
+    }
+}
+
+/// An optional map parameter: absent or null is empty.
+fn optional_param<T: serde::de::DeserializeOwned + Default>(params: &Value, key: &str) -> Result<T, String> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(T::default()),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|e| format!("{key}: {e}")),
+    }
+}
+
+/// `{ available, members: { account: { mailbox: { uids, unread } } } }`: the
+/// union of every view's messages, narrowed to the uids the header cache
+/// lists (what the mail list shows), with `unread` counted from the cached
+/// server flags. A mailbox the account does not know (a local-only folder)
+/// is never hidden. An index or custody store that cannot answer is
+/// `available: false` with no members, which the app reads as "hide nothing";
+/// an empty `members` with `available: true` is a real "nothing to hide".
+///
+/// Each (view, account, mailbox) counts only where `picks` names the view.
+fn hidden_members(
+    state: &DaemonState,
+    all: &[View],
+    accounts: &[Account],
+    keys: &HashMap<String, HashMap<String, Vec<String>>>,
+    picks: &Picks,
+) -> Result<Value, String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let unavailable = || serde_json::json!({ "available": false, "members": {} });
+    let now = mailvault_core::clock::now_secs();
+    let mut found: BTreeMap<String, BTreeMap<String, BTreeSet<u32>>> = BTreeMap::new();
+    let empty = HashMap::new();
+    for view in all {
+        let per_view = keys.get(&view.id).unwrap_or(&empty);
+        // A view no pick names for an account is not run there at all.
+        let picked: Vec<Account> =
+            accounts.iter().filter(|account| picks.runs_for(&view.id, &account.account_id)).cloned().collect();
+        // Keys only, uncapped, one index lock hold per group of accounts the
+        // view filters alike (`view_eval::batches`): no row JSON, no snippet,
+        // no page walk, and no whole-index probe repeated per account.
+        for (request, group) in mailvault_core::view_eval::batches(&view.def, &picked, per_view, now) {
+            let hits = match crate::search_index::member_keys(&state.search_index, &request)? {
+                Ok(hits) => hits,
+                Err(_) => return Ok(unavailable()),
+            };
+            for (account_id, vault_dir, uid) in hits {
+                let Some(account) = group.iter().find(|account| account.account_id == account_id) else { continue };
+                let (mailbox, local_only, _) =
+                    crate::handlers::mail_search::mailbox_for_vault_dir(&vault_dir, &account.known_mailboxes);
+                // A local-only (or ambiguous) folder is not on the list it
+                // would be hidden from.
+                if local_only {
+                    continue;
+                }
+                if !picks.in_mailbox(&view.id, &account.account_id, &mailbox) {
+                    continue;
+                }
+                found.entry(account.account_id.clone()).or_default().entry(mailbox).or_default().insert(uid);
+            }
+        }
+    }
+    let mut members = serde_json::Map::new();
+    for (account_id, mailboxes) in found {
+        let mut per_account = serde_json::Map::new();
+        for (mailbox, uids) in mailboxes {
+            let wanted: Vec<u32> = uids.into_iter().collect();
+            let mut kept: Vec<u32> = Vec::with_capacity(wanted.len());
+            let mut unread = 0u64;
+            // One custody lock hold per unit, released between units: a
+            // foreground header read waits on this lock, and a broad view
+            // over a large folder is tens of thousands of rows. Only each
+            // row's uid and flags are read, never the whole header.
+            for unit in wanted.chunks(HIDDEN_MEMBERS_UNIT) {
+                let listed = match crate::custody::with_conn(state, |conn| {
+                    mailvault_core::custody::cache::flags_by_uids(conn, &account_id, &mailbox, unit)
+                }) {
+                    Ok(listed) => listed,
+                    // No cache to check against is unknown membership, not none.
+                    Err(e) => {
+                        tracing::warn!("[views] hidden_members: header cache unreadable for {account_id}: {e}");
+                        return Ok(unavailable());
+                    }
+                };
+                for (uid, flags) in &listed {
+                    kept.push(*uid);
+                    if !flags.iter().any(|flag| flag.eq_ignore_ascii_case("\\Seen")) {
+                        unread += 1;
+                    }
+                }
+            }
+            if kept.is_empty() {
+                continue;
+            }
+            kept.sort_unstable();
+            per_account.insert(mailbox, serde_json::json!({ "uids": kept, "unread": unread }));
+        }
+        if !per_account.is_empty() {
+            members.insert(account_id, Value::Object(per_account));
+        }
+    }
+    Ok(serde_json::json!({ "available": true, "members": members }))
+}
+
+/// `{ available, members: { view: { account: { mailbox: [uid] } } } }`: each
+/// view's own members, narrowed to the uids the header cache lists, as
+/// `hidden_members` narrows its union. A view with nothing listed is left out.
+/// An index or custody store that cannot answer is `available: false`.
+fn picker_members(
+    state: &DaemonState,
+    all: &[View],
+    accounts: &[Account],
+    keys: &HashMap<String, HashMap<String, Vec<String>>>,
+) -> Result<Value, String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let unavailable = || serde_json::json!({ "available": false, "members": {} });
+    let now = mailvault_core::clock::now_secs();
+    let empty = HashMap::new();
+    // account -> mailbox -> view -> uids
+    let mut found: BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeSet<u32>>>> = BTreeMap::new();
+    for view in all {
+        let per_view = keys.get(&view.id).unwrap_or(&empty);
+        // One probe per group of accounts the view filters alike, as above.
+        for (request, group) in mailvault_core::view_eval::batches(&view.def, accounts, per_view, now) {
+            let hits = match crate::search_index::member_keys(&state.search_index, &request)? {
+                Ok(hits) => hits,
+                Err(_) => return Ok(unavailable()),
+            };
+            for (account_id, vault_dir, uid) in hits {
+                let Some(account) = group.iter().find(|account| account.account_id == account_id) else { continue };
+                let (mailbox, local_only, _) =
+                    crate::handlers::mail_search::mailbox_for_vault_dir(&vault_dir, &account.known_mailboxes);
+                if local_only {
+                    continue;
+                }
+                found
+                    .entry(account.account_id.clone())
+                    .or_default()
+                    .entry(mailbox)
+                    .or_default()
+                    .entry(view.id.clone())
+                    .or_default()
+                    .insert(uid);
+            }
+        }
+    }
+    let mut members: BTreeMap<String, serde_json::Map<String, Value>> = BTreeMap::new();
+    for (account_id, mailboxes) in found {
+        for (mailbox, per_view) in mailboxes {
+            // One cache read per folder, over every view's uids at once.
+            let wanted: Vec<u32> = per_view.values().flatten().copied().collect::<BTreeSet<u32>>().into_iter().collect();
+            let mut listed: BTreeSet<u32> = BTreeSet::new();
+            for unit in wanted.chunks(HIDDEN_MEMBERS_UNIT) {
+                match crate::custody::with_conn(state, |conn| {
+                    mailvault_core::custody::cache::flags_by_uids(conn, &account_id, &mailbox, unit)
+                }) {
+                    Ok(rows) => listed.extend(rows.iter().map(|(uid, _)| *uid)),
+                    Err(e) => {
+                        tracing::warn!("[views] picker_members: header cache unreadable for {account_id}: {e}");
+                        return Ok(unavailable());
+                    }
+                }
+            }
+            for (view_id, uids) in per_view {
+                let kept: Vec<u32> = uids.into_iter().filter(|uid| listed.contains(uid)).collect();
+                if kept.is_empty() {
+                    continue;
+                }
+                let per_account = members.entry(view_id).or_default();
+                let boxes = per_account
+                    .entry(account_id.clone())
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Value::Object(boxes) = boxes {
+                    boxes.insert(mailbox.clone(), serde_json::json!(kept));
+                }
+            }
+        }
+    }
+    let members: serde_json::Map<String, Value> =
+        members.into_iter().map(|(view, accounts)| (view, Value::Object(accounts))).collect();
+    Ok(serde_json::json!({ "available": true, "members": members }))
 }
 
 /// The flags of a row that holds no vault file come from the server, not from
@@ -374,8 +974,8 @@ fn overlay_server_flags(state: &DaemonState, account_id: &str, rows: &mut [Value
                 .and_then(Value::as_array)
                 .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default();
-            let name = mailvault_core::vault_files::build_maildir_filename(uid, &mailvault_core::vault_flags::merge_flags(&[], &imap));
-            server.insert((mailbox.clone(), uid), mailvault_core::vault_eml::parse_flags_from_filename(&name));
+            let name = mailvault_core::message_store::entry_name(uid, &mailvault_core::vault_flags::merge_flags(&[], &imap));
+            server.insert((mailbox.clone(), uid), mailvault_core::message_store::flags_in_name(&name));
         }
     }
     for row in rows.iter_mut() {
@@ -389,56 +989,159 @@ fn overlay_server_flags(state: &DaemonState, account_id: &str, rows: &mut [Value
     }
 }
 
+/// One folder of a view: each account's own path for it.
+type Folder = std::collections::BTreeMap<String, String>;
+
+fn folder_param(params: &Value) -> Result<Option<Folder>, String> {
+    match params.get("folder") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone()).map(Some).map_err(|e| format!("folder: {e}")),
+    }
+}
+
+/// The view's requests (`view_eval::batches`): accounts the view filters
+/// alike are one statement, and no account named is every account. Narrowed
+/// to `folder`, each account reads only its own path for it (accounts that
+/// share a path still share a statement), and an account it names nothing on
+/// is left out. The view's own exclusions stay.
+fn view_batches<'a>(
+    def: &ViewDef,
+    accounts: &'a [Account],
+    keys: &HashMap<String, Vec<String>>,
+    now: i64,
+    folder: Option<&Folder>,
+) -> Vec<(SearchRequest, Vec<&'a Account>)> {
+    let Some(folder) = folder else { return mailvault_core::view_eval::batches(def, accounts, keys, now) };
+    let mut paths: Vec<&String> = folder.values().collect();
+    paths.sort();
+    paths.dedup();
+    let mut out = Vec::new();
+    for path in paths {
+        let on_path: Vec<Account> =
+            accounts.iter().filter(|account| folder.get(&account.account_id) == Some(path)).cloned().collect();
+        let narrowed = ViewDef { mailboxes: vec![path.clone()], ..def.clone() };
+        for (request, group) in mailvault_core::view_eval::batches(&narrowed, &on_path, keys, now) {
+            let ids: Vec<&str> = group.iter().map(|account| account.account_id.as_str()).collect();
+            out.push((request, accounts.iter().filter(|account| ids.contains(&account.account_id.as_str())).collect()));
+        }
+    }
+    out
+}
+
+/// Where a folder sits in the list under a view, and the key it goes by on
+/// every account: its IMAP role, else its own path.
+const ROLES: [(&str, &str); 5] = [("\\Sent", "sent"), ("\\Drafts", "drafts"), ("\\Archive", "archive"), ("\\Junk", "junk"), ("\\Trash", "trash")];
+const ROLE_ORDER: [&str; 6] = ["inbox", "sent", "drafts", "archive", "junk", "trash"];
+
+fn role_of(path: &str, account: &Account) -> Option<&'static str> {
+    if path.eq_ignore_ascii_case("INBOX") {
+        return Some("inbox");
+    }
+    ROLES.iter().find(|(use_, _)| account.special_use.get(*use_).is_some_and(|p| p == path)).map(|(_, role)| *role)
+}
+
+/// `views.folders`: what the view finds per folder, grouped across accounts
+/// by role (Sent is Sent whatever each account calls it), else by path.
+fn folders(
+    state: &DaemonState,
+    def: &ViewDef,
+    accounts: &[Account],
+    keys: &HashMap<String, Vec<String>>,
+) -> Result<Value, String> {
+    let now = mailvault_core::clock::now_secs();
+    // key -> (role, (first account's position, its path), count, targets)
+    let mut groups: HashMap<String, (Option<&'static str>, (usize, String), u64, Folder)> = HashMap::new();
+    for (request, _) in mailvault_core::view_eval::batches(def, accounts, keys, now) {
+        let counted = match crate::search_index::folder_counts(&state.search_index, &request)? {
+            Err(reason) => return Ok(serde_json::json!({ "available": false, "reason": reason, "folders": [] })),
+            Ok(counted) => counted,
+        };
+        for (account_id, vault_dir, count) in counted {
+            let Some((position, account)) = accounts.iter().enumerate().find(|(_, a)| a.account_id == account_id) else { continue };
+            let (mailbox, local_only, ambiguous) =
+                crate::handlers::mail_search::mailbox_for_vault_dir(&vault_dir, &account.known_mailboxes);
+            let path = if local_only { vault_dir.clone() } else { mailbox };
+            // A local folder or a name two folders share is never guessed a role.
+            let role = if local_only || ambiguous { None } else { role_of(&path, account) };
+            let key = role.map_or_else(|| format!("box:{path}"), str::to_owned);
+            let entry = groups.entry(key).or_insert_with(|| (role, (position, path.clone()), 0, Folder::new()));
+            if position < entry.1 .0 {
+                entry.1 = (position, path.clone());
+            }
+            entry.2 += count;
+            entry.3.insert(account_id, path);
+        }
+    }
+    let mut list: Vec<(String, (Option<&'static str>, (usize, String), u64, Folder))> =
+        groups.into_iter().filter(|(_, group)| group.2 > 0).collect();
+    let rank = |role: Option<&str>| role.and_then(|r| ROLE_ORDER.iter().position(|o| *o == r)).unwrap_or(ROLE_ORDER.len());
+    list.sort_by(|(_, a), (_, b)| rank(a.0).cmp(&rank(b.0)).then_with(|| a.1 .1.to_lowercase().cmp(&b.1 .1.to_lowercase())));
+    let folders: Vec<Value> = list
+        .into_iter()
+        .map(|(key, (role, (_, name), count, targets))| {
+            let mut folder = serde_json::json!({ "key": key, "name": name, "count": count, "targets": targets });
+            if let Some(role) = role {
+                folder["role"] = role.into();
+            }
+            folder
+        })
+        .collect();
+    Ok(serde_json::json!({ "available": true, "folders": folders }))
+}
+
 fn evaluate(
     state: &DaemonState,
     def: &ViewDef,
     accounts: &[Account],
     keys: &HashMap<String, Vec<String>>,
     limit: usize,
+    folder: Option<&Folder>,
 ) -> Result<Value, String> {
-    let now = now_secs();
+    let now = mailvault_core::clock::now_secs();
+    let batches = view_batches(def, accounts, keys, now, folder);
     let mut rows: Vec<Value> = Vec::new();
     let mut total = 0u64;
-    // No account named is every account: a view made before a second account
-    // was added must not empty itself when one arrives.
-    let in_scope = accounts.iter().filter(|account| def.accounts.is_empty() || def.accounts.contains(&account.account_id));
-    for account in in_scope {
-        let request = request_for(def, account, keys, now);
-        match crate::search_index::search_page_reply(&state.search_index, &request)? {
+    for (mut request, group) in batches {
+        // `views.counts` wants the totals and nothing else: no page, no row
+        // JSON per view per account only to throw it away.
+        request.limit = Some(limit);
+        let page = match crate::search_index::search_page(&state.search_index, &request)? {
             // An index that cannot answer says so. An empty list would read as
             // "nothing matches this view", which is a different statement.
             Err(reason) => return Ok(serde_json::json!({ "available": false, "reason": reason, "rows": [] })),
-            Ok(result) => {
-                total += result.page.total;
-                // `views.counts` wants the totals and nothing else. Assembling
-                // every row's JSON per view per account, on the sidebar path,
-                // only to throw it away is the 50k cliff.
-                if limit == 0 {
-                    continue;
-                }
-                let mut page = crate::search_index::assemble_rows(&result.page);
-                // The same custody proof search reads: an archived copy the
-                // server no longer holds is "local only" here too, not a row
-                // that still offers to delete itself from the server.
-                let custody = crate::custody::with_conn(state, |conn| {
-                    mailvault_core::custody::entries::entries_for_account(conn, &account.account_id)
-                })
-                .map(crate::handlers::mail_search::custody_by_vault_uid)
-                .unwrap_or_default();
-                for row in &mut page {
-                    let vault_dir = row.get("vaultDir").and_then(Value::as_str).unwrap_or("").to_owned();
-                    crate::handlers::mail_search::stamp_local_row(
-                        row,
-                        &account.account_id,
-                        &vault_dir,
-                        &account.known_mailboxes,
-                        false,
-                        &custody,
-                    );
-                }
-                overlay_server_flags(state, &account.account_id, &mut page);
-                rows.append(&mut page);
+            Ok(page) => page,
+        };
+        total += page.total;
+        for account in group {
+            let hits: Vec<_> = page.hits.iter().filter(|hit| hit.account_id == account.account_id).cloned().collect();
+            // The custody read below walks every entry the account holds.
+            if hits.is_empty() {
+                continue;
             }
+            let mut page = crate::search_index::assemble_rows(&mailvault_core::search_index::query::SearchPage {
+                hits,
+                total: 0,
+                needles: page.needles.clone(),
+            });
+            // The same custody proof search reads: an archived copy the
+            // server no longer holds is "local only" here too, not a row
+            // that still offers to delete itself from the server.
+            let custody = crate::custody::read_account_entries(state, &account.account_id)
+            .map(crate::handlers::mail_search::custody_by_vault_uid)
+            .unwrap_or_default();
+            for row in &mut page {
+                let vault_dir = row.get("vaultDir").and_then(Value::as_str).unwrap_or("").to_owned();
+                crate::handlers::mail_search::stamp_local_row(
+                    row,
+                    &account.account_id,
+                    &vault_dir,
+                    &account.known_mailboxes,
+                    false,
+                    &custody,
+                );
+            }
+            overlay_server_flags(state, &account.account_id, &mut page);
+            rows.append(&mut page);
         }
     }
     // Newest first across every account, the way the list already reads.
@@ -451,6 +1154,47 @@ fn evaluate(
     Ok(serde_json::json!({ "available": true, "rows": rows, "total": total }))
 }
 
+/// `views.senders`: the senders of what the view finds with its sender rules
+/// off, merged across accounts. `own` is an address any account in scope owns.
+fn senders(
+    state: &DaemonState,
+    def: &ViewDef,
+    accounts: &[Account],
+    keys: &HashMap<String, Vec<String>>,
+    limit: usize,
+) -> Result<Value, String> {
+    let now = mailvault_core::clock::now_secs();
+    let open = ViewDef { senders: Vec::new(), exclude_senders: Vec::new(), ..def.clone() };
+    let batches = mailvault_core::view_eval::batches(&open, accounts, keys, now);
+    let mut merged: std::collections::BTreeMap<String, (String, u64)> = std::collections::BTreeMap::new();
+    let mut own: Vec<String> = Vec::new();
+    for (request, group) in batches {
+        own.extend(group.iter().flat_map(|account| own_addresses(account)));
+        let counted = match crate::search_index::sender_counts(&state.search_index, &request, limit)? {
+            Err(reason) => return Ok(serde_json::json!({ "available": false, "reason": reason, "senders": [] })),
+            Ok(counted) => counted,
+        };
+        for sender in counted {
+            let entry = merged.entry(sender.address).or_default();
+            if entry.0.is_empty() {
+                entry.0 = sender.name;
+            }
+            entry.1 += sender.count;
+        }
+    }
+    let mut ranked: Vec<(String, String, u64)> = merged.into_iter().map(|(address, (name, count))| (address, name, count)).collect();
+    ranked.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    ranked.truncate(limit);
+    let senders: Vec<Value> = ranked
+        .into_iter()
+        .map(|(address, name, count)| {
+            let mine = own.contains(&address);
+            serde_json::json!({ "address": address, "name": name, "count": count, "own": mine })
+        })
+        .collect();
+    Ok(serde_json::json!({ "available": true, "senders": senders }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,7 +1204,9 @@ mod tests {
     fn st() -> Arc<DaemonState> {
         let dir = std::env::temp_dir().join(format!("mv-views-handler-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        DaemonState::for_test(dir.clone(), dir, true)
+        let state = DaemonState::for_test(dir.clone(), dir, true);
+        state.seed_accounts_for_test(&["a"]);
+        state
     }
 
     async fn call(s: &Arc<DaemonState>, method: &str, params: Value) -> Value {
@@ -483,7 +1229,7 @@ mod tests {
                 subject.to_lowercase(),
                 attachments,
                 row.to_string(),
-                mailvault_core::search_index::reconcile::flags_of(filename),
+                mailvault_core::message_store::flag_letters(&mailvault_core::message_store::flags_in_name(filename)),
             ],
         )
         .unwrap();
@@ -676,8 +1422,160 @@ mod tests {
         assert_eq!(row["source"], "local-only");
     }
 
+    /// A view over every account ran one index statement per account, each
+    /// re-running the same whole-index FTS match: ~0.18s an account on a real
+    /// 19-account vault, under the one index lock, for the sidebar's badges as
+    /// much as for the click. Accounts the view filters the same way are one
+    /// statement; only an account whose filters differ gets its own.
+    #[tokio::test]
+    async fn a_view_over_accounts_it_filters_alike_asks_the_index_once() {
+        let s = st();
+        {
+            let conn = index_db::open(&s.data_dir).unwrap();
+            let p = mailvault_core::maildir::INFO_PREFIX;
+            seed(&conn, 1, &format!("1{p}S.eml"), "Lease one", true, "<one@x.test>");
+            seed(&conn, 2, &format!("2{p}S.eml"), "Lease two", true, "<two@x.test>");
+            seed(&conn, 3, &format!("3{p}S.eml"), "Other", false, "<three@x.test>");
+            conn.execute("UPDATE messages SET account_id = 'b', date_utc = date_utc + 60 WHERE uid = 2", []).unwrap();
+            // The merge across accounts sorts by the row's own date.
+            conn.execute(
+                "UPDATE messages SET row_json = json_set(row_json, '$.date',
+                   CASE uid WHEN 2 THEN 'Tue, 08 Sep 2026 10:01:00 +0000' ELSE 'Tue, 08 Sep 2026 10:00:00 +0000' END)",
+                [],
+            )
+            .unwrap();
+            index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+            *lock(&s.search_index.db) = Some(conn);
+        }
+        let three = json!([
+            { "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX"] },
+            { "accountId": "b", "address": "you@x.test", "knownMailboxes": ["INBOX"] },
+            { "accountId": "c", "address": "them@x.test", "knownMailboxes": ["INBOX"] }
+        ]);
+        let out = call(&s, "views.evaluate", json!({ "def": { "hasAttachments": true }, "accounts": three })).await;
+        assert_eq!(s.search_index.search_scopes.lock().unwrap().len(), 1, "one statement for three accounts");
+        let rows: Vec<(String, u64)> = out["rows"].as_array().unwrap().iter()
+            .map(|r| (r["_accountId"].as_str().unwrap().to_owned(), r["uid"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(rows, vec![("b".to_owned(), 2), ("a".to_owned(), 1)], "newest first, each row its own account");
+        assert_eq!(out["total"], 2);
+
+        // "Addressed to me" names each account's own address: no longer alike.
+        s.search_index.search_scopes.lock().unwrap().clear();
+        call(&s, "views.evaluate", json!({ "def": { "toMe": true }, "accounts": three })).await;
+        assert_eq!(s.search_index.search_scopes.lock().unwrap().len(), 3);
+
+        // The badges: one statement per view, and the same total the click shows.
+        s.search_index.search_scopes.lock().unwrap().clear();
+        let total = evaluate_def(&s, &ViewDef { has_attachments: true, ..Default::default() }, &three);
+        assert_eq!(total, 2);
+        assert_eq!(s.search_index.search_scopes.lock().unwrap().len(), 1);
+    }
+
+    fn evaluate_def(s: &Arc<DaemonState>, def: &ViewDef, accounts: &Value) -> u64 {
+        let accounts: Vec<Account> = serde_json::from_value(accounts.clone()).unwrap();
+        super::evaluate(s, def, &accounts, &HashMap::new(), 0, None).unwrap()["total"].as_u64().unwrap()
+    }
+
     async fn evaluate(s: &Arc<DaemonState>, def: Value) -> Value {
         call(s, "views.evaluate", json!({ "def": def, "accounts": accounts() })).await
+    }
+
+    /// One indexed message from `from`, in the mailbox `a`/INBOX.
+    fn seed_from(conn: &rusqlite::Connection, uid: u32, from: &str, name: &str, subject: &str, message_id: &str) {
+        let row = json!({ "uid": uid, "subject": subject, "messageId": message_id, "from": {"address": from, "name": name} });
+        conn.execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
+               from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags)
+             VALUES ('a','INBOX',?1,?2,0,0,?3,1788825600,?4,?5,?6,?4,0,1,?7,'')",
+            rusqlite::params![
+                uid,
+                format!("{uid}{}.eml", mailvault_core::maildir::INFO_PREFIX),
+                message_id,
+                from,
+                name.to_lowercase(),
+                subject.to_lowercase(),
+                row.to_string(),
+            ],
+        )
+        .unwrap();
+    }
+
+    /// The landlord's inbox: the utility's bills, the same word in a mail the
+    /// landlord sent a tenant, and a newsletter that only mentions it.
+    fn bills_index(s: &Arc<DaemonState>) {
+        let conn = index_db::open(&s.data_dir).unwrap();
+        seed_from(&conn, 1, "bills@servico.lt", "Servico, UAB", "Saskaita Nr 1 komunaliniai", "<bill1@servico.lt>");
+        seed_from(&conn, 2, "bills@servico.lt", "Servico, UAB", "Saskaita Nr 2 komunaliniai", "<bill2@servico.lt>");
+        seed_from(&conn, 3, "me@x.test", "Me", "Komunaliniai", "<mine@x.test>");
+        seed_from(&conn, 4, "news@shop.test", "Shop", "Komunaliniai discounts", "<news@shop.test>");
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+    }
+
+    fn uids_of(out: &Value) -> Vec<u64> {
+        let mut uids: Vec<u64> = out["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+        uids.sort();
+        uids
+    }
+
+    #[tokio::test]
+    async fn a_view_that_names_its_senders_shows_nothing_else() {
+        let s = st();
+        bills_index(&s);
+        let all = evaluate(&s, json!({})).await;
+        assert_eq!(uids_of(&all), vec![1, 2, 3, 4], "no sender rule finds the mail sent to a tenant too");
+        let only = evaluate(&s, json!({ "senders": ["servico.lt"] })).await;
+        assert_eq!(uids_of(&only), vec![1, 2]);
+        let none = evaluate(&s, json!({ "senders": ["ervico.lt"] })).await;
+        assert_eq!(uids_of(&none), Vec::<u64>::new(), "a piece of a domain names nobody");
+    }
+
+    #[tokio::test]
+    async fn a_blocked_sender_and_a_blocked_message_leave_the_view() {
+        let s = st();
+        bills_index(&s);
+        let blocked = evaluate(&s, json!({ "excludeSenders": ["shop.test", "me@x.test"] })).await;
+        assert_eq!(uids_of(&blocked), vec![1, 2]);
+        let one = evaluate(&s, json!({ "senders": ["servico.lt"], "excludeMessages": ["bill2@servico.lt"] })).await;
+        assert_eq!(uids_of(&one), vec![1], "one bill is kept out, its sender stays");
+    }
+
+    #[tokio::test]
+    async fn mail_to_a_blocked_receiver_leaves_the_view() {
+        let s = st();
+        bills_index(&s);
+        lock(&s.search_index.db)
+            .as_ref()
+            .unwrap()
+            .execute("UPDATE messages SET to_lc = 'tenant <tenant@x.test>' WHERE uid = 3", [])
+            .unwrap();
+        let out = evaluate(&s, json!({ "excludeRecipients": ["tenant@x.test"] })).await;
+        assert_eq!(uids_of(&out), vec![1, 2, 4]);
+        assert_eq!(out["total"], 3, "the count leaves it out too");
+    }
+
+    #[tokio::test]
+    async fn a_views_senders_are_who_would_fill_it_most_first_and_mine_are_marked() {
+        let s = st();
+        bills_index(&s);
+        let out = call(&s, "views.senders", json!({ "def": {}, "accounts": accounts() })).await;
+        assert_eq!(out["available"], true);
+        let senders = out["senders"].as_array().unwrap();
+        assert_eq!(senders[0], json!({ "address": "bills@servico.lt", "name": "Servico, UAB", "count": 2, "own": false }));
+        let mine = senders.iter().find(|s| s["address"] == "me@x.test").unwrap();
+        assert_eq!(mine["own"], true, "the account's own address is flagged");
+        // The sender rules themselves are what is being chosen: they do not
+        // hide the senders they would block.
+        let ruled = call(&s, "views.senders", json!({ "def": { "senders": ["servico.lt"] }, "accounts": accounts() })).await;
+        assert_eq!(ruled["senders"].as_array().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_senders_say_unavailable_while_the_index_is_closed() {
+        let s = st();
+        let out = call(&s, "views.senders", json!({ "def": {}, "accounts": accounts() })).await;
+        assert_eq!(out["available"], false);
     }
 
     #[tokio::test]
@@ -694,7 +1592,7 @@ mod tests {
     #[tokio::test]
     async fn the_routes_are_reachable_through_the_servers_dispatch() {
         let s = st();
-        let resp = crate::server::handle_request_for_test(&s, "views.list", json!({})).await;
+        let resp = crate::test_support::handle_request_for_test(&s, "views.list", json!({})).await;
         assert!(resp.result.is_some(), "views.list is not routed: {:?}", resp.error);
     }
 
@@ -960,6 +1858,699 @@ mod tests {
         assert_eq!(other, json!([]), "another account's terms are not offered");
     }
 
+    /// Every saved view's members, unioned per account and mailbox, narrowed
+    /// to what the header cache still lists, with the unread count taken from
+    /// the cached (server) flags.
+    #[tokio::test]
+    async fn hidden_members_unions_every_view_and_keeps_only_cached_uids() {
+        let s = st();
+        index(&s); // uids 1 (starred, Seen), 2 (attachments, Seen), 3 (unread)
+        crate::custody::with_conn(&s, |conn| {
+            let h = |uid: u32, flags: Value| json!({ "uid": uid, "flags": flags, "date": "Mon, 07 Sep 2026 10:00:00 +0000" });
+            mailvault_core::custody::cache::save_headers(
+                conn, "a", "INBOX",
+                &json!({ "emails": [h(1, json!(["\\Seen", "\\Flagged"])), h(2, json!(["\\Seen"])), h(3, json!([]))] }).to_string(),
+            )
+        })
+        .unwrap();
+        // Seed the starters first, then drop them, so only v1 and v2 count:
+        // a first `ensure_starters` after the deletes would bring them back.
+        call(&s, "views.list", json!({})).await;
+        for id in ["builtin-needs-reply", "builtin-starred", "builtin-attachments"] {
+            call(&s, "views.delete", json!({ "id": id })).await;
+        }
+        call(&s, "views.save", json!({ "view": { "id": "v1", "name": "S", "icon": "star", "position": 0, "builtin": null, "def": { "starred": true } } })).await;
+        call(&s, "views.save", json!({ "view": { "id": "v2", "name": "U", "icon": "mail", "position": 1, "builtin": null, "def": { "unread": true } } })).await;
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(out["available"], true, "{out}");
+        let mut uids: Vec<u64> =
+            out["members"]["a"]["INBOX"]["uids"].as_array().unwrap().iter().map(|u| u.as_u64().unwrap()).collect();
+        uids.sort();
+        assert_eq!(uids, vec![1, 3], "uid 2 is in no view: {out}");
+        assert_eq!(out["members"]["a"]["INBOX"]["unread"], 1, "{out}");
+
+        // `viewIds` narrows the union to the views the person picked; an
+        // empty pick hides nothing.
+        let only_v1 = call(&s, "views.hidden_members", json!({ "accounts": accounts(), "viewIds": ["v1"] })).await;
+        assert_eq!(only_v1["members"]["a"]["INBOX"]["uids"], json!([1]), "{only_v1}");
+        let none = call(&s, "views.hidden_members", json!({ "accounts": accounts(), "viewIds": [] })).await;
+        assert_eq!(none["available"], true, "{none}");
+        assert_eq!(none["members"], json!({}), "{none}");
+    }
+
+    /// INBOX: uids 1 (starred, read), 2 (read), 3 (unread); Work: uid 4
+    /// (starred, read); all cached. Views v1 (starred) and v2 (unread) only.
+    async fn two_folders(s: &Arc<DaemonState>) -> Value {
+        index(s); // INBOX: uids 1 (starred, Seen), 2 (Seen), 3 (unread)
+        let conn_guard = lock(&s.search_index.db);
+        let conn = conn_guard.as_ref().unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        // Work: uid 4, starred and read.
+        conn.execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
+               from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags)
+             VALUES ('a','Work',4,?1,0,0,'<four@x.test>',1788825600,'ann@x.test','ann','work four','me@x.test',0,1,?2,?3)",
+            rusqlite::params![
+                format!("4{p}FS.eml"),
+                json!({ "uid": 4, "subject": "Work four", "messageId": "<four@x.test>", "from": {"address": "ann@x.test"} }).to_string(),
+                mailvault_core::message_store::flag_letters(&mailvault_core::message_store::flags_in_name(&format!("4{p}FS.eml"))),
+            ],
+        )
+        .unwrap();
+        drop(conn_guard);
+        crate::custody::with_conn(s, |conn| {
+            let h = |uid: u32, flags: Value| json!({ "uid": uid, "flags": flags, "date": "Mon, 07 Sep 2026 10:00:00 +0000" });
+            mailvault_core::custody::cache::save_headers(
+                conn, "a", "INBOX",
+                &json!({ "emails": [h(1, json!(["\\Seen", "\\Flagged"])), h(2, json!(["\\Seen"])), h(3, json!([]))] }).to_string(),
+            )?;
+            mailvault_core::custody::cache::save_headers(
+                conn, "a", "Work",
+                &json!({ "emails": [h(4, json!(["\\Seen", "\\Flagged"]))] }).to_string(),
+            )
+        })
+        .unwrap();
+        call(s, "views.list", json!({})).await;
+        for id in ["builtin-needs-reply", "builtin-starred", "builtin-attachments"] {
+            call(s, "views.delete", json!({ "id": id })).await;
+        }
+        call(s, "views.save", json!({ "view": { "id": "v1", "name": "S", "icon": "star", "position": 0, "builtin": null, "def": { "starred": true } } })).await;
+        call(s, "views.save", json!({ "view": { "id": "v2", "name": "U", "icon": "mail", "position": 1, "builtin": null, "def": { "unread": true } } })).await;
+        json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Work"] }])
+    }
+
+    /// A folder can keep its own pick of views. `viewIdsByMailbox` names it per
+    /// account and mailbox; a folder it does not name follows `viewIds`, and
+    /// an empty pick there hides nothing in that folder alone.
+    #[tokio::test]
+    async fn hidden_members_follows_each_folders_own_pick() {
+        let s = st();
+        let accounts = two_folders(&s).await;
+        let uids = |out: &Value, mailbox: &str| out["members"]["a"][mailbox]["uids"].clone();
+
+        // INBOX follows the default (unread), Work picked starred for itself.
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": ["v2"], "viewIdsByMailbox": { "a": { "Work": ["v1"] } } })).await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(uids(&out, "INBOX"), json!([3]), "{out}");
+        assert_eq!(uids(&out, "Work"), json!([4]), "{out}");
+
+        // An empty pick for INBOX hides nothing there, Work keeps the default.
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": ["v1", "v2"], "viewIdsByMailbox": { "a": { "INBOX": [] } } })).await;
+        assert!(out["members"]["a"].get("INBOX").is_none(), "{out}");
+        assert_eq!(uids(&out, "Work"), json!([4]), "{out}");
+
+        // A view only one folder picked still runs, for that folder alone.
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": [], "viewIdsByMailbox": { "a": { "Work": ["v1"] } } })).await;
+        assert!(out["members"]["a"].get("INBOX").is_none(), "{out}");
+        assert_eq!(uids(&out, "Work"), json!([4]), "{out}");
+
+        // Another account's folder pick does not leak into this one.
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": ["v1"], "viewIdsByMailbox": { "b": { "INBOX": [] } } })).await;
+        assert_eq!(uids(&out, "INBOX"), json!([1]), "{out}");
+    }
+
+    /// An account's own pick replaces the all-folders pick in every folder
+    /// of that account; a folder's own pick still wins over it.
+    #[tokio::test]
+    async fn hidden_members_follows_an_accounts_own_pick_under_a_folders() {
+        let s = st();
+        let accounts = two_folders(&s).await;
+        let uids = |out: &Value, mailbox: &str| out["members"]["a"][mailbox]["uids"].clone();
+
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": ["v2"], "viewIdsByAccount": { "a": ["v1"] } })).await;
+        assert_eq!(uids(&out, "INBOX"), json!([1]), "{out}");
+        assert_eq!(uids(&out, "Work"), json!([4]), "{out}");
+
+        // A view only the account picked still runs, under an empty default.
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": [], "viewIdsByAccount": { "a": ["v1"] } })).await;
+        assert_eq!(uids(&out, "INBOX"), json!([1]), "{out}");
+
+        // The folder's own pick beats the account's.
+        let out = call(&s, "views.hidden_members", json!({
+            "accounts": accounts, "viewIds": [], "viewIdsByAccount": { "a": ["v1"] },
+            "viewIdsByMailbox": { "a": { "Work": [], "INBOX": ["v2"] } },
+        })).await;
+        assert_eq!(uids(&out, "INBOX"), json!([3]), "{out}");
+        assert!(out["members"]["a"].get("Work").is_none(), "{out}");
+
+        // Another account's pick does not reach this one.
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts, "viewIds": ["v2"], "viewIdsByAccount": { "b": [] } })).await;
+        assert_eq!(uids(&out, "INBOX"), json!([3]), "{out}");
+    }
+
+    /// The hide picker's numbers: every view's own members, per account and
+    /// mailbox, narrowed to what the header cache lists. A view that holds
+    /// nothing listed is left out.
+    #[tokio::test]
+    async fn picker_members_lists_each_views_mail_per_folder() {
+        let s = st();
+        let accounts = two_folders(&s).await;
+        call(&s, "views.save", json!({ "view": { "id": "v3", "name": "None", "icon": "mail", "position": 2, "builtin": null, "def": { "query": "nothing-matches-this" } } })).await;
+        let out = call(&s, "views.picker_members", json!({ "accounts": accounts })).await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(out["members"]["v1"], json!({ "a": { "INBOX": [1], "Work": [4] } }), "{out}");
+        assert_eq!(out["members"]["v2"], json!({ "a": { "INBOX": [3] } }), "{out}");
+        assert!(out["members"].get("v3").is_none(), "{out}");
+    }
+
+    /// The app sends an account's folders only once it has shown them (its
+    /// folder cache holds eight). An account it sends none for still has its
+    /// mail counted and hidden, by the daemon's own cached folder list.
+    #[tokio::test]
+    async fn picker_and_hide_name_folders_from_the_cached_list_when_the_app_sends_none() {
+        let s = st();
+        two_folders(&s).await;
+        crate::custody::with_conn(&s, |conn| {
+            mailvault_core::custody::cache::save_mailboxes(
+                conn, "a",
+                &json!({ "mailboxes": [{ "path": "INBOX", "specialUse": "\\Inbox" }, { "path": "Work" }] }).to_string(),
+            )
+        })
+        .unwrap();
+        let bare = json!([{ "accountId": "a", "address": "me@x.test" }]);
+        let out = call(&s, "views.picker_members", json!({ "accounts": bare })).await;
+        assert_eq!(out["members"]["v1"], json!({ "a": { "INBOX": [1], "Work": [4] } }), "{out}");
+        let out = call(&s, "views.hidden_members", json!({ "accounts": bare, "viewIds": ["v1"] })).await;
+        assert_eq!(out["members"]["a"]["INBOX"]["uids"], json!([1]), "{out}");
+        assert_eq!(out["members"]["a"]["Work"]["uids"], json!([4]), "{out}");
+    }
+
+    /// Every index probe is a scan the next click waits behind: accounts a
+    /// view filters alike share one, as `views.counts` does, instead of one
+    /// per account (19 accounts made the picker take seconds).
+    #[tokio::test]
+    async fn picker_and_hide_probe_the_index_once_per_view_not_per_account() {
+        let s = st();
+        two_folders(&s).await;
+        let many = json!([
+            { "accountId": "a", "knownMailboxes": ["INBOX", "Work"] },
+            { "accountId": "b", "knownMailboxes": ["INBOX"] },
+            { "accountId": "c", "knownMailboxes": ["INBOX"] },
+        ]);
+        let probes = || s.search_index.search_scopes.lock().unwrap().len();
+        let before = probes();
+        let out = call(&s, "views.picker_members", json!({ "accounts": many })).await;
+        assert_eq!(out["members"]["v1"], json!({ "a": { "INBOX": [1], "Work": [4] } }), "{out}");
+        assert_eq!(probes() - before, 2, "two views, one probe each");
+        let before = probes();
+        let out = call(&s, "views.hidden_members", json!({ "accounts": many })).await;
+        assert_eq!(out["members"]["a"]["INBOX"]["uids"], json!([1, 3]), "{out}");
+        assert_eq!(probes() - before, 2, "two views, one probe each");
+    }
+
+    #[tokio::test]
+    async fn picker_members_is_unavailable_without_an_index() {
+        let s = st();
+        let out = call(&s, "views.picker_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(out["available"], false, "{out}");
+    }
+
+    /// A message the header cache no longer lists is not on the list to hide.
+    #[tokio::test]
+    async fn hidden_members_drops_uids_the_header_cache_no_longer_holds() {
+        let s = st();
+        index(&s);
+        crate::custody::with_conn(&s, |conn| {
+            mailvault_core::custody::cache::save_headers(
+                conn, "a", "INBOX",
+                &json!({ "emails": [json!({ "uid": 2, "flags": ["\\Seen"], "date": "Mon, 07 Sep 2026 10:00:00 +0000" })] }).to_string(),
+            )
+        })
+        .unwrap();
+        call(&s, "views.save", json!({ "view": { "id": "all", "name": "All", "icon": "inbox", "position": 0, "builtin": null, "def": {} } })).await;
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(out["members"]["a"]["INBOX"]["uids"], json!([2]), "{out}");
+        assert_eq!(out["members"]["a"]["INBOX"]["unread"], 0, "{out}");
+    }
+
+    /// A folder past one custody unit (900 uids) is read in several lock
+    /// holds; every unit's uids and unread count add up.
+    #[tokio::test]
+    async fn hidden_members_accumulates_across_custody_units() {
+        let s = st();
+        let total = HIDDEN_MEMBERS_UNIT as u32 + 150;
+        {
+            let conn = index_db::open(&s.data_dir).unwrap();
+            let p = mailvault_core::maildir::INFO_PREFIX;
+            conn.execute_batch("BEGIN").unwrap();
+            for uid in 1..=total {
+                seed(&conn, uid, &format!("{uid}{p}S.eml"), "Bulk", false, &format!("<b{uid}@x.test>"));
+            }
+            conn.execute_batch("COMMIT").unwrap();
+            index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+            *lock(&s.search_index.db) = Some(conn);
+        }
+        // Every uid cached, plus one the index does not hold; every tenth is
+        // unread on the server.
+        let emails: Vec<Value> = (1..=total + 1)
+            .map(|uid| {
+                let flags = if uid % 10 == 0 { json!([]) } else { json!(["\\Seen"]) };
+                json!({ "uid": uid, "flags": flags, "date": "Mon, 07 Sep 2026 10:00:00 +0000" })
+            })
+            .collect();
+        crate::custody::with_conn(&s, |conn| {
+            mailvault_core::custody::cache::save_headers(conn, "a", "INBOX", &json!({ "emails": emails }).to_string())
+        })
+        .unwrap();
+        call(&s, "views.save", json!({ "view": { "id": "all", "name": "All", "icon": "inbox", "position": 0, "builtin": null, "def": {} } })).await;
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        let uids: Vec<u64> =
+            out["members"]["a"]["INBOX"]["uids"].as_array().unwrap().iter().map(|u| u.as_u64().unwrap()).collect();
+        assert_eq!(uids, (1..=u64::from(total)).collect::<Vec<_>>());
+        assert_eq!(out["members"]["a"]["INBOX"]["unread"], u64::from(total / 10));
+    }
+
+    /// A folder only the vault holds is never hidden: the list it would be
+    /// hidden from does not show it.
+    /// The reported case: a view's mail that arrived after the index was built
+    /// and is only on the server stayed in the inbox with the view picked.
+    #[tokio::test]
+    async fn hidden_members_holds_server_only_mail_that_arrived_later() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let s = st();
+        let maildir = s.data_dir.join("Maildir");
+        std::fs::create_dir_all(maildir.join("a/INBOX/cur")).unwrap();
+        *lock(&s.search_index.db) = Some(index_db::open(&s.data_dir).unwrap());
+        let sweep = |only| {
+            let config = mailvault_core::search_index::reconcile::IndexConfig { bodies: true, attachments: false, image_text: false };
+            let generation = s.search_index.operation_generation.load(SeqCst);
+            assert!(crate::search_index::sweep(&s.search_index, &maildir, config, only, generation).success);
+        };
+        sweep(None);
+        crate::custody::with_conn(&s, |conn| {
+            mailvault_core::custody::cache::save_headers(conn, "a", "INBOX", &json!({ "emails": [
+                { "uid": 7, "messageId": "<7@x.test>", "subject": "Nauji skelbimai", "from": { "address": "info@aruodas.test" }, "flags": [], "date": "Wed, 02 Dec 2026 07:03:56 +0000" },
+                { "uid": 8, "messageId": "<8@x.test>", "subject": "Other", "from": { "address": "ann@x.test" }, "flags": [], "date": "Wed, 02 Dec 2026 07:04:56 +0000" },
+            ] }).to_string())
+        })
+        .unwrap();
+        sweep(Some(vec![("a".to_string(), "INBOX".to_string())]));
+        call(&s, "views.save", json!({ "view": { "id": "v1", "name": "Aruodas", "icon": "star", "position": 0, "builtin": null,
+            "def": { "accounts": ["a"], "senders": ["info@aruodas.test", "aruodas.test"] } } })).await;
+
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts(), "viewIds": ["v1"] })).await;
+        assert_eq!(out["members"], json!({ "a": { "INBOX": { "uids": [7], "unread": 1 } } }), "{out}");
+        let shown = call(&s, "views.evaluate", json!({ "viewId": "v1", "accounts": accounts() })).await;
+        assert_eq!(shown["total"], 1, "what the inbox hides, the view shows: {shown}");
+        assert_eq!(shown["rows"][0]["uid"], 7, "{shown}");
+    }
+
+    /// Mail deleted from the inbox and never downloaded is only a header in
+    /// Bin: it must not come back in the view it was deleted from. The same
+    /// for Spam. A downloaded message in Bin stays, and search still finds all.
+    #[tokio::test]
+    async fn a_view_leaves_out_server_only_mail_in_trash_and_spam() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let s = st();
+        let maildir = s.data_dir.join("Maildir");
+        for dir in ["INBOX", "Bin", "Spam"] {
+            std::fs::create_dir_all(maildir.join("a").join(dir).join("cur")).unwrap();
+        }
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        std::fs::write(maildir.join(format!("a/Bin/cur/4{p}S.eml")),
+            "From: info@aruodas.test\r\nSubject: Downloaded\r\nMessage-ID: <4@x.test>\r\nDate: Wed, 02 Dec 2026 07:00:00 +0000\r\n\r\nbody\r\n").unwrap();
+        *lock(&s.search_index.db) = Some(index_db::open(&s.data_dir).unwrap());
+        crate::custody::with_conn(&s, |conn| {
+            for (mailbox, uid) in [("INBOX", 1), ("Bin", 2), ("Spam", 3)] {
+                mailvault_core::custody::cache::save_headers(conn, "a", mailbox, &json!({ "emails": [
+                    { "uid": uid, "messageId": format!("<{uid}@x.test>"), "subject": "Nauji", "from": { "address": "info@aruodas.test" }, "flags": [], "date": "Wed, 02 Dec 2026 07:03:56 +0000" },
+                ] }).to_string())?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let config = mailvault_core::search_index::reconcile::IndexConfig { bodies: true, attachments: false, image_text: false };
+        assert!(crate::search_index::sweep(&s.search_index, &maildir, config, None, s.search_index.operation_generation.load(SeqCst)).success);
+
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Bin", "Spam"],
+            "specialUse": { "\\Trash": "Bin", "\\Junk": "Spam" } }]);
+        let def = json!({ "senders": ["aruodas.test"] });
+        let out = call(&s, "views.evaluate", json!({ "def": def, "accounts": accounts })).await;
+        let mut uids: Vec<u64> = out["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+        uids.sort_unstable();
+        assert_eq!(uids, vec![1, 4], "{out}");
+        let members = call(&s, "views.evaluate", json!({ "def": def, "accounts": accounts, "members": true })).await;
+        assert_eq!(members["total"], 2, "select-all takes the same mail: {members}");
+        let search = mailvault_core::search_index::query::SearchRequest { account_id: "a".into(), from_any: vec!["aruodas.test".into()], ..Default::default() };
+        let found = mailvault_core::search_index::query::member_keys(lock(&s.search_index.db).as_ref().unwrap(), &search).unwrap();
+        assert_eq!(found.len(), 4, "search still finds every one: {found:?}");
+    }
+
+    #[tokio::test]
+    async fn hidden_members_skips_local_only_folders() {
+        let s = st();
+        index(&s);
+        let out = call(&s, "views.hidden_members", json!({
+            "accounts": [{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["Sent"] }]
+        }))
+        .await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(out["members"], json!({}), "{out}");
+    }
+
+    /// Unknown membership is not "nothing to hide": the app shows everything.
+    #[tokio::test]
+    async fn hidden_members_is_unavailable_without_an_index() {
+        let s = st(); // no index()
+        let out = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(out["available"], false);
+        assert_eq!(out["members"], json!({}));
+    }
+
+    /// One indexed message with its words in the full-text tables, the way a
+    /// sweep writes it: the `messages` row, then `msg_fts` under its id.
+    fn seed_text(conn: &rusqlite::Connection, uid: u32, name: &str, address: &str, subject: &str, body: &str) {
+        seed_text_in(conn, "a", uid, name, address, subject, body);
+    }
+
+    fn seed_text_in(conn: &rusqlite::Connection, account: &str, uid: u32, name: &str, address: &str, subject: &str, body: &str) {
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let row = json!({ "uid": uid, "subject": subject, "from": {"name": name, "address": address} });
+        conn.execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
+               from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags)
+             VALUES (?8,'INBOX',?1,?2,0,0,?3,1788825600,?4,?5,?6,'me@x.test',0,1,?7,'S')",
+            rusqlite::params![
+                uid,
+                format!("{uid}{p}S.eml"),
+                format!("<{uid}@x.test>"),
+                address.to_lowercase(),
+                name.to_lowercase(),
+                subject.to_lowercase(),
+                row.to_string(),
+                account,
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO msg_fts(rowid, subject, addrs, body, attach) VALUES (?1, ?2, '', ?3, '')",
+            rusqlite::params![conn.last_insert_rowid(), subject, body],
+        )
+        .unwrap();
+    }
+
+    fn open_index(s: &Arc<DaemonState>, fill: impl FnOnce(&rusqlite::Connection)) {
+        let conn = index_db::open(&s.data_dir).unwrap();
+        fill(&conn);
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+    }
+
+    /// Hovering a word: who sends it and what it is about, most first.
+    #[tokio::test]
+    async fn keyword_detail_groups_senders_by_address_and_subjects_without_reply_prefixes() {
+        let s = st();
+        open_index(&s, |conn| {
+            seed_text(conn, 1, "Ann", "ann@x.test", "Fondue night", "bring fondue");
+            seed_text(conn, 2, "Ann", "ANN@x.test", "Re: Fondue night", "more fondue");
+            seed_text(conn, 3, "Bob", "bob@x.test", "Fondue recipe", "the fondue");
+            seed_text(conn, 4, "Cat", "cat@x.test", "Other", "nothing here");
+        });
+        let out = call(&s, "views.keyword_detail", json!({ "term": "fondue", "accounts": ["a"] })).await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(out["total"], 3, "{out}");
+        assert_eq!(
+            out["senders"],
+            json!([
+                { "name": "Ann", "address": "ann@x.test", "count": 2 },
+                { "name": "Bob", "address": "bob@x.test", "count": 1 },
+            ])
+        );
+        assert_eq!(
+            out["subjects"],
+            json!([
+                { "subject": "Fondue night", "sender": "Ann", "count": 2 },
+                { "subject": "Fondue recipe", "sender": "Bob", "count": 1 },
+            ])
+        );
+        // The `views.evaluate` account shape reads the same.
+        let objects = call(&s, "views.keyword_detail", json!({ "term": "fondue", "accounts": accounts() })).await;
+        assert_eq!(objects, out);
+    }
+
+    /// The accounts named are the accounts read; none named is every one.
+    /// `total` is every match, not just the rows aggregated.
+    #[tokio::test]
+    async fn keyword_detail_reads_only_the_accounts_it_names() {
+        let s = st();
+        open_index(&s, |conn| {
+            seed_text_in(conn, "a", 1, "Ann", "ann@x.test", "Fondue night", "fondue");
+            seed_text_in(conn, "b", 1, "Bob", "bob@x.test", "Fondue recipe", "fondue");
+            seed_text_in(conn, "b", 2, "Bob", "bob@x.test", "Fondue again", "fondue");
+        });
+        let only_a = call(&s, "views.keyword_detail", json!({ "term": "fondue", "accounts": ["a"] })).await;
+        assert_eq!(only_a["total"], 1, "{only_a}");
+        assert_eq!(only_a["senders"], json!([{ "name": "Ann", "address": "ann@x.test", "count": 1 }]));
+        let every = call(&s, "views.keyword_detail", json!({ "term": "fondue" })).await;
+        assert_eq!(every["total"], 3, "{every}");
+        assert_eq!(every["senders"][0], json!({ "name": "Bob", "address": "bob@x.test", "count": 2 }));
+        let empty = call(&s, "views.keyword_detail", json!({ "term": "fondue", "accounts": [] })).await;
+        assert_eq!(empty, every);
+    }
+
+    #[tokio::test]
+    async fn keyword_detail_is_unavailable_without_an_index() {
+        let s = st();
+        let out = call(&s, "views.keyword_detail", json!({ "term": "fondue", "accounts": ["a"] })).await;
+        assert_eq!(out["available"], false);
+        assert_eq!(out["senders"], json!([]));
+        assert_eq!(out["subjects"], json!([]));
+    }
+
+    /// 61 indexed messages: uid 1 is the one opened, "meeting" is in half the
+    /// mail, "budget" in exactly a fifth of the first 60, uid 61 is listed but
+    /// its body not read yet.
+    fn keyword_index(s: &Arc<DaemonState>) {
+        open_index(s, |conn| {
+            seed_text(conn, 1, "Ann", "ann@x.test", "Quokka fondue", "quokka fondue meeting budget");
+            seed_text(conn, 2, "Ann", "ann@x.test", "", "fondue meeting");
+            for uid in 3..=30 {
+                seed_text(conn, uid, "Bob", "bob@x.test", "", "meeting agenda");
+            }
+            for uid in 31..=41 {
+                seed_text(conn, uid, "Cat", "cat@x.test", "", "lunch budget");
+            }
+            for uid in 42..=60 {
+                seed_text(conn, uid, "Cat", "cat@x.test", "", "lunch plans");
+            }
+            seed_text(conn, 61, "Dan", "dan@x.test", "", "");
+            conn.execute("UPDATE messages SET body_state = 0 WHERE uid = 61", []).unwrap();
+        });
+        let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", "INBOX");
+        std::fs::create_dir_all(&cur).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        for uid in [1, 61, 99] {
+            std::fs::write(cur.join(format!("{uid}{p}S.eml")), keyword_eml("quokka fondue meeting budget")).unwrap();
+        }
+    }
+
+    fn keyword_eml(first_line: &str) -> String {
+        format!(
+            "From: ann@x.test\r\nSubject: Quokka fondue\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\n{first_line}\r\nunseenword here\r\n> quotedword\r\n"
+        )
+    }
+
+    fn terms_of(out: &Value) -> Vec<String> {
+        out["keywords"].as_array().unwrap().iter().map(|k| k["term"].as_str().unwrap().to_owned()).collect()
+    }
+
+    /// The open message's distinctive words: its own rare words, never a word
+    /// a fifth of the mailbox uses, never a quoted line, and (once the index
+    /// holds the message's body) never a word the index has not seen.
+    #[tokio::test]
+    async fn keywords_rank_the_messages_rare_words_against_the_index() {
+        let s = st();
+        keyword_index(&s);
+        let params = json!({ "accountId": "a", "mailbox": "INBOX", "uid": 1 });
+        let out = call(&s, "views.keywords", params.clone()).await;
+        assert_eq!(
+            out,
+            json!({ "available": true, "keywords": [
+                { "term": "quokka", "tf": 4, "df": 1, "kind": "word", "source": "body" },
+                { "term": "fondue", "tf": 4, "df": 2, "kind": "word", "source": "body" },
+                // Right at the cut: kept, with its exact count.
+                { "term": "budget", "tf": 1, "df": 12, "kind": "word", "source": "body" },
+            ] })
+        );
+        assert_eq!(call(&s, "views.keywords", params).await, out, "asked again, same answer");
+
+        let fresh = call(&s, "views.keywords", json!({ "accountId": "a", "mailbox": "INBOX", "uid": 99 })).await;
+        let terms = terms_of(&fresh);
+        assert!(terms.contains(&"unseenword".to_owned()), "not in the index at all: {fresh}");
+        assert!(!terms.contains(&"meeting".to_owned()), "a fifth of the mail is not distinctive: {fresh}");
+        assert!(!terms.contains(&"quotedword".to_owned()), "{fresh}");
+    }
+
+    fn kinds_of(out: &Value, kind: &str) -> Vec<(String, String)> {
+        out["keywords"].as_array().unwrap().iter()
+            .filter(|k| k["kind"] == kind)
+            .map(|k| (k["term"].as_str().unwrap().to_owned(), k["source"].as_str().unwrap().to_owned()))
+            .collect()
+    }
+
+    /// A utility bill: the address is in the body, the reference number only
+    /// in the attached text. The attachment is read only when asked for.
+    #[tokio::test]
+    async fn keywords_offer_an_address_and_an_attached_reference_number() {
+        let s = st();
+        keyword_index(&s);
+        let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", "INBOX");
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let eml = "From: ann@x.test\r\nSubject: Vandens mokejimas\r\nMIME-Version: 1.0\r\n\
+            Content-Type: multipart/mixed; boundary=\"B\"\r\n\r\n\
+            --B\r\nContent-Type: text/plain\r\n\r\nPaslaugos vieta: Mindaugo g. 30-49, Vilnius\r\n\
+            --B\r\nContent-Type: text/plain; name=\"bill.txt\"\r\n\
+            Content-Disposition: attachment; filename=\"bill.txt\"\r\n\r\nSaskaita faktura BV530133\r\n--B--\r\n";
+        std::fs::write(cur.join(format!("98{p}S.eml")), eml).unwrap();
+        let params = json!({ "accountId": "a", "mailbox": "INBOX", "uid": 98 });
+
+        let first = call(&s, "views.keywords", params.clone()).await;
+        assert_eq!(kinds_of(&first, "phrase"), vec![("Mindaugo g. 30-49".to_owned(), "body".to_owned())], "{first}");
+        assert!(kinds_of(&first, "identifier").is_empty(), "the attachment is not read yet: {first}");
+
+        let mut with = params;
+        with["withAttachments"] = json!(true);
+        let full = call(&s, "views.keywords", with).await;
+        assert_eq!(kinds_of(&full, "identifier"), vec![("BV530133".to_owned(), "attachment".to_owned())], "{full}");
+        assert_eq!(kinds_of(&full, "phrase"), vec![("Mindaugo g. 30-49".to_owned(), "body".to_owned())], "{full}");
+    }
+
+    /// A listed message whose body the index has not read yet has words the
+    /// index never saw; they are its words, not noise.
+    #[tokio::test]
+    async fn keywords_keep_unseen_words_while_the_body_is_not_indexed() {
+        let s = st();
+        keyword_index(&s);
+        let out = call(&s, "views.keywords", json!({ "accountId": "a", "mailbox": "INBOX", "uid": 61 })).await;
+        let terms = terms_of(&out);
+        assert!(terms.contains(&"unseenword".to_owned()), "{out}");
+        assert!(terms.contains(&"here".to_owned()), "{out}");
+    }
+
+    /// Each probe stops counting where the "too common" cut drops the word
+    /// anyway; under the cap the count is exact.
+    #[tokio::test]
+    async fn a_df_probe_stops_at_the_cap() {
+        let s = st();
+        keyword_index(&s);
+        let index = &s.search_index;
+        let count = |term: &str, cap: Option<u64>| crate::search_index::term_doc_count(index, term, cap).unwrap().unwrap();
+        assert_eq!(count("meeting", None), 30);
+        assert_eq!(count("meeting", Some(13)), 13, "capped above the cut");
+        assert_eq!(count("budget", Some(13)), 12, "exact below it");
+        assert_eq!(count("fondue", Some(13)), 2);
+    }
+
+    /// A remembered answer still goes through the readiness gate: an index
+    /// switched off, or rebuilding, answers nothing.
+    #[tokio::test]
+    async fn a_cached_answer_is_not_served_by_an_index_that_cannot_answer() {
+        let s = st();
+        keyword_index(&s);
+        let params = json!({ "accountId": "a", "mailbox": "INBOX", "uid": 1 });
+        assert_eq!(call(&s, "views.keywords", params.clone()).await["available"], true);
+        *crate::search_index::g(&s.search_index.enabled) = Some(false);
+        assert_eq!(call(&s, "views.keywords", params.clone()).await, json!({ "available": false, "keywords": [] }));
+        *crate::search_index::g(&s.search_index.enabled) = None;
+        lock(&s.search_index.db)
+            .as_ref()
+            .unwrap()
+            .execute("DELETE FROM meta WHERE key = ?1", [index_db::FIRST_PASS_DONE])
+            .unwrap();
+        assert_eq!(call(&s, "views.keywords", params).await, json!({ "available": false, "keywords": [] }));
+    }
+
+    /// A uid reused after a mailbox reset names a different message: the
+    /// answer cached for the old one is not its answer.
+    #[tokio::test]
+    async fn a_reused_uid_is_not_answered_from_the_old_messages_cache() {
+        let s = st();
+        keyword_index(&s);
+        let params = json!({ "accountId": "a", "mailbox": "INBOX", "uid": 1 });
+        assert!(terms_of(&call(&s, "views.keywords", params.clone()).await).contains(&"quokka".to_owned()));
+        {
+            let guard = lock(&s.search_index.db);
+            let conn = guard.as_ref().unwrap();
+            let id: i64 = conn.query_row("SELECT id FROM messages WHERE uid = 1", [], |r| r.get(0)).unwrap();
+            conn.execute("UPDATE messages SET message_id = '<new-1@x.test>' WHERE id = ?1", [id]).unwrap();
+            conn.execute("DELETE FROM msg_fts WHERE rowid = ?1", [id]).unwrap();
+            conn.execute(
+                "INSERT INTO msg_fts(rowid, subject, addrs, body, attach) VALUES (?1, 'Quokka fondue', '', 'zebra crossing', '')",
+                [id],
+            )
+            .unwrap();
+        }
+        let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", "INBOX");
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        std::fs::write(cur.join(format!("1{p}S.eml")), keyword_eml("zebra crossing")).unwrap();
+        let out = call(&s, "views.keywords", params).await;
+        assert!(terms_of(&out).contains(&"zebra".to_owned()), "{out}");
+    }
+
+    /// A message whose body the index has not read yet (a folder still being
+    /// indexed, an On Demand one) is answered from the cache too: stepping
+    /// through such a folder with the builder open must not re-read (or
+    /// fetch) the message and re-probe the index on every keypress. The body
+    /// reaching the index changes the key, so the answer is worked out again.
+    #[tokio::test]
+    async fn a_not_yet_indexed_bodys_answer_is_cached_until_the_body_is_indexed() {
+        let s = st();
+        keyword_index(&s);
+        let params = json!({ "accountId": "a", "mailbox": "INBOX", "uid": 61 });
+        let first = call(&s, "views.keywords", params.clone()).await;
+        assert!(terms_of(&first).contains(&"unseenword".to_owned()), "{first}");
+        let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", "INBOX");
+        let eml = cur.join(format!("61{}S.eml", mailvault_core::maildir::INFO_PREFIX));
+        std::fs::remove_file(&eml).unwrap();
+        let resp = route(&s, "views.keywords", &params, json!(1)).await.expect("routed");
+        assert_eq!(resp.result, Some(first.clone()), "served from the cache, the message not read again: {:?}", resp.error);
+        std::fs::write(&eml, keyword_eml("quokka fondue meeting budget")).unwrap();
+        lock(&s.search_index.db).as_ref().unwrap().execute("UPDATE messages SET body_state = 1 WHERE uid = 61", []).unwrap();
+        let after = call(&s, "views.keywords", params).await;
+        assert!(!terms_of(&after).contains(&"unseenword".to_owned()), "worked out again once indexed: {after}");
+        assert!(terms_of(&after).contains(&"quokka".to_owned()), "{after}");
+    }
+
+    /// A message the index has no row for yet (no vault copy: On Demand) is
+    /// cached too, keyed on the Message-ID the header cache lists for it: a
+    /// uid reused after a mailbox reset names another message and is worked
+    /// out again.
+    #[tokio::test]
+    async fn an_unindexed_uids_answer_is_keyed_on_the_listed_message_id() {
+        let s = st();
+        keyword_index(&s); // uid 99: an .eml, no index row
+        let list = |message_id: &str| {
+            crate::custody::with_conn(&s, |conn| {
+                mailvault_core::custody::cache::save_headers(
+                    conn, "a", "INBOX",
+                    &json!({ "emails": [{ "uid": 99, "messageId": message_id, "flags": ["\\Seen"], "date": "Mon, 07 Sep 2026 10:00:00 +0000" }] }).to_string(),
+                )
+            })
+            .unwrap();
+        };
+        list("<old@x.test>");
+        let params = json!({ "accountId": "a", "mailbox": "INBOX", "uid": 99 });
+        let first = call(&s, "views.keywords", params.clone()).await;
+        assert!(terms_of(&first).contains(&"quokka".to_owned()), "{first}");
+        let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", "INBOX");
+        let eml = cur.join(format!("99{}S.eml", mailvault_core::maildir::INFO_PREFIX));
+        std::fs::remove_file(&eml).unwrap();
+        let resp = route(&s, "views.keywords", &params, json!(1)).await.expect("routed");
+        assert_eq!(resp.result, Some(first.clone()), "served from the cache: {:?}", resp.error);
+        list("<new@x.test>");
+        std::fs::write(&eml, keyword_eml("zebra crossing")).unwrap();
+        let after = call(&s, "views.keywords", params).await;
+        assert!(terms_of(&after).contains(&"zebra".to_owned()), "another message under the old uid: {after}");
+    }
+
+    /// Unknown, not "no keywords": the app shows nothing rather than a guess.
+    #[tokio::test]
+    async fn keywords_are_unavailable_without_an_index() {
+        let s = st();
+        let out = call(&s, "views.keywords", json!({ "accountId": "a", "mailbox": "INBOX", "uid": 1 })).await;
+        assert_eq!(out, json!({ "available": false, "keywords": [] }));
+    }
+
     /// Same convenience rule as `suggest_senders`: nothing to offer while the
     /// index is closed is not a failure.
     #[tokio::test]
@@ -967,5 +2558,164 @@ mod tests {
         let s = st();
         let out = call(&s, "views.suggest_terms", json!({ "prefix": "sta", "accounts": ["a"] })).await;
         assert_eq!(out, json!([]));
+    }
+
+    /// Select-all in a view selects what its badge counts, not the 500 rows
+    /// the list renders: `members` walks every page past the index's cap and
+    /// names each message the way the rendered rows do, Message-ID included.
+    #[tokio::test]
+    async fn a_views_members_are_every_message_its_badge_counts() {
+        let s = st();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let n = mailvault_core::search_index::query::MAX_LIMIT as u32 + 600;
+        for uid in 1..=n {
+            seed(&conn, uid, &format!("{uid}{p}S.eml"), "Bulk", false, &format!("<m{uid}@x.test>"));
+        }
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+
+        let shown = evaluate(&s, json!({})).await;
+        assert_eq!(shown["total"], n, "the badge");
+        assert_eq!(shown["rows"].as_array().unwrap().len(), 500, "rendering stays capped");
+
+        let out = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts(), "members": true })).await;
+        assert_eq!(out["available"], true, "{out}");
+        let members = out["members"].as_array().unwrap_or_else(|| panic!("no members: {out}"));
+        assert_eq!(members.len() as u32, n);
+        assert_eq!(out["total"], n);
+        let named: std::collections::HashSet<(String, String, u64)> = members
+            .iter()
+            .map(|m| (m["accountId"].as_str().unwrap().to_owned(), m["mailbox"].as_str().unwrap().to_owned(), m["uid"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(named.len() as u32, n, "no message twice");
+        for row in shown["rows"].as_array().unwrap() {
+            let key = (row["_accountId"].as_str().unwrap().to_owned(), row["_mailbox"].as_str().unwrap().to_owned(), row["uid"].as_u64().unwrap());
+            assert!(named.contains(&key), "a rendered row the members miss: {key:?}");
+        }
+        let seventh = members.iter().find(|m| m["uid"] == 7).unwrap();
+        assert_eq!(seventh["messageId"], "<m7@x.test>");
+    }
+
+    /// A member past the rendered rows carries the same custody stamp its row
+    /// would: an archived copy the server lost is `local-only`, so "Delete
+    /// from server" over a select-all does not read it as server mail.
+    #[tokio::test]
+    async fn a_member_past_the_render_window_carries_its_custody_stamp() {
+        let s = st();
+        {
+            let conn = index_db::open(&s.data_dir).unwrap();
+            let p = mailvault_core::maildir::INFO_PREFIX;
+            seed(&conn, 4, &format!("4{p}AS.eml"), "Deleted upstream", false, "<four@x.test>");
+            seed(&conn, 5, &format!("5{p}S.eml"), "On the server", false, "<five@x.test>");
+            conn.execute("UPDATE messages SET date_utc = date_utc + 60 WHERE uid = 5", []).unwrap();
+            index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+            *lock(&s.search_index.db) = Some(conn);
+        }
+        crate::custody::open_into(&s).unwrap();
+        crate::custody::with_conn(&s, |conn| {
+            mailvault_core::custody::entries::upsert(conn, "a", "INBOX", &[json!({"uid": 4, "source": "local", "serverDeleted": true})]).map(|_| ())
+        })
+        .unwrap();
+        let shown = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts(), "limit": 1 })).await;
+        assert_eq!(shown["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["rows"][0]["uid"], 5, "uid 4 is past the render window");
+
+        let out = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts(), "members": true })).await;
+        let members = out["members"].as_array().unwrap_or_else(|| panic!("no members: {out}"));
+        let of = |uid: u64| members.iter().find(|m| m["uid"] == uid).unwrap_or_else(|| panic!("no member {uid}: {out}"));
+        assert_eq!(of(4)["source"], "local-only", "{out}");
+        assert_eq!(of(4)["serverDeleted"], true, "{out}");
+        assert_eq!(of(4)["isArchived"], true, "{out}");
+        assert_eq!(of(5)["source"], "local", "{out}");
+        assert!(of(5).get("serverDeleted").is_none(), "{out}");
+        // Each member names its message the way its rendered row does.
+        assert!(of(4)["localIdentity"].is_object() && of(4).get("nativeIdentity").is_none(), "{out}");
+        assert!(of(5)["nativeIdentity"].is_null() && of(5)["identityPending"] == true, "{out}");
+        assert_eq!(of(5)["messageId"], "<five@x.test>", "{out}");
+        assert!(mailvault_core::row_identity::is_complete(&shown["rows"][0]), "{shown}");
+    }
+
+    /// Two accounts, each with an inbox, its own sent folder under its own
+    /// name, and one custom folder on b. `INBOX` mail on both, sent mail on
+    /// both, and nothing in a's Drafts.
+    fn index_two_accounts(s: &Arc<DaemonState>) -> Value {
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let put = |uid: u32, account: &str, mailbox: &str| {
+            seed(&conn, uid, &format!("{uid}{p}S.eml"), &format!("Message {uid}"), false, &format!("<{uid}@x.test>"));
+            conn.execute(
+                "UPDATE messages SET account_id = ?1, vault_dir = ?2 WHERE uid = ?3 AND account_id = 'a' AND vault_dir = 'INBOX'",
+                rusqlite::params![account, mailvault_core::vault_dir::vault_dir_name(mailbox), uid],
+            )
+            .unwrap();
+        };
+        put(1, "a", "INBOX");
+        put(2, "a", "Sent Items");
+        put(3, "b", "INBOX");
+        put(4, "b", "[Gmail]/Sent Mail");
+        put(5, "b", "Projects");
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+        json!([
+            { "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Sent Items", "Drafts"],
+              "specialUse": { "\\Sent": "Sent Items", "\\Drafts": "Drafts" } },
+            { "accountId": "b", "address": "you@x.test", "knownMailboxes": ["INBOX", "[Gmail]/Sent Mail", "Projects"],
+              "specialUse": { "\\Sent": "[Gmail]/Sent Mail" } }
+        ])
+    }
+
+    /// The folders under an open view: one entry per role across accounts,
+    /// each naming the folder it is on every account, and a folder the view
+    /// finds nothing in is not there at all.
+    #[tokio::test]
+    async fn a_views_folders_are_grouped_by_role_and_an_empty_one_is_left_out() {
+        let s = st();
+        let accounts = index_two_accounts(&s);
+        let out = call(&s, "views.folders", json!({ "def": {}, "accounts": accounts })).await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(
+            out["folders"],
+            json!([
+                { "key": "inbox", "role": "inbox", "name": "INBOX", "count": 2, "targets": { "a": "INBOX", "b": "INBOX" } },
+                { "key": "sent", "role": "sent", "name": "Sent Items", "count": 2,
+                  "targets": { "a": "Sent Items", "b": "[Gmail]/Sent Mail" } },
+                { "key": "box:Projects", "name": "Projects", "count": 1, "targets": { "b": "Projects" } }
+            ]),
+            "no Drafts: a has the folder, the view finds nothing in it"
+        );
+
+        // A view that finds no sent mail shows no Sent folder.
+        let received = call(&s, "views.folders", json!({ "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts })).await;
+        let keys: Vec<&str> = received["folders"].as_array().unwrap().iter().map(|f| f["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, vec!["inbox", "box:Projects"], "{received}");
+    }
+
+    /// A folder picked under a view narrows the view to it, on each account
+    /// by that account's own name for it, for the rows and for select-all.
+    #[tokio::test]
+    async fn a_view_narrowed_to_a_folder_finds_only_what_is_in_it() {
+        let s = st();
+        let accounts = index_two_accounts(&s);
+        let folder = json!({ "a": "Sent Items", "b": "[Gmail]/Sent Mail" });
+        let out = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": folder })).await;
+        let mut uids: Vec<u64> = out["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+        uids.sort();
+        assert_eq!(uids, vec![2, 4], "{out}");
+        assert_eq!(out["total"], 2, "{out}");
+
+        let members = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": folder, "members": true })).await;
+        let mut uids: Vec<u64> = members["members"].as_array().unwrap().iter().map(|m| m["uid"].as_u64().unwrap()).collect();
+        uids.sort();
+        assert_eq!(uids, vec![2, 4], "{members}");
+
+        // An account the folder names nothing on is left out, and the view's
+        // own exclusions still hold inside the folder.
+        let only_b = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": { "b": "Projects" } })).await;
+        assert_eq!(only_b["total"], 1, "{only_b}");
+        let kept_out = call(&s, "views.evaluate", json!({
+            "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts, "folder": folder
+        })).await;
+        assert_eq!(kept_out["total"], 0, "{kept_out}");
     }
 }

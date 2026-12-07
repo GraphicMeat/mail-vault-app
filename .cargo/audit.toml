@@ -1,0 +1,22 @@
+# cargo audit configuration (CI: .github/workflows/audit.yml).
+# Every ignored advisory names why it does not apply and what lifts it.
+[advisories]
+ignore = [
+  # rsa 0.9 Marvin attack (timing side channel on RSA decryption). Comes only
+  # through pgp (OpenPGP decrypt of mail the user opens, with their own key, on
+  # their own device). The attack needs an attacker to time many decryptions;
+  # nothing returns decryption timing or success to a sender. No fix: pgp
+  # 0.21.x (latest) still requires rsa ^0.9. Lift when pgp moves to rsa 0.10.
+  "RUSTSEC-2023-0071",
+  # crypto-bigint 0.5 timing variability. Comes only through pgp (cx448) and
+  # elliptic-curve 0.13, same local-only use as above. No fix: pgp 0.21.x still
+  # requires elliptic-curve ^0.13. Lift when pgp moves to crypto-bigint >=0.7.6.
+  "RUSTSEC-2026-0387",
+  # curve25519-dalek AVX-512 arithmetic bug, x86_64 only. 4.0.0 to 4.1.3 are affected only
+  # when compiled on nightly Rust; every release and CI workflow installs
+  # stable, whose builds have no AVX-512 backend. Comes only through pgp. No fix: pgp
+  # 0.21.1 (latest) still requires curve25519-dalek ^4.1.3, and only >=5.1.0 is
+  # patched. Never build a release on nightly while this is here. Lift when pgp
+  # moves to curve25519-dalek >=5.1.
+  "RUSTSEC-2026-0620",
+]

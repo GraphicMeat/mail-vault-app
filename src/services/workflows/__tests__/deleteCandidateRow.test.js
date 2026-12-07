@@ -3,7 +3,14 @@
 // compose-staged Sent copy (a local-only row with a pseudo-uid) made the delete
 // of a real INBOX message that shared its uid a vault delete: the server copy
 // stayed, and the vault copy of the wrong folder's message went to the bin.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { fakeDeleteQueueSubmit } from './fakeDeleteQueue.js';
+import { guardViewCounts } from '../../../test/viewCountsGuard';
+
+guardViewCounts();
+// This suite starts deletion immediately; initialize its real recount graph
+// before the first action, while the separate cold-store checks stay lazy.
+beforeAll(() => import('../../../stores/viewStore'));
 import { serverUids } from '../../../stores/slices/serverUids';
 import { _selKey } from '../../../stores/slices/unifiedHelpers';
 
@@ -16,6 +23,8 @@ if (!globalThis.window) {
 const mockUpdateEmailFlags = vi.fn().mockResolvedValue(undefined);
 const mockGraphSetRead = vi.fn().mockResolvedValue(undefined);
 const mockDeleteEmail = vi.fn().mockResolvedValue(undefined);
+// The daemon's delete queue, answering through the per-message mock above.
+const mockDeleteQueueSubmit = vi.fn((...a) => fakeDeleteQueueSubmit((...b) => mockDeleteEmail(...b), ...a));
 const mockMoveEmails = vi.fn().mockResolvedValue(undefined);
 const mockSaveEmailHeaders = vi.fn().mockResolvedValue(undefined);
 const mockQueueOp = vi.fn().mockResolvedValue(undefined);
@@ -61,7 +70,8 @@ vi.mock('../../api', () => ({
   fetchEmailLight: vi.fn().mockResolvedValue(null),
   updateEmailFlags: (...a) => mockUpdateEmailFlags(...a),
   graphSetRead: (...a) => mockGraphSetRead(...a),
-  deleteEmail: (...a) => mockDeleteEmail(...a),
+  deleteQueueSubmit: (...a) => mockDeleteQueueSubmit(...a),
+  deleteQueueList: async () => [],
   graphDeleteMessage: (...a) => mockGraphDeleteMessage(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
@@ -120,6 +130,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 
 const ACCT_A = { id: 'acct-a', email: 'a@mock.test' };
@@ -195,5 +206,40 @@ describe('the row a delete decides its path by', () => {
 
     expect(mockSend).toHaveBeenCalledWith('maildir_delete', expect.objectContaining({ accountId: ACCT_A.id, mailbox: 'Sent', uid: 7 }));
     expect(mockDeleteEmail).not.toHaveBeenCalled();
+  });
+});
+
+// A delete the server confirmed already took the row off the list, off the
+// count and out of the header cache. Reloading the folder after it re-listed
+// the newest page and dropped everything paged in below it: a long Graph list
+// jumped back to 200 rows on every delete. Only a delete that FAILED reloads
+// (the put-back), and that path is not this one.
+describe('a confirmed delete leaves the list where it is', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    netOnline = true;
+    mockDeleteEmail.mockResolvedValue(undefined);
+    mockGetLocalIndexEntry.mockResolvedValue(null);
+    globalThis.window.__TAURI__ = { core: { invoke: () => {} } };
+  });
+
+  it('one message: the row is gone and the folder is not reloaded', async () => {
+    prime({ emails: [row(6), row(7), row(8)] });
+
+    await useMailStore.getState().deleteEmailFromServer(7);
+
+    expect(mockDeleteEmail).toHaveBeenCalledWith(ACCT_A, 7, 'INBOX');
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([6, 8]);
+    expect(useMailStore.getState().loadEmails).not.toHaveBeenCalled();
+  });
+
+  it('a selection: the rows are gone and the folder is not reloaded', async () => {
+    prime({ emails: [row(6), row(7), row(8)] });
+    useMailStore.setState({ selectedEmailIds: new Set([7, 8]) });
+
+    await useMailStore.getState().deleteSelectedFromServer();
+
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([6]);
+    expect(useMailStore.getState().loadEmails).not.toHaveBeenCalled();
   });
 });

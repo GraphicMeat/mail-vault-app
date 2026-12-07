@@ -260,7 +260,7 @@ function threadInbox(uidBase) {
       from: CAST.ana, to: OWNER,
       subject: THREAD_SUBJECT,
       messageId: THREAD_ROOT,
-      // SPF+DKIM pass gives `checkSenderVerification` (senderCheck.js) a
+      // SPF+DKIM pass gives `message.verify_sender` (sender_check.rs) a
       // 'verified' status — the sender-verification badge (thread-view's
       // second DETAILS crop) renders nothing at all without it, since no
       // other fixture message carries an Authentication-Results header.
@@ -641,11 +641,11 @@ function phishingMessage(uid) {
     text: 'Your payment could not be processed. Confirm your details to avoid interruption.',
     html: [
       '<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;color:#1c1917;line-height:1.6;">',
-      '<h2 style="margin:0 0 12px;font-size:20px;">We could not process your August payment</h2>',
-      '<p style="margin:0 0 14px;font-size:15px;">Your account will be limited within 24 hours unless the payment method is confirmed.</p>',
-      '<p style="margin:0 0 14px;font-size:15px;">Confirm here: '
+      `<h2 style="margin:0 0 12px;font-size:20px;">${S('We could not process your August payment')}</h2>`,
+      `<p style="margin:0 0 14px;font-size:15px;">${S('Your account will be limited within 24 hours unless the payment method is confirmed.')}</p>`,
+      `<p style="margin:0 0 14px;font-size:15px;">${S('Confirm here:')} `
         + '<a href="https://butchersledger-secure.help/verify/session?id=8842">https://butchersledger.co/account/billing</a></p>',
-      '<p style="margin:0;font-size:13px;color:#78716c;">Butcher\'s Ledger · automated notice</p>',
+      `<p style="margin:0;font-size:13px;color:#78716c;">Butcher's Ledger · ${S('automated notice')}</p>`,
       '</div>',
     ].join(''),
   });
@@ -673,7 +673,7 @@ function replyToMismatchMessage(uid) {
 
 /**
  * Display-name impersonation: the name IS an email address, on a domain
- * unrelated to the real sender. `checkSenderVerification` (senderCheck.js
+ * unrelated to the real sender. `message.verify_sender` (sender_check.rs
  * "Layer 0") raises `level: 'danger'` for exactly this shape, which is what
  * `SenderAlertIcon` renders as "Sender impersonation detected".
  *

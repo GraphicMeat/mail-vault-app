@@ -1,7 +1,8 @@
 import React from 'react';
-import { FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import { FolderInput, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { Popover, MenuItem } from './ui/Popover';
 import { useT } from '../i18n/index.js';
+import { FolderColorPalette } from './FolderColorPalette';
 import { specialOrInbox, trashPathOf, folderDelimiter } from '../services/workflows/folderOps';
 
 /**
@@ -17,17 +18,33 @@ import { specialOrInbox, trashPathOf, folderDelimiter } from '../services/workfl
  * the deleted bin. Not while an import runs (`importRunning`): the progress
  * does not name its folder, and deleting the one being filled would leave the
  * rest of the import in a folder nothing lists.
+ *
+ * Move folder (`onMove`, when the caller can move folders) is for a custom
+ * server folder only: it retires the original, which a folder addressed by
+ * role cannot be, and a local folder is on no server to move from. Not while
+ * an import runs either: the retire renames the original's vault folders,
+ * which the import may be filling.
  */
-export function FolderContextMenu({ menu, mailboxes, onClose, onNewSubfolder, onRename, onDelete, importRunning = false }) {
+export function FolderContextMenu({ menu, mailboxes, onClose, onNewSubfolder, onRename, onMove, onDelete, onSetColor, importRunning = false }) {
   const t = useT();
   if (!menu) return null;
   const { node, x, y } = menu;
+
+  // Any folder, special or local, can take a colour: it is only a label.
+  const colors = onSetColor && (
+    <FolderColorPalette label={t('sidebar.folderIconColor')} resetLabel={t('sidebar.folderIconColorDefault')}
+      onPick={color => { onClose(); onSetColor(node, color); }}
+      className="px-3 py-2 border-t border-mail-border"
+      swatchClassName="w-4 h-4 rounded-full border border-mail-border"
+      resetClassName="mt-1.5 text-xs text-mail-accent-text hover:underline" />
+  );
 
   if (node.local) return (
     <Popover open onClose={onClose} style={{ top: y, left: x }} role="menu" data-testid="folder-context-menu">
       <MenuItem tone="danger" disabled={importRunning} onClick={() => { onClose(); onDelete(node, { permanent: true }); }}>
         <Trash2 size={14} />{t('sidebar.deleteLocalFolder')}
       </MenuItem>
+      {colors}
     </Popover>
   );
 
@@ -44,9 +61,15 @@ export function FolderContextMenu({ menu, mailboxes, onClose, onNewSubfolder, on
       <MenuItem disabled={locked} onClick={() => { onClose(); onRename(node); }}>
         <Pencil size={14} />{t('sidebar.renameFolder')}
       </MenuItem>
+      {onMove && !locked && (
+        <MenuItem disabled={importRunning} onClick={() => { onClose(); onMove(node); }}>
+          <FolderInput size={14} />{t('sidebar.moveFolder')}
+        </MenuItem>
+      )}
       <MenuItem tone="danger" disabled={locked} onClick={() => { onClose(); onDelete(node, { permanent: underTrash }); }}>
         <Trash2 size={14} />{underTrash ? t('sidebar.deleteFolderForever') : t('sidebar.deleteFolder')}
       </MenuItem>
+      {colors}
     </Popover>
   );
 }

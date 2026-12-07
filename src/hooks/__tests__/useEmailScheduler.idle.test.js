@@ -1,880 +1,300 @@
 // @vitest-environment jsdom
-//
-// The app half of IDLE parity: the scheduler registers a watcher per IMAP
-// account and then follows the daemon's change feed, repainting only the
-// folder that is on screen and telling the user about the rest.
+// The live side of the S4 cutover. The 66-case immutable archived replay keeps
+// the former JS owner executable; these assertions cover the new thin feed.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, cleanup, act } from '@testing-library/react';
 import { create } from 'zustand';
 
-// The scheduler reads `window.__TAURI__.core.invoke` at module load — set it
-// before the import or notifications and the badge are dead for every test.
-const mockInvoke = vi.fn().mockResolvedValue(undefined);
-window.__TAURI__ = { core: { invoke: (...a) => mockInvoke(...a) } };
+const invoke = vi.fn(async () => {});
+window.__TAURI__ = { core: { invoke: (...args) => invoke(...args) } };
+const listeners = new Map();
+const listenerOrder = [];
+vi.mock('@tauri-apps/api/event', () => ({ listen: async (name, cb) => {
+  listenerOrder.push(name);
+  listeners.set(name, cb);
+  return () => listeners.delete(name);
+} }));
 
-// ── daemon double ───────────────────────────────────────────────────────────
-// `sync.events` answers from a scripted queue; once the queue is empty the
-// call parks for ever, which is what a real long poll with nothing to say
-// does — and what keeps the loop from spinning through the test.
-const calls = [];
-let eventReplies = [];
-const reply = (v) => () => Promise.resolve(v);
-const fails = (code) => () => Promise.reject(Object.assign(new Error(code), { code }));
-const parked = () => new Promise(() => {});
+const loadEmails = vi.fn(async () => {});
+const loadUnifiedInbox = vi.fn(async () => {});
+const loadSubtree = vi.fn(async () => {});
+const loadSentHeaders = vi.fn(async () => {});
+let sentPath = 'Sent';
+const A = { id: 'a', email: 'a@test', imapHost: 'imap.test' };
+const B = { id: 'b', email: 'b@test', imapHost: 'imap.test' };
+const mail = create(() => ({ accounts: [A, B], activeAccountId: 'a', activeMailbox: 'INBOX',
+  unifiedInbox: false, unifiedFolder: 'INBOX', mailboxScope: null, emails: [], totalEmails: 0,
+  loadEmails, loadUnifiedInbox, loadSubtree, loadSentHeaders, getSentMailboxPath: () => sentPath,
+  refreshAllAccounts: vi.fn(async () => ({})) }));
+const facade = Object.assign(selector => mail(selector), {
+  getState: () => mail.getState(), setState: value => mail.setState(value),
+  subscribe: listener => mail.subscribe(listener),
+});
+vi.mock('../../stores/mailStore', () => ({ useMailStore: facade }));
+vi.mock('../../stores/accountStore', () => ({ useAccountStore: facade }));
+vi.mock('../../stores/messageListStore', () => ({ useMessageListStore: facade }));
 
-const mockDaemonCall = vi.fn((method, params) => {
-  calls.push([method, params]);
-  if (method === 'sync.events') {
-    const next = eventReplies.shift();
-    return next ? next() : parked();
+const settings = create(() => ({ badgeEnabled: false, badgeMode: 'unread', unreadPerAccount: {},
+  hiddenAccounts: {}, displayNames: {}, accountOrder: [], setLastRefreshTime: vi.fn() }));
+const settingsFacade = Object.assign(selector => settings(selector), { getState: () => settings.getState() });
+vi.mock('../../stores/settingsStore', () => ({ useSettingsStore: settingsFacade }));
+const snoozes = create(() => ({ rows: [] }));
+const hidden = create(() => ({ keys: null }));
+vi.mock('../../stores/snoozeStore', () => ({ useSnoozeStore: snoozes }));
+vi.mock('../../stores/viewHideStore', () => ({ useViewHideStore: hidden }));
+
+const recount = vi.fn(async () => {});
+const unreadPresentation = vi.fn(async () => ({ total: 0, rows: [] }));
+vi.mock('../../stores/unreadCounts', () => ({ recountNativeInbox: (...args) => recount(...args),
+  unreadPresentation: (...args) => unreadPresentation(...args) }));
+const invalidateUnread = vi.fn();
+const invalidateRestore = vi.fn();
+vi.mock('../../services/unreadCountsClient', () => ({ invalidateUnreadConnection: () => invalidateUnread() }));
+vi.mock('../../services/cacheManager', () => ({ invalidateRestoreDescriptors: (...args) => invalidateRestore(...args) }));
+vi.mock('../../services/db/accounts', () => ({ accountExpectedContext: account => ({
+  id: account.id, email: account.email,
+}) }));
+
+const polls = [];
+const waitForSyncChanges = vi.fn((since, timeout) => new Promise(resolve => polls.push({ since, timeout, resolve })));
+vi.mock('../../services/syncService', () => ({ waitForSyncChanges: (...args) => waitForSyncChanges(...args) }));
+let instance = 'native-1';
+const connect = vi.fn(async () => ({ instanceId: instance }));
+const observe = vi.fn(async () => {});
+vi.mock('../../services/nativeSyncContext.js', () => ({
+  connectNativeSync: (...args) => connect(...args), observeNativeView: (...args) => observe(...args),
+  currentNativeView: () => ({ accountId: mail.getState().activeAccountId, mailbox: mail.getState().activeMailbox }),
+  nativeInstanceId: () => instance,
+}));
+const deliver = vi.fn(async () => {});
+const offer = vi.fn();
+vi.mock('../../services/nativeArrival.js', () => ({
+  deliverPreparedNotice: (...args) => deliver(...args), offerPreparedCode: (...args) => offer(...args),
+}));
+const viewCounts = vi.fn();
+const notesReload = vi.fn();
+const noteFlags = vi.fn();
+vi.mock('../../stores/viewStore', () => ({ scheduleViewCountsRefresh: (...args) => viewCounts(...args) }));
+vi.mock('../../stores/notesStore', () => ({ scheduleNotesReload: (...args) => notesReload(...args),
+  useNotesStore: { getState: () => ({ rereadCopyFlags: (...args) => noteFlags(...args) }) } }));
+vi.mock('../../services/workflows/replayOps', () => ({ replayOps: vi.fn(async () => {}),
+  wireReplayOnReconnect: vi.fn() }));
+
+const { useEmailScheduler } = await import('../useEmailScheduler.js');
+const tick = async () => { await act(async () => { await Promise.resolve(); }); };
+const nextPoll = async () => {
+  await vi.waitFor(() => expect(polls.length).toBeGreaterThan(0));
+  return polls.shift();
+};
+const ready = async () => {
+  await vi.waitFor(() => expect(polls.length).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(viewCounts).toHaveBeenCalled());
+  await vi.waitFor(() => expect(notesReload).toHaveBeenCalled());
+};
+const answer = async value => {
+  const poll = await nextPoll();
+  await act(async () => { poll.resolve({ instanceId: instance, resyncRequired: false, ...value }); });
+  return poll;
+};
+const source = account => ({ accountId: account, mailbox: 'INBOX', sourceRef: `${account}-owner`,
+  newEmails: 1, updatedFlags: 0, gen: 1, at: 1 });
+
+beforeEach(() => {
+  listeners.clear(); listenerOrder.length = 0; polls.length = 0;
+  instance = 'native-1';
+  mail.setState({ accounts: [A, B], activeAccountId: 'a', activeMailbox: 'INBOX',
+    unifiedInbox: false, unifiedFolder: 'INBOX', mailboxScope: null, emails: [], totalEmails: 0 });
+  settings.setState({ badgeEnabled: false, badgeMode: 'unread', unreadPerAccount: {},
+    hiddenAccounts: {}, displayNames: {}, accountOrder: [] });
+  loadEmails.mockClear(); loadUnifiedInbox.mockClear(); loadSubtree.mockClear();
+  loadSentHeaders.mockClear(); sentPath = 'Sent';
+  connect.mockClear(); observe.mockClear(); recount.mockClear(); deliver.mockClear(); offer.mockClear();
+  invalidateUnread.mockClear(); invalidateRestore.mockClear();
+  viewCounts.mockClear(); notesReload.mockClear(); noteFlags.mockClear();
+  invoke.mockClear(); waitForSyncChanges.mockClear();
+});
+afterEach(() => { cleanup(); });
+
+describe('S4 native change feed consumer', () => {
+  it('installs typed, reconnect and lag listeners before context attachment and first poll', async () => {
+    renderHook(() => useEmailScheduler());
+    await ready();
+    expect(listenerOrder).toEqual(['notify', 'code-ready', 'daemon-reconnected', 'daemon-events-lagged']);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(waitForSyncChanges).toHaveBeenCalledWith(null, 25000);
+    expect(invalidateUnread).toHaveBeenCalled();
+  });
+
+  it('repaints once per reply, recounts flags and uses native prepared notices', async () => {
+    mail.setState({ activeMailbox: 'INBOX' });
+    renderHook(() => useEmailScheduler());
+    await ready(); loadEmails.mockClear(); recount.mockClear(); viewCounts.mockClear(); notesReload.mockClear();
+    const change = { ...source('a'), updatedFlags: 1 };
+    const notice = { id: 'n1', accountId: 'a', sourceRef: 'a-owner', instanceId: instance };
+    await answer({ gen: 1, changes: [change, change], notifications: [notice] });
+    await vi.waitFor(() => expect(loadEmails).toHaveBeenCalledTimes(1));
+    expect(loadEmails).toHaveBeenCalledWith({ rereadFlags: true });
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledWith(notice);
+    expect(recount).toHaveBeenCalledWith('a', expect.objectContaining({ arrivalCount: 1 }));
+    expect(noteFlags).toHaveBeenCalledWith('a', 'INBOX');
+    expect(viewCounts).toHaveBeenCalledTimes(1);
+    expect(notesReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('buffers a typed event until its source reply, then rejects replacement context', async () => {
+    renderHook(() => useEmailScheduler());
+    await ready();
+    const first = { id: 'n1', accountId: 'a', sourceRef: 'a-owner', instanceId: instance };
+    listeners.get('notify')({ payload: first });
+    expect(deliver).not.toHaveBeenCalled();
+    await answer({ gen: 1, changes: [source('a')], notifications: [] });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(first));
+    mail.setState({ accounts: [{ ...A, email: 'replacement@test' }, B] });
+    listeners.get('notify')({ payload: { ...first, id: 'late' } });
+    listeners.get('code-ready')({ payload: { ...first, code: '123456', uid: 2 } });
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(offer).not.toHaveBeenCalled();
+  });
+
+  for (const scenario of [
+    { name: 'replacement', change: () => mail.setState({ accounts: [{ ...A, email: 'changed@test' }, B] }), stale: true },
+    { name: 'remove and readd', change: () => {
+      mail.setState({ accounts: [B] }); mail.setState({ accounts: [A, B] });
+    }, stale: true },
+    { name: 'away and back', change: () => {
+      mail.setState({ accounts: [{ ...A, email: 'changed@test' }, B] });
+      mail.setState({ accounts: [A, B] });
+    }, stale: true },
+    { name: 'harmless hydration', change: () => mail.setState({ accounts: [{ ...A, name: 'Renamed' }, B] }), stale: false },
+  ]) {
+    it(`keeps B's live change while a held A poll sees ${scenario.name}`, async () => {
+      renderHook(() => useEmailScheduler());
+      await ready(); recount.mockClear(); deliver.mockClear();
+      const first = source('a');
+      const second = { ...source('b'), gen: 2 };
+      scenario.change();
+      await answer({ gen: 2, changes: [first, second], notifications: [
+        { id: 'old-a', accountId: 'a', sourceRef: 'a-owner', instanceId: instance },
+        { id: 'live-b', accountId: 'b', sourceRef: 'b-owner', instanceId: instance },
+      ] });
+      await vi.waitFor(() => expect(recount.mock.calls.some(([id]) => id === 'b')).toBe(true));
+      expect(recount.mock.calls.some(([id]) => id === 'a')).toBe(!scenario.stale);
+      expect(deliver.mock.calls.map(([notice]) => notice.id))
+        .toEqual(scenario.stale ? ['live-b'] : ['old-a', 'live-b']);
+    });
   }
-  return Promise.resolve({});
-});
-vi.mock('../../services/daemonClient.js', () => ({
-  daemonCall: (...a) => mockDaemonCall(...a),
-  DaemonError: class DaemonError extends Error {},
-}));
 
-const mockGetHeaders = vi.fn().mockResolvedValue({ emails: [], totalEmails: 0 });
-// The whole INBOX cache, which the badge is recounted from.
-const mockGetAllHeaders = vi.fn().mockResolvedValue(null);
-vi.mock('../../services/db', () => ({
-  getEmailHeadersPartial: (...a) => mockGetHeaders(...a),
-  getEmailHeaders: (...a) => mockGetAllHeaders(...a),
-}));
-
-const mockNotify = vi.fn();
-vi.mock('../../stores/focusStore', () => ({ notify: (...a) => mockNotify(...a) }));
-
-// The Tauri event a (re)connected daemon channel raises.
-let daemonReconnected = null;
-vi.mock('../../services/searchIndex', () => ({
-  onDaemonReconnected: (cb) => { daemonReconnected = cb; return Promise.resolve(() => { daemonReconnected = null; }); },
-}));
-
-// The saved-view badges and the Notes to Self board, which a synced change
-// makes stale too.
-const mockScheduleViewCounts = vi.fn();
-vi.mock('../../stores/viewStore', () => ({
-  scheduleViewCountsRefresh: (...a) => mockScheduleViewCounts(...a),
-}));
-const mockRereadCopyFlags = vi.fn();
-vi.mock('../../stores/notesStore', () => ({
-  useNotesStore: { getState: () => ({ rereadCopyFlags: (...a) => mockRereadCopyFlags(...a) }) },
-}));
-
-vi.mock('../../services/workflows/replayOps', () => ({
-  replayOps: vi.fn().mockResolvedValue(undefined),
-  wireReplayOnReconnect: vi.fn(),
-}));
-
-// ── stores ──────────────────────────────────────────────────────────────────
-// One store behind all three facades, exactly as the app composes them.
-const mockLoadEmails = vi.fn();
-const mockLoadUnifiedInbox = vi.fn();
-const mailState = () => ({
-  accounts: [],
-  activeAccountId: null,
-  activeMailbox: 'INBOX',
-  unifiedInbox: false,
-  unifiedFolder: 'INBOX',
-  emails: [],
-  loadEmails: mockLoadEmails,
-  loadUnifiedInbox: mockLoadUnifiedInbox,
-  refreshAllAccounts: vi.fn().mockResolvedValue({ perAccountResults: [] }),
-});
-const mailStore = create(() => mailState());
-const facade = { useMailStore: Object.assign((s) => mailStore(s), { getState: () => mailStore.getState(), setState: (p) => mailStore.setState(p) }) };
-vi.mock('../../stores/mailStore', () => ({ useMailStore: facade.useMailStore }));
-vi.mock('../../stores/accountStore', () => ({ useAccountStore: facade.useMailStore }));
-vi.mock('../../stores/messageListStore', () => ({ useMessageListStore: facade.useMailStore }));
-
-const settingsState = () => ({
-  refreshInterval: 0,
-  refreshOnLaunch: false,
-  setLastRefreshTime: vi.fn(),
-  notificationSettings: { enabled: true, showPreview: true, accounts: {} },
-  shouldNotify: () => true,
-  badgeEnabled: false,
-  badgeMode: 'unread',
-  unreadPerAccount: {},
-  hiddenAccounts: {},
-  billingProfile: null,
-  setUnreadForAccount: (id, count) => settingsStore.setState(s => ({ unreadPerAccount: { ...s.unreadPerAccount, [id]: count } })),
-});
-const settingsStore = create(() => settingsState());
-vi.mock('../../stores/settingsStore', () => ({
-  useSettingsStore: Object.assign((s) => settingsStore(s), { getState: () => settingsStore.getState() }),
-  hasPremiumAccess: () => false,
-  selectOwnAddresses: (state, account) => ownAddresses({
-    account, sendAsAddress: state?.sendAsAddresses?.[account?.id], aliases: state?.aliases?.[account?.id],
-  }),
-}));
-
-const { ownAddresses } = await import('../../utils/ownAddresses.js');
-const { useEmailScheduler } = await import('../useEmailScheduler');
-const { useSnoozeStore } = await import('../../stores/snoozeStore');
-const { shiftInbox, selectTotalUnread } = await import('../../stores/unreadCounts');
-const { saveRestoreDescriptor, getRestoreDescriptor } = await import('../../services/cacheManager');
-
-const IMAP_A = { id: 'a1', email: 'a@one.co', password: 'pw', imapHost: 'imap.one.co', imapPort: 993 };
-const IMAP_B = { id: 'a2', email: 'b@two.co', authType: 'oauth2', oauth2AccessToken: 'tok' };
-const GRAPH = { id: 'g1', email: 'g@ms.com', authType: 'oauth2', oauth2AccessToken: 'tok', oauth2Transport: 'graph' };
-const NO_CREDS = { id: 'n1', email: 'n@none.co' };
-
-const methods = (name) => calls.filter(c => c[0] === name);
-const flush = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(1); }); };
-
-describe('useEmailScheduler — IDLE watchers and the change feed', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    calls.length = 0;
-    eventReplies = [];
-    mockDaemonCall.mockClear();
-    mockNotify.mockClear();
-    mockLoadEmails.mockClear();
-    mockLoadUnifiedInbox.mockClear();
-    mockScheduleViewCounts.mockClear();
-    mockRereadCopyFlags.mockClear();
-    mockGetHeaders.mockReset().mockResolvedValue({ emails: [], totalEmails: 0 });
-    mockGetAllHeaders.mockReset().mockResolvedValue(null);
-    mailStore.setState(mailState());
-    settingsStore.setState(settingsState());
-  });
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-  });
-
-  it('watches every IMAP account that has credentials, and nothing else', async () => {
-    mailStore.setState({ accounts: [IMAP_A, IMAP_B, GRAPH, NO_CREDS] });
-
+  it('delivers the first prepared notice of an account added while a poll is in flight', async () => {
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(methods('sync.watch').map(c => c[1].account.id)).toEqual(['a1', 'a2']);
-    // and the daemon gets the sync shape, not the store row
-    expect(Object.keys(methods('sync.watch')[0][1].account).sort()).toEqual(['email', 'id', 'imapConfig']);
+    await ready();
+    const poll = await nextPoll();
+    const C = { id: 'c', email: 'c@test', imapHost: 'imap.test' };
+    mail.setState({ accounts: [A, B, C] });
+    const notice = { id: 'n-c', accountId: 'c', sourceRef: 'c-owner', instanceId: instance };
+    await act(async () => { poll.resolve({ instanceId: instance, resyncRequired: false, gen: 1,
+      changes: [source('c')], notifications: [notice] }); });
+    // The daemon spent its one claim when it prepared this notice.
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(notice));
+    expect(recount).toHaveBeenCalledWith('c', expect.objectContaining({ arrivalCount: 1 }));
   });
 
-  it('long-polls without a cursor, then from the generation it was handed', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-    eventReplies = [reply({ gen: 5, changes: [] })];
-
+  it('still drops a notice whose account was replaced while its poll was in flight', async () => {
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(methods('sync.events').map(c => c[1].since)).toEqual([null, 5]);
-    expect(methods('sync.events')[0][1].timeoutMs).toBe(25000);
-    // a first answer is not a daemon whose generation went backwards
-    expect(methods('sync.watch')).toHaveLength(1);
+    await ready();
+    const poll = await nextPoll();
+    mail.setState({ accounts: [{ ...A, email: 'replacement@test' }, B] });
+    const notice = { id: 'n-a', accountId: 'a', sourceRef: 'a-owner', instanceId: instance };
+    await act(async () => { poll.resolve({ instanceId: instance, resyncRequired: false, gen: 1,
+      changes: [source('a')], notifications: [notice] }); });
+    await tick();
+    expect(deliver).not.toHaveBeenCalled();
   });
 
-  // The daemon's counter restarts at 0 when the daemon does, and it answers a
-  // cursor from the future at once with where it actually is. Clamping with
-  // Math.max would park the app on a generation that will never come back.
-  it('adopts a generation lower than the cursor it sent', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-    eventReplies = [reply({ gen: 900, changes: [] }), reply({ gen: 3, changes: [] })];
-
+  it('keeps its listeners and polling when one change recount rejects', async () => {
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(methods('sync.events').map(c => c[1].since)).toEqual([null, 900, 3]);
+    await ready();
+    recount.mockRejectedValueOnce(new Error('daemon recount unavailable'));
+    const first = { id: 'n1', accountId: 'a', sourceRef: 'a-owner', instanceId: instance };
+    await answer({ gen: 1, changes: [source('a')], notifications: [first] });
+    // The loop asks for the next change at once; it does not tear down and
+    // rebind (which would clear every parked source for five seconds).
+    await vi.waitFor(() => expect(polls.length).toBeGreaterThan(0), { timeout: 1000 });
+    expect(listeners.has('notify')).toBe(true);
+    expect(listeners.has('code-ready')).toBe(true);
+    expect(listeners.has('daemon-reconnected')).toBe(true);
+    expect(listeners.has('daemon-events-lagged')).toBe(true);
+    expect(deliver).toHaveBeenCalledWith(first);
   });
 
-  // That lower generation is a daemon that restarted, and a restarted daemon
-  // holds no watchers: nothing idled until the next scheduled refresh.
-  it('hands the watchers back to a daemon whose generation went backwards', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-    eventReplies = [reply({ gen: 900, changes: [] }), reply({ gen: 3, changes: [] })];
-
+  it('waits for the accounts to load before it attaches the native context or polls', async () => {
+    mail.setState({ accounts: [] });
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(methods('sync.watch')).toHaveLength(2);
+    await tick(); await tick();
+    expect(connect).not.toHaveBeenCalled();
+    expect(waitForSyncChanges).not.toHaveBeenCalled();
+    // The typed listeners are already live, so nothing emitted meanwhile is lost.
+    expect(listenerOrder).toEqual(['notify', 'code-ready', 'daemon-reconnected', 'daemon-events-lagged']);
+    mail.setState({ accounts: [A, B] });
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(waitForSyncChanges).toHaveBeenCalledWith(null, 25000));
   });
 
-  it('hands the watchers back when the daemon channel reconnects', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-
+  it('publishes a native Sent refresh to the chat view like the old pipeline did', async () => {
     renderHook(() => useEmailScheduler());
-    await flush();
-    expect(methods('sync.watch')).toHaveLength(1);
-
-    await act(async () => { daemonReconnected?.({}); });
-
-    expect(methods('sync.watch')).toHaveLength(2);
+    await ready();
+    await answer({ gen: 1, changes: [{ ...source('a'), mailbox: 'Sent', newEmails: 0 }], notifications: [] });
+    await vi.waitFor(() => expect(loadSentHeaders).toHaveBeenCalledWith('a'));
+    expect(loadSentHeaders).toHaveBeenCalledTimes(1);
+    // Another account's Sent is not the active account's chat view, and All inboxes is off.
+    await answer({ gen: 2, changes: [{ ...source('b'), mailbox: 'Sent', newEmails: 0 }], notifications: [] });
+    await tick();
+    expect(loadSentHeaders).toHaveBeenCalledTimes(1);
+    // An ordinary folder is not Sent.
+    await answer({ gen: 3, changes: [{ ...source('a'), mailbox: 'Archive', newEmails: 0 }], notifications: [] });
+    await tick();
+    expect(loadSentHeaders).toHaveBeenCalledTimes(1);
   });
 
-  it('repaints the open folder and tells the user about the new mail', async () => {
-    mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-    mockGetHeaders.mockResolvedValue({ emails: [{ uid: 7, from: { name: 'Ada' }, subject: 'Difference engine' }] });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-
+  it('recovers status and current state on lag without synthesizing old notices', async () => {
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadEmails).toHaveBeenCalledTimes(1);
-    expect(mockLoadUnifiedInbox).not.toHaveBeenCalled();
-    expect(mockGetHeaders).toHaveBeenCalledWith('a1', 'INBOX', 1);
-    expect(mockNotify).toHaveBeenCalledTimes(1);
-    // A click on the banner opens that message in the folder it arrived in.
-    // The 5th arg is the notification-policy context; notify() itself (not
-    // this mock) is what decides whether the policy actually suppresses it —
-    // see focusStore.test.js for that.
-    expect(mockNotify).toHaveBeenCalledWith('Ada', 'Difference engine', undefined, { accountId: 'a1', mailbox: 'INBOX', uid: 7 },
-      { accountId: 'a1', folder: 'INBOX', from: '', domain: '', viewIds: [] });
+    await ready(); connect.mockClear(); deliver.mockClear();
+    listeners.get('daemon-events-lagged')({ payload: {} });
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    expect(deliver).not.toHaveBeenCalled();
+    await answer({ gen: 65, changes: [], notifications: [], resyncRequired: true });
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    expect(deliver).not.toHaveBeenCalled();
   });
 
-  describe('mail the user sent', () => {
-    const feed = () => [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-    const run = async (from) => {
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      mockGetHeaders.mockResolvedValue({ emails: [{ uid: 9, from, subject: 'Re: plans' }] });
-      eventReplies = feed();
-      renderHook(() => useEmailScheduler());
-      await flush();
-    };
-
-    it('stays silent for your own reply that lands in the inbox thread', async () => {
-      await run({ name: 'Me', address: 'A@One.co' });
-      expect(mockLoadEmails).toHaveBeenCalledTimes(1);
-      expect(mockNotify).not.toHaveBeenCalled();
-    });
-
-    it('stays silent for one of your aliases', async () => {
-      settingsStore.setState({ aliases: { a1: [{ address: 'work@one.co' }] } });
-      await run({ address: 'work@one.co' });
-      expect(mockNotify).not.toHaveBeenCalled();
-    });
-
-    it('still notifies for someone else', async () => {
-      await run({ name: 'Ada', address: 'ada@lovelace.org' });
-      expect(mockNotify).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('notifies for an account that is not on screen without repainting the list', async () => {
-    mailStore.setState({ accounts: [IMAP_A, IMAP_B], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-    mockGetHeaders.mockResolvedValue({ emails: [{ uid: 12, from: { address: 'c@three.co' }, subject: 'Elsewhere' }] });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a2', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-
+  it('repaints unified current folder once, and ignores an unrelated folder', async () => {
+    mail.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'Archive' });
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadEmails).not.toHaveBeenCalled();
-    expect(mockNotify).toHaveBeenCalledWith('c@three.co', 'Elsewhere', undefined, { accountId: 'a2', mailbox: 'INBOX', uid: 12 },
-      { accountId: 'a2', folder: 'INBOX', from: 'c@three.co', domain: 'three.co', viewIds: [] });
+    await ready(); loadUnifiedInbox.mockClear(); loadEmails.mockClear();
+    await answer({ gen: 1, changes: [{ ...source('a'), mailbox: 'INBOX' }], notifications: [] });
+    expect(loadUnifiedInbox).not.toHaveBeenCalled();
+    await answer({ gen: 2, changes: [{ ...source('b'), gen: 2, mailbox: 'Archive' }], notifications: [] });
+    await vi.waitFor(() => expect(loadUnifiedInbox).toHaveBeenCalledTimes(1));
+    expect(loadUnifiedInbox).toHaveBeenCalledWith(null, 'Archive');
+    expect(loadEmails).not.toHaveBeenCalled();
   });
 
-  // A launch after a night closed collects every arrival at once. The preview
-  // is the folder's newest message, so one banner per change repeated that
-  // same message once per arrival: one banner per folder, counting them all.
-  it('announces several changes to one folder as one banner', async () => {
-    mailStore.setState({ accounts: [IMAP_A, IMAP_B] });
-    mockGetHeaders.mockResolvedValue({ emails: [{ uid: 9, from: { name: 'Netflix' }, subject: 'Tonight?' }] });
-    const change = (gen, accountId, newEmails) => ({ gen, accountId, mailbox: 'INBOX', newEmails, updatedFlags: 0, at: gen });
-    eventReplies = [reply({ gen: 4, changes: [change(1, 'a1', 1), change(2, 'a2', 1), change(3, 'a1', 2), change(4, 'a1', 0)] })];
+  it('removes listeners and ignores a parked reply after unmount', async () => {
+    const hook = renderHook(() => useEmailScheduler());
+    const poll = await nextPoll();
+    hook.unmount();
+    expect(listeners.size).toBe(0);
+    await act(async () => { poll.resolve({ instanceId: instance, gen: 1,
+      changes: [source('a')], notifications: [] }); });
+    await tick();
+    expect(deliver).not.toHaveBeenCalled();
+  });
 
+  it('does not schedule provider pages, watchers or JS arrival policy', async () => {
     renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockNotify.mock.calls.map(c => [c[3].accountId, c[0]])).toEqual([
-      ['a1', '3 New Emails'],
-      ['a2', 'Netflix'],
-    ]);
-  });
-
-  it('attaches the selected sound to incoming mail', async () => {
-    settingsStore.setState({ notificationSettings: { ...settingsState().notificationSettings, sound: 'Ping' } });
-    mailStore.setState({ accounts: [IMAP_A] });
-    mockGetHeaders.mockResolvedValue({ emails: [{ from: { name: 'Ada' }, subject: 'Hello' }] });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    // No uid on that header: the banner still opens its folder.
-    expect(mockNotify).toHaveBeenCalledWith('Ada', 'Hello', 'Ping', { accountId: 'a1', mailbox: 'INBOX' },
-      { accountId: 'a1', folder: 'INBOX', from: '', domain: '', viewIds: [] });
-  });
-
-  it('opens only the folder when the banner shows no preview', async () => {
-    settingsStore.setState({ notificationSettings: { ...settingsState().notificationSettings, showPreview: false } });
-    mailStore.setState({ accounts: [IMAP_A] });
-    mockGetHeaders.mockResolvedValue({ emails: [{ uid: 7, from: { name: 'Ada' }, subject: 'Hello' }] });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockNotify.mock.calls[0][3]).toEqual({ accountId: 'a1', mailbox: 'INBOX' });
-  });
-
-  // Flag-only changes on a folder nobody is looking at are silent.
-  it('says nothing when a change carries no new mail', async () => {
-    mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'Archive', newEmails: 0, updatedFlags: 4, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockNotify).not.toHaveBeenCalled();
-    expect(mockLoadEmails).not.toHaveBeenCalled();
-    // and the change was actually consumed — otherwise this asserts nothing
-    expect(methods('sync.events').map(c => c[1].since)).toEqual([null, 1]);
-  });
-
-  // A read or a star on another device: the daemon's sync wrote the flags and
-  // the mailbox's modseq into the cache, so a plain reload finds nothing
-  // changed. The change says flags moved, and the reload has to reread them.
-  describe('flag changes', () => {
-    const flagChange = (fields) => reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 0, updatedFlags: 1, at: 1, ...fields }] });
-
-    it('has the open folder reread its cached flags', async () => {
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      eventReplies = [flagChange()];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockLoadEmails).toHaveBeenCalledTimes(1);
-      expect(mockLoadEmails).toHaveBeenCalledWith({ rereadFlags: true });
-    });
-
-    it('still rereads when the same reply also carries an arrival for that folder', async () => {
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      eventReplies = [reply({ gen: 2, changes: [
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-        { gen: 2, accountId: 'a1', mailbox: 'INBOX', newEmails: 0, updatedFlags: 2, at: 2 },
-      ] })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockLoadEmails).toHaveBeenCalledTimes(1);
-      expect(mockLoadEmails).toHaveBeenCalledWith({ rereadFlags: true });
-    });
-
-    // The saved-view badges count from the index, which a sync changes as
-    // well, whichever folder is on screen.
-    it('counts the saved views again, once for the whole reply', async () => {
-      mailStore.setState({ accounts: [IMAP_A, IMAP_B], activeAccountId: 'a1', activeMailbox: 'Archive' });
-      eventReplies = [reply({ gen: 2, changes: [
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 0, updatedFlags: 1, at: 1 },
-        { gen: 2, accountId: 'a2', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 2 },
-      ] })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      await vi.waitFor(() => expect(mockScheduleViewCounts).toHaveBeenCalled());
-      await flush();
-      expect(mockScheduleViewCounts).toHaveBeenCalledTimes(1);
-    });
-
-    it('asks nothing of the views while the feed is quiet', async () => {
-      eventReplies = [reply({ gen: 0, changes: [] })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-      await flush();
-
-      expect(mockScheduleViewCounts).not.toHaveBeenCalled();
-    });
-
-    // The Notes to Self board keeps its own copy of each note's flags.
-    it('has the notes board reread the flags of the folder that changed, on screen or not', async () => {
-      mailStore.setState({ accounts: [IMAP_A, IMAP_B], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      eventReplies = [reply({ gen: 2, changes: [
-        { gen: 1, accountId: 'a2', mailbox: 'INBOX', newEmails: 0, updatedFlags: 1, at: 1 },
-        { gen: 2, accountId: 'a2', mailbox: 'INBOX', newEmails: 0, updatedFlags: 2, at: 2 },
-      ] })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      await vi.waitFor(() => expect(mockRereadCopyFlags).toHaveBeenCalledWith('a2', 'INBOX'));
-      expect(mockRereadCopyFlags).toHaveBeenCalledTimes(1);
-    });
-
-    it('leaves the notes board alone for an arrival', async () => {
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      eventReplies = [flagChange({ newEmails: 1, updatedFlags: 0 })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-      await vi.waitFor(() => expect(mockScheduleViewCounts).toHaveBeenCalled());
-
-      expect(mockRereadCopyFlags).not.toHaveBeenCalled();
-    });
-
-    it('leaves an arrival-only reload alone', async () => {
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      eventReplies = [flagChange({ newEmails: 1, updatedFlags: 0 })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockLoadEmails).toHaveBeenCalledWith(undefined);
-    });
-
-    // All Inboxes pushes a saved restore window's rows before the disk rows
-    // and keeps the first copy of each: one saved before the change holds the
-    // old flags, so it goes before the repaint reads anything.
-    it("drops the account's restore windows before repainting All Inboxes", async () => {
-      const window = { accountId: 'a1', mailbox: 'INBOX', viewMode: 'all', firstWindow: [{ uid: 1, flags: [] }] };
-      saveRestoreDescriptor(window);
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX' });
-      let held = null;
-      mockLoadUnifiedInbox.mockImplementation(() => { held = getRestoreDescriptor('a1', 'INBOX', 'all'); });
-      eventReplies = [flagChange()];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockLoadUnifiedInbox).toHaveBeenCalledTimes(1);
-      expect(held).toBeNull();
-    });
-
-    it('drops them for a folder that is not on screen too', async () => {
-      saveRestoreDescriptor({ accountId: 'a1', mailbox: 'Archive', viewMode: 'all', firstWindow: [{ uid: 1, flags: [] }] });
-      mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-      eventReplies = [flagChange({ mailbox: 'Archive' })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockLoadEmails).not.toHaveBeenCalled();
-      expect(getRestoreDescriptor('a1', 'Archive', 'all')).toBeNull();
-    });
-  });
-
-  it('pauses 30s when the daemon is offline, then polls again', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-    eventReplies = [fails('DAEMON_OFFLINE')];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-    expect(methods('sync.events')).toHaveLength(1);
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(29000); });
-    expect(methods('sync.events')).toHaveLength(1);
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    expect(methods('sync.events')).toHaveLength(2);
-  });
-
-  // The web build has no daemon and never will within a session: a retry loop
-  // there is a spin, not a recovery.
-  it('stops for good when there is no Tauri to reach a daemon through', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-    eventReplies = [fails('NO_TAURI')];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-    await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
-
-    expect(methods('sync.events')).toHaveLength(1);
-  });
-
-  it('stops on unmount, even when the parked poll answers afterwards', async () => {
-    mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-    let land;
-    eventReplies = [() => new Promise(r => { land = r; })];
-
-    const { unmount } = renderHook(() => useEmailScheduler());
-    await flush();
-    expect(methods('sync.events')).toHaveLength(1);
-
-    unmount();
-    land({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 2, updatedFlags: 0, at: 1 }] });
-    await flush();
-
-    expect(methods('sync.events')).toHaveLength(1);
-    expect(mockLoadEmails).not.toHaveBeenCalled();
-    expect(mockNotify).not.toHaveBeenCalled();
-  });
-
-  // A token that was just refreshed has to reach the daemon, or the watcher
-  // it holds keeps failing to authenticate until the next mount.
-  it('re-registers the watchers on a manual refresh', async () => {
-    mailStore.setState({ accounts: [IMAP_A] });
-
-    const { result } = renderHook(() => useEmailScheduler());
-    await flush();
-    expect(methods('sync.watch')).toHaveLength(1);
-
-    await act(async () => { await result.current.doRefresh(); });
-
-    expect(methods('sync.watch')).toHaveLength(2);
-  });
-
-  // A folder-subtree view (mailboxScope) lists every folder under its root;
-  // spansMailboxes(state) already treats a mailboxScope the same as UNIFIED,
-  // but the change-feed predicate did not, so a change to a folder under the
-  // open branch (not the root itself) drew no repaint.
-  it('repaints a subtree view for a change under the scope root', async () => {
-    mailStore.setState({
-      accounts: [IMAP_A],
-      activeAccountId: 'a1',
-      activeMailbox: 'Projects',
-      mailboxScope: { root: 'Projects', paths: ['Projects', 'Projects/Alpha'] },
-    });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'Projects/Alpha', newEmails: 0, updatedFlags: 3, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadEmails).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not repaint a subtree view for a folder outside the scope', async () => {
-    mailStore.setState({
-      accounts: [IMAP_A],
-      activeAccountId: 'a1',
-      activeMailbox: 'Projects',
-      mailboxScope: { root: 'Projects', paths: ['Projects', 'Projects/Alpha'] },
-    });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'Archive', newEmails: 0, updatedFlags: 3, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadEmails).not.toHaveBeenCalled();
-  });
-
-  // `stopped` was checked before the for-of loop over a reply's changes, but
-  // not between iterations — each iteration awaits db.getEmailHeadersPartial,
-  // so an unmount between change 1 and change 2 still let change 2 fire.
-  it('stops between changes in the same reply on unmount', async () => {
-    mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-    let land;
-    mockGetHeaders.mockImplementation(() => new Promise(r => { land = r; }));
-    eventReplies = [reply({
-      gen: 1,
-      changes: [
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-      ],
-    })];
-
-    const { unmount } = renderHook(() => useEmailScheduler());
-    await flush();
-
-    // The first change's onSyncChange is parked awaiting getEmailHeadersPartial.
-    unmount();
-    land({ emails: [{ from: { name: 'Ada' }, subject: 'One' }] });
-    await flush();
-
-    expect(mockNotify.mock.calls.length).toBeLessThanOrEqual(1);
-    expect(mockLoadEmails.mock.calls.length).toBeLessThanOrEqual(1);
-  });
-
-  // 'UNIFIED' is a sentinel, not a mailbox: loadEmails has no reference to it
-  // anywhere, so it walks on to SELECT "UNIFIED", fails, restores the previous
-  // rows and sets an error — the list never moved. loadUnifiedInbox re-reads
-  // each account's disk cache, which is the repaint a daemon-announced change
-  // needs. Not refreshAllAccounts/refreshCurrentView: the daemon already
-  // synced, this is a repaint, not a user-requested refresh.
-  it('repaints All Inboxes through loadUnifiedInbox, never loadEmails', async () => {
-    mailStore.setState({
-      accounts: [IMAP_A],
-      activeAccountId: 'a1',
-      activeMailbox: 'UNIFIED',
-      unifiedInbox: true,
-      unifiedFolder: 'INBOX',
-    });
-    mockGetHeaders.mockResolvedValue({ emails: [{ from: { name: 'Ada' }, subject: 'Unified' }] });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadUnifiedInbox).toHaveBeenCalledTimes(1);
-    expect(mockLoadUnifiedInbox).toHaveBeenCalledWith(null, 'INBOX');
-    expect(mockLoadEmails).not.toHaveBeenCalled();
-  });
-
-  // The account underneath All Inboxes is whichever was open last; a message
-  // for any OTHER account lands in the unified list too.
-  it('repaints All Inboxes for an arrival on an account that is not the active one', async () => {
-    mailStore.setState({
-      accounts: [IMAP_A, IMAP_B],
-      activeAccountId: 'a1',
-      activeMailbox: 'UNIFIED',
-      unifiedInbox: false,
-      unifiedFolder: 'INBOX',
-    });
-    mockGetHeaders.mockResolvedValue({ emails: [{ from: { name: 'Bea' }, subject: 'Other account' }] });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a2', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadUnifiedInbox).toHaveBeenCalledWith(null, 'INBOX');
-  });
-
-  // The unified view is not always INBOX — a unified Sent must repaint Sent.
-  it('repaints the unified folder that is actually open', async () => {
-    mailStore.setState({
-      accounts: [IMAP_A],
-      activeAccountId: 'a1',
-      activeMailbox: 'UNIFIED',
-      unifiedInbox: true,
-      unifiedFolder: 'Sent',
-    });
-    eventReplies = [reply({ gen: 1, changes: [{ gen: 1, accountId: 'a1', mailbox: 'Sent', newEmails: 0, updatedFlags: 2, at: 1 }] })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadUnifiedInbox).toHaveBeenCalledWith(null, 'Sent');
-  });
-
-  // `loadEmails()` takes no arguments and always reloads the view that is
-  // open, so a reply naming two on-screen folders is still one list to
-  // repaint. Deduping by (account, mailbox) deduped the keys and not the work.
-  it('reloads once for a reply that names two on-screen folders', async () => {
-    mailStore.setState({
-      accounts: [IMAP_A, IMAP_B],
-      activeAccountId: 'a1',
-      activeMailbox: 'INBOX',
-      unifiedInbox: true,
-      unifiedFolder: 'INBOX',
-    });
-    mockGetHeaders.mockResolvedValue({ emails: [{ from: { name: 'Ada' }, subject: 'Two folders' }] });
-    eventReplies = [reply({
-      gen: 1,
-      changes: [
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-        { gen: 1, accountId: 'a2', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-      ],
-    })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadUnifiedInbox).toHaveBeenCalledTimes(1);
-    expect(mockNotify).toHaveBeenCalledTimes(2);
-  });
-
-  // One reload per reply, even when the reply names one folder twice —
-  // notifications still fire once per change.
-  it('reloads once per distinct on-screen folder even when a reply names it twice', async () => {
-    mailStore.setState({ accounts: [IMAP_A], activeAccountId: 'a1', activeMailbox: 'INBOX' });
-    mockGetHeaders.mockResolvedValue({ emails: [{ from: { name: 'Ada' }, subject: 'Difference engine' }] });
-    eventReplies = [reply({
-      gen: 1,
-      changes: [
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-        { gen: 1, accountId: 'a1', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1 },
-      ],
-    })];
-
-    renderHook(() => useEmailScheduler());
-    await flush();
-
-    expect(mockLoadEmails).toHaveBeenCalledTimes(1);
-    // and one banner counting both, not the same preview twice
-    expect(mockNotify).toHaveBeenCalledTimes(1);
-    expect(mockNotify.mock.calls[0][0]).toBe('2 New Emails');
-  });
-  // The dock badge is the sum of the sidebar's counts. A mark-read moved the
-  // sidebar and left the dock on the old number until the next refresh: the
-  // effect that paints it re-ran on a stored total no mark-read ever wrote.
-  describe('dock badge', () => {
-    const badgeCalls = () => mockInvoke.mock.calls.filter(c => c[0] === 'set_badge_count').map(c => c[1].count);
-
-    beforeEach(() => { mailStore.setState({ accounts: [IMAP_A, IMAP_B] }); });
-
-    it('follows a message marked read, without a refresh', async () => {
-      settingsStore.setState({ badgeEnabled: true, badgeMode: 'unread', unreadPerAccount: { a1: 3, a2: 2 } });
-      mockInvoke.mockClear();
-
-      renderHook(() => useEmailScheduler());
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      expect(badgeCalls().at(-1)).toBe(5);
-
-      act(() => { shiftInbox([{ accountId: 'a1', mailbox: 'INBOX', row: { flags: [] } }], -1); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-
-      expect(badgeCalls().at(-1)).toBe(4);
-    });
-
-    it('drops an account the user hides', async () => {
-      settingsStore.setState({ badgeEnabled: true, badgeMode: 'unread', unreadPerAccount: { a1: 3, a2: 2 } });
-      mockInvoke.mockClear();
-
-      renderHook(() => useEmailScheduler());
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      act(() => { settingsStore.setState({ hiddenAccounts: { a2: true } }); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-
-      expect(badgeCalls().at(-1)).toBe(3);
-    });
-
-    // The dock counted more than the sidebar rows added up to.
-    it('leaves out a count whose account is gone', async () => {
-      settingsStore.setState({ badgeEnabled: true, badgeMode: 'unread', unreadPerAccount: { a1: 3, a2: 2, gone: 10 } });
-      mockInvoke.mockClear();
-
-      renderHook(() => useEmailScheduler());
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-
-      expect(badgeCalls().at(-1)).toBe(5);
-    });
-
-    it('waits for the accounts: counts with none loaded would paint a 0', async () => {
-      mailStore.setState({ accounts: [] });
-      settingsStore.setState({ badgeEnabled: true, badgeMode: 'unread', unreadPerAccount: { a1: 3 } });
-      mockInvoke.mockClear();
-
-      renderHook(() => useEmailScheduler());
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      expect(badgeCalls()).toEqual([]);
-
-      act(() => { mailStore.setState({ accounts: [IMAP_A] }); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      expect(badgeCalls().at(-1)).toBe(3);
-    });
-  });
-
-  // The menu bar menu lists the sidebar's accounts with their counts, whatever
-  // the dock badge setting.
-  describe('tray menu', () => {
-    const trayCalls = () => mockInvoke.mock.calls.filter(c => c[0] === 'set_tray_accounts').map(c => c[1].accounts);
-
-    it('pushes the sidebar rows, and again only when one changes', async () => {
-      mailStore.setState({ accounts: [IMAP_A, IMAP_B] });
-      settingsStore.setState({ badgeEnabled: false, unreadPerAccount: { a1: 3, gone: 10 }, displayNames: { a2: 'Work' } });
-      mockInvoke.mockClear();
-
-      renderHook(() => useEmailScheduler());
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      expect(trayCalls()).toEqual([[
-        { id: 'a1', label: 'a@one.co', unread: 3 },
-        { id: 'a2', label: 'Work', unread: 0 },
-      ]]);
-
-      act(() => { settingsStore.setState({ badgeMode: 'all' }); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      expect(trayCalls()).toHaveLength(1);
-
-      act(() => { shiftInbox([{ accountId: 'a1', mailbox: 'INBOX', row: { flags: [] } }], -1); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-      expect(trayCalls().at(-1)[0].unread).toBe(2);
-    });
-  });
-
-  // All Inboxes painted the arrival from the daemon's cache while the sidebar
-  // badge of the account it landed in stayed at its old count until the next
-  // scheduled refresh.
-  describe('badge', () => {
-    const unifiedOpen = { accounts: [IMAP_A, IMAP_B], activeAccountId: 'a1', activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX' };
-    const change = (fields) => reply({ gen: 1, changes: [{ gen: 1, accountId: 'a2', mailbox: 'INBOX', newEmails: 1, updatedFlags: 0, at: 1, ...fields }] });
-
-    it('recounts the arrival account from its INBOX cache', async () => {
-      mailStore.setState(unifiedOpen);
-      settingsStore.setState({ unreadPerAccount: { a1: 3, a2: 0 } });
-      mockGetAllHeaders.mockResolvedValue({ totalEmails: 3, emails: [{ uid: 3, flags: [] }, { uid: 2, flags: ['\\Seen'] }, { uid: 1, flags: [] }] });
-      eventReplies = [change()];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockGetAllHeaders).toHaveBeenCalledWith('a2', 'INBOX');
-      expect(settingsStore.getState().unreadPerAccount).toEqual({ a1: 3, a2: 2 });
-      expect(selectTotalUnread(settingsStore.getState(), [{ id: 'a1' }, { id: 'a2' }])).toBe(5);
-    });
-
-    it('recounts on a flags-only change too (read on another device)', async () => {
-      mailStore.setState(unifiedOpen);
-      settingsStore.setState({ unreadPerAccount: { a2: 4 } });
-      mockGetAllHeaders.mockResolvedValue({ totalEmails: 1, emails: [{ uid: 1, flags: ['\\Seen'] }] });
-      eventReplies = [change({ newEmails: 0, updatedFlags: 1 })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(settingsStore.getState().unreadPerAccount.a2).toBe(0);
-    });
-
-    it('only adds the arrivals when the cache is partial', async () => {
-      mailStore.setState(unifiedOpen);
-      settingsStore.setState({ unreadPerAccount: { a2: 7 } });
-      mockGetAllHeaders.mockResolvedValue({ totalEmails: 500, emails: [{ uid: 1, flags: [] }] });
-      eventReplies = [change({ newEmails: 2 })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(settingsStore.getState().unreadPerAccount.a2).toBe(9);
-    });
-
-    // The inbox does not show a message a local snooze is holding out of it,
-    // so the badge does not count it either.
-    it('leaves out a message a local snooze is holding out of the inbox', async () => {
-      useSnoozeStore.setState({ rows: [{ id: 's1', accountId: 'a2', fromMailbox: 'INBOX', snoozedMailbox: '', messageId: '<held@x>', state: 'snoozed' }] });
-      mailStore.setState(unifiedOpen);
-      mockGetAllHeaders.mockResolvedValue({ totalEmails: 2, emails: [{ uid: 2, flags: [], messageId: '<held@x>' }, { uid: 1, flags: [], messageId: '<b@x>' }] });
-      eventReplies = [change({ newEmails: 0, updatedFlags: 1 })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-      useSnoozeStore.setState({ rows: [] });
-
-      expect(settingsStore.getState().unreadPerAccount.a2).toBe(1);
-    });
-
-    // A local snooze, its wake or its undo takes a message out of an inbox or
-    // puts it back with no sync to say so. An inbox that is not the list on
-    // screen has its badge recounted from its cache.
-    it('recounts an inbox a local snooze takes a message out of, or puts back into', async () => {
-      const held = { id: 's1', accountId: 'a2', fromMailbox: 'INBOX', snoozedMailbox: '', messageId: '<held@x>', state: 'snoozed' };
-      useSnoozeStore.setState({ rows: [] });
-      mailStore.setState(unifiedOpen);
-      settingsStore.setState({ unreadPerAccount: { a2: 2 } });
-      mockGetAllHeaders.mockResolvedValue({ totalEmails: 2, emails: [{ uid: 2, flags: [], messageId: '<held@x>' }, { uid: 1, flags: [], messageId: '<b@x>' }] });
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-      useSnoozeStore.getState().upsert([held]);
-      await flush();
-
-      expect(mockGetAllHeaders).toHaveBeenCalledWith('a2', 'INBOX');
-      expect(settingsStore.getState().unreadPerAccount.a2).toBe(1);
-      expect(selectTotalUnread(settingsStore.getState(), [{ id: 'a1' }, { id: 'a2' }])).toBe(1);
-
-      useSnoozeStore.getState().applyEvent({ id: 's1', state: 'woken' });
-      await flush();
-      expect(settingsStore.getState().unreadPerAccount.a2).toBe(2);
-    });
-
-    // That inbox's own list recounts it, from rows fresher than its cache.
-    it('leaves the inbox on screen to its list', async () => {
-      useSnoozeStore.setState({ rows: [] });
-      // mailboxScope: beforeEach merges, and a subtree case earlier leaves one.
-      mailStore.setState({ accounts: [IMAP_A, IMAP_B], activeAccountId: 'a2', activeMailbox: 'INBOX', unifiedInbox: false, mailboxScope: null });
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-      useSnoozeStore.getState().upsert([{ id: 's1', accountId: 'a2', fromMailbox: 'INBOX', snoozedMailbox: '', messageId: '<held@x>', state: 'snoozed' }]);
-      await flush();
-      useSnoozeStore.setState({ rows: [] });
-
-      expect(mockGetAllHeaders).not.toHaveBeenCalled();
-    });
-
-    it('leaves other folders alone', async () => {
-      mailStore.setState(unifiedOpen);
-      eventReplies = [change({ mailbox: 'Archive' })];
-
-      renderHook(() => useEmailScheduler());
-      await flush();
-
-      expect(mockGetAllHeaders).not.toHaveBeenCalled();
-    });
+    await ready();
+    await answer({ gen: 1, changes: [source('a')], notifications: [] });
+    expect(invoke.mock.calls.some(([name]) => name === 'sync.watch' || name === 'sync.now'
+      || name === 'notify.decide' || name === 'imap_fetch_emails')).toBe(false);
   });
 });

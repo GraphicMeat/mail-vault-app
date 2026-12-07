@@ -97,6 +97,40 @@ describe('Bulk delete everywhere', function () {
     }).filter(r => r.subject);
   }, SUBJECT_RE);
 
+  // Bounded native-boundary diagnosis. Synthetic fixture identity only; never
+  // log account configuration, body content, credentials or mirror paths.
+  const nativeDiagnosis = () => browser.executeAsync((done) => {
+    (async () => {
+    const hint = value => value && ({ accountId: value.accountId, mailbox: value.mailbox, uid: value.uid,
+      nativeIdentity: value.nativeIdentity || value._nativeIdentity || null,
+      messageIdPresent: value.messageIdPresent ?? (Object.hasOwn(value, 'messageId') || Object.hasOwn(value, 'message_id')),
+      hasMessageId: !!(value.messageId ?? value.message_id),
+      hasGraphId: !!(value.graphId || value._graphId), hasJmapId: !!(value.jmapId || value._jmapId),
+      localIdentity: value.localIdentity || null });
+    const state = window.__MAIL_STORE__?.getState?.();
+    let status; let pending;
+    try { status = await window.__TAURI__.core.invoke('daemon_rpc', { method: 'bulk.status', params: {} }); }
+    catch (error) { status = { error: String(error) }; }
+    try {
+      const raw = await window.__TAURI__.core.invoke('daemon_rpc', { method: 'read_pending_operation', params: {} });
+      pending = raw && { id: raw.id, attemptId: raw.attemptId, schemaVersion: raw.schemaVersion,
+        type: raw.type, status: raw.status, currentPhase: raw.currentPhase, result: raw.result, lastError: raw.lastError,
+        scope: raw.intent?.scope && { ...raw.intent.scope, targetHints: (raw.intent.scope.targetHints || []).slice(0, 8).map(hint) },
+        targets: (raw.worker?.purgeTargets || []).slice(0, 8).map(target => ({
+          accountId: target.accountId, mailbox: target.mailbox, uid: target.uid,
+          refused: target.refused, skipped: target.skipped, needsResync: target.needsResync, lastError: target.lastError,
+          server: target.server, local: target.local, mirror: target.mirror,
+          proof: target.proof && { kind: target.proof.kind, origin: target.proof.origin,
+            transport: target.proof.identity?.transport, validity: target.proof.identity?.validity,
+            stored: target.proof.stored && { uid: target.proof.stored.uid, sha256: target.proof.stored.sha256 } },
+        })) };
+    } catch (error) { pending = { error: String(error) }; }
+    return { status, pending, selectedKeys: [...(state?.selectedEmailIds || [])].slice(0, 8),
+      selectedSnapshots: [...(state?.selectedEmailSnapshots || [])].slice(0, 8).map(([key, value]) => [key, hint(value)]),
+      rows: [...(state?.emails || []), ...(state?.sentEmails || []), ...(state?.localEmails || [])].slice(0, 12).map(hint) };
+    })().then(done, error => done({ diagnosticError: String(error) }));
+  });
+
   const rowFor = async (subject) => (await rows()).find(r => r.subject === subject);
 
   const bodyIncludes = (needle) => browser.execute((t) => document.body.innerText.includes(t), needle);
@@ -253,10 +287,28 @@ describe('Bulk delete everywhere', function () {
     // sequence and waits for the store to settle on the pair it asked for;
     // the local switchToVaderArchive only retries the sidebar listing.
     const [, vaderEmail] = browser.mockAccounts.map(a => a.email);
-    await switchToFolder(vaderEmail, 'Archive');
-    folderName = await folderHeaderText();
-    expect(folderName).toBe('Archive');
-    expect((await rows()).length).toBeGreaterThan(0);
+    const wantedAccountId = browser.mockAccounts.find(account => account.email === vaderEmail)?.id;
+    let settled;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await switchToFolder(vaderEmail, 'Archive');
+      // The active pair can change after the helper's first pair check. Its
+      // final row-stability check alone also accepts a stable Inbox rollback.
+      settled = await browser.execute((pattern) => {
+        const state = window.__MAIL_STORE__?.getState?.();
+        const fixture = new RegExp(pattern);
+        return { accountId: state?.activeAccountId, mailbox: state?.activeMailbox,
+          header: document.querySelector('[data-testid="mailbox-title"]')?.textContent?.trim() || '',
+          fixtureRows: [...document.querySelectorAll('[data-testid="email-row"]')].filter(row => fixture.test(row.innerText || '')).length };
+      }, SUBJECT_RE);
+      console.log('F_SETUP_SCOPE=' + JSON.stringify({ attempt, ...settled }));
+      if (settled.accountId === wantedAccountId && settled.mailbox === 'Archive'
+          && settled.header === 'Archive' && settled.fixtureRows > 0) break;
+    }
+    expect(settled.accountId).toBe(wantedAccountId);
+    expect(settled.mailbox).toBe('Archive');
+    expect(settled.header).toBe('Archive');
+    expect(settled.fixtureRows).toBeGreaterThan(0);
+    folderName = settled.header;
   });
 
   /**
@@ -331,12 +383,11 @@ describe('Bulk delete everywhere', function () {
 
     expect(await toggleRow(localOnlySubject)).toBe(true);
     expect(await clickSelectionAction('deleteServer')).toBe(true);
-    // This row is archived, so the vault holds a copy and the confirmation
-    // deliberately does NOT say "cannot be undone" — over-warning about the
-    // safe case is the bug the custody copy pass fixed. The permanent wording
-    // is asserted where nothing is in the vault (connected-selection-actions).
+    // Outside Trash the delete is a move to Trash (owner decision 1): the
+    // confirmation says so and makes no permanence claim. The custody wording
+    // ("Your vault keeps the copy") is for a delete inside Trash.
     await waitForBodyText(
-      'Your vault keeps the copy',
+      'goes to Trash on the server',
       'Delete-from-server confirmation never appeared',
     );
 
@@ -453,8 +504,10 @@ describe('Bulk delete everywhere', function () {
     expect(await bodyIncludes('the server, your vault, and your backup drive')).toBe(true);
     expect(await bodyIncludes('No copy will be left anywhere')).toBe(true);
 
+    console.log('F_PURGE_BEFORE=' + JSON.stringify(await nativeDiagnosis()));
     await waitClick(() => clickTestId('bulk-delete-confirm'), 'Could not confirm Delete Everywhere');
 
+    try {
     await browser.waitUntil(
       async () => {
         const list = await rows();
@@ -466,6 +519,10 @@ describe('Bulk delete everywhere', function () {
         timeoutMsg: `Deleted-everywhere rows (${deletedSubjects.join(', ')}) were still present after Delete Everywhere completed`,
       },
     );
+    } catch (error) {
+      console.log('F_PURGE_AFTER=' + JSON.stringify(await nativeDiagnosis()));
+      throw error;
+    }
     // The message deliberately excluded from this run must be untouched —
     // proof this ran against exactly the selection, not the whole folder.
     expect(await rowFor(localOnlySubject)).toBeTruthy();
@@ -566,5 +623,6 @@ describe('Bulk delete everywhere', function () {
     for (const subject of deletedSubjects) {
       expect(list.some(r => r.subject === subject)).toBe(false);
     }
+    console.log('F_PURGE_FINAL=' + JSON.stringify(await nativeDiagnosis()));
   });
 });

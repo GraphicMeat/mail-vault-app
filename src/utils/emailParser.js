@@ -1,3 +1,5 @@
+import { normalizeMessageId, parseReferenceList, buildReplyHeaders, computeReplyRecipients } from './replyPolicy';
+export { normalizeMessageId, parseReferenceList, buildReplyHeaders, computeReplyRecipients };
 /**
  * Email Parser Utilities for Chat View
  * Provides functions for grouping, parsing, and cleaning email content
@@ -143,17 +145,77 @@ export function getSenderName(email) {
 }
 
 /**
- * The address a list row names: the first recipient in an outgoing folder, the
- * sender everywhere else. A message with no recipient at all falls back to the
- * sender — a row with a "To:" and no name after it reads as a rendering fault.
+ * Every address a list row names: all recipients (To, then Cc) in an outgoing
+ * folder, the sender everywhere else. A message with no recipient at all falls
+ * back to the sender — a row with a "To:" and no name after it reads as a
+ * rendering fault. Recipients are deduped on their address, case aside.
  */
-export function getRowParty(email, { outgoing } = {}) {
-  if (!outgoing) return email?.from || null;
-  return email?.to?.[0] || email?.cc?.[0] || email?.from || null;
+export function getRowParties(email, { outgoing } = {}) {
+  if (!outgoing) return email?.from ? [email.from] : [];
+  const seen = new Set();
+  const parties = [];
+  for (const addr of [...(email?.to || []), ...(email?.cc || [])]) {
+    const key = addr?.address?.toLowerCase() || '';
+    if (!addr || (key && seen.has(key))) continue;
+    seen.add(key);
+    parties.push(addr);
+  }
+  return parties.length ? parties : (email?.from ? [email.from] : []);
+}
+
+/** The first party of a row: what a single-name consumer reads. */
+export function getRowParty(email, opts) {
+  return getRowParties(email, opts)[0] || null;
 }
 
 export function getRowPartyName(email, opts) {
   return addressDisplayName(getRowParty(email, opts));
+}
+
+/** A display-friendly name for one address a row names. */
+export function partyDisplayName(addr) {
+  return addressDisplayName(addr);
+}
+
+const stampPart = v => (v == null || v === false ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+/**
+ * What a list row paints that its `email` identity cannot say. The derivation
+ * (deriveDisplayRows) and the verdict scans write isLocal / isArchived / source
+ * and the alert marks onto the store's OWN email objects in place, so memo sees
+ * the same object and bails over a changed row. This string is that change made
+ * visible: equal while nothing the row paints moved, different the moment it
+ * did. Takes a message, or a thread (`emails`), whose stamp covers every member.
+ */
+export function rowStamp(row) {
+  const one = e => [
+    e?.isLocal, e?.isArchived, e?.source, (e?.flags || []).join(','),
+    e?._linkAlert, e?._senderAlert, e?._replyToMismatch, e?._trackerInfo,
+  ].map(stampPart).join('|');
+  return row?.emails ? row.emails.map(one).join(';') : one(row);
+}
+
+/**
+ * Carry the previous thread objects over a rebuild. buildThreads mints every
+ * thread afresh, so after any flag flip or sync batch every row's `thread` prop
+ * was a new object and the whole visible list repainted. A thread whose
+ * members, newest message and unread count are all unchanged keeps its old
+ * object; only a thread that really changed (or arrived) takes the new one.
+ * Order is the new map's.
+ */
+export function reconcileThreads(prev, next) {
+  if (!prev || !prev.size) return next;
+  const out = new Map();
+  for (const [id, thread] of next) {
+    const old = prev.get(id);
+    const same = old
+      && old.emails.length === thread.emails.length
+      && old.lastEmail === thread.lastEmail
+      && old.unreadCount === thread.unreadCount
+      && old.emails.every((e, i) => e === thread.emails[i]);
+    out.set(id, same ? old : thread);
+  }
+  return out;
 }
 
 /**
@@ -426,32 +488,6 @@ export function groupBySender(emails, userEmail) {
  * IMAP envelopes, Maildir headers and the local index disagree about brackets,
  * and an id that differs from its twin only by `<>` splits a conversation.
  */
-export function normalizeMessageId(id) {
-  if (!id) return null;
-  const bare = String(id).trim().replace(/^<+|>+$/g, '').trim();
-  return bare ? `<${bare}>` : null;
-}
-
-/**
- * Message-IDs inside a References / In-Reply-To value, oldest ancestor first.
- *
- * Accepts the array the IMAP and Maildir parsers produce AND the raw header
- * string the local index writes for a locally-sent message — indexing a string
- * gave `refs[0] === '<'`, which made every such message share one bogus thread.
- */
-export function parseReferenceList(value) {
-  if (!value) return [];
-  const parts = Array.isArray(value) ? value : [value];
-  const ids = [];
-  for (const part of parts) {
-    for (const token of String(part).split(/\s+/)) {
-      const id = normalizeMessageId(token);
-      if (id && !ids.includes(id)) ids.push(id);
-    }
-  }
-  return ids;
-}
-
 /**
  * Threading headers for a reply to `parent`, per RFC 5322 §3.6.4: In-Reply-To
  * is the parent's Message-ID; References is the parent's own References chain
@@ -462,14 +498,6 @@ export function parseReferenceList(value) {
  * at our reply instead of the original — which is how one thread became three,
  * one per reply.
  */
-export function buildReplyHeaders(parent) {
-  if (!parent) return { inReplyTo: '', references: '' };
-  const parentId = normalizeMessageId(parent.messageId || parent.message_id);
-  const chain = parseReferenceList(parent.references);
-  if (parentId && !chain.includes(parentId)) chain.push(parentId);
-  return { inReplyTo: parentId || '', references: chain.join(' ') };
-}
-
 /**
  * Split a comma-separated recipient line into trimmed entries, ignoring
  * commas inside quoted display names ("Doe, John" <j@d.com>) and inside
@@ -508,38 +536,6 @@ export function splitRecipients(raw) {
  * target the people you wrote to, not you; reply-all must never re-add any of
  * your own aliases.
  */
-export function computeReplyRecipients(replyTo, mode, ownAddresses = []) {
-  const own = identitySet(ownAddresses);
-  const isOwn = a => isOwnAddress(a || '', own);
-  const sender = replyTo?.replyTo?.[0]?.address || replyTo?.from?.address || '';
-  const toList = (replyTo?.to || []).map(t => t.address).filter(Boolean);
-  const ccList = (replyTo?.cc || []).map(c => c.address).filter(Boolean);
-
-  const dedupe = (list) => {
-    const seen = new Set();
-    return list.filter(a => {
-      const key = (a || '').toLowerCase();
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  };
-
-  if (mode === 'reply') {
-    if (isOwn(sender)) {
-      const others = dedupe(toList.filter(a => !isOwn(a)));
-      return { to: (others.length ? others : [sender]).join(', '), cc: '' };
-    }
-    return { to: sender, cc: '' };
-  }
-
-  // replyAll
-  const to = dedupe([sender, ...toList].filter(a => a && !isOwn(a)));
-  const cc = dedupe(ccList.filter(a => !isOwn(a)));
-  if (!to.length) to.push(sender); // every participant was me — note to self
-  return { to: to.join(', '), cc: cc.join(', ') };
-}
-
 /**
  * Synthetic id for a message that carries no Message-ID. Never referenced.
  *
@@ -678,30 +674,29 @@ export function buildThreads(emails, { subjectFallback = true } = {}) {
   // Only reply-like orphans (subject carried a Re:/Fwd: prefix) may merge — bare-subject
   // automated mail (digests, contact-form bots) reuses identical subjects across
   // unrelated messages, and merging those built giant fake threads (JWZ/Gmail rule).
+  // A subject alone is weak evidence, so an orphan only joins a thread holding a
+  // message within SUBJECT_MERGE_WINDOW_MS of it: a years-old "Fw: contract"
+  // otherwise opened as the first message of a new, unrelated "contract" mail.
   const REPLY_PREFIX = /^(re:|fwd:|fw:|re\[\d+\]:)/i;
-  const subjectToThreadId = new Map(); // "accountId\0subject" → threadId
-  const threadIdToSubjectKey = new Map(); // threadId → "accountId\0subject"
+  const SUBJECT_MERGE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+  const emailTime = (e) => {
+    const d = new Date(e.date || e.internalDate || 0).getTime();
+    return Number.isNaN(d) ? 0 : d;
+  };
+  const subjectKey = (e) => `${e._accountId || ''}\0${normalizeSubject(e.subject)}`;
 
-  for (const [threadId, threadEmails] of threadGroups) {
-    const subject = normalizeSubject(threadEmails[0].subject);
-    const acct = threadEmails[0]._accountId || '';
-    const key = `${acct}\0${subject}`;
-    threadIdToSubjectKey.set(threadId, key);
-
-    if (!subjectToThreadId.has(key)) {
-      subjectToThreadId.set(key, threadId);
-    }
-  }
-
-  // Merge threads with same normalized subject if they have no RFC threading headers
-  // Two-pass: first add all non-orphan threads, then merge orphans into canonical threads
   const mergedGroups = new Map();
   if (!subjectFallback) {
     for (const [threadId, threadEmails] of threadGroups) {
       mergedGroups.set(threadId, [...threadEmails]);
     }
   } else {
-    const orphans = []; // [threadId, threadEmails][] — single-email threads without RFC headers
+    const orphans = []; // [threadId, email][] — single-email threads without RFC headers
+    const candidates = new Map(); // "accountId\0subject" → threadId[]
+    const addCandidate = (key, threadId) => {
+      if (!candidates.has(key)) candidates.set(key, []);
+      candidates.get(key).push(threadId);
+    };
 
     for (const [threadId, threadEmails] of threadGroups) {
       const email = threadEmails[0];
@@ -710,23 +705,34 @@ export function buildThreads(emails, { subjectFallback = true } = {}) {
       const isReplyLike = REPLY_PREFIX.test((email.subject || '').trim());
 
       if (threadEmails.length === 1 && !hasRfcHeaders && isReplyLike) {
-        orphans.push([threadId, threadEmails]);
+        orphans.push([threadId, email]);
       } else {
         mergedGroups.set(threadId, [...threadEmails]);
+        addCandidate(subjectKey(email), threadId);
       }
     }
 
-    // Second pass: merge reply-like orphans into canonical threads by subject (within same account)
-    for (const [threadId, threadEmails] of orphans) {
-      const key = threadIdToSubjectKey.get(threadId);
-      const canonicalThreadId = subjectToThreadId.get(key);
+    // Second pass, oldest first so the result is order-independent: each orphan
+    // joins the same-subject thread nearest to it in time, if one is near enough.
+    orphans.sort((a, b) => emailTime(a[1]) - emailTime(b[1]));
+    for (const [threadId, email] of orphans) {
+      const key = subjectKey(email);
+      const t = emailTime(email);
+      let best = null;
+      let bestGap = Infinity;
+      for (const candidateId of candidates.get(key) || []) {
+        for (const member of mergedGroups.get(candidateId)) {
+          const gap = Math.abs(emailTime(member) - t);
+          if (gap < bestGap) { bestGap = gap; best = candidateId; }
+        }
+      }
 
-      if (canonicalThreadId !== threadId && mergedGroups.has(canonicalThreadId)) {
-        mergedGroups.get(canonicalThreadId).push(...threadEmails);
+      if (best !== null && bestGap <= SUBJECT_MERGE_WINDOW_MS) {
+        mergedGroups.get(best).push(email);
       } else {
-        // First orphan with this subject becomes the canonical target for future orphans
-        mergedGroups.set(threadId, [...threadEmails]);
-        subjectToThreadId.set(key, threadId);
+        // Nothing near: this orphan seeds its own thread for later orphans
+        mergedGroups.set(threadId, [email]);
+        addCandidate(key, threadId);
       }
     }
   }

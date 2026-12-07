@@ -50,7 +50,6 @@ vi.mock('../../api', () => ({
   graphListFolders: vi.fn().mockResolvedValue([]),
   graphListMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -109,6 +108,7 @@ vi.mock('../../safeStorage', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const ACCT = { id: 'a1', email: 'me@mock.test' };
 
 // The INBOX row and the reply the list merged in from Sent. Same account, same
@@ -179,7 +179,7 @@ describe('selectEmail writes the key the rows compare against', () => {
     await useMailStore.getState().selectEmail(7, 'server');
 
     const s = useMailStore.getState();
-    expect(s.selectedEmailId).toBe(7);
+    expect(s.selectedEmailId).toBe('a1:INBOX:7');
     expect(s.selectedEmailId).toBe(selectionKey(INBOX_ROW, s));
     expect(s.error).toBe(null);
   });

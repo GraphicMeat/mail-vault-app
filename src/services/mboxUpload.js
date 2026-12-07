@@ -1,6 +1,7 @@
 import { send } from './transport.js';
 import { t } from '../i18n/index.js';
 import { forceMailboxRefetch } from './workflows/helpers/mailboxRefetch';
+import { listenTo } from './listenTo.js';
 
 /**
  * "Import and restore to the server" (MBOX import mode 1) is a daemon job
@@ -12,30 +13,11 @@ import { forceMailboxRefetch } from './workflows/helpers/mailboxRefetch';
  */
 
 /**
- * The daemon never refreshes an OAuth token itself (a job held for a refused
- * sign-in re-reads the stored credentials and nothing more), so before a start
- * or a resume the app resolves the account the way the backup and the
- * vault-gap save do: resolveServerAccount rehydrates it from the keychain when
- * the store's copy has no credentials, then refreshes the token and writes it
- * where the daemon reads it (a password account and a fresh token are left
- * alone). One that cannot be resolved is the daemon's to report, as a refused
- * sign-in: the daemon reads the keychain itself.
+ * The job reads the account's credentials itself, its OAuth token refreshed by
+ * the daemon when due (src-daemon/src/oauth_tokens.rs); a sign-in it is
+ * refused is the daemon's to report.
  */
-async function freshToken(accountId) {
-  if (!accountId) return;
-  try {
-    const { useMailStore } = await import('../stores/mailStore');
-    const account = (useMailStore.getState().accounts || []).find((a) => a.id === accountId);
-    const { resolveServerAccount } = await import('./authUtils');
-    const resolved = await resolveServerAccount(accountId, account);
-    if (!resolved?.ok) console.warn('[mboxUpload] account not resolved:', resolved?.reason);
-  } catch (e) {
-    console.warn('[mboxUpload] account resolve failed:', e?.message || e);
-  }
-}
-
 export async function start(params) {
-  await freshToken(params.accountId);
   return send('import_mbox', params);
 }
 /** Every job the daemon holds or has a journal of. Rejects when it cannot say. */
@@ -98,8 +80,7 @@ const UNREADABLE = 'Failed to read mbox file';
  * server, which cannot be undone. Resolves null when the pick is cancelled. A
  * caller that just picked the file passes it along instead.
  */
-export async function resume({ jobId, accountId, sourcePath, fileName }) {
-  await freshToken(accountId);
+export async function resume({ jobId, sourcePath, fileName }) {
   try {
     return await send('mbox_upload_resume', sourcePath ? { jobId, sourcePath } : { jobId });
   } catch (e) {
@@ -108,20 +89,6 @@ export async function resume({ jobId, accountId, sourcePath, fileName }) {
     if (!picked) return null;
     if (fileName && baseName(picked) !== fileName) throw new Error(OTHER_FILE);
     return send('mbox_upload_resume', { jobId, sourcePath: picked });
-  }
-}
-
-// One load of the event API, shared by every listener: the chip asks for two
-// in the same tick, and under vitest two overlapping dynamic imports of one
-// mocked module can resolve the second to the real module (whose `listen`
-// then throws without Tauri, and the listener is silently lost).
-let eventApi = null;
-async function listenTo(event, cb) {
-  try {
-    const { listen } = await (eventApi ||= import('@tauri-apps/api/event'));
-    return await listen(event, (e) => cb(e.payload));
-  } catch {
-    return () => {};
   }
 }
 
@@ -143,7 +110,7 @@ export async function refreshAfter(p) {
   if (p?.active !== false || !p.accountId || !(p.uploadedCount > 0 || p.foldersChanged)) return;
   forceMailboxRefetch(p.accountId);
   const { invalidateFolderStatus } = await import('./workflows/folderStatus');
-  invalidateFolderStatus(p.accountId);
+  await invalidateFolderStatus(p.accountId);
   const { useMailStore } = await import('../stores/mailStore');
   const s = useMailStore.getState();
   if (s.activeAccountId === p.accountId || s.unifiedInbox) await s.refreshCurrentView();

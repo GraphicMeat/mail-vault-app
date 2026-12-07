@@ -24,8 +24,6 @@ use std::path::{Path, PathBuf};
 
 use crate::graph_ledger;
 use crate::maildir::mirror_file_map;
-use crate::vault_eml::parse_flags_from_filename;
-use crate::vault_files::{build_maildir_filename, cur_path};
 use crate::vault_registry::VaultRegistry;
 use crate::header_cache;
 use serde::{Deserialize, Serialize};
@@ -116,11 +114,15 @@ pub fn merge_flags(current: &[String], imap: &[String]) -> Vec<String> {
 
 /// Where one mailbox keeps its copies.
 pub struct Dirs {
-    /// `Maildir/<account>/<mailbox>/cur/`
+    /// `Maildir/<account>/<mailbox>/cur/`, the store's Maildir message
+    /// directory. Its parent is the mailbox directory a rename moves; the
+    /// files in it are listed and re-filed through `message_store`.
     pub cur: PathBuf,
     /// `<backup root>/<email>/<mailbox>/cur/`, when an external location is
     /// configured and reachable.
     pub mirror_cur: Option<PathBuf>,
+    /// Explicit authorized root; never inferred from a nested mailbox path.
+    mirror_root: Option<PathBuf>,
     /// `email_cache/<account>_<mailbox>/` — the directory a mailbox rename
     /// still has to carry, because the Outlook uid ledger lives in it.
     pub sidecar_dir: PathBuf,
@@ -140,14 +142,15 @@ pub fn dirs_for(
     account_email: Option<&str>,
     mirror_root: Option<&str>,
 ) -> Dirs {
-    let cur = cur_path(root, account_id, mailbox);
+    let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(root, account_id, mailbox));
     let mirror_cur = match (mirror_root, account_email) {
-        (Some(mirror_root), Some(email)) => Some(PathBuf::from(mirror_root).join(email).join(mailbox).join("cur")),
+        (Some(mirror_root), Some(email)) => crate::maildir::mirror_cur(Path::new(mirror_root), email, mailbox).ok(),
         _ => None,
     };
     Dirs {
         cur,
         mirror_cur,
+        mirror_root: mirror_root.map(PathBuf::from),
         sidecar_dir: header_cache::sidecar_dir(root, account_id, mailbox),
         root: root.to_path_buf(),
         account_id: account_id.to_string(),
@@ -168,12 +171,19 @@ pub fn dirs_for(
 /// transaction over the uids in hand.
 static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A flag intent owns this before taking any local lock. Mirror work follows
+/// the completed local phase while the same intent remains serialized.
+pub struct FlagWriter(());
+pub fn serialized<T>(work: impl FnOnce(&FlagWriter) -> T) -> T {
+    let _one_writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    work(&FlagWriter(()))
+}
+
 /// The test seam for the locked file half: `apply_files` under `WRITER`, which
 /// is what `apply_everywhere` does before it also patches custody.
 #[cfg(test)]
 pub fn apply_in(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> Applied {
-    let _one_writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
-    apply_files(reg, dirs, changes)
+    serialized(|_| apply_files(reg, dirs, changes))
 }
 
 /// Land `changes` on every copy under `dirs`. Silent about a message the vault
@@ -183,7 +193,7 @@ pub fn apply_in(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> App
 /// Every app-side rename renames the registry row too, never an invalidate:
 /// every star and read toggle comes through here, and an invalidate would
 /// relist the folder on the next read.
-fn apply_files(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> Applied {
+fn apply_local_files(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> Applied {
     let mut out = Applied::default();
     if changes.is_empty() {
         return out;
@@ -193,28 +203,23 @@ fn apply_files(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> Appl
     // a backup reconcile hands this every message the folder holds.
     // Every shape the vault and the mirror have written starts with the uid:
     // `<uid>:2,<flags>[.eml]`, `<uid>.eml`, `<uid>_<flags>.eml`.
-    let app_files = mirror_file_map(&dirs.cur);
-    let mirror_files = dirs.mirror_cur.as_deref().map(mirror_file_map);
+    let app_files = crate::message_store::flag_paths(&dirs.root, &dirs.account_id, &dirs.mailbox);
 
     for change in changes {
         if let Some(path) = app_files.get(&change.uid) {
-            match rename_for(path, change) {
+            match crate::message_store::set_flags_at(path, change.uid, |current| merge_flags(current, &change.over(current))) {
+                // A record is rewritten in place under the same name: its row
+                // follows the record (flags, size, mtime), keeping its parse.
+                Ok(Some(_)) if crate::message_store::is_record_path(path) => {
+                    reg.reflag(&dirs.account_id, &dirs.mailbox, change.uid, path);
+                    out.renamed += 1;
+                }
                 Ok(Some(new_name)) => {
                     reg.rename(&dirs.account_id, &dirs.mailbox, change.uid, &new_name);
                     out.renamed += 1;
                 }
                 Ok(None) => {}
                 Err(e) => warn!("vault_flags: rename uid {} failed: {}", change.uid, e),
-            }
-        }
-
-        if let Some(files) = &mirror_files {
-            if let Some(path) = files.get(&change.uid) {
-                match rename_for(path, change) {
-                    Ok(Some(_)) => out.mirrored += 1,
-                    Ok(None) => {}
-                    Err(e) => warn!("vault_flags: mirror rename uid {} failed: {}", change.uid, e),
-                }
             }
         }
 
@@ -249,28 +254,72 @@ pub fn apply_everywhere(
     if changes.is_empty() {
         return Applied::default();
     }
-    let _one_writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
-    let mut applied = apply_files(reg, dirs, changes);
+    serialized(|writer| {
+        let mut applied = apply_local(writer, reg, dirs, changes, patch_custody);
+        applied.mirrored = apply_mirror(writer, dirs, changes);
+        applied
+    })
+}
+
+/// Caller holds its existing mailbox/gate scope, after acquiring FlagWriter.
+pub fn apply_local(
+    _writer: &FlagWriter, reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange],
+    patch_custody: impl FnOnce(&[FlagChange]) -> Result<(usize, usize), String>,
+) -> Applied {
+    let mut applied = apply_local_files(reg, dirs, changes);
     match patch_custody(changes) {
-        Ok((entries, headers)) => {
-            applied.index_patched = entries;
-            applied.sidecars_patched = headers;
-        }
+        Ok((entries, headers)) => { applied.index_patched = entries; applied.sidecars_patched = headers; }
         Err(e) => warn!("vault_flags: custody patch failed: {}", e),
     }
     applied
 }
 
-/// Rename `path` so its flag letters carry `change`, a delta read against the
-/// name it has now. `Some(new name)` when the name changed, `None` when it
-/// already said this.
+/// Call only after all local lock scopes returned. No callback into local work.
+pub fn apply_mirror(_writer: &FlagWriter, dirs: &Dirs, changes: &[FlagChange]) -> usize {
+    if changes.is_empty() { return 0; }
+    let (Some(root), Some(cur)) = (&dirs.mirror_root, &dirs.mirror_cur) else { return 0 };
+    let Ok(handle) = crate::mirror_mutation::MirrorRoot::resolve(root) else { return 0 };
+    let Ok(cur) = handle.rebase(root, cur) else { return 0 };
+    let mut mirrored = 0;
+    let mut files = std::collections::HashMap::new();
+    let mut next = None;
+    // Reuse one listing unless a different native unit changed the root.
+    for change in changes {
+        let result: Result<usize, String> = handle.mutate_versioned(|_, revision| {
+            if next != Some(revision) { files = mirror_file_map(&cur); }
+            next = Some(revision.wrapping_add(1));
+            let Some(path) = files.get(&change.uid).cloned() else { return Ok(0) };
+            match rename_for(&path, change)? {
+                Some(name) => { files.insert(change.uid, path.with_file_name(name)); Ok(1) }
+                None => Ok(0),
+            }
+        }).and_then(|result| result);
+        match result {
+            Ok(n) => mirrored += n,
+            Err(e) => warn!("vault_flags: mirror rename uid {} failed: {}", change.uid, e),
+        }
+    }
+    mirrored
+}
+
+#[cfg(test)]
+fn apply_files(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> Applied {
+    let mut applied = apply_local_files(reg, dirs, changes);
+    applied.mirrored = apply_mirror(&FlagWriter(()), dirs, changes);
+    applied
+}
+
+/// Rename the mirror file `path` so its flag letters carry `change`, a delta
+/// read against the name it has now. `Some(new name)` when the name changed,
+/// `None` when it already said this. The vault's copy is re-filed through
+/// `message_store::set_flags_at`, by the same rule.
 fn rename_for(path: &Path, change: &FlagChange) -> Result<Option<String>, String> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    let current = parse_flags_from_filename(&name);
-    let new_name = build_maildir_filename(change.uid, &merge_flags(&current, &change.over(&current)));
+    let current = crate::maildir::mirror_flags(&name);
+    let new_name = crate::maildir::mirror_filename(change.uid, &merge_flags(&current, &change.over(&current)));
     if new_name == name {
         return Ok(None);
     }
@@ -304,7 +353,7 @@ pub struct RenamePair {
 /// `Projects/Alpha` along with it. That is harmless as long as the parent pair
 /// runs first, which is why `vault_rename_mailbox` sorts shallowest-first: the
 /// descendant's pair then finds its source already gone and skips.
-pub fn rename_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> (usize, Vec<String>) {
+pub fn rename_local_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> (usize, Vec<String>) {
     fn up(p: &Path) -> Option<PathBuf> {
         p.parent().map(|q| q.to_path_buf())
     }
@@ -348,7 +397,9 @@ pub fn rename_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> (usize, Vec<S
     let tree = header_cache::lock_tree(&from.root);
     let _tree_write = tree.write().unwrap_or_else(|e| e.into_inner());
 
-    // The sidecar dir carries `graph_id_map.json`: hold the vault-wide ledger
+    // The sidecar dir carries the uid ledger (`graph_id_map.json` or
+    // `jmap_id_map.json`; the whole dir moves, so both travel): hold the
+    // vault-wide ledger
     // lock across this one move so an in-flight `allocate` for the OLD name
     // (Task 2.9a: from another process) can never persist the ledger back
     // into the directory this just moved out from under it (2.4 review
@@ -372,14 +423,21 @@ pub fn rename_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> (usize, Vec<S
         None => do_move(&from.sidecar_dir, &to.sidecar_dir, &mut moved, &mut failed),
     }
 
-    if let (Some(a), Some(b)) = (
-        from.mirror_cur.as_deref().and_then(up),
-        to.mirror_cur.as_deref().and_then(up),
-    ) {
-        do_move(&a, &b, &mut moved, &mut failed);
-    }
 
     (moved, failed)
+}
+
+pub fn rename_mirror_dirs(from: &Dirs, to: &Dirs) -> (usize, Vec<String>) {
+    let mut out = Adopted::default();
+    move_mirror_dirs(from, to, &mut out, false);
+    (out.moved, out.failed)
+}
+
+#[cfg(test)]
+pub fn rename_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> (usize, Vec<String>) {
+    let (mut n, mut bad) = rename_local_dirs(reg, from, to);
+    let (m, errors) = rename_mirror_dirs(from, to);
+    n += m; bad.extend(errors); (n, bad)
 }
 
 /// What one `adopt_dirs` call did. `moved` and `blocked` count locations,
@@ -410,7 +468,7 @@ pub struct Adopted {
 /// The mirror moves on its own, when its source exists and its destination does
 /// not. `fs::rename` only; nothing is deleted, an existing destination is left
 /// alone and counted as blocked.
-pub fn adopt_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> Adopted {
+pub fn adopt_local_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> Adopted {
     fn up(p: &Path) -> Option<PathBuf> {
         p.parent().map(|q| q.to_path_buf())
     }
@@ -450,7 +508,8 @@ pub fn adopt_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> Adopted {
                 if !src.exists() {
                     continue;
                 }
-                // The sidecar dir carries `graph_id_map.json`: hold the
+                // The sidecar dir carries the uid ledger (`graph_id_map.json`
+                // or `jmap_id_map.json`): hold the
                 // vault-wide ledger lock across this one move, same as
                 // `rename_dirs` (2.4 review forward constraint F2). M-3
                 // (final fix wave): the header-cache tree lock too, taken
@@ -492,20 +551,51 @@ pub fn adopt_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> Adopted {
     // The mirror has not run yet, so everything counted so far is app-side.
     out.app_moved = out.moved;
 
-    if let (Some(src), Some(dst)) = (
-        from.mirror_cur.as_deref().and_then(up),
-        to.mirror_cur.as_deref().and_then(up),
-    ) {
+
+    out
+}
+
+/// Mirror-only directory phase. No tree, ledger, custody or vault locks.
+pub fn adopt_mirror_dirs(from: &Dirs, to: &Dirs, out: &mut Adopted) {
+    move_mirror_dirs(from, to, out, true);
+}
+
+fn move_mirror_dirs(from: &Dirs, to: &Dirs, out: &mut Adopted, report_blocked: bool) {
+    let (Some(root), Some(a), Some(b)) = (&from.mirror_root, &from.mirror_cur, &to.mirror_cur) else { return };
+    if from.mirror_root != to.mirror_root { out.failed.push("mirror roots differ".into()); return; }
+    // An absent drive was always a skipped mirror location for folder moves.
+    // Do not create it or turn that absence into a local-move failure.
+    match root.try_exists() {
+        Ok(false) => return,
+        Err(e) => { out.failed.push(format!("{} ({})", root.display(), e)); return; }
+        Ok(true) => {}
+    }
+    let result = (|| {
+        let handle = crate::mirror_mutation::MirrorRoot::resolve(root)?;
+        let reported_dst = b.parent().map(|p| p.display().to_string()).unwrap_or_default();
+        let a = handle.rebase(root, a)?;
+        let b = handle.rebase(root, b)?;
+        handle.mutate(|_| {
+        let (Some(src), Some(dst)) = (a.parent(), b.parent()) else { return Ok(()) };
         if src.exists() {
             if dst.exists() {
-                out.blocked += 1;
-                out.blocked_by.push(dst.display().to_string());
+                if report_blocked { out.blocked += 1; out.blocked_by.push(reported_dst.clone()); }
             } else {
-                mv(&src, &dst, &mut out.moved, &mut out.failed);
+                if let Some(parent) = dst.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+                fs::rename(src, dst).map_err(|e| format!("{} ({})", src.display(), e))?;
+                out.moved += 1;
             }
         }
-    }
-    out
+        Ok(())
+        })
+    })();
+    if let Err(e) = result { out.failed.push(e); }
+}
+
+#[cfg(test)]
+pub fn adopt_dirs(reg: &VaultRegistry, from: &Dirs, to: &Dirs) -> Adopted {
+    let mut out = adopt_local_dirs(reg, from, to);
+    adopt_mirror_dirs(from, to, &mut out); out
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -522,6 +612,58 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn mirror_exclusion_flags_and_nested_directory_moves_wait() {
+        use crate::mirror_mutation::MirrorRoot;
+        use std::sync::mpsc;
+        let f = fixture();
+        let base = &f.dirs.root;
+        let from = dirs_for(base, "acct", "Projects/Sub", Some("me@mock.test"), Some(base.join("mirror").to_str().unwrap()));
+        let to = dirs_for(base, "acct", "Work/Sub", Some("me@mock.test"), Some(base.join("mirror").to_str().unwrap()));
+        fs::create_dir_all(from.mirror_cur.as_ref().unwrap()).unwrap();
+        fs::write(from.mirror_cur.as_ref().unwrap().join("7.eml"), b"legacy").unwrap();
+        let root = MirrorRoot::resolve(&base.join("mirror")).unwrap();
+        let (attempt_tx, attempt_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            root.mutate(|_| {
+                let from = &from;
+                let reg = &f.reg;
+                scope.spawn(move || {
+                    attempt_tx.send(()).unwrap();
+                    let out = apply_in(reg, from, &[change(7, &["\\Seen"])]);
+                    done_tx.send(out).unwrap();
+                });
+                attempt_rx.recv().unwrap();
+                assert!(done_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "flag rename bypassed root exclusion");
+                Ok(())
+            }).unwrap();
+            assert_eq!(done_rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap().mirrored, 1);
+        });
+        for adopt in [false, true] {
+            let (a, b) = if adopt { (&to, &from) } else { (&from, &to) };
+            let (attempt_tx, attempt_rx) = mpsc::channel();
+            let (done_tx, done_rx) = mpsc::channel();
+            std::thread::scope(|scope| {
+                root.mutate(|_| {
+                    scope.spawn(move || {
+                        attempt_tx.send(()).unwrap();
+                        let moved = if adopt {
+                            let mut out = Adopted::default();
+                            adopt_mirror_dirs(a, b, &mut out); out.moved
+                        } else { rename_mirror_dirs(a, b).0 };
+                        done_tx.send(moved).unwrap();
+                    });
+                    attempt_rx.recv().unwrap();
+                    assert!(done_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "directory move bypassed root exclusion");
+                    Ok(())
+                }).unwrap();
+                assert_eq!(done_rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap(), 1);
+            });
+        }
+        assert!(from.mirror_cur.unwrap().join(crate::maildir::mirror_filename(7, &s(&["seen"]))).exists());
     }
 
     #[test]
@@ -575,6 +717,7 @@ mod tests {
             dirs: Dirs {
                 cur,
                 mirror_cur: Some(mirror),
+                mirror_root: Some(base.join("mirror")),
                 sidecar_dir,
                 root: base.to_path_buf(),
                 account_id: "acct".into(),
@@ -583,6 +726,21 @@ mod tests {
             reg: VaultRegistry::open(&app, base),
             _tmp: tmp,
         }
+    }
+
+    #[test]
+    fn unsafe_mirror_is_skipped_while_vault_flags_still_apply() {
+        let f = fixture();
+        let dirs = dirs_for(&f.dirs.root, "acct", "INBOX", Some("../outside"), Some("mirror"));
+        assert!(dirs.mirror_cur.is_none());
+        let name = crate::vault_files::build_maildir_filename(7, &s(&["archived"]));
+        fs::write(dirs.cur.join(name), b"vault mail").unwrap();
+        let applied = apply_files(&f.reg, &dirs, &[change(7, &["archived", "\\Seen"])]);
+        assert_eq!(applied.renamed, 1);
+        assert_eq!(applied.mirrored, 0);
+        assert_eq!(fs::read(dirs.cur.join(crate::vault_files::build_maildir_filename(7, &s(&["archived", "seen"])))).unwrap(), b"vault mail");
+        let invalid_folder = dirs_for(&f.dirs.root, "acct", "../outside", Some("me@x.test"), Some("mirror"));
+        assert!(invalid_folder.mirror_cur.is_none());
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -871,6 +1029,7 @@ mod tests {
         Dirs {
             cur: base.join("Maildir").join("a").join(mailbox).join("cur"),
             mirror_cur: Some(base.join("mirror").join("me@x").join(mailbox).join("cur")),
+            mirror_root: Some(base.join("mirror")),
             sidecar_dir: base.join("email_cache").join(sidecar),
             root: base.to_path_buf(),
             account_id: "a".into(),
@@ -1267,5 +1426,30 @@ mod tests {
         assert_eq!((out.moved, out.app_moved), (1, 0));
         assert_eq!(saved("Sent"), vec![1]);
         assert_eq!(reg.listing_count(), 4);
+    }
+
+    /// A star on a JMAP record rewrites the record in place, renames its
+    /// mirror copy as before, and keeps the registry row and its parse.
+    #[test]
+    fn a_flag_change_rewrites_a_record_and_keeps_its_row() {
+        let f = fixture();
+        let d = &f.dirs;
+        let root = f._tmp.path();
+        crate::message_store::set_vault_format(root, crate::message_store::Format::Jmap).unwrap();
+        crate::message_store::write(root, "acct", "INBOX", 7, b"From: a@x.test\r\nSubject: seven\r\n\r\nbody\r\n", &s(&["archived"])).unwrap();
+        fs::write(d.mirror_cur.as_ref().unwrap().join(format!("7{INFO_PREFIX}A.eml")), b"mirror").unwrap();
+        let rows = f.reg.light_rows(root, "acct", "INBOX", None).unwrap();
+        assert_eq!(rows[0]["flags"], serde_json::json!(["archived"]));
+
+        let applied = apply_everywhere(&f.reg, d, &[change(7, &["\\Seen", "\\Flagged"])], |_patch| Ok((0, 0)));
+        assert_eq!((applied.renamed, applied.mirrored), (1, 1));
+        let record = root.join("Maildir").join("acct").join("INBOX").join("jmap").join("7.json");
+        assert_eq!(f.reg.resolve(root, "acct", "INBOX", 7), Some(Some(record)));
+        assert_eq!(names(d.mirror_cur.as_ref().unwrap()), vec![format!("7{INFO_PREFIX}AFS.eml")]);
+        let rows = f.reg.light_rows(root, "acct", "INBOX", Some(&[7])).unwrap();
+        assert_eq!(rows[0]["flags"], serde_json::json!(["archived", "flagged", "seen", "\\Seen", "\\Flagged"]));
+        assert_eq!((f.reg.listing_count(), f.reg.parse_count()), (1, 1), "no relisting, no reparse");
+        let again = apply_everywhere(&f.reg, d, &[change(7, &["\\Seen", "\\Flagged"])], |_patch| Ok((0, 0)));
+        assert_eq!(again.renamed, 0, "already so");
     }
 }

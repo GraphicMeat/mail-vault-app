@@ -9,15 +9,18 @@
 use super::db::{meta_get, meta_set};
 use super::text::{cap_chars, cjk_units};
 use super::{lock, SharedConn};
-use crate::maildir::vault_filename_uid;
+use crate::message_store;
+pub(crate) use crate::disk_listing::{read_mailbox, DiskFile};
 use crate::search_index::query::MSG_KEY_SQL;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::time::UNIX_EPOCH;
 
 pub const BATCH: usize = 500;
 pub const MAX_BODY_CHARS: usize = 1_000_000;
+/// Body bytes per commit, with at most `BATCH` docs: 500 megabyte bodies in
+/// one transaction held the index lock, which every search waits on, for seconds.
+pub const COMMIT_BODY_BYTES: usize = 2 << 20;
 
 #[derive(Debug, Clone, Default)]
 pub struct IndexDoc {
@@ -126,16 +129,11 @@ fn db_err(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
-pub(crate) struct DiskFile {
-    pub(crate) uid: u32,
-    pub(crate) filename: String,
-    pub(crate) size: i64,
-    pub(crate) mtime_ns: i64,
-}
-
 struct Row {
     id: i64,
     filename: String,
+    /// The flag letters stored with the row (`messages.flags`).
+    flags: String,
     size: i64,
     mtime_ns: i64,
     body_state: i64,
@@ -151,12 +149,14 @@ struct Row {
 /// What `apply_ops` does to one row.
 enum Op<'a> {
     Remove,
-    Rename(&'a str),
+    /// The listed file under its new name and flags.
+    Rename(&'a DiskFile),
     /// The file is gone and the server still lists the message: keep the row
     /// and its FTS terms, force a re-read when a file comes back, and take its
     /// body and attachments out of the queues that need the file. Carries the
-    /// row's name without the archived flag: the local archived copy is gone.
-    Keep(String),
+    /// row's name and flag letters without the archived flag: the local
+    /// archived copy is gone.
+    Keep { filename: String, flags: String },
 }
 
 /// `mtime_ns` of a row whose file must be read again whatever its size and
@@ -166,7 +166,7 @@ const REREAD: i64 = -1;
 /// `mtime_ns` of a row kept with no file (`Op::Keep`, a header-only row): its
 /// file, should one come back, is read like `REREAD`. Distinct from it, so a
 /// file evicted after a `forget_file` is still marked evicted.
-const EVICTED: i64 = -2;
+pub(super) const EVICTED: i64 = -2;
 
 /// `filename` without the archived flag letter, the rest untouched (the
 /// extension after the flags is lowercase).
@@ -174,17 +174,6 @@ fn without_archived(filename: &str) -> String {
     match crate::maildir::info_flags(filename) {
         Some(rest) => format!("{}{}", &filename[..filename.len() - rest.len()], rest.replace('A', "")),
         None => filename.to_string(),
-    }
-}
-
-/// The listing's uid is this message unless both sides carry a Message-ID and
-/// they differ: uids restart after a UIDVALIDITY change, so the uid alone can
-/// name another message.
-fn same_message(ours: Option<&str>, listed: Option<&str>) -> bool {
-    let norm = |id: Option<&str>| id.map(crate::maildir::normalize_message_id).filter(|id| !id.is_empty());
-    match (norm(ours), norm(listed)) {
-        (Some(a), Some(b)) => a == b,
-        _ => true,
     }
 }
 
@@ -201,7 +190,7 @@ pub fn list_vault_dirs(maildir_root: &Path) -> Result<Vec<(String, String)>, Str
     for account in accounts {
         let account_path = maildir_root.join(&account);
         for dir in subdirs(&account_path).map_err(|e| format!("list {}: {e}", account_path.display()))? {
-            if account_path.join(&dir).join("cur").is_dir() {
+            if matches!(message_store::has_message_dir(&account_path.join(&dir)), Ok(true)) {
                 out.push((account.clone(), dir));
             }
         }
@@ -217,46 +206,12 @@ fn subdirs(path: &Path) -> std::io::Result<Vec<String>> {
         .collect())
 }
 
-/// `<uid>:` files in `cur`, first entry per uid wins, plus the uids whose
-/// `metadata()` failed. `None` when `cur` cannot be read at all, missing
-/// included: the caller never mistakes that for "every message deleted" (a
-/// folder that is gone is `prune_missing_dirs`'s job).
-fn list_cur(cur: &Path) -> Option<(HashMap<u32, DiskFile>, HashSet<u32>)> {
-    read_cur(cur).ok()
-}
-
-/// `list_cur` with the `read_dir` error kept, for the vault registry: there a
-/// missing `cur` is a verified-empty folder, and only other errors are unknown.
-pub(crate) fn read_cur(cur: &Path) -> std::io::Result<(HashMap<u32, DiskFile>, HashSet<u32>)> {
-    let entries = std::fs::read_dir(cur)?;
-    let mut files = HashMap::new();
-    let mut unstatted = HashSet::new();
-    // An error mid-iteration ends the listing (the Unix `ReadDir` stops after
-    // one), so it is the whole listing's error, never a shorter folder:
-    // `flatten()` here once turned a truncated listing into verified truth
-    // that pruned every row after the break. Re-kinded to `Other`, because
-    // the registry reads `NotFound` as "no cur, an empty folder", which is
-    // only true of the `read_dir` open above. Not injectable in a test (no
-    // way to fail `readdir` part-way on a real directory), hence this note.
-    for entry in entries {
-        let entry = entry.map_err(std::io::Error::other)?;
-        let filename = entry.file_name().to_string_lossy().into_owned();
-        let Some(uid) = vault_filename_uid(&filename) else { continue };
-        let Ok(meta) = entry.metadata() else {
-            // Typically a flag rename between read_dir and stat: the message
-            // is still there under another name, so its row must not be removed.
-            unstatted.insert(uid);
-            continue;
-        };
-        let mtime_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos() as i64);
-        let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-        files.entry(uid).or_insert(DiskFile { uid, filename, size, mtime_ns });
-    }
-    Ok((files, unstatted))
+/// The mailbox's messages, first file per uid, plus the uids whose stat
+/// failed. `None` when the mailbox cannot be listed at all, no message
+/// directory included: the caller never mistakes that for "every message
+/// deleted" (a folder that is gone is `prune_missing_dirs`'s job).
+fn list_files(mailbox_dir: &Path) -> Option<(HashMap<u32, DiskFile>, HashSet<u32>)> {
+    read_mailbox(mailbox_dir).ok()
 }
 
 /// The connection at a later lock point, only if it is still the database
@@ -304,9 +259,9 @@ pub fn reconcile_mailbox_guarded(
     progress: &mut dyn FnMut(usize),
 ) -> Result<ReconcileStats, String> {
     let mut stats = ReconcileStats::default();
-    let cur = crate::vault_files::account_dir(maildir_root, account_id).join(vault_dir).join("cur");
+    let mailbox_dir = message_store::mailbox_dir_at(maildir_root, account_id, vault_dir);
     // Missing or unreadable folder: touch nothing.
-    let Some((files, unstatted)) = list_cur(&cur) else { return Ok(stats) };
+    let Some((files, unstatted)) = list_files(&mailbox_dir) else { return Ok(stats) };
 
     let (rows, db_path) = {
         let guard = lock(db);
@@ -321,7 +276,7 @@ pub fn reconcile_mailbox_guarded(
     };
 
     let mut to_parse: Vec<&DiskFile> = Vec::new();
-    let mut renames: Vec<(i64, &str)> = Vec::new();
+    let mut renames: Vec<(i64, &DiskFile)> = Vec::new();
     for file in files.values() {
         match rows.get(&file.uid) {
             Some(row)
@@ -332,10 +287,13 @@ pub fn reconcile_mailbox_guarded(
                     && !(row.body_state == BODY_INDEXED && row.snippet_missing && config.bodies)
                     && !(row.needs_attachment_backfill && config.attachments) =>
             {
-                if row.filename == file.filename {
+                // A record keeps its name and its message size through a flag
+                // change, and a network volume's mtime is coarse: the flags are
+                // compared too, and `Op::Rename` writes them.
+                if row.filename == file.filename && row.flags == file.flags {
                     stats.unchanged += 1;
                 } else {
-                    renames.push((row.id, file.filename.as_str()));
+                    renames.push((row.id, file));
                 }
             }
             _ => to_parse.push(file),
@@ -349,7 +307,7 @@ pub fn reconcile_mailbox_guarded(
         // listing that could not be read removes nothing: the next pass decides.
         if let Ok(listed) = server(&uids) {
             for (uid, row) in gone {
-                let kept = listed.get(uid).is_some_and(|id| same_message(row.message_id.as_deref(), id.as_deref()));
+                let kept = listed.get(uid).is_some_and(|id| crate::maildir::same_message_ids(row.message_id.as_deref(), id.as_deref()));
                 if !kept {
                     ops.push((row.id, Op::Remove));
                     continue;
@@ -357,12 +315,12 @@ pub fn reconcile_mailbox_guarded(
                 stats.kept += 1;
                 // Marked once; again only when a bodies-on toggle made it pending.
                 if row.mtime_ns != EVICTED || row.body_state == BODY_PENDING {
-                    ops.push((row.id, Op::Keep(without_archived(&row.filename))));
+                    ops.push((row.id, Op::Keep { filename: without_archived(&row.filename), flags: row.flags.replace('A', "") }));
                 }
             }
         }
     }
-    ops.extend(renames.iter().map(|&(id, name)| (id, Op::Rename(name))));
+    ops.extend(renames.iter().map(|&(id, file)| (id, Op::Rename(file))));
 
     // One transaction per chunk, so a folder emptied of 20k files never holds
     // the lock for all of them.
@@ -385,15 +343,17 @@ pub fn reconcile_mailbox_guarded(
 
     // Highest uids first: the newest mail becomes searchable soonest.
     to_parse.sort_unstable_by(|a, b| b.uid.cmp(&a.uid));
-    for batch in to_parse.chunks(BATCH) {
+    'batches: for batch in to_parse.chunks(BATCH) {
         if !keep_going() {
             stats.interrupted = true;
             break;
         }
+        // Each doc with the progress count once it is committed.
+        let base = stats.parsed + stats.failed;
         let mut docs = Vec::with_capacity(batch.len());
-        for &file in batch {
-            let path = cur.join(&file.filename);
-            let raw = match std::fs::read(&path) {
+        for (at, &file) in batch.iter().enumerate() {
+            // An encrypted message is indexed from its decrypted copy, so it is searchable.
+            let raw = match message_store::read_listed(&mailbox_dir, file.uid, &file.filename) {
                 Ok(raw) => raw,
                 // Renamed (a flag change) or deleted since the listing: recording it
                 // under the old name and stat would pin an empty body on a message
@@ -404,17 +364,14 @@ pub fn reconcile_mailbox_guarded(
                 }
                 // Never readable at this path (a directory, or a path through a file):
                 // recorded as unparseable, so it counts as indexed and is not re-read.
-                // `IsADirectory`/`NotADirectory` is unix's EISDIR/ENOTDIR, reliably
-                // mapped by std; Windows opening a directory with plain `File::open`
-                // does not reliably land on either kind (observed: the read fails,
-                // but not with a kind this match caught, so the entry fell through to
-                // the catch-all below and was silently dropped forever instead of
-                // being recorded as unparseable-and-not-retried). `path.is_dir()` is
-                // the one check that is unambiguous on every platform regardless of
-                // which OS error a failed read happened to surface.
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) || path.is_dir() => {
+                // `read_listed` reports a directory as `IsADirectory` on every
+                // platform: Windows opening one with plain `File::open` lands on
+                // neither kind by itself (observed: the entry fell through to the
+                // catch-all below and was silently dropped forever instead of being
+                // recorded as unparseable-and-not-retried).
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) => {
                     stats.failed += 1;
-                    docs.push((file, None));
+                    docs.push((base + at + 1, file, None));
                     continue;
                 }
                 // Anything else may pass (permissions fixed, a flaky drive, too many open
@@ -424,36 +381,52 @@ pub fn reconcile_mailbox_guarded(
                     continue;
                 }
             };
-            // An encrypted message is indexed from its decrypted copy, so it is searchable.
-            let raw = crate::pgp::readable(&cur, file.uid, raw);
-            let doc = parse(&raw, file.uid, &file.filename).map(|mut d| {
+            // The parse takes its flags off a name: a record's carries none.
+            let doc = parse(&raw, file.uid, &message_store::flags_name(&file.filename, &file.flags)).map(|mut d| {
                 // Cap before taking the lock: less memory per batch, shorter commits.
                 d.body_text = if config.bodies { cap_chars(d.body_text, MAX_BODY_CHARS) } else { String::new() };
                 d
             });
             if doc.is_some() { stats.parsed += 1 } else { stats.failed += 1 }
-            docs.push((file, doc));
+            docs.push((base + at + 1, file, doc));
         }
-        // Parsing can take long enough for a disable/rebuild/vault switch to
-        // arrive. Do not commit the batch that was read before that request.
-        if !keep_going() {
-            stats.interrupted = true;
-            break;
-        }
-        if !commit_allowed() {
-            stats.interrupted = true;
-            break;
-        }
-        {
-            let mut guard = lock(db);
-            if !commit_allowed() {
+        let mut docs = docs.into_iter().peekable();
+        loop {
+            // A group of up to `COMMIT_BODY_BYTES` of bodies (at least one doc),
+            // its CJK units worked out before the lock is taken.
+            let (mut group, mut bytes) = (Vec::new(), 0);
+            while let Some((_, _, doc)) = docs.peek() {
+                let size = doc.as_ref().map_or(0, |d| d.body_text.len());
+                if !group.is_empty() && bytes + size > COMMIT_BODY_BYTES {
+                    break;
+                }
+                bytes += size;
+                let Some((done, file, doc)) = docs.next() else { break };
+                let cjk = doc.as_ref().map(Cjk::of_doc).unwrap_or_default();
+                group.push((done, file, doc, cjk));
+            }
+            let last = docs.peek().is_none();
+            let done = if last { stats.parsed + stats.failed } else { group.last().map_or(base, |(done, ..)| *done) };
+            // Parsing can take long enough for a disable/rebuild/vault switch to
+            // arrive. Do not commit what was read before that request.
+            if !keep_going() || !commit_allowed() {
                 stats.interrupted = true;
+                break 'batches;
+            }
+            {
+                let mut guard = lock(db);
+                if !commit_allowed() {
+                    stats.interrupted = true;
+                    break 'batches;
+                }
+                let conn = same_conn(&mut guard, &db_path)?;
+                commit_batch(conn, account_id, vault_dir, config, group.into_iter().map(|(_, file, doc, cjk)| (file, doc, cjk)).collect()).map_err(db_err)?;
+            } // guard dropped before progress: the callback locks the same mutex, and yields to the app
+            progress(done);
+            if last {
                 break;
             }
-            let conn = same_conn(&mut guard, &db_path)?;
-            commit_batch(conn, account_id, vault_dir, config, docs).map_err(db_err)?;
-        } // guard dropped before progress: the callback locks the same mutex
-        progress(stats.parsed + stats.failed);
+        }
     }
     Ok(stats)
 }
@@ -462,7 +435,7 @@ fn load_rows(conn: &Connection, account_id: &str, vault_dir: &str) -> rusqlite::
     let mut st = conn.prepare_cached(
         "SELECT m.id, m.uid, m.filename, m.size, m.mtime_ns, m.body_state,
                 m.has_attachments AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.message_row = m.id),
-                m.snippet IS NULL, m.message_id
+                m.snippet IS NULL, m.message_id, m.flags
          FROM messages m WHERE m.account_id = ?1 AND m.vault_dir = ?2",
     )?;
     let rows = st.query_map(params![account_id, vault_dir], |r| {
@@ -471,6 +444,7 @@ fn load_rows(conn: &Connection, account_id: &str, vault_dir: &str) -> rusqlite::
             Row {
                 id: r.get(0)?,
                 filename: r.get(2)?,
+                flags: r.get(9)?,
                 size: r.get(3)?,
                 mtime_ns: r.get(4)?,
                 body_state: r.get(5)?,
@@ -491,10 +465,13 @@ fn apply_ops(conn: &mut Connection, ops: &[(i64, Op)]) -> rusqlite::Result<Vec<S
         let id = *id;
         match op {
             Op::Remove => {
-                // Read the identity before the row carrying it is gone.
+                // Read the identity before the row carrying it is gone. Not of a
+                // row that never had a file (`add_listed_rows`: size 0): a move
+                // unlists it here before the other folder lists it, and tags
+                // that outlive their message beat tags lost on a move.
                 let key: Option<String> = tx
-                    .prepare_cached(&format!("SELECT {MSG_KEY_SQL} FROM messages m WHERE m.id = ?1"))?
-                    .query_row([id], |r| r.get(0))
+                    .prepare_cached(&format!("SELECT {MSG_KEY_SQL} FROM messages m WHERE m.id = ?1 AND NOT (m.size = 0 AND m.mtime_ns = ?2)"))?
+                    .query_row([id, EVICTED], |r| r.get(0))
                     .optional()?;
                 if let Some(key) = key {
                     removed_keys.push(key);
@@ -502,20 +479,20 @@ fn apply_ops(conn: &mut Connection, ops: &[(i64, Op)]) -> rusqlite::Result<Vec<S
                 delete_fts(&tx, id)?;
                 tx.prepare_cached("DELETE FROM messages WHERE id = ?1")?.execute([id])?;
             }
-            Op::Rename(filename) => {
+            Op::Rename(file) => {
                 // The flags ride the name, so a rename is how a star, a read
                 // receipt or an archive reaches the index at all.
                 tx.prepare_cached("UPDATE messages SET filename = ?1, flags = ?2 WHERE id = ?3")?
-                    .execute(params![filename, flags_of(filename), id])?;
+                    .execute(params![file.filename, file.flags, id])?;
             }
-            Op::Keep(filename) => {
+            Op::Keep { filename, flags } => {
                 // A body still pending can never be read without the file:
                 // recorded as unreadable, so the index can report complete.
                 tx.prepare_cached(
                     "UPDATE messages SET mtime_ns = ?1, filename = ?2, flags = ?3,
                             body_state = CASE WHEN body_state = ?4 THEN ?5 ELSE body_state END WHERE id = ?6",
                 )?
-                .execute(params![EVICTED, filename, flags_of(filename), BODY_PENDING, BODY_UNPARSEABLE, id])?;
+                .execute(params![EVICTED, filename, flags, BODY_PENDING, BODY_UNPARSEABLE, id])?;
                 tx.prepare_cached("UPDATE attachments SET state = ?1 WHERE message_row = ?2 AND state = 'pending'")?
                     .execute(params![ATTACHMENT_EVICTED, id])?;
             }
@@ -525,24 +502,25 @@ fn apply_ops(conn: &mut Connection, ops: &[(i64, Op)]) -> rusqlite::Result<Vec<S
     Ok(removed_keys)
 }
 
-const UPSERT: &str = "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
+/// `row_json` as stored: the doc's row plus the fields that name its message
+/// (`accountId`, `uid`, `messageId`; the folder is stamped at read time from
+/// the vault dir). `?1` account, `?3` uid, `?7` message id, `?15` the row.
+/// Text that is not a JSON object is stored as it came.
+macro_rules! row_json_named {
+    () => {
+        "CASE WHEN json_valid(?15) AND json_type(?15) = 'object' THEN json_set(?15, '$.accountId', ?1, '$.uid', ?3, CASE WHEN json_type(?15, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, CASE WHEN json_type(?15, '$.message_id') IS NULL THEN COALESCE(json_extract(?15, '$.messageId'), ?7) ELSE ?3 END) ELSE ?15 END"
+    };
+}
+
+pub(crate) const UPSERT: &str = concat!("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
     from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags, to_lc, snippet)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ", row_json_named!(), ", ?16, ?17, ?18)
   ON CONFLICT(account_id, vault_dir, uid) DO UPDATE SET filename=excluded.filename, size=excluded.size,
     mtime_ns=excluded.mtime_ns, message_id=excluded.message_id, date_utc=excluded.date_utc,
     from_addr_lc=excluded.from_addr_lc, from_name_lc=excluded.from_name_lc, subject_lc=excluded.subject_lc,
     addrs_lc=excluded.addrs_lc, has_attachments=excluded.has_attachments, body_state=excluded.body_state,
     row_json=excluded.row_json, flags=excluded.flags, to_lc=excluded.to_lc, snippet=excluded.snippet
-  RETURNING id";
-
-/// The Maildir flag letters a vault file name carries, as stored: the part
-/// after `:2,` with the extension off. Kept here rather than derived from the
-/// parsed message, because a flag change is a RENAME and the name is the truth
-/// — an unparseable message still has flags.
-pub fn flags_of(filename: &str) -> String {
-    let Some(rest) = crate::maildir::info_flags(filename) else { return String::new() };
-    rest.trim_end_matches(".eml").to_string()
-}
+  RETURNING id");
 
 /// One transaction per batch. `docs` bodies are already capped (or emptied
 /// when bodies are off) by the caller.
@@ -551,7 +529,7 @@ fn commit_batch(
     account_id: &str,
     vault_dir: &str,
     config: IndexConfig,
-    docs: Vec<(&DiskFile, Option<IndexDoc>)>,
+    docs: Vec<(&DiskFile, Option<IndexDoc>, Cjk)>,
 ) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     {
@@ -560,7 +538,7 @@ fn commit_batch(
         let mut insert_attachment = tx.prepare_cached(
             "INSERT INTO attachments (message_row, part_index, filename, mime, size, state) VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
         )?;
-        for (file, doc) in docs {
+        for (file, doc, cjk) in docs {
             let body_state = match (&doc, config.bodies) {
                 (None, _) => BODY_UNPARSEABLE,
                 (Some(_), true) => BODY_INDEXED,
@@ -574,34 +552,9 @@ fn commit_batch(
                 _ => None,
             };
             let d = doc.unwrap_or_else(|| IndexDoc { row_json: "{}".into(), ..IndexDoc::default() });
-            let addrs = d.addrs.join("\n");
-            let id: i64 = upsert.query_row(
-                params![
-                    account_id,
-                    vault_dir,
-                    file.uid,
-                    file.filename,
-                    file.size,
-                    file.mtime_ns,
-                    d.message_id,
-                    d.date_utc.unwrap_or(file.mtime_ns / 1_000_000_000),
-                    d.from_addr.to_lowercase(),
-                    d.from_name.to_lowercase(),
-                    d.subject.to_lowercase(),
-                    addrs.to_lowercase(),
-                    d.has_attachments,
-                    body_state,
-                    d.row_json,
-                    flags_of(&file.filename),
-                    d.to_addrs.join("\n").to_lowercase(),
-                    snippet,
-                ],
-                |r| r.get(0),
-            )?;
-            delete_fts(&tx, id)?;
-            if body_state != BODY_UNPARSEABLE {
-                insert_fts(&tx, id, &d.subject, &addrs, &d.body_text, "")?;
-            }
+            let place = RowPlace { account_id, vault_dir, uid: file.uid, filename: &file.filename, size: file.size, mtime_ns: file.mtime_ns, flags: &file.flags };
+            let date_utc = d.date_utc.unwrap_or(file.mtime_ns / 1_000_000_000);
+            let id = write_row(&tx, &mut upsert, &place, &d, &cjk, date_utc, body_state, snippet)?;
             clear_attachments.execute([id])?;
             if config.attachments {
                 for (i, part) in candidates.iter().enumerate() {
@@ -613,16 +566,95 @@ fn commit_batch(
     tx.commit()
 }
 
-fn delete_fts(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+/// Where one row lives and what its listing says: the vault's file, or for a
+/// caller with no vault (`writer::index_doc`) an empty name and zero stat.
+pub(crate) struct RowPlace<'a> {
+    pub(crate) account_id: &'a str,
+    pub(crate) vault_dir: &'a str,
+    pub(crate) uid: u32,
+    pub(crate) filename: &'a str,
+    pub(crate) size: i64,
+    pub(crate) mtime_ns: i64,
+    /// Flag letters (`messages.flags`).
+    pub(crate) flags: &'a str,
+}
+
+/// Upsert one message row and replace its FTS terms. The one place a row is
+/// built from an `IndexDoc`, so the vault reconcile and the vault-free writer
+/// store the same columns the same way. `upsert` is `UPSERT` prepared on `tx`.
+/// Returns the row id.
+pub(crate) fn write_row(
+    tx: &Connection,
+    upsert: &mut rusqlite::CachedStatement<'_>,
+    place: &RowPlace,
+    d: &IndexDoc,
+    cjk: &Cjk,
+    date_utc: i64,
+    body_state: i64,
+    snippet: Option<String>,
+) -> rusqlite::Result<i64> {
+    let addrs = d.addrs.join("\n");
+    let id: i64 = upsert.query_row(
+        params![
+            place.account_id,
+            place.vault_dir,
+            place.uid,
+            place.filename,
+            place.size,
+            place.mtime_ns,
+            d.message_id,
+            date_utc,
+            d.from_addr.to_lowercase(),
+            d.from_name.to_lowercase(),
+            d.subject.to_lowercase(),
+            addrs.to_lowercase(),
+            d.has_attachments,
+            body_state,
+            d.row_json,
+            place.flags,
+            d.to_addrs.join("\n").to_lowercase(),
+            snippet,
+        ],
+        |r| r.get(0),
+    )?;
+    delete_fts(tx, id)?;
+    if body_state != BODY_UNPARSEABLE {
+        insert_fts_units(tx, id, [&d.subject, &addrs, &d.body_text, ""], cjk)?;
+    }
+    Ok(id)
+}
+
+pub(crate) fn delete_fts(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     conn.prepare_cached("DELETE FROM msg_fts WHERE rowid = ?1")?.execute([id])?;
     conn.prepare_cached("DELETE FROM msg_cjk WHERE rowid = ?1")?.execute([id])?;
     Ok(())
 }
 
-fn insert_fts(conn: &Connection, id: i64, subject: &str, addrs: &str, body: &str, attach: &str) -> rusqlite::Result<()> {
+pub(crate) fn insert_fts(conn: &Connection, id: i64, subject: &str, addrs: &str, body: &str, attach: &str) -> rusqlite::Result<()> {
+    insert_fts_units(conn, id, [subject, addrs, body, attach], &Cjk::of(subject, addrs, body, attach))
+}
+
+/// The CJK units of one FTS row's columns (subject, addrs, body, attach).
+/// Worked out before the index lock is taken where the text is big: a
+/// megabyte body is a lot of work to do while every search waits.
+#[derive(Default)]
+pub(crate) struct Cjk(pub(crate) [String; 4]);
+
+impl Cjk {
+    pub(crate) fn of(subject: &str, addrs: &str, body: &str, attach: &str) -> Self {
+        Self([cjk_units(subject), cjk_units(addrs), cjk_units(body), cjk_units(attach)])
+    }
+
+    pub(crate) fn of_doc(d: &IndexDoc) -> Self {
+        Self::of(&d.subject, &d.addrs.join("\n"), &d.body_text, "")
+    }
+}
+
+/// `insert_fts` with the CJK units already worked out.
+pub(crate) fn insert_fts_units(conn: &Connection, id: i64, [subject, addrs, body, attach]: [&str; 4], cjk: &Cjk) -> rusqlite::Result<()> {
     conn.prepare_cached("INSERT INTO msg_fts(rowid, subject, addrs, body, attach) VALUES (?1, ?2, ?3, ?4, ?5)")?
         .execute(params![id, subject, addrs, body, attach])?;
-    let (s, a, b, x) = (cjk_units(subject), cjk_units(addrs), cjk_units(body), cjk_units(attach));
+    let [s, a, b, x] = &cjk.0;
     if !(s.is_empty() && a.is_empty() && b.is_empty() && x.is_empty()) {
         conn.prepare_cached("INSERT INTO msg_cjk(rowid, subject, addrs, body, attach) VALUES (?1, ?2, ?3, ?4, ?5)")?
             .execute(params![id, s, a, b, x])?;
@@ -703,6 +735,13 @@ pub fn run_pending_extractions(
         if !keep_going() {
             break;
         }
+        let addrs = doc.addrs.join("\n");
+        // Same bodies-toggle normalization commit_batch applies: an
+        // extraction sweep must not smuggle the raw, uncapped body back into
+        // the FTS row when the user has bodies indexing turned off.
+        let body_text = if bodies { cap_chars(doc.body_text.clone(), MAX_BODY_CHARS) } else { String::new() };
+        // The attachment column's units need the stored text: worked out under the lock.
+        let mut cjk = Cjk::of(&doc.subject, &addrs, &body_text, "");
         let mut guard = lock(db);
         // The generation may have changed between the pre-lock check and
         // acquiring the connection. Daemon callbacks only inspect operation
@@ -737,14 +776,10 @@ pub fn run_pending_extractions(
             )
             .map_err(db_err)?
             .unwrap_or_default();
-        let addrs = doc.addrs.join("\n");
-        // Same bodies-toggle normalization commit_batch applies: an
-        // extraction sweep must not smuggle the raw, uncapped body back into
-        // the FTS row when the user has bodies indexing turned off.
-        let body_text = if bodies { cap_chars(doc.body_text.clone(), MAX_BODY_CHARS) } else { String::new() };
         delete_fts(&tx, message_row).map_err(db_err)?;
         if !doc.subject.is_empty() || !addrs.is_empty() || !body_text.is_empty() || !attach_text.is_empty() {
-            insert_fts(&tx, message_row, &doc.subject, &addrs, &body_text, &attach_text).map_err(db_err)?;
+            cjk.0[3] = cjk_units(&attach_text);
+            insert_fts_units(&tx, message_row, [&doc.subject, &addrs, &body_text, &attach_text], &cjk).map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
         changed += 1;
@@ -758,49 +793,71 @@ pub fn prune_missing_dirs(db: &SharedConn, present: &[(String, String)]) -> Resu
     prune_missing_dirs_guarded(db, present, &|| true)?.ok_or_else(|| "search index closed".to_string())
 }
 
-/// Same as `prune_missing_dirs`, but rolls its transaction back if `keep_going`
-/// turns false before the commit. The callback runs while the DB guard is held
-/// and must inspect only atomic/independent operation state.
+/// Same as `prune_missing_dirs`, but stops (`Ok(None)`) when `keep_going`
+/// turns false. Rows go `BATCH` per transaction, so a gone folder of 100k
+/// never holds the lock for all of them; what a stop leaves, the next pass
+/// finds again (the folder's scan row goes last). The callback also runs
+/// while the DB guard is held and must inspect only atomic/independent
+/// operation state.
 pub fn prune_missing_dirs_guarded(
     db: &SharedConn,
     present: &[(String, String)],
     keep_going: &dyn Fn() -> bool,
 ) -> Result<Option<usize>, String> {
-    let mut guard = lock(db);
-    let conn = guard.as_mut().ok_or_else(closed)?;
-    prune(conn, present, keep_going).map_err(db_err)
+    prune_in(db, present, keep_going, BATCH)
 }
 
-fn prune(conn: &mut Connection, present: &[(String, String)], keep_going: &dyn Fn() -> bool) -> rusqlite::Result<Option<usize>> {
-    let tx = conn.transaction()?;
-    // Scan rows too: a folder listed but never indexed still adds to `counts().total`.
-    let indexed: Vec<(String, String)> = tx
-        .prepare("SELECT account_id, vault_dir FROM messages UNION SELECT account_id, vault_dir FROM mailbox_scan")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+fn prune_in(db: &SharedConn, present: &[(String, String)], keep_going: &dyn Fn() -> bool, chunk: usize) -> Result<Option<usize>, String> {
+    let (indexed, db_path) = {
+        let guard = lock(db);
+        let conn = guard.as_ref().ok_or_else(closed)?;
+        // Scan rows too: a folder listed but never indexed still adds to `counts().total`.
+        let indexed: Vec<(String, String)> = conn
+            .prepare("SELECT account_id, vault_dir FROM messages UNION SELECT account_id, vault_dir FROM mailbox_scan")
+            .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(db_err)?;
+        (indexed, conn.path().map(str::to_owned))
+    };
     // ponytail: O(folders²) membership test; fine for hundreds of folders, HashSet if vaults reach thousands.
     let missing: Vec<(String, String)> = indexed.into_iter().filter(|pair| !present.contains(pair)).collect();
     for (account_id, vault_dir) in &missing {
-        if !keep_going() {
-            return Ok(None); // dropping the transaction rolls back all deletes
+        loop {
+            if !keep_going() {
+                return Ok(None);
+            }
+            let mut guard = lock(db);
+            if !keep_going() {
+                return Ok(None);
+            }
+            let conn = same_conn(&mut guard, &db_path)?;
+            if prune_chunk(conn, account_id, vault_dir, chunk).map_err(db_err)? {
+                break;
+            }
         }
-        let scope = params![account_id, vault_dir];
-        tx.execute("DELETE FROM msg_fts WHERE rowid IN (SELECT id FROM messages WHERE account_id = ?1 AND vault_dir = ?2)", scope)?;
-        tx.execute("DELETE FROM msg_cjk WHERE rowid IN (SELECT id FROM messages WHERE account_id = ?1 AND vault_dir = ?2)", scope)?;
-        tx.execute("DELETE FROM messages WHERE account_id = ?1 AND vault_dir = ?2", scope)?;
-        tx.execute("DELETE FROM mailbox_scan WHERE account_id = ?1 AND vault_dir = ?2", scope)?;
     }
-    if !keep_going() {
-        return Ok(None);
-    }
-    tx.commit()?;
     Ok(Some(missing.len()))
 }
 
-/// Off: every indexed row's FTS entry is rewritten without its body (subject
-/// and addresses from `messages`) and `vacuum_pending` is set, all in one
-/// transaction; the file is compacted later by `compact_if_pending`. On:
-/// disabled rows become pending and the next sweep re-parses them.
+/// Delete up to `chunk` of the folder's rows, and its scan row once none is
+/// left. `true` when the folder is gone.
+fn prune_chunk(conn: &mut Connection, account_id: &str, vault_dir: &str, chunk: usize) -> rusqlite::Result<bool> {
+    let tx = conn.transaction()?;
+    let ids: Vec<i64> = tx
+        .prepare_cached("SELECT id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 LIMIT ?3")?
+        .query_map(params![account_id, vault_dir, chunk as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for &id in &ids {
+        delete_fts(&tx, id)?;
+        tx.prepare_cached("DELETE FROM messages WHERE id = ?1")?.execute([id])?;
+    }
+    let done = ids.len() < chunk;
+    if done {
+        tx.execute("DELETE FROM mailbox_scan WHERE account_id = ?1 AND vault_dir = ?2", params![account_id, vault_dir])?;
+    }
+    tx.commit()?;
+    Ok(done)
+}
+
 /// Make the next sweep of the folder re-read `uid`'s file although its size
 /// and mtime did not change: its decrypted copy was just written beside it.
 /// A closed index is a no-op; the next full sweep indexes the copy anyway.
@@ -825,8 +882,9 @@ fn addr_text(v: &serde_json::Value) -> String {
     }
 }
 
-/// A header-only row for a message the header cache lists and no file holds.
-fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String) {
+/// A header-only row for a message the header cache lists and no file holds:
+/// the doc, the name its file would carry, and the flag letters.
+fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String, String) {
     let text = |key: &str| header.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
     // An address field is a list, or one address (Reply-To): either is read.
     let list = |key: &str| match header.get(key) {
@@ -841,14 +899,16 @@ fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String) {
     addrs.extend(list("replyTo"));
     // The Date header, then the arrival time, then now: never 1970.
     let parse = crate::maildir::header_date_secs;
-    let date_utc = parse(&text("date")).or_else(|| parse(&text("internalDate"))).or_else(|| Some(chrono::Utc::now().timestamp()));
+    let date_utc = parse(&text("date")).or_else(|| parse(&text("internalDate"))).or_else(|| Some(crate::clock::now_secs()));
     // The server's flags, never archived: no local archived copy exists.
     let imap: Vec<String> = header
         .get("flags")
         .and_then(|v| v.as_array())
         .map(|l| l.iter().filter_map(|f| f.as_str()).filter(|f| !f.eq_ignore_ascii_case("archived")).map(str::to_owned).collect())
         .unwrap_or_default();
-    let filename = crate::vault_files::build_maildir_filename(uid, &crate::vault_flags::merge_flags(&[], &imap));
+    let flags = crate::vault_flags::merge_flags(&[], &imap);
+    let filename = message_store::entry_name(uid, &flags);
+    let letters = message_store::flag_letters(&flags);
     let mut row = header.clone();
     if let Some(obj) = row.as_object_mut() {
         for key in ["text", "html", "flags"] {
@@ -867,13 +927,13 @@ fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String) {
         row_json: row.to_string(),
         ..IndexDoc::default()
     };
-    (doc, filename)
+    (doc, filename, letters)
 }
 
-/// After a fresh index is built from `cur/` (a rebuild, corruption recovery,
-/// a first build): a header-only row for each message `listed` (the header
-/// cache's rows for this folder) names that no file holds, so mail evicted
-/// from the working cache stays findable by subject, sender and recipients.
+/// A header-only row for each message `listed` (the header cache's rows for
+/// this folder the index does not hold) names that no file holds: mail that is
+/// only on the server, never downloaded or evicted from the working cache, is
+/// findable by subject, sender and recipients, and views hold it.
 /// No body terms, no preview line, never archived; kept (`EVICTED`) while the
 /// server lists it, like any evicted row, and re-read into the same row if a
 /// file comes back. A uid already in the index or on disk is left alone.
@@ -888,18 +948,17 @@ pub fn add_listed_rows(
     listed: &[serde_json::Value],
     keep_going: &dyn Fn() -> bool,
 ) -> Result<usize, String> {
-    let cur = crate::vault_files::account_dir(maildir_root, account_id).join(vault_dir).join("cur");
+    let mailbox_dir = message_store::mailbox_dir_at(maildir_root, account_id, vault_dir);
     // Unreadable or missing: nothing to compare against, and reconcile leaves
-    // such a folder alone too. Not an error, so it never pins the fresh-index
-    // mark (and a whole-cache re-read on every pass) for good.
-    let Some((files, unstatted)) = list_cur(&cur) else { return Ok(0) };
-    let rows: Vec<(u32, IndexDoc, String)> = listed
+    // such a folder alone too. Not an error.
+    let Some((files, unstatted)) = list_files(&mailbox_dir) else { return Ok(0) };
+    let rows: Vec<(u32, IndexDoc, String, String)> = listed
         .iter()
         .filter_map(|h| {
             let uid = h.get("uid").and_then(|v| v.as_u64()).and_then(|u| u32::try_from(u).ok())?;
             (!files.contains_key(&uid) && !unstatted.contains(&uid)).then(|| {
-                let (doc, filename) = listed_row(uid, h);
-                (uid, doc, filename)
+                let (doc, filename, letters) = listed_row(uid, h);
+                (uid, doc, filename, letters)
             })
         })
         .collect();
@@ -927,14 +986,12 @@ pub fn add_listed_rows(
     };
     let rows: Vec<_> = rows
         .into_iter()
-        .filter(|(_, d, _)| match d.message_id.as_deref().map(crate::maildir::normalize_message_id).filter(|id| !id.is_empty()) {
+        .filter(|(_, d, _, _)| match d.message_id.as_deref().map(crate::maildir::normalize_message_id).filter(|id| !id.is_empty()) {
             Some(id) => known.insert(id),
             None => true,
         })
         .collect();
     let mut added = 0;
-    // Stopped part way is an error, never a filled folder: the caller records
-    // a folder as filled on `Ok` only.
     let stopped = || "header-only rows interrupted".to_string();
     for batch in rows.chunks(BATCH) {
         if !keep_going() {
@@ -951,11 +1008,13 @@ pub fn add_listed_rows(
                 .prepare_cached(
                     "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
                         from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json, flags, to_lc, snippet)
-                     VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, NULL)
+                     VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                       CASE WHEN json_valid(?14) AND json_type(?14) = 'object' THEN json_set(?14, '$.accountId', ?1, '$.uid', ?3, CASE WHEN json_type(?14, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, CASE WHEN json_type(?14, '$.message_id') IS NULL THEN COALESCE(json_extract(?14, '$.messageId'), ?6) ELSE ?3 END) ELSE ?14 END,
+                       ?15, ?16, NULL)
                      ON CONFLICT(account_id, vault_dir, uid) DO NOTHING RETURNING id",
                 )
                 .map_err(db_err)?;
-            for (uid, d, filename) in batch {
+            for (uid, d, filename, letters) in batch {
                 let addrs = d.addrs.join("\n");
                 let id: Option<i64> = insert
                     .query_row(
@@ -974,7 +1033,7 @@ pub fn add_listed_rows(
                             d.has_attachments,
                             BODY_UNPARSEABLE,
                             d.row_json,
-                            flags_of(filename),
+                            letters,
                             d.to_addrs.join("\n").to_lowercase(),
                         ],
                         |r| r.get(0),
@@ -992,21 +1051,72 @@ pub fn add_listed_rows(
     Ok(added)
 }
 
+/// Rows per transaction of a bodies toggle.
+const TOGGLE_CHUNK: usize = 100;
+
+/// `bodies_enabled` while a toggle is part way: neither "0" nor "1", so
+/// `plan::bodies_action` asks for a toggle again toward whatever the setting
+/// is then, and a stopped strip turned back on re-reads the rows it stripped.
+const BODIES_TOGGLING: &str = "toggling";
+
+/// Off: every indexed row's FTS entry is rewritten without its body (subject
+/// and addresses from `messages`) and `vacuum_pending` is set; the file is
+/// compacted later by `compact_if_pending`. On: disabled rows become pending
+/// and the next sweep re-parses them. `TOGGLE_CHUNK` rows per transaction;
+/// the flags are written with the last one.
 pub fn set_bodies_enabled(db: &SharedConn, enabled: bool) -> Result<(), String> {
-    let mut guard = lock(db);
-    let conn = guard.as_mut().ok_or_else(closed)?;
-    let tx = conn.transaction().map_err(db_err)?;
-    // Flags in the same transaction as the rows: the worker compares bodies_enabled to decide whether to toggle.
-    if enabled {
-        tx.execute("UPDATE messages SET body_state = ?1 WHERE body_state = ?2", [BODY_PENDING, BODY_DISABLED])
-            .map_err(db_err)?;
-        meta_set(&tx, "bodies_enabled", "1")?;
-    } else {
-        strip_bodies(&tx).map_err(db_err)?;
-        meta_set(&tx, "bodies_enabled", "0")?;
-        meta_set(&tx, "vacuum_pending", "1")?;
+    set_bodies_in(db, enabled, &|| true, TOGGLE_CHUNK).map(|_| ())
+}
+
+/// `Ok(false)` when `keep_going` stopped it part way. `keep_going` also runs
+/// under the guard.
+fn set_bodies_in(db: &SharedConn, enabled: bool, keep_going: &dyn Fn() -> bool, chunk: usize) -> Result<bool, String> {
+    let db_path = lock(db).as_ref().ok_or_else(closed)?.path().map(str::to_owned);
+    // By id, not by state: `body_state` has no index, so a state filter would
+    // scan past every row already converted, on every chunk.
+    let mut after = -1;
+    loop {
+        if !keep_going() {
+            return Ok(false);
+        }
+        let mut guard = lock(db);
+        if !keep_going() {
+            return Ok(false);
+        }
+        let tx = same_conn(&mut guard, &db_path)?.transaction().map_err(db_err)?;
+        let (last, done) = if enabled { enable_chunk(&tx, after, chunk) } else { strip_chunk(&tx, after, chunk) }.map_err(db_err)?;
+        after = last.unwrap_or(after);
+        // The flags in the same transaction as the last rows: the worker
+        // compares bodies_enabled to decide whether to toggle.
+        match (done, enabled) {
+            (false, _) => meta_set(&tx, "bodies_enabled", BODIES_TOGGLING)?,
+            (true, true) => meta_set(&tx, "bodies_enabled", "1")?,
+            (true, false) => {
+                meta_set(&tx, "bodies_enabled", "0")?;
+                meta_set(&tx, "vacuum_pending", "1")?;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        if done {
+            return Ok(true);
+        }
     }
-    tx.commit().map_err(db_err)
+}
+
+/// The disabled rows of the `chunk` rows after id `after` made pending. The
+/// last id read, and `true` when no row is left.
+fn enable_chunk(tx: &Connection, after: i64, chunk: usize) -> rusqlite::Result<(Option<i64>, bool)> {
+    let ids: Vec<i64> = tx
+        .prepare_cached("SELECT id FROM messages WHERE id > ?1 ORDER BY id LIMIT ?2")?
+        .query_map(params![after, chunk as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if let (Some(first), Some(last)) = (ids.first(), ids.last()) {
+        tx.execute(
+            "UPDATE messages SET body_state = ?1 WHERE id BETWEEN ?3 AND ?4 AND body_state = ?2",
+            params![BODY_PENDING, BODY_DISABLED, first, last],
+        )?;
+    }
+    Ok((ids.last().copied(), ids.len() < chunk))
 }
 
 /// When bodies were turned off: purge the deleted body tokens from the FTS
@@ -1028,20 +1138,24 @@ pub fn compact_if_pending(db: &SharedConn) -> Result<bool, String> {
     Ok(true)
 }
 
-fn strip_bodies(conn: &Connection) -> rusqlite::Result<()> {
-    let rows: Vec<(i64, String, String)> = conn
-        .prepare("SELECT id, subject_lc, addrs_lc FROM messages WHERE body_state = ?1")?
-        .query_map([BODY_INDEXED], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+/// The indexed or pending rows of the `chunk` rows after id `after` disabled,
+/// an indexed one's terms rewritten without its body. The last id read, and
+/// `true` when no row is left.
+fn strip_chunk(conn: &Connection, after: i64, chunk: usize) -> rusqlite::Result<(Option<i64>, bool)> {
+    let rows: Vec<(i64, i64, String, String)> = conn
+        .prepare_cached("SELECT id, body_state, subject_lc, addrs_lc FROM messages WHERE id > ?1 ORDER BY id LIMIT ?2")?
+        .query_map(params![after, chunk as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, subject, addrs) in rows {
-        delete_fts(conn, id)?;
-        insert_fts(conn, id, &subject, &addrs, "", "")?;
+    for (id, state, subject, addrs) in &rows {
+        if *state == BODY_INDEXED {
+            delete_fts(conn, *id)?;
+            insert_fts(conn, *id, subject, addrs, "", "")?;
+        }
+        if matches!(*state, BODY_INDEXED | BODY_PENDING) {
+            conn.prepare_cached("UPDATE messages SET body_state = ?1, snippet = NULL WHERE id = ?2")?.execute(params![BODY_DISABLED, id])?;
+        }
     }
-    conn.execute(
-        "UPDATE messages SET body_state = ?1, snippet = NULL WHERE body_state IN (?2, ?3)",
-        [BODY_DISABLED, BODY_PENDING, BODY_INDEXED],
-    )?;
-    Ok(())
+    Ok((rows.last().map(|r| r.0), rows.len() < chunk))
 }
 
 #[cfg(test)]
@@ -1091,6 +1205,12 @@ mod tests {
         std::fs::write(cur.join(name), content).unwrap();
     }
 
+    /// A listed file as `read_mailbox` builds one, its flags read off the name.
+    fn disk_file(uid: u32, filename: &str, size: i64, mtime_ns: i64) -> DiskFile {
+        let flags = crate::message_store::flag_letters(&crate::message_store::flags_in_name(filename));
+        DiskFile { uid, filename: filename.to_string(), size, mtime_ns, flags }
+    }
+
     fn run(v: &Vault, account: &str, dir: &str, cfg: IndexConfig, counter: &AtomicUsize) -> ReconcileStats {
         let parse = |raw: &[u8], uid: u32, name: &str| { counter.fetch_add(1, Ordering::SeqCst); fake_parse(raw, uid, name) };
         reconcile_mailbox(&v.db, &v.root.join("Maildir"), account, dir, cfg, &parse, &|| true, &mut |_| {}).unwrap()
@@ -1121,6 +1241,11 @@ mod tests {
         for uid in 1..=n {
             put(v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}.eml"), &eml(&format!("m{uid}"), "x"));
         }
+    }
+
+    fn doc_with_cjk(file: &DiskFile, doc: IndexDoc) -> (&DiskFile, Option<IndexDoc>, Cjk) {
+        let cjk = Cjk::of_doc(&doc);
+        (file, Some(doc), cjk)
     }
 
     const ON: IndexConfig = IndexConfig { bodies: true, attachments: false, image_text: false };
@@ -1436,6 +1561,51 @@ mod tests {
         assert_eq!(fts_hits(&v, "\"weekly\"").len(), 1, "headers stay searchable");
     }
 
+    /// The toggle ran over every row in one transaction under the lock every
+    /// search waits on. Chunked, a toggle stopped part way and then reversed
+    /// must leave no row without its body for good.
+    #[test]
+    fn a_bodies_toggle_goes_a_chunk_per_hold_and_a_reversed_stop_loses_no_body() {
+        let v = vault();
+        for uid in 1..=5 {
+            put(&v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}.eml"), &eml(&format!("report {uid}"), "confidential"));
+        }
+        run(&v, "a1", "INBOX", ON, &AtomicUsize::new(0));
+        let states = || -> Vec<i64> {
+            let g = crate::search_index::lock(&v.db);
+            let mut st = g.as_ref().unwrap().prepare("SELECT body_state FROM messages ORDER BY uid").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        let stored = || crate::search_index::plan::bodies_action(db::meta_get(crate::search_index::lock(&v.db).as_ref().unwrap(), "bodies_enabled").as_deref(), true);
+
+        let holds = AtomicUsize::new(0);
+        let stop_after_one = || v.db.try_lock().is_ok() || holds.fetch_add(1, Ordering::SeqCst) == 0;
+        assert_eq!(set_bodies_in(&v.db, false, &stop_after_one, 2), Ok(false));
+        assert_eq!(states().iter().filter(|s| **s == BODY_DISABLED).count(), 2, "the first chunk is committed on its own");
+        assert_eq!(fts_hits(&v, "\"confidential\"").len(), 3);
+        assert_eq!(stored(), crate::search_index::plan::BodiesAction::Toggle, "a stopped toggle is asked again, whichever way the setting is now");
+
+        // Turned back on: the stripped rows are read again, the rest keep their bodies.
+        assert_eq!(set_bodies_in(&v.db, true, &|| true, 2), Ok(true));
+        assert!(!states().contains(&BODY_DISABLED), "{:?}", states());
+        assert_eq!(stored(), crate::search_index::plan::BodiesAction::None);
+        run(&v, "a1", "INBOX", ON, &AtomicUsize::new(0));
+        assert_eq!(fts_hits(&v, "\"confidential\"").len(), 5);
+
+        let holds = AtomicUsize::new(0);
+        let count = || {
+            if v.db.try_lock().is_err() {
+                holds.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        };
+        assert_eq!(set_bodies_in(&v.db, false, &count, 2), Ok(true));
+        assert_eq!(holds.load(Ordering::SeqCst), 3, "five rows by chunks of two");
+        assert_eq!(states(), vec![BODY_DISABLED; 5]);
+        assert!(fts_hits(&v, "\"confidential\"").is_empty());
+        assert_eq!(fts_hits(&v, "\"report\"").len(), 5, "headers stay searchable");
+    }
+
     #[test]
     fn accounts_and_dirs_are_isolated_and_missing_dirs_pruned() {
         let v = vault();
@@ -1475,6 +1645,35 @@ mod tests {
         let mut dirs = list_vault_dirs(&maildir).unwrap();
         dirs.sort();
         assert_eq!(dirs, vec![("a1".into(), "INBOX".into()), ("a2".into(), "INBOX".into())]);
+    }
+
+    /// A batch of big bodies is committed in several short holds, each capped
+    /// by body bytes, and progress (the daemon's yield to the app) runs between
+    /// them: one 500-doc commit of megabyte bodies held the index for seconds.
+    #[test]
+    fn big_bodies_are_committed_a_capped_group_per_hold() {
+        let v = vault();
+        let body = "word ".repeat(160_000); // 800 kB: two fit under the cap, three do not
+        for uid in 1..=5 {
+            put(&v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}.eml"), &eml(&format!("m{uid}"), &body));
+        }
+        let commits = AtomicUsize::new(0);
+        // Called again under the guard before each commit.
+        let commit_allowed = || {
+            if v.db.try_lock().is_err() {
+                commits.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        };
+        let mut seen = Vec::new();
+        let s = reconcile_mailbox_guarded(&v.db, &v.root.join("Maildir"), "a1", "INBOX", ON, &fake_parse, &nothing_listed, &|| true, &commit_allowed, &mut |n| {
+            seen.push((n, row_count(&v.db)))
+        })
+        .unwrap();
+        assert_eq!(s.parsed, 5);
+        assert_eq!(commits.load(Ordering::SeqCst), 3, "five 800 kB bodies by groups of at most {COMMIT_BODY_BYTES} bytes");
+        assert_eq!(seen, vec![(2, 2), (4, 4), (5, 5)], "progress after each committed group");
+        assert_eq!(fts_hits(&v, "\"word\"").len(), 5);
     }
 
     #[test]
@@ -1587,6 +1786,41 @@ mod tests {
         let s = reconcile(&v, &|| true);
         assert_eq!((s.removed, s.interrupted), (10, false));
         assert_eq!(row_count(&v.db), 0);
+    }
+
+    /// A gone folder of 100k rows was deleted in one transaction under the
+    /// lock every search waits on. Chunked, a stop keeps what was committed,
+    /// and the folder's scan row goes last, so the next pass finds the rest.
+    #[test]
+    fn a_gone_folder_is_pruned_a_chunk_per_hold_and_an_interrupt_leaves_the_rest() {
+        let v = vault();
+        put_many(&v, 5);
+        run(&v, "a1", "INBOX", ON, &AtomicUsize::new(0));
+        let scan_rows = || -> i64 { crate::search_index::lock(&v.db).as_ref().unwrap().query_row("SELECT count(*) FROM mailbox_scan", [], |r| r.get(0)).unwrap() };
+        let fts_rows = || -> i64 { crate::search_index::lock(&v.db).as_ref().unwrap().query_row("SELECT count(*) FROM msg_fts", [], |r| r.get(0)).unwrap() };
+        std::fs::remove_dir_all(v.root.join("Maildir/a1/INBOX")).unwrap();
+
+        let holds = AtomicUsize::new(0);
+        let stop_after_one = || {
+            // Called under the guard before each chunk, and once without it.
+            if v.db.try_lock().is_err() {
+                return holds.fetch_add(1, Ordering::SeqCst) == 0;
+            }
+            true
+        };
+        assert_eq!(prune_in(&v.db, &[], &stop_after_one, 2), Ok(None));
+        assert_eq!((row_count(&v.db), fts_rows(), scan_rows()), (3, 3, 1), "the first chunk is committed on its own");
+
+        let holds = AtomicUsize::new(0);
+        let count = || {
+            if v.db.try_lock().is_err() {
+                holds.fetch_add(1, Ordering::SeqCst);
+            }
+            true
+        };
+        assert_eq!(prune_in(&v.db, &[], &count, 2), Ok(Some(1)));
+        assert_eq!(holds.load(Ordering::SeqCst), 2, "three rows by chunks of two");
+        assert_eq!((row_count(&v.db), fts_rows(), scan_rows()), (0, 0, 0));
     }
 
     #[test]
@@ -1738,7 +1972,7 @@ mod tests {
     fn commit_batch_writes_pending_attachment_rows_for_each_candidate() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc {
             subject: "Invoice".into(),
             has_attachments: true,
@@ -1748,7 +1982,7 @@ mod tests {
             ],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let message_id: i64 = conn.query_row("SELECT id FROM messages", [], |r| r.get(0)).unwrap();
         let mut stmt = conn.prepare("SELECT part_index, filename, mime, size, state FROM attachments WHERE message_row = ?1 ORDER BY part_index").unwrap();
         let rows: Vec<(i64, String, String, i64, String)> = stmt
@@ -1765,12 +1999,12 @@ mod tests {
     fn commit_batch_writes_no_attachment_rows_when_attachments_are_disabled() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc {
             attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 1 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: false, image_text: false }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: false, image_text: false }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let n: i64 = conn.query_row("SELECT count(*) FROM attachments", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0, "no candidate rows are written while the attachments toggle is off");
     }
@@ -1779,11 +2013,11 @@ mod tests {
     fn reparsing_a_changed_message_replaces_its_attachment_rows() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc1 = IndexDoc { attachment_candidates: vec![AttachmentMeta { filename: "old.pdf".into(), mime: "application/pdf".into(), size: 1 }], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc1))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc1)]).unwrap();
         let doc2 = IndexDoc { attachment_candidates: vec![AttachmentMeta { filename: "new.pdf".into(), mime: "application/pdf".into(), size: 2 }], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc2))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc2)]).unwrap();
         let names: Vec<String> = conn.prepare("SELECT filename FROM attachments").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
         assert_eq!(names, vec!["new.pdf".to_string()], "the old part's row must not linger once the message is reparsed with a different attachment set");
     }
@@ -1792,13 +2026,13 @@ mod tests {
     fn run_pending_extractions_fills_in_ok_text_and_rewrites_fts() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc {
             subject: "Invoice".into(),
             attachment_candidates: vec![AttachmentMeta { filename: "notes.txt".into(), mime: "text/plain".into(), size: 11 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
 
         let changed = super::run_pending_extractions(&shared, true, true, true, &crate::search_index::attachments::NoOcrExtractor, |_acct, _dir, _uid, _filename, _part_index| {
@@ -1823,14 +2057,14 @@ mod tests {
     fn run_pending_extractions_with_bodies_off_drops_body_text_from_fts() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc {
             subject: "Invoice".into(),
             body_text: "a very secret body about quokkas".into(),
             attachment_candidates: vec![AttachmentMeta { filename: "notes.txt".into(), mime: "text/plain".into(), size: 11 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
 
         // bodies: false — the extraction rewrite must not smuggle the raw
@@ -1857,12 +2091,12 @@ mod tests {
     fn a_transient_extraction_error_leaves_the_row_pending() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc {
             attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 5000 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
 
         struct AlwaysTransient;
@@ -1899,10 +2133,10 @@ mod tests {
         use crate::search_index::attachments::{tests::Hangs, AttachmentInput, BoundedExtractor};
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let image = |name: &str| AttachmentMeta { filename: name.into(), mime: "image/png".into(), size: 20_000 };
         let doc = IndexDoc { attachment_candidates: vec![image("a.png"), image("b.png")], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = std::sync::Arc::new(Mutex::new(Some(conn)));
 
         let calls = std::sync::Arc::new(AtomicUsize::new(0));
@@ -1937,12 +2171,12 @@ mod tests {
     fn a_missing_file_leaves_the_row_pending_without_looping_forever_in_one_call() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc {
             attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 5000 }],
             ..IndexDoc::default()
         };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
         let changed = super::run_pending_extractions(&shared, true, true, true, &crate::search_index::attachments::NoOcrExtractor, |_a, _d, _u, _f, _p| None, &|| true);
         assert_eq!(changed.unwrap(), 0);
@@ -2152,9 +2386,9 @@ mod tests {
     fn attachment_read_part_runs_without_holding_the_shared_connection() {
         let tmp = tempfile::tempdir().unwrap();
         let mut conn = db::open(tmp.path()).unwrap();
-        let file = DiskFile { uid: 1, filename: format!("1{INFO_PREFIX}"), size: 10, mtime_ns: 0 };
+        let file = disk_file(1, &format!("1{INFO_PREFIX}"), 10, 0);
         let doc = IndexDoc { attachment_candidates: vec![AttachmentMeta { filename: "a.pdf".into(), mime: "application/pdf".into(), size: 5000 }], ..IndexDoc::default() };
-        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![(&file, Some(doc))]).unwrap();
+        commit_batch(&mut conn, "acct", "INBOX", IndexConfig { bodies: true, attachments: true, image_text: true }, vec![doc_with_cjk(&file, doc)]).unwrap();
         let shared = Mutex::new(Some(conn));
         let observed_unlocked = std::sync::atomic::AtomicBool::new(false);
         let _ = super::run_pending_extractions(&shared, true, false, true, &crate::search_index::attachments::NoOcrExtractor, |_a, _d, _u, _f, _p| {
@@ -2331,7 +2565,7 @@ mod tests {
         arrived["internalDate"] = serde_json::json!("2026-09-01T08:00:00+00:00");
         let mut undated = header(2, "Undated", "ann@x.test", &[]);
         undated.as_object_mut().unwrap().remove("date");
-        let before = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let before = crate::clock::now_secs();
         assert_eq!(add_listed_rows(&v.db, &v.root.join("Maildir"), "a1", "INBOX", &[arrived, undated], &|| true).unwrap(), 2);
         let date = |uid: u32| -> i64 {
             crate::search_index::lock(&v.db).as_ref().unwrap().query_row("SELECT date_utc FROM messages WHERE uid = ?1", [uid], |r| r.get(0)).unwrap()
@@ -2354,17 +2588,73 @@ mod tests {
         assert_eq!(fts_hits(&v, "\"orders@x.test\"").len(), 1);
     }
 
-    /// Only a fresh index (created, rebuilt, recovered, re-enabled after a
-    /// destroy) asks for header-only rows; the daemon clears the mark.
+    /// Task 7b: the index of a JMAP mailbox. Rows name the record, keep its
+    /// flags, and a parse takes its flags off `flags_name`; a flag change
+    /// (a record rewrite, same name) reaches the row and the search.
     #[test]
-    fn a_fresh_index_asks_for_listed_rows() {
+    fn a_jmap_records_flags_reach_the_row_the_parse_and_the_search() {
+        use crate::message_store::{self, Format};
         let v = vault();
+        message_store::set_vault_format(&v.root, Format::Jmap).unwrap();
+        message_store::write(&v.root, "a1", "INBOX", 1, eml("Hello", "body").as_bytes(), &["seen".to_string()]).unwrap();
+        let names = Mutex::new(Vec::new());
+        let parse = |raw: &[u8], uid: u32, name: &str| {
+            names.lock().unwrap().push(name.to_string());
+            fake_parse(raw, uid, name)
+        };
+        reconcile_mailbox(&v.db, &v.root.join("Maildir"), "a1", "INBOX", ON, &parse, &|| true, &mut |_| {}).unwrap();
+        assert_eq!(*names.lock().unwrap(), vec![format!("1{INFO_PREFIX}S.eml")]);
+        let row = |v: &Vault| -> (String, String) {
+            let g = crate::search_index::lock(&v.db);
+            g.as_ref().unwrap().query_row("SELECT filename, flags FROM messages WHERE uid = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        assert_eq!(row(&v), ("1.json".to_string(), "S".to_string()));
+
+        message_store::set_flags(&v.root, "a1", "INBOX", 1, &["seen".to_string(), "flagged".to_string()]).unwrap();
+        // The rewrite's mtime is what change detection sees; make it plainly newer.
+        let record = v.root.join("Maildir/a1/INBOX/jmap/1.json");
+        let file = std::fs::File::options().write(true).open(&record).unwrap();
+        file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+        reconcile_mailbox(&v.db, &v.root.join("Maildir"), "a1", "INBOX", ON, &parse, &|| true, &mut |_| {}).unwrap();
+        assert_eq!(row(&v), ("1.json".to_string(), "FS".to_string()));
+
         let g = crate::search_index::lock(&v.db);
-        assert_eq!(meta_get(g.as_ref().unwrap(), db::LISTED_ROWS_PENDING).as_deref(), Some("1"));
-        meta_set(g.as_ref().unwrap(), db::LISTED_ROWS_PENDING, "0").unwrap();
-        drop(g);
-        *crate::search_index::lock(&v.db) = None; // exclusive locking: one connection at a time
-        let reopened = db::open(&v.root).unwrap();
-        assert_eq!(meta_get(&reopened, db::LISTED_ROWS_PENDING).as_deref(), Some("0"), "an existing index is not asked again");
+        let req = crate::search_index::query::SearchRequest { account_id: "a1".into(), query: "hello".into(), starred: Some(true), ..Default::default() };
+        let page = crate::search_index::query::search(g.as_ref().unwrap(), &req).unwrap();
+        assert_eq!(page.hits.len(), 1, "a starred search finds the record");
+        assert_eq!(page.hits[0].filename, format!("1{INFO_PREFIX}FS.eml"), "the name its flags read off");
+        assert_eq!(message_store::flags_in_name(&page.hits[0].filename), vec!["flagged", "seen", "\\Seen", "\\Flagged"]);
+    }
+
+    /// A record keeps its name and its message size through a flag change, and
+    /// a rewrite inside one mtime tick (a network volume's coarse clock) leaves
+    /// size and mtime as they were: the row still follows the flags, by a
+    /// rename and without a reparse.
+    #[test]
+    fn a_record_flag_change_that_size_and_mtime_cannot_show_reaches_the_row() {
+        use crate::message_store::{self, Format};
+        let v = vault();
+        message_store::set_vault_format(&v.root, Format::Jmap).unwrap();
+        message_store::write(&v.root, "a1", "INBOX", 1, eml("Hello", "body").as_bytes(), &["seen".to_string()]).unwrap();
+        reconcile_mailbox(&v.db, &v.root.join("Maildir"), "a1", "INBOX", ON, &fake_parse, &|| true, &mut |_| {}).unwrap();
+        let row = |v: &Vault| -> (String, String) {
+            let g = crate::search_index::lock(&v.db);
+            g.as_ref().unwrap().query_row("SELECT filename, flags FROM messages WHERE uid = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        assert_eq!(row(&v), ("1.json".to_string(), "S".to_string()));
+
+        let record = v.root.join("Maildir/a1/INBOX/jmap/1.json");
+        let before = message_store::find(&v.root, "a1", "INBOX", 1).unwrap();
+        let mtime = std::fs::metadata(&record).unwrap().modified().unwrap();
+        message_store::set_flags(&v.root, "a1", "INBOX", 1, &["seen".to_string(), "flagged".to_string()]).unwrap();
+        // The same mtime tick: the rewrite's mtime is the old one.
+        std::fs::File::options().write(true).open(&record).unwrap().set_modified(mtime).unwrap();
+        let after = message_store::find(&v.root, "a1", "INBOX", 1).unwrap();
+        assert_eq!((&after.name, after.size, after.mtime_ns), (&before.name, before.size, before.mtime_ns), "name, size and mtime cannot show it");
+        assert_ne!(after.flags, before.flags);
+
+        let stats = reconcile_mailbox(&v.db, &v.root.join("Maildir"), "a1", "INBOX", ON, &fake_parse, &|| true, &mut |_| {}).unwrap();
+        assert_eq!(row(&v), ("1.json".to_string(), "FS".to_string()), "the row follows the flags");
+        assert_eq!((stats.renamed, stats.parsed, stats.unchanged), (1, 0, 0), "a rename, not a reparse");
     }
 }

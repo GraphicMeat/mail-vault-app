@@ -60,7 +60,7 @@
       "name": "MailVaultとは何ですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault は、メールを自分のディスク上の保管庫に保存する、macOS・Windows・Linux 向けの無料のデスクトップメールクライアントです。IMAP でメールアカウントに接続し、すべてのメッセージを標準的な .eml ファイル（RFC 5322）として Maildir 形式でコンピュータに保存するので、特定のベンダーに縛られない恒久的なオフラインバックアップになります。"
+        "text": "MailVault は、メールをお使いのディスク上の保管庫に保存する、macOS、Windows、Linux 向けの無料のデスクトップメールクライアントです。IMAP（Microsoft のサインインを使った Outlook.com と Hotmail を含む）、JMAP、または Outlook.com アカウントで好む場合は Microsoft Graph で接続します。既定では、明示的にアーカイブしたメッセージは、標準の .eml ファイル（RFC 5322）として、Maildir 形式でお使いのコンピューターに保存されるため、オフラインのコピーが手元に残り、ベンダーロックインもありません。設定 → ストレージでは JMAP ストレージも選択でき、元のメッセージのバイト列を JSON レコードとともに保持し、同一メッセージの重複を排除します。"
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "MailVaultはどのメールプロバイダーに対応していますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVaultは、IMAPに対応しているあらゆるメールプロバイダーで使えます。Gmail、Outlook、Yahoo Mail、iCloud Mail、ProtonMail（Bridge経由）、Fastmail、Zoho Mail、そしてIMAPでアクセスできる自前運用や法人向けのメールも含まれます。"
+        "text": "MailVault は、Gmail、Yahoo Mail、iCloud Mail、Proton Mail（Bridge 経由）、Zoho Mail、IMAP を利用できる自社運用・業務用アカウントなど、IMAP 対応のメールプロバイダーで使えます。個人用 Outlook.com アカウントには Microsoft Graph を使用し、Fastmail や互換サーバーでは JMAP を使えます。"
       }
     },
     {
@@ -89,6 +89,14 @@
     },
     {
       "@type": "Question",
+      "name": "メールを削除したあと、何が開きますか？ 次に選択するメールを選べますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "はい。設定 > メールの設定 > 動作 > 削除 の \"メールを削除したとき\" メニューで選べます。「何も選ばない」（デフォルト）は閲覧ペインを閉じます。「次のメールを選ぶ」は削除したメールの下のメールを、「前のメールを選ぶ」は上のメールを開き、どちらも開いたメールを既読にします。「次の未読メールを選ぶ」と「前の未読メールを選ぶ」は、下または上にある最も近い未読メールを開き、未読メールがひとつも残っていなければ最も近いメールが開きます。「同じアカウント内にとどまる」は、すべての受信トレイのように複数のアカウントにまたがるリストで、削除したメールと同じアカウント内から選ぶようにします。"
+      }
+    },
+    {
+      "@type": "Question",
       "name": "MailVaultの見た目やレイアウトは変えられますか？",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -100,7 +108,23 @@
       "name": "データは安全ですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault はプライバシーを最優先に設計されています。メールの認証情報は macOS のキーチェーン、Windows の資格情報マネージャー、または Linux の Secret Service に保存され、平文のファイルに置かれることはありません。すべてのデータはお使いのマシンに留まります — クラウド同期も、トラッキングも、分析も、データマイニングもありません。ソースコードは GitHub で公開されているので、コードを自分で読めます。"
+        "text": "MailVault はプライバシーを最優先に設計されています。 メールの認証情報は macOS のキーチェーン、Windows の資格情報マネージャー、または Linux の Secret Service に保存され、平文のファイルに置かれることはありません。 ローカルの保管庫はお使いの端末に保存され、メール同期はプロバイダーと直接接続します。任意の AI エンドポイントやクラウド同期のバックアップフォルダーでは、選択したサービスへデータが送られる場合があるため、設定を確認してください。Premium の請求にもオンラインサービスを使用しますが、保存したメールとは別です。 ソースコードは GitHub で公開されているので、コードを自分で読めます。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "アドレス帳はどこにありますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "サイドバーの連絡先を開いてください。メールと手動で追加した相手から連絡先カードを作成し、やり取りの履歴、候補、検出したアドレスの確認待ちリストを表示します。プレビューを確認してから重複を統合したり、統合を取り消したり、vCard ファイルを読み込んだり書き出したりできます。連絡先はこのコンピューターに保存され、保管庫のバックアップとアカウントの移行に含まれます。プロバイダーのアドレス帳とは同期しません。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "コンピュータのアカウントで MailVault モバイルアプリを設定するには?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "コンピュータで設定 > アカウントを開き、モバイルアプリを設定のQR コードを表示…を選びます。12 文字以上のパスワードを決めて 2 回入力し、QR コードを表示を選びます。電話で MailVault を開き、ウェルカムツアーまたはアカウントの追加からコンピュータから読み込むを選びます。コードをスキャンをタップし、カメラをコンピュータのコードに向けます。電話で同じパスワードを入力し、アカウントを読み込むをタップします。アカウントが多いと、コードは約 1 秒ごとに切り替わる複数の部分に分かれます。電話がすべての部分を読み取るまでカメラを向けたままにしてください。「3 個中 2 個目」のように表示されます。次のアカウントは含まれません。パスワードが保存されていないもの、電話で使えないプロバイダーや独自のアプリ登録でサインインするもの、別のログイン名を使う JMAP アカウント、サーバー設定が不完全なもの。コンピュータはコードの下に理由とともに一覧表示します。電話にすでにあるアカウントはそのまま残ります。コードには、選んだパスワードで暗号化されたパスワードとサインイン情報が入っており、そのパスワードがなければ誰も読めません。コンピュータは 5 分後にコードを隠し、ウィンドウを閉じるとパスワードを忘れます。コードをスキャンしてパスワードを知っている人はメールを読めるので、自分の電話にだけ見せてください。"
       }
     }
   ]
@@ -145,8 +169,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/getting-started.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/getting-started.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">本文へ移動</a>
@@ -154,7 +179,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/ja/" aria-label="MailVault ホーム"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat による</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/ja/" aria-label="MailVault ホーム"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat による</a></div>
 <nav class="mv-navlinks" aria-label="メインナビゲーション"><a href="/ja/features.html">機能</a><a href="/ja/pricing.html">料金</a><a href="/ja/faq.html" aria-current="true">FAQ</a>
 </nav>
 <div class="mv-navtools">
@@ -195,7 +220,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html" aria-current="page">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="パンくずリスト" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -208,52 +233,68 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">はじめに</h1>
+      <h1 class="text-4xl font-bold mb-2">はじめに</h1><!-- help-intro:start --><form class="mv-help-search" action="/ja/docs.html" method="get" role="search"><label for="help-q">ドキュメント、よくある質問、記事を検索</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="すべてのガイドと回答を検索" required><button type="submit">検索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>このページの内容</summary><ul><li><a href="#help-section-1">MailVaultとは何ですか？</a></li><li><a href="#help-section-2">MailVaultはどのメールプロバイダーに対応していますか？</a></li><li><a href="#help-section-3">動作環境を教えてください</a></li><li><a href="#help-section-4">開いているメールのハイライトの仕方は変えられますか？</a></li><li><a href="#after-delete-selection-heading">メールを削除したあと、何が開きますか？ 次に選択するメールを選べますか？</a></li><li><a href="#help-section-5">MailVaultの見た目やレイアウトは変えられますか？</a></li><li><a href="#help-section-6">データは安全ですか？</a></li><li><a href="#help-section-7">アドレス帳はどこにありますか？</a></li><li><a href="#help-section-8">コンピュータのアカウントで MailVault モバイルアプリを設定するには?</a></li></ul></details><!-- help-contents:end -->
       <p class="text-slate-500 dark:text-slate-400 mb-10">MailVaultとは何か、どのメールプロバイダに対応し、どの環境で動き、メールのプライバシーをどう守るのか。</p>
 
       <div class="space-y-4">
 
         <article id="what-is-mailvault" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVaultとは何ですか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">MailVaultとは何ですか？</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVault は、メールを自分のディスク上の保管庫に保存する、macOS・Windows・Linux 向けの無料のデスクトップメールクライアントです。IMAP でメールアカウントに接続し、すべてのメッセージを標準的な <a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml ファイル（RFC 5322）</a>として <a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> 形式でコンピュータに保存するので、特定のベンダーに縛られない恒久的なオフラインバックアップになります。
+              MailVault は、メールをお使いのディスク上の保管庫に保存する、macOS、Windows、Linux 向けの無料のデスクトップメールクライアントです。IMAP（Microsoft のサインインを使った Outlook.com と Hotmail を含む）、JMAP、または Outlook.com アカウントで好む場合は Microsoft Graph で接続します。既定では、明示的にアーカイブしたメッセージは、標準の<a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml ファイル（RFC 5322）</a>として、<a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> 形式でお使いのコンピューターに保存されるため、オフラインのコピーが手元に残り、ベンダーロックインもありません。設定 → ストレージでは JMAP ストレージも選択でき、元のメッセージのバイト列を JSON レコードとともに保持し、同一メッセージの重複を排除します。
             </p>
             <figure class="px-6 pb-5">
-              <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/email-list-view-720.webp 720w, /screenshots/ja/email-list-view-1440.webp 1440w, /screenshots/ja/email-list-view-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/email-list-view-light-1440.webp" srcset="/screenshots/ja/email-list-view-light-720.webp 720w, /screenshots/ja/email-list-view-light-1440.webp 1440w, /screenshots/ja/email-list-view-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="スレッド表示された会話とともに受信トレイを表示しているMailVaultのメール一覧" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async"></picture>
+              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/email-list-view-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/email-list-view-720.webp 720w, /screenshots/ja/email-list-view-1440.webp 1440w, /screenshots/ja/email-list-view-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/email-list-view-light-1440.webp" srcset="/screenshots/ja/email-list-view-light-720.webp 720w, /screenshots/ja/email-list-view-light-1440.webp 1440w, /screenshots/ja/email-list-view-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="スレッド表示された会話とともに受信トレイを表示しているMailVaultのメール一覧 · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
             </figure>
         </article>
 
         <article id="supported-email-providers" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVaultはどのメールプロバイダーに対応していますか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">MailVaultはどのメールプロバイダーに対応していますか？</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVaultは、IMAPに対応しているあらゆるメールプロバイダーで使えます。Gmail、Outlook、Yahoo Mail、iCloud Mail、ProtonMail（Bridge経由）、Fastmail、Zoho Mail、そしてIMAPでアクセスできる自前運用や法人向けのメールも含まれます。
+              MailVault は、Gmail、Yahoo Mail、iCloud Mail、Proton Mail（Bridge 経由）、Zoho Mail、IMAP を利用できる自社運用・業務用アカウントなど、IMAP 対応のメールプロバイダーで使えます。個人用 Outlook.com アカウントには Microsoft Graph を使用し、Fastmail や互換サーバーでは JMAP を使えます。
             </p>
         </article>
 
         <article id="system-requirements" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">動作環境を教えてください</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">動作環境を教えてください</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               macOS では、MailVault は macOS 11（Big Sur）以降が必要で、Intel と Apple Silicon の両方でネイティブに動作します。Windows では Windows 10 または 11（64 ビット）が必要で、署名付きのインストーラーからインストールします。Linux では Ubuntu 22.04 以降 / Debian 12 以降向けの .deb と、Snap Store で提供しています。メニューバーに常駐し、ウインドウを閉じても同期を続けます。
             </p>
         </article>
 
         <article id="row-highlighting" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">開いているメールのハイライトの仕方は変えられますか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">開いているメールのハイライトの仕方は変えられますか？</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               はい。設定 &rsaquo; 外観 &rsaquo; ハイライトでは、メッセージ一覧が現在の位置を示す方法を 2 つから選べます。<strong>ポインターに従う</strong>が既定で、MailVault がこれまでずっとしてきた動きです。マウスが通ったところの行が光り、開いたメッセージには色の付いた帯が付きます。<strong>読んでいるものに印を付ける</strong>はこれを逆にします。ポインターでは何も変わらず、開いているメッセージは濃いグレーで塗りつぶされ、同じ会話の他のメッセージは薄いグレーになります。ひと目で、何を読んでいるのかも、それがどこに属しているのかも分かります。どちらもすべてのアカウントとフォルダに適用され、いつでも切り替えられます。
             </p>
             <figure class="px-6 pb-5">
-              <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/list-highlight-hover-720.webp 720w, /screenshots/ja/list-highlight-hover-1440.webp 1440w, /screenshots/ja/list-highlight-hover-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/list-highlight-hover-light-1440.webp" srcset="/screenshots/ja/list-highlight-hover-light-720.webp 720w, /screenshots/ja/list-highlight-hover-light-1440.webp 1440w, /screenshots/ja/list-highlight-hover-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="既定のハイライトを使った MailVault のメッセージ一覧。開いているメッセージに色の付いた帯が付いている" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async"></picture>
+              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/list-highlight-hover-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/list-highlight-hover-720.webp 720w, /screenshots/ja/list-highlight-hover-1440.webp 1440w, /screenshots/ja/list-highlight-hover-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/list-highlight-hover-light-1440.webp" srcset="/screenshots/ja/list-highlight-hover-light-720.webp 720w, /screenshots/ja/list-highlight-hover-light-1440.webp 1440w, /screenshots/ja/list-highlight-hover-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="既定のハイライトを使った MailVault のメッセージ一覧。開いているメッセージに色の付いた帯が付いている · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
               <figcaption class="text-sm text-slate-500 dark:text-slate-400 pt-2">ポインターに従う: マウスに合わせて行が反応し、開いているメッセージには色が付きます。</figcaption>
             </figure>
             <figure class="px-6 pb-5">
-              <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/list-highlight-selection-720.webp 720w, /screenshots/ja/list-highlight-selection-1440.webp 1440w, /screenshots/ja/list-highlight-selection-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/list-highlight-selection-light-1440.webp" srcset="/screenshots/ja/list-highlight-selection-light-720.webp 720w, /screenshots/ja/list-highlight-selection-light-1440.webp 1440w, /screenshots/ja/list-highlight-selection-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="開いているメッセージを濃いグレーで、同じ会話の残りを薄いグレーで示す MailVault のメッセージ一覧" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async"></picture>
-              <figcaption class="text-sm text-slate-500 dark:text-slate-400 pt-2">読んでいるものに印を付ける: ポインターは静かなまま、開いているメッセージは塗りつぶされ、その会話はひと段階薄いままです。</figcaption>
+              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/list-highlight-selection-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/list-highlight-selection-720.webp 720w, /screenshots/ja/list-highlight-selection-1440.webp 1440w, /screenshots/ja/list-highlight-selection-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/list-highlight-selection-light-1440.webp" srcset="/screenshots/ja/list-highlight-selection-light-720.webp 720w, /screenshots/ja/list-highlight-selection-light-1440.webp 1440w, /screenshots/ja/list-highlight-selection-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="開いているメッセージを濃いグレーで、同じ会話の残りを薄いグレーで示す MailVault のメッセージ一覧 · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
+              <figcaption class="text-sm text-slate-500 dark:text-slate-400 pt-2">読んでいる場所を示す：ポインターは控えめに、開いているメッセージは塗りつぶし、その会話は一段明るく表示されます。</figcaption>
             </figure>
         </article>
 
+        <article id="after-delete-selection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="after-delete-selection-heading">メールを削除したあと、何が開きますか？ 次に選択するメールを選べますか？</h2>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">はい。開いているメールを削除したとき、MailVault は閲覧ペインを空にするか、別のメールを開くかを選べます。<strong>設定 &rsaquo; メールの設定 &rsaquo; 動作 &rsaquo; 削除</strong>の<strong>メールを削除したとき</strong>メニューで選択します。5 つの選択肢それぞれについて、短い動画とスクリーンショットつきで下のセクションで説明しています。</p>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">デフォルトは<strong>何も選ばない</strong>です。この設定はすべてのアカウントに適用され、すぐに反映されます。メニューの下の<strong>表示例</strong>で、削除後に何が開いた状態になるかを確認できます。</p>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">動画では、MailVault の架空のデモ用メールボックスを使い、<strong>削除前に確認する</strong>を<strong>すぐに削除する</strong>に設定しているため、1 クリックで削除されます。デフォルトの<strong>毎回確認する</strong>では先に確認が表示されますが、結果は同じです。開いているメールの近くの 2 通が未読でほかは既読なので、選択肢ごとに開くメールが変わります。</p>
+            <h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-none">何も選ばない（デフォルト）</h3><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">閲覧ペインが閉じ、どのメールも選択されない状態になります。ペインには「読むメールを選択してください」と表示され、知らないうちにメールが開かれたり既読になったりすることはありません。</p><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">続けて複数のメールを削除し、次に読むメールを自分で決めたいときに選びます。</p><figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/after-delete-none.jpg" aria-label="メール削除後：何も選ばない · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/after-delete-none.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/after-delete-none.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">何も選ばない（デフォルト）：選択肢を選び、メールを開いて削除し、閲覧ペインに何が表示されるかを確認します。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-none-option.webp"><img src="/assets/help-media/ja/after-delete-none-option.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールの設定、削除。「何も選ばない」を選択し、表示例を表示 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">何も選ばない：表示例では閲覧ペインが空になります。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-none-after.webp"><img src="/assets/help-media/ja/after-delete-none-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="削除後の閲覧ペイン：どのメールも選択されていません · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">何も選ばない：削除後、閲覧ペインは空になります。</figcaption></figure><h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-next">次のメールを選ぶ</h3><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">削除したメールの<strong>下</strong>のメールがすぐに開き、そのメールは既読になります。リストは新しいメールが先頭に表示されるため、次のメールとは次に古いメールのことです。</p><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">リストの最後のメールを削除した場合は、代わりにその上のメールが開くため、リストにメールが残っているかぎり、ペインが空になることはありません。</p><figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/after-delete-next.jpg" aria-label="メール削除後：次のメールを選ぶ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/after-delete-next.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/after-delete-next.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">次のメールを選ぶ：選択肢を選び、メールを開いて削除し、閲覧ペインに何が表示されるかを確認します。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-next-option.webp"><img src="/assets/help-media/ja/after-delete-next-option.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールの設定、削除。「次のメールを選ぶ」を選択し、表示例を表示 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">次のメールを選ぶ：表示例に、開くメールが表示されます。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-next-after.webp"><img src="/assets/help-media/ja/after-delete-next-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="削除後の閲覧ペイン：削除したメールの下のメールが開いています · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">次のメールを選ぶ：削除したメールの下のメールが開き、既読になります。</figcaption></figure><h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-previous">前のメールを選ぶ</h3><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">削除したメールの<strong>上</strong>のメールがすぐに開き、そのメールは既読になります。つまり次に新しいメールです。</p><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">リストの最初のメールを削除した場合は、代わりにその下のメールが開きます。</p><figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/after-delete-previous.jpg" aria-label="メール削除後：前のメールを選ぶ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/after-delete-previous.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/after-delete-previous.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">前のメールを選ぶ：選択肢を選び、メールを開いて削除し、閲覧ペインに何が表示されるかを確認します。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-previous-option.webp"><img src="/assets/help-media/ja/after-delete-previous-option.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールの設定、削除。「前のメールを選ぶ」を選択し、表示例を表示 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">前のメールを選ぶ：表示例に、開くメールが表示されます。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-previous-after.webp"><img src="/assets/help-media/ja/after-delete-previous-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="削除後の閲覧ペイン：削除したメールの上のメールが開いています · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">前のメールを選ぶ：削除したメールの上のメールが開きます。</figcaption></figure><h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-next-unread">次の未読メールを選ぶ</h3><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">MailVault は削除したメールからリストを下に向かって調べ、最も近い<strong>未読</strong>メールを開きます。すでに読んだメールは飛ばします。開いたメールは既読になります。</p><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">動画では、削除したメールの隣の 2 通は既読で、最初の未読メールは 3 行下にあるため、そのメールが開きます。下に未読メールがなければ上を調べます。リストに未読メールが残っていなければ最も近いメールが開くので、ペインが閉じることはありません。</p><figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/after-delete-next-unread.jpg" aria-label="メール削除後：次の未読メールを選ぶ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/after-delete-next-unread.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/after-delete-next-unread.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">次の未読メールを選ぶ：選択肢を選び、メールを開いて削除し、閲覧ペインに何が表示されるかを確認します。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-next-unread-option.webp"><img src="/assets/help-media/ja/after-delete-next-unread-option.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールの設定、削除。「次の未読メールを選ぶ」を選択し、表示例を表示 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">次の未読メールを選ぶ：表示例に、開くメールが表示されます。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-next-unread-after.webp"><img src="/assets/help-media/ja/after-delete-next-unread-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="削除後の閲覧ペイン：下にある次の未読メールが開いています · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">次の未読メールを選ぶ：既読のメールを飛ばして、下にある最も近い未読メールが開きます。</figcaption></figure><h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-previous-unread">前の未読メールを選ぶ</h3><p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">向きが逆になるだけです。MailVault は削除したメールの<strong>上</strong>を調べ、最も近い未読メールを開いて既読にします。上に未読メールがなければ下を調べ、未読メールがひとつも残っていなければ最も近いメールが開きます。</p><figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/after-delete-previous-unread.jpg" aria-label="メール削除後：前の未読メールを選ぶ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/after-delete-previous-unread.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/after-delete-previous-unread.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">前の未読メールを選ぶ：選択肢を選び、メールを開いて削除し、閲覧ペインに何が表示されるかを確認します。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-previous-unread-option.webp"><img src="/assets/help-media/ja/after-delete-previous-unread-option.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールの設定、削除。「前の未読メールを選ぶ」を選択し、表示例を表示 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">前の未読メールを選ぶ：表示例に、開くメールが表示されます。</figcaption></figure><figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/after-delete-previous-unread-after.webp"><img src="/assets/help-media/ja/after-delete-previous-unread-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="削除後の閲覧ペイン：上にある前の未読メールが開いています · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">前の未読メールを選ぶ：上にある最も近い未読メールが開きます。</figcaption></figure>
+            <h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-same-account">同じアカウント内にとどまる</h3>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">メールを開く選択肢を選ぶとすぐに、メニューの下に<strong>同じアカウント内にとどまる</strong>スイッチが表示されます。<strong>すべての受信トレイ</strong>のように複数のアカウントを含むリストでは、削除したメールと同じアカウントのメールを優先して開きます。MailVault は「同じアカウント」より先に「未読」をあきらめます。そのアカウントに未読メールがなければ、同じアカウントの最も近いメールが開きます。</p>
+            <h3 class="text-base font-semibold px-6 pb-2 pt-2" id="after-delete-good-to-know">知っておくと便利なこと</h3>
+            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
+              <li>この設定の対象は、<strong>開いている</strong>メールです。開いたメールは既読になるため、未読メールを自分で開くまで未読のままにしたい場合は、<strong>何も選ばない</strong>を選んでください。</li>
+              <li>削除するとメールはゴミ箱に移動し、しばらくの間<strong>取り消す</strong>が表示されます。取り消すと、メールが元に戻ります。</li>
+              <li>サーバーからの削除など、メールが完全に削除される場合は、<strong>すぐに削除する</strong>を選んでいても、<strong>削除前に確認する</strong>が先に確認します。<a href="/ja/faq/backup-and-restore.html#help-section-4" class="text-blue-600 dark:text-blue-400 hover:underline">サーバーからメールを削除するとどうなるか</a>をご覧ください。</li>
+            </ul></div>
+        </article>
+
         <article id="change-the-layout" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVaultの見た目やレイアウトは変えられますか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">MailVaultの見た目やレイアウトは変えられますか？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
               <p>はい、設定 &rsaquo; 外観で変えられます。<strong>カラー</strong>、<strong>レイアウト</strong>、<strong>読み方</strong>、<strong>日付と時刻</strong>の4つのセクションがあります。どの選択もすべてのアカウントとフォルダに適用され、いつでも変更できます。</p>
               <p><strong>カラー</strong>には、ライトモードとダークモードの切り替えと配色が入っています &mdash; <em>インディゴ</em>はインディゴのアクセントを効かせた冷たいインク、<em>グラファイト</em>は柔らかなバイオレットのアクセントを添えた暖かいニュートラルです。メールの内容にはその隣に別のテーマ設定があるので、アプリを暗いままにしてメッセージだけ白い背景で読むこともできます。</p>
@@ -261,16 +302,38 @@
               <p><strong>読み方</strong>は会話の扱いを決めます &mdash; <em>まとめる</em>は返信を1行に畳み、<em>展開可能</em>は一覧の中で開き、<em>オフ</em>はメッセージごとに行を与えます &mdash; あわせてスレッドの並び順、署名の扱い、行のハイライト、操作ボタンのスタイルも扱います。</p>
             </div>
             <figure class="px-6 pb-5">
-              <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/settings-layout-720.webp 720w, /screenshots/ja/settings-layout-1440.webp 1440w, /screenshots/ja/settings-layout-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/settings-layout-light-1440.webp" srcset="/screenshots/ja/settings-layout-light-720.webp 720w, /screenshots/ja/settings-layout-light-1440.webp 1440w, /screenshots/ja/settings-layout-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVaultの設定「外観」のレイアウトセクション。閲覧ペイン、メッセージの行、サイドバーのレイアウト、密度の選択肢が表示されている画面" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async"></picture>
-              <figcaption class="text-sm text-slate-500 dark:text-slate-400 pt-2">設定 &rsaquo; 外観 &rsaquo; レイアウト: 閲覧ペイン、メッセージの行、サイドバー、密度が一か所に。</figcaption>
+              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/settings-layout-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/settings-layout-720.webp 720w, /screenshots/ja/settings-layout-1440.webp 1440w, /screenshots/ja/settings-layout-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/settings-layout-light-1440.webp" srcset="/screenshots/ja/settings-layout-light-720.webp 720w, /screenshots/ja/settings-layout-light-1440.webp 1440w, /screenshots/ja/settings-layout-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVaultの設定「外観」のレイアウトセクション。閲覧ペイン、メッセージの行、サイドバーのレイアウト、密度の選択肢が表示されている画面 · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
+              <figcaption class="text-sm text-slate-500 dark:text-slate-400 pt-2">設定 › 外観 › レイアウト：閲覧ペイン、メッセージ行、サイドバー、表示密度を一か所で設定できます。</figcaption>
             </figure>
         </article>
 
         <article id="data-security" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">データは安全ですか？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">データは安全ですか？</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVault はプライバシーを最優先に設計されています。メールの認証情報は macOS のキーチェーン、Windows の資格情報マネージャー、または Linux の Secret Service に保存され、平文のファイルに置かれることはありません。すべてのデータはお使いのマシンに留まります — クラウド同期も、トラッキングも、分析も、データマイニングもありません。ソースコードは GitHub で公開されているので、コードを自分で読めます。
+              MailVault はプライバシーを最優先に設計されています。 メールの認証情報は macOS のキーチェーン、Windows の資格情報マネージャー、または Linux の Secret Service に保存され、平文のファイルに置かれることはありません。 ローカルの保管庫はお使いの端末に保存され、メール同期はプロバイダーと直接接続します。任意の AI エンドポイントやクラウド同期のバックアップフォルダーでは、選択したサービスへデータが送られる場合があるため、設定を確認してください。Premium の請求にもオンラインサービスを使用しますが、保存したメールとは別です。 ソースコードは GitHub で公開されているので、コードを自分で読めます。
             </p>
+        </article>
+
+        <article id="contacts" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">アドレス帳はどこにありますか？</h2>
+          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>サイドバーの連絡先を開いてください。メールと手動で追加した相手から連絡先カードを作成し、やり取りの履歴、候補、検出したアドレスの確認待ちリストを表示します。プレビューを確認してから重複を統合したり、統合を取り消したり、vCard ファイルを読み込んだり書き出したりできます。連絡先はこのコンピューターに保存され、保管庫のバックアップとアカウントの移行に含まれます。プロバイダーのアドレス帳とは同期しません。</p></div>
+        </article>
+
+        <article id="phone-import" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">コンピュータのアカウントで MailVault モバイルアプリを設定するには?</h2>
+          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+            <p>コンピュータの MailVault は、QR コード 1 つですべてのアカウントを MailVault モバイルアプリに渡せます。電話でサーバー名やパスワードを入力する必要はありません。</p>
+            <ol class="list-decimal pl-6 space-y-2">
+              <li>コンピュータで<strong>設定 &rsaquo; アカウント</strong>を開き、<strong>モバイルアプリを設定</strong>の<strong>QR コードを表示…</strong>を選びます。</li>
+              <li>12 文字以上のパスワードを決めて 2 回入力し、<strong>QR コードを表示</strong>を選びます。</li>
+              <li>電話で MailVault を開き、ウェルカムツアーまたはアカウントの追加から<strong>コンピュータから読み込む</strong>を選びます。</li>
+              <li><strong>コードをスキャン</strong>をタップし、カメラをコンピュータのコードに向けます。</li>
+              <li>電話で同じパスワードを入力し、<strong>アカウントを読み込む</strong>をタップします。</li>
+            </ol>
+            <p>アカウントが多いと、コードは約 1 秒ごとに切り替わる複数の部分に分かれます。電話がすべての部分を読み取るまでカメラを向けたままにしてください。「3 個中 2 個目」のように表示されます。</p>
+            <p>次のアカウントは含まれません。パスワードが保存されていないもの、電話で使えないプロバイダーや独自のアプリ登録でサインインするもの、別のログイン名を使う JMAP アカウント、サーバー設定が不完全なもの。コンピュータはコードの下に理由とともに一覧表示します。電話にすでにあるアカウントはそのまま残ります。</p>
+            <p>コードには、選んだパスワードで暗号化されたパスワードとサインイン情報が入っており、そのパスワードがなければ誰も読めません。コンピュータは 5 分後にコードを隠し、ウィンドウを閉じるとパスワードを忘れます。コードをスキャンしてパスワードを知っている人はメールを読めるので、自分の電話にだけ見せてください。</p>
+          </div>
         </article>
 
       </div>
@@ -292,16 +355,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>MailVaultで確認する</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/ja/manual-backup.webp"><img src="/assets/help-media/ja/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="すべてのアカウントをバックアップして完了を確認する · MailVault version 2.20.0 ja" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>すべてのアカウントをバックアップして完了を確認する</figcaption><video controls playsinline preload="none" poster="/assets/help-media/ja/manual-backup.jpg" aria-label="すべてのアカウントをバックアップして完了を確認する · MailVault version 2.20.0 ja" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/ja/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/manual-backup.vtt" srclang="ja" label="日本語" default></video></figure><details class="mv-help-contents"><summary>動画の文字起こし</summary><p>バックアップ設定ですべてのアカウントのバックアップを開始します。 バックアップが完了するまで進行状況を確認します。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat の作品</p><h2 id="studio-title">MailVault を作る人々をご紹介します。</h2><p>私たちは Graphic Meat です。2013 年から役に立つソフトウェアを作る独立系プロダクトスタジオです。MailVault もその一つです。私たちと、ほかに取り組んでいることをご覧ください。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat について <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="MailVault を制作したスタジオ、Graphic Meat を見る"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat のほかの製品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>写真を印刷用の本にします。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>メモとコードのためのローカルワークスペース。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>メールを新しいプロバイダーへ移します。</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/ja/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/ja/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>メールを読む。メールを残す。</p>
 </div>
-<nav aria-label="MailVault を見る"><a href="/ja/use-cases.html">利用例</a><a href="/ja/blog.html">ブログ</a><a href="/changelog.html">新着情報</a><a href="/ja/mentioned-in.html">掲載情報</a><a href="/ja/faq.html">FAQ</a><a href="/ja/docs.html">ヘルプ</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub のコード ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">コミュニティ ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">チームに連絡 ↗</a>
+<nav aria-label="MailVault を見る"><a href="/ja/use-cases.html">利用例</a><a href="/ja/blog.html">ブログ</a><a href="/changelog.html">新着情報</a><a href="/ja/mentioned-in.html">掲載情報</a><a href="/ja/faq.html">FAQ</a><a href="/ja/docs.html">ヘルプ</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub のコード ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">コミュニティ ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">チームに連絡 ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -314,6 +377,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="製品スクリーンショット"><button type="button">スクリーンショットを閉じる</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

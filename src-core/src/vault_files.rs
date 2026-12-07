@@ -7,6 +7,7 @@
 //! `maildir::vault_filename_uid` instead of `split(':').next().parse()`
 //! (oddity 5) — `find_by_uid`'s own prefix rule is unchanged, since `store`
 //! still has to find a legacy-named straggler to replace.
+use crate::filename_safety::{fs_safe, safe_leaf};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::fsx::{mark_from_internet, write_atomic};
-use crate::maildir::{self, find_by_uid, vault_filename_uid};
+use crate::maildir::{self, vault_filename_uid};
 use crate::vault_registry::VaultRegistry;
 use crate::vault_eml::{
     collect_attachment_parts, is_real_attachment, parse_eml_bytes, parse_eml_bytes_light,
@@ -58,7 +59,7 @@ pub fn account_dir(maildir: &Path, account_id: &str) -> PathBuf {
     if is_plain_account_id(account_id) {
         maildir.join(account_id)
     } else {
-        maildir.join(format!("_{}", crate::search_index::text::vault_dir_name(account_id)))
+        maildir.join(format!("_{}", crate::vault_dir::vault_dir_name(account_id)))
     }
 }
 
@@ -66,68 +67,85 @@ pub fn account_dir(maildir: &Path, account_id: &str) -> PathBuf {
 /// in `{root}/Maildir` holds by construction (see `account_dir`); callers need
 /// not sanitize `account_id` first.
 pub fn cur_path(root: &Path, account_id: &str, mailbox: &str) -> PathBuf {
-    let safe_mailbox = crate::search_index::text::vault_dir_name(mailbox);
-    account_dir(&root.join("Maildir"), account_id).join(&safe_mailbox).join("cur")
+    crate::message_store::mailbox_dir(root, account_id, mailbox).join("cur")
 }
 
-/// Build a vault filename from UID and flags: `{uid}:2,{letters}.eml` (`;2,`
-/// on Windows, see `maildir::INFO_SEP`), letters sorted and deduped (A D F R S T).
-pub fn build_maildir_filename(uid: u32, flags: &[String]) -> String {
-    let mut flag_chars: Vec<char> = Vec::new();
-    for f in flags {
-        match f.to_lowercase().as_str() {
-            "archived" | "a" => flag_chars.push('A'),
-            "draft" | "d" => flag_chars.push('D'),
-            "flagged" | "f" => flag_chars.push('F'),
-            "replied" | "r" => flag_chars.push('R'),
-            "seen" | "s" => flag_chars.push('S'),
-            "trashed" | "t" => flag_chars.push('T'),
-            _ => {}
-        }
-    }
-    flag_chars.sort();
-    flag_chars.dedup();
-    let flag_str: String = flag_chars.into_iter().collect();
-    format!("{}{}{}.eml", uid, crate::maildir::INFO_PREFIX, flag_str)
-}
+pub(crate) use crate::maildir::flag_letter;
+pub use crate::maildir::build_maildir_filename;
 
 /// Delete every vault file of the mailbox whose uid is in `uids`. One
 /// directory pass — the per-uid `find_by_uid` rescans the whole directory
 /// each call, which is quadratic over a bulk selection. The registry drops
 /// the uids whose files went; a failed removal leaves the disk uncertain, so
-/// the mailbox is invalidated instead.
+/// the mailbox is invalidated instead. A uid's JMAP record goes too, by one
+/// pass over the record directory (never its blob).
 pub fn delete_maildir_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> usize {
     let cur_dir = cur_path(root, account_id, mailbox);
-    let mut removed = 0usize;
-    let mut gone: Vec<u32> = Vec::new();
-    let mut failed = false;
-    if let Ok(entries) = fs::read_dir(&cur_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let Some(uid) = vault_filename_uid(&name) else { continue };
-            if !uids.contains(&uid) {
-                continue;
+    let records = crate::message_store::mailbox_dir(root, account_id, mailbox).join(crate::message_store::JMAP_DIR);
+    let in_cur = fs::read_dir(&cur_dir).into_iter().flatten().flatten().filter_map(|e| Some((vault_filename_uid(&e.file_name().to_string_lossy())?, e.path())));
+    let in_records = fs::read_dir(&records).into_iter().flatten().flatten().filter(|e| crate::message_store::is_record_path(&e.path())).filter_map(|e| {
+        Some((crate::message_store::record_uid(&e.file_name().to_string_lossy())?, e.path()))
+    });
+    delete_candidate_paths(reg,root,account_id,mailbox,in_cur.chain(in_records).filter(|(uid,_)|uids.contains(uid)),None).0.removed
+}
+
+/// Delete exactly the Maildir files `files` names, `(uid, Entry.name)` from a
+/// `list_maildir` the caller checked again under the mailbox lock: no
+/// directory pass. A name no longer there (a flag change renamed it) is left,
+/// and so is a uid that also holds a JMAP record, the record may be another
+/// copy. Returns the uids whose listed files all went.
+pub fn delete_listed_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, files: &[(u32, String)]) -> Vec<u32> {
+    let cur_dir = cur_path(root, account_id, mailbox);
+    let files = files.iter().map(|(uid, name)| (*uid, cur_dir.join(name))).filter(|(uid, path)| {
+        path.is_file() && !crate::message_store::holds_record(root, account_id, mailbox, *uid)
+    });
+    delete_candidate_paths(reg, root, account_id, mailbox, files, None).1
+}
+
+#[derive(Debug,Clone,Copy)]
+pub struct DeleteCandidates {
+    pub removed:usize,
+    pub failed:bool,
+}
+/// Exact candidate body, with no discovery. Caller holds the mailbox/gate,
+/// has compared its native inventory fence and checked every candidate's
+/// original bytes. A record unlink never removes its shared blob.
+pub fn delete_uid_candidates(reg:&VaultRegistry,root:&Path,account:&str,mailbox:&str,uid:u32,candidates:&[crate::message_store::UidArtifact])->Result<DeleteCandidates,String> {
+    let paths=candidates.iter().map(|candidate| {
+        if candidate.uid()!=uid {return Err("wrong UID deletion candidate".into());}
+        candidate.path(root,account,mailbox).map(|path|(uid,path)).map_err(|e|e.to_string())
+    }).collect::<Result<Vec<_>,String>>()?;
+    Ok(delete_candidate_paths(reg,root,account,mailbox,paths.into_iter(),Some(uid)).0)
+}
+/// Also returns the uids with a file removed and none that failed to go.
+fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:&str,paths:impl Iterator<Item=(u32,PathBuf)>,absent:Option<u32>)->(DeleteCandidates,Vec<u32>) {
+    let cur_dir=cur_path(root,account_id,mailbox);
+    let (mut removed,mut gone,mut failed,mut kept)=(0,Vec::new(),false,HashSet::new());
+    for (uid,path) in paths {
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                crate::pgp::remove_copy(&cur_dir, uid);
+                removed += 1;
+                gone.push(uid);
             }
-            match fs::remove_file(entry.path()) {
-                Ok(()) => {
-                    crate::pgp::remove_copy(&cur_dir, uid);
-                    removed += 1;
-                    gone.push(uid);
-                }
-                Err(e) => {
-                    failed = true;
-                    warn!("maildir purge: failed to remove {:?}: {}", entry.path(), e);
-                }
+            Err(e) => {
+                failed = true;
+                kept.insert(uid);
+                warn!("maildir purge: failed to remove {:?}: {}", path, e);
             }
         }
     }
+    let mut whole: Vec<u32> = gone.iter().copied().filter(|uid| !kept.contains(uid)).collect();
+    whole.sort_unstable();
+    whole.dedup();
+    if !failed {if let Some(uid)=absent {gone.push(uid);}}
     gone.sort_unstable();
     gone.dedup();
     reg.remove(account_id, mailbox, &gone);
     if failed {
         reg.invalidate(account_id, mailbox);
     }
-    removed
+    (DeleteCandidates{removed,failed},whole)
 }
 
 // ── Store / read / list / delete / set_flags ─────────────────────────────────
@@ -172,54 +190,158 @@ pub fn store(
     flags: &[String],
     overwrite: bool,
 ) -> Result<bool, String> {
+    // A mailbox that holds the uid as a record takes this write the record
+    // way in either format. A Maildir file written beside the record would
+    // lose to it in every listing while the registry served the file.
+    if crate::message_store::vault_format(root) == crate::message_store::Format::Jmap
+        || crate::message_store::holds_record(root, account_id, mailbox, uid)
+    {
+        return store_record(reg, root, account_id, mailbox, uid, raw, flags, overwrite);
+    }
     let dir = cur_path(root, account_id, mailbox);
     let known = reg.known(account_id, mailbox, uid);
     if !overwrite && matches!(known, Some(Some(_))) {
         return Ok(false);
     }
-    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create Maildir directory: {}", e))?;
-
-    let filename = build_maildir_filename(uid, flags);
-    let new_path = dir.join(&filename);
 
     // One pass over the directory both answers "does uid already exist" and
-    // collects every stale file the write below must clean up.
-    let stale: Vec<PathBuf> = match known {
-        Some(row) => row.into_iter().map(|name| dir.join(name)).collect(),
-        None => fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| vault_filename_uid(&e.file_name().to_string_lossy()) == Some(uid))
-            .map(|e| e.path())
-            .collect(),
+    // names every stale file the write below must clean up.
+    let stale: Vec<String> = match known {
+        Some(row) => row.into_iter().collect(),
+        None => crate::message_store::leaf_names(&dir, uid),
     };
 
     if !overwrite && !stale.is_empty() {
         return Ok(false);
     }
 
-    write_atomic(&new_path, raw).map_err(|e| format!("Failed to write .eml file: {}", e))?;
+    let entry = crate::message_store::put(&dir, uid, raw, flags)?;
+    let new_path = dir.join(&entry.name);
     reg.upsert(account_id, mailbox, uid, &new_path);
 
-    for old in stale {
-        if old != new_path {
-            match fs::remove_file(&old) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                // A second file for the uid is still there: let the next read relist.
-                Err(_) => reg.invalidate(account_id, mailbox),
-            }
-        }
+    // A second file for the uid is still there: let the next read relist.
+    if crate::message_store::unlink_stale(&dir, &entry.name, &stale) {
+        reg.invalidate(account_id, mailbox);
     }
 
     info!("Stored email UID {} to {:?} ({} bytes)", uid, new_path, raw.len());
     Ok(true)
 }
 
+/// `store`'s heavy half, for a caller about to take the mailbox lock
+/// (Plan B 7a D3): in a JMAP vault the record is built and its blob stored
+/// here, outside the lock (`message_store::prepare`); in a Maildir vault
+/// nothing happens ahead. `store_prepared` does the rest under the lock.
+pub fn prepare_store(root: &Path, account_id: &str, mailbox: &str, uid: u32, raw: Vec<u8>, flags: &[String]) -> Result<crate::message_store::Prepared, String> {
+    let format = crate::message_store::vault_format(root);
+    crate::message_store::prepare(root, account_id, mailbox, uid, raw, flags, None, format)
+}
+
+/// `store` of a message `prepare_store` made ready: the same answer and the
+/// same registry upkeep, with only the commit under the caller's mailbox lock
+/// (`message_store::commit_replacing`: no parse, no hash unless an old copy
+/// in the other format has to be replaced). A message prepared in another
+/// format or under another root than the vault has now (a conversion started,
+/// the vault moved), or for a Maildir vault, is stored the plain way. Server
+/// ids it carries (`Prepared::with_server_ids`) go into the record in its own
+/// commit, or through `keep_server_ids` when this call commits nothing of it.
+#[allow(clippy::too_many_arguments)]
+pub fn store_prepared(
+    reg: &VaultRegistry,
+    root: &Path,
+    account_id: &str,
+    mailbox: &str,
+    prepared: &crate::message_store::Prepared,
+    flags: &[String],
+    overwrite: bool,
+) -> Result<bool, String> {
+    let uid = prepared.uid();
+    let jmap = crate::message_store::Format::Jmap;
+    if prepared.format() != jmap || crate::message_store::vault_format(root) != jmap || prepared.root() != root {
+        let stored = store(reg, root, account_id, mailbox, uid, prepared.raw(), flags, overwrite)?;
+        keep_server_ids(reg, root, account_id, mailbox, prepared);
+        return Ok(stored);
+    }
+    if !overwrite {
+        if held(reg, root, account_id, mailbox, uid) {
+            keep_server_ids(reg, root, account_id, mailbox, prepared);
+            return Ok(false);
+        }
+    }
+    let entry = crate::message_store::commit_replacing(root, account_id, mailbox, prepared, flags)?;
+    let record = crate::message_store::listed_path(&crate::message_store::mailbox_dir(root, account_id, mailbox), &entry.name);
+    reg.upsert(account_id, mailbox, uid, &record);
+    info!("Stored email UID {} to {:?} ({} bytes)", uid, record, prepared.raw().len());
+    Ok(true)
+}
+
+/// `prepared`'s server ids (Plan A Task 14) into the record a JMAP vault
+/// holds for its uid, for a `store_prepared` that committed nothing of its
+/// own: the uid was held already (a message opened again, one cached before
+/// its ids were known), or it was stored the plain way. Rewritten only when
+/// the ids differ (`message_store::set_server_ids`), the registry row
+/// following the record (`reflag`). A Maildir vault, a uid with no record or
+/// a message with no ids: nothing. A failure is logged; the store stands.
+fn keep_server_ids(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, prepared: &crate::message_store::Prepared) {
+    let Some(ids) = prepared.server_ids() else { return };
+    if crate::message_store::vault_format(root) != crate::message_store::Format::Jmap {
+        return;
+    }
+    let uid = prepared.uid();
+    match crate::message_store::set_server_ids(root, account_id, mailbox, uid, ids.clone()) {
+        Ok(Some(record)) => reg.reflag(account_id, mailbox, uid, &record),
+        Ok(None) => {}
+        Err(e) => warn!("Server ids of UID {} not recorded: {}", uid, e),
+    }
+}
+
+/// `store` in a JMAP vault, or of a uid a record holds in a Maildir vault:
+/// the uid's file through `message_store::write_replacing` in the vault's
+/// format, so the other format's copy of the uid goes only once the new one
+/// re-read as these bytes. "Already held" is the registry's answer on a
+/// verified mailbox, else a lookup in both formats.
+///
+/// Hashing: the message is hashed once (the record build's digest names the
+/// blob), and once more when the other format's copy has to be replaced (the
+/// stored blob, re-read to verify it). The build, the blob write and the
+/// verify all run inside the caller's per-message lock; the fetch's cache
+/// writes run the build and the blob write before it instead
+/// (`prepare_store`, `store_prepared`).
+#[allow(clippy::too_many_arguments)]
+fn store_record(
+    reg: &VaultRegistry,
+    root: &Path,
+    account_id: &str,
+    mailbox: &str,
+    uid: u32,
+    raw: &[u8],
+    flags: &[String],
+    overwrite: bool,
+) -> Result<bool, String> {
+    if !overwrite && held(reg, root, account_id, mailbox, uid) {
+        return Ok(false);
+    }
+    let entry = crate::message_store::write_replacing(root, account_id, mailbox, uid, raw, flags)?;
+    let record = crate::message_store::listed_path(&crate::message_store::mailbox_dir(root, account_id, mailbox), &entry.name);
+    reg.upsert(account_id, mailbox, uid, &record);
+    // A verified write whose old record would not go leaves a record that wins
+    // every listing over the file this row names: relist rather than serve the
+    // file the listings do not.
+    if crate::message_store::vault_format(root) == crate::message_store::Format::Maildir
+        && crate::message_store::holds_record(root, account_id, mailbox, uid)
+    {
+        reg.invalidate(account_id, mailbox);
+    }
+    info!("Stored email UID {} to {:?} ({} bytes)", uid, record, raw.len());
+    Ok(true)
+}
+
 /// `uid`'s file name and bytes, found through the registry: a verified
 /// mailbox answers from its rows with no directory scan, and a stored name
-/// that no longer opens relists the mailbox once (`with_resolved`).
+/// that no longer opens relists the mailbox once (`with_resolved`). The name
+/// is the one its flags read off (`message_store::flags_name`): a record's
+/// is the Maildir name of its uid under the record's flags, and its bytes are
+/// its blob's.
 /// `Ok(None)`: the verified mailbox does not hold `uid`. `Err`: the mailbox
 /// could not be verified (unknown, never absent), or the file will not read.
 pub fn read_resolved(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> Result<Option<(String, Vec<u8>)>, String> {
@@ -237,10 +359,10 @@ fn read_resolved_file(reg: &VaultRegistry, root: &Path, account_id: &str, mailbo
     // Only NotFound goes back to `with_resolved` (it means "relist and
     // retry"); any other read error is the file's own and stays inside.
     let read = reg.with_resolved(root, account_id, mailbox, uid, |path| {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match fs::read(path) {
+        match crate::message_store::read_at(root, path) {
             Err(e) if e.kind() == ErrorKind::NotFound => Err(e),
-            other => Ok((name, other)),
+            Ok((name, raw)) => Ok((name, Ok(raw))),
+            Err(e) => Ok((path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), Err(e))),
         }
     });
     match read {
@@ -315,19 +437,51 @@ pub fn read_light_batch(reg: &VaultRegistry, root: &Path, account_id: &str, mail
 /// and so may not take the registry's per-mailbox lock (the lock order puts
 /// it first): `mail_search`'s no-index scan.
 pub fn read_light_batch_on_disk(root: &Path, account_id: &str, mailbox: &str, uids: &[u32]) -> Vec<Option<LightEmail>> {
-    let cur_dir = cur_path(root, account_id, mailbox);
-    let files = maildir::uid_file_map(&cur_dir);
-    read_light_listed(&cur_dir, &files, uids)
+    let mut out = Vec::with_capacity(uids.len());
+    for_each_light_on_disk(root, account_id, mailbox, uids, |email| {
+        out.push(email);
+        true
+    });
+    out
 }
 
-/// `read_light_batch_on_disk` against a listing taken earlier. A uid the listing
-/// lacks must never reach `read_light_at`: passing it a hint of `None` would
-/// make it fall back to `find_file_by_uid`, one full directory rescan per
-/// missing uid — exactly the quadratic cost the listing exists to remove.
-fn read_light_listed(cur_dir: &Path, files: &HashMap<u32, PathBuf>, uids: &[u32]) -> Vec<Option<LightEmail>> {
-    uids.iter()
-        .map(|uid| read_light_at(cur_dir, *uid, Some(files.get(uid)?.as_path())))
-        .collect()
+/// `read_light_batch_on_disk` one message at a time: `visit` gets each
+/// requested uid's slot in order and returns false to stop, so a caller that
+/// is cancelled mid-folder reads no further and never holds the whole folder.
+pub fn for_each_light_on_disk(root: &Path, account_id: &str, mailbox: &str, uids: &[u32], mut visit: impl FnMut(Option<LightEmail>) -> bool) {
+    let cur_dir = cur_path(root, account_id, mailbox);
+    let files = maildir::uid_file_map(&cur_dir);
+    let records = cur_dir.parent().map(|m| m.join(crate::message_store::JMAP_DIR)).unwrap_or_default();
+    let held: HashSet<u32> = fs::read_dir(&records)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| crate::message_store::record_uid(&e.file_name().to_string_lossy()))
+        .collect();
+    for uid in uids {
+        let email = if held.contains(uid) {
+            // A uid with a JMAP record is read from it (its blob, its flags).
+            crate::message_store::read_at(root, &records.join(format!("{uid}.json")))
+                .ok()
+                .and_then(|(flags_name, raw)| {
+                    let raw = crate::pgp::readable(&cur_dir, *uid, raw);
+                    parse_eml_bytes_light(&raw, *uid, parse_flags_from_filename(&flags_name)).ok()
+                })
+        } else {
+            read_light_listed(&cur_dir, &files, *uid)
+        };
+        if !visit(email) {
+            return;
+        }
+    }
+}
+
+/// One uid against a listing taken earlier. A uid the listing lacks must never
+/// reach `read_light_at`: passing it a hint of `None` would make it fall back
+/// to `find_file_by_uid`, one full directory rescan per missing uid — exactly
+/// the quadratic cost the listing exists to remove.
+fn read_light_listed(cur_dir: &Path, files: &HashMap<u32, PathBuf>, uid: u32) -> Option<LightEmail> {
+    read_light_at(cur_dir, uid, Some(files.get(&uid)?.as_path()))
 }
 
 pub fn read_attachment(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32, attachment_index: usize) -> Result<String, String> {
@@ -374,12 +528,32 @@ pub fn read_raw_source(reg: &VaultRegistry, root: &Path, account_id: &str, mailb
     Ok(base64::engine::general_purpose::STANDARD.encode(&raw))
 }
 
-/// One directory scan. Only for a writer already holding the mailbox's lock
-/// (`scheduled`'s uid allocation), which may not verify; routes ask the
-/// registry.
+/// One directory scan. Routes ask the registry.
 pub fn exists(root: &Path, account_id: &str, mailbox: &str, uid: u32) -> bool {
-    let cur_dir = cur_path(root, account_id, mailbox);
-    find_by_uid(&cur_dir, uid).is_some()
+    crate::message_store::find(root, account_id, mailbox, uid).is_some()
+}
+
+/// Whether the mailbox holds `uid`: the registry's verified rows, no directory
+/// read, else the disk. A no-clobber store's own check. Safe under the
+/// mailbox's lock (`known` takes none).
+pub fn held(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> bool {
+    match reg.known(account_id, mailbox, uid) {
+        Some(row) => row.is_some(),
+        None => exists(root, account_id, mailbox, uid),
+    }
+}
+
+/// The first uid from "now" in seconds, and from `from`, that `taken` does
+/// not hold: the uid of a copy the app writes itself (a staged send, a frozen
+/// schedule, a draft). Seconds sit far above any server's uids. `taken` is
+/// `message_store::uids`, listed before the caller takes the mailbox's lock;
+/// the caller confirms the uid under it (`held`, a no-clobber store).
+pub fn free_local_uid(taken: &std::collections::BTreeSet<u32>, from: u32) -> u32 {
+    let mut uid = from.max(crate::clock::now_secs_u64() as u32);
+    while taken.contains(&uid) {
+        uid += 1;
+    }
+    uid
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -416,20 +590,19 @@ pub fn list(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, r
 /// so may not take the registry's per-mailbox lock (`mail_search`'s scan).
 pub fn list_on_disk(root: &Path, account_id: &str, mailbox: &str, require_flag: Option<&str>) -> Result<Vec<MaildirEmailSummary>, String> {
     let cur_dir = cur_path(root, account_id, mailbox);
-    if !cur_dir.exists() {
+    if crate::message_store::has_message_dir(&crate::message_store::mailbox_dir(root, account_id, mailbox)).is_err() {
         info!("maildir_list: cur_dir does not exist: {:?} (require_flag={:?})", cur_dir, require_flag);
         return Ok(Vec::new());
     }
 
-    let entries = fs::read_dir(&cur_dir).map_err(|e| format!("Failed to read Maildir: {}", e))?;
-
-    let mut results = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let Some(uid) = vault_filename_uid(&name) else { continue };
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        results.extend(summary(uid, &name, size, require_flag));
-    }
+    let entries = crate::message_store::list(root, account_id, mailbox).map_err(|e| format!("Failed to read Maildir: {}", e))?;
+    let results: Vec<MaildirEmailSummary> = entries
+        .iter()
+        .filter_map(|e| {
+            let name = crate::message_store::flags_name(&e.name, &crate::message_store::flag_letters(&e.flags));
+            summary(e.uid, &name, e.size, require_flag)
+        })
+        .collect();
 
     if require_flag.is_some() {
         info!("maildir_list: require_flag={:?}, found {} results", require_flag, results.len());
@@ -441,29 +614,32 @@ pub fn list_on_disk(root: &Path, account_id: &str, mailbox: &str, require_flag: 
 /// was removed (the caller nudges the index only then).
 /// The file for `uid` as a writer holding the mailbox's lock sees it: the
 /// registry's row on a verified mailbox (no scan, and a verified miss is
-/// absent), else one directory scan. A row whose file is gone invalidates the
-/// mailbox and falls back to the scan. Never a verifying read: the caller
-/// holds the lock a verify would take.
-fn locate(reg: &VaultRegistry, cur_dir: &Path, account_id: &str, mailbox: &str, uid: u32) -> Option<PathBuf> {
+/// absent), else one lookup (`message_store::held_path`: its record, else one
+/// directory scan). A row whose file is gone invalidates the mailbox and falls
+/// back to the lookup. Never a verifying read: the caller holds the lock a
+/// verify would take.
+fn locate(reg: &VaultRegistry, mailbox_dir: &Path, account_id: &str, mailbox: &str, uid: u32) -> Option<PathBuf> {
     match reg.known(account_id, mailbox, uid) {
         Some(Some(name)) => {
-            let path = cur_dir.join(name);
+            let path = crate::message_store::listed_path(mailbox_dir, &name);
             if path.exists() {
                 return Some(path);
             }
             reg.invalidate(account_id, mailbox);
-            find_by_uid(cur_dir, uid)
+            crate::message_store::held_path(mailbox_dir, uid)
         }
         Some(None) => None,
-        None => find_by_uid(cur_dir, uid),
+        None => crate::message_store::held_path(mailbox_dir, uid),
     }
 }
 
+/// Removes `uid`'s file and its copy in the other format, if any, so no
+/// listing brings it back. Never a blob.
 pub fn delete(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> Result<bool, String> {
-    let cur_dir = cur_path(root, account_id, mailbox);
-    if let Some(path) = locate(reg, &cur_dir, account_id, mailbox, uid) {
-        fs::remove_file(&path).map_err(|e| format!("Failed to delete .eml file: {}", e))?;
-        crate::pgp::remove_copy(&cur_dir, uid);
+    let mailbox_dir = crate::message_store::mailbox_dir(root, account_id, mailbox);
+    if let Some(path) = locate(reg, &mailbox_dir, account_id, mailbox, uid) {
+        crate::message_store::unlink(&path, uid).map_err(|e| format!("Failed to delete .eml file: {}", e))?;
+        crate::message_store::unlink_other_format(&path, uid).map_err(|e| format!("Failed to delete .eml file: {}", e))?;
         reg.remove(account_id, mailbox, &[uid]);
         info!("Deleted email UID {} from {:?}", uid, path);
         return Ok(true);
@@ -472,20 +648,30 @@ pub fn delete(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str,
 }
 
 /// Rename the vault file for `uid` onto the filename `flags` builds. Returns
-/// whether a rename happened (the old and new names can already agree).
+/// whether a rename happened (the old and new names can already agree). A
+/// record is rewritten in place instead (`message_store::set_record_flags`),
+/// and the registry row follows it (`reflag`) keeping its parse.
 pub fn set_flags(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32, flags: &[String]) -> Result<bool, String> {
     let cur_dir = cur_path(root, account_id, mailbox);
-    let old_path = match locate(reg, &cur_dir, account_id, mailbox, uid) {
+    let mailbox_dir = crate::message_store::mailbox_dir(root, account_id, mailbox);
+    let old_path = match locate(reg, &mailbox_dir, account_id, mailbox, uid) {
         Some(p) => p,
         None => return Err(format!("E_UID_NOT_IN_MAILDIR: Email UID {} not found in Maildir", uid)),
     };
+    if crate::message_store::is_record_path(&old_path) {
+        let (_, changed) = crate::message_store::set_record_flags(&old_path, uid, flags)?;
+        if changed {
+            reg.reflag(account_id, mailbox, uid, &old_path);
+            info!("Updated flags for UID {} in its record {:?}", uid, old_path);
+        }
+        return Ok(changed);
+    }
 
-    let new_filename = build_maildir_filename(uid, flags);
-    let new_path = cur_dir.join(&new_filename);
+    let entry = crate::message_store::rename_onto(&old_path, uid, flags)?;
+    let new_path = cur_dir.join(&entry.name);
 
     if old_path != new_path {
-        fs::rename(&old_path, &new_path).map_err(|e| format!("Failed to rename file: {}", e))?;
-        reg.rename(account_id, mailbox, uid, &new_filename);
+        reg.rename(account_id, mailbox, uid, &entry.name);
         info!("Updated flags for UID {}: {:?} -> {:?}", uid, old_path.file_name(), new_path.file_name());
         return Ok(true);
     }
@@ -504,37 +690,30 @@ pub struct MaildirStorageStats {
     pub email_count: u32,
 }
 
+/// The vault's messages and what they take on disk, of one account or of all
+/// (`message_store::disk_usage` over every mailbox directory): a message is
+/// counted once, its record when it has one, and a blob that several records
+/// share (a Gmail label copy) counts its bytes once. `orphaned/` is not
+/// counted: a set-aside copy is not a message the vault holds.
 pub fn storage_stats(root: &Path, account_id: Option<&str>) -> MaildirStorageStats {
     let base = root.join("Maildir");
-    let scan_dir = match account_id {
-        Some(id) => account_dir(&base, id),
-        None => base,
+    let accounts = match account_id {
+        Some(id) => vec![account_dir(&base, id)],
+        None => child_dirs(&base),
     };
-
-    if !scan_dir.exists() {
-        return MaildirStorageStats { total_bytes: 0, total_mb: 0.0, email_count: 0 };
-    }
-
-    let mut total_bytes: u64 = 0;
-    let mut email_count: u32 = 0;
-
-    for entry in walkdir::WalkDir::new(&scan_dir).into_iter().flatten() {
-        if entry.file_type().is_file() {
-            let name = entry.file_name().to_string_lossy();
-            if crate::maildir::has_info(&name) {
-                if let Ok(meta) = entry.metadata() {
-                    total_bytes += meta.len();
-                    email_count += 1;
-                }
-            }
-        }
-    }
+    let mailboxes: Vec<PathBuf> = accounts.iter().flat_map(|account| child_dirs(account)).collect();
+    let usage = crate::message_store::disk_usage(&mailboxes);
 
     MaildirStorageStats {
-        total_bytes,
-        total_mb: total_bytes as f64 / (1024.0 * 1024.0),
-        email_count,
+        total_bytes: usage.bytes,
+        total_mb: usage.bytes as f64 / (1024.0 * 1024.0),
+        email_count: usage.messages,
     }
+}
+
+/// The directories in `dir`; none when it is missing or will not list.
+fn child_dirs(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -580,6 +759,16 @@ pub fn clear_cache(
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_string();
+            // A JMAP record is judged by the Maildir name of its flags; one
+            // that will not read is kept.
+            let name = if crate::message_store::is_record_path(entry.path()) {
+                match crate::message_store::listed_message(entry.path()) {
+                    Some((_, _, flags_name)) => flags_name,
+                    None => continue,
+                }
+            } else {
+                name
+            };
             if !crate::maildir::has_info(&name) {
                 continue;
             }
@@ -611,7 +800,8 @@ pub fn clear_cache(
 }
 
 /// The one delete of a working-cache copy, shared by `clear_cache` and
-/// `evict_files`: the file, then its `.decrypted/<uid>.eml` sidecar. Refuses
+/// `evict_files`: the file, then its `.decrypted/<uid>.eml` sidecar. `name`
+/// is the name its flags read off (a JMAP record's `flags_name`). Refuses
 /// (`Ok(false)`, nothing touched) a copy whose CURRENT name carries `A`
 /// (backup/archive/restore) or `D` (draft): those are never cache, whatever
 /// a caller decided from an older listing.
@@ -643,7 +833,8 @@ fn remove_cache_copy(path: &Path, name: &str, registry: Option<(&VaultRegistry, 
         if crate::pgp::copy_path(cur, uid).exists() {
             let others_left = match registry {
                 Some((.., others_left)) => others_left,
-                None => find_by_uid(cur, uid).is_some(),
+                // Either format: `cur` is the Maildir or the record directory.
+                None => cur.parent().and_then(|mailbox| crate::message_store::held_path(mailbox, uid)).is_some(),
             };
             if !others_left {
                 crate::pgp::remove_copy(cur, uid);
@@ -658,7 +849,7 @@ fn remove_cache_copy(path: &Path, name: &str, registry: Option<(&VaultRegistry, 
 /// per attachment part, by index. Read before the message is deleted; an
 /// unreadable or unparseable message names none.
 fn attachment_cache_files(cache_dir: &Path, cur: &Path, account_id: &str, mailbox: &str, uid: u32, path: &Path) -> Vec<PathBuf> {
-    let Ok(raw) = fs::read(path) else { return Vec::new() };
+    let Ok(raw) = crate::message_store::read_path(path) else { return Vec::new() };
     let raw = crate::pgp::readable(cur, uid, raw);
     let Ok(parsed) = mailparse::parse_mail(&raw) else { return Vec::new() };
     let mut parts = Vec::new();
@@ -680,13 +871,14 @@ fn attachment_cache_files(cache_dir: &Path, cur: &Path, account_id: &str, mailbo
 pub fn cache_copies(root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<Vec<crate::fetch_mode::CachedCopy>, String> {
     use crate::fetch_mode::{CacheFile, CachedCopy};
     let cur_dir = cur_path(root, account_id, mailbox);
+    // No `cur/` is no Maildir copy; the JMAP records below may still hold some.
     let entries = match fs::read_dir(&cur_dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(e) => Some(e),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("Failed to list {:?}: {}", cur_dir, e)),
     };
     let mut out = Vec::new();
-    for entry in entries {
+    for entry in entries.into_iter().flatten() {
         let entry = entry.map_err(|e| format!("Failed to list {:?}: {}", cur_dir, e))?;
         let name = entry.file_name().to_string_lossy().to_string();
         let Some(uid) = vault_filename_uid(&name) else { continue };
@@ -696,6 +888,19 @@ pub fn cache_copies(root: &Path, account_id: &str, mailbox: &str, uids: &HashSet
         let flags = parse_flags_from_filename(&name);
         let archived = flags.iter().any(|f| f == "archived" || f == "draft");
         let (message_id, date_ms) = if archived { (None, None) } else { maildir::read_message_id_and_date(&entry.path()) };
+        out.push(CachedCopy { file: CacheFile { uid, archived, date_ms }, message_id });
+    }
+    // The mailbox's JMAP records, judged the same way: flags from the record,
+    // the header read from its blob. One that will not read is not listed.
+    let records = cur_dir.parent().map(|m| m.join(crate::message_store::JMAP_DIR)).unwrap_or_default();
+    for entry in fs::read_dir(&records).into_iter().flatten().flatten() {
+        let Some((uid, blob, flags_name)) = crate::message_store::listed_message(&entry.path()) else { continue };
+        if !uids.contains(&uid) {
+            continue;
+        }
+        let flags = parse_flags_from_filename(&flags_name);
+        let archived = flags.iter().any(|f| f == "archived" || f == "draft");
+        let (message_id, date_ms) = if archived { (None, None) } else { maildir::read_message_id_and_date(&blob) };
         out.push(CachedCopy { file: CacheFile { uid, archived, date_ms }, message_id });
     }
     Ok(out)
@@ -715,9 +920,10 @@ pub fn cache_copies(root: &Path, account_id: &str, mailbox: &str, uids: &HashSet
 /// write lock.
 pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<Vec<u32>, String> {
     let cur_dir = cur_path(root, account_id, mailbox);
+    // No `cur/` is no Maildir copy; the JMAP records below may still hold some.
     let entries = match fs::read_dir(&cur_dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(e) => Some(e),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("Failed to list {:?}: {}", cur_dir, e)),
     };
     // This mailbox's extracted attachments, listed once: a message is parsed
@@ -733,14 +939,22 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
     // How many files each uid has in `cur/`, from this one listing, less
     // those removed below: what `remove_cache_copy` needs to know whether it
     // removes a uid's last file.
-    let entries: Vec<(fs::DirEntry, String, u32)> = entries
+    let mut entries: Vec<(PathBuf, String, u32)> = entries
+        .into_iter()
+        .flatten()
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
             let uid = vault_filename_uid(&name)?;
-            Some((e, name, uid))
+            Some((e.path(), name, uid))
         })
         .collect();
+    // The mailbox's JMAP records, each under the name its flags read off.
+    let records = cur_dir.parent().map(|m| m.join(crate::message_store::JMAP_DIR)).unwrap_or_default();
+    entries.extend(fs::read_dir(&records).into_iter().flatten().flatten().filter_map(|e| {
+        let (uid, _, flags_name) = crate::message_store::listed_message(&e.path())?;
+        Some((e.path(), flags_name, uid))
+    }));
     let mut files_of: HashMap<u32, usize> = HashMap::new();
     for (_, _, uid) in &entries {
         *files_of.entry(*uid).or_default() += 1;
@@ -751,12 +965,12 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
         }
         let uid_prefix = format!("{mailbox_prefix}{uid}_");
         let attachments = if cached.iter().any(|n| n.starts_with(&uid_prefix)) {
-            attachment_cache_files(&cache_dir, &cur_dir, account_id, mailbox, uid, &entry.path())
+            attachment_cache_files(&cache_dir, &cur_dir, account_id, mailbox, uid, &entry)
         } else {
             Vec::new()
         };
         let files = files_of.entry(uid).or_default();
-        match remove_cache_copy(&entry.path(), &name, Some((reg, account_id, mailbox, *files > 1))) {
+        match remove_cache_copy(&entry, &name, Some((reg, account_id, mailbox, *files > 1))) {
             Ok(true) => {
                 *files -= 1;
                 removed.push((uid, attachments));
@@ -764,7 +978,7 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
             Ok(false) => {}
             Err(e) => {
                 failed = true;
-                warn!("eviction: failed to remove {:?}: {}", entry.path(), e);
+                warn!("eviction: failed to remove {:?}: {}", entry, e);
             }
         }
     }
@@ -776,9 +990,18 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
     let left: Option<HashSet<u32>> = if removed.is_empty() {
         None
     } else {
-        fs::read_dir(&cur_dir)
-            .ok()
-            .map(|rd| rd.flatten().filter_map(|e| vault_filename_uid(&e.file_name().to_string_lossy())).collect())
+        // No `cur/` (a mailbox of records) holds no Maildir file.
+        let in_cur = match fs::read_dir(&cur_dir) {
+            Ok(rd) => Some(rd.flatten().filter_map(|e| vault_filename_uid(&e.file_name().to_string_lossy())).collect::<HashSet<u32>>()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(HashSet::new()),
+            Err(_) => None,
+        };
+        in_cur.map(|mut left| {
+            left.extend(fs::read_dir(&records).into_iter().flatten().flatten().filter_map(|e| {
+                crate::message_store::record_uid(&e.file_name().to_string_lossy())
+            }));
+            left
+        })
     };
     for (uid, attachments) in removed {
         evicted.push(uid);
@@ -787,7 +1010,10 @@ pub fn evict_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: 
             continue;
         }
         for file in attachments {
-            let _ = fs::remove_file(file);
+            let _ = fs::remove_file(&file);
+            if let Some(dir) = file.parent() {
+                let _ = fs::remove_dir(dir);
+            }
         }
     }
     evicted.sort_unstable();
@@ -829,6 +1055,10 @@ pub fn migrate_json_to_eml(
             let path = entry.path().to_path_buf();
             let ext = path.extension().and_then(|e| e.to_str());
             if ext != Some("json") { continue; }
+            // A JMAP-format record (`jmap/<uid>.json`) is a message, not a
+            // legacy sidecar: it holds no `rawSource`, and this walk would
+            // remove it.
+            if path.parent().and_then(Path::file_name).is_some_and(|dir| dir == crate::message_store::JMAP_DIR) { continue; }
 
             let json_str = match fs::read_to_string(&path) {
                 Ok(s) => s,
@@ -956,30 +1186,34 @@ pub fn migrate_email_dirs(
                         continue;
                     }
                     let mb_name = mb_entry.file_name();
-                    let src_cur = mb_entry.path().join("cur");
-                    if !src_cur.exists() { continue; }
+                    // Both message directories: a JMAP vault's records go
+                    // too, or the account dir's removal below would take them.
+                    for messages in ["cur", crate::message_store::JMAP_DIR] {
+                        let src_cur = mb_entry.path().join(messages);
+                        if !src_cur.exists() { continue; }
 
-                    let dst_cur = uuid_dir.join(&mb_name).join("cur");
-                    gate(&mut || {
-                        if let Err(e) = fs::create_dir_all(&dst_cur) {
-                            warn!("Migration: failed to create {:?}: {}", dst_cur, e);
-                            return Ok(());
-                        }
-                        if let Ok(files) = fs::read_dir(&src_cur) {
-                            for file in files.flatten() {
-                                let fname = file.file_name();
-                                let dst_path = dst_cur.join(&fname);
-                                if !dst_path.exists() {
-                                    if let Err(e) = fs::rename(file.path(), &dst_path) {
-                                        warn!("Migration: failed to move {:?}: {}", fname, e);
-                                    } else {
-                                        migrated += 1;
+                        let dst_cur = uuid_dir.join(&mb_name).join(messages);
+                        gate(&mut || {
+                            if let Err(e) = fs::create_dir_all(&dst_cur) {
+                                warn!("Migration: failed to create {:?}: {}", dst_cur, e);
+                                return Ok(());
+                            }
+                            if let Ok(files) = fs::read_dir(&src_cur) {
+                                for file in files.flatten() {
+                                    let fname = file.file_name();
+                                    let dst_path = dst_cur.join(&fname);
+                                    if !dst_path.exists() {
+                                        if let Err(e) = fs::rename(file.path(), &dst_path) {
+                                            warn!("Migration: failed to move {:?}: {}", fname, e);
+                                        } else {
+                                            migrated += 1;
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Ok(())
-                    })?;
+                            Ok(())
+                        })?;
+                    }
                 }
             }
 
@@ -1000,52 +1234,21 @@ pub fn migrate_email_dirs(
 }
 
 // ── Attachment cache ──────────────────────────────────────────────────────────
-// One file per (account, mailbox, uid, part) under <root>/attachment_cache,
+// One folder per (account, mailbox, uid, part) under <root>/attachment_cache,
 // named so a click, the prefetch and the "already downloaded" check all land
-// on the same path without a registry.
-
-pub fn fs_safe(s: &str) -> String {
-    s.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' }).collect()
-}
-
-/// The one component of a sender-supplied filename that may name a file.
-///
-/// A MIME `filename` is attacker-controlled: `../../x` or an absolute path
-/// would escape the directory it is being written into. Only the last
-/// component survives, and a component that names a directory instead of a
-/// file (empty, `.`, `..`) falls back.
-pub fn safe_leaf(filename: &str) -> String {
-    let leaf = Path::new(filename)
-        .file_name()
-        .map(|f| f.to_string_lossy().to_string())
-        .filter(|f| !f.is_empty() && f != "." && f != "..")
-        .unwrap_or_else(|| "attachment".to_string());
-    // Unix keeps its names byte for byte: cached attachments are found again
-    // by this name, so changing it there would orphan every cached file.
-    #[cfg(windows)]
-    let leaf = win32_safe(&leaf);
-    leaf
-}
-
-/// `: < > " | ? *` and control characters become `_`. Win32 rejects them in
-/// a file name, except `:`, which is worse: `a.pdf:x.exe` addresses an NTFS
-/// alternate data stream of `a.pdf`, where no Mark-of-the-Web can follow.
-/// `Re: invoice.pdf` is a real name this makes writable. Then reserved device
-/// names and a trailing dot or space go through `avoid_reserved`, the rule
-/// vault directories use: `CON.txt` -> `CON_.txt`.
-///
-/// Platform-independent so it is tested everywhere; only called on Windows.
-/// Mirrored by `safeLeaf` in src/services/attachmentUtils.js.
-pub fn win32_safe(leaf: &str) -> String {
-    let chars: String = leaf.chars()
-        .map(|c| if matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*') || c.is_control() { '_' } else { c })
-        .collect();
-    crate::search_index::text::avoid_reserved(&chars)
-}
+// on the same path without a registry. The file inside keeps the sender's
+// name: drag-out, Open and Open With hand that file to Finder, another app or
+// another email, and a cache key in its name would travel with it.
 
 pub fn attachment_cache_path(cache_dir: &Path, account_id: &str, mailbox: &str, uid: u32, index: usize, filename: &str) -> PathBuf {
     let leaf = safe_leaf(filename);
-    cache_dir.join(format!("{}_{}_{}_{}_{}", fs_safe(account_id), fs_safe(mailbox), uid, index, leaf))
+    cache_dir.join(format!("{}_{}_{}_{}", fs_safe(account_id), fs_safe(mailbox), uid, index)).join(leaf)
+}
+
+/// Remove one `attachment_cache` entry: a part's folder, or a file of the
+/// old flat layout.
+pub fn remove_cache_entry(path: &Path) -> std::io::Result<()> {
+    if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
 }
 
 fn write_part_to_cache(cache_dir: &Path, account_id: &str, mailbox: &str, uid: u32, index: usize, part: &mailparse::ParsedMail) -> Result<PathBuf, String> {
@@ -1053,7 +1256,8 @@ fn write_part_to_cache(cache_dir: &Path, account_id: &str, mailbox: &str, uid: u
     if dest.exists() {
         return Ok(dest);
     }
-    fs::create_dir_all(cache_dir).map_err(|e| format!("Failed to create attachment cache dir: {}", e))?;
+    let dir = dest.parent().unwrap_or(cache_dir);
+    fs::create_dir_all(dir).map_err(|e| format!("Failed to create attachment cache dir: {}", e))?;
     let body = part.get_body_raw().map_err(|e| format!("Failed to get attachment body: {}", e))?;
     write_atomic(&dest, &body).map_err(|e| format!("Failed to write file: {}", e))?;
     mark_from_internet(&dest);
@@ -1105,10 +1309,12 @@ pub fn cached_attachment_path(root: &Path, raw: &[u8], account_id: &str, mailbox
 /// `keep` does not claim. The cache outlives nothing on its own: an On Demand
 /// message has no vault `.eml` whose eviction would take its parts along.
 ///
-/// A file is placed by its name (`attachment_cache_path`:
-/// `{account}_{mailbox}_{uid}_{index}_{leaf}`, both `fs_safe`) against
-/// `mailboxes`, the longest matching prefix winning. A file no listed mailbox
-/// places, whose name does not parse, or whose age cannot be read is kept.
+/// A part's folder is placed by its name (`attachment_cache_path`:
+/// `{account}_{mailbox}_{uid}_{index}`, both `fs_safe`) against `mailboxes`,
+/// the longest matching prefix winning. A folder no listed mailbox places,
+/// whose name does not parse, or whose age cannot be read is kept. A plain
+/// file is the old flat layout's, which no lookup finds any more: stale once
+/// old, whoever holds its message.
 pub fn stale_attachment_cache_files(
     cache_dir: &Path,
     mailboxes: &[(String, String)],
@@ -1120,16 +1326,21 @@ pub fn stale_attachment_cache_files(
         mailboxes.iter().map(|(a, m)| (format!("{}_{}_", fs_safe(a), fs_safe(m)), a.as_str(), m.as_str())).collect();
     let mut stale = Vec::new();
     for entry in entries.flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < older_than);
+        if entry.file_type().is_ok_and(|t| t.is_file()) {
+            if old {
+                stale.push(entry.path());
+            }
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some((prefix, account, mailbox)) = prefixes.iter().filter(|(p, _, _)| name.starts_with(p.as_str())).max_by_key(|(p, _, _)| p.len()) else {
             continue;
         };
-        let mut rest = name[prefix.len()..].splitn(3, '_');
-        let (Some(Ok(uid)), Some(Ok(_index)), Some(_leaf)) = (rest.next().map(str::parse::<u32>), rest.next().map(str::parse::<usize>), rest.next()) else {
+        let Some((Ok(uid), Ok(_index))) = name[prefix.len()..].split_once('_').map(|(u, i)| (u.parse::<u32>(), i.parse::<usize>())) else {
             continue;
         };
-        let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < older_than);
-        if old && entry.file_type().is_ok_and(|t| t.is_file()) && !keep(account, mailbox, uid) {
+        if old && entry.file_type().is_ok_and(|t| t.is_dir()) && !keep(account, mailbox, uid) {
             stale.push(entry.path());
         }
     }
@@ -1148,7 +1359,7 @@ pub struct ExportedAttachments {
 /// extension — the same rule a browser download uses. Nothing here overwrites
 /// anything: an unrelated `invoice.pdf` in the export folder is not ours to
 /// destroy, and two `image.png` on one forwarded message are both wanted.
-fn next_free(path: &Path) -> PathBuf {
+pub fn next_free(path: &Path) -> PathBuf {
     // `symlink_metadata`, not `exists`: a DANGLING symlink at this name reads
     // as "does not exist", and then `create_dir_all`/`write_atomic` fails on
     // it and takes the whole export down instead of stepping to `(1)`.
@@ -1314,14 +1525,25 @@ fn prefetch_attachments_in(
     above: Marks,
     gate: VaultGate<'_>,
 ) -> Result<(Vec<PathBuf>, Marks), String> {
-    let entries = fs::read_dir(cur_dir).map_err(|e| format!("Failed to read Maildir: {}", e))?;
-    let mut files: Vec<(u32, PathBuf)> = entries.flatten()
+    // Both message directories; a missing one is empty, but the folder must
+    // hold one of them.
+    let records = cur_dir.parent().map(|m| m.join(crate::message_store::JMAP_DIR)).unwrap_or_default();
+    let in_cur = fs::read_dir(cur_dir);
+    let in_records = fs::read_dir(&records);
+    if let (Err(e), Err(_)) = (&in_cur, &in_records) {
+        return Err(format!("Failed to read Maildir: {}", e));
+    }
+    let mut files: Vec<(u32, PathBuf)> = in_cur.into_iter().flatten().flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().to_string();
             let uid = vault_filename_uid(&name)?;
             Some((uid, entry.path()))
         })
         .collect();
+    files.extend(in_records.into_iter().flatten().flatten().filter_map(|entry| {
+        let uid = crate::message_store::record_uid(&entry.file_name().to_string_lossy())?;
+        crate::message_store::is_record_path(&entry.path()).then(|| (uid, entry.path()))
+    }));
     files.sort_unstable_by(|a, b| b.0.cmp(&a.0));
     let marks = Marks {
         server: files.iter().map(|f| f.0).find(|u| *u < maildir::IMPORT_UID_BASE).unwrap_or(0),
@@ -1338,7 +1560,7 @@ fn prefetch_attachments_in(
             break;
         }
         gate(&mut || {
-            let Ok(raw) = fs::read(&path) else { return Ok(()) };
+            let Ok(raw) = crate::message_store::read_path(&path) else { return Ok(()) };
             let raw = crate::pgp::readable(cur_dir, uid, raw);
             // A message with no Content-Disposition header has no attachment part.
             if !raw.windows(19).any(|w| w.eq_ignore_ascii_case(b"content-disposition")) { return Ok(()); }
@@ -1390,13 +1612,16 @@ pub fn prefetch_attachments(
         .iter().find(|(m, _)| m == k).map(|(_, uid)| *uid).unwrap_or(0);
     let above = Marks { server: mark(&key), import: mark(&import_key) };
     let (written, seen) = prefetch_attachments_in(&cache_dir, &cur_dir, account_id, mailbox, above, gate)?;
-    let mut marks = high_water.lock().unwrap_or_else(|p| p.into_inner());
-    for (k, uid) in [(key, seen.server), (import_key, seen.import)] {
-        match marks.iter_mut().find(|(m, _)| *m == k) {
-            Some(entry) => entry.1 = uid,
-            None => marks.push((k, uid)),
+    gate(&mut || {
+        let mut marks = high_water.lock().unwrap_or_else(|p| p.into_inner());
+        for (k, uid) in [(key.clone(), seen.server), (import_key.clone(), seen.import)] {
+            match marks.iter_mut().find(|(m, _)| *m == k) {
+                Some(entry) => entry.1 = uid,
+                None => marks.push((k, uid)),
+            }
         }
-    }
+        Ok(())
+    })?;
     info!("Attachment prefetch {}/{}: {} written above uid {}", account_id, mailbox, written.len(), above.server);
     Ok(written.len())
 }
@@ -1430,13 +1655,71 @@ pub fn orphan_mailbox_dirs(base: &Path, account_id: Option<&str>) -> Vec<PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maildir::INFO_PREFIX;
+    use crate::maildir::{find_by_uid, INFO_PREFIX};
 
     /// A registry of its own per test, in a tempdir beside the vault.
     fn registry(root: &Path) -> (tempfile::TempDir, VaultRegistry) {
         let app = tempfile::tempdir().unwrap();
         let reg = VaultRegistry::open(app.path(), root);
         (app, reg)
+    }
+
+    use crate::message_store::Format;
+
+    /// Runs `f` once per storage format, each in a temp vault of its own whose
+    /// marker names that format.
+    fn run_both(f: impl Fn(&Path, Format)) {
+        for format in [Format::Maildir, Format::Jmap] {
+            eprintln!("run_both: {format:?}");
+            let tmp = tempfile::tempdir().unwrap();
+            crate::message_store::set_vault_format(tmp.path(), format).unwrap();
+            f(tmp.path(), format);
+        }
+    }
+
+    /// `uid`'s bytes in the vault, whichever format holds them.
+    fn held_bytes(root: &Path, uid: u32) -> Option<Vec<u8>> {
+        crate::message_store::read_raw(root, "acct", "INBOX", uid).unwrap()
+    }
+
+    /// A JMAP vault in the middle of things: a1/INBOX 1 and a1/Work 1 are one
+    /// message in two folders (one blob), a2/INBOX 5 has its own; a1/INBOX 1
+    /// still has its Maildir file (a conversion in progress), a1/INBOX 2 has
+    /// only one, and a copy set aside in `orphaned/` is no message.
+    #[test]
+    fn storage_stats_counts_each_record_once_and_each_blob_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let eml = |id: &str| format!("Message-ID: <{id}@x.test>\r\nSubject: {id}\r\n\r\n{id}\r\n").into_bytes();
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+        crate::message_store::write(root, "a1", "INBOX", 1, &eml("shared"), &[]).unwrap();
+        crate::message_store::write(root, "a1", "INBOX", 2, &eml("maildir only"), &[]).unwrap();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        crate::message_store::write(root, "a1", "INBOX", 1, &eml("shared"), &[]).unwrap();
+        crate::message_store::write(root, "a1", "Work", 1, &eml("shared"), &[]).unwrap();
+        crate::message_store::write(root, "a2", "INBOX", 5, &eml("own"), &[]).unwrap();
+        let orphaned = crate::message_store::mailbox_dir(root, "a1", "INBOX").join("orphaned");
+        fs::create_dir_all(&orphaned).unwrap();
+        fs::write(orphaned.join(format!("7{INFO_PREFIX}S.eml")), eml("set aside")).unwrap();
+
+        let record = |account: &str, mailbox: &str, uid: u32| {
+            fs::metadata(crate::message_store::mailbox_dir(root, account, mailbox).join(format!("jmap/{uid}.json"))).unwrap().len()
+        };
+        let bytes = |id: &str| eml(id).len() as u64;
+
+        let all = storage_stats(root, None);
+        assert_eq!(all.email_count, 4, "a1/INBOX 1 and 2, a1/Work 1, a2/INBOX 5");
+        assert_eq!(
+            all.total_bytes,
+            bytes("shared") + bytes("maildir only") // the Maildir files
+                + record("a1", "INBOX", 1) + record("a1", "Work", 1) + record("a2", "INBOX", 5)
+                + bytes("shared") + bytes("own"), // each blob once
+        );
+        let a1 = storage_stats(root, Some("a1"));
+        assert_eq!(a1.email_count, 3);
+        assert_eq!(a1.total_bytes, bytes("shared") + bytes("maildir only") + record("a1", "INBOX", 1) + record("a1", "Work", 1) + bytes("shared"));
+        let none = storage_stats(root, Some("nobody"));
+        assert_eq!((none.email_count, none.total_bytes), (0, 0));
     }
 
     /// An account id that is not one plain path component can never lead
@@ -1472,16 +1755,6 @@ mod tests {
             build_maildir_filename(12, &parse_flags_from_filename(&format!("12{INFO_PREFIX}AS.eml"))),
             format!("12{INFO_PREFIX}AS.eml")
         );
-    }
-
-    #[test]
-    fn win32_safe_leaves_no_stream_or_invalid_character() {
-        assert_eq!(win32_safe("a.pdf:x.exe"), "a.pdf_x.exe");
-        assert_eq!(win32_safe("Re: invoice.pdf"), "Re_ invoice.pdf");
-        assert_eq!(win32_safe("<a>|\"b\"?*\u{1}.txt"), "_a___b____.txt");
-        assert_eq!(win32_safe("Rechnung März.pdf"), "Rechnung März.pdf");
-        assert_eq!(win32_safe("CON.txt"), "CON_.txt");
-        assert_eq!(win32_safe("invoice.pdf."), "invoice.pdf._");
     }
 
     #[test]
@@ -1632,13 +1905,16 @@ mod tests {
 
     #[test]
     fn store_without_overwrite_skips_an_existing_uid() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        let (_app, reg) = registry(root);
-        assert!(store(&reg, root, "acct", "INBOX", 7, b"one", &[], false).unwrap());
-        assert!(!store(&reg, root, "acct", "INBOX", 7, b"two", &[], false).unwrap(), "must skip, not overwrite");
-        let cur = cur_path(root, "acct", "INBOX");
-        assert_eq!(fs::read(find_by_uid(&cur, 7).unwrap()).unwrap(), b"one");
+        run_both(|root, _| {
+            let (_app, reg) = registry(root);
+            assert!(store(&reg, root, "acct", "INBOX", 7, b"one", &[], false).unwrap());
+            assert!(!store(&reg, root, "acct", "INBOX", 7, b"two", &[], false).unwrap(), "must skip, not overwrite");
+            assert_eq!(held_bytes(root, 7), Some(b"one".to_vec()));
+            // An unverified mailbox (a fresh registry) asks the disk instead.
+            let (_app, fresh) = registry(root);
+            assert!(!store(&fresh, root, "acct", "INBOX", 7, b"two", &[], false).unwrap());
+            assert_eq!(held_bytes(root, 7), Some(b"one".to_vec()));
+        });
     }
 
     // -- the writers keep the vault registry current --
@@ -1649,45 +1925,391 @@ mod tests {
 
     #[test]
     fn a_store_on_a_verified_mailbox_answers_from_the_registry_not_a_sweep() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        let (_app, reg) = registry(root);
-        assert!(store(&reg, root, "acct", "INBOX", 1, b"one", &[], false).unwrap());
-        assert_eq!(sets(&reg, root), (vec![1], vec![]));
-        assert_eq!(reg.listing_count(), 1);
+        run_both(|root, _| {
+            let (_app, reg) = registry(root);
+            assert!(store(&reg, root, "acct", "INBOX", 1, b"one", &[], false).unwrap());
+            assert_eq!(sets(&reg, root), (vec![1], vec![]));
+            assert_eq!(reg.listing_count(), 1);
 
-        // Planted behind the registry's back. A sweep would find it and skip;
-        // on a verified mailbox the miss is authoritative and the store writes.
-        let cur = cur_path(root, "acct", "INBOX");
-        fs::write(cur.join(format!("5{INFO_PREFIX}S.eml")), b"planted").unwrap();
-        assert!(store(&reg, root, "acct", "INBOX", 5, b"five", &[], false).unwrap(), "no directory sweep on a verified mailbox");
-        assert!(!store(&reg, root, "acct", "INBOX", 1, b"again", &[], false).unwrap(), "a live row skips with no fs access");
-        assert_eq!(fs::read(cur.join(format!("1{INFO_PREFIX}.eml"))).unwrap(), b"one");
+            // Planted behind the registry's back. A sweep would find it and skip;
+            // on a verified mailbox the miss is authoritative and the store writes.
+            let cur = cur_path(root, "acct", "INBOX");
+            fs::create_dir_all(&cur).unwrap();
+            fs::write(cur.join(format!("5{INFO_PREFIX}S.eml")), b"planted").unwrap();
+            assert!(store(&reg, root, "acct", "INBOX", 5, b"five", &[], false).unwrap(), "no directory sweep on a verified mailbox");
+            assert!(!store(&reg, root, "acct", "INBOX", 1, b"again", &[], false).unwrap(), "a live row skips with no fs access");
+            assert_eq!(held_bytes(root, 1), Some(b"one".to_vec()));
 
-        // Overwrite under new flags: the row's old name goes, the row follows.
-        assert!(store(&reg, root, "acct", "INBOX", 1, b"two", &["archived".to_string()], true).unwrap());
-        assert!(!cur.join(format!("1{INFO_PREFIX}.eml")).exists());
-        assert_eq!(fs::read(cur.join(format!("1{INFO_PREFIX}A.eml"))).unwrap(), b"two");
+            // Overwrite under new flags: the row's old name goes, the row follows.
+            assert!(store(&reg, root, "acct", "INBOX", 1, b"two", &["archived".to_string()], true).unwrap());
+            assert!(!cur.join(format!("1{INFO_PREFIX}.eml")).exists());
+            assert_eq!(held_bytes(root, 1), Some(b"two".to_vec()));
 
-        assert_eq!(sets(&reg, root), (vec![1, 5], vec![1]));
-        assert_eq!(reg.listing_count(), 1, "every answer came from the registry");
+            assert_eq!(sets(&reg, root), (vec![1, 5], vec![1]));
+            assert_eq!(reg.listing_count(), 1, "every answer came from the registry");
+        });
     }
 
     #[test]
     fn set_flags_and_delete_keep_a_verified_mailbox_current() {
+        run_both(|root, format| {
+            let (_app, reg) = registry(root);
+            assert!(store(&reg, root, "acct", "INBOX", 7, b"seven", &[], true).unwrap());
+            assert_eq!(sets(&reg, root), (vec![7], vec![]));
+
+            assert!(set_flags(&reg, root, "acct", "INBOX", 7, &["archived".to_string(), "seen".to_string()]).unwrap());
+            assert!(!set_flags(&reg, root, "acct", "INBOX", 7, &["archived".to_string(), "seen".to_string()]).unwrap(), "already so");
+            assert_eq!(sets(&reg, root), (vec![7], vec![7]));
+            let mailbox_dir = crate::message_store::mailbox_dir(root, "acct", "INBOX");
+            let held = match format {
+                Format::Maildir => cur_path(root, "acct", "INBOX").join(format!("7{INFO_PREFIX}AS.eml")),
+                Format::Jmap => mailbox_dir.join("jmap").join("7.json"),
+            };
+            assert_eq!(reg.resolve(root, "acct", "INBOX", 7), Some(Some(held)));
+
+            assert!(delete(&reg, root, "acct", "INBOX", 7).unwrap());
+            assert_eq!(sets(&reg, root), (vec![], vec![]));
+            assert_eq!(reg.listing_count(), 1);
+        });
+    }
+
+    /// Every read, list and write path of the registry-backed API, alike in
+    /// both formats: what the app's list, open and flag paths call.
+    #[test]
+    fn reads_lists_and_flag_changes_answer_alike_in_both_formats() {
+        run_both(|root, _| {
+            let (_app, reg) = registry(root);
+            let seen = vec!["seen".to_string()];
+            for (uid, subject, flags) in [(3, "three", seen.clone()), (5, "five", vec!["archived".to_string(), "flagged".to_string()])] {
+                assert!(store(&reg, root, "acct", "INBOX", uid, &light_batch_eml(subject), &flags, true).unwrap());
+            }
+            let (name, raw) = read_resolved(&reg, root, "acct", "INBOX", 5).unwrap().unwrap();
+            assert_eq!(raw, light_batch_eml("five"));
+            assert_eq!(name, format!("5{INFO_PREFIX}AF.eml"), "the name its flags read off");
+            assert_eq!(read_eml(&reg, root, "acct", "INBOX", 3).unwrap(), light_batch_eml("three"));
+            assert_eq!(read_message(&reg, root, "acct", "INBOX", 4, false).unwrap(), None);
+
+            let full = read(&reg, root, "acct", "INBOX", 5).unwrap().unwrap();
+            assert_eq!(full.flags, vec!["archived", "flagged", "\\Flagged"]);
+            let light = read_light(&reg, root, "acct", "INBOX", 3).unwrap().unwrap();
+            assert_eq!((light.subject.as_str(), light.flags.clone()), ("three", vec!["seen".to_string(), "\\Seen".to_string()]));
+            let batch = read_light_batch(&reg, root, "acct", "INBOX", &[5, 4, 3]).unwrap();
+            assert_eq!(batch.iter().map(|e| e.as_ref().map(|e| e.uid)).collect::<Vec<_>>(), vec![Some(5), None, Some(3)]);
+            assert!(batch[0].as_ref().unwrap().is_archived);
+
+            let listed: Vec<(u32, Vec<String>, bool)> =
+                list(&reg, root, "acct", "INBOX", None).unwrap().into_iter().map(|s| (s.uid, s.flags, s.is_archived)).collect();
+            let on_disk: Vec<(u32, Vec<String>, bool)> =
+                list_on_disk(root, "acct", "INBOX", None).unwrap().into_iter().map(|s| (s.uid, s.flags, s.is_archived)).collect();
+            assert_eq!(listed, on_disk);
+            assert_eq!(listed[1], (5, vec!["archived".to_string(), "flagged".to_string(), "\\Flagged".to_string()], true));
+            assert_eq!(list(&reg, root, "acct", "INBOX", Some("archived")).unwrap().len(), 1);
+            let rows = reg.light_rows(root, "acct", "INBOX", None).unwrap();
+            assert_eq!(rows[1]["isArchived"], true);
+            assert_eq!(rows[0]["flags"], serde_json::json!(["seen", "\\Seen"]));
+            assert_eq!(reg.parse_count(), 2);
+
+            // A flag change: no relisting, no reparse, and every reader sees it.
+            assert!(set_flags(&reg, root, "acct", "INBOX", 3, &["seen".to_string(), "archived".to_string()]).unwrap());
+            assert_eq!(sets(&reg, root), (vec![3, 5], vec![3, 5]));
+            let rows = reg.light_rows(root, "acct", "INBOX", Some(&[3])).unwrap();
+            assert_eq!(rows[0]["isArchived"], true);
+            assert_eq!((reg.listing_count(), reg.parse_count()), (1, 2), "no relisting, no reparse");
+            assert!(read(&reg, root, "acct", "INBOX", 3).unwrap().unwrap().flags.contains(&"archived".to_string()));
+            assert!(exists(root, "acct", "INBOX", 3));
+
+            // A fresh registry lists the disk and finds the same.
+            let (_app2, fresh) = registry(root);
+            assert_eq!(sets(&fresh, root), (vec![3, 5], vec![3, 5]));
+            assert!(delete(&fresh, root, "acct", "INBOX", 3).unwrap());
+            assert!(!exists(root, "acct", "INBOX", 3));
+            assert_eq!(held_bytes(root, 3), None);
+        });
+    }
+
+    /// A delete in a mixed mailbox takes both copies of the uid: a record left
+    /// behind would bring the message back on the next listing.
+    #[test]
+    fn delete_takes_the_other_formats_copy_too() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let (_app, reg) = registry(root);
-        assert!(store(&reg, root, "acct", "INBOX", 7, b"seven", &[], true).unwrap());
-        assert_eq!(sets(&reg, root), (vec![7], vec![]));
-
-        assert!(set_flags(&reg, root, "acct", "INBOX", 7, &["archived".to_string(), "seen".to_string()]).unwrap());
-        assert_eq!(sets(&reg, root), (vec![7], vec![7]));
-        assert_eq!(reg.resolve(root, "acct", "INBOX", 7), Some(Some(cur_path(root, "acct", "INBOX").join(format!("7{INFO_PREFIX}AS.eml")))));
-
+        assert!(store(&reg, root, "acct", "INBOX", 7, b"Subject: maildir\r\n\r\nm", &[], true).unwrap());
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        // A plain `write` keeps the Maildir copy beside the record.
+        crate::message_store::write(root, "acct", "INBOX", 7, b"Subject: record\r\n\r\nr", &[]).unwrap();
+        let (_app2, reg) = registry(root);
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), b"Subject: record\r\n\r\nr");
         assert!(delete(&reg, root, "acct", "INBOX", 7).unwrap());
-        assert_eq!(sets(&reg, root), (vec![], vec![]));
-        assert_eq!(reg.listing_count(), 1);
+        assert_eq!(held_bytes(root, 7), None, "neither copy is left");
+        let (_app3, fresh) = registry(root);
+        assert_eq!(sets(&fresh, root), (vec![], vec![]));
+    }
+
+    /// The `Scheduled` outbox is a vault mailbox like any other: the scheduled
+    /// handler stores, checks and deletes through these, the send worker reads
+    /// through `read_eml`.
+    #[test]
+    fn scheduled_outbox_reads_raw_in_jmap_vault() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        let raw = b"From: me@x.test\r\nTo: you@x.test\r\nSubject: later\r\n\r\nsend me at nine\r\n".to_vec();
+        let draft = ["draft".to_string(), "seen".to_string()];
+        assert!(!exists(root, "acct", "Scheduled", 1));
+        assert!(store(&reg, root, "acct", "Scheduled", 1, &raw, &draft, true).unwrap());
+        assert!(exists(root, "acct", "Scheduled", 1));
+        assert!(crate::message_store::mailbox_dir(root, "acct", "Scheduled").join("jmap").join("1.json").is_file());
+        assert_eq!(read_eml(&reg, root, "acct", "Scheduled", 1).unwrap(), raw, "the exact bytes");
+        assert!(delete(&reg, root, "acct", "Scheduled", 1).unwrap());
+        assert!(!exists(root, "acct", "Scheduled", 1));
+    }
+
+    /// A Maildir-format store into a mailbox that still holds the uid as a JMAP
+    /// record must replace the record (after verifying the new file), or the
+    /// record keeps winning every listing while the registry serves `cur/`.
+    #[test]
+    fn a_maildir_store_over_a_record_replaces_it_and_every_reader_agrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        let seen = ["seen".to_string()];
+        assert!(store(&reg, root, "acct", "INBOX", 7, b"Subject: old\r\n\r\nold", &seen, true).unwrap());
+        let mailbox = crate::message_store::mailbox_dir(root, "acct", "INBOX");
+        let record = mailbox.join("jmap").join("7.json");
+        assert!(record.is_file());
+        assert_eq!(sets(&reg, root), (vec![7], vec![]), "the registry lists the mailbox: verified, its row names the record");
+        assert_eq!(reg.known("acct", "INBOX", 7), Some(Some("7.json".to_string())));
+
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+        let new = b"Subject: new\r\n\r\nnew";
+
+        // Verify refused: the record stays the copy every reader reads.
+        crate::message_store::FAIL_VERIFY.with(|fail| fail.set(true));
+        let refused = store(&reg, root, "acct", "INBOX", 7, new, &seen, true);
+        crate::message_store::FAIL_VERIFY.with(|fail| fail.set(false));
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(record.is_file(), "the record goes only after the new file verified");
+        assert_eq!(held_bytes(root, 7), Some(b"Subject: old\r\n\r\nold".to_vec()));
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), b"Subject: old\r\n\r\nold");
+
+        assert!(store(&reg, root, "acct", "INBOX", 7, new, &seen, true).unwrap());
+        assert!(!record.exists(), "verified: the record goes");
+        let listed = crate::message_store::list(root, "acct", "INBOX").unwrap();
+        assert_eq!(listed.iter().map(|e| e.name.clone()).collect::<Vec<_>>(), vec![format!("7{INFO_PREFIX}S.eml")]);
+        assert_eq!(held_bytes(root, 7), Some(new.to_vec()));
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), new, "the registry serves the same bytes");
+        assert_eq!(reg.known("acct", "INBOX", 7), Some(Some(format!("7{INFO_PREFIX}S.eml"))));
+        let (_app2, fresh) = registry(root);
+        assert_eq!(read_eml(&fresh, root, "acct", "INBOX", 7).unwrap(), new);
+        assert_eq!(sets(&fresh, root), (vec![7], vec![]));
+    }
+
+    /// The record that will not go (its removal fails after the new file
+    /// verified) still wins every listing: the registry must not keep serving
+    /// the file it does not name, so the mailbox is relisted.
+    #[test]
+    fn a_record_that_will_not_go_does_not_split_the_registry_from_the_listings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        assert!(store(&reg, root, "acct", "INBOX", 7, b"Subject: old\r\n\r\nold", &[], true).unwrap());
+        assert_eq!(sets(&reg, root), (vec![7], vec![]));
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+
+        crate::message_store::FAIL_DROP_OTHER.with(|fail| fail.set(true));
+        let stored = store(&reg, root, "acct", "INBOX", 7, b"Subject: new\r\n\r\nnew", &[], true);
+        crate::message_store::FAIL_DROP_OTHER.with(|fail| fail.set(false));
+        assert!(stored.unwrap());
+        assert!(crate::message_store::mailbox_dir(root, "acct", "INBOX").join("jmap").join("7.json").is_file(), "the record stayed");
+        // Listings serve the record; so must the registry.
+        assert_eq!(held_bytes(root, 7), Some(b"Subject: old\r\n\r\nold".to_vec()));
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), b"Subject: old\r\n\r\nold");
+    }
+
+    /// `maildir_store_raw` (no overwrite) must see a record as "already held"
+    /// in a Maildir vault too, whether or not the registry has listed it.
+    #[test]
+    fn a_maildir_store_without_overwrite_skips_a_uid_a_record_holds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        assert!(store(&reg, root, "acct", "INBOX", 7, b"Subject: kept\r\n\r\nkept", &[], true).unwrap());
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+        let (_app2, fresh) = registry(root);
+        assert!(!store(&fresh, root, "acct", "INBOX", 7, b"Subject: other\r\n\r\nother", &[], false).unwrap());
+        let cur = cur_path(root, "acct", "INBOX");
+        assert!(crate::message_store::leaf_names(&cur, 7).is_empty(), "no second copy beside the record");
+        assert_eq!(held_bytes(root, 7), Some(b"Subject: kept\r\n\r\nkept".to_vec()));
+    }
+
+    /// One sha256 of the message per store: the digest the record build makes
+    /// is the one the blob is stored under; a store that replaces a Maildir
+    /// copy adds the one re-hash of the stored blob that verifies it.
+    #[test]
+    fn a_jmap_store_hashes_the_message_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let raw = light_batch_eml("hashed");
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+        let (_app, reg) = registry(root);
+        assert!(store(&reg, root, "acct", "INBOX", 7, &raw, &[], true).unwrap());
+        assert!(store(&reg, root, "acct", "INBOX", 8, &raw, &[], true).unwrap());
+
+        crate::jmap_store::blobs::reset_hash_count();
+        assert!(store(&reg, root, "acct", "INBOX", 9, &raw, &[], true).unwrap());
+        assert_eq!(crate::jmap_store::blobs::hash_count(), 0, "a Maildir store hashes nothing");
+
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        crate::jmap_store::blobs::reset_hash_count();
+        assert!(store(&reg, root, "acct", "INBOX", 10, &raw, &[], true).unwrap());
+        assert_eq!(crate::jmap_store::blobs::hash_count(), 1, "build and put share one digest");
+
+        crate::jmap_store::blobs::reset_hash_count();
+        assert!(store(&reg, root, "acct", "INBOX", 10, &raw, &[], true).unwrap(), "an overwrite of a record");
+        assert_eq!(crate::jmap_store::blobs::hash_count(), 1);
+
+        crate::jmap_store::blobs::reset_hash_count();
+        assert!(store(&reg, root, "acct", "INBOX", 7, &raw, &[], true).unwrap(), "replaces the Maildir copy of uid 7");
+        assert_eq!(crate::jmap_store::blobs::hash_count(), 2, "the digest, and the verify of the stored blob");
+        assert!(!crate::message_store::mailbox_dir(root, "acct", "INBOX").join("cur").join(format!("7{INFO_PREFIX}.eml")).exists());
+    }
+
+    /// Plan B 7a D3 for the fetch's cache writes: the parse, the hash and the
+    /// blob write happen in `prepare_store`, before the mailbox lock; the
+    /// part under the lock (`store_prepared`) hashes nothing and writes the
+    /// record, with `store`'s answer and registry upkeep.
+    #[test]
+    fn a_prepared_store_does_its_hashing_before_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        let raw = light_batch_eml("prepared");
+        let blob = crate::jmap_store::blobs::blob_path(root, &crate::jmap_store::blobs::blob_id(&raw));
+
+        crate::jmap_store::blobs::reset_hash_count();
+        let prepared = prepare_store(root, "acct", "INBOX", 7, raw.clone(), &["seen".to_string()]).unwrap();
+        assert_eq!(crate::jmap_store::blobs::hash_count(), 1, "the one digest is made ahead");
+        assert!(blob.is_file(), "the blob is stored ahead");
+        assert!(crate::message_store::find(root, "acct", "INBOX", 7).is_none(), "no record before the commit");
+
+        crate::jmap_store::blobs::reset_hash_count();
+        assert!(store_prepared(&reg, root, "acct", "INBOX", &prepared, &["seen".to_string()], false).unwrap());
+        assert_eq!(crate::jmap_store::blobs::hash_count(), 0, "nothing is hashed under the lock");
+        let entry = crate::message_store::find(root, "acct", "INBOX", 7).unwrap();
+        assert_eq!((entry.name.as_str(), entry.flags.contains(&"seen".to_string())), ("7.json", true));
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), raw);
+        assert_eq!(reg.known("acct", "INBOX", 7), Some(Some("7.json".to_string())), "the registry row follows");
+
+        // Held already, no overwrite: nothing written, as `store` answers.
+        let again = prepare_store(root, "acct", "INBOX", 7, light_batch_eml("other"), &[]).unwrap();
+        assert!(!store_prepared(&reg, root, "acct", "INBOX", &again, &[], false).unwrap());
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), raw);
+    }
+
+    /// A message prepared for a JMAP vault that turned Maildir before the
+    /// commit (a conversion back started) lands as a Maildir file.
+    #[test]
+    fn a_store_prepared_for_another_format_is_stored_the_plain_way() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        let raw = light_batch_eml("switched");
+        let prepared = prepare_store(root, "acct", "INBOX", 7, raw.clone(), &[]).unwrap();
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+        assert!(store_prepared(&reg, root, "acct", "INBOX", &prepared, &[], false).unwrap());
+        assert_eq!(crate::message_store::find(root, "acct", "INBOX", 7).unwrap().name, format!("7{INFO_PREFIX}.eml"));
+        assert_eq!(read_eml(&reg, root, "acct", "INBOX", 7).unwrap(), raw);
+    }
+
+    /// Plan A Task 14: a prepared message's server ids go into its record in
+    /// the record's own commit; a uid already held gets them only when they
+    /// differ (no rewrite otherwise), its registry row kept; a Maildir vault
+    /// gets no record and nothing beside its file.
+    #[test]
+    fn store_prepared_records_server_ids_once_and_only_in_a_jmap_vault() {
+        let ids = |e: &str| crate::jmap_store::record::ServerIds { email_id: e.into(), blob_id: format!("G{e}"), thread_id: Some(format!("T{e}")) };
+        {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+            let (_app, reg) = registry(root);
+            let record = |uid: u32| crate::message_store::mailbox_dir(root, "acct", "INBOX").join("jmap").join(format!("{uid}.json"));
+            let server = |uid: u32| serde_json::from_slice::<serde_json::Value>(&fs::read(record(uid)).unwrap()).unwrap()["server"].clone();
+            let stamp = |uid: u32| (fs::read(record(uid)).unwrap(), fs::metadata(record(uid)).unwrap().modified().unwrap());
+
+            let prepared = prepare_store(root, "acct", "INBOX", 7, light_batch_eml("ids"), &[]).unwrap().with_server_ids(ids("e7"));
+            assert!(store_prepared(&reg, root, "acct", "INBOX", &prepared, &[], false).unwrap());
+            assert_eq!(server(7), serde_json::json!({"emailId": "e7", "blobId": "Ge7", "threadId": "Te7"}));
+
+            // Opened again: held, the same ids, nothing rewritten.
+            let before = stamp(7);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let again = prepare_store(root, "acct", "INBOX", 7, light_batch_eml("ids"), &[]).unwrap().with_server_ids(ids("e7"));
+            assert!(!store_prepared(&reg, root, "acct", "INBOX", &again, &[], false).unwrap());
+            assert_eq!(stamp(7), before);
+
+            // Cached before its ids were known: the next store of it adds them.
+            assert!(store(&reg, root, "acct", "INBOX", 8, &light_batch_eml("old"), &[], false).unwrap());
+            assert_eq!(server(8), serde_json::Value::Null);
+            let later = prepare_store(root, "acct", "INBOX", 8, light_batch_eml("old"), &[]).unwrap().with_server_ids(ids("e8"));
+            assert!(!store_prepared(&reg, root, "acct", "INBOX", &later, &[], false).unwrap());
+            assert_eq!(server(8)["emailId"], serde_json::json!("e8"));
+            assert_eq!(read_eml(&reg, root, "acct", "INBOX", 8).unwrap(), light_batch_eml("old"));
+            assert_eq!(reg.known("acct", "INBOX", 8), Some(Some("8.json".to_string())), "the registry row stays");
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Maildir).unwrap();
+        let (_app, reg) = registry(root);
+        let jmap = crate::message_store::mailbox_dir(root, "acct", "INBOX").join("jmap");
+        let prepared = prepare_store(root, "acct", "INBOX", 7, light_batch_eml("ids"), &[]).unwrap().with_server_ids(ids("e7"));
+        assert!(store_prepared(&reg, root, "acct", "INBOX", &prepared, &[], false).unwrap());
+        assert!(!store_prepared(&reg, root, "acct", "INBOX", &prepared, &[], false).unwrap());
+        assert!(!jmap.exists(), "a Maildir vault keeps no record and no server ids");
+        assert_eq!(crate::message_store::find(root, "acct", "INBOX", 7).unwrap().name, format!("7{INFO_PREFIX}.eml"));
+    }
+
+    /// `migrate_json_to_eml` runs at every app start and removes a `.json`
+    /// with no `rawSource`: a JMAP record is never one of its sidecars.
+    #[test]
+    fn migrate_json_to_eml_leaves_records_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        let (_app, reg) = registry(root);
+        assert!(store(&reg, root, "acct", "INBOX", 7, b"Subject: kept\r\n\r\nbody", &[], true).unwrap());
+        let record = crate::message_store::mailbox_dir(root, "acct", "INBOX").join("jmap").join("7.json");
+        let before = fs::read(&record).unwrap();
+        let noop_gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
+        let summary = migrate_json_to_eml(&reg, root, &noop_gate).unwrap();
+        assert!(summary.contains("Migrated: 0") && summary.contains("Skipped (no rawSource): 0") && summary.contains("Errors: 0"), "{summary}");
+        assert_eq!(fs::read(&record).unwrap(), before, "the record is untouched");
+        assert_eq!(held_bytes(root, 7), Some(b"Subject: kept\r\n\r\nbody".to_vec()));
+    }
+
+    /// `migrate_email_dirs` removes the email-keyed account dir after its move:
+    /// a JMAP vault's records must move too, or they go with it.
+    #[test]
+    fn migrate_email_dirs_carries_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        crate::message_store::write(root, "user@example.com", "INBOX", 3, b"Subject: moved\r\n\r\nbody", &["seen".to_string()]).unwrap();
+        let (_app, reg) = registry(root);
+        let map: HashMap<String, String> = [("user@example.com".to_string(), "uuid-123".to_string())].into_iter().collect();
+        let noop_gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
+        assert_eq!(migrate_email_dirs(&reg, root, &map, &noop_gate).unwrap(), 1);
+        assert!(!account_dir(&root.join("Maildir"), "user@example.com").exists());
+        assert_eq!(crate::message_store::read_raw(root, "uuid-123", "INBOX", 3).unwrap(), Some(b"Subject: moved\r\n\r\nbody".to_vec()));
+        assert_eq!(crate::message_store::find(root, "uuid-123", "INBOX", 3).unwrap().flags, vec!["seen", "\\Seen"]);
     }
 
     #[test]
@@ -1719,9 +2341,9 @@ mod tests {
         let files = maildir::uid_file_map(&cur);
         fs::write(cur.join(format!("7{INFO_PREFIX}S.eml")), light_batch_eml("seven")).unwrap();
 
-        let out = read_light_listed(&cur, &files, &[7]);
+        let out = read_light_listed(&cur, &files, 7);
         assert!(
-            out[0].is_none(),
+            out.is_none(),
             "a uid absent from the listing must not be looked up again, even though a file for it exists now"
         );
     }
@@ -1754,6 +2376,31 @@ mod tests {
         assert!(out[1].is_none(), "missing uid");
         assert_eq!(out[2].as_ref().expect("uid 5").text.as_deref().map(str::trim), Some("body of five"));
         assert!(out[3].is_none(), "legacy name without colon stays invisible, as before");
+    }
+
+    #[test]
+    fn visiting_a_folder_stops_reading_when_the_visitor_says_stop() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let cur = cur_path(root, "acct", "INBOX");
+        fs::create_dir_all(&cur).unwrap();
+        for uid in 1..=5u32 {
+            fs::write(cur.join(format!("{uid}{INFO_PREFIX}.eml")), light_batch_eml(&format!("m{uid}"))).unwrap();
+        }
+
+        let mut seen = Vec::new();
+        for_each_light_on_disk(root, "acct", "INBOX", &[1, 2, 3, 4, 5], |email| {
+            seen.push(email.map(|e| e.uid));
+            seen.len() < 2
+        });
+        assert_eq!(seen, vec![Some(1), Some(2)], "no message past the one the visitor stopped on is read");
+
+        let mut all = Vec::new();
+        for_each_light_on_disk(root, "acct", "INBOX", &[5, 404, 1], |email| {
+            all.push(email.map(|e| e.uid));
+            true
+        });
+        assert_eq!(all, vec![Some(5), None, Some(1)], "one visit per requested uid, in order");
     }
 
     /// A held file that will not read is that file's empty slot, not the
@@ -1895,7 +2542,10 @@ R0lGODlhAQABAAAAACw=\r\n\
     fn cache_attachment_writes_the_part_once() {
         let (_d, cur, cache) = maildir_with(&[(7, &multipart_with_attachment())]);
         let path = cache_attachment_in(&cache, &eml_at(&cur, 7), "acct", "INBOX", 7, 0).unwrap();
-        assert_eq!(leaf(&path), "acct_INBOX_7_0_report.pdf");
+        // The file keeps the sender's name: a drag to Finder or into another
+        // email carries this leaf, so the cache key lives in its folder.
+        assert_eq!(leaf(&path), "report.pdf");
+        assert_eq!(leaf(path.parent().unwrap()), "acct_INBOX_7_0");
         assert_eq!(fs::read(&path).unwrap(), b"%PDF-1.4\n");
 
         let again = cache_attachment_in(&cache, &eml_at(&cur, 7), "acct", "INBOX", 7, 0).unwrap();
@@ -1909,8 +2559,8 @@ R0lGODlhAQABAAAAACw=\r\n\
             .replace("filename=\"report.pdf\"", "filename=\"../../escape.pdf\"");
         let (_d, cur, cache) = maildir_with(&[(7, raw.as_bytes())]);
         let path = cache_attachment_in(&cache, &eml_at(&cur, 7), "acct", "INBOX", 7, 0).unwrap();
-        assert_eq!(path.parent().unwrap(), cache);
-        assert_eq!(leaf(&path), "acct_INBOX_7_0_escape.pdf");
+        assert_eq!(path.parent().unwrap().parent().unwrap(), cache);
+        assert_eq!(leaf(&path), "escape.pdf");
     }
 
     #[test]
@@ -1945,9 +2595,13 @@ R0lGODlhAQABAAAAACw=\r\n\
     #[test]
     fn stale_attachment_cache_files_are_the_old_unclaimed_ones_of_a_listed_mailbox() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["acct_INBOX_5_0_a.pdf", "acct_INBOX_7_0_b.pdf", "acct_Sent_5_1_c.pdf", "other_INBOX_5_0_d.pdf", "acct_INBOX_x_0_e.pdf", "junk.txt"] {
-            fs::write(dir.path().join(name), b"x").unwrap();
+        for (part, leaf) in [("acct_INBOX_5_0", "a.pdf"), ("acct_INBOX_7_0", "b.pdf"), ("acct_Sent_5_1", "c.pdf"), ("other_INBOX_5_0", "d.pdf"), ("acct_INBOX_x_0", "e.pdf"), ("junk", "f.pdf")] {
+            fs::create_dir_all(dir.path().join(part)).unwrap();
+            fs::write(dir.path().join(part).join(leaf), b"x").unwrap();
         }
+        // The old flat layout: nothing looks a file up by that name any more,
+        // so it goes whoever holds its message.
+        fs::write(dir.path().join("acct_INBOX_7_1_old.pdf"), b"x").unwrap();
         let mailboxes = [("acct".to_string(), "INBOX".to_string()), ("acct".to_string(), "Sent".to_string())];
         let mut asked = Vec::new();
         let mut keep = |a: &str, m: &str, uid: u32| {
@@ -1962,8 +2616,9 @@ R0lGODlhAQABAAAAACw=\r\n\
             .collect();
         stale.sort();
 
-        // uid 7 is claimed; `other` is no listed account; `x` is no uid; junk has no place.
-        assert_eq!(stale, vec!["acct_INBOX_5_0_a.pdf".to_string(), "acct_Sent_5_1_c.pdf".to_string()]);
+        // uid 7 is claimed; `other` is no listed account; `x` is no uid; junk
+        // has no place; a flat file is the old layout's.
+        assert_eq!(stale, vec!["acct_INBOX_5_0".to_string(), "acct_INBOX_7_1_old.pdf".to_string(), "acct_Sent_5_1".to_string()]);
         asked.sort();
         assert_eq!(asked, vec!["acct/INBOX/5", "acct/INBOX/7", "acct/Sent/5"]);
         // Nothing is older than the epoch.
@@ -2115,10 +2770,10 @@ R0lGODlhAQABAAAAACw=\r\n\
         ]);
         let noop_gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
         let (written, seen) = prefetch_attachments_in(&cache, &cur, "acct", "INBOX", Marks::default(), &noop_gate).unwrap();
-        let names: Vec<String> = written.iter().map(|p| leaf(p)).collect();
+        let names: Vec<String> = written.iter().map(|p| leaf(p.parent().unwrap())).collect();
         // The photo only: the cid: logo is part of the HTML and the unnamed
         // 1x1 gif is a tracking pixel — neither is something the user attached.
-        assert_eq!(names, vec!["acct_INBOX_9_0_photo.png", "acct_INBOX_5_0_report.pdf"]);
+        assert_eq!(names, vec!["acct_INBOX_9_0", "acct_INBOX_5_0"]);
         assert_eq!(seen, Marks { server: 9, import: 0 });
         assert_eq!(fs::read_dir(&cache).unwrap().count(), 2);
 
@@ -2134,7 +2789,7 @@ R0lGODlhAQABAAAAACw=\r\n\
         ]);
         let noop_gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
         let (written, _) = prefetch_attachments_in(&cache, &cur, "acct", "INBOX", Marks { server: 5, import: 0 }, &noop_gate).unwrap();
-        assert_eq!(written.iter().map(|p| leaf(p)).collect::<Vec<_>>(), vec!["acct_INBOX_9_0_photo.png"]);
+        assert_eq!(written.iter().map(|p| leaf(p.parent().unwrap())).collect::<Vec<_>>(), vec!["acct_INBOX_9_0"]);
     }
 
     /// An mbox import numbers from `IMPORT_UID_BASE`. Its uid sorting first
@@ -2156,7 +2811,7 @@ R0lGODlhAQABAAAAACw=\r\n\
             (12, &photo_with_inline_and_pixel()),
         ]);
         let (written, _) = prefetch_attachments_in(&cache2, &cur2, "acct", "INBOX", seen, &noop_gate).unwrap();
-        assert_eq!(written.iter().map(|p| leaf(p)).collect::<Vec<_>>(), vec!["acct_INBOX_12_0_photo.png"], "new server mail is swept; the seen import is not");
+        assert_eq!(written.iter().map(|p| leaf(p.parent().unwrap())).collect::<Vec<_>>(), vec!["acct_INBOX_12_0"], "new server mail is swept; the seen import is not");
     }
 
     // Task 2.6 fix round 1, I1: the per-file gate must hold each file's
@@ -2198,7 +2853,7 @@ R0lGODlhAQABAAAAACw=\r\n\
         let cache = root.join("attachment_cache");
         let mut entries: Vec<String> = fs::read_dir(&cache).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
         entries.sort();
-        assert_eq!(entries, vec!["acct_INBOX_9_0_photo.png"]);
+        assert_eq!(entries, vec!["acct_INBOX_9_0"]);
 
         // The high-water mark is not advanced on error — same contract as
         // before this fix, the next sweep starts from scratch.
@@ -2324,6 +2979,7 @@ R0lGODlhAQABAAAAACw=\r\n\
         let uids: HashSet<u32> = [1, 2].into_iter().collect();
         assert_eq!(evict_files(&reg, root, "acct", "INBOX", &uids).unwrap(), vec![1]);
         assert!(!cached[0].exists(), "the evicted message's extracted attachment goes");
+        assert!(!cached[0].parent().unwrap().exists(), "and the folder it was kept in");
         assert!(cached[1].exists(), "an archived message's stays");
         assert!(cached[2].exists(), "another message's stays");
     }
@@ -2620,5 +3276,78 @@ R0lGODlhAQABAAAAACw=\r\n\
         assert_eq!(uid_sets("user@example.com"), Vec::<u32>::new());
         assert_eq!(uid_sets("uuid-123"), vec![1]);
         assert_eq!(reg.listing_count(), 4);
+    }
+
+    // ── Task 7b: the cache walks and on-disk reads hold JMAP records too ──
+
+    /// Eviction, the cache listing, the purge, the storage count, the
+    /// no-index batch read and Clear cached emails, alike in both formats; a
+    /// record's blob is never removed.
+    #[test]
+    fn cache_walks_and_on_disk_reads_answer_alike_in_both_formats() {
+        run_both(|root, format| {
+            let (_app, reg) = registry(root);
+            let s = |f: &[&str]| f.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+            for (uid, subject, flags) in [(1, "one", s(&["seen"])), (2, "two", s(&["archived"])), (3, "three", s(&["draft"])), (4, "four", s(&[]))] {
+                assert!(store(&reg, root, "acct", "INBOX", uid, &light_batch_eml(subject), &flags, true).unwrap());
+            }
+            let all: HashSet<u32> = [1, 2, 3, 4].into_iter().collect();
+            let mut copies = cache_copies(root, "acct", "INBOX", &all).unwrap();
+            copies.sort_by_key(|c| c.file.uid);
+            let seen: Vec<(u32, bool, Option<String>, bool)> =
+                copies.iter().map(|c| (c.file.uid, c.file.archived, c.message_id.clone(), c.file.date_ms.is_some())).collect();
+            assert_eq!(seen, vec![
+                (1, false, Some("one@x.test".to_string()), true),
+                (2, true, None, false),
+                (3, true, None, false),
+                (4, false, Some("four@x.test".to_string()), true),
+            ]);
+
+            let stats = storage_stats(root, Some("acct"));
+            assert_eq!(stats.email_count, 4);
+            let sizes: u64 = ["one", "two", "three", "four"].iter().map(|s| light_batch_eml(s).len() as u64).sum();
+            // What the disk holds: the Maildir files, or the records and their blobs.
+            let records: u64 = (1..=4)
+                .filter_map(|uid| fs::metadata(crate::message_store::mailbox_dir(root, "acct", "INBOX").join(format!("jmap/{uid}.json"))).ok())
+                .map(|m| m.len())
+                .sum();
+            assert_eq!(format == Format::Jmap, records > 0);
+            assert_eq!(stats.total_bytes, sizes + records, "the messages' files");
+
+            let read = read_light_batch_on_disk(root, "acct", "INBOX", &[2, 9, 1]);
+            assert_eq!(read.iter().map(|e| e.as_ref().map(|e| (e.uid, e.is_archived))).collect::<Vec<_>>(), vec![Some((2, true)), None, Some((1, false))]);
+
+            assert_eq!(evict_files(&reg, root, "acct", "INBOX", &[1, 2].into_iter().collect()).unwrap(), vec![1], "the archived copy stays");
+            assert_eq!(held_bytes(root, 1), None);
+            assert_eq!(held_bytes(root, 2), Some(light_batch_eml("two")));
+
+            let gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
+            let cleared = clear_cache(&reg, root, &gate).unwrap();
+            assert_eq!((cleared.deleted_count, cleared.skipped_archived), (1, 2), "4 goes, the archived and the draft stay");
+            assert_eq!(held_bytes(root, 4), None);
+
+            assert_eq!(delete_maildir_files(&reg, root, "acct", "INBOX", &[2, 9].into_iter().collect()), 1);
+            assert_eq!(held_bytes(root, 2), None);
+            assert_eq!(sets(&reg, root), (vec![3], vec![]));
+            assert_eq!(storage_stats(root, None).email_count, 1);
+            if format == Format::Jmap {
+                for subject in ["one", "two", "three", "four"] {
+                    let id = crate::jmap_store::blobs::blob_id(&light_batch_eml(subject));
+                    assert!(crate::jmap_store::blobs::blob_path(root, &id).exists(), "never a blob");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn prefetch_reads_a_records_blob() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        crate::message_store::set_vault_format(root, Format::Jmap).unwrap();
+        crate::message_store::write(root, "acct", "INBOX", 5, &multipart_with_attachment(), &[]).unwrap();
+        let marks = std::sync::Mutex::new(Vec::new());
+        let gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
+        assert_eq!(prefetch_attachments(root, "acct", "INBOX", &marks, &gate).unwrap(), 1);
+        assert_eq!(prefetch_attachments(root, "acct", "INBOX", &marks, &gate).unwrap(), 0, "above the mark");
     }
 }

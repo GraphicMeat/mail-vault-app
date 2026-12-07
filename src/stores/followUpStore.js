@@ -3,6 +3,7 @@ import { daemonCall } from '../services/daemonClient';
 import { useSettingsStore } from './settingsStore';
 import { normalizeNotificationSound } from '../utils/notificationSounds';
 import { t } from '../i18n/index.js';
+import { listenTo } from '../services/listenTo.js';
 
 // Follow-up reminders ("remind me if no reply"). Rows from `follow_up.*`
 // (src-daemon/src/handlers/follow_up.rs), modeled on snoozeStore.js: one flat
@@ -73,13 +74,12 @@ export function dismissFollowUpsAt(targets) {
   return Promise.all(ended.map(r => useFollowUpStore.getState().dismiss(r.id)));
 }
 
-/// A removed account's reminders, waiting or due: nothing will check them
-/// again, and nothing can open them.
-export async function dismissAccountFollowUps(accountId) {
-  const rows = await daemonCall('follow_up.list', { accountId });
-  await Promise.all((Array.isArray(rows) ? rows : [])
-    .filter(r => r.accountId === accountId)
-    .map(r => useFollowUpStore.getState().dismiss(r.id)));
+/// Native removal already dismissed the account's reminders in the database.
+/// Drop its visible rows only after the complete native result.
+export function dismissAccountFollowUps(accountId) {
+  useFollowUpStore.setState(state => ({
+    rows: state.rows.filter(row => row.accountId !== accountId),
+  }));
 }
 
 /// Rows that are back in the inbox: due, with a Sent copy to open.
@@ -134,7 +134,7 @@ export async function announceDue() {
       ? t('followUp.notifyBodyPrivate')
       : t('followUp.notifyBody', { subject: row.subject || t('common.noSubject'), recipients: row.recipients || '' });
     const target = { accountId: row.accountId, mailbox: 'INBOX' };
-    const mailCtx = { accountId: row.accountId, folder: 'INBOX', from: '', domain: '', viewIds: [] };
+    const mailCtx = { accountId: row.accountId, folder: 'INBOX', from: '', viewIds: [] };
     try {
       await notify(title, body, sound === 'none' ? undefined : sound, target, mailCtx);
       await daemonCall('follow_up.mark_announced', { id: row.id });
@@ -146,14 +146,6 @@ export async function announceDue() {
   }
 }
 
-async function listenTo(event, cb) {
-  try {
-    const { listen } = await import('@tauri-apps/api/event');
-    return await listen(event, (e) => cb(e.payload));
-  } catch {
-    return () => {};
-  }
-}
 
 let _initialized = false;
 

@@ -1,8 +1,9 @@
 /** Native compose handoff: use real Tauri window handles, never browser tabs. */
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects } from './helpers.js';
 import {
   openComposeFresh, setField, fieldValue, testidPresent, clickBubble, closeComposeHard, mailStoreSet, modalOpen, settingsCall,
   waitForNativeCompose, openComposeFreshNative, inlineComposeShown, closeNativeCompose,
+  dropFiles, pdfFile, attachments, composeOverflow, MODAL, nativeComposeRpc, waitForLocalDraft,
 } from './composeHelpers.js';
 
 // A native window's field is present before its state has arrived: a second WebView2 hydrates slower
@@ -13,6 +14,17 @@ async function expectFieldValue(testid, value) {
   }).catch(() => {});
   expect(await fieldValue(testid)).toBe(value);
 }
+
+// Diagnostics contain readiness/ownership booleans only, never message fields.
+const readinessProbe = () => browser.execute(() => {
+  const button = document.querySelector('[data-testid="compose-send"]');
+  const error = document.querySelector('[data-testid="compose-error"]')?.textContent || '';
+  return { ready: button?.closest('form')?.dataset.preparationReady || null, disabled: button?.disabled ?? null,
+    hasTo: Boolean(document.querySelector('[data-recipient-field="to"] [data-testid="recipient-chip"]') || document.querySelector('[data-testid="compose-to"]')?.value),
+    hasSubject: Boolean(document.querySelector('[data-testid="compose-subject"]')?.value),
+    hasContext: Boolean(document.querySelector('[data-testid="compose-context-panel"]')),
+    errorCategory: error.includes('prepare this message') ? 'preparation' : error.includes('recipient') ? 'recipient' : error ? 'other' : null };
+});
 
 describe('Connected Compose Detach', function () {
   this.timeout(120_000);
@@ -43,6 +55,13 @@ describe('Connected Compose Detach', function () {
       await browser.closeWindow();
     }
     await browser.switchToWindow(mainHandle);
+    await browser.execute(() => {
+      const fixture = window.__DETACH_PREPARATION_TEST__;
+      if (!fixture) return;
+      if (window.__TAURI__ === fixture.bridge) window.__TAURI__ = fixture.original;
+      fixture.release();
+      delete window.__DETACH_PREPARATION_TEST__;
+    });
     await settingsCall('setSendDelay', 0);
     // A pop-out makes every later compose open in its own window.
     await settingsCall('setComposeOpenMode', 'app');
@@ -109,6 +128,64 @@ describe('Connected Compose Detach', function () {
     expect(await fieldValue('compose-subject')).toBe('Typed in detached window');
   });
 
+  it('projects child COW saves and account moves into main without a refresh', async () => {
+    await closeComposeHard();
+    const [account, other] = browser.mockAccounts;
+    await switchToFolder(account.email, 'Drafts', { requireRows: false });
+    await openComposeFresh(); await setField('compose-to', 'projection@example.test');
+    await setField('compose-subject', 'Main projection before detach');
+    await waitForLocalDraft(account.id, 'Main projection before detach');
+    const initial = (await nativeComposeRpc('drafts.list')).managed.find(record => record.current?.entry?.subject === 'Main projection before detach');
+    if (!initial) throw new Error('Native draft metadata missing before child projection control');
+    await browser.$('[data-testid="compose-detach"]').click();
+    await browser.switchToWindow(await waitForNativeCompose(mainHandle, 'Projection compose did not detach'));
+    await browser.waitUntil(() => testidPresent('compose-subject'), { timeout: 15_000 });
+    await setField('compose-subject', 'Child accepted COW projection');
+    let current;
+    await browser.waitUntil(async () => {
+      current = (await nativeComposeRpc('drafts.list', { draftId: initial.draftId })).managed[0];
+      return current?.current?.entry?.subject === 'Child accepted COW projection';
+    }, { timeout: 15_000, timeoutMsg: 'Child native COW save did not commit' });
+    expect(current.current.identity.uid).not.toBe(initial.current.identity.uid);
+    await browser.switchToWindow(mainHandle);
+    await browser.waitUntil(async () => (await visibleRowSubjects()).some(subject => subject.includes('Child accepted COW projection')),
+      { timeout: 15_000, timeoutMsg: 'Main did not project the accepted child COW identity' });
+    const rows = await browser.execute(id => window.__MAIL_STORE__.getState().localEmails.filter(row => row.draftId === id).map(row => ({ uid: row.uid, subject: row.subject })), initial.draftId);
+    expect(rows).toEqual([{ uid: current.current.identity.uid, subject: 'Child accepted COW projection' }]);
+    const child = (await browser.getWindowHandles()).find(handle => handle !== mainHandle);
+    await browser.switchToWindow(child); await setField('compose-from', `${other.id} ${other.email}`);
+    await browser.waitUntil(async () => (await nativeComposeRpc('drafts.list', { draftId: initial.draftId })).managed[0]?.current?.identity?.accountId === other.id,
+      { timeout: 15_000, timeoutMsg: 'Child account move did not commit' });
+    await browser.switchToWindow(mainHandle);
+    await browser.waitUntil(async () => !(await visibleRowSubjects()).some(subject => subject.includes('Child accepted COW projection')),
+      { timeout: 15_000, timeoutMsg: 'Main retained a stale source-account draft after child move' });
+    await switchToFolder(other.email, 'Drafts', { requireRows: false });
+    await browser.waitUntil(async () => (await visibleRowSubjects()).some(subject => subject.includes('Child accepted COW projection')),
+      { timeout: 15_000, timeoutMsg: 'Destination account lost the child draft projection' });
+  });
+
+  it('keeps an attachment with a long name inside a pop-out compose window', async () => {
+    await openComposeFresh();
+    await browser.$('[data-testid="compose-detach"]').click();
+    const detached = await waitForNativeCompose(mainHandle, 'Compose did not open a second native window');
+    await browser.switchToWindow(detached);
+    await browser.waitUntil(() => testidPresent('compose-subject'), {
+      timeout: 15_000, timeoutMsg: 'Detached compose did not finish initialization',
+    });
+    const size = await setNativeSize(900, 700);
+    if (size.error) throw new Error(size.error);
+
+    const name = `${'9f2c1e7a-ad06-ad9ab29c911d_INBOX_47158_1_'.repeat(4)}Project report.pdf`;
+    await dropFiles(`${MODAL} h2`, [pdfFile(name)]);
+    await browser.waitUntil(async () => (await attachments()).includes(name), {
+      timeout: 10_000, timeoutMsg: 'the long-named PDF was never attached',
+    });
+
+    const box = await composeOverflow();
+    expect(box.sideways).toEqual([]);
+    expect(box.chipPastModal).toBeLessThanOrEqual(0);
+  });
+
   it('keeps reply reading context beside the complete composer and reachable after a native resize', async () => {
     const account = browser.mockAccounts[0];
     const source = {
@@ -127,12 +204,35 @@ describe('Connected Compose Detach', function () {
     };
 
     await closeComposeHard();
+    // Keep the real main response pending through immediate handoff. The new
+    // child must obtain its settings ACK from App and prepare independently.
+    await browser.execute(() => {
+      const original = window.__TAURI__;
+      const fixture = { original, calls: 0 };
+      const gate = new Promise(resolve => { fixture.release = resolve; });
+      const invoke = (command, args) => {
+        const response = original.core.invoke(command, args);
+        if (command === 'daemon_rpc' && args?.method === 'compose.reply_context' && args?.params?.kind === 'message') {
+          fixture.calls++;
+          return Promise.resolve(response).then(async result => { await gate; return result; });
+        }
+        return response;
+      };
+      fixture.bridge = { ...original, core: { ...original.core, invoke } };
+      window.__TAURI__ = fixture.bridge;
+      window.__DETACH_PREPARATION_TEST__ = fixture;
+      if (window.__TAURI__.core.invoke !== invoke) throw new Error('Cannot install pending preparation fixture');
+    });
     const selection = { selectedEmail: source, selectedEmailId: source.uid, selectedThread: null };
     await mailStoreSet(selection);
     await browser.execute(() => document.activeElement?.blur());
     await mailStoreSet(selection);
     await browser.keys('r');
     await browser.waitUntil(modalOpen, { timeout: 15_000, timeoutMsg: 'Reply compose did not open' });
+    await browser.waitUntil(() => browser.execute(() => window.__DETACH_PREPARATION_TEST__?.calls > 0), {
+      timeout: 15_000, timeoutMsg: 'Main did not issue the deliberately pending native preparation',
+    });
+    expect((await readinessProbe()).ready).toBe('false');
     await browser.$('[data-testid="compose-detach"]').click();
 
     await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 2, {
@@ -141,10 +241,18 @@ describe('Connected Compose Detach', function () {
     });
     const detached = (await browser.getWindowHandles()).find(handle => handle !== mainHandle);
     await browser.switchToWindow(detached);
-    await browser.waitUntil(() => testidPresent('compose-context-panel'), {
-      timeout: 15_000,
-      timeoutMsg: 'Detached reply did not restore its reading context',
-    });
+    try {
+      await browser.waitUntil(() => testidPresent('compose-context-panel'), {
+        timeout: 15_000, timeoutMsg: 'Detached reply did not restore its reading context',
+      });
+    } catch (error) {
+      try { console.log('[detach-context-readiness]', await readinessProbe()); }
+      catch { console.log('[detach-context-readiness-probe-failed]', true); }
+      throw error;
+    }
+    expect((await readinessProbe()).ready).toBe('true');
+    await expectFieldValue('compose-from', `${account.id} ${account.email}`);
+    await expectFieldValue('compose-to', source.from.address);
 
     const contextWideSize = await setNativeSize(1050, 760);
     if (contextWideSize.error) throw new Error(contextWideSize.error);
@@ -206,15 +314,26 @@ describe('Connected Compose Detach', function () {
     await browser.waitUntil(() => testidPresent('compose-send'), {
       timeout: 15_000, timeoutMsg: 'Detached compose did not activate before delayed send',
     });
+    console.log('[detach-send-before-click]', await readinessProbe());
     await browser.$('[data-testid="compose-send"]').click();
-    await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
-      timeout: 15_000, timeoutMsg: 'Detached compose stayed open after main accepted delayed send',
-    });
     await browser.switchToWindow(mainHandle);
-    await browser.waitUntil(() => browser.execute(() => {
-      const pending = window.__MAIL_STORE__?.getState?.().pendingSend;
-      return pending?.composeState?.initialData?.subject === 'Detached delayed send';
-    }), { timeout: 15_000, timeoutMsg: 'Main did not retain the detached send in its undo queue' });
+    try {
+      await browser.waitUntil(() => browser.execute(() => {
+        const pending = window.__MAIL_STORE__?.getState?.().pendingSend;
+        return pending?.composeState?.initialData?.subject === 'Detached delayed send';
+      }), { timeout: 15_000, timeoutMsg: 'Main never queued the delayed send after the child click' });
+      await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
+        timeout: 15_000, timeoutMsg: 'Detached compose stayed open after confirmed main queue admission',
+      });
+    } catch (error) {
+      try {
+        console.log('[detach-main-queue-admitted]', await browser.execute(() => Boolean(window.__MAIL_STORE__?.getState?.().pendingSend)));
+        if ((await browser.getWindowHandles()).includes(detached)) {
+          await browser.switchToWindow(detached); console.log('[detach-send-after-click]', await readinessProbe());
+        }
+      } catch { console.log('[detach-send-readiness-probe-failed]', true); }
+      throw error;
+    }
     // The pop-out is remembered; this case pins Undo restoring over the mail.
     await settingsCall('setComposeOpenMode', 'app');
     await browser.$('[data-testid="undo-send-btn"]').click();

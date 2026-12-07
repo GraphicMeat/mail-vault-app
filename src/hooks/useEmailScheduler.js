@@ -2,99 +2,24 @@ import { useEffect, useRef } from 'react';
 import { useMailStore } from '../stores/mailStore';
 import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
-import { useSettingsStore, selectOwnAddresses } from '../stores/settingsStore';
-import { localSnoozeKeys, useSnoozeStore } from '../stores/snoozeStore';
-import { recountInbox, addArrivals, isCompleteCache, selectTotalUnread, unreadRows } from '../stores/unreadCounts';
-import { notify } from '../stores/focusStore';
-import * as db from '../services/db';
+import { useSettingsStore } from '../stores/settingsStore';
+import { useSnoozeStore } from '../stores/snoozeStore';
+import { useViewHideStore } from '../stores/viewHideStore';
+import { recountNativeInbox, unreadPresentation } from '../stores/unreadCounts';
+import { invalidateUnreadConnection } from '../services/unreadCountsClient';
 import { invalidateRestoreDescriptors } from '../services/cacheManager';
-import { watchAccount, waitForSyncChanges } from '../services/syncService';
-import { onDaemonReconnected } from '../services/searchIndex';
-import { hasValidCredentials } from '../services/authUtils';
-import { isGraphAccount } from '../services/graphConfig';
-import { normalizeNotificationSound } from '../utils/notificationSounds';
-import { isOwnAddress } from '../utils/ownAddresses';
+import { waitForSyncChanges } from '../services/syncService';
+import { accountExpectedContext } from '../services/db/accounts';
+import { connectNativeSync, observeNativeView, currentNativeView, nativeInstanceId } from '../services/nativeSyncContext.js';
+import { deliverPreparedNotice, offerPreparedCode } from '../services/nativeArrival.js';
+import { mergesSentIntoThreads } from '../utils/sentFolder';
 
-// Tauri invoke for notifications and badge
 const invoke = window.__TAURI__?.core?.invoke;
-
-// Dispatch per-account notifications; notify() itself runs the notification
-// policy (utils/notificationPolicy.decide) and decides whether each one is
-// actually shown — this is the only way a suppressed one still lands in the
-// decision log ("why didn't I get this").
-const dispatchNotifications = (perAccountResults) => {
-  if (!invoke || !perAccountResults || perAccountResults.length === 0) return;
-
-  const { showPreview, sound } = useSettingsStore.getState().notificationSettings;
-  const selectedSound = normalizeNotificationSound(sound);
-
-  for (const result of perAccountResults) {
-    const { accountId, accountEmail, folder, newCount, newestSender, newestSubject, newestUid, newestFromAddress } = result;
-
-    // A click opens the message the banner shows, in the folder it arrived
-    // in. Without a preview the banner names no message, so it opens the folder.
-    const uid = Number(newestUid);
-    const target = {
-      accountId,
-      mailbox: folder,
-      ...(showPreview && Number.isSafeInteger(uid) && uid > 0 ? { uid } : {}),
-    };
-    const from = newestFromAddress || '';
-    const domain = from.includes('@') ? from.slice(from.indexOf('@') + 1) : '';
-    // A view is an index query the daemon answers, and an arriving message
-    // is not in the index yet -- so nothing here can say which views it
-    // belongs to, and the mute would miss the very notification it was set
-    // for. `decide` implements view-muted and is tested for it; the control
-    // stays out of Settings until arrival-time matching exists, because a
-    // switch that silently never fires is worse than no switch.
-    const mailCtx = { accountId, folder, from, domain, viewIds: [] };
-    const notifyEmail = (title, body) => selectedSound === 'none'
-      ? notify(title, body, undefined, target, mailCtx)
-      : notify(title, body, selectedSound, target, mailCtx);
-
-    if (newCount === 1) {
-      // Single new email
-      if (showPreview) {
-        const sender = newestSender || 'Unknown sender';
-        const subject = newestSubject || '(No subject)';
-        notifyEmail(sender, subject);
-      } else {
-        notifyEmail('New Email', `New email in ${accountEmail}`);
-      }
-    } else {
-      // Multiple new emails
-      if (showPreview) {
-        const sender = newestSender || 'Unknown sender';
-        const subject = newestSubject || '(No subject)';
-        notifyEmail(
-          `${newCount} New Emails`,
-          `${sender}: ${subject} (and ${newCount - 1} more)`
-        );
-      } else {
-        notifyEmail('New Email', `${newCount} new emails in ${accountEmail}`);
-      }
-    }
-  }
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const accountContext = (state, id) => {
+  const account = state.accounts?.find(row => row.id === id);
+  return account ? JSON.stringify(accountExpectedContext(account, 'all')) : null;
 };
-
-/// One banner: `count` new in `folder` of `accountId`, previewing `header`
-/// (a cached list row, or null). The change feed and a local snooze's wake
-/// (stores/snoozeStore.js) both announce through it.
-export function notifyArrival(accountId, folder, count, header) {
-  const account = useMailStore.getState().accounts.find(a => a.id === accountId);
-  const fromAddress = typeof header?.from === 'string' ? header.from : (header?.from?.address || '');
-  // The user's own reply lands in the inbox thread too (Gmail files it under
-  // INBOX as well as Sent): mail the user wrote is not an arrival. Only a lone
-  // message can be judged by its newest header; a batch may hold others' mail.
-  if (count === 1 && account && isOwnAddress(fromAddress, selectOwnAddresses(useSettingsStore.getState(), account))) return;
-  dispatchNotifications([{
-    accountId, accountEmail: account?.email, folder, newCount: count,
-    newestSender: header?.from?.name || header?.from?.address,
-    newestSubject: header?.subject,
-    newestUid: header?.uid,
-    newestFromAddress: fromAddress,
-  }]);
-}
 
 // Fire-and-forget, loaded late: both stores sit on top of the mail store this
 // hook is imported under, and nothing in the change feed waits on either.
@@ -104,8 +29,20 @@ function viewCountsStale() {
     .catch(error => console.warn('[scheduler] Could not count the saved views again:', error));
 }
 
+// One import for both notes calls below, which a flag change fires in the
+// same tick: vitest's mocker hands the second of two imports in flight the
+// real module, so a test saw the board reread nothing.
+let notesStore = null;
+const loadNotesStore = () => (notesStore ||= import('../stores/notesStore'));
+
+function notesStale() {
+  loadNotesStore()
+    .then(({ scheduleNotesReload }) => scheduleNotesReload())
+    .catch(error => console.warn('[scheduler] Could not list the notes board again:', error));
+}
+
 function rereadNoteFlags(accountId, mailbox) {
-  import('../stores/notesStore')
+  loadNotesStore()
     .then(({ useNotesStore }) => useNotesStore.getState().rereadCopyFlags(accountId, mailbox))
     .catch(error => console.warn('[scheduler] Could not repaint the notes board:', error));
 }
@@ -114,73 +51,33 @@ export function useEmailScheduler() {
   const refreshAllAccounts = useAccountStore(s => s.refreshAllAccounts);
   const accounts = useAccountStore(s => s.accounts);
   const emails = useMessageListStore(s => s.emails);
-  // What the sidebar rows are made of (unreadCounts.unreadRows): whatever
-  // moves a row moves the dock badge and the tray menu with it.
   const unreadPerAccount = useSettingsStore(s => s.unreadPerAccount);
   const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
   const displayNames = useSettingsStore(s => s.displayNames);
   const accountOrder = useSettingsStore(s => s.accountOrder);
-  const {
-    refreshInterval,
-    refreshOnLaunch,
-    setLastRefreshTime,
-    notificationSettings,
-    badgeEnabled,
-    badgeMode
-  } = useSettingsStore();
+  const { badgeEnabled, badgeMode } = useSettingsStore();
+  const activeAccountId = useMailStore(s => s.activeAccountId);
+  const activeMailbox = useMailStore(s => s.activeMailbox);
+  const unifiedInbox = useMailStore(s => s.unifiedInbox);
+  const unifiedFolder = useMailStore(s => s.unifiedFolder);
+  const mailboxScope = useMailStore(s => s.mailboxScope);
 
-  const intervalRef = useRef(null);
-  const hasRefreshedOnLaunch = useRef(false);
   const hasReplayedOps = useRef(false);
   const lastBadgeCount = useRef(-1);
   const lastTrayRows = useRef('');
   const hadAccounts = useRef(false);
+  const badgeTimerRef = useRef(null);
 
-  // ── IDLE: register watchers, then follow the daemon's change feed ──
-  //
-  // The daemon idles each account's INBOX and bumps a generation counter when
-  // a wake-up sync found something. One long poll at a time; the reply names
-  // the account and the folder, and the app repaints only what is on screen
-  // and tells the user about the rest the way a scheduled refresh does.
-  //
-  // ponytail: one sync.watch round trip per IMAP account per scheduled
-  // refresh (doRefresh calls this too). The daemon no-ops an unchanged
-  // fingerprint, so this is cheap by design — batch into one RPC if account
-  // counts ever make the round-trip count matter.
-  const registerWatchers = () => {
-    for (const a of useMailStore.getState().accounts) {
-      if (!isGraphAccount(a) && hasValidCredentials(a)) watchAccount(a);
-    }
+  const loadedInbox = accountId => {
+    const s = useMailStore.getState();
+    return s.activeAccountId === accountId && !s.unifiedInbox && !s.mailboxScope
+      && s.activeMailbox === 'INBOX' ? { emails: s.emails, totalEmails: s.totalEmails } : undefined;
   };
-
-  // Re-register when an account appears, disappears, or gets fresh credentials.
-  // An OAuth token the daemon never heard about is a watcher that keeps failing
-  // to authenticate until the next app launch.
-  const watchSignature = accounts
-    .map(a => `${a.id}:${a.password ? 1 : 0}:${(a.oauth2AccessToken || '').slice(-8)}`)
-    .join('|');
-  useEffect(() => { registerWatchers(); }, [watchSignature]);
-
-  // Answers whether the change landed on screen. A folder-subtree view
-  // (mailboxScope) lists every folder under its root — spansMailboxes(state)
-  // already treats that the same as UNIFIED, so a change to a folder under the
-  // open branch (not the root path itself) has to repaint too, not just an
-  // exact activeMailbox match. mailboxScope.paths is the branch already
-  // enumerated by loadSubtree (root + every descendant), so membership in it
-  // is the same check rather than a second copy of the delimiter/startsWith
-  // logic.
-  // An IDLE wake-up writes the daemon's cache and nothing else, so the
-  // account's badge would wait for the next scheduled refresh. Recount it
-  // from that cache on any INBOX change, flags-only ones included (a read on
-  // another device). Only a complete cache is counted: a partial one reads as
-  // fewer unread, so it only adds the arrivals (unreadCounts owns the rule).
-  // ponytail: reads the whole INBOX cache per change; a daemon-side unread
-  // count if large inboxes make that slow.
-  const recountInboxUnread = async (accountId, newEmails) => {
-    let cache = null;
-    try { cache = await db.getEmailHeaders(accountId, 'INBOX'); } catch { /* keep the count */ }
-    if (!recountInbox(accountId, cache) && newEmails > 0) addArrivals(accountId, newEmails);
-  };
+  const recountInboxUnread = (accountId, newEmails, change) =>
+    recountNativeInbox(accountId, {
+      ...(newEmails > 0 ? { arrivalCount: newEmails } : {}),
+      ...(change ? { change, preferredRows: loadedInbox(accountId) } : {}),
+    });
 
   // A local snooze, its wake and its undo take a message out of an inbox or
   // put it back with no sync to report it. The list on screen recounts its own
@@ -189,142 +86,262 @@ export function useEmailScheduler() {
   // holds a window of, is recounted here from the daemon's cache.
   useEffect(() => useSnoozeStore.subscribe((state, prev) => {
     if (state.rows === prev.rows) return;
-    const before = localSnoozeKeys(prev.rows), after = localSnoozeKeys(state.rows);
-    const s = useMailStore.getState();
-    const listed = !s.unifiedInbox && !s.mailboxScope && s.activeMailbox === 'INBOX' && isCompleteCache(s) ? s.activeAccountId : null;
-    const changed = new Set();
-    for (const key of [...before, ...after]) {
-      const [accountId, mailbox] = key.split('\x01');
-      if (before.has(key) !== after.has(key) && mailbox === 'INBOX' && accountId !== listed) changed.add(accountId);
-    }
-    for (const accountId of changed) recountInboxUnread(accountId, 0);
+    const before = prev.rows, after = state.rows;
+    const candidates = new Set([...before, ...after].map(row => row.accountId).filter(Boolean));
+    for (const accountId of candidates) void recountInboxUnread(accountId, 0,
+      { kind: 'snoozes', before: before.map(row => ({ accountId:row.accountId,
+        fromMailbox:row.fromMailbox, snoozedMailbox:row.snoozedMailbox,
+        messageId:row.messageId, state:row.state })), after: after.map(row => ({
+        accountId:row.accountId, fromMailbox:row.fromMailbox, snoozedMailbox:row.snoozedMailbox,
+        messageId:row.messageId, state:row.state })) });
   }), []);
 
-  const onSyncChange = async ({ accountId, mailbox, newEmails, updatedFlags }) => {
-    const s = useMailStore.getState();
-    // All Inboxes lists every account, so a change on ANY of them is on
-    // screen there, whichever account happens to be "active" underneath.
-    const unifiedOpen = s.unifiedInbox || s.activeMailbox === 'UNIFIED';
-    const onScreen =
-      (s.activeAccountId === accountId && (
-        s.activeMailbox === mailbox
-        || s.activeMailbox === 'UNIFIED'
-        || !!s.mailboxScope?.paths?.includes(mailbox)
-      ))
-      || (unifiedOpen && (s.unifiedFolder || 'INBOX') === mailbox);
+  // "Hide mail views hold": a new answer about which messages the saved views
+  // hold (or the setting going off, which forgets it: `keys` goes null) moves
+  // an inbox's badge with no sync to report it. Every account whose INBOX
+  // keys changed is recounted from its cache, but the list on screen, which
+  // recounts its own (updateSortedEmails). `null` is an empty set here.
+  useEffect(() => useViewHideStore.subscribe((state, prev) => {
+    if (state.keys === prev.keys) return;
+    const before = prev.keys == null ? null : [...prev.keys];
+    const after = state.keys == null ? null : [...state.keys];
+    for (const account of useMailStore.getState().accounts) void recountInboxUnread(account.id, 0,
+      { kind: 'viewHiddenKeys', before, after });
+  }), []);
 
-    if (newEmails > 0) {
-      let newest = null;
-      // A missing preview is not worth losing the notification over.
-      try {
-        newest = (await db.getEmailHeadersPartial(accountId, mailbox, 1))?.emails?.[0] || null;
-      } catch { /* no preview, still notify */ }
-      notifyArrival(accountId, mailbox, newEmails, newest);
-    }
-    // A restore window saved before the change holds the old flags, and All
-    // Inboxes paints those ahead of the cache. The Notes to Self board keeps
-    // its own copy of each note's flags, whichever list is on screen.
-    if (updatedFlags > 0) {
-      invalidateRestoreDescriptors(accountId);
-      rereadNoteFlags(accountId, mailbox);
-    }
-    if (mailbox === 'INBOX') await recountInboxUnread(accountId, newEmails);
-    return onScreen;
-  };
+  // The same main-window context survives hook remounts. This observes the
+  // currently visible view; only the daemon chooses schedule and targets.
+  useEffect(() => {
+    observeNativeView(currentNativeView()).catch(error =>
+      console.warn('[scheduler] The native view could not be reported:', error));
+  },
+    [activeAccountId, activeMailbox, unifiedInbox, unifiedFolder, mailboxScope]);
 
-  // Each daemonCall is its own socket connection — the Tauri forwarder connects,
-  // authenticates, sends one request and reads one reply — so a parked long poll
-  // pins only its own connection. Nothing else needs a dedicated one.
   useEffect(() => {
     let stopped = false;
-    // No cursor yet: the daemon outlives the app, and 0 asked it for its whole
-    // ring of recent changes — a day of arrivals re-announced on every cold
-    // start. Without one it resumes after what the last app acknowledged.
     let since = null;
-    // A restarted daemon holds no watchers: the app is its only account list,
-    // and until the next scheduled refresh re-sent it, no account was idled.
-    let unlisten = null;
-    onDaemonReconnected(() => { if (!stopped) registerWatchers(); })
-      .then((u) => { if (stopped) u?.(); else unlisten = u; });
-    (async () => {
-      while (!stopped) {
-        let reply;
-        try {
-          reply = await waitForSyncChanges(since, 25000);
-        } catch (e) {
-          // No Tauri means no daemon for the life of this session (the web
-          // build) — retrying that is a spin, not a recovery.
-          if (stopped || e?.code === 'NO_TAURI') return;
-          await new Promise(r => setTimeout(r, e?.code === 'DAEMON_OFFLINE' ? 30000 : 5000));
-          continue;
+    let processId = null;
+    const unlisten = [];
+    const sourceRefs = new Map();
+    const waiting = [];
+    const sourceVersions = new Map();
+    let recovering = null;
+    let stopAccountWait = null;
+    let pendingChannel = false;
+    const version = accountId => sourceVersions.get(accountId) || 0;
+    const stopSourceWatch = useMailStore.subscribe((state, previous) => {
+      const ids = new Set([...(previous.accounts || []), ...(state.accounts || [])].map(row => row.id));
+      for (const id of ids) {
+        if (accountContext(state, id) === accountContext(previous, id)) continue;
+        // A first appearance has no earlier source to invalidate; a reply that
+        // was already in flight may carry this account's first notice, and the
+        // daemon spent its one claim preparing it.
+        if (!accountContext(previous, id)) continue;
+        sourceVersions.set(id, version(id) + 1);
+        for (const [reference, source] of sourceRefs) {
+          if (source.accountId === id) sourceRefs.delete(reference);
         }
-        if (stopped) return;
-        // A generation below our cursor is a restarted daemon (its counter
-        // starts again at 0): it has lost every watcher, so hand them back.
-        if (reply?.gen != null && reply.gen < since) registerWatchers();
-        // Adopt the generation the daemon reports, even a lower one: its
-        // counter restarts at 0 when the daemon does, and it answers a cursor
-        // from the future at once with where it actually is.
-        since = reply?.gen ?? since;
-        // Each iteration awaits a DB read, so an unmount between two changes
-        // in the same reply must stop the loop before the next one starts —
-        // checking `stopped` only before the loop let a change after the
-        // first still fire post-unmount.
-        // One banner per folder, not per change: the preview is the folder's
-        // newest message, so a launch after a night closed, which collects
-        // every arrival in one reply, repeated that message once per arrival.
-        const byFolder = new Map();
-        for (const c of reply?.changes || []) {
-          const key = `${c.accountId}\x01${c.mailbox}`;
-          const seen = byFolder.get(key);
-          byFolder.set(key, seen ? { ...seen, newEmails: (seen.newEmails || 0) + (c.newEmails || 0), updatedFlags: (seen.updatedFlags || 0) + (c.updatedFlags || 0) } : c);
-        }
-        // Any change can move a saved view's badge: a read, a star, an
-        // arrival, or a removal, which the feed reports without a count of
-        // its own. Once per reply, and the store coalesces it further.
-        if (byFolder.size) viewCountsStale();
-        let repaint = false, flagsMoved = false;
-        for (const c of byFolder.values()) {
-          if (stopped) break;
-          if (await onSyncChange(c)) {
-            repaint = true;
-            if (c.updatedFlags > 0) flagsMoved = true;
-          }
-        }
-        if (stopped) return;
-        // One reload per reply, whatever it named. `loadEmails()` takes no
-        // arguments and always reloads the view that is open, so deduping by
-        // (account, mailbox) deduped the keys and not the work: in All
-        // Inboxes, a reply naming two accounts' INBOXes fired two concurrent
-        // reloads of the one list. Notifications fire once per folder.
-        if (repaint) {
-          // 'UNIFIED' is a sentinel, not a mailbox. loadEmails has no
-          // reference to it and would walk on to SELECT "UNIFIED", fail, and
-          // restore the previous rows behind an error — "this happened in all
-          // inboxes". loadUnifiedInbox re-reads each account's disk cache,
-          // which is exactly the repaint a daemon-announced change needs; not
-          // refreshAllAccounts, because the daemon already synced.
-          const mail = useMailStore.getState();
-          if (mail.unifiedInbox || mail.activeMailbox === 'UNIFIED') {
-            mail.loadUnifiedInbox?.(null, mail.unifiedFolder || 'INBOX');
-          } else {
-            mail.loadEmails?.(flagsMoved ? { rereadFlags: true } : undefined);
-          }
+        for (let index = waiting.length - 1; index >= 0; index--) {
+          if (waiting[index].payload.accountId === id) waiting.splice(index, 1);
         }
       }
+    });
+    const current = (reference, accountId, instance) => {
+      if (stopped || instance !== nativeInstanceId() || instance !== processId) return false;
+      const source = sourceRefs.get(reference);
+      return source?.accountId === accountId
+        && source.version === version(accountId)
+        && source.context === accountContext(useMailStore.getState(), accountId);
+    };
+    const consume = (kind, payload, buffer = true) => {
+      if (!payload || typeof payload.sourceRef !== 'string') return;
+      if (!sourceRefs.has(payload.sourceRef)) {
+        if (buffer) {
+          if (waiting.length >= 64) waiting.shift();
+          waiting.push({ kind, payload });
+        }
+        return;
+      }
+      if (!current(payload.sourceRef, payload.accountId, payload.instanceId)) return;
+      if (kind === 'notify') void deliverPreparedNotice(payload);
+      else offerPreparedCode(payload);
+    };
+    const register = change => {
+      if (!change?.sourceRef || !change.accountId) return;
+      const context = accountContext(useMailStore.getState(), change.accountId);
+      if (!context) return;
+      sourceRefs.set(change.sourceRef, { accountId: change.accountId,
+        context, version: version(change.accountId) });
+      if (sourceRefs.size > 128) sourceRefs.delete(sourceRefs.keys().next().value);
+    };
+    const catchUp = async ({ channelChanged = false } = {}) => {
+      if (stopped) return;
+      sourceRefs.clear(); waiting.length = 0;
+      invalidateUnreadConnection();
+      const status = await connectNativeSync({ channelChanged });
+      if (stopped) return;
+      processId = status.instanceId;
+      for (const account of useMailStore.getState().accounts) {
+        void recountNativeInbox(account.id).catch(() => {});
+      }
+      viewCountsStale(); notesStale();
+      const mail = useMailStore.getState();
+      if (mail.unifiedInbox || mail.activeMailbox === 'UNIFIED') {
+        void mail.loadUnifiedInbox?.(null, mail.unifiedFolder || 'INBOX');
+      } else if (mail.activeAccountId && mail.activeMailbox) {
+        void mail.loadEmails?.({ rereadFlags: true });
+      }
+    };
+    const recover = options => {
+      pendingChannel ||= options?.channelChanged === true;
+      if (recovering) return recovering;
+      recovering = (async () => {
+        while (!stopped) {
+          const channelChanged = pendingChannel;
+          pendingChannel = false;
+          try {
+            await catchUp({ channelChanged });
+            if (!pendingChannel) return;
+          }
+          catch (error) {
+            pendingChannel ||= channelChanged;
+            console.warn('[scheduler] Native status recovery is pending:', error);
+            await pause(5_000);
+          }
+        }
+      })().finally(() => { recovering = null; });
+      return recovering;
+    };
+    const onChange = async change => {
+      const { accountId, mailbox, newEmails = 0, updatedFlags = 0 } = change;
+      const snapshot = useMailStore.getState();
+      const source = accountContext(snapshot, accountId);
+      if (!source) return { repaint: false, flagsMoved: false };
+      invalidateRestoreDescriptors(accountId);
+      if (updatedFlags > 0) rereadNoteFlags(accountId, mailbox);
+      if (mailbox === 'INBOX') await recountInboxUnread(accountId, newEmails);
+      if (source !== accountContext(useMailStore.getState(), accountId)) return { repaint: false, flagsMoved: false };
+      const now = useMailStore.getState();
+      // A Sent folder the daemon's header warm refreshed feeds the chat view, as
+      // the old download-ahead engine published it: the active account's always,
+      // another account's while All inboxes threads Sent into INBOX (cache only).
+      const sentPath = now.getSentMailboxPath?.(accountId);
+      if (sentPath && mailbox === sentPath) {
+        if (accountId === now.activeAccountId) now.loadSentHeaders?.(accountId);
+        else if (now.activeMailbox === 'UNIFIED' && mergesSentIntoThreads(now)) now.loadSentHeaders?.(accountId, { cacheOnly: true });
+      }
+      const onScreen = (now.activeAccountId === accountId &&
+        (now.activeMailbox === mailbox || now.mailboxScope?.paths?.includes(mailbox)))
+        || ((now.unifiedInbox || now.activeMailbox === 'UNIFIED')
+          && (now.unifiedFolder || 'INBOX') === mailbox);
+      return { repaint: onScreen, flagsMoved: onScreen && updatedFlags > 0 };
+    };
+    (async () => {
+      while (!stopped) {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        for (const [name, handler] of [
+          ['notify', event => consume('notify', event.payload)],
+          ['code-ready', event => consume('code-ready', event.payload)],
+          ['daemon-reconnected', () => { void recover({ channelChanged: true }); }],
+          ['daemon-events-lagged', () => { void recover(); }],
+        ]) {
+          const off = await listen(name, handler);
+          if (stopped) off?.(); else unlisten.push(off);
+        }
+        if (stopped) return;
+        // Nothing is attached or polled before the accounts are in the store: a
+        // reply that names an account the app does not know yet is dropped, and
+        // the daemon has already spent its one claim on that notice.
+        if (!useMailStore.getState().accounts?.length) {
+          await new Promise(resolve => {
+            const off = useMailStore.subscribe(state => {
+              if (state.accounts?.length) { off(); resolve(); }
+            });
+            stopAccountWait = () => { off(); resolve(); };
+          });
+          stopAccountWait = null;
+          if (stopped) return;
+        }
+        // All typed-event and reconnect listeners are live before native
+        // owner attachment, context admission or the first change poll.
+        await recover();
+        while (!stopped) {
+          let reply;
+          const admittedVersions = new Map(sourceVersions);
+          try { reply = await waitForSyncChanges(since, 25000); }
+          catch (error) {
+            if (stopped || error?.code === 'NO_TAURI') return;
+            await pause(error?.code === 'DAEMON_OFFLINE' ? 30_000 : 5_000);
+            if (stopped) return;
+            await recover();
+            continue;
+          }
+          if (stopped) return;
+          if (reply?.instanceId !== processId || reply?.resyncRequired
+            || (since != null && reply?.gen < since)) {
+            since = reply?.gen ?? null;
+            await recover({ channelChanged: reply?.instanceId !== processId });
+            continue;
+          }
+          since = reply?.gen ?? since;
+          const changes = (reply?.changes || []).filter(change =>
+            (admittedVersions.get(change.accountId) || 0) === version(change.accountId));
+          for (const change of changes) register(change);
+          for (const item of waiting.splice(0)) consume(item.kind, item.payload, false);
+          for (const notice of reply?.notifications || []) consume('notify', notice, false);
+          if (changes.length) { viewCountsStale(); notesStale(); }
+          let repaint = false, flagsMoved = false;
+          for (const change of changes) {
+            if (stopped) break;
+            let result;
+            try { result = await onChange(change); }
+            catch (error) {
+              // One failed recount must not tear the feed down and clear every
+              // parked source; the next change or recovery repairs the count.
+              console.warn('[scheduler] A native change could not be applied:', error);
+              continue;
+            }
+            repaint ||= result.repaint;
+            flagsMoved ||= result.flagsMoved;
+          }
+          if (stopped) return;
+          if (!repaint) continue;
+          const mail = useMailStore.getState();
+          if (mail.unifiedInbox || mail.activeMailbox === 'UNIFIED') {
+            void mail.loadUnifiedInbox?.(null, mail.unifiedFolder || 'INBOX');
+          } else {
+            void mail.loadEmails?.(flagsMoved ? { rereadFlags: true } : undefined);
+          }
+        }
+      } catch (error) {
+        for (const off of unlisten.splice(0)) off?.();
+        if (stopped) return;
+        console.warn('[scheduler] Native change feed will retry:', error);
+        await pause(5_000);
+      }
+      }
     })();
-    return () => { stopped = true; unlisten?.(); };
+    return () => { stopped = true; stopAccountWait?.(); stopSourceWatch(); unlisten.forEach(off => off?.()); };
   }, []);
 
   // The badge's total, over the accounts the sidebar shows.
-  const totalUnreadNow = () => selectTotalUnread(useSettingsStore.getState(), useMailStore.getState().accounts);
+  const totalUnreadNow = async () => (await unreadPresentation())?.total ?? null;
 
   // The tray menu's account rows; Rust only hears about a change.
+  const invokeCountSurface = (command, args) => {
+    const answer = invoke(command, args);
+    if (import.meta.env.VITE_E2E === '1' && typeof window.__UNREAD_NATIVE_OBSERVER__ === 'function') {
+      try { window.__UNREAD_NATIVE_OBSERVER__(command, args, answer); }
+      catch { /* Diagnostics cannot alter the shell call. */ }
+    }
+    return answer;
+  };
   const updateTray = async (rows) => {
     const signature = JSON.stringify(rows);
     if (signature === lastTrayRows.current) return;
     try {
-      await invoke('set_tray_accounts', { accounts: rows });
+      await invokeCountSurface('set_tray_accounts', { accounts: rows });
       lastTrayRows.current = signature;
     } catch (error) {
       console.error('[scheduler] Failed to update the tray menu:', error);
@@ -335,10 +352,10 @@ export function useEmailScheduler() {
   const updateBadge = async (count) => {
     if (!invoke) return;
 
-    if (!badgeEnabled) {
+    if (!useSettingsStore.getState().badgeEnabled) {
       // Clear badge if disabled
       try {
-        await invoke('set_badge_count', { count: 0 });
+        await invokeCountSurface('set_badge_count', { count: 0 });
         lastBadgeCount.current = 0;
       } catch (error) {
         console.error('[scheduler] Failed to clear badge:', error);
@@ -348,50 +365,19 @@ export function useEmailScheduler() {
 
     if (count === lastBadgeCount.current) return;
     try {
-      await invoke('set_badge_count', { count });
+      await invokeCountSurface('set_badge_count', { count });
       lastBadgeCount.current = count;
     } catch (error) {
       console.error('[scheduler] Failed to update badge:', error);
     }
   };
 
-  // Refresh function that also updates last refresh time
+  // User actions request a native receipt; the daemon owns launch and
+  // interval scheduling. Repaint and counts are driven by its change feed.
   const doRefresh = async () => {
-    console.log('[scheduler] Starting scheduled refresh...');
-    // A token refreshed in the last tick reaches the daemon's watcher here.
-    registerWatchers();
-
-    try {
-      const result = await refreshAllAccounts();
-      setLastRefreshTime(Date.now());
-      console.log('[scheduler] Refresh completed:', result);
-
-      // Dispatch per-account notifications (replaces old aggregate notification)
-      if (result && result.perAccountResults) {
-        dispatchNotifications(result.perAccountResults);
-      }
-
-      // Update badge to reflect total unread across ALL accounts
-      if (result) {
-        if (badgeMode === 'unread') {
-          updateBadge(totalUnreadNow());
-        } else {
-          updateBadge(useMailStore.getState().emails.length);
-        }
-      }
-    } catch (error) {
-      console.error('[scheduler] Refresh failed:', error);
-    }
+    try { return await refreshAllAccounts(); }
+    catch (error) { console.error('[scheduler] Refresh failed:', error); return null; }
   };
-
-  // Handle refresh on launch
-  useEffect(() => {
-    if (refreshOnLaunch && accounts.length > 0 && !hasRefreshedOnLaunch.current) {
-      hasRefreshedOnLaunch.current = true;
-      console.log('[scheduler] Refreshing on launch...');
-      doRefresh();
-    }
-  }, [refreshOnLaunch, accounts.length]);
 
   // Finish any server op the last session confirmed but never sent.
   //
@@ -415,66 +401,36 @@ export function useEmailScheduler() {
       .catch((e) => console.warn('[scheduler] Could not replay pending ops:', e));
   }, [accounts.length]);
 
-  // Set up interval for periodic refresh
-  useEffect(() => {
-    // Clear existing interval
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-
-    // Don't set interval if disabled (0) or no accounts
-    if (refreshInterval <= 0 || accounts.length === 0) {
-      console.log('[scheduler] Auto-refresh disabled or no accounts');
-      return;
-    }
-
-    const intervalMs = refreshInterval * 60 * 1000;
-    console.log(`[scheduler] Setting up refresh interval: ${refreshInterval} minutes`);
-
-    intervalRef.current = setInterval(() => {
-      console.log('[scheduler] Interval triggered');
-      doRefresh();
-    }, intervalMs);
-
-    // Cleanup on unmount or when interval changes
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-  }, [refreshInterval, accounts.length]);
-
   // Update the badge and the tray menu's rows when settings, the accounts or
   // their unread counts change. Debounced to avoid oscillation during IMAP
   // pagination (emails array changes every page).
-  const badgeTimerRef = useRef(null);
   useEffect(() => {
     if (!invoke) return;
+    let disposed = false;
 
-    if (!badgeEnabled) updateBadge(0);
+    if (!badgeEnabled) void updateBadge(0);
 
     // Debounce: wait 2s after last change before updating badge.
     // During IMAP sync, emails.length changes every ~1s per page — we want the final stable value.
     if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current);
-    badgeTimerRef.current = setTimeout(() => {
+    badgeTimerRef.current = setTimeout(async () => {
       const accountsNow = useMailStore.getState().accounts;
       // Accounts not loaded yet: their counts would read as a 0 on the dock.
       if (!accountsNow.length && !hadAccounts.current) return;
       hadAccounts.current = true;
-      const rows = unreadRows(useSettingsStore.getState(), accountsNow);
-      updateTray(rows);
+      const answer = await unreadPresentation();
+      if (disposed || !answer) return;
+      await updateTray(answer.rows);
+      if (disposed) return;
       if (!badgeEnabled) return;
       if (badgeMode === 'unread') {
-        // Unread across every account the sidebar shows (not just current view)
-        updateBadge(rows.reduce((sum, row) => sum + row.unread, 0));
+        await updateBadge(answer.total);
       } else {
-        updateBadge(useMailStore.getState().emails.length);
+        await updateBadge(useMailStore.getState().emails.length);
       }
     }, 2000);
 
-    return () => { if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current); };
+    return () => { disposed = true; if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current); };
   }, [badgeEnabled, badgeMode, emails.length, accounts, unreadPerAccount, hiddenAccounts, displayNames, accountOrder]);
 
   return { doRefresh };

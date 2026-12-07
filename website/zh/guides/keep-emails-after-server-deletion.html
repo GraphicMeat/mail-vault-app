@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>从服务器删除邮件之后如何还能保留它们 — MailVault</title>
-  <meta name="description" content="从服务器删除邮件而不丢失它们。MailVault 在删除之前把邮件归档成本地的 .eml 文件 —— 可搜索、可离线，永远属于你。">
+  <title>从服务器删除邮件，同时保留本地副本 - MailVault</title>
+  <meta name="description" content="从 Gmail、Outlook 或 IMAP 服务器删除邮件并仍然保留：先归档本地副本，确认离线可以打开，再备份，然后删除。">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/zh/guides/keep-emails-after-server-deletion.html">
   <meta name="theme-color" content="#6366f1">
@@ -12,8 +12,8 @@
   <!-- Open Graph -->
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://mailvaultapp.com/zh/guides/keep-emails-after-server-deletion.html">
-  <meta property="og:title" content="从服务器删除邮件之后如何还能保留它们 — MailVault">
-  <meta property="og:description" content="从服务器删除邮件而不丢失它们。MailVault 在删除之前把邮件归档成本地的 .eml 文件 —— 可搜索、可离线，永远属于你。">
+  <meta property="og:title" content="从服务器删除邮件，同时保留本地副本 - MailVault">
+  <meta property="og:description" content="从 Gmail、Outlook 或 IMAP 服务器删除邮件并仍然保留：先归档本地副本，确认离线可以打开，再备份，然后删除。">
   <meta property="og:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -23,8 +23,8 @@
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="从服务器删除邮件之后如何还能保留它们 — MailVault">
-  <meta name="twitter:description" content="从服务器删除邮件而不丢失它们。MailVault 在删除之前把邮件归档成本地的 .eml 文件 —— 可搜索、可离线，永远属于你。">
+  <meta name="twitter:title" content="从服务器删除邮件，同时保留本地副本 - MailVault">
+  <meta name="twitter:description" content="从 Gmail、Outlook 或 IMAP 服务器删除邮件并仍然保留：先归档本地副本，确认离线可以打开，再备份，然后删除。">
   <meta name="twitter:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -35,10 +35,10 @@
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "从服务器删除邮件之后如何还能保留它们",
-  "description": "从服务器删除邮件而不丢失它们。MailVault 在删除之前把邮件归档成本地的 .eml 文件 —— 可搜索、可离线，永远属于你。",
+  "description": "从 Gmail、Outlook 或 IMAP 服务器删除邮件并仍然保留：先归档本地副本，确认离线可以打开，再备份，然后删除。",
   "url": "https://mailvaultapp.com/zh/guides/keep-emails-after-server-deletion.html",
   "datePublished": "2026-03-15",
-  "dateModified": "2026-03-15",
+  "dateModified": "2026-10-22",
   "author": {
     "@type": "Organization",
     "name": "MailVault"
@@ -109,8 +109,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/guides/keep-emails-after-server-deletion.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/guides/keep-emails-after-server-deletion.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
@@ -118,7 +119,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
 <nav class="mv-navlinks" aria-label="主导航"><a href="/zh/features.html">功能</a><a href="/zh/pricing.html">定价</a><a href="/zh/faq.html">常见问题</a>
 </nav>
 <div class="mv-navtools">
@@ -126,7 +127,7 @@
 <details class="mv-language" translate="no">
 <summary aria-label="选择语言"><svg class="mv-language-globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="mv-language-name">简体中文</span><span class="mv-language-code" aria-hidden="true">ZH</span><svg class="mv-language-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
 </summary>
-<ul>
+<ul class="list-disc pl-6 space-y-2">
 <li><a data-i18n-abs href="/guides/keep-emails-after-server-deletion.html" lang="en" hreflang="en" translate="no"><span class="mv-language-flag" aria-hidden="true">🇬🇧</span><span>English</span></a>
 </li>
 <li><a data-i18n-abs href="/de/guides/keep-emails-after-server-deletion.html" lang="de" hreflang="de" translate="no"><span class="mv-language-flag" aria-hidden="true">🇩🇪</span><span>Deutsch</span></a>
@@ -158,7 +159,7 @@
 </div>
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
-  <main id="main" class="pt-24 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 
       <a href="/zh/" class="inline-flex items-center gap-1 text-sm text-primary-500 hover:text-primary-600 transition-colors mb-8">
@@ -168,20 +169,36 @@
 
       <article>
         <header class="mb-8">
-          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">从服务器删除邮件之后如何还能保留它们</h1>
+          <h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">从服务器删除邮件之后如何还能保留它们</h1><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><!-- help-contents:end -->
           <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
             <span>5 分钟阅读</span>
           </div>
         </header>
 
         <div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
+          <h2 id="help-section-1">从服务器删除邮件并保留本地副本：安全的操作顺序</h2>
+          <p>同步文件夹反映的是服务器状态。在其中删除邮件前，请先创建可以独立打开、持续保留的归档。MailVault 的<strong>保险库</strong>来源显示已保存的副本；<strong>服务器</strong>显示服务商上的邮件。仅在全部中看到一封邮件，本身并不能证明已有本地副本。</p>
+          <ol class="list-decimal pl-6 space-y-2">
+          <li>先使用<strong>归档</strong>保存一小批邮件，等待操作完成。</li>
+          <li>切换到<strong>保险库</strong>，离线检查所选邮件及其附件。</li>
+          <li>将备份导出到另一块硬盘。只存在于服务器上的邮件不会包含在导出文件中，因此请先完成归档。</li>
+          <li>对所选范围使用<strong>归档并删除</strong>（Premium），或在配置好备份目标后使用<strong>归档、备份并删除</strong>。确认前请检查摘要。</li>
+          <li>确认邮件从服务器移除后，在保险库中仍可阅读。只有检查过保留的副本和备份后，才清空服务商的垃圾箱。</li></ol>
+          <p>如果邮件在您保存前就已从服务商处消失，本地应用无法重建缺失的正文。请先检查服务商的垃圾箱或恢复选项。本地归档保护的是已保存的邮件，无法保护从未下载过的邮件。</p>
+          <section aria-labelledby="archive-delete-keep-local-video">
+          <h2 id="archive-delete-keep-local-video">简短演示：服务器删除后，邮件仍留在保险库</h2>
+          <video controls playsinline preload="none" width="1440" height="900" poster="/assets/videos/guides/zh/archive-delete-keep-local-full-window-v4.jpg" style="width:100%;height:auto" aria-label="视频：先归档，再释放服务器空间 · Reviewed for MailVault version 2.20.0" data-mailvault-version="2.20.0" data-mailvault-version-kind="reviewed" title="Reviewed for MailVault version 2.20.0">
+          <source src="/assets/videos/guides/zh/archive-delete-keep-local-full-window-v4.mp4" type="video/mp4"></video>
+          <p class="text-sm">本演示使用虚构邮件，由现有 macOS 演示录屏剪辑而成。账户登录和部分准备工作在画面外完成，并未实时连接邮件服务商。</p>
+          <details><summary>阅读演示说明</summary>
+          <p>在虚构邮箱中，归档并删除会先保存所选邮件，再从服务器移除。服务器邮件数减少，保险库仍保留归档邮件。演示展示了这一 Premium 操作，设置过程在画面外完成。</p></details></section>
 
           <p>
             从服务器删除邮件让人觉得是永久性的 &mdash; 对多数人来说也确实如此。你在 Gmail 或 Outlook 里清空回收站之后，那些邮件就没了。服务器上不再有它们。过了保留期就没有撤销可言。于是人们在服务器上囤着并不需要的邮件，什么都不敢删，生怕哪天用得上。
           </p>
 
           <p>
-            但从服务器删除邮件是有正当理由的。你的存储满了，又不想花钱买更多。你要离开某个邮件服务商，想走之前先清理干净。公司政策要求清除服务器上的旧邮件。或者你只是想要一个干净的收件箱，又不必担心丢数据。
+            但从服务器删除邮件是有正当理由的。 你的存储满了，又不想花钱买更多。 你要离开某个邮件服务商，想走之前先清理干净。 公司允许在减少服务器存储的同时保留本地副本。保留或删除规则也可能适用于该本地副本。 或者你只是想要一个干净的收件箱，又不必担心丢数据。
           </p>
 
           <p>
@@ -215,7 +232,7 @@
             <li><strong>第 1 步：同步</strong> &mdash; 把你的 IMAP 账户连到 MailVault。应用会加载邮件头并显示邮箱内容，和任何邮件客户端一样。</li>
             <li><strong>第 2 步：归档到本地</strong> &mdash; 选中你想保住的邮件并归档。MailVault 会完整下载每封邮件 &mdash; 邮件头、正文文本、HTML 排版，以及每一个附件 &mdash; 并把它存成你磁盘上一个标准的 <code>.eml</code> 文件。</li>
             <li><strong>第 3 步：核对</strong> &mdash; 在 MailVault 里打开几封归档过的邮件，确认它们是完整的。检查附件。搜几封具体的邮件。确保你需要的东西都在本地归档里。</li>
-            <li><strong>第 4 步：从服务器删除</strong> &mdash; 既然本地副本已经核对过了，就把邮件从服务器上删掉。MailVault 使用 RFC 4315 的 <code>UID EXPUNGE</code> 精确地只移除指定的邮件 &mdash; 不存在误删其他邮件的风险。</li>
+            <li><strong>第 4 步：从服务器删除</strong> &mdash; 既然本地副本已经核对过了，就把邮件从服务器上删掉。 MailVault 使用所选账户对应的删除方式；IMAP 处理取决于服务器能力，个人 Outlook.com 则使用 Microsoft Graph。确认前请检查选择范围，并保留单独的备份。</li>
             <li><strong>第 5 步：随时访问</strong> &mdash; 归档过的邮件留在你的磁盘上，完全可搜索、可阅读。不需要联网，也不依赖服务器。</li>
           </ul>
 
@@ -229,11 +246,11 @@
             <li><strong>全部邮件头</strong> &mdash; From、To、CC、BCC、Date、Subject、Message-ID、In-Reply-To、References 以及其他每一个头字段。会话关系得以保留。</li>
             <li><strong>正文内容</strong> &mdash; 纯文本和 HTML 两个版本都在。排版、链接和内嵌图片全部保留。</li>
             <li><strong>附件</strong> &mdash; 每一个附件文件，不论类型和大小。PDF、图片、文档、表格 &mdash; 全都作为 MIME 部件嵌在 .eml 文件里。</li>
-            <li><strong>元数据</strong> &mdash; 已读/未读状态、标记和所在文件夹都编码在 Maildir 文件名里。</li>
+            <li><strong>元数据</strong> &mdash; 已读/未读状态和标记记录在 Maildir 文件名中，文件夹位置记录在文件夹路径中。JMAP 存储则使用 JSON 记录。</li>
           </ul>
 
           <p>
-            <code>.eml</code> 格式是一项开放标准（RFC 5322）。任何操作系统上的任何邮件客户端都能打开这些文件。你的归档不会被锁在 MailVault 或任何其他软件里。
+            <code>.eml</code> 格式是一项开放标准（RFC 5322）。 支持 EML 的邮件应用可以打开这些文件。 你的归档不会被锁在 MailVault 或任何其他软件里。
           </p>
 
           <h3 class="text-xl font-semibold text-slate-900 dark:text-slate-100 pt-2">常见场景</h3>
@@ -243,7 +260,7 @@
           </p>
 
           <p>
-            <strong>公司邮箱清理：</strong>IT 部门想降低服务器存储开销。把员工的旧邮件归档到本地，再从服务器上清掉。这些邮件依然可供合规审查或日后查阅。
+            <strong>公司邮箱清理：</strong>IT 部门想降低服务器存储开销。 只保留组织授权的本地副本，并将组织的保留、删除和访问规则同样应用于这些副本。MailVault 是个人桌面归档工具，不是合规或法律保全系统。
           </p>
 
           <p>
@@ -286,16 +303,20 @@
       </article>
 
     </div>
-  </main>
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>在 MailVault 中查看</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/zh/manual-backup.webp"><img src="/assets/help-media/zh/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>备份所有账户并确认完成</figcaption><video controls playsinline preload="none" poster="/assets/help-media/zh/manual-backup.jpg" aria-label="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/zh/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/manual-backup.vtt" srclang="zh-Hans" label="简体中文" default></video></figure><details class="mv-help-contents"><summary>视频文字稿</summary><p>在备份设置中开始备份所有账户。 查看进度，直到备份完成。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
-  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat 出品</p><h2 id="studio-title">认识 MailVault 背后的人。</h2><p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div>
+          <p class="mv-eyebrow">Graphic Meat 出品</p>
+          <h2 id="studio-title">认识 MailVault 背后的人。</h2>
+          <p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products">
+          <h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>阅读你的邮件。保留你的邮件。</p>
 </div>
-<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
+<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -309,6 +330,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="产品截图"><button type="button">关闭截图</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>

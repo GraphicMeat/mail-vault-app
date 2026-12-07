@@ -8,8 +8,9 @@ export function isGraphAccount(account) {
 }
 
 /**
- * Personal Microsoft domains that require Graph transport (IMAP XOAUTH2 is broken).
- * Shared source of truth — used by AccountModal, db.js auto-repair, and error handling.
+ * Personal Microsoft domains: the add-account flow's Automatic choice puts
+ * these on Graph. Only AccountModal reads it; the transport stored on the
+ * account is the answer after that.
  */
 export const PERSONAL_MS_DOMAINS = [
   'outlook.com', 'hotmail.com', 'live.com', 'msn.com',
@@ -19,14 +20,33 @@ export const PERSONAL_MS_DOMAINS = [
   'outlook.jp', 'hotmail.co.jp', 'live.jp',
 ];
 
-/**
- * Check if an email address belongs to a personal Microsoft domain.
- * These accounts must use Graph transport, not IMAP XOAUTH2.
- */
+/** Check if an email address belongs to a personal Microsoft domain. */
 export function isPersonalMicrosoftEmail(email) {
   if (!email) return false;
   const domain = email.toLowerCase().split('@')[1];
   return domain ? PERSONAL_MS_DOMAINS.includes(domain) : false;
+}
+
+/** The server fields a Microsoft account needs once it is switched to IMAP:
+ *  Microsoft 365's IMAP host, and for an Outlook.com address Outlook.com's
+ *  SMTP host (as the add flow picks). A Graph account may have none stored. */
+export function microsoftImapFields(account) {
+  const personal = isPersonalMicrosoftEmail(account?.email);
+  return {
+    imapHost: account?.imapHost || 'outlook.office365.com',
+    imapPort: account?.imapPort || 993,
+    smtpHost: personal ? 'smtp-mail.outlook.com' : (account?.smtpHost || 'smtp.office365.com'),
+    smtpPort: account?.smtpPort || 587,
+  };
+}
+
+/** What a failed XOAUTH2 sign-in tells the user: a Graph account is told to
+ *  reconnect with Microsoft, any other account to reconnect. Decided by the
+ *  account's transport, never its domain: Outlook.com can be added over IMAP. */
+export function oauthSignInFailedMessage(account) {
+  return isGraphAccount(account)
+    ? 'This Outlook account uses Graph API. Please reconnect with Microsoft in Settings to fix authentication.'
+    : 'OAuth2 authentication failed. Please reconnect your account in Settings.';
 }
 
 // ── Folder keys ───────────────────────────────────────────────────────────
@@ -66,6 +86,7 @@ export function graphFoldersToMailboxes(graphFolders) {
       noselect: false,
       children: [],
       _graphFolderId: f.id, // stash Graph folder ID for message fetching
+      _graphTotal: f.totalItemCount, // the folder's own count: one listing page is not the folder
     };
   });
 }

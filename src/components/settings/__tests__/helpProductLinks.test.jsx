@@ -2,7 +2,6 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
-import { readFileSync } from 'node:fs';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 const openInBrowser = vi.fn(() => Promise.resolve(true));
@@ -14,11 +13,12 @@ vi.mock('../../../stores/settingsStore', () => ({
 }));
 
 import { HelpSettings } from '../HelpSettings';
+import { shellSource } from '../../../../tests/unit/helpers/rustSources.js';
 
 afterEach(() => { cleanup(); openInBrowser.mockClear(); });
 
-// jsdom's import.meta.url is not a file: URL — resolve from the vitest root.
-const mainRs = readFileSync('src-tauri/src/main.rs', 'utf8');
+// The native menu lives in a sibling module of main.rs; scan the whole shell.
+const mainRs = shellSource();
 
 describe('Help & Support product links', () => {
   it('opens the live website, not the dead mailvault.app domain', () => {
@@ -38,6 +38,16 @@ describe('Help & Support product links', () => {
     expect(button.dataset.url).toBe('https://graphicmeat.com');
     fireEvent.click(button);
     expect(openInBrowser).toHaveBeenCalledWith('https://graphicmeat.com');
+  });
+
+  // Report a bug / suggest a feature sits next to the community link, same as
+  // the sidebar footer and the report dialog.
+  it('puts a Join Discord button beside Report a Bug', () => {
+    render(<HelpSettings onClose={() => {}} onReportBug={() => {}} />);
+    const button = screen.getByTestId('settings-link-discord').querySelector('button');
+    expect(button.dataset.url).toBe('https://discord.gg/3GB62ethD8');
+    fireEvent.click(button);
+    expect(openInBrowser).toHaveBeenCalledWith('https://discord.gg/3GB62ethD8');
   });
 
   // Google OAuth verification requires the privacy policy to be reachable

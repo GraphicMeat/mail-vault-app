@@ -18,7 +18,7 @@
 //! journal, old or new, never a torn one.
 use crate::handlers::common::{blocking, done, str_arg, vec_arg};
 use crate::ipc::RpcResponse;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use mailvault_core::op_journal::{self, OpEntry};
 use serde_json::Value;
 use std::sync::Arc;
@@ -56,12 +56,20 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let mailbox = req!(str_arg(&id, params, "mailbox"));
             let uids = req!(vec_arg::<u32>(&id, params, "uids"));
             let arg = params.get("arg").cloned().unwrap_or(Value::Null);
+            // `id`: the entry the caller's own run queued. Clears the uids
+            // from that entry alone, never from another run's entry that
+            // matches the same op/account/mailbox/arg.
+            let entry_id = params.get("id").and_then(Value::as_u64);
             let state = Arc::clone(state);
             done(
                 id,
                 blocking(move || -> Result<Value, String> {
                     let _lock = state.journal.lock().unwrap_or_else(|p| p.into_inner());
-                    op_journal::clear(&state.app_dir, &op, &account_id, &mailbox, &uids, &arg).map(|_| Value::Null)
+                    match entry_id {
+                        Some(entry_id) => op_journal::clear_by_id(&state.app_dir, entry_id, &uids),
+                        None => op_journal::clear(&state.app_dir, &op, &account_id, &mailbox, &uids, &arg),
+                    }
+                    .map(|_| Value::Null)
                 })
                 .await
                 .and_then(|r| r),
@@ -104,6 +112,14 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             done(
                 id,
                 blocking(move || -> Result<Value, String> {
+                    let _journal = state.journal.lock().unwrap_or_else(|p| p.into_inner());
+                    let mut bulk = state.bulk.lock().unwrap_or_else(|p| p.into_inner());
+                    bulk.allow_legacy_write(&state.app_dir)?;
+                    if operation.get("schemaVersion").is_some() {
+                        return Err("errors.bulkOwned".into());
+                    }
+                    bulk.invalidate_pending();
+                    drop(bulk);
                     op_journal::pending_operation_save(&state.app_dir, &operation).map(|_| Value::Null)
                 })
                 .await
@@ -114,7 +130,14 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let state = Arc::clone(state);
             done(
                 id,
-                blocking(move || -> Result<Value, String> { op_journal::pending_operation_clear(&state.app_dir).map(|_| Value::Null) })
+                blocking(move || -> Result<Value, String> {
+                    let _journal = state.journal.lock().unwrap_or_else(|p| p.into_inner());
+                    let mut bulk = state.bulk.lock().unwrap_or_else(|p| p.into_inner());
+                    bulk.allow_legacy_write(&state.app_dir)?;
+                    bulk.invalidate_pending();
+                    drop(bulk);
+                    op_journal::pending_operation_clear(&state.app_dir).map(|_| Value::Null)
+                })
                     .await
                     .and_then(|r| r),
             )
@@ -260,8 +283,114 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bulk_legacy_save_cannot_supply_native_versioned_authority() {
+        for previous in [
+            None,
+            Some(
+                json!({"id":"legacy","type":"delete","totalUids":[7],"completedUids":[],"status":"deleting"}),
+            ),
+        ] {
+            let (_dir, state) = st();
+            if let Some(previous) = &previous {
+                assert!(call(
+                    &state,
+                    "save_pending_operation",
+                    json!({"operation":previous})
+                )
+                .await
+                .error
+                .is_none());
+            }
+            let before = mailvault_core::app_db::with(&state.app_dir, |connection| {
+                Ok(mailvault_core::app_db::db::meta_get(
+                    connection,
+                    mailvault_core::app_db::ops::PENDING_OPERATION_KEY,
+                ))
+            })
+            .unwrap();
+            for version in [json!(1), json!(99), Value::Null, json!("malformed")] {
+                let incoming = json!({"schemaVersion":version,"id":"supplied","type":"delete","intent":{},"worker":{},"totalUids":[],"completedUids":[],"status":"starting"});
+                let reply = call(
+                    &state,
+                    "save_pending_operation",
+                    json!({"operation":incoming}),
+                )
+                .await;
+                assert_eq!(
+                    reply.error.map(|error| error.message),
+                    Some("errors.bulkOwned".into()),
+                    "a legacy writer cannot create native authority"
+                );
+                let after = mailvault_core::app_db::with(&state.app_dir, |connection| {
+                    Ok(mailvault_core::app_db::db::meta_get(
+                        connection,
+                        mailvault_core::app_db::ops::PENDING_OPERATION_KEY,
+                    ))
+                })
+                .unwrap();
+                assert_eq!(after, before, "previous bytes must remain exact");
+            }
+        }
+    }
+    #[tokio::test]
+    async fn bulk_resume_refuses_unversioned_native_looking_hints() {
+        let (_dir, state) = st();
+        let scope = serde_json::from_value(json!({"keys":[]})).unwrap();
+        let intent = mailvault_core::bulk::FrozenIntent::freeze(
+            mailvault_core::bulk::Action::Delete,
+            scope,
+            &[],
+            &[],
+        );
+        let work = mailvault_core::bulk_worker::Workflow::new(intent.clone());
+        let legacy = json!({"id":"legacy-hints","type":"delete","totalUids":[],"completedUids":[],"status":"starting","intent":intent,"worker":work});
+        assert!(call(
+            &state,
+            "save_pending_operation",
+            json!({"operation":legacy})
+        )
+        .await
+        .error
+        .is_none());
+        let reply = crate::test_support::handle_request_for_test(
+            &state,
+            "bulk.resume",
+            json!({"operationId":"legacy-hints","attemptId":"attempt"}),
+        )
+        .await;
+        assert_eq!(reply.error.unwrap().message, "errors.bulkIdentityUncertain");
+        assert!(state.bulk.lock().unwrap().active_id().is_none());
+        assert_eq!(
+            op_journal::pending_operation_read(&state.app_dir).unwrap(),
+            Some(legacy)
+        );
+    }
+    #[tokio::test]
     async fn another_domains_method_is_not_routed_here() {
         let (_t, s) = st();
         assert!(route(&s, "sync.now", &json!({}), json!(1)).await.is_none());
+    }
+
+    /// Two entries of one op/account/mailbox/arg can both owe a uid (two
+    /// bulk runs over overlapping selections). Clearing by `id` settles only
+    /// the entry the caller's run queued; the arg-matching clear would strip
+    /// the other run's claim on the uid as well.
+    #[tokio::test]
+    async fn op_journal_clear_with_an_id_clears_only_that_entry() {
+        let (_t, s) = st();
+        let flag = |uids: &[u32]| json!({"id": 0, "op": "flag", "accountId": "a", "mailbox": "INBOX", "uids": uids, "arg": {"flags": ["\\Seen"], "action": "add"}, "at": 0});
+        let a = call(&s, "op_journal_queue", json!({"entry": flag(&[5, 6])})).await.result.unwrap().as_u64().unwrap();
+        let b = call(&s, "op_journal_queue", json!({"entry": flag(&[5])})).await.result.unwrap().as_u64().unwrap();
+        assert_ne!(a, b);
+        let resp = call(&s, "op_journal_clear", json!({
+            "id": a, "op": "flag", "accountId": "a", "mailbox": "INBOX", "uids": [5],
+            "arg": {"flags": ["\\Seen"], "action": "add"}
+        }))
+        .await;
+        assert!(resp.error.is_none(), "{:?}", resp.error.map(|e| e.message));
+        let entries = op_journal::read(&s.app_dir);
+        let uids_of = |id: u64| entries.iter().find(|e| e.id == id).map(|e| e.uids.clone());
+        assert_eq!(uids_of(a), Some(vec![6]), "entry A lost uid 5: {entries:?}");
+        assert_eq!(uids_of(b), Some(vec![5]), "entry B keeps its claim on uid 5: {entries:?}");
     }
 }

@@ -47,10 +47,8 @@ const DAEMON_COMMANDS = {
   // maildir_list (daemon {uids, count} vs Tauri MaildirEmailSummary[]),
   // maildir_read/read_light/read_light_batch (different response shapes).
 
-  // Cache — ALL cache operations fall through to Tauri, which forwards them
-  // to the daemon. The header cache is `custody.db`'s `header_cache` table
-  // (it used to be per-UID JSON files plus `_meta.json`), and the daemon owns
-  // that store, so there is no second format to reconcile.
+  // Cache — daemon-owned below. The header cache is `custody.db`'s
+  // `header_cache` table (it used to be per-UID JSON files plus `_meta.json`).
 
   // Local index, Graph ID map — fall through to Tauri
   // (format compatibility not yet verified)
@@ -90,9 +88,6 @@ const DAEMON_COMMANDS = {
   'classification_override': 'classification.override',
   'classification_status': 'classification.status',
 
-  // Learning
-  'learning_load': 'learning.load',
-  'learning_save': 'learning.save',
 };
 
 // ── Arg mapping ─────────────────────────────────────────────────────────────
@@ -118,6 +113,7 @@ function mapArgs(command, args) {
 // shapes the deleted Tauri commands used, not the old daemon-only format that
 // test guards against.
 export const DAEMON_OWNED = new Set([
+  'drafts.save', 'drafts.list', 'drafts.discard',
   'vault_search', 'vault_rows', 'search_index_configure', 'search_index_status', 'search_index_rebuild', 'search_index_destroy',
   // Task 5: the daemon owns the search-run and cancellation lifecycle.
   'mail_search_start', 'mail_search_cancel',
@@ -132,12 +128,22 @@ export const DAEMON_OWNED = new Set([
   'vault_gap_count', 'vault_gap_save',
   'cache_attachment', 'cached_attachment_path', 'prefetch_attachments', 'export_attachments',
   // Task 2.7: header caches, mailbox cache, Outlook uid ledger, op journal, pending operation.
-  'save_email_cache', 'load_email_cache', 'load_email_cache_partial', 'load_email_cache_meta',
+  // Sent thread merge needs the cache window; Tauri has no native command for it.
+  'save_email_cache', 'load_email_cache', 'load_email_cache_partial', 'load_email_cache_window', 'load_email_cache_meta',
   'load_email_cache_by_uids', 'list_cached_uids', 'header_cache_month_histogram', 'clear_email_cache',
   'save_mailbox_cache', 'load_mailbox_cache', 'delete_mailbox_cache',
   'graph_allocate_uids', 'load_graph_id_map',
   'op_journal_queue', 'op_journal_clear', 'op_journal_read',
   'read_pending_operation', 'save_pending_operation', 'clear_pending_operation',
+  // The daemon's durable delete queue: journal first, send and retry in the
+  // daemon, answered by `delete-queue-landed` / `delete-queue-changed`;
+  // `run` is its replay pass, also run by the daemon on its own timers.
+  'delete_queue.submit', 'delete_queue.list', 'delete_queue.cancel', 'delete_queue.run',
+  // The undo of a delete: the daemon finds each Trash copy, moves it back,
+  // re-keys the header cache and the vault, and drops the bin copy.
+  'messages.restore',
+  // User bulk mail work; native kickoff intercepts mirror authorization.
+  'bulk.start', 'bulk.resume', 'bulk.status', 'bulk.cancel', 'bulk.discard',
   // Task 2.8: the six simple vault writers.
   'maildir_store', 'maildir_delete', 'maildir_set_flags', 'maildir_clear_cache',
   'maildir_migrate_json_to_eml', 'maildir_migrate_email_dirs',
@@ -165,6 +171,16 @@ export const DAEMON_OWNED = new Set([
   // Send-as aliases: what the provider lists (Gmail over OAuth) and what the
   // mail of the account proves, both found by the daemon.
   'aliases.discover',
+  // Each account's alias list, kept by the daemon in the settings document
+  // (handlers/alias_store.rs; was services/aliasDiscovery.js).
+  'aliases.list', 'aliases.add', 'aliases.remove', 'aliases.dismiss', 'aliases.refresh',
+  // Learned classification rules: the daemon records corrections, learns,
+  // stores, exports and imports them (handlers/learning.rs).
+  'learning.record_correction', 'learning.rules', 'learning.stats', 'learning.save_rule',
+  'learning.delete_rule', 'learning.export', 'learning.import',
+  // Every address seen in mail, ranked for the compose pickers, and its names
+  // for the privacy dictionary (was src/utils/contactsIndex.js).
+  'people.contacts.top', 'people.contacts.search', 'people.contacts.names',
   // Track H: the app saved a new download mode or window; the daemon's
   // eviction (and, with Premium, Hoarder) worker re-derives its work now.
   'storage.fetch_mode_changed',
@@ -186,6 +202,15 @@ export const DAEMON_OWNED = new Set([
   // "Import and restore to the server" starts a daemon job (import_mbox,
   // mode "server"); these hold, resume, end, forget and list it.
   'mbox_upload_pause', 'mbox_upload_resume', 'mbox_upload_cancel', 'mbox_upload_discard', 'mbox_upload_status',
+  // Move folder: the plan from the cached lists, then the daemon job and
+  // its controls (progress is `folder-move-progress`).
+  'folder_move.plan', 'folder_move.start', 'folder_move.pause', 'folder_move.resume', 'folder_move.cancel',
+  'folder_move.discard', 'folder_move.status',
+  // Settings > Storage > Message format: the vault's format (kept in its
+  // marker), the conversion job and its controls, the old files a conversion
+  // set aside, and the blob sweep.
+  'storage_format_get', 'storage_format_convert', 'storage_format_pause', 'storage_format_resume',
+  'storage_format_cancel', 'storage_format_retired', 'storage_format_purge_retired', 'storage_reclaim_space',
   // "Import as a separate folder" makes a vault-only folder: the sidebar lists
   // an account's (by display name) and deletes one into the deleted bin.
   'list_local_folders', 'delete_local_folder',
@@ -218,6 +243,11 @@ export const DAEMON_OWNED = new Set([
   // task, so this is the only fit, under their existing flat names.
   // Credentials still travel in the payload (`account`), unchanged.
   'imap_set_flags', 'imap_delete_email', 'imap_ensure_sent_mailbox', 'imap_create_mailbox',
+  // The batched flag write (one SELECT and UID STORE per folder): every bulk
+  // mark read, unread and star, and their journal replay. Daemon-only, so
+  // left out of this set it fell through to Tauri, which answered "Command
+  // not found", and no bulk flag change ever reached the server.
+  'imap_set_flags_batch',
   'imap_rename_mailbox', 'imap_delete_mailbox', 'imap_find_message_id', 'imap_disconnect',
   'imap_move_emails', 'imap_test_connection',
   // Task 5.5: SMTP (test connection, build MIME for local archive, build
@@ -231,6 +261,12 @@ export const DAEMON_OWNED = new Set([
   // ComposeModal.jsx's listener unchanged, since daemon_channel.rs already
   // re-emits any named daemon event to the frontend.
   'smtp_test_connection', 'smtp_build_mime', 'smtp_build_draft_mime', 'smtp_send_email',
+  // Compose's send: the daemon stages the local copy, sends it, marks it
+  // sent, records the reminder, cancels an edited scheduled row and drops
+  // the copy once the server holds its own (`handlers/compose.rs`). Dotted,
+  // no Tauri twin; `api.stageOutgoing`/`api.sendStaged` are the callers.
+  'compose.stage', 'compose.send', 'compose.receipts.remove_account',
+  'compose.reply_context', 'compose.check',
   // Task 5.6: Graph (list/get/cache messages, read/flag/delete, move, folder
   // management). Their Tauri twins are deleted in this same task — flat
   // names, no rename layer, no Tauri fallback, same reasoning as 5.4a/5.4b/
@@ -240,6 +276,9 @@ export const DAEMON_OWNED = new Set([
   // `graph_allocate_uids` above (Task 2.7) is unrelated and already here.
   'graph_list_folders', 'graph_list_messages', 'graph_get_message', 'graph_cache_mime',
   'graph_set_read', 'graph_set_flagged', 'graph_delete_message', 'graph_move_emails',
+  // The batched delete (per-message results, bin copy each): daemon-only,
+  // so it must be here or it falls through to Tauri ("Command not found").
+  'graph_delete_messages',
   'graph_create_folder', 'graph_rename_folder', 'graph_move_folder', 'graph_delete_folder',
   // Task 5.7: OAuth2 (auth URL, code exchange, token refresh). Their Tauri
   // twins are deleted in this same task — flat names, no rename layer, no
@@ -255,6 +294,11 @@ export const DAEMON_OWNED = new Set([
   // Which Google apps a new sign-in can use (whether MailVault's own is in
   // this build, and the default).
   'oauth2_google_clients',
+  // Is an address a personal Microsoft account under its own domain.
+  'oauth2_microsoft_personal',
+  // Native account workflows and credential completion own persistence.
+  'accounts.list', 'accounts.get', 'accounts.save', 'accounts.add', 'accounts.update', 'accounts.put', 'accounts.remove_local', 'accounts.reorder', 'accounts.replace_all',
+  'credentials.get', 'credentials.save', 'credentials.update', 'credentials.delete',
   // Task 5.8: DNS (autodiscover email server settings, post-server-change
   // health probe). Tauri twins deleted in this same task — flat names, no
   // rename layer, no Tauri fallback, same reasoning as every other Phase 5
@@ -268,6 +312,55 @@ export const DAEMON_OWNED = new Set([
   // keyed by accountId), replacing the app's old single global
   // `BackupCancelToken` — Tauri twin deleted in this same task.
   'backup_cancel',
+  // The Blitz renderer module (src/features/blitz): the daemon's render worker
+  // opens, tiles, hit-tests and closes documents. Dotted names, no Tauri twin;
+  // the module is the only caller.
+  'render.open', 'render.tile', 'render.hit', 'render.close', 'render.fonts',
+  'render.textRuns', 'render.serialize', 'render.fold', 'render.image', 'render.inspect',
+  // "Is the server copy gone?": the daemon reads the custody entry, sweeps
+  // every folder for the Message-ID and stamps the answer.
+  'custody.probe_server_copy',
+  // The sender shield's verdict and the one-time code in a mail, decided by
+  // the daemon from the header fields and text the app hands over.
+  'message.verify_sender', 'message.code',
+  // Billing's code sign-in watch: the daemon looks for the mailed code.
+  'message.signin_watch.start', 'message.signin_watch.stop', 'message.signin_watch.status', 'message.signin_watch.claim',
+  // Phase 1 step 0a: the daemon owns frontend-settings.json (atomic writes,
+  // a version, backups) and emits `settings-changed {keys, version}`.
+  // safeStorage.js is the caller; it keeps the shell's two settings commands
+  // as the fallback for a daemon without these.
+  'settings.get', 'settings.patch', 'settings.replace',
+  'backup.schedule.get', 'backup.schedule.set', 'backup.run_now', 'backup.cancel', 'backup.stop', 'backup.schedule.status', 'backup.context',
+  // Phase 1 row 5: what an account's download mode keeps, its daily limits
+  // and the banner's warning, and which server mailbox a vault directory
+  // holds (handlers/policy.rs).
+  'policy.accounts', 'policy.vault_mailboxes',
+  // Phase 1 row 9: the daemon decides whether a new-mail banner is shown
+  // (src-core/src/notify_policy.rs, over the settings document); notify() in
+  // stores/focusStore.js only renders the answer.
+  'notify.decide',
+  // In-app lifecycle messages (src-core/src/lifecycle_mail.rs): what is due, and
+  // what was read or dismissed. stores/lifecycleStore.js is the caller.
+  'lifecycle.sync', 'lifecycle.mark_seen', 'lifecycle.dismiss',
+  // Phase 1 row 23: the daemon builds the Insights model from its own
+  // snapshot and answers every chart and drill-down (was the web worker and
+  // src/utils/insights/model.js). Progress: `insights-build-progress`.
+  'insights.build', 'insights.status', 'insights.aggregate', 'insights.messages', 'insights.release',
+  // Phase 1 row 10: tracking pixels, link safety and the row alerts, decided
+  // by the daemon (src-core/src/body_scan). services/bodyScan.js and
+  // services/rowVerdicts.js are the callers.
+  'body.scan', 'body.verdicts', 'body.classify_links', 'body.info',
+  // Phase 1 row 6: the daemon runs the auto-cleanup rules (daily and on
+  // Run All Now) through the abd engine; services/cleanupApi.js is the caller.
+  'cleanup.status', 'cleanup.run_now', 'cleanup.preview', 'cleanup.rules.get',
+  // Native mailbox observation and closed-folder counts.
+  'sync.probe', 'folders.status',
+  // The folder list of an account: the daemon decides cache or server
+  // (activateAccount's loadMailboxes is the caller).
+  'mailboxes.load',
+  'sync.refresh', 'sync.refresh_status', 'sync.context', 'counts.unread',
+  // Wave 4 S5: native download-ahead focus. Inert until the S7 cutover calls it.
+  'pipeline.focus', 'pipeline.status',
 ]);
 
 async function sendToDaemon(command, args) {

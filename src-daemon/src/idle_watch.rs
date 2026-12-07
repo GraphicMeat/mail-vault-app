@@ -14,9 +14,10 @@
 use crate::imap::async_imap::extensions::idle::IdleResponse;
 use crate::imap::{self, ImapPool};
 use crate::netgate::NetGate;
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use crate::sync_engine::{SyncAccount, SyncEngine};
 use serde::Serialize;
+use mailvault_core::backoff::RetryPolicy;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -37,6 +38,11 @@ pub struct WatchStatus {
     pub last_error: Option<String>,
     /// Why this watcher stopped for good. `None` = it is still running.
     pub reason: Option<String>,
+    /// A JMAP push watcher's state (`jmap_push`): "stream" (listening),
+    /// "backoff" (waiting to connect again) or "polling" (syncing on a
+    /// timer). `None` for an IDLE watcher, and left out of its JSON.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 struct Watcher {
@@ -81,6 +87,34 @@ pub struct IdleWatchers {
     /// owns these watchers. Absent in a test that never wires it — arrivals
     /// then keep their headers only.
     daemon: std::sync::OnceLock<Weak<DaemonState>>,
+    /// Every interval a JMAP push watcher waits on, read when one is spawned.
+    /// `PushTiming::PRODUCTION`; tests shrink it (`set_push_timing`).
+    push_timing: Mutex<crate::jmap_push::PushTiming>,
+}
+
+#[cfg(test)]
+struct UnwatchGate {
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+    done: std::sync::mpsc::Sender<()>,
+}
+
+#[cfg(test)]
+fn unwatch_gates() -> &'static Mutex<HashMap<String, UnwatchGate>> {
+    static GATES: std::sync::OnceLock<Mutex<HashMap<String, UnwatchGate>>> = std::sync::OnceLock::new();
+    GATES.get_or_init(Default::default)
+}
+
+#[cfg(test)]
+pub(crate) fn arm_unwatch_for_test(account_id: &str) -> (
+    std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>,
+) {
+    let (entered, entered_rx) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let (done, done_rx) = std::sync::mpsc::channel();
+    unwatch_gates().lock().unwrap_or_else(|error| error.into_inner())
+        .insert(account_id.to_owned(), UnwatchGate { entered, release: release_rx, done });
+    (entered_rx, release, done_rx)
 }
 
 impl IdleWatchers {
@@ -98,6 +132,7 @@ impl IdleWatchers {
             backoff_base,
             auto_tag_notify: std::sync::OnceLock::new(),
             daemon: std::sync::OnceLock::new(),
+            push_timing: Mutex::new(crate::jmap_push::PushTiming::PRODUCTION),
         })
     }
 
@@ -105,8 +140,14 @@ impl IdleWatchers {
         let _ = self.daemon.set(Arc::downgrade(state));
     }
 
+    /// The intervals JMAP push watchers spawned from now on wait on.
+    #[cfg(test)]
+    pub(crate) fn set_push_timing(&self, timing: crate::jmap_push::PushTiming) {
+        *self.push_timing.lock().unwrap_or_else(|p| p.into_inner()) = timing;
+    }
+
     /// Share Auto Tags' wake signal so an IDLE arrival sweeps auto-tag rules
-    /// too, exactly like a manual `sync.now` does (`handlers::handle_sync_now`).
+    /// too, exactly like a manual `sync.now` does (`handlers::sync::handle_sync_now`).
     pub fn set_auto_tag_notify(&self, notify: Arc<tokio::sync::Notify>) {
         let _ = self.auto_tag_notify.set(notify);
     }
@@ -114,6 +155,10 @@ impl IdleWatchers {
     /// Register an account. Re-registering the same config is a no-op — the app
     /// re-sends its account list on every reconnect, and respawning a watcher
     /// per tick would reconnect to the server forever.
+    ///
+    /// A JMAP account (`uses_jmap`) gets an EventSource push watcher
+    /// (`jmap_push::run`) instead of IDLE, under the same rules: one per
+    /// account, replaced on a config change, handed fresh credentials.
     pub async fn watch(self: &Arc<Self>, account: SyncAccount, idle_timeout: Duration) {
         let fingerprint = fingerprint_of(&account);
         let mut tasks = self.tasks.lock().await;
@@ -158,18 +203,53 @@ impl IdleWatchers {
             wakeups: 0,
             last_error: None,
             reason: None,
+            mode: None,
         }));
         let account_id = account.id.clone();
+        let jmap = account.imap_config.uses_jmap();
         let account = Arc::new(Mutex::new(account));
-        let me = Arc::clone(self);
         let task_state = Arc::clone(&state);
         let task_account = Arc::clone(&account);
-        let handle = tokio::spawn(async move { me.run(task_account, idle_timeout, task_state).await });
+        let handle = if jmap {
+            self.spawn_push(task_account, task_state)
+        } else {
+            let me = Arc::clone(self);
+            tokio::spawn(async move { me.run(task_account, idle_timeout, task_state).await })
+        };
         tasks.insert(account_id, Watcher { handle, fingerprint, account, state });
     }
 
+    /// A JMAP account's watcher: EventSource push (`jmap_push::run`) in this
+    /// same task map, so `unwatch`, `status` and `shutdown` treat it like an
+    /// IDLE watcher. Without the daemon state (a test that never wired it)
+    /// it ends at once with a `reason`, so `watch` does not respawn it.
+    fn spawn_push(&self, slot: Arc<Mutex<SyncAccount>>, status: Arc<Mutex<WatchStatus>>) -> tokio::task::JoinHandle<()> {
+        let timing = *self.push_timing.lock().unwrap_or_else(|p| p.into_inner());
+        match self.daemon.get().and_then(Weak::upgrade) {
+            Some(daemon) => tokio::spawn(crate::jmap_push::run(daemon, slot, status, timing)),
+            None => {
+                status.lock().unwrap().reason = Some("no daemon state for JMAP push".to_string());
+                tokio::spawn(async {})
+            }
+        }
+    }
+
     pub async fn unwatch(&self, account_id: &str) {
-        if let Some(w) = self.tasks.lock().await.remove(account_id) {
+        let mut tasks = self.tasks.lock().await;
+        #[cfg(test)]
+        let gate = unwatch_gates().lock().unwrap_or_else(|error| error.into_inner())
+            .remove(account_id);
+        #[cfg(test)]
+        if let Some(gate) = gate {
+            let _ = gate.entered.send(());
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = gate.release.recv();
+                let _ = gate.done.send(());
+            }).await;
+        }
+        let watcher = tasks.remove(account_id);
+        drop(tasks);
+        if let Some(w) = watcher {
             w.handle.abort();
             info!("[idle] stopped watching {}", account_id);
         }
@@ -195,7 +275,9 @@ impl IdleWatchers {
         idle_timeout: Duration,
         state: Arc<Mutex<WatchStatus>>,
     ) {
-        let mut backoff = self.backoff_base;
+        let policy = RetryPolicy::new(self.backoff_base, BACKOFF_CAP, None);
+        // Failures in a row since the last healthy round.
+        let mut failures = 0u32;
 
         loop {
             if !self.net.is_online() {
@@ -204,7 +286,8 @@ impl IdleWatchers {
             }
 
             // Read at every connect: the credentials may have been refreshed
-            // since the last one (`watch`).
+            // since the last one (`watch`, or the daemon's own token source).
+            self.renew_token(&slot).await;
             let account = slot.lock().unwrap().clone();
             let config = &account.imap_config;
 
@@ -215,7 +298,7 @@ impl IdleWatchers {
                 Err(e) => {
                     warn!("[idle] {}: connect failed: {}", account.email, e);
                     note_error(&state, e);
-                    wait_backoff(&mut backoff).await;
+                    wait_backoff(&policy, &mut failures).await;
                     continue;
                 }
             };
@@ -237,7 +320,7 @@ impl IdleWatchers {
             if let Err(e) = imap::select_mailbox(&mut session, "INBOX").await {
                 warn!("[idle] {}: SELECT INBOX failed: {}", account.email, e);
                 note_error(&state, e);
-                wait_backoff(&mut backoff).await;
+                wait_backoff(&policy, &mut failures).await;
                 continue;
             }
 
@@ -296,11 +379,11 @@ impl IdleWatchers {
                 // to reconnect and must keep the backoff it had, or a server
                 // that fails one round in every two is dialled at full speed
                 // for ever.
-                backoff = self.backoff_base;
+                failures = 0;
             }
 
             state.lock().unwrap().idling = false;
-            wait_backoff(&mut backoff).await;
+            wait_backoff(&policy, &mut failures).await;
         }
     }
 
@@ -308,12 +391,68 @@ impl IdleWatchers {
     /// something, so the app hears about it even when the sync counts nothing
     /// (an expunge is pruned by the reconcile, not counted). A catch-up after
     /// a connect or a timeout stays silent unless it found mail or flags.
+    /// An OAuth2 account's token from the daemon's token source
+    /// (`oauth_tokens`), refreshed when it is about to expire: the watcher
+    /// lives for days and its token for an hour. Quiet: a background watcher
+    /// never raises the keychain prompt. A failure keeps what the slot has.
+    async fn renew_token(&self, slot: &Mutex<SyncAccount>) {
+        let (account_id, oauth) = {
+            let account = slot.lock().unwrap();
+            (account.id.clone(), account.imap_config.is_oauth2())
+        };
+        let Some(daemon) = self.daemon.get().and_then(Weak::upgrade).filter(|_| oauth) else { return };
+        let token = match crate::oauth_tokens::access_token(&daemon, &account_id, crate::oauth_tokens::Read::Quiet).await {
+            Ok(Some(token)) => token,
+            Ok(None) => return,
+            Err(e) => match e.fallback {
+                Some(token) => token,
+                None => return,
+            },
+        };
+        slot.lock().unwrap().imap_config.access_token = Some(token);
+    }
+
     async fn sync_inbox(&self, slot: &Mutex<SyncAccount>, woken: bool) {
+        let daemon = self.daemon.get().and_then(Weak::upgrade);
+        let arrival_stamp = daemon.as_ref().and_then(|state| {
+            let id = slot.lock().unwrap().id.clone();
+            state.account_lifecycle.capture(&id).ok()
+        });
+        self.renew_token(slot).await;
         let account = slot.lock().unwrap().clone();
-        // `announcing`: new headers are published the moment they are cached,
-        // before the flag step and the reconcile, which on a large mailbox
-        // took most of a minute.
-        let result = self.engine.sync_account_announcing(&account, "INBOX").await;
+        // Bind the cache write and both publications to the stamp captured
+        // before token/provider waits. A missing daemon means the standalone
+        // engine test path; a dead daemon or invalid original never falls
+        // back to an unqualified change record.
+        let evidence = match (daemon.as_ref(), arrival_stamp.as_ref()) {
+            (Some(state), Some(stamp)) => {
+                let Some(origin) = crate::sync_observation::current_imap_origin(state, stamp,
+                    &mailvault_core::bulk_worker::origin_hash(&account.imap_config)).await
+                else { return };
+                Some(state.sync_observation.issue_ticket(&origin, "INBOX"))
+            }
+            (Some(_), None) => return,
+            (None, _) if self.daemon.get().is_some() => return,
+            (None, _) => None,
+        };
+        // The finite sync round owns its operation permit. The socket remains
+        // unadmitted while it waits in IDLE, and an account close can abort
+        // that wait without holding a lifetime owner.
+        let _operation = match (daemon.as_ref(), arrival_stamp.as_ref()) {
+            (Some(state), Some(stamp)) => match state.account_lifecycle.try_operation(
+                std::slice::from_ref(stamp)) {
+                Ok(permit) => Some(permit),
+                Err(_) => return,
+            },
+            _ => None,
+        };
+        // Early arrival publication uses that same evidence; the later flag
+        // and repaint record cannot recapture a replacement source.
+        let result = match (arrival_stamp.as_ref(), evidence.as_ref()) {
+            (Some(stamp), Some(evidence)) => self.engine.sync_account_announcing_with_original(
+                &account, "INBOX", stamp.clone(), evidence).await,
+            _ => self.engine.sync_account_announcing(&account, "INBOX").await,
+        };
         if !result.success {
             // Re-idle anyway: the 5-minute timer covers a sync that failed,
             // and dropping the watch would cost this account every later
@@ -325,24 +464,62 @@ impl IdleWatchers {
         // far-behind cache writes a whole page of old headers, and the app
         // turns this number straight into a "N new emails" banner.
         let unannounced = if result.announced { 0 } else { result.arrivals };
-        if woken || unannounced > 0 || result.updated_flags > 0 {
+        let publish = woken || unannounced > 0 || result.updated_flags > 0;
+        if let (Some(state), Some(evidence)) = (daemon.as_ref(), evidence.as_ref()) {
+            let expected = mailvault_core::bulk_worker::origin_hash(&account.imap_config);
+            let mut ticket = crate::sync_observation::complete_ticket_in_mailbox(
+                state, evidence, &result.mailbox).await
+                .map(|source| (evidence.clone(), source));
+            if ticket.is_none() {
+                // Another observation of this mailbox landed while the round was
+                // at the provider. Its own delta filters these already-cached
+                // UIDs out, so only this round can still announce them: take a
+                // fresh ticket while the account is still the original one.
+                let Some(stamp) = arrival_stamp.as_ref() else { return };
+                let Some(origin) = crate::sync_observation::current_imap_origin(
+                    state, stamp, &expected).await else { return };
+                let fresh = state.sync_observation.issue_ticket(&origin, "INBOX");
+                ticket = crate::sync_observation::complete_ticket_in_mailbox(
+                    state, &fresh, &result.mailbox).await.map(|source| (fresh, source));
+            }
+            if let (true, Some((evidence, source))) = (publish, ticket) {
+                let arrivals = if result.announced { Vec::new() }
+                    else { result.arrival_uids.clone() };
+                let published = crate::sync_observation::retry_busy(|| {
+                    crate::sync_observation::publish_sources(state, &evidence,
+                        vec![(source.clone(), arrivals.clone(), result.updated_flags)])
+                }).await;
+                if let Err(error) = published {
+                    warn!("[idle] {}: source publication refused: {}", account.id, error);
+                    // A refusal that is not about the source (still busy, or a
+                    // newer observation moved the generation) leaves the
+                    // arrivals real: keep their bodies while the account is
+                    // still the original one.
+                    let Some(stamp) = arrival_stamp.as_ref() else { return };
+                    if crate::sync_observation::current_imap_origin(state, stamp, &expected)
+                        .await.is_none() { return; }
+                }
+            }
+        } else if publish {
             self.engine.note_change(&account.id, "INBOX", unannounced, result.updated_flags);
         }
         if result.arrivals == 0 {
             return;
         }
         // Same signal Auto Tags' worker wakes on for a manual sync
-        // (`handlers::handle_sync_now`) — an IDLE arrival must not need a
+        // (`handlers::sync::handle_sync_now`) — an IDLE arrival must not need a
         // second, separate trigger to be swept.
         if let Some(notify) = self.auto_tag_notify.get() {
             notify.notify_one();
         }
         // Its own task: the IDLE is re-issued now, not after the downloads,
         // so a message that lands meanwhile still raises its EXISTS.
-        if let Some(state) = self.daemon.get().and_then(Weak::upgrade) {
+        if let Some(state) = daemon {
             let uids = result.arrival_uids;
+            let Some(stamp) = arrival_stamp else { return };
             tokio::spawn(async move {
-                crate::handlers::imap::cache_arrivals(&state, &account, "INBOX", &uids).await;
+                crate::handlers::imap::cache_arrivals(&state, stamp, &account, "INBOX", &uids).await;
+                #[cfg(test)] p2_arrival_child_done(&state.app_dir);
             });
         }
     }
@@ -358,6 +535,15 @@ impl IdleWatchers {
     }
 }
 
+#[cfg(test)]
+static P2_ARRIVAL_DONE_GATES: crate::test_gates::Gates<std::path::PathBuf, std::sync::mpsc::Sender<()>> = crate::test_gates::Gates::new();
+#[cfg(test)]
+fn p2_arrival_child_done(path: &std::path::Path) {
+    if let Some(done) = P2_ARRIVAL_DONE_GATES.take(path) {
+        let _ = done.send(());
+    }
+}
+
 fn note_error(state: &Arc<Mutex<WatchStatus>>, error: String) {
     let mut s = state.lock().unwrap();
     s.idling = false;
@@ -365,9 +551,9 @@ fn note_error(state: &Arc<Mutex<WatchStatus>>, error: String) {
 }
 
 /// Wait out this failure, then double the wait for the next one.
-async fn wait_backoff(backoff: &mut Duration) {
-    tokio::time::sleep(*backoff).await;
-    *backoff = (*backoff * 2).min(BACKOFF_CAP);
+async fn wait_backoff(policy: &RetryPolicy, failures: &mut u32) {
+    *failures = failures.saturating_add(1);
+    tokio::time::sleep(policy.next_delay(*failures)).await;
 }
 
 #[cfg(test)]
@@ -392,14 +578,17 @@ mod tests {
     }
 
     fn engine_for(dir: &Path) -> SyncEngine {
+        let lifecycle = crate::account_lifecycle::AccountLifecycle::default();
+        lifecycle.seed(&mailvault_core::accounts_doc::Listing { accounts: vec![serde_json::json!({"id":"acc1"})], version: 0, recovered: None });
         let engine = SyncEngine::new(
             Arc::new(imap::ImapPool::new()),
             dir.to_path_buf(),
             dir.to_path_buf(),
-            ContactsState::new(dir.to_path_buf()),
+            ContactsState::new(dir.to_path_buf(), lifecycle.clone()),
             gate(true),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
             Arc::new(std::sync::RwLock::new(())),
+            lifecycle,
         );
         // The header cache is `custody.db`: without one attached every cache
         // write fails, which is what production does too.
@@ -776,6 +965,18 @@ mod tests {
         wait_until(|| server.count_commands("IDLE") >= 1, 5_000, "the first IDLE").await;
         let before = server.connection_count();
 
+        let mut token_only = account.clone();
+        token_only.imap_config.access_token = Some("synthetic-token-only".into());
+        assert_eq!(fingerprint_of(&account), fingerprint_of(&token_only),
+            "a token refresh is not a new watcher source");
+        assert!(!same_credentials(&account, &token_only));
+        watchers.watch(token_only, Duration::from_secs(29 * 60)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(server.connection_count(), before,
+            "a token-only update must retain the healthy IDLE connection");
+        watchers.watch(account.clone(), Duration::from_secs(29 * 60)).await;
+        assert_eq!(server.connection_count(), before);
+
         let mut rotated = account.clone();
         rotated.imap_config.password = Some("rotated".to_string());
         watchers.watch(rotated, Duration::from_secs(29 * 60)).await;
@@ -875,8 +1076,13 @@ mod tests {
     async fn an_arrival_body_is_stored_as_a_cache_copy_and_indexed() {
         use mailvault_core::search_index::query::SearchRequest;
         let dir = scratch_dir("idle_body");
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
         let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+        std::fs::write(dir.join("accounts.json"), serde_json::json!([{
+            "id":"acc1", "email":"user@example.com", "imapHost":server.host(),
+            "imapPort":server.port(),
+        }]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
         let account = account_for(&server);
         state.sync_engine.sync_account(&account, "INBOX").await;
         crate::search_index::start(Arc::clone(&state.search_index));
@@ -910,5 +1116,84 @@ mod tests {
 
         state.idle.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn p2_waiting_idle_is_revocable_but_arrival_child_finishes_after_watcher_abort() {
+        let dir = scratch_dir("p2_idle_child");
+        std::fs::write(dir.join("frontend-settings.json"), serde_json::json!({"mailvault-settings":{"state":{"fetchMode":"hoarder"}}}).to_string()).unwrap();
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+        std::fs::write(dir.join("accounts.json"), serde_json::json!([{
+            "id":"acc1", "email":"user@example.com", "imapHost":server.host(),
+            "imapPort":server.port(),
+        }, {"id":"b"}]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        let account = account_for(&server);
+        assert!(state.sync_engine.sync_account(&account, "INBOX").await.success);
+        state.idle.watch(account, Duration::from_secs(29 * 60)).await;
+        wait_until(|| server.count_commands("IDLE") >= 1, 5_000, "silent IDLE established").await;
+        let (entered, release) = crate::handlers::imap::pause_prepared_cache_for_test(&dir);
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        P2_ARRIVAL_DONE_GATES.arm(dir.clone(), done_tx);
+        let uid = add_message(&server, "From: sender@example.com\r\nSubject: delayed\r\nDate: Thu, 01 Jan 2015 00:00:00 +0000\r\n\r\nlate body\r\n");
+        entered.recv_timeout(Duration::from_secs(10)).expect("actual arrival child prepared its body");
+        state.idle.unwatch("acc1").await;
+        let lease = crate::account_workflows::AccountLease::detached_for_test(
+            crate::account_workflows::AccountWriteScope { ids: ["acc1".to_owned()].into(), ..Default::default() },
+        );
+        let mut claim = state.account_lifecycle.try_close(lease, "acc1").expect("IDLE socket and unadmitted child hold no lifetime owner");
+        let drained = claim.wait_local_until(tokio::time::Instant::now() + Duration::from_secs(5)).await.unwrap();
+        claim.mark_effects_started(drained).unwrap();
+        claim.finish_retired().unwrap();
+        release.send(()).unwrap();
+        done_rx.recv_timeout(Duration::from_secs(10)).expect("arrival child finished after watcher abort");
+        let a_copy = mailvault_core::vault_files::cur_path(&dir, "acc1", "INBOX").join(format!("{uid}{}.eml", mailvault_core::maildir::INFO_PREFIX));
+        let b_stamp = state.account_lifecycle.capture("b").unwrap();
+        let b_stored = crate::handlers::imap::auto_cache(&state, b_stamp, "INBOX".into(), 9,
+            b"From: sender@example.com\r\nSubject: B\r\n\r\nbody".to_vec(), None, false).await.unwrap();
+        let b_copy = mailvault_core::vault_files::cur_path(&dir, "b", "INBOX").join(format!("9{}.eml", mailvault_core::maildir::INFO_PREFIX));
+        assert!(!a_copy.exists(), "old arrival child recreated retired A cache after watcher abort");
+        assert!(b_stored && b_copy.exists(), "independent B cache remains available");
+        state.idle.shutdown().await;
+    }
+
+    /// Another INBOX observation landing while the IDLE round is at the
+    /// provider makes the round's ticket stale. That only hands the final
+    /// publication to the newer observation: the arrival is still real, so
+    /// its body must be kept.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn s4_idle_arrival_body_is_kept_when_a_newer_inbox_observation_lands_first() {
+        let dir = scratch_dir("s4_superseded_ticket");
+        std::fs::write(dir.join("frontend-settings.json"), serde_json::json!({"mailvault-settings":{"state":{"fetchMode":"hoarder"}}}).to_string()).unwrap();
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+        std::fs::write(dir.join("accounts.json"), serde_json::json!([{
+            "id":"acc1", "email":"user@example.com", "imapHost":server.host(),
+            "imapPort":server.port(),
+        }]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        let account = account_for(&server);
+        assert!(state.sync_engine.sync_account(&account, "INBOX").await.success);
+        state.idle.watch(account, Duration::from_secs(29 * 60)).await;
+        wait_until(|| server.count_commands("IDLE") >= 1, 5_000, "silent IDLE established").await;
+        let since = state.sync_engine.change_gen();
+        let pause = server.pause_command("SELECT");
+        let uid = add_message(&server, "From: sender@example.com\r\nSubject: superseded\r\nDate: Thu, 01 Jan 2015 00:00:00 +0000\r\n\r\nkept body\r\n");
+        let mut pause = tokio::task::spawn_blocking(move || {
+            assert!(pause.entered(Duration::from_secs(10)), "IDLE round must hold its provider SELECT");
+            pause
+        }).await.unwrap();
+        state.sync_observation.invalidate_probe("acc1", Some("INBOX"));
+        pause.release();
+        let a_copy = mailvault_core::vault_files::cur_path(&dir, "acc1", "INBOX")
+            .join(format!("{uid}{}.eml", mailvault_core::maildir::INFO_PREFIX));
+        wait_until(|| a_copy.exists(), 10_000, "arrival body kept after its ticket went stale").await;
+        // The newer observation filters this already-cached UID out of its own
+        // delta, so only this round can still announce it.
+        let (_, changes) = state.sync_engine.wait_changes(since, 3_000).await;
+        assert!(changes.iter().any(|change| change.arrival_uids.contains(&uid)),
+            "a stale ticket must not swallow the arrival's announcement: {changes:?}");
+        state.idle.shutdown().await;
     }
 }

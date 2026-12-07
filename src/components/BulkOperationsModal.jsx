@@ -13,6 +13,7 @@ import { rowVisibility } from '../utils/rowVisibility';
 import { useAutoTagStore } from '../stores/autoTagStore';
 import { useTagStore } from '../stores/tagStore';
 import { useSnoozeStore, localSnoozeKeys } from '../stores/snoozeStore';
+import { useViewHideStore } from '../stores/viewHideStore';
 import { t as tr, t, useT   } from '../i18n/index.js';
 import { formatCount } from '../utils/formatCount';
 import { archivedSelectionKeys, loadedRows } from '../utils/quickActionFacts';
@@ -143,6 +144,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
   const activeMailbox = useMessageListStore(s => s.activeMailbox);
   const viewMode = useMessageListStore(s => s.viewMode);
   const unifiedInbox = useMessageListStore(s => s.unifiedInbox);
+  const unifiedGroup = useMessageListStore(s => s.unifiedGroup);
   const mailboxScope = useMessageListStore(s => s.mailboxScope);
   // The brief pointed at backupStore.js for this, but that store only holds
   // ephemeral progress — the actual configured location (or null) lives in
@@ -205,8 +207,11 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
         // The cache outlives the list's own filtering, so re-apply it here, by
         // the list's own rule set (rowVisibility): a message the person cannot
         // see (deleted and awaiting reconcile, \Deleted on the server, kept off
-        // the Inbox by an auto-tag rule, held by a local snooze) must not be
-        // silently re-archived or re-deleted by a bulk run.
+        // the Inbox by an auto-tag rule, held by a local snooze, held by a
+        // saved view while "hide mail views hold" is on) must not be silently
+        // re-archived or re-deleted by a bulk run. The pool is always this
+        // folder's, so the view hide applies even while a view or a search is
+        // what the list shows.
         const { deleteTombstones, archivedEmailIds: archived } = useMailStore.getState();
         const hiddenTagIds = useAutoTagStore.getState().hiddenTagIds();
         // Tags load per page of rows, and a row whose tags are not known is
@@ -227,12 +232,13 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
           hiddenTagIds,
           tagsByRow: hiddenTagIds.size ? useTagStore.getState().byRow : null,
           localSnoozes: localSnoozeKeys(useSnoozeStore.getState().rows),
+          viewHidden: useSettingsStore.getState().hideViewMail ? useViewHideStore.getState().keys : null,
         });
         // Newest first, same order the list renders and the drain reads in —
         // bulk progress then works down from the most recent message.
         setCachedRows(rows
           .filter(visible)
-          .map(e => ({ uid: e.uid, date: e.date || e.internalDate }))
+          .map(e => ({ ...e, date: e.date || e.internalDate }))
           .sort((a, b) => b.uid - a.uid));
         cachedForRef.current = identity;
       } catch (e) {
@@ -351,14 +357,14 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
   useEffect(() => {
     if (!selectedRange) { lastSyncedRangeRef.current = null; return; }
     // This modal is a child of EmailList, whose own effect ends a session
-    // bound to a different (account, mailbox, viewMode) than the live one.
+    // bound to a different (account, mailbox, viewMode, unifiedGroup) than the live one.
     // Without this check, correctness here would rest on an implicit
     // child-before-parent effect-ordering guarantee — this effect running
     // and writing a transiently-wrong selection before EmailList's sibling
     // effect ends the session, one commit later — rather than on an explicit
     // guard. Do NOT delete this as "redundant" with that teardown: it's what
     // makes the teardown a cleanup instead of a race it happens to win.
-    if (bulkSession.accountId !== activeAccountId || bulkSession.mailbox !== activeMailbox || bulkSession.viewMode !== viewMode) {
+    if (bulkSession.accountId !== activeAccountId || bulkSession.mailbox !== activeMailbox || bulkSession.viewMode !== viewMode || (bulkSession.unifiedGroup ?? null) !== (unifiedGroup ?? null)) {
       return;
     }
     const poolPart = cachedRows === null ? emailPool.length : 'settled';
@@ -378,8 +384,8 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
     // The list's own keys: a bare uid names one message only in a single
     // folder's list, not in All Inboxes or a subtree, nor for a merged Sent copy.
     const state = useMailStore.getState();
-    setSelection(selectedEmails.map(e => selectionKey(e, state)));
-  }, [selectedRange, bulkSession, activeAccountId, activeMailbox, viewMode, cachedRows, emailPool.length, customFrom, customTo, selectedEmails, setSelection]);
+    setSelection(selectedEmails.map(e => selectionKey(e, state)), selectedEmails);
+  }, [selectedRange, bulkSession, activeAccountId, activeMailbox, viewMode, unifiedGroup, cachedRows, emailPool.length, customFrom, customTo, selectedEmails, setSelection]);
 
   // Live count, not the range's own result — hand edits made while the modal
   // was minimized must be reflected here and must be what Start acts on.

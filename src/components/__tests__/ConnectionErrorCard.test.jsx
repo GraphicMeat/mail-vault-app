@@ -22,6 +22,7 @@ vi.mock('../../stores/settingsStore', () => ({
 
 import { ConnectionErrorCard } from '../Sidebar';
 import { t } from '../../i18n';
+import '../../services/workflows/bindStoreActions';
 
 const account = { id: 'acct-1', email: 'user@example.com', authType: 'password' };
 
@@ -51,6 +52,14 @@ describe('ConnectionErrorCard', () => {
     fireEvent.click(screen.getByRole('button', { name: t('sidebar.enterPassword') }));
     expect(props.onOpenAccounts).toHaveBeenCalledWith('acct-1', 'connection');
     expect(screen.queryByTitle('Retry')).toBeNull();
+  });
+
+  it('asks a JMAP token account for its API token', () => {
+    const token = { ...account, jmapSessionUrl: 'https://mail.example.com/jmap/session', jmapAuth: 'bearer' };
+    render(<ConnectionErrorCard {...baseProps({ account: token })} />);
+    expect(screen.getByText('API token missing')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enter API token' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('sidebar.enterPassword') })).toBeNull();
   });
 
   it('keeps server configuration behind account connection details', () => {

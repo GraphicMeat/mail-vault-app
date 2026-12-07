@@ -1,7 +1,7 @@
 //! Daemon lifecycle methods: ping, heartbeat, status, shutdown, log verbosity.
 
 use crate::ipc::{self, RpcResponse};
-use crate::server::DaemonState;
+use crate::state::DaemonState;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             "online": state.net.is_online(),
             "buildId": mailvault_core::BUILD_ID,
             "pid": std::process::id(),
+            "parentPid": parent_pid(),
         })),
         "daemon.status" => RpcResponse::success(id, json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -44,9 +45,18 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
     })
 }
 
+/// Who spawned this daemon, asked each time: launchd adopts it when that app is
+/// gone. `None` where the app does not need to know (`must_replace_adopted`).
+fn parent_pid() -> Option<u32> {
+    #[cfg(unix)]
+    return Some(std::os::unix::process::parent_id());
+    #[cfg(not(unix))]
+    None
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::server::DaemonState;
+    use crate::state::DaemonState;
     use serde_json::json;
     use std::path::PathBuf;
     use std::sync::Arc;

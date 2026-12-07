@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 /// Gmail cuts an account off near 2500 MB down a day whatever the user typed.
-pub const GMAIL_DAILY_CAP_BYTES: u64 = 2500 * crate::transfer_limits::MB;
+pub const GMAIL_DAILY_CAP_BYTES: u64 = crate::transfer_limits::GMAIL_CUTOFF_DOWN_MB * crate::transfer_limits::MB;
 
 // ── Plan files ──────────────────────────────────────────────────────────────
 
@@ -105,10 +105,6 @@ impl AllMailMap {
 
     pub fn uid_for(&self, gm_msgid: u64) -> Option<u32> {
         self.gm_msgids.binary_search(&gm_msgid).ok().map(|k| self.uids[k])
-    }
-
-    pub fn gm_for_uid(&self, uid: u32) -> Option<u64> {
-        self.uids.iter().position(|&u| u == uid).map(|k| self.gm_msgids[k])
     }
 
     /// Build from unsorted pairs.
@@ -489,8 +485,8 @@ pub fn summarize(
         }
     }
 
-    let can_delete = p.trash.is_some() && (p.provider == Provider::Graph || p.caps.move_cmd || p.caps.uidplus);
-    let can_empty = p.provider == Provider::Graph || p.caps.uidplus;
+    let can_delete = p.trash.is_some() && (p.provider.is_id_based() || p.caps.move_cmd || p.caps.uidplus);
+    let can_empty = p.provider.is_id_based() || p.caps.uidplus;
 
     let mut warnings: Vec<String> = Vec::new();
     if multi_label {

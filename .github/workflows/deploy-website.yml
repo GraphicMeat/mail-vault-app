@@ -39,6 +39,7 @@ on:
       - 'vite.demo.config.js'
       - 'scripts/capture-demo-preview.mjs'
       - 'scripts/update-demo-preview.mjs'
+      - 'scripts/build-help-center.mjs'
       - 'scripts/website-release.mjs'
       - 'package.json'
       - 'package-lock.json'
@@ -74,18 +75,29 @@ jobs:
         run: npm run build:demo
 
       - name: Install isolated demo capture tools
+        # Optional: an Ubuntu mirror outage must not block the deploy. Without
+        # cwebp the preview steps below are skipped and the committed previews ship.
+        id: webp
         run: |
-          if ! command -v cwebp >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y webp
+          for attempt in 1 2 3; do
+            command -v cwebp >/dev/null 2>&1 && break
+            sudo apt-get update && sudo apt-get install -y webp && break
+            sleep 15
+          done
+          if command -v cwebp >/dev/null 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::cwebp unavailable, keeping the committed demo previews"
           fi
 
       - name: Capture current demo previews
         # This uses a fresh headless browser session and the freshly built demo;
         # it never starts the Tauri app or touches a developer browser profile.
+        if: steps.webp.outputs.ok == 'true'
         run: npm run capture:demo-preview
 
       - name: Update homepage preview references
+        if: steps.webp.outputs.ok == 'true'
         run: npm run update:demo-preview
 
       - name: Set up SSH
@@ -102,6 +114,7 @@ jobs:
         # an edit to an English page can never ship with stale translations.
         # `build` only reads the English sources; it never rewrites them.
         run: |
+          node scripts/build-help-center.mjs
           node website/i18n/i18n.mjs build
           node website/i18n/i18n.mjs verify
 
@@ -160,11 +173,16 @@ jobs:
 
       - name: Rsync static files (excluding api/)
         run: |
+          # Localized clips (de, es, ...) are uploaded by scripts/website-clips-upload.sh,
+          # not kept in git: this delete must not take them. English ships from git.
           rsync -avz --delete \
+            --include='/assets/clips/en/' \
+            --exclude='/assets/clips/*/' \
             --exclude='api/' \
             --exclude='demo/assets/' \
             --exclude='demo-preview-manifest.json' \
             --exclude='src/' \
+            --exclude='__tests__/' \
             --exclude='i18n/' \
             --exclude='tailwind.config.js' \
             --exclude='package.json' \
@@ -181,6 +199,7 @@ jobs:
       - name: Rsync API source (excluding node_modules, .env, data.db)
         run: |
           rsync -avz --delete \
+            --exclude='__tests__/' \
             --exclude='node_modules/' \
             --exclude='.env*' \
             --exclude='data.db' \
@@ -446,6 +465,11 @@ jobs:
               "mysql -N -e \"$1\""
           }
 
+          # A run that died mid-probe left its minted customer behind: drop it first.
+          leftover=$(run_sql "SELECT stripe_customer_id FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'")
+          if [ -n "$leftover" ] && [ "$leftover" != "$POISON" ]; then
+            curl -sS -X DELETE "https://api.stripe.com/v1/customers/$leftover" -u "$STRIPE_SECRET_KEY:" > /dev/null
+          fi
           run_sql "DELETE FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'"
           run_sql "INSERT INTO mailvault_website.billing_customers (email, stripe_customer_id) VALUES ('$HEAL_EMAIL', '$POISON')"
 
@@ -453,19 +477,15 @@ jobs:
             -H 'Content-Type: application/json' \
             -d "{\"email\":\"$HEAL_EMAIL\",\"planId\":\"monthly\"}")
           url=$(echo "$body" | jq -r '.url // empty')
-          healed=$(echo "$body" | jq -r '.customerId // empty')
           case "$url" in
             https://checkout.stripe.com/*) : ;;
             *) echo "::error::heal probe: checkout did not recover from a poisoned customer row: $(echo "$body" | jq -c '{error, code}')"; exit 1 ;;
           esac
+          # Checkout never answers with the customer id (a typed address proves
+          # nothing), so read the repointed id from the row itself.
+          healed=$(run_sql "SELECT stripe_customer_id FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'")
           if [ -z "$healed" ] || [ "$healed" = "$POISON" ]; then
-            echo "::error::heal probe: customer row was not repointed (customerId=$healed)"
-            exit 1
-          fi
-
-          row=$(run_sql "SELECT stripe_customer_id FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'")
-          if [ "$row" != "$healed" ]; then
-            echo "::error::heal probe: DB row ($row) does not match healed customer ($healed)"
+            echo "::error::heal probe: customer row was not repointed (row=$healed)"
             exit 1
           fi
           echo "heal probe: $POISON -> $healed"

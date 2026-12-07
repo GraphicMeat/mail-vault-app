@@ -81,7 +81,8 @@ vi.mock('../../api', () => ({
   fetchHeadersByUids: vi.fn().mockResolvedValue({ emails: [] }),
   fetchChangedFlags: vi.fn().mockResolvedValue([]),
   fetchMailboxes: vi.fn().mockResolvedValue([]),
-  deleteEmail: vi.fn().mockResolvedValue(undefined),
+  // The daemon lists (and stores) IMAP/JMAP folders: the server's answer, as fetchMailboxes was before.
+  loadMailboxes: vi.fn().mockResolvedValue({ mailboxes: [], source: 'server', suspectEmpty: false, changed: true }),
   moveEmails: vi.fn().mockResolvedValue(undefined),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -147,17 +148,48 @@ vi.mock('../../mailSearch.js', () => ({
   startMailSearch: vi.fn(),
   cancelMailSearch: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('../../transport', () => ({ getDaemonHealth: () => ({ alive: false }) }));
+vi.mock('../../transport', () => ({
+  getDaemonHealth: () => ({ alive: false }),
+  send: async (method, params) => {
+    if (method === 'get_app_data_dir') return '/synthetic';
+    if (method === 'folders.status' && params?.op === 'refresh') return { rows: [] };
+    if (method === 'folders.status' && params?.op === 'invalidate') return { invalidated: true };
+    throw new Error(`unexpected native transport method: ${method}`);
+  },
+}));
 vi.mock('../../syncProbe', () => ({
   mailboxIsUnchanged: vi.fn(), markVerified: vi.fn(), invalidate: vi.fn(),
 }));
 vi.mock('../../syncService', () => ({
   syncNow: vi.fn(), waitForSync: vi.fn(), toSyncAccount: (a) => a, watchAccount: vi.fn(), unwatchAccount: vi.fn(),
 }));
+vi.mock('../../daemonClient', async importOriginal => ({
+  ...(await importOriginal()),
+  daemonCall: async (method, p) => {
+    if (method !== 'counts.unread') return {};
+    const counts = { ...p.baseline };
+    let wrote = false;
+    if (p.op === 'recountRows' && Array.isArray(p.cache?.emails)
+      && !(p.cache.totalEmails > p.cache.emails.length)) {
+      counts[p.accountId] = p.cache.emails.filter(row => !row.flags?.includes('\\Seen')).length;
+      wrote = true;
+    }
+    if (p.op === 'shift') {
+      for (const entry of p.entries) {
+        if (entry.mailbox !== 'INBOX' || p.mode === 'unreadOnly' && entry.row.flags?.includes('\\Seen')) continue;
+        counts[entry.accountId] = Math.max(0, (counts[entry.accountId] || 0) + p.sign);
+        wrote = true;
+      }
+    }
+    return { counts, rows: [], total: 0, wrote };
+  },
+}));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
-const { selectTotalUnread } = await import('../../../stores/unreadCounts');
+const { whenUnreadIdle } = await import('../../unreadCountsClient');
+const { _resetFlagChains } = await import('../messageMutations');
 
 const A = { id: 'acctA', email: 'a@mock.test', password: 'pw' };
 const B = { id: 'acctB', email: 'b@mock.test', password: 'pw' };
@@ -247,12 +279,15 @@ function parked() {
 const never = () => new Promise(() => {});
 
 const badge = (id) => unreadPerAccount[id];
-const total = () => selectTotalUnread({ hiddenAccounts: {}, unreadPerAccount }, [A, B, G]);
+const total = () => [A, B, G].reduce((sum, account) => sum + (unreadPerAccount[account.id] || 0), 0);
 const storeFlags = (uid, accountId = null) => useMailStore.getState().emails
   .find(e => e.uid === uid && (!accountId || e._accountId === accountId)).flags;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // A case below parks the journal write for ever; its folder's chain must
+  // not hold the next case's.
+  _resetFlagChains();
   netOnline = true;
   relists = 0;
   for (const k of Object.keys(unreadPerAccount)) delete unreadPerAccount[k];
@@ -280,6 +315,7 @@ describe('the open publishes without waiting for the server half of the mark', (
 
     expect(storeFlags(42)).toContain('\\Seen');
     expect(useMailStore.getState().selectedEmail.flags).toContain('\\Seen');
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
     expect(total()).toBe(14);
   });
@@ -351,7 +387,7 @@ describe('a Graph mark that is not the user\'s own action stays out of the error
     await useMailStore.getState().selectEmail(42, 'server');
     await vi.waitFor(() => expect(mockGraphSetRead).toHaveBeenCalled());
 
-    expect(mockGraphSetRead).toHaveBeenCalledWith('tok', 'graph-id-42', true);
+    expect(mockGraphSetRead).toHaveBeenCalledWith(expect.objectContaining({ oauth2AccessToken: 'tok' }), 'graph-id-42', true);
     expect(relists).toBe(1); // the open's own lookup, and nothing after it
   });
 });
@@ -363,6 +399,7 @@ describe('opening one unread INBOX message moves the badge and the dock total by
 
     await useMailStore.getState().selectEmail(42, 'server');
 
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
     expect(total()).toBe(totalBefore - 1);
   });
@@ -375,7 +412,9 @@ describe('opening one unread INBOX message moves the badge and the dock total by
 
     expect(storeFlags(42, A.id)).toContain('\\Seen');
     expect(storeFlags(42, B.id)).toEqual([]); // the same uid in another account
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
+    await whenUnreadIdle();
     expect(badge(B.id)).toBe(5);
     expect(total()).toBe(totalBefore - 1);
   });
@@ -390,6 +429,7 @@ describe('opening one unread INBOX message moves the badge and the dock total by
     const loading = useMailStore.getState().loadEmails();
     await vi.waitFor(() => expect(mockFetchEmails).toHaveBeenCalled());
     await useMailStore.getState().selectEmail(42, 'server');
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
 
     // The page was fetched before the open: every row unread.
@@ -397,6 +437,7 @@ describe('opening one unread INBOX message moves the badge and the dock total by
     await loading;
 
     expect(storeFlags(42)).toContain('\\Seen');
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
     expect(total()).toBe(totalBefore - 1);
   });
@@ -410,6 +451,7 @@ describe('opening one unread INBOX message moves the badge and the dock total by
     const loading = useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
     await vi.waitFor(() => expect(mockGetEmailHeadersPartial).toHaveBeenCalled());
     await useMailStore.getState().selectEmail(`${A.id}:INBOX:42`, 'server');
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
 
     disk.resolve({ emails: UIDS.map(u => mkRow(u)), totalEmails: 5 });
@@ -417,7 +459,9 @@ describe('opening one unread INBOX message moves the badge and the dock total by
 
     expect(storeFlags(42, A.id)).toContain('\\Seen');
     expect(storeFlags(42, B.id)).toEqual([]);
+    await whenUnreadIdle();
     expect(badge(A.id)).toBe(4);
+    await whenUnreadIdle();
     expect(badge(B.id)).toBe(5);
     expect(total()).toBe(totalBefore - 1);
   });

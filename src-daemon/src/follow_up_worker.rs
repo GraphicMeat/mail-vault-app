@@ -21,7 +21,8 @@
 //!    addresses). A folder other than INBOX, or criteria, the server refuses
 //!    are passed over; INBOX refused, or a refusal it marks temporary, is a
 //!    try to repeat. With every search refused only a cache Miss says "no
-//!    reply"; Unknown tries again. Offline still waits.
+//!    reply"; Unknown tries again. Offline still waits. This half is core's
+//!    `follow_up::imap_check::check`, shared with the phone.
 //!
 //! No reply anywhere, it finds the Sent copy by Message-ID: that is the
 //! message the app pins above the inbox (`state: due`). Nothing is moved or
@@ -29,13 +30,21 @@
 //!
 //! Graph accounts are not checked: the daemon holds no Graph token (the app
 //! refreshes it), and the app does not offer the reminder on one.
+//!
+//! A JMAP account's server check (`check_row_jmap`) asks the same questions
+//! over JMAP, never the IMAP pool: one `Email/query` for mail whose
+//! In-Reply-To or References names the message, outside Sent and Drafts,
+//! read back so a draft (`$draft`), the user's own mail and an automatic
+//! reply never count; then the Sent copy by exact Message-ID, its uid from
+//! that mailbox's JMAP ledger.
 
 use crate::credentials;
 use crate::handlers::common::blocking;
-use crate::imap::{self, pool::PooledSessionGuard};
-use crate::server::DaemonState;
+use crate::imap::{self, pool::PooledSessionGuard, ImapConfig};
+use crate::state::DaemonState;
 use mailvault_core::app_db::{self, follow_up};
 use mailvault_core::custody::cache as sql_cache;
+use mailvault_core::follow_up::matcher;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -60,7 +69,7 @@ const OFFLINE_POLL: Duration = Duration::from_secs(30);
 const MAX_SLEEP: Duration = Duration::from_secs(3600);
 const MIN_RETRY_WAIT: Duration = Duration::from_secs(1);
 const KEYCHAIN_POLL: Duration = Duration::from_secs(5 * 60);
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+use mailvault_core::clock::DAY_MS;
 
 pub(crate) fn start(state: Arc<DaemonState>) {
     tokio::spawn(async move { run(state).await });
@@ -84,9 +93,7 @@ async fn run(state: Arc<DaemonState>) {
     }
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
+use mailvault_core::clock::now_ms;
 
 fn next_wait(state: &Arc<DaemonState>) -> Duration {
     match app_db::with(&state.app_dir, follow_up::next_wake_at).ok().flatten() {
@@ -317,26 +324,6 @@ async fn account_cache_answers(state: &Arc<DaemonState>, account_id: &str, mut w
     Some(hits)
 }
 
-/// A NO or BAD the server marks temporary (RFC 5530 response codes, and
-/// Exchange's own wording): a try to repeat, never a refusal that the cache's
-/// answer can settle.
-fn temporary_refusal(why: &str) -> bool {
-    let why = why.to_ascii_lowercase();
-    ["[unavailable]", "[serverbug]", "[inuse]", "[limit]", "[expungeissued]", "server unavailable"]
-        .iter()
-        .any(|code| why.contains(code))
-}
-
-/// Of `uids` in `mailbox`, is one from someone other than the sender (`own`,
-/// folded like the app's `normalizeEmailIdentity`)? The search cannot fold a
-/// Gmail address itself, so its hits are read back (at most a few dozen).
-async fn a_hit_from_someone_else(session: &mut imap::ImapSession, mailbox: &str, uids: &[u32], own: &[String]) -> Result<bool, String> {
-    let own: Vec<String> = own.iter().map(|a| mailvault_core::notes_to_self::normalize_identity(a)).collect();
-    let newest: Vec<u32> = uids.iter().rev().take(50).copied().collect();
-    let (headers, _) = imap::fetch_headers_by_uids(session, mailbox, &newest).await?;
-    Ok(headers.iter().any(|h| !own.contains(&mailvault_core::notes_to_self::normalize_identity(&h.from.address))))
-}
-
 /// `check_row_with`, asking the header cache about this one row first.
 pub(crate) async fn check_row(state: &Arc<DaemonState>, row: &follow_up::FollowUp) -> follow_up::Outcome {
     let cached = cache_answers(state, std::slice::from_ref(row)).await.get(&row.id).copied().unwrap_or(CacheAnswer::Unknown);
@@ -347,7 +334,7 @@ pub(crate) async fn check_row(state: &Arc<DaemonState>, row: &follow_up::FollowU
 /// `cached`, and failing that for its Sent copy.
 pub(crate) async fn check_row_with(state: &Arc<DaemonState>, row: &follow_up::FollowUp, cached: CacheAnswer) -> follow_up::Outcome {
     use follow_up::Outcome::*;
-    let account = match credentials::resolve_account_credentials_guarded(&row.account_id).await {
+    let account = match crate::oauth_tokens::resolve(state, &row.account_id, crate::oauth_tokens::Read::Guarded).await {
         Ok(a) => a,
         Err(e) => {
             let msg = format!("Could not load this account's credentials: {e}");
@@ -362,110 +349,24 @@ pub(crate) async fn check_row_with(state: &Arc<DaemonState>, row: &follow_up::Fo
     // written before the app knew them still names.
     let mut own = row.own_addresses.clone();
     own.push(account.email.clone());
-    let (Some(criteria), Some(plain)) = (
-        imap::reply_search_criteria(&row.message_id, true),
-        imap::reply_search_criteria(&row.message_id, false),
-    ) else {
+    if imap::reply_search_criteria(&row.message_id, true).is_none() || imap::reply_search_criteria(&row.message_id, false).is_none() {
         return SentCopyGone;
-    };
+    }
     // The cache first: a hit needs no connection at all.
     if cached == CacheAnswer::Hit {
         return Replied;
+    }
+    if account.uses_jmap() {
+        return check_row_jmap(state, row, &account, &own).await;
     }
 
     let PooledSessionGuard { mut session, last_selected: _, _permit } = match state.imap_pool.get_background(&account).await {
         Ok(g) => g,
         Err(e) => return if state.net.note_failure(&e).await { Transient(e) } else { Wait(e) },
     };
-    let mut selected: Option<String> = None;
-    let checked = async {
-        let boxes = imap::list_mailboxes(&mut session).await?;
-        let usable = |m: &&imap::MailboxInfo| !m.noselect;
-        let with_role = |role: &str| boxes.iter().filter(usable).find(|m| m.special_use.as_deref() == Some(role)).map(|m| m.path.clone());
-        let mut searched = vec!["INBOX".to_string()];
-        let all = boxes.iter().filter(usable).find(|m| imap::has_attr(&m.flags, "All")).map(|m| m.path.clone());
-        for path in [all, with_role("\\Archive"), with_role("\\Trash")].into_iter().flatten() {
-            if !searched.iter().any(|s| s.eq_ignore_ascii_case(&path)) {
-                searched.push(path);
-            }
-        }
-        let mut answered = false;
-        for mailbox in &searched {
-            use imap::FolderSearch::*;
-            selected = Some(mailbox.clone());
-            let mut answer = imap::uid_search_tolerant(&mut session, mailbox, &criteria).await?;
-            if let SearchRefused(why) | FolderRefused(why) = &answer {
-                if temporary_refusal(why) {
-                    return Err(format!("{mailbox} turned the reply search away for now: {why}"));
-                }
-            }
-            if let SearchRefused(why) = &answer {
-                // The auto-reply terms are the unusual part (an empty HEADER
-                // string, fields a server does not index). Without them an
-                // out-of-office could count as an answer: better than no check.
-                warn!("[follow-up] {mailbox} refused the reply search ({why}); asking again without the auto-reply terms");
-                answer = imap::uid_search_tolerant(&mut session, mailbox, &plain).await?;
-            }
-            match answer {
-                Hits(found) => {
-                    answered = true;
-                    if !found.is_empty() && a_hit_from_someone_else(&mut session, mailbox, &found, &own).await? {
-                        return Ok::<_, String>(Replied);
-                    }
-                }
-                // INBOX always exists: refusing it is the server's trouble.
-                FolderRefused(why) if mailbox.eq_ignore_ascii_case("INBOX") => {
-                    return Err(format!("INBOX refused the SELECT: {why}"));
-                }
-                // A label hidden from IMAP, or criteria the server will not
-                // take even without the auto-reply terms: no answer from it.
-                FolderRefused(why) | SearchRefused(why) => {
-                    info!("[follow-up] {mailbox} refused the reply search for {} ({why})", row.id);
-                }
-            }
-        }
-        // No folder searched at all: only a cache that was read can say "no
-        // reply". One that could not be leaves the row to try again.
-        if !answered && cached != CacheAnswer::Miss {
-            return Err("every reply search was refused and the header cache could not answer".to_string());
-        }
-        // The folder the app filed the message in first; one that refuses
-        // (renamed or removed since) or no longer holds the copy (the Sent
-        // folder moved, the old one stayed) gives way to the server's own.
-        let special_sent = with_role("\\Sent");
-        let mut candidates: Vec<String> = Vec::new();
-        for path in [Some(row.sent_mailbox.clone()).filter(|m| !m.is_empty()), special_sent].into_iter().flatten() {
-            if !candidates.contains(&path) {
-                candidates.push(path);
-            }
-        }
-        let (mut refused, mut answered) = (None, false);
-        for sent in candidates {
-            selected = Some(sent.clone());
-            match imap::message_id_uids_if_selectable(&mut session, &sent, &row.message_id).await? {
-                Some(found) => match found.iter().copied().max() {
-                    Some(uid) => return Ok(NoReply { sent_mailbox: sent, sent_uid: uid }),
-                    None => {
-                        info!("[follow-up] {} holds no copy of {}; trying the server's Sent folder", sent, row.id);
-                        answered = true;
-                    }
-                },
-                None => {
-                    info!("[follow-up] {} refused the search for {}; trying the server's Sent folder", sent, row.id);
-                    refused = Some(sent);
-                }
-            }
-        }
-        // A Sent folder answered and none holds it: gone. Every one refused:
-        // a failure to retry, not a message gone.
-        match refused {
-            Some(sent) if !answered => Err(format!("{sent} refused the Message-ID search")),
-            _ => Ok(SentCopyGone),
-        }
-    }
-    .await;
+    let checked = mailvault_core::follow_up::imap_check::check(&mut session, row, &own, cached == CacheAnswer::Miss).await;
     match checked {
-        Ok(outcome) => {
+        Ok((outcome, selected)) => {
             let guard = PooledSessionGuard { session, last_selected: selected, _permit };
             state.imap_pool.return_background(&account, guard).await;
             info!("[follow-up] {} checked: {outcome:?}", row.id);
@@ -473,6 +374,69 @@ pub(crate) async fn check_row_with(state: &Arc<DaemonState>, row: &follow_up::Fo
         }
         // The session is dropped, not returned: a failed command can leave
         // unread bytes on it.
+        Err(e) => {
+            if state.net.note_failure(&e).await {
+                Transient(e)
+            } else {
+                Wait(e)
+            }
+        }
+    }
+}
+
+/// The most replies a JMAP reply search reads back.
+const JMAP_REPLY_HITS: usize = 50;
+
+/// `check_row_with`'s server check for a JMAP account (`uses_jmap`), on the
+/// account's session; the header cache already said no hit. A reply
+/// anywhere but Sent and Drafts (`matcher::jmap_reply_from_someone_else`) is
+/// `Replied`. Else the Sent copy by exact Message-ID, in the folder the app
+/// filed it in, then the role=sent mailbox: `NoReply` under the uid that
+/// mailbox's JMAP ledger gives it, `SentCopyGone` when neither holds it.
+async fn check_row_jmap(state: &Arc<DaemonState>, row: &follow_up::FollowUp, account: &ImapConfig, own: &[String]) -> follow_up::Outcome {
+    use follow_up::Outcome::*;
+    let original = state.account_lifecycle.capture(&row.account_id).ok();
+    let term = mailvault_core::maildir::normalize_message_id(&row.message_id);
+    let checked = async {
+        let acct = state.jmap.get(account).await.map_err(|e| e.to_string())?;
+        let boxes = acct.current().await.map_err(|e| e.to_string())?;
+        let role = |r: &str| crate::handlers::jmap_bridge::role_mailbox(&boxes, r);
+        let skip: Vec<String> = [role("sent"), role("drafts")].into_iter().flatten().map(|(_, id)| id).collect();
+        let filter = matcher::jmap_reply_filter(&term, &skip);
+        let (hits, _) = crate::handlers::jmap_bridge::query_ids(&acct.client, filter, JMAP_REPLY_HITS).await.map_err(|e| e.to_string())?;
+        if !hits.is_empty() {
+            let got = acct.client.get_emails(&hits, &matcher::JMAP_REPLY_PROPS).await.map_err(|e| e.to_string())?;
+            if got.list.iter().any(|e| matcher::jmap_reply_from_someone_else(e, &term, own)) {
+                return Ok::<_, String>(Replied);
+            }
+        }
+        let mut candidates: Vec<(String, String)> = Vec::new();
+        let filed = Some(row.sent_mailbox.clone()).filter(|m| !m.is_empty()).and_then(|path| Some((boxes.ids.get(&path)?.clone(), path)));
+        for (id, path) in filed.into_iter().chain(role("sent").map(|(path, id)| (id, path))) {
+            if !candidates.iter().any(|(_, known)| *known == id) {
+                candidates.push((path, id));
+            }
+        }
+        for (path, mailbox_id) in candidates {
+            let found = crate::handlers::jmap_bridge::emails_with_message_id(&acct.client, Some(&mailbox_id), &row.message_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(email_id) = found.into_iter().next() {
+                let stamp = original.clone().ok_or_else(|| "errors.keychainBusy".to_owned())?;
+                let uids = acct.ids_to_uids(state, stamp, &row.account_id, &path, &[email_id]).await?;
+                if let Some(sent_uid) = uids.first().copied() {
+                    return Ok(NoReply { sent_mailbox: path, sent_uid });
+                }
+            }
+        }
+        Ok(SentCopyGone)
+    }
+    .await;
+    match checked {
+        Ok(outcome) => {
+            info!("[follow-up] {} checked over JMAP: {outcome:?}", row.id);
+            outcome
+        }
         Err(e) => {
             if state.net.note_failure(&e).await {
                 Transient(e)
@@ -553,7 +517,7 @@ mod tests {
     /// `rig`, signed in as `login`.
     fn rig_as(server: &mock_imap::MockImap, login: &str) -> (std::path::PathBuf, Arc<DaemonState>) {
         let dir = app_dir();
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
         let creds = dir.join("credentials.json");
         let account = serde_json::json!({
             "id": "acct", "email": login, "password": "hunter2",
@@ -986,7 +950,7 @@ mod tests {
     async fn one_cache_read_answers_every_due_reminder_of_a_pass() {
         let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let dir = app_dir();
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
         cache(&state, &[("INBOX", vec![
             cached(1, "ana@example.com", "Re: one", json!({"inReplyTo": "<one@me>"})),
             cached(2, "bo@example.com", "Re: two", json!({"inReplyTo": "<two@me>"})),
@@ -1019,6 +983,7 @@ mod tests {
             ),
         );
         let (_dir, state) = rig(&server);
+        state.seed_accounts_for_test(&["acct"]);
         crate::custody::open_into(&state).expect("custody opens");
         let sync_account: crate::sync_engine::SyncAccount = serde_json::from_value(json!({
             "id": "acct", "email": "me@example.com",
@@ -1050,7 +1015,7 @@ mod tests {
     #[tokio::test]
     async fn a_pass_tells_the_app_about_each_row_that_changed_state() {
         let dir = app_dir();
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
         seed(&dir, "a", "<a@x>", 1_000);
         let mut events = state.events.subscribe();
         let results = process_due_with(&dir, 5_000, |_| async { Outcome::NoReply { sent_mailbox: "Sent".into(), sent_uid: 2 } }).await;
@@ -1069,7 +1034,7 @@ mod tests {
     #[tokio::test]
     async fn a_scheduled_send_records_its_reminder_from_the_sent_bytes() {
         let dir = app_dir();
-        let state = crate::server::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
         let raw = b"Message-ID: <sched-1@me>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=\r\nFrom: me@example.com\r\n\r\nbody\r\n";
         record_after_send(&state, "acct", raw, "ana@example.com", Some("Sent"), &own(), 3);
         record_after_send(&state, "acct", b"Subject: no id\r\n\r\nbody\r\n", "ana@example.com", Some("Sent"), &own(), 3);
@@ -1082,5 +1047,56 @@ mod tests {
         assert_eq!(rows[0].sent_mailbox, "Sent");
         assert_eq!(rows[0].own_addresses, own());
         assert_eq!(rows[0].remind_at - rows[0].sent_at, 3 * DAY_MS);
+    }
+
+    /// A JMAP account's check (Task 9c), over JMAP and never IMAP: a draft
+    /// reply (`$draft`) and the user's own reply are no answer, so the Sent
+    /// copy is found by Message-ID under its Sent ledger uid; a reply from
+    /// someone else is an answer.
+    #[tokio::test]
+    async fn jmap_a_reply_is_found_and_drafts_and_own_mail_are_not_replies() {
+        use crate::jmap_test_support as support;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let reply = |id: &str, from: &str, keywords: &[&str]| mock_jmap::ScenarioEmail {
+            id: id.into(),
+            raw: format!("From: {from}\r\nMessage-ID: <{id}@x>\r\nIn-Reply-To: <sent1@x>\r\nReferences: <sent1@x>\r\nSubject: Re: Quote\r\n\r\nreply\r\n"),
+            keywords: keywords.iter().map(|k| k.to_string()).collect(),
+            received_at: "2026-10-05T10:00:00Z".into(),
+            also_in: vec![],
+        };
+        let mut scenario = support::scenario();
+        scenario.accounts[0].mailboxes[2].emails.push(mock_jmap::ScenarioEmail {
+            id: "sent1".into(),
+            raw: "From: alice@example.test\r\nTo: bob@example.test\r\nMessage-ID: <sent1@x>\r\nSubject: Quote\r\n\r\nquote\r\n".into(),
+            keywords: vec!["$seen".into()],
+            received_at: "2026-10-04T10:00:00Z".into(),
+            also_in: vec![],
+        });
+        scenario.accounts[0].mailboxes[0].emails.push(reply("d1", "Bob <bob@example.test>", &["$draft"]));
+        scenario.accounts[0].mailboxes[0].emails.push(reply("o1", "Alice <alice@example.test>", &[]));
+        let m = mock_jmap::MockJmap::start(scenario);
+        let (trap, port) = support::imap_trap();
+        let dir = app_dir();
+        let state = crate::state::DaemonState::for_test(dir.clone(), dir.clone(), true);
+        let creds = dir.join("credentials.json");
+        std::fs::write(&creds, json!({ "acct1": support::account_json(&m, port).to_string() }).to_string()).unwrap();
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acct1"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        app_db::with(&dir, |c| {
+            follow_up::insert(c, "f1", "acct1", "<sent1@x>", "Quote", "bob@example.test", "Sent", &["alice@example.test".to_string()], 1_000, 2_000)
+        })
+        .unwrap();
+
+        let first = check_row_with(&state, &row(&dir, "f1"), CacheAnswer::Miss).await;
+        m.mutate(|s| s.add_email("acc1", "mb-inbox", reply("r1", "Bob <bob@example.test>", &[])));
+        let second = check_row_with(&state, &row(&dir, "f1"), CacheAnswer::Miss).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+
+        let sent_ledger = mailvault_core::graph_ledger::load(&crate::jmap_sessions::jmap_ledger_path(&dir, "acct1", "Sent")).unwrap();
+        let sent_uid = sent_ledger.iter().find(|(_, id)| *id == "sent1").map(|(uid, _)| *uid).expect("the Sent copy has a ledger uid");
+        assert_eq!(first, Outcome::NoReply { sent_mailbox: "Sent".into(), sent_uid });
+        assert_eq!(second, Outcome::Replied);
+        assert!(trap.accept().is_err(), "no IMAP dial");
     }
 }

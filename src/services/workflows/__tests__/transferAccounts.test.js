@@ -10,8 +10,9 @@ const daemonReplies = async (method) => {
 const mockDaemonCall = vi.fn(daemonReplies);
 vi.mock('../../daemonClient', () => ({ daemonCall: (...a) => mockDaemonCall(...a) }));
 
-const mockSaveAccounts = vi.fn(async () => {
+const mockSaveAccounts = vi.fn(async entries => {
   if (h.status !== 'granted' && h.status !== 'empty') throw new Error('E_KEYCHAIN_UNAVAILABLE');
+  return { accepted: entries.map(a => a.id), skipped: {} };
 });
 vi.mock('../../db', () => ({
   getAccounts: vi.fn(async () => h.existing),
@@ -24,13 +25,15 @@ const mockSetSettings = vi.fn((patch) => Object.assign(h.settings, patch));
 vi.mock('../../../stores/settingsStore', () => ({
   useSettingsStore: { getState: () => h.settings, setState: (...a) => mockSetSettings(...a) },
   hasPremiumAccess: () => false,
+  // The override, else a stand-in for the hashed default.
+  getAccountColor: (colors, a) => colors[a.id] || `#hash-${a.email}`,
 }));
 vi.mock('../../../stores/themeStore', () => ({ useThemeStore: { getState: () => ({ theme: 'dark', setTheme: vi.fn() }) } }));
 const mockFlush = vi.fn(async () => {});
 vi.mock('../../../stores/safeStorage', () => ({ flushSafeStorage: (...a) => mockFlush(...a) }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '9.9.9' }));
 
-const { exportTransfer, applyImport, planImport } = await import('../transferAccounts');
+const { exportTransfer, applyImport, planImport, phoneQr } = await import('../transferAccounts');
 
 const acct = (id, email, extra = {}) => ({ id, email, imapHost: 'imap.x.test', password: 'pw', ...extra });
 
@@ -66,7 +69,7 @@ describe('applyImport', () => {
 
     expect(mockSaveAccounts).toHaveBeenCalledTimes(1);
     expect(mockSaveAccounts.mock.calls[0][0].map(a => a.id)).toEqual(['a', 'b', 'c']);
-    expect(res).toEqual({ imported: 3, aiKeyError: false, settingsError: false });
+    expect(res).toEqual({ imported: 3, aiKeyError: false, contactsError: false, settingsError: false });
     expect(mockDaemonCall).not.toHaveBeenCalled();
   });
 
@@ -112,17 +115,23 @@ describe('applyImport', () => {
     const res = await applyImport(b, { selectedIds: ['b'], applyAppSettings: true });
 
     expect(mockSaveAccounts.mock.calls[0][0].map(a => a.id)).toEqual(['b']);
-    expect(res).toEqual({ imported: 1, aiKeyError: true, settingsError: false });
+    expect(res).toEqual({ imported: 1, aiKeyError: true, contactsError: false, settingsError: false });
     expect(mockDaemonCall.mock.calls[0][1].accountMap).toEqual({ b: 'b' });
     expect(mockDaemonCall.mock.calls[0][1].aiEndpointKey).toBe('sk-test');
   });
 });
 
 describe('applyImport soft failures', () => {
+  it('surfaces contactsError as a soft warning, the accounts still saved', async () => {
+    mockDaemonCall.mockImplementationOnce(async () => ({ aiKeyError: false, contactsError: true }));
+    const res = await applyImport(bundleOf([acct('a', 'a@x.test')]), { selectedIds: ['a'], applyAppSettings: true });
+    expect(res).toEqual({ imported: 1, aiKeyError: false, contactsError: true, settingsError: false });
+  });
+
   it('resolves with settingsError when the settings file write fails, still running apply_config', async () => {
     mockFlush.mockRejectedValueOnce('Failed to write settings: disk full');
     const res = await applyImport(bundleOf([acct('a', 'a@x.test')]), { selectedIds: ['a'], applyAppSettings: true });
-    expect(res).toEqual({ imported: 1, aiKeyError: false, settingsError: true });
+    expect(res).toEqual({ imported: 1, aiKeyError: false, contactsError: false, settingsError: true });
     expect(mockDaemonCall.mock.calls.map(([m]) => m)).toEqual(['transfer.apply_config']);
   });
 
@@ -177,5 +186,22 @@ describe('exportTransfer', () => {
     expect(params.bundle.appSettings).toBeNull();
     expect(params.bundle.theme).toBeNull();
     expect(params.bundle.appVersion).toBe('9.9.9');
+  });
+});
+
+describe('phoneQr', () => {
+  it('sends the accounts in the desktop order, each with the color it shows', async () => {
+    h.existing = [acct('a', 'a@x.test'), acct('b', 'b@x.test'), acct('c', 'c@x.test')];
+    // The store's own sort: listed ids first, the rest after in their order.
+    const getOrderedAccounts = (list) => {
+      const at = new Map(h.settings.accountOrder.map((id, i) => [id, i]));
+      return [...list].sort((x, y) => (at.get(x.id) ?? Infinity) - (at.get(y.id) ?? Infinity));
+    };
+    Object.assign(h.settings, { accountOrder: ['c', 'a'], accountColors: { a: '#ec4899' }, getOrderedAccounts });
+    await phoneQr({ password: 'correct horse battery' });
+    const [method, params] = mockDaemonCall.mock.calls[0];
+    expect(method).toBe('transfer.phone_qr');
+    expect(params.accounts.map(a => [a.id, a.color])).toEqual([['c', '#hash-c@x.test'], ['a', '#ec4899'], ['b', '#hash-b@x.test']]);
+    expect(h.existing.every(a => !('color' in a))).toBe(true);
   });
 });

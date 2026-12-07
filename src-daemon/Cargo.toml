@@ -13,7 +13,7 @@ path = "src/main.rs"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 mailparse = "0.15"
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 tokio = { version = "1", features = ["sync", "net", "io-util", "time", "rt", "rt-multi-thread", "macros", "signal", "process"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -26,9 +26,9 @@ flate2 = "1"
 mailvault-core = { path = "../src-core" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 futures = "0.3"
-candle-core = "0.8"
-candle-nn = "0.8"
-candle-transformers = "0.8"
+candle-core = "0.11"
+candle-nn = "0.11"
+candle-transformers = "0.11"
 tokenizers = "0.21"
 hf-hub = "0.4"
 uuid = { version = "1", features = ["v4"] }
@@ -39,23 +39,33 @@ base64 = "0.22"
 # Task 4.3: `backup_zip::export`/`import` (moved from src-tauri) read/write
 # backup ZIP archives directly. Same pin as src-core/Cargo.toml and
 # src-tauri/Cargo.toml.
-zip = "2"
+zip = "9"
 # export_fetch's SSRF guard inspects url::Host directly (reqwest re-exports
 # only Url, not Host). Pinned to the version reqwest 0.12 already vendors.
 url = "2.5"
 # handlers/transfer.rs holds the transfer password and decrypted plaintext in
 # Zeroizing wrappers so they are wiped on drop. Same pin as src-core/Cargo.toml.
 zeroize = "1"
+mailvault-render = { path = "../src-render", optional = true } # blitz-render
+
+[features]
+default = ["blitz-render", "blitz-gpu"] # blitz-render
+blitz-render = ["dep:mailvault-render"] # blitz-render
+blitz-gpu = ["blitz-render", "mailvault-render/gpu"] # blitz-render
 
 [dev-dependencies]
+# Controlled time for the real backup worker deadline tests only.
+tokio = { version = "1", features = ["test-util"] }
 mock-imap = { path = "../src-mock-imap" }
+# The JMAP bridge's tests (handlers::jmap_bridge) run against the in-process mock.
+mock-jmap = { path = "../src-mock-jmap" }
 tempfile = "3"
 # OpenPGP handler tests make a key and encrypt a message (pgp 0.20 takes rand 0.8 RNGs).
 pgp = "0.20"
 rand08 = { package = "rand", version = "0.8" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-candle-core = { version = "0.8", features = ["metal"] }
+candle-core = { version = "0.11", features = ["metal"] }
 embed_plist = "1.2.2"
 objc2 = "0.6"
 objc2-foundation = "0.3"

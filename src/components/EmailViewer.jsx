@@ -1,3 +1,5 @@
+import { captureBulkScope } from '../services/bulkSelection.js';
+import { captureSelectionSnapshot } from '../services/headerIdentity.js';
 import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
 import { useMailStore } from '../stores/mailStore';
 import { useSelectionStore } from '../stores/selectionStore';
@@ -13,59 +15,64 @@ import {
   FileText,
   AlertTriangle,
   RefreshCw,
-  ExternalLink,
 } from 'lucide-react';
 import { getRealAttachments, replaceCidUrls } from '../services/attachmentUtils';
 import * as db from '../services/db';
-import { describeMessageState, useBackedUp } from './email/MessageStateIcon';
+import { describeMessageState, isBackedUp, useBackedUp } from './email/MessageStateIcon';
 import { custodyRowFor } from '../stores/slices/custody';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
 import { useSearchHighlight } from '../hooks/useSearchHighlight';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../hooks/useBodyPrivacy';
+import { useFrameEffect } from '../hooks/useFrameEffect';
 import { refuseWindowUnderPrivacy } from '../utils/privacy/windowBlocked';
+import { registerReaderWindow } from '../services/workflows/readerWindow';
 import { usePrivacySourceBlocked } from '../hooks/usePrivacy';
 import { Private } from './privacy/Private';
 import { SourceBlocked } from './privacy/SourceBlocked';
 import { useMailFonts } from '../hooks/useMailFonts';
 import { MoveToFolderDropdown } from './MoveToFolderDropdown';
 import { SenderInsightsPanel } from './SenderInsightsPanel';
+import { ViewBuilderPanel } from './email/ViewBuilderPanel';
 import { ThreadView } from './email/ThreadView';
 import { EmailSenderInfo } from './email/EmailSenderInfo';
 import { EmailActionBar } from './email/EmailActionBar';
 import { useExportStore } from '../stores/exportStore';
-import { patchEverywhere } from '../stores/messageRows';
+import { useViewBuilderStore } from '../stores/viewBuilderStore';
 import { AttachmentItem, DownloadAllButton } from './email/AttachmentBar';
-import { CloseViewerButton } from './email/CloseViewerButton';
-import { Button } from './ui/Button';
-import { scanEmailLinks, checkLinkAlert } from '../utils/linkSafety';
+import { ReaderHeaderTools } from './email/ReaderHeaderTools';
+import { useEmailLinks } from '../hooks/useEmailLinks';
 import { LinkSafetyModal } from './LinkSafetyModal';
 import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon } from './SenderAlertIcon';
 import { ReplyToAlertIcon } from './ReplyToAlertIcon';
 import { TrackerAlertIcon } from './TrackerAlertIcon';
-import { getCachedTrackers, summarizeTrackers } from '../utils/trackerDetect';
-import { frameBody } from '../stores/netActivityStore';
-import { recordTrackerSummary } from '../services/trackerVerdicts';
-import { getCachedAlerts } from '../utils/linkSafety';
-import { emailScopeKey, selectionKey, spansMailboxes, rowKey, resolveEmailLocation, inLocalFolder, vaultHas } from '../stores/slices/unifiedHelpers';
+import { remoteAllowed, scanForFrame, scanHead, refusalHead, getCachedTrackers, getCachedAlerts, LINK_ALERT_STYLE } from '../services/bodyScan';
+import { ExternalContentBar } from './email/ExternalContentBar';
+import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
+import { emailScopeKey, selectionKey, resolveEmailLocation, inLocalFolder, vaultHas } from '../stores/slices/unifiedHelpers';
 import { isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { viewportShift } from '../hooks/useViewportShift';
-import { useSettingsStore, isTrackerBlockingActive } from '../stores/settingsStore';
+import { useSettingsStore } from '../stores/settingsStore';
+import { useSearchStore } from '../stores/searchStore';
+import { useAltBodyRenderer, useActiveBodyRenderer } from './email/bodyRendererRegistry';
 import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { buildEmailIframeHtml, getEmailBodyContent, getContextMenuColors, attachEmailIframeAutoSize, emailScriptNonce } from '../utils/emailIframeTemplate';
 import { getDarkReaderInlineScripts } from '../utils/darkReaderInject';
+import { inlineImageAt, canOpenImage, openImageFromMail, saveImageFromMail } from '../utils/emailImages';
+import { attachImageGestures } from '../utils/emailImageGestures';
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../utils/iframeQuoteFolding';
 import { PgpDecryptedBadge, PgpLockedNotice } from './email/PgpStatus';
 import { getEmailColors } from '../utils/mailChrome';
-import { openMailtoCompose } from '../utils/mailto';
-import { replySelection } from '../utils/replySelection';
+import { altBodyQuote, replySelection } from '../utils/replySelection';
 import { registerActiveReply } from '../utils/composeOpener';
 import { AddressText } from './email/AddressText';
 import { ReadDelayProgress } from './ReadDelayProgress';
 import { TagChips } from './TagChips';
 import { FieldStrip } from './FieldStrip';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
-import { describePurge, describeReaderDelete } from '../utils/custodyCopy';
+import { useDeleteConfirmation, READER_CONFIRMING_ACTIONS } from '../hooks/useDeleteConfirmation';
+import { describeReaderPurge, describeReaderDelete } from '../utils/custodyCopy';
+import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { applyFlagToKeys } from '../services/workflows/messageMutations';
 import { QuickReplyChips } from './email/QuickReplyChips';
 import { AiComposeActions } from './ai/AiComposeActions';
@@ -90,6 +97,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const selectedEmail = useSelectionStore(s => s.selectedEmail);
   const selectedEmailSource = useSelectionStore(s => s.selectedEmailSource);
   const selectedThread = useSelectionStore(s => s.selectedThread);
+  const threadFocusKey = useSelectionStore(s => s.threadFocusKey);
   const loadingEmail = useSelectionStore(s => s.loadingEmail);
   const savedEmailIds = useMessageListStore(s => s.savedEmailIds);
   const archivedEmailIds = useMessageListStore(s => s.archivedEmailIds);
@@ -104,29 +112,34 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   // yet" vs "also still on the server"). Gold is decided by custodySource,
   // which never asks a uid set — see stores/slices/custody.js.
   const serverKnown = useMailStore(s => s.serverUids.complete);
-  const backedUpKeys = useMailStore(s => s.backedUpKeys);
 
-  const linkSafetyEnabled = useSettingsStore(s => s.linkSafetyEnabled);
-  // Effective state, not the raw flag: a stale `true` left behind by a lapsed
-  // subscription must not render as protection. See isTrackerBlockingActive.
-  const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
-  const linkSafetyClickConfirm = useSettingsStore(s => s.linkSafetyClickConfirm);
   const emailViewerTheme = useSettingsStore(s => s.emailViewerTheme);
   const signatureDisplay = useSettingsStore(s => s.signatureDisplay);
   const privacyOn = usePrivacyFrameGate();
+  // An alternative body renderer (the Blitz module) replaces the iframe when one
+  // is registered and chosen; null keeps the iframe path exactly as before.
+  const AltBody = useAltBodyRenderer('reader');
+  const altRenderer = useActiveBodyRenderer();
+  const searchQueryForHighlight = useSearchStore(s => (s.searchActive ? s.searchQuery : ''));
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
+  // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
+  const customKey = useThemeStore(s => (s.palette === 'custom' ? s.customPalette : null));
   // The social export's app shot can ask for a mail theme over the reader's own.
   const captureMailTheme = useThemeStore(s => s.captureMailTheme);
   // Default email theme: user preference ('light'|'dark') or follow app theme.
   const theme = emailViewerTheme === 'system' ? appTheme : emailViewerTheme;
-  const [linkSafetyAlert, setLinkSafetyAlert] = useState(null);
   const [headerExpanded, setHeaderExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingRead, setTogglingRead] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState(null);
-  const [pendingPurge, setPendingPurge] = useState(null);
+  // The selection key of the message whose delete is on the wire. Only that
+  // message's Delete waits: a refused delete retries for up to half a minute,
+  // and the next message opened meanwhile is the user's to delete now.
+  const [deleting, setDeleting] = useState(null);
+  // Delete, Delete everywhere and Unarchive share one confirm, which hands
+  // focus back to the bar button that raised it.
+  const deleteConfirmation = useDeleteConfirmation({ actions: READER_CONFIRMING_ACTIONS });
+  const setPendingDelete = deleteConfirmation.request;
   const [showRaw, setShowRaw] = useState(false);
   const sourceBlocked = usePrivacySourceBlocked();
   const [rawSource, setRawSource] = useState(null);
@@ -135,6 +148,13 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const rawRequest = useRef(0);
   const [showMoveDropdown, setShowMoveDropdown] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
+  // The view builder is a mode the person turned on, held outside the reader
+  // (viewBuilderStore): it stays open from one email to the next (the panel
+  // reloads its words per email), through this reader unmounting, and into a
+  // thread. Closed only by its own close button or the toggle.
+  const showViewBuilder = useViewBuilderStore(s => s.open);
+  const toggleViewBuilder = useViewBuilderStore(s => s.toggle);
+  const closeViewBuilder = () => useViewBuilderStore.getState().setOpen(false);
   // AI Compose actions (Phase 6): the viewer only ever hosts "Summarize
   // thread" — draft reply/shorten/tone/action items act on a draft, which
   // only Compose has. Read-only result: it never sends or saves anything.
@@ -142,14 +162,13 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   // Per-email theme override. null = follow app theme; 'light'|'dark' = forced.
   const [emailThemeOverride, setEmailThemeOverride] = useState(null);
   const moveButtonRef = useRef(null);
-  const confirmationReturnRef = useRef(null);
   const iframeRef = useRef(null);
   const plainBodyRef = useRef(null);
+  const altBodyRef = useRef(null);
   const selectedReplyHtml = () => {
     const frame = iframeRef.current;
-    return frame?.contentDocument
-      ? replySelection(frame.contentDocument.body, frame.contentWindow?.getSelection?.())
-      : replySelection(plainBodyRef.current);
+    if (frame?.contentDocument) return replySelection(frame.contentDocument.body, frame.contentWindow?.getSelection?.());
+    return altBodyQuote(altBodyRef.current, document.getSelection(), plainBodyRef.current);
   };
   // While the index snippet stands in for the body (`_bodyLoading`), a reply
   // or forward resolves the real body first (replyTarget), the way the row
@@ -339,7 +358,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   };
 
   const handleDelete = (target = selectedEmail) => {
-    if (!target || deleting) return;
+    if (!target || (deleting && deleting === selectionKey(target, useMailStore.getState()))) return;
     const location = resolveEmailLocation(target, useMailStore.getState());
     if (!location) return;
     setPendingDelete({
@@ -350,6 +369,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         description: describeReaderDelete({
           localFolder: inLocalFolder(target, useMailStore.getState()),
           archived: isRowArchived(target, useMailStore.getState(), archivedEmailIds),
+          disposition: serverDeleteDispositionOf([location], useMailStore.getState()),
         }),
         confirmLabel: t('common.delete'),
       },
@@ -361,35 +381,41 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const state = useMailStore.getState();
     const location = resolveEmailLocation(target, state);
     if (!location) return;
+    const originalSnapshot = captureSelectionSnapshot(target, location.accountId, location.mailbox);
     const localOnly = target.source === 'local-only' || target._origin === 'local-only';
     const archived = isRowArchived(target, state, archivedEmailIds) || localOnly;
-    const backup = !!backedUpKeys?.has(`${location.accountId}:${location.mailbox}:${target.uid}`);
-    const copy = describePurge({ server: !localOnly, vault: archived, backup }, 1);
+    const backup = isBackedUp({ ...target, _accountId: location.accountId, _mailbox: location.mailbox }, state) === true;
+    const copy = describeReaderPurge({ server: !localOnly, vault: archived, backup }, 1);
     if (!copy) return;
-    setPendingPurge({
+    const purgeKey = selectionKey(target, state);
+    const purgeScope = captureBulkScope([purgeKey], state, [target]);
+    setPendingDelete({
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
       executor: async () => {
         const current = useMailStore.getState();
         const previous = [...current.selectedEmailIds];
+        const previousSnapshots = current.selectedEmailSnapshots;
         const key = selectionKey(target, current);
-        current.setSelection([key]);
-        try { await current.purgeSelectedEverywhere(); }
+        current.setSelection([key], [], new Map([[key, originalSnapshot]]));
+        try { await current.purgeSelectedEverywhere({ scope: purgeScope }); }
         finally {
           const selected = useMailStore.getState().selectedEmailIds;
-          if (selected.size === 0) useMailStore.getState().setSelection(previous.filter(item => item !== key));
+          if (selected.size === 0) useMailStore.getState().setSelection(previous.filter(item => item !== key), [], previousSnapshots);
         }
       },
     });
   };
 
   const confirmDeleteEmail = async (target = selectedEmail, location = resolveEmailLocation(target, useMailStore.getState())) => {
-    setDeleting(true);
+    const originalSnapshot = location ? captureSelectionSnapshot(target, location.accountId, location.mailbox) : null;
+    const deletingKey = selectionKey(target, useMailStore.getState());
+    setDeleting(deletingKey);
     try {
       // A bare uid names a message only inside one folder of one account: in
       // a list that spans mailboxes it matches whichever row carries that
       // number first, which is another account's mail. Same rule as
       // ThreadView.requestDelete and the row menu.
-      await deleteEmailFromServer(target.uid, { accountId: location?.accountId, mailboxOverride: location?.mailbox });
+      await deleteEmailFromServer(target.uid, { accountId: location?.accountId, mailboxOverride: location?.mailbox, originalSnapshot });
     } catch (err) {
       // Only the paths with nothing journalled still throw: a Graph delete and
       // a local-only row, which the workflow restores (deleteEmailFromServer's
@@ -399,7 +425,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       console.error('[EmailViewer] delete failed:', err);
       useMailStore.setState({ error: t('list.deleteFailed', { err: err?.message || err }) });
     } finally {
-      setDeleting(false);
+      setDeleting(current => (current === deletingKey ? null : current));
     }
   };
 
@@ -416,24 +442,24 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   // of having quietly always said what it now says.
   const custodyLanded = useCustodyLanding(scopeKey, custody.tone);
 
-  const { iframeContent, scanAlertLevel, trackerSummary } = useMemo(() => {
-    if (!selectedEmail?.html) return { iframeContent: '', scanAlertLevel: null, trackerSummary: null };
-    const bodyHtml = getEmailBodyContent(replaceCidUrls(selectedEmail.html, selectedEmail.attachments));
-    // Scan body HTML (stable per uid → cacheable); theme/DR is layered on
-    // top via buildEmailIframeHtml so toggling theme doesn't invalidate the
-    // scan cache or strip Dark Reader scripts from a cached modifiedHtml.
-    // Tracker detection runs for everyone — the glyph tells a free user their
-    // mail phoned home. Only the SWAP to the cleaned body is premium.
-    const { scan: trackerScan, body: framed } = frameBody(bodyHtml, scopeKey, trackerBlocking);
-    let renderedBody = framed;
-    let indicatorStyle = '';
-    let alertLevel = null;
-    if (linkSafetyEnabled) {
-      const scan = scanEmailLinks(renderedBody, scopeKey);
-      renderedBody = scan.modifiedBodyHtml;
-      indicatorStyle = scan.indicatorStyle;
-      alertLevel = scan.maxAlertLevel;
-    }
+  // The body the frame shows, asked of the daemon (services/bodyScan): stable
+  // per message, so theme and Dark Reader are layered on top below and a
+  // toggle never asks again. Tracker detection runs for everyone (the glyph
+  // tells a free user their mail phoned home); only the SWAP to the cleaned
+  // body is premium. Nothing is framed until the answer is in: the raw body
+  // would fire the beacons blocking is about to strip.
+  const readerBody = useMemo(
+    () => (selectedEmail?.html ? getEmailBodyContent(replaceCidUrls(selectedEmail.html, selectedEmail.attachments)) : ''),
+    [selectedEmail?.html, selectedEmail?.attachments],
+  );
+  // The click rule for links (compose, link-safety modal, open) is the
+  // shared reader one, for the iframe and the alternative body alike.
+  const { scan: bodyScan, trackerBlocking, onLink: onAltLink, onFrameClick, linkSafetyModal } = useEmailLinks(readerBody, { key: scopeKey, accountId: selectedEmail?._accountId });
+
+  const { iframeContent, scanAlertLevel, trackerSummary, altBodyHtml, indicatorCss } = useMemo(() => {
+    if (!selectedEmail?.html || !bodyScan) return { iframeContent: '', scanAlertLevel: null, trackerSummary: null, altBodyHtml: '', indicatorCss: '' };
+    const renderedBody = bodyScan.html;
+    const indicatorStyle = bodyScan.alerts.length > 0 ? LINK_ALERT_STYLE : '';
     // Light baseline always. When dark, Dark Reader is INLINED into the
     // iframe HTML (not injected post-load) so it runs during page load —
     // eliminates the load-event race and prevents a flash of light content
@@ -441,7 +467,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     // One nonce for this render: the frame's CSP grants only scripts that carry
     // it (our DR + fold scripts), so the mail's own script never runs.
     const nonce = emailScriptNonce();
-    const extraHead = `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce }) : ''}${indicatorStyle ? `<style>${indicatorStyle}</style>` : ''}`;
+    const extraHead = `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce }) : ''}${scanHead(bodyScan)}`;
     const html = buildEmailIframeHtml({
       bodyHtml: renderedBody,
       themeTag: effectiveEmailTheme,
@@ -450,8 +476,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       nonce,
       privacy: privacyOn,
     });
-    return { iframeContent: html, scanAlertLevel: alertLevel, trackerSummary: summarizeTrackers(trackerScan.trackers) };
-  }, [selectedEmail?.html, scopeKey, linkSafetyEnabled, trackerBlocking, effectiveEmailTheme, palette, signatureDisplay, privacyOn]);
+    return { iframeContent: html, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary, altBodyHtml: renderedBody, indicatorCss: indicatorStyle };
+  }, [selectedEmail?.html, bodyScan, effectiveEmailTheme, palette, customKey, signatureDisplay, privacyOn]);
 
   // Privacy masking first: it must run on `load` before the search highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: selectedEmail });
@@ -466,8 +492,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       // Every row that IS this message, by the scoped key rather than the uid:
       // in unified inbox `emails` spans accounts, and every row sharing the
       // number would light up. A search hit is one of the containers too.
-      if (scopeKey) patchEverywhere([scopeKey], row => (row._linkAlert === scanAlertLevel ? row : { ...row, _linkAlert: scanAlertLevel }));
-      useSettingsStore.getState().setLinkAlert(scopeKey, scanAlertLevel);
+      recordLinkAlert(scopeKey, scanAlertLevel);
     }
   }, [scanAlertLevel, scopeKey]);
 
@@ -483,42 +508,17 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   }, [trackerSummary, scopeKey]);
 
   // Auto-resize iframe and apply dark mode overrides
-  useEffect(() => {
-    if (!iframeRef.current || !selectedEmail?.html) return;
-
-    const iframe = iframeRef.current;
+  useFrameEffect(iframeRef, (iframe) => {
     const detachAutoSize = attachEmailIframeAutoSize(iframe, { minHeight: 300 });
 
     // Named handlers so we can remove them in cleanup
-    const handleClick = (e) => {
-      const link = e.target.closest('a');
-      if (!link || !link.href) return;
-      // An address in the body composes here instead of waking the OS mail
-      // client, which is not the vault this message lives in.
-      if (link.href.startsWith('mailto:')) {
-        e.preventDefault();
-        e.stopPropagation();
-        openMailtoCompose(link.href, selectedEmail?._accountId);
-        return;
-      }
-      if (link.href.startsWith('cid:') || link.href.startsWith('tel:') || link.href.startsWith('#')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      // Check link safety before opening
-      if (linkSafetyEnabled && linkSafetyClickConfirm) {
-        const alert = checkLinkAlert(link);
-        if (alert) {
-          setLinkSafetyAlert(alert);
-          return;
-        }
-      }
-      const url = link.href;
-      import('@tauri-apps/plugin-shell').then(({ open }) => {
-        open(url);
-      }).catch(() => {
-        window.open(url, '_blank');
-      });
-    };
+    const handleClick = onFrameClick;
+
+    // Inline images open in the system viewer and save like an attachment.
+    // Read at event time: the inline parts' bytes can arrive after the body.
+    const inlineAttachments = () => useMailStore.getState().selectedEmail?.attachments;
+    const isMac = navigator.platform?.startsWith('Mac') || navigator.userAgent?.includes('Mac');
+    let detachImageGestures = () => {};
 
     const handleContextMenu = (e) => {
       const doc = iframe.contentDocument || iframe.contentWindow?.document;
@@ -535,7 +535,12 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
       const link = e.target.closest?.('a[href]');
+      const image = window.__TAURI__ ? inlineImageAt(e.target, inlineAttachments()) : null;
       const items = [
+        ...(image && canOpenImage(image) ? [
+          { label: isMac ? t('viewer.openImageInPreview') : t('viewer.openImage'), action: () => openImageFromMail(image) },
+        ] : []),
+        ...(image ? [{ label: t('email.attachments.save'), action: () => saveImageFromMail(image) }] : []),
         { label: t('viewer.copy'), action: () => doc.execCommand('copy') },
         ...(link ? [{
           label: t('viewer.copyLink'),
@@ -585,9 +590,11 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           currentDoc.removeEventListener('click', handleClick);
           currentDoc.removeEventListener('contextmenu', handleContextMenu);
         }
+        detachImageGestures();
         currentDoc = doc;
         doc.addEventListener('click', handleClick);
         doc.addEventListener('contextmenu', handleContextMenu);
+        detachImageGestures = attachImageGestures(doc, inlineAttachments);
         // Dark Reader is inlined into the iframe HTML (see useMemo above);
         // it runs during load, so no post-load injection is needed here.
       } catch (e) {
@@ -604,16 +611,19 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         try {
           currentDoc.removeEventListener('click', handleClick);
           currentDoc.removeEventListener('contextmenu', handleContextMenu);
+          detachImageGestures();
         } catch { /* iframe may already be detached */ }
       }
     };
     // Theme is NOT a dep: DR is now inlined into the iframe HTML (via the
     // iframeContent useMemo), so theme toggles don't need to tear down and
     // re-attach the load listener — which would race with the iframe reload
-    // that srcDoc changes trigger.
+    // that srcDoc changes trigger. The frame element itself is tracked by
+    // useFrameEffect: View Source and the alternative body both mount a fresh
+    // iframe on the same html, and it needs the handlers attached.
   }, [selectedEmail?.html]);
 
-  const openInWindow = () => {
+  const openInWindow = async () => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke || !(selectedEmail?.html || selectedEmail?.text)) return;
     if (refuseWindowUnderPrivacy()) return;
@@ -625,7 +635,15 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       : textToHtml(selectedEmail.text);
     // The popup is a second renderer of the same mail: a beacon
     // stripped in the pane but left in the window still fires.
-    const popupBody = frameBody(bodyHtml, scopeKey, trackerBlocking).body;
+    const popupScan = await scanForFrame(bodyHtml, { key: scopeKey, blocking: trackerBlocking });
+    const popupBody = popupScan.html;
+    // The renderer owns the window under it (no iframe page, no Dark Reader).
+    // An unscanned body is not handed to it (it would load every image): it
+    // takes the file:// window below, whose CSP refuses remote images.
+    if (altRenderer?.openWindow && popupScan.scanned) {
+      void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: selectedEmail.subject || 'Email' })).catch(() => {});
+      return;
+    }
     // The popup loads from file:// and inherits no CSP, so its meta
     // (script-src 'nonce-…') is the ONLY policy: Dark Reader has to
     // carry the same nonce to run there.
@@ -633,15 +651,23 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const popupHtml = buildEmailIframeHtml({
       bodyHtml: popupBody,
       themeTag: effectiveEmailTheme,
-      extraHead: emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce: popupNonce }) : '',
+      extraHead: `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce: popupNonce }) : ''}${refusalHead(popupScan)}`,
       nonce: popupNonce,
     });
     invoke('open_email_window', { html: popupHtml, title: selectedEmail.subject || 'Email' });
   };
+  // A list row (double click, right-click) opens this message in a window
+  // through the same function. The latest closure, under a stable entry.
+  const openInWindowRef = useRef(openInWindow);
+  openInWindowRef.current = openInWindow;
+  const windowReady = !!(selectedEmail?.html || selectedEmail?.text);
+  useEffect(() => (scopeKey && windowReady
+    ? registerReaderWindow({ key: scopeKey, open: () => openInWindowRef.current() })
+    : undefined), [scopeKey, windowReady]);
 
   // Thread view — show all emails in the thread
   if (selectedThread) {
-    return <ThreadView thread={selectedThread} onComposeReply={onComposeReply} />;
+    return <ThreadView thread={selectedThread} onComposeReply={onComposeReply} openEmailKey={threadFocusKey} />;
   }
 
   if (!selectedEmail && !loadingEmail) {
@@ -712,13 +738,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           />
           <span className="min-w-0 break-words"><Private kind="text">{selectedEmail.subject}</Private></span>
         </h1>
-        <div className="flex items-center flex-shrink-0">
-          {showOpenInWindow && <Button variant="ghost" icon size="sm" data-testid="open-in-window" onClick={openInWindow}
-            aria-label={t('chat.bubble.openNewWindow')} title={t('chat.bubble.openNewWindow')}>
-            <ExternalLink size={16} />
-          </Button>}
-          <CloseViewerButton onClose={onClose} />
-        </div>
+        <ReaderHeaderTools onOpenInWindow={showOpenInWindow ? openInWindow : undefined} onClose={onClose} keepEmail={selectedEmail} />
       </div>
 
       {/* Custody band — the reading pane opens under the claim about where this
@@ -756,6 +776,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         loadingRaw={loadingRaw}
         showInsights={showInsights}
         onToggleInsights={() => setShowInsights(!showInsights)}
+        showViewBuilder={showViewBuilder}
+        onToggleViewBuilder={toggleViewBuilder}
         archivedEmailIds={archivedEmailIds}
       />
       <div className="px-3 pt-1"><TagChips email={selectedEmail} /></div>
@@ -769,9 +791,9 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
             onReply={(email) => composeFrom('reply', email)}
             onReplyAll={(email) => composeFrom('replyAll', email)}
             onForward={(email) => composeFrom('forward', email)}
-            onArchive={(email, entry) => entry?.action === 'unarchive' || isRowArchived(email, useMailStore.getState(), archivedEmailIds)
+            onArchive={(email) => isRowArchived(email, useMailStore.getState(), archivedEmailIds)
               ? handleRemoveLocal(email) : handleSave(email)}
-            onDelete={(email, entry) => email.source === 'local-only' || email._origin === 'local-only'
+            onDelete={(email) => email.source === 'local-only' || email._origin === 'local-only'
               ? handleRemoveLocal(email) : handleDelete(email)}
             onMove={() => setShowMoveDropdown(v => !v)}
             onToggleRead={handleToggleReadStatus}
@@ -787,14 +809,10 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
             isLocalOnly={isLocalOnly}
             isSentEmail={isSentEmail}
             singleRecipient={(selectedEmail.to || []).length <= 1 && !(selectedEmail.cc?.length > 0)}
-            disabled={{ delete: deleting, toggleRead: togglingRead, archive: saving, compose: composing }}
+            disabled={{ delete: !!deleting && deleting === selectionKey(selectedEmail, useMailStore.getState()), toggleRead: togglingRead, archive: saving, compose: composing }}
             moveDropdownOpen={showMoveDropdown}
             moveButtonRef={moveButtonRef}
-            onActionStart={(_event, trigger, entry) => {
-              if (['delete', 'deleteServer', 'deleteEverywhere', 'unarchive', 'archive'].includes(entry?.action)) {
-                confirmationReturnRef.current = trigger;
-              }
-            }}
+            onActionStart={deleteConfirmation.onActionStart}
           />
           {showMoveDropdown && selectedEmail && (
             <MoveToFolderDropdown
@@ -810,10 +828,19 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           )}
         </div>
 
-      {/* Sender Insights */}
+      {/* Sender Insights and the view builder, each on its own toggle */}
       <AnimatePresence>
         {showInsights && selectedEmail?.from?.address && (
-          <SenderInsightsPanel senderEmail={selectedEmail.from.address} email={selectedEmail} />
+          <SenderInsightsPanel key="insights" senderEmail={selectedEmail.from.address} email={selectedEmail} />
+        )}
+        {showViewBuilder && (
+          <ViewBuilderPanel
+            key="view-builder"
+            email={selectedEmail}
+            accountId={selectedLocation?.accountId}
+            mailbox={selectedLocation?.mailbox}
+            onClose={closeViewBuilder}
+          />
         )}
       </AnimatePresence>
 
@@ -827,6 +854,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
               {t('viewer.showingPreviewWhileDownloading')}
             </p>
           )}
+          {!showRaw && selectedEmail.html && <ExternalContentBar scan={bodyScan} className="mb-2" />}
           {showRaw && (rawSource || rawError) ? (
             sourceBlocked ? <SourceBlocked /> : (
               <pre className="text-xs font-mono text-mail-text bg-mail-surface rounded-lg p-4 overflow-x-auto whitespace-pre-wrap break-all" data-testid={rawError ? 'email-raw-error' : undefined}>
@@ -845,15 +873,25 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 backgroundColor: emailColors.background,
               }}
             >
-              <iframe
-                ref={iframeRef}
-                srcDoc={iframeContent}
-                className="w-full border-0 h-full"
-                style={{ minHeight: '300px', display: 'block', maxWidth: '100%' }}
-                sandbox="allow-same-origin allow-popups allow-scripts"
-                title={t('viewer.emailContent')}
-                onContextMenu={e => e.preventDefault()}
-              />
+              {/* Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed). */}
+              {AltBody ? (!bodyScan ? null : (
+                <AltBody
+                  ref={altBodyRef} surface="reader" messageKey={scopeKey} bodyHtml={altBodyHtml} indicatorCss={indicatorCss}
+                  plainText={selectedEmail.text} theme={{ dark: emailDarkMode, palette }} signatureDisplay={signatureDisplay}
+                  foldQuotes privacy={privacyOn} searchQuery={searchQueryForHighlight} accountId={selectedEmail._accountId}
+                  message={selectedEmail} onLink={onAltLink} sizing="content" allowRemote={remoteAllowed(bodyScan)}
+                />
+              )) : (
+                <iframe
+                  ref={iframeRef}
+                  srcDoc={iframeContent}
+                  className="w-full border-0 h-full"
+                  style={{ minHeight: '300px', display: 'block', maxWidth: '100%' }}
+                  sandbox="allow-same-origin allow-popups allow-scripts"
+                  title={t('viewer.emailContent')}
+                  onContextMenu={e => e.preventDefault()}
+                />
+              )}
             </div>
           ) : selectedEmail._bodyError ? (
             // The body never arrived. Saying so — with the reason and a retry —
@@ -881,7 +919,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 <button
                   data-testid="email-body-retry"
                   // A bare uid names no message in a spanning view.
-                  onClick={() => selectEmail(rowKey(selectedEmail, spansMailboxes(useMailStore.getState())), 'server')}
+                  onClick={() => selectEmail(selectionKey(selectedEmail, useMailStore.getState()), 'server')}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-mail-text bg-mail-bg
                             border border-mail-border rounded-lg hover:bg-mail-surface-hover transition-colors"
                 >
@@ -955,7 +993,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                   <DownloadAllButton attachments={realAttachments} emailUid={selectedEmail.uid} accountId={selectedEmail._accountId || activeAccountId} mailbox={selectedEmail._mailbox} subject={selectedEmail.subject} />
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="attachment-grid">
                 {realAttachments.map((attachment, index) => (
                   <AttachmentItem key={index} listIndex={index} attachment={attachment} attachmentIndex={attachment._originalIndex} emailUid={selectedEmail.uid} accountId={selectedEmail._accountId || activeAccountId} mailbox={selectedEmail._mailbox} />
                 ))}
@@ -965,24 +1003,9 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         })()}
       </div>
 
-      <DeleteConfirmModal pending={pendingDelete} onClose={() => {
-        setPendingDelete(null);
-        requestAnimationFrame(() => confirmationReturnRef.current?.focus?.());
-      }} />
-      <DeleteConfirmModal pending={pendingPurge} onClose={() => {
-        setPendingPurge(null);
-        requestAnimationFrame(() => confirmationReturnRef.current?.focus?.());
-      }} />
+      <DeleteConfirmModal {...deleteConfirmation.modalProps} />
 
-      <LinkSafetyModal
-        alert={linkSafetyAlert}
-        onCancel={() => setLinkSafetyAlert(null)}
-        onOpenAnyway={() => {
-          const url = linkSafetyAlert.actualUrl;
-          setLinkSafetyAlert(null);
-          import('@tauri-apps/plugin-shell').then(({ open }) => open(url)).catch(() => window.open(url, '_blank'));
-        }}
-      />
+      <LinkSafetyModal {...linkSafetyModal} />
     </div>
   );
 }

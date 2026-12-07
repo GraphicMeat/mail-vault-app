@@ -8,7 +8,9 @@ import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
 import { useViewStore } from '../../stores/viewStore';
+import { setHoveredAccount, clearHoveredAccount, useAccountHoverStore } from '../../stores/accountHoverStore';
 import { t } from '../../i18n';
+import '../../services/workflows/bindStoreActions';
 
 vi.mock('../../services/db', async importOriginal => ({
   ...await importOriginal(),
@@ -59,6 +61,16 @@ describe('Sidebar navigation', () => {
     fireEvent.click(screen.getByTestId('open-notes'));
     expect(onOpenNotes).toHaveBeenCalledTimes(1);
   });
+  it('makes Contacts the only selected navigation entry while open', () => {
+    const onOpenContacts = vi.fn();
+    render(<Sidebar contactsOpen onOpenContacts={onOpenContacts} />);
+    expect(screen.getByTestId('open-contacts').getAttribute('aria-current')).toBe('page');
+    expect(screen.getByTestId('open-notes').getAttribute('aria-current')).toBeNull();
+    expect(screen.getByTestId('open-insights').getAttribute('aria-current')).toBeNull();
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('open-contacts'));
+    expect(onOpenContacts).toHaveBeenCalledTimes(1);
+  });
   it.each([false, true])('leaves no folder or view selected under Notes to Self (collapsed %s)', collapsed => {
     useSettingsStore.setState({ sidebarCollapsed: collapsed });
     const openView = vi.fn(async () => true);
@@ -92,6 +104,25 @@ describe('Sidebar navigation', () => {
     expect(within(row).getByText('Design studio')).toBeTruthy();
     expect(within(row).getByText('studio@example.com')).toBeTruthy();
     expect(screen.queryByText('Old studio name')).toBeNull();
+  });
+
+  it.each([false, true])('lights the account a list row points at, and only that one (collapsed %s)', collapsed => {
+    useSettingsStore.setState({ sidebarCollapsed: collapsed });
+    useMailStore.setState({ unifiedInbox: true });
+    render(<Sidebar />);
+    const rows = () => [...document.querySelectorAll(collapsed ? '[data-pointed]' : '.sidebar-account-pointed')];
+    expect(rows()).toHaveLength(0);
+    act(() => setHoveredAccount('personal'));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent + rows()[0].getAttribute('aria-label')).toContain('Personal');
+    // Another row taking the pointer moves the light; a stale leave cannot wipe it.
+    act(() => setHoveredAccount('studio'));
+    act(() => clearHoveredAccount('personal'));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].getAttribute('aria-label') || rows()[0].textContent).toContain('studio@example.com');
+    act(() => clearHoveredAccount('studio'));
+    expect(rows()).toHaveLength(0);
+    expect(useAccountHoverStore.getState().accountId).toBeNull();
   });
 
   it('keeps Settings beside Refresh outside the scrolling navigation', () => {
@@ -169,7 +200,7 @@ describe('Sidebar navigation', () => {
       backupState: { studio: { lastStatus: 'success', lastBackupTime: Date.now() } },
     });
     render(<Sidebar />);
-    act(() => useSettingsStore.getState().updateBackupState('studio', { lastStatus: 'failed' }));
+    act(() => useSettingsStore.setState({ backupState: { ...useSettingsStore.getState().backupState, studio: { ...useSettingsStore.getState().backupState.studio, lastStatus: 'failed' } } }));
     expect(screen.queryByRole('button', { name: t('sidebar.backupFailedClickView') })).toBeNull();
     act(() => useSettingsStore.getState().setSidebarBackupStatusLocation('row'));
     expect(screen.getByRole('button', { name: t('sidebar.backupFailedClickView') })).toBeTruthy();
@@ -283,5 +314,15 @@ describe('Insights workspace entry', () => {
     expect(button.getAttribute('aria-current')).toBe('page');
     fireEvent.click(button);expect(open).toHaveBeenCalledOnce();
     expect(useMailStore.getState().activeMailbox).toBe('INBOX');
+  });
+  it.each([
+    ['list','stacked',false],['tagcloud','stacked',false],['list','split',false],['list','switcher',false],['list','stacked',true],
+  ])('sits directly below Scheduled in %s / %s / collapsed %s', (style,layout,collapsed) => {
+    useSettingsStore.setState({sidebarStyle:style,sidebarLayout:layout,sidebarCollapsed:collapsed});
+    render(<Sidebar onOpenInsights={() => {}} />);
+    const scheduled = screen.getByTestId(collapsed ? 'sidebar-scheduled-btn-collapsed' : 'sidebar-scheduled-btn');
+    const insights = screen.getByTestId('open-insights');
+    const row = el => collapsed ? el.parentElement : el;
+    expect(row(scheduled).nextElementSibling).toBe(row(insights));
   });
 });

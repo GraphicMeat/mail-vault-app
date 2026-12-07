@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>邮件服务商 — MailVault 常见问题</title>
-  <meta name="description" content="连接 Gmail、Microsoft 365、Outlook.com 和 Proton Mail，以及用别名地址发信。">
+  <meta name="description" content="连接 Gmail、Microsoft 365、Outlook.com、Proton Mail 和 Fastmail 等 JMAP 服务器，并使用别名发信。">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mailvaultapp.com/zh/faq/providers.html">
   <meta name="theme-color" content="#6366f1">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mailvaultapp.com/zh/faq/providers.html">
   <meta property="og:title" content="邮件服务商 — MailVault 常见问题">
-  <meta property="og:description" content="连接 Gmail、Microsoft 365、Outlook.com 和 Proton Mail，以及用别名地址发信。">
+  <meta property="og:description" content="连接 Gmail、Microsoft 365、Outlook.com、Proton Mail 和 Fastmail 等 JMAP 服务器，并使用别名发信。">
   <meta property="og:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="邮件服务商 — MailVault 常见问题">
-  <meta name="twitter:description" content="连接 Gmail、Microsoft 365、Outlook.com 和 Proton Mail，以及用别名地址发信。">
+  <meta name="twitter:description" content="连接 Gmail、Microsoft 365、Outlook.com、Proton Mail 和 Fastmail 等 JMAP 服务器，并使用别名发信。">
   <meta name="twitter:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
   <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
   <meta name="twitter:site" content="@GraphicMeat">
@@ -60,7 +60,7 @@
       "name": "MailVault 支持 Gmail 和 Outlook 吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "可以。MailVault 适用于 Gmail、Outlook 以及任何支持 IMAP 的邮件服务。对于 Gmail，直接用你的 Google 账户通过 OAuth2 登录 — 无需手动填写 IMAP 设置。Microsoft 365 商业版和企业版账户可以直接用你的 Microsoft 账户通过 OAuth2 登录。个人 Outlook.com、Hotmail 和 Live.com 账户通过 Microsoft Graph API 连接。"
+        "text": "可以。MailVault 支持 Gmail、Outlook、Fastmail 这类 JMAP 服务器，以及任何支持 IMAP 的邮件服务。对于 Gmail，直接用你的 Google 账户通过 OAuth2 登录，无需手动设置 IMAP。Microsoft 365 商业版和企业版账户可以用你的 Microsoft 账户通过 OAuth2 直接登录，并能与双重身份验证顺畅配合。个人 Outlook.com、Hotmail 和 Live.com 账户默认通过 IMAP 和 Microsoft 登录连接，你也可以选择改用 Microsoft Graph API。"
       }
     },
     {
@@ -68,7 +68,15 @@
       "name": "如何连接我的 Outlook.com 账户？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault 通过 Microsoft Graph API 连接个人 Outlook.com、Hotmail 和 Live.com 账户。添加账户，选择「使用 Microsoft 账户登录」，然后在浏览器中完成登录。MailVault 会识别出这是个人 Microsoft 账户并自动使用 Graph，所以无需填写任何 IMAP 设置。它不对这些账户使用 IMAP，原因是 Microsoft 的 IMAP 从 2024 年底开始在 OAuth2 登录上出现问题。阅读、删除、标为已读或未读、移动和备份邮件，都与其他账户一样正常。少数依赖 IMAP 的功能在 Graph 账户上暂不支持：稍后提醒；把 MBOX 文件恢复到服务器；对已删除邮件使用「恢复到服务器」（「恢复到本地」可以使用，适用于已经在这台电脑上的邮件）；以及添加账户时报告收件箱数量的那一行。Microsoft 365 商业版和企业版账户使用带 OAuth2 的 IMAP，不受这些限制影响。"
+        "text": "MailVault 默认通过 IMAP 和 Microsoft 的 OAuth2 登录连接 Outlook.com、Hotmail 和 Live.com 账户。添加账户，选择使用 Microsoft 账户登录，然后在浏览器中完成登录。无需输入密码，也无需填写服务器。只有在 Outlook.com 的设置中打开允许设备和应用使用 IMAP 之后，它才会接受 IMAP，详见 MailVault 提示 Outlook 拒绝了 IMAP。具体步骤见如何通过 IMAP 添加 Outlook.com 或 Hotmail 账户？ Microsoft Graph API 仍然可用。添加账户时，在连接方式下选择 Microsoft Graph，或者之后在设置 → 账户 → 连接中切换。Graph 不需要在 Outlook.com 里设置任何东西，阅读、删除、标为已读或未读、移动和备份邮件都和其他账户一样可用。 Graph 账户不支持： 稍后提醒；把 MBOX 文件恢复到服务器；对已删除邮件使用恢复到服务器。「恢复到本地」可以使用，适用于已经在这台电脑上的邮件；添加账户窗口在连接测试后报告的收件箱数量。使用 IMAP 的账户不受这些限制影响，同样使用 IMAP 和 OAuth2 的 Microsoft 365 工作或学校账户也不受影响。这种登录方式与 Mozilla Thunderbird 的做法一致，采用 PKCE 和 XOAUTH2 认证。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "如何通过 IMAP 添加 Outlook.com 或 Hotmail 账户？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "IMAP 是 Outlook.com、Hotmail、Live.com 和 Microsoft 365 账户的默认方式。你在浏览器中用 Microsoft 登录，所以无需输入密码或应用专用密码，也无需填写服务器设置。 1. 在 Outlook.com 中打开 IMAP（仅限 Outlook.com、Hotmail 和 Live.com）： 用同一个 Microsoft 账户登录，打开Outlook 网页版 → 设置 → 邮件 → 转发和 IMAP。 在 POP 和 IMAP 下，打开允许设备和应用使用 IMAP。 点击保存。 2. 在 MailVault 中添加账户： 添加账户并选择 Outlook / Microsoft 365。 输入你的邮箱地址，例如 you@outlook.com 或 you@hotmail.com。 把连接方式保持为 IMAP。 点击使用 Microsoft 账户登录，并在浏览器中完成登录。MailVault 会测试连接并添加账户。 MailVault 会为你填好服务器：收信用 outlook.office365.com，端口 993；Outlook.com 或 Hotmail 地址发信用 smtp-mail.outlook.com，端口 587。 已经通过 Microsoft Graph 连接了？打开设置 → 账户 → 连接，把连接方式设为 IMAP，然后选择切换并重新登录。你已保存的邮件会保留。MailVault 启动时，也会为每个仍在使用 Graph 的账户显示一条横幅，上面有切换到 IMAP和不再显示。 如果 Outlook 回复“User is authenticated but not connected”，说明第 1 步中的 IMAP 设置仍然是关闭的：见 MailVault 提示 Outlook 拒绝了 IMAP。"
       }
     },
     {
@@ -76,7 +84,7 @@
       "name": "如何用 MailVault 收发 Proton Mail？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Proton Mail 对邮件做端到端加密，因此不直接提供 IMAP。要把它接入 MailVault，需要 Proton Mail Bridge：这是 Proton 提供的一个桌面应用，运行在本地，把你加密的邮箱以标准 IMAP/SMTP 的形式暴露在 127.0.0.1 上。Bridge 需要付费的 Proton Mail 套餐。安装 Bridge，用你的 Proton 账户登录，然后复制 Bridge 生成的 IMAP/SMTP 凭据（不是你的 Proton 账户密码）。在 MailVault 中，从服务商列表里选择 Proton Mail Bridge（或自定义 IMAP），服务器填 127.0.0.1，IMAP 端口 1143 并使用 STARTTLS，SMTP 端口 1025，用户名填你的 Proton 邮箱地址，密码填 Bridge 的密码。MailVault 同步时 Bridge 必须在运行，不过即使 Bridge 关着，已归档的邮件在 MailVault 里依然可读。对本地连接，Bridge 的自签名证书由 MailVault 自动处理。"
+        "text": "Proton Mail 对邮件做端到端加密，所以不直接开放 IMAP。要把它接到 MailVault（或任何第三方邮件客户端），需要 Proton Mail Bridge —— 这是 Proton 提供的桌面应用，跑在你自己的电脑上，把你加密的邮箱以标准 IMAP/SMTP 的形式暴露在 127.0.0.1 上。Bridge 需要付费的 Proton Mail 套餐；免费版用不了。 设置步骤： 从 Proton 官网安装 Proton Mail Bridge 用你的 Proton 账户登录 Bridge Bridge 会为每个账户显示一组 IMAP/SMTP 凭据 —— 显示出来的那个密码是 Bridge 生成的应用密码，不是你平常的 Proton 账户密码 在 MailVault 中，从服务商列表里选择 Proton Mail Bridge （如果列表里没有，就选 自定义 IMAP ），然后填写： 服务器： 127.0.0.1 IMAP 端口：1143，安全方式：STARTTLS SMTP 端口： 1025 用户名：你的 Proton 邮箱地址 密码：第 3 步中 Bridge 生成的密码 MailVault 同步的时候，Proton Mail Bridge 必须在后台运行 —— Bridge 关了，MailVault 就够不到邮箱。不过就算 Bridge 关着，你已经归档的邮件在 MailVault 里照样能完整地阅读和搜索，因为 MailVault 是本地优先的，它读的是自己的 .eml 存储，而不是实时向 Bridge 要。 这些文件结构说明适用于默认的 Maildir 格式。设置 → 存储还提供 JMAP 存储，将原始邮件字节与 JSON 记录一起保留，并对相同邮件去重。 Bridge 用一张自签名 TLS 证书来保护它本地的 IMAP/SMTP 服务。对本地（127.0.0.1）连接，MailVault 会自动处理这一点，不需要你手动安装证书。"
       }
     },
     {
@@ -84,7 +92,7 @@
       "name": "我可以用与登录地址不同的地址发信吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "可以。在 设置 → 账户 → 别名 中把该地址添加为账户的别名，写信时在发件人一栏选中它，或把它设为默认。用户名和密码不变，MailVault 仍以你设置的账户登录 IMAP 和 SMTP，也不会添加 Reply-To 标头。该地址必须是服务商允许这个登录身份用来发信的地址。"
+        "text": "可以。按照如何用别名发信？中的说明把该地址添加为账户的别名，写信时在发件人一栏选中它，或把它设为默认。在 Fastmail 上，以及任何“登录用的地址不是你对外给的地址”的服务商那里，这都很常见。 只会更改发出邮件的 From 地址。用户名和密码保持不变，MailVault 仍使用你设置的账户登录，而且不会添加 Reply-To 标头 — 回复会发送到你用来发信的地址。"
       }
     },
     {
@@ -92,7 +100,23 @@
       "name": "如何用别名发信？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "打开 设置 → 账户，选中账户，进入它的别名部分，这里列出该账户用来发信的所有地址：先是登录地址，然后是各个别名。对于用 Google 登录的 Google 账户，MailVault 会获取 Gmail 允许你用来发信的地址。对于其他服务商，MailVault 会推荐它在你自己的邮件里见过的地址，也就是你发过信的地址和你收信的地址，你也可以手动添加任何地址。给每个别名起一个收件人看到的名称，并选择新邮件默认从哪个地址发出。验证会从别名发送一封测试邮件，让你看看服务商是否接受。服务商必须允许该地址：在 Fastmail 中，先把它添加为别名或身份；在 Gmail 中，在 设置 → 帐号和导入 → 用这个地址发送邮件 中添加；对于 Microsoft 365 和 Outlook.com，别名在 Microsoft 账户中添加。改变的只有发件地址和名称，也不会添加 Reply-To 标头，所以回复会回到该别名。"
+        "text": "打开设置 → 账户，选中账户，进入它的别名部分。这里列出该账户用来发信的所有地址：先是登录地址，然后是各个别名。新邮件发件人一栏中的添加地址链接也会打开同一部分。 添加和设置别名： Google 账户：如果你是用 Google 登录的，MailVault 会获取 Gmail 允许你用来发信的地址并列出来。 JMAP 账户：发件地址来自服务器上配置的发件身份。请在服务器上添加或更改。 其他服务商：MailVault 会推荐它在你自己的邮件里见过的地址，也就是你发过信的地址和你收信的地址。你也可以手动添加任何地址。 名称：给每个别名起一个收件人看到的名称。从该别名发出的邮件会使用这个名称。 默认：选择新邮件默认从哪个地址发出。 验证：从该别名发送一封测试邮件，让你在正式使用前看看服务商是否接受。 服务商必须允许该地址： Fastmail：先在 Fastmail 中把该地址添加为别名或身份。 Gmail：在 Gmail 的设置 → 帐号和导入 → 用这个地址发送邮件中添加。 Microsoft 365 和 Outlook.com：别名在 Microsoft 账户中添加，由你自己添加，或者对于工作或学校账户，由管理员添加。 改变的只有发件地址和名称。MailVault 仍以你设置的账户登录，并且不会添加 Reply-To 标头，所以回复会回到该别名。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "如何连接 Fastmail 或其他 JMAP 账户？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "添加账户时选择 Fastmail，并粘贴在 Fastmail 设置中授予 Mail 和 Submission 访问权限的 API 令牌。对于其他服务器，选择 JMAP 并使用其密码或 API 令牌。如果域名发布了会话 URL，MailVault 会自动发现；否则请输入完整的 HTTPS 会话 URL。对于发现的陌生服务器，请在发送凭据之前确认。新邮件使用推送接收，无法使用推送时回退到轮询；发件地址来自服务器上的发件身份。Fastmail 也提供 IMAP 应用密码选项。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "如何添加 iCloud 或 Apple 账户的邮箱地址？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "添加账户时选择 iCloud 邮件，输入你完整的 iCloud 地址，并粘贴 App 专用密码。iCloud 邮件不接受其他 App 使用你常规的 Apple 账户密码。请在 account.apple.com 的“登录与安全”下，进入“App 专用密码”来创建；必须已开启双重认证。MailVault 中密码栏旁边的信息按钮会说明同样的步骤。如果之后登录失败，是因为更改 Apple 账户密码撤销了它，请创建一个新的。请参阅分步指南。 https://mailvaultapp.com/zh/guides/add-icloud-mail-to-mailvault.html"
       }
     }
   ]
@@ -137,8 +161,9 @@
   <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/faq/providers.html">
   <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/faq/providers.html">
   <!-- /i18n:alternates -->
-<link rel="stylesheet" href="/assets/english-site.css?v=20261008-light">
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=2">
+<link rel="stylesheet" href="/assets/help-center.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
@@ -146,7 +171,7 @@
   <!-- Navigation -->
   <header class="mv-header">
 <div class="mv-wrap mv-nav">
-<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span>MailVault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
+<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
 <nav class="mv-navlinks" aria-label="主导航"><a href="/zh/features.html">功能</a><a href="/zh/pricing.html">定价</a><a href="/zh/faq.html" aria-current="true">常见问题</a>
 </nav>
 <div class="mv-navtools">
@@ -187,7 +212,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <main id="main" class="pt-32 pb-20">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html" aria-current="page">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="面包屑导航" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -200,36 +225,67 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">邮件服务商</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">连接 Gmail、Microsoft 365、Outlook.com 和 Proton Mail，以及用别名地址发信。</p>
+      <h1 class="text-4xl font-bold mb-2">邮件服务商</h1><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>本页内容</summary><ul><li><a href="#help-section-1">MailVault 支持 Gmail 和 Outlook 吗？</a></li><li><a href="#help-section-2">如何连接我的 Outlook.com 账户？</a></li><li><a href="#add-outlook-hotmail-imap-title">如何通过 IMAP 添加 Outlook.com 或 Hotmail 账户？</a></li><li><a href="#help-section-3">如何用 MailVault 收发 Proton Mail？</a></li><li><a href="#help-section-4">我可以用与登录地址不同的地址发信吗？</a></li><li><a href="#help-section-5">如何用别名发信？</a></li><li><a href="#help-section-6">如何连接 Fastmail 或其他 JMAP 账户？</a></li><li><a href="#help-section-7">如何添加 iCloud 或 Apple 账户的邮箱地址？</a></li></ul></details><!-- help-contents:end -->
+      <p class="text-slate-500 dark:text-slate-400 mb-10">连接 Gmail、Microsoft 365、Outlook.com、Proton Mail 和 Fastmail 等 JMAP 服务器，并使用别名发信。</p>
 
       <div class="space-y-4">
 
         <article id="gmail-and-outlook" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">MailVault 支持 Gmail 和 Outlook 吗？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">MailVault 支持 Gmail 和 Outlook 吗？</h2>
             <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              可以。MailVault 适用于 Gmail、Outlook 以及任何支持 IMAP 的邮件服务。对于 Gmail，直接用你的 Google 账户通过 OAuth2 登录 — 无需手动填写 IMAP 设置。Microsoft 365 商业版和企业版账户可以直接用你的 Microsoft 账户通过 OAuth2 登录，与双重身份验证也能无缝配合。个人 Outlook.com、Hotmail 和 Live.com 账户<a href="#microsoft-outlook-oauth2" class="text-primary-500 hover:underline">通过 Microsoft Graph API 连接</a>。
+              可以。MailVault 支持 Gmail、Outlook、Fastmail 这类 JMAP 服务器，以及任何支持 IMAP 的邮件服务。对于 Gmail，直接用你的 Google 账户通过 OAuth2 登录，无需手动设置 IMAP。Microsoft 365 商业版和企业版账户可以用你的 Microsoft 账户通过 OAuth2 直接登录，并能与双重身份验证顺畅配合。个人 Outlook.com、Hotmail 和 Live.com 账户<a href="#microsoft-outlook-oauth2" class="text-primary-500 hover:underline">默认通过 IMAP 和 Microsoft 登录连接，你也可以选择改用 Microsoft Graph API</a>。
             </p>
         </article>
 
         <article id="microsoft-outlook-oauth2" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">如何连接我的 Outlook.com 账户？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">如何连接我的 Outlook.com 账户？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <p class="mb-4">MailVault 通过 <strong>Microsoft Graph API</strong> 连接个人 Outlook.com、Hotmail 和 Live.com 账户。添加账户，选择「使用 Microsoft 账户登录」，然后在浏览器中完成登录。MailVault 会识别出这是个人 Microsoft 账户并自动使用 Graph，所以无需填写任何 IMAP 设置。</p>
-              <p class="mb-4">它不对这些账户使用 IMAP，原因是 Microsoft 的 IMAP 从 2024 年底开始在 OAuth2 登录上出现问题。阅读、删除、标为已读或未读、移动和备份邮件，都与其他账户一样正常。</p>
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Graph 账户暂不支持：</p>
+              <p class="mb-4">MailVault 默认通过 <strong>IMAP</strong> 和 Microsoft 的 OAuth2 登录连接 Outlook.com、Hotmail 和 Live.com 账户。添加账户，选择使用 Microsoft 账户登录，然后在浏览器中完成登录。无需输入密码，也无需填写服务器。只有在 Outlook.com 的设置中打开<strong>允许设备和应用使用 IMAP</strong> 之后，它才会接受 IMAP，详见 <a href="/zh/faq/troubleshooting.html#outlook-imap-not-connected" class="text-primary-500 hover:underline">MailVault 提示 Outlook 拒绝了 IMAP</a>。具体步骤见<a href="#add-outlook-hotmail-imap" class="text-primary-500 hover:underline">如何通过 IMAP 添加 Outlook.com 或 Hotmail 账户？</a></p>
+              <p class="mb-4"><strong>Microsoft Graph API</strong> 仍然可用。添加账户时，在<strong>连接方式</strong>下选择 <strong>Microsoft Graph</strong>，或者之后在<strong>设置 &rarr; 账户 &rarr; 连接</strong>中切换。Graph 不需要在 Outlook.com 里设置任何东西，阅读、删除、标为已读或未读、移动和备份邮件都和其他账户一样可用。</p>
+              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Graph 账户不支持：</p>
               <ul class="list-disc list-inside space-y-2 mb-4">
                 <li><strong>稍后提醒</strong></li>
                 <li><strong>把 MBOX 文件恢复到服务器</strong></li>
                 <li>对已删除邮件使用<strong>恢复到服务器</strong>。「恢复到本地」可以使用，适用于已经在这台电脑上的邮件</li>
                 <li>添加账户窗口在连接测试后报告的<strong>收件箱数量</strong></li>
               </ul>
-              <p>Microsoft 365 商业版和企业版账户使用带 OAuth2 的 IMAP，不受这些限制影响。这种登录方式与 <a href="https://www.thunderbird.net/" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Mozilla Thunderbird</a> 的做法相同，使用 PKCE 和 XOAUTH2 身份验证。</p>
+              <p>使用 IMAP 的账户不受这些限制影响，同样使用 IMAP 和 OAuth2 的 Microsoft 365 工作或学校账户也不受影响。这种登录方式与 <a href="https://www.thunderbird.net/" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Mozilla Thunderbird</a> 的做法一致，采用 PKCE 和 XOAUTH2 认证。</p>
+            </div>
+        </article>
+
+        <article id="add-outlook-hotmail-imap" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="add-outlook-hotmail-imap-title">如何通过 IMAP 添加 Outlook.com 或 Hotmail 账户？</h2>
+            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
+              <p>
+                IMAP 是 Outlook.com、Hotmail、Live.com 和 Microsoft 365 账户的默认方式。你在浏览器中用 Microsoft 登录，所以无需输入密码或应用专用密码，也无需填写服务器设置。
+              </p>
+              <p class="font-medium text-slate-700 dark:text-slate-300">1. 在 Outlook.com 中打开 IMAP（仅限 Outlook.com、Hotmail 和 Live.com）：</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>用同一个 Microsoft 账户登录，打开<a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook 网页版 &rarr; 设置 &rarr; 邮件 &rarr; 转发和 IMAP</a>。</li>
+                <li>在 <strong>POP 和 IMAP</strong> 下，打开<strong>允许设备和应用使用 IMAP</strong>。</li>
+                <li>点击<strong>保存</strong>。</li>
+              </ol>
+              <p class="font-medium text-slate-700 dark:text-slate-300">2. 在 MailVault 中添加账户：</p>
+              <ol class="list-decimal list-inside space-y-2">
+                <li>添加账户并选择 <strong>Outlook / Microsoft 365</strong>。</li>
+                <li>输入你的邮箱地址，例如 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">you@outlook.com</code> 或 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">you@hotmail.com</code>。</li>
+                <li>把<strong>连接方式</strong>保持为 <strong>IMAP</strong>。</li>
+                <li>点击<strong>使用 Microsoft 账户登录</strong>，并在浏览器中完成登录。MailVault 会测试连接并添加账户。</li>
+              </ol>
+              <p>
+                MailVault 会为你填好服务器：收信用 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">outlook.office365.com</code>，端口 993；Outlook.com 或 Hotmail 地址发信用 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">smtp-mail.outlook.com</code>，端口 587。
+              </p>
+              <p>
+                <strong>已经通过 Microsoft Graph 连接了？</strong>打开<strong>设置 &rarr; 账户 &rarr; 连接</strong>，把<strong>连接方式</strong>设为 <strong>IMAP</strong>，然后选择<strong>切换并重新登录</strong>。你已保存的邮件会保留。MailVault 启动时，也会为每个仍在使用 Graph 的账户显示一条横幅，上面有<strong>切换到 IMAP</strong>和<strong>不再显示</strong>。
+              </p>
+              <p>
+                如果 Outlook 回复“User is authenticated but not connected”，说明第 1 步中的 IMAP 设置仍然是关闭的：见 <a href="/zh/faq/troubleshooting.html#outlook-imap-not-connected" class="text-primary-500 hover:underline">MailVault 提示 Outlook 拒绝了 IMAP</a>。
+              </p>
             </div>
         </article>
 
         <article id="proton-mail-bridge" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">如何用 MailVault 收发 Proton Mail？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">如何用 MailVault 收发 Proton Mail？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               <p class="mb-4">Proton Mail 对邮件做端到端加密，所以不直接开放 IMAP。要把它接到 MailVault（或任何第三方邮件客户端），需要 <a href="https://proton.me/mail/bridge" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Proton Mail Bridge</a> —— 这是 Proton 提供的桌面应用，跑在你自己的电脑上，把你加密的邮箱以标准 IMAP/SMTP 的形式暴露在 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">127.0.0.1</code> 上。Bridge 需要付费的 Proton Mail 套餐；免费版用不了。</p>
               <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">设置步骤：</p>
@@ -247,29 +303,30 @@
                   </ul>
                 </li>
               </ol>
-              <p class="mb-4">MailVault 同步的时候，Proton Mail Bridge 必须在后台运行 —— Bridge 关了，MailVault 就够不到邮箱。不过就算 Bridge 关着，你已经归档的邮件在 MailVault 里照样能完整地阅读和搜索，因为 MailVault 是本地优先的，它读的是自己的 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">.eml</code> 存储，而不是实时向 Bridge 要。</p>
+              <p class="mb-4">MailVault 同步的时候，Proton Mail Bridge 必须在后台运行 —— Bridge 关了，MailVault 就够不到邮箱。不过就算 Bridge 关着，你已经归档的邮件在 MailVault 里照样能完整地阅读和搜索，因为 MailVault 是本地优先的，它读的是自己的 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">.eml</code> 存储，而不是实时向 Bridge 要。 这些文件结构说明适用于默认的 Maildir 格式。设置 → 存储还提供 JMAP 存储，将原始邮件字节与 JSON 记录一起保留，并对相同邮件去重。</p>
               <p>Bridge 用一张自签名 TLS 证书来保护它本地的 IMAP/SMTP 服务。对本地（<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">127.0.0.1</code>）连接，MailVault 会自动处理这一点，不需要你手动安装证书。</p>
             </div>
         </article>
 
         <article id="send-from-different-address" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">我可以用与登录地址不同的地址发信吗？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">我可以用与登录地址不同的地址发信吗？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               <p class="mb-4">可以。按照<a href="#send-from-an-alias" class="text-primary-500 hover:underline">如何用别名发信？</a>中的说明把该地址添加为账户的别名，写信时在发件人一栏选中它，或把它设为默认。在 Fastmail 上，以及任何“登录用的地址不是你对外给的地址”的服务商那里，这都很常见。</p>
-              <p>变的只有外发邮件的 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">From</code> 地址。你的用户名和密码原封不动，MailVault 仍然以你设置的那个账户登录 IMAP 和 SMTP，而且<strong>不会添加 Reply-To 头</strong> &mdash; 回信会寄到你用来发信的那个地址。</p>
+              <p>只会更改发出邮件的 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">From</code> 地址。用户名和密码保持不变，MailVault 仍使用你设置的账户登录，而且<strong>不会添加 Reply-To 标头</strong> &mdash; 回复会发送到你用来发信的地址。</p>
             </div>
             <figure class="px-6 pb-5">
-              <picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/compose-email-720.webp 720w, /screenshots/zh/compose-email-1440.webp 1440w, /screenshots/zh/compose-email-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/compose-email-light-1440.webp" srcset="/screenshots/zh/compose-email-light-720.webp 720w, /screenshots/zh/compose-email-light-1440.webp 1440w, /screenshots/zh/compose-email-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 撰写与回复窗口，支持富文本编辑" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async"></picture>
+              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/compose-email-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/compose-email-720.webp 720w, /screenshots/zh/compose-email-1440.webp 1440w, /screenshots/zh/compose-email-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/compose-email-light-1440.webp" srcset="/screenshots/zh/compose-email-light-720.webp 720w, /screenshots/zh/compose-email-light-1440.webp 1440w, /screenshots/zh/compose-email-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 撰写与回复窗口，支持富文本编辑 · MailVault version 2.16.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 zh</span></a>
             </figure>
         </article>
 
         <article id="send-from-an-alias" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2">如何用别名发信？</h2>
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">如何用别名发信？</h2>
             <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
               <p class="mb-4">打开<strong>设置 &rarr; 账户</strong>，选中账户，进入它的<strong>别名</strong>部分。这里列出该账户用来发信的所有地址：先是登录地址，然后是各个别名。新邮件发件人一栏中的<strong>添加地址</strong>链接也会打开同一部分。</p>
               <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">添加和设置别名：</p>
               <ul class="list-disc list-inside space-y-2 mb-4">
                 <li><strong>Google 账户</strong>：如果你是用 Google 登录的，MailVault 会获取 Gmail 允许你用来发信的地址并列出来。</li>
+                <li><strong>JMAP 账户</strong>：发件地址来自服务器上配置的发件身份。请在服务器上添加或更改。</li>
                 <li><strong>其他服务商</strong>：MailVault 会推荐它在你自己的邮件里见过的地址，也就是你发过信的地址和你收信的地址。你也可以手动添加任何地址。</li>
                 <li><strong>名称</strong>：给每个别名起一个收件人看到的名称。从该别名发出的邮件会使用这个名称。</li>
                 <li><strong>默认</strong>：选择新邮件默认从哪个地址发出。</li>
@@ -283,6 +340,16 @@
               </ul>
               <p>改变的只有发件地址和名称。MailVault 仍以你设置的账户登录，并且<strong>不会添加 Reply-To 标头</strong>，所以回复会回到该别名。</p>
             </div>
+        </article>
+
+        <article id="jmap-accounts" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">如何连接 Fastmail 或其他 JMAP 账户？</h2>
+          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>添加账户时选择 Fastmail，并粘贴在 Fastmail 设置中授予 Mail 和 Submission 访问权限的 API 令牌。对于其他服务器，选择 JMAP 并使用其密码或 API 令牌。如果域名发布了会话 URL，MailVault 会自动发现；否则请输入完整的 HTTPS 会话 URL。对于发现的陌生服务器，请在发送凭据之前确认。新邮件使用推送接收，无法使用推送时回退到轮询；发件地址来自服务器上的发件身份。Fastmail 也提供 IMAP 应用密码选项。</p></div>
+        </article>
+
+        <article id="icloud-accounts" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">如何添加 iCloud 或 Apple 账户的邮箱地址？</h2>
+          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>添加账户时选择 iCloud 邮件，输入你完整的 iCloud 地址，并粘贴 App 专用密码。iCloud 邮件不接受其他 App 使用你常规的 Apple 账户密码。请在 <a href="https://account.apple.com" target="_blank" rel="noopener" class="text-primary-500 hover:underline">account.apple.com</a> 的“登录与安全”下，进入“App 专用密码”来创建；必须已开启双重认证。MailVault 中密码栏旁边的信息按钮会说明同样的步骤。如果之后登录失败，是因为更改 Apple 账户密码撤销了它，请创建一个新的。请参阅<a href="/zh/guides/add-icloud-mail-to-mailvault.html" class="text-primary-500 hover:underline">分步指南</a>。</p></div>
         </article>
 
       </div>
@@ -304,16 +371,16 @@
         </div>
       </div>
     </div>
-  </main>
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat 出品</p><h2 id="studio-title">认识 MailVault 背后的人。</h2><p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
 <div class="mv-wrap">
 <div class="mv-footer-top">
-<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault</a>
+<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
 <p>阅读你的邮件。保留你的邮件。</p>
 </div>
-<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/gECE37RpD" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
+<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
 </nav>
 </div>
 <div class="mv-footer-bottom">
@@ -326,6 +393,7 @@
 
 
   <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
-<script defer src="/assets/english-site.js?v=20261008-light"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="产品截图"><button type="button">关闭截图</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
 </body>
 </html>
