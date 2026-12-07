@@ -31,11 +31,16 @@ const BY_PREFIX = [
  * anything but an unavailable keychain or a failed keychain write maps to
  * `errors.partial`, never to a message that implies nothing happened.
  */
+// Only the stable `E_…` code reaches the UI, never the raw text after it (CASA 4.1.4 / 6.2.1).
+function errorCode(message) {
+  return message.match(/^E_[A-Z_]+/)?.[0] ?? 'E_UNKNOWN';
+}
+
 export function transferErrorKey(err, { applying = false } = {}) {
   const message = String(err?.message ?? err ?? '');
   const hit = BY_PREFIX.find(([prefix]) => message.startsWith(prefix));
   if (applying && !['E_KEYCHAIN_UNAVAILABLE', 'E_KEYCHAIN_WRITE'].includes(hit?.[0])) {
-    return { key: 'settings.transfer.errors.partial', values: { message } };
+    return { key: 'settings.transfer.errors.partial', values: { message: errorCode(message) } };
   }
   if (message.startsWith('E_TRANSFER_INCOMPLETE')) {
     const colon = message.indexOf(':');
@@ -43,5 +48,5 @@ export function transferErrorKey(err, { applying = false } = {}) {
   }
   if (hit?.[0] === 'E_TRANSFER_PASSWORD') return { key: hit[1], values: { count: TRANSFER_PASSWORD_MIN } };
   if (hit) return { key: hit[1], values: {} };
-  return { key: 'settings.transfer.errors.generic', values: { message } };
+  return { key: 'settings.transfer.errors.generic', values: { message: errorCode(message) } };
 }

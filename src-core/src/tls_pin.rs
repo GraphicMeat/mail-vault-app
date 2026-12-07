@@ -13,10 +13,12 @@
 //!
 //! Non-loopback hosts never come here: they keep full OS-trust validation.
 //!
-//! Pins persist in `<app data dir>/loopback-tls-pins.json`. Adding an account,
-//! or saving an account's server settings (host, port or encryption), forgets
-//! the pins of the endpoints it names (`forget_account_endpoints`), which is
-//! how a reinstalled bridge's new certificate gets trusted.
+//! Pins persist in `<app data dir>/loopback-tls-pins.json`. A save that keeps
+//! a server's host and port keeps its pin. Adding an account, or a save that
+//! changes a host or port, forgets the pins of the endpoints it changes,
+//! unless another account still uses them (the daemon's
+//! `account_workflows::forget_changed_pins`). Removing the account and adding
+//! it again is how a reinstalled bridge's new certificate gets trusted.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -24,7 +26,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 pub const FILE_NAME: &str = "loopback-tls-pins.json";
 
@@ -116,18 +118,30 @@ impl PinStore {
         let mut guard = self.pins.lock().unwrap_or_else(|e| e.into_inner());
         let pins = match guard.get_or_insert_with(|| self.load()) {
             Ok(pins) => pins,
-            Err(e) => return Err(format!("The certificate of local server {} cannot be checked: {}", endpoint, e)),
+            Err(e) => {
+                // The path and the parser's words stay in the debug log.
+                debug!("[tls-pin] {}", e);
+                return Err(format!(
+                    "The certificate of local server {} cannot be checked: the pinned certificate list is unreadable.",
+                    endpoint
+                ));
+            }
         };
         match pins.get(endpoint) {
             Some(pinned) if *pinned == got => Ok(()),
-            Some(pinned) => Err(format!(
-                "The certificate presented by local server {} does not match the one pinned for it \
-                 (expected SHA-256 {}, got {}). If the bridge was reinstalled, save the account's \
-                 server settings again to trust its new certificate.",
-                endpoint, pinned, got
-            )),
+            Some(pinned) => {
+                // The fingerprints are for a debugging session, never the error text the app shows.
+                debug!("[tls-pin] local server {} presented SHA-256 {}, pinned {}", endpoint, got, pinned);
+                Err(format!(
+                    "The certificate presented by local server {} does not match the one pinned for it. \
+                     If the bridge was reinstalled, remove the account and add it again to trust its \
+                     new certificate.",
+                    endpoint
+                ))
+            }
             None => {
-                info!("[tls-pin] pinned the certificate of local server {} (SHA-256 {})", endpoint, got);
+                info!("[tls-pin] pinned the certificate of local server {}", endpoint);
+                debug!("[tls-pin] {} pinned at SHA-256 {}", endpoint, got);
                 pins.insert(endpoint.to_string(), got);
                 let snapshot = pins.clone();
                 self.save(&snapshot);
@@ -206,7 +220,9 @@ mod tests {
         store.verify(&ep, A).expect("the pinned leaf passes");
         let err = store.verify(&ep, B).expect_err("another leaf is rejected");
         assert!(err.contains("certificate"), "{err}");
-        assert!(err.contains(&fingerprint(A)) && err.contains(&fingerprint(B)), "{err}");
+        assert!(err.contains("does not match the one pinned"), "{err}");
+        assert!(!err.contains(&fingerprint(A)) && !err.contains(&fingerprint(B)), "no fingerprint in the error: {err}");
+        assert!(!err.contains("SHA-256"), "{err}");
         assert_eq!(store.pinned(&ep), Some(fingerprint(A)), "a rejected leaf never replaces the pin");
     }
 
@@ -249,7 +265,8 @@ mod tests {
         std::fs::write(&path, b"not json").unwrap();
         let store = PinStore::at(path);
         let ep = endpoint("127.0.0.1", 1143);
-        store.verify(&ep, A).expect_err("no pin decision on an unreadable list");
+        let err = store.verify(&ep, A).expect_err("no pin decision on an unreadable list");
+        assert!(!err.contains(FILE_NAME) && !err.contains("expected"), "no path or parser text: {err}");
         store.forget(&ep);
         store.verify(&ep, A).expect("an explicit forget starts a fresh list");
     }

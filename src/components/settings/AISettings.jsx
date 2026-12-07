@@ -48,7 +48,10 @@ export function AISettings() {
       a.download = `mailvault-rules-${new Date().toISOString().split('T')[0]}.json`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (e) { setError(e.message); }
+    } catch (e) {
+      console.error('[learning] rules export failed:', e);
+      setError('settings.ai.exportRulesFailed');
+    }
   };
 
   const handleImportRules = async () => {
@@ -64,7 +67,10 @@ export function AISettings() {
         if (!result.valid) { setError(result.error); return; }
         if (activeAccountId) loadRules(activeAccountId);
         setError(result.error);
-      } catch (e) { setError(e.message); }
+      } catch (e) {
+        console.error('[learning] rules import failed:', e);
+        setError('settings.ai.importRulesFailed');
+      }
     };
     input.click();
   };

@@ -59,13 +59,28 @@ describe('EncryptionSettings', () => {
   });
 
   it('shows why an import was refused and keeps what was typed', async () => {
-    api.pgpImportKey.mockRejectedValue(new Error('The passphrase does not unlock this key'));
+    api.pgpImportKey.mockRejectedValue(new Error('E_PGP_PASSPHRASE: The passphrase does not unlock this key'));
     render(<EncryptionSettings />);
     await screen.findByTestId('pgp-no-keys');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: ARMORED } });
     fireEvent.click(screen.getByRole('button', { name: 'Import key' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('does not unlock');
+    const alert = (await screen.findByRole('alert')).textContent;
+    expect(alert).toBe('Could not update your keys: The passphrase does not unlock this key.');
+    expect(alert).not.toContain('E_PGP');
     expect(screen.getByRole('textbox').value).toBe(ARMORED);
+  });
+
+  it('shows catalog text, never a raw library or keychain error', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.pgpImportKey.mockRejectedValue(new Error('keyring: SecItemCopyMatching -25300 at /Users/x/Library'));
+    render(<EncryptionSettings />);
+    await screen.findByTestId('pgp-no-keys');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: ARMORED } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import key' }));
+    const alert = (await screen.findByRole('alert')).textContent;
+    expect(alert).toBe('Could not update your keys: Something went wrong. Please try again.');
+    expect(alert).not.toContain('SecItem');
+    quiet.mockRestore();
   });
 
   it('reads a picked key file into the form', async () => {

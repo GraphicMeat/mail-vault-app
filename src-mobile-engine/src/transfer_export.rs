@@ -92,7 +92,7 @@ fn read_rows(engine: &Engine) -> Result<Vec<(String, PhoneAccount)>, RpcError> {
 
 /// The account's secret into it: `false` when there is none it can sign in with.
 fn with_secret(engine: &Engine, id: &str, a: &mut PhoneAccount) -> bool {
-    let Ok(Some(stored)) = engine.shared().secrets().get(id) else { return false };
+    let Ok(Some(stored)) = engine.shared().read_secret(id, "the account's credentials", "a transfer export") else { return false };
     let cred = Credential::parse(&stored);
     match a.auth {
         PhoneAuth::OAuth2 => {

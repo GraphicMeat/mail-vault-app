@@ -86,14 +86,31 @@ pub fn write_token_file(path: &Path, token: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Constant-time comparison to prevent timing attacks on token validation.
+/// Token check that takes the same time whatever the tokens hold. Both sides
+/// are hashed first, so the compare always runs over 32 bytes and the length
+/// of the expected token is not observable; the digests are then compared
+/// with `fixed_time_eq`, never with `==` (whose slice compare may stop at the
+/// first differing byte).
 pub fn validate_token(expected: &str, provided: &str) -> bool {
-    if expected.len() != provided.len() {
-        return false;
-    }
     let expected_hash = Sha256::digest(expected.as_bytes());
     let provided_hash = Sha256::digest(provided.as_bytes());
-    expected_hash == provided_hash
+    fixed_time_eq(expected_hash.as_slice(), provided_hash.as_slice())
+}
+
+/// Constant-time equality of two byte strings of the same length: XOR every
+/// pair and OR the results together, with no early exit, so the time spent
+/// does not depend on where (or whether) they differ. `black_box` keeps the
+/// optimizer from turning the fold back into a short-circuiting compare.
+/// Unequal lengths are unequal (the lengths are public here: both are digests).
+fn fixed_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= std::hint::black_box(x ^ y);
+    }
+    std::hint::black_box(diff) == 0
 }
 
 /// Encode raw bytes to hex string.
@@ -138,6 +155,22 @@ mod tests {
         assert!(validate_token("abc123", "abc123"));
         assert!(!validate_token("abc123", "abc124"));
         assert!(!validate_token("abc123", "abc12"));
+        assert!(!validate_token("abc123", ""));
+        let token = new_session_token();
+        assert!(validate_token(&token, &token.clone()));
+        let mut flipped = token.clone().into_bytes();
+        let last = flipped.len() - 1;
+        flipped[last] = if flipped[last] == b'0' { b'1' } else { b'0' };
+        assert!(!validate_token(&token, std::str::from_utf8(&flipped).unwrap()));
+    }
+
+    #[test]
+    fn fixed_time_eq_accepts_equal_and_rejects_unequal_bytes() {
+        assert!(fixed_time_eq(&[1, 2, 3], &[1, 2, 3]));
+        assert!(fixed_time_eq(&[], &[]));
+        assert!(!fixed_time_eq(&[1, 2, 3], &[1, 2, 4]));
+        assert!(!fixed_time_eq(&[0, 2, 3], &[1, 2, 3]));
+        assert!(!fixed_time_eq(&[1, 2, 3], &[1, 2]));
     }
 
     #[cfg(unix)]

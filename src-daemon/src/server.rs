@@ -275,7 +275,9 @@ where
 /// an unsubscribe, a sender logo, an export's remote content.
 ///
 /// Every OAuth2 token a request carries is first replaced by the daemon's own
-/// (`oauth_tokens::inject`), so no handler ever sends the app's copy.
+/// (`oauth_tokens::inject`): the app's copy goes out only for an account the
+/// daemon holds no record of (one being added), a newer sign-in being tested
+/// or a keychain that did not answer, never for an account whose grant ended.
 pub(crate) async fn handle_request(state: &Arc<DaemonState>, mut req: RpcRequest) -> RpcResponse {
     let method = req.method.clone();
     // These strict contracts must reject account-bearing unknown fields

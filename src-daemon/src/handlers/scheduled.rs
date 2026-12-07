@@ -1211,7 +1211,8 @@ mod tests {
 
     /// What Microsoft answers a refresh token it will no longer honour.
     fn refresh_refused() -> (u16, String) {
-        (400, json!({"error": "invalid_grant", "error_description": "AADSTS70008: The refresh token has expired."}).to_string())
+        // Not `invalid_grant`: that ends the grant and deletes the stored tokens.
+        (400, json!({"error": "invalid_client", "error_description": "AADSTS7000215: Invalid client secret provided."}).to_string())
     }
 
     /// A refresh inside the margin that fails, while the stored token has

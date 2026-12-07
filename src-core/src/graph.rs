@@ -74,6 +74,7 @@ pub async fn is_personal_microsoft_account(email: &str) -> bool {
 /// URL of a newest-first message listing, optionally from a moment backwards.
 fn messages_list_url(base: &str, folder_id: &str, top: u32, skip: u32, before: Option<&str>) -> String {
     let filter = before.map(|b| format!("&$filter=receivedDateTime le {b}")).unwrap_or_default();
+    let folder_id = percent_encode(folder_id);
     format!(
         "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId&$orderby=receivedDateTime desc"
     )
@@ -965,7 +966,7 @@ impl GraphClient {
     pub async fn get_message(&self, message_id: &str) -> Result<GraphMessage, String> {
         let url = format!(
             "{}/me/messages/{}?$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,body,internetMessageHeaders",
-            graph_base(), message_id
+            graph_base(), percent_encode(message_id)
         );
 
         let resp = self
@@ -1013,7 +1014,7 @@ impl GraphClient {
         message_id: &str,
         is_read: bool,
     ) -> Result<(), String> {
-        let url = format!("{}/me/messages/{}", graph_base(), message_id);
+        let url = format!("{}/me/messages/{}", graph_base(), percent_encode(message_id));
 
         let resp = self
             .client
@@ -1055,7 +1056,7 @@ impl GraphClient {
     /// \Answered and keywords have no equivalent and never reach here.
     /// A 404 `ErrorItemNotFound` is success, for the reason `set_read_status` gives.
     pub async fn set_flag_status(&self, message_id: &str, flagged: bool) -> Result<(), String> {
-        let url = format!("{}/me/messages/{}", graph_base(), message_id);
+        let url = format!("{}/me/messages/{}", graph_base(), percent_encode(message_id));
 
         let resp = self
             .client
@@ -1202,7 +1203,7 @@ impl GraphClient {
 
     /// Download the raw MIME (.eml) content of a message.
     pub async fn get_mime_content(&self, message_id: &str) -> Result<Vec<u8>, String> {
-        let url = format!("{}/me/messages/{}/$value", graph_base(), message_id);
+        let url = format!("{}/me/messages/{}/$value", graph_base(), percent_encode(message_id));
 
         let resp = self
             .client
@@ -1492,7 +1493,7 @@ impl GraphClient {
         let url = match parent_folder_id {
             Some(parent_id) => format!(
                 "{}/me/mailFolders/{}/childFolders",
-                graph_base(), parent_id
+                graph_base(), percent_encode(parent_id)
             ),
             None => format!("{}/me/mailFolders", graph_base()),
         };
@@ -1577,7 +1578,7 @@ impl GraphClient {
     /// Rename a folder. Graph names folders, it does not path them, so this is
     /// the whole of a rename — the subtree comes along untouched.
     pub async fn rename_folder(&self, folder_id: &str, display_name: &str) -> Result<(), String> {
-        let url = format!("{}/me/mailFolders/{}", graph_base(), folder_id);
+        let url = format!("{}/me/mailFolders/{}", graph_base(), percent_encode(folder_id));
 
         let resp = self
             .client
@@ -1594,7 +1595,7 @@ impl GraphClient {
     /// Move a folder under another one. `destination_id` takes a well-known
     /// name as well as an id, which is what makes "deleteditems" the delete.
     pub async fn move_folder(&self, folder_id: &str, destination_id: &str) -> Result<(), String> {
-        let url = format!("{}/me/mailFolders/{}/move", graph_base(), folder_id);
+        let url = format!("{}/me/mailFolders/{}/move", graph_base(), percent_encode(folder_id));
 
         let resp = self
             .client
@@ -1612,7 +1613,7 @@ impl GraphClient {
     /// Items moves it there instead, so the caller only reaches this for one
     /// that is already in the bin.
     pub async fn delete_folder(&self, folder_id: &str) -> Result<(), String> {
-        let url = format!("{}/me/mailFolders/{}", graph_base(), folder_id);
+        let url = format!("{}/me/mailFolders/{}", graph_base(), percent_encode(folder_id));
 
         let resp = self
             .client
@@ -2145,6 +2146,12 @@ mod tests {
         assert!(url.starts_with("https://g.test/v1.0/me/mailFolders/fld/messages?$top=200&$skip=400&$select="));
         assert!(url.ends_with("&$orderby=receivedDateTime desc"));
         assert!(!url.contains("$filter"));
+    }
+
+    #[test]
+    fn a_folder_id_stays_one_path_segment() {
+        let url = messages_list_url("https://g.test/v1.0", "../../users/x?y=1", 10, 0, None);
+        assert!(url.starts_with("https://g.test/v1.0/me/mailFolders/..%2F..%2Fusers%2Fx%3Fy%3D1/messages?$top=10"), "{url}");
     }
 
     #[test]

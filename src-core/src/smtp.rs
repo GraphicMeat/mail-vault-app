@@ -6,7 +6,7 @@ use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, Message, Tokio1Executor};
 use serde::Deserialize;
 use std::time::Duration;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::graph::{GraphClient, SendMailError};
 use crate::imap::ImapConfig;
@@ -474,21 +474,41 @@ pub(crate) fn use_implicit_tls(smtp_secure: Option<bool>, smtp_port: u16) -> boo
     smtp_port == 465 || smtp_secure == Some(true)
 }
 
-/// True if `host` is a loopback literal (127.0.0.1/::1/localhost). Used to allow
-/// self-signed TLS certs for local bridges (e.g. Proton Mail Bridge on
-/// 127.0.0.1:1025) without weakening TLS validation for real remote hosts.
-/// Literal check only — no DNS resolution.
-fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .map(|ip| ip.is_loopback())
-            .unwrap_or(false)
+/// The addresses an SMTP server's name resolved to, and whether every one of
+/// them is loopback. The connection is then made to exactly these addresses,
+/// so "loopback" describes the IP actually connected to, never the name typed
+/// into the account: `localhost` reached over 127.0.0.1 is loopback, while a
+/// name that resolves (by DNS or a hosts file) to any non-loopback address is
+/// not, and keeps full certificate validation. Same rule as IMAP's
+/// `all_loopback` in `imap::secure_transport`.
+struct SmtpPeer {
+    addrs: Vec<std::net::SocketAddr>,
+    loopback: bool,
+}
+
+/// True only for a non-empty list of addresses that are all loopback.
+fn all_loopback(addrs: &[std::net::SocketAddr]) -> bool {
+    !addrs.is_empty() && addrs.iter().all(|a| a.ip().is_loopback())
+}
+
+/// Resolve `host:port` once, bounded by `timeout`. Callers connect to
+/// `addrs` (never to the name again), so the trust decision and the socket
+/// agree.
+async fn resolve_peer(host: &str, port: u16, timeout: Duration) -> Result<SmtpPeer, String> {
+    let lookup = tokio::time::timeout(timeout, tokio::net::lookup_host((host, port)))
+        .await
+        .map_err(|_| format!("Resolving SMTP server {}:{} timed out", host, port))?
+        .map_err(|e| format!("Could not resolve SMTP server {}:{}: {}", host, port, e))?;
+    let addrs: Vec<std::net::SocketAddr> = lookup.collect();
+    if addrs.is_empty() {
+        return Err(format!("Could not resolve SMTP server {}:{}: no addresses", host, port));
+    }
+    Ok(SmtpPeer { loopback: all_loopback(&addrs), addrs })
 }
 
 /// `MAILVAULT_SMTP_PLAINTEXT=1` drops the TLS requirement so tests can point the
-/// client at a plaintext mock SMTP server. Honored ONLY for loopback hosts (the
-/// caller pairs it with `is_loopback_host`) — otherwise the variable would be a
+/// client at a plaintext mock SMTP server. Honored ONLY for loopback peers (the
+/// caller pairs it with `SmtpPeer::loopback`) — otherwise the variable would be a
 /// TLS-downgrade vector in a shipped binary. Same hatch, same rule, as
 /// `MAILVAULT_IMAP_PLAINTEXT` on the IMAP side.
 fn plaintext_requested() -> bool {
@@ -499,11 +519,53 @@ fn plaintext_requested() -> bool {
 /// check, since no CA vouches for it, but the handshake signature is still
 /// verified, and every caller must pass the connection to
 /// `check_loopback_pin` before it authenticates. Never used for another host.
-fn loopback_tls_params(host: &str) -> Result<TlsParameters, String> {
+fn loopback_tls_params(host: &str, port: u16) -> Result<TlsParameters, String> {
     TlsParameters::builder(host.to_string())
         .dangerous_accept_invalid_certs(true)
         .build_rustls()
-        .map_err(|e| format!("TLS params error: {}", e))
+        .map_err(|e| smtp_tls_failure(host, port, &e.to_string()))
+}
+
+/// A failed SMTP TLS setup, handshake or pin check, worded as IMAP words its
+/// own (`net::tls_failure_reason`): a fixed reason, which is all the app and
+/// the warn line see. The TLS library's text (alert names, verifier state,
+/// fingerprints) goes to a `debug!` line only, off by default (CASA 4.1.4 /
+/// 6.2.1). "TLS handshake" and, for a certificate, "certificate" stay in the
+/// text: `net::classify_connection_error` and the app's connection messages
+/// key on them.
+fn smtp_tls_failure(host: &str, port: u16, detail: &str) -> String {
+    let reason = crate::net::tls_failure_reason(detail);
+    warn!("[smtp] TLS handshake with {}:{} failed: {}", host, port, reason);
+    debug!("[smtp] TLS handshake with {}:{} failed, library detail: {}", host, port, detail);
+    // Not "TLS handshake with": that is IMAP's connect-step marker, which
+    // `net::looks_like_network_down` reads as a possible outage.
+    format!("SMTP server {}:{}: TLS handshake failed: {}", host, port, reason)
+}
+
+/// Whether a lettre error's text is a TLS failure. lettre words its own TLS
+/// errors "tls error: ...", but a rustls handshake failure reaches it through
+/// its connection step, as "Connection error: <rustls's words>", and a TLS 1.3
+/// alert sent after the handshake through its first read, as "network error:
+/// <rustls's words>". A server's
+/// reply is "permanent error (...)" or "transient error (...)", never either.
+fn is_smtp_tls_failure(lower: &str) -> bool {
+    // rustls's `Error` and `CertificateError` texts, and the TLS layer's own.
+    const NEEDLES: [&str; 11] = [
+        "certificate",
+        "fatal alert",
+        "handshake",
+        "peer is incompatible",
+        "peer misbehaved",
+        "corrupt message",
+        "peer sent",
+        "cannot decrypt peer",
+        "server name type",
+        "tls",
+        "ssl",
+    ];
+    lower.starts_with("tls error")
+        || ((lower.starts_with("connection error") || lower.starts_with("network error"))
+            && NEEDLES.iter().any(|n| lower.contains(n)))
 }
 
 /// The leaf certificate a loopback SMTP server presented on `conn` must be the
@@ -516,8 +578,10 @@ fn check_loopback_pin(
 ) -> Result<(), String> {
     let leaf = conn
         .peer_certificate()
-        .map_err(|e| format!("The certificate of local server {}:{} could not be read: {}", host, port, e))?;
-    crate::tls_pin::PinStore::global().verify(&crate::tls_pin::endpoint(host, port), &leaf)
+        .map_err(|e| smtp_tls_failure(host, port, &format!("the local server's certificate could not be read: {}", e)))?;
+    crate::tls_pin::PinStore::global()
+        .verify(&crate::tls_pin::endpoint(host, port), &leaf)
+        .map_err(|e| smtp_tls_failure(host, port, &e))
 }
 
 /// Login credentials and mechanisms: XOAUTH2 with the access token, else the
@@ -573,6 +637,10 @@ fn friendly_smtp_error(host: &str, port: u16, from_addr: &str, err_str: &str) ->
             "{} refused to send as {} — the address must be an alias this login is authorized to send from.",
             host, from_addr
         )
+    } else if is_smtp_tls_failure(&lower) {
+        // Before the auth and DNS branches: a certificate's text can name its
+        // DNS names, and rustls's words are not the user's.
+        smtp_tls_failure(host, port, err_str)
     } else if lower.contains("auth") || lower.contains("535") || lower.contains("credential") {
         format!(
             "Authentication failed for {}:{} — check your email and password.",
@@ -1054,9 +1122,12 @@ pub async fn send_via_jmap(
 
 /// Build the lettre async SMTP transport (TLS mode by flag/port + credentials).
 /// Shared by send and the connectivity test so the two never drift.
+/// `plaintext_to`: the loopback address the plaintext test hatch dials (the
+/// resolved one, never the name), `None` for TLS with full validation.
 fn build_transport(
     account: &ImapConfig,
     io_timeout: Duration,
+    plaintext_to: Option<std::net::SocketAddr>,
 ) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> {
     let smtp_host = account
         .smtp_host
@@ -1064,13 +1135,13 @@ fn build_transport(
         .ok_or_else(|| "SMTP host not configured".to_string())?;
     let smtp_port = account.smtp_port.unwrap_or(587);
 
-    let transport = if plaintext_requested() && is_loopback_host(smtp_host) {
+    let transport = if let Some(addr) = plaintext_to.filter(|a| a.ip().is_loopback()) {
         warn!(
-            "[smtp] MAILVAULT_SMTP_PLAINTEXT=1 — TLS DISABLED for loopback {}:{}",
-            smtp_host, smtp_port
+            "[smtp] MAILVAULT_SMTP_PLAINTEXT=1 — TLS DISABLED for loopback {}:{} ({})",
+            smtp_host, smtp_port, addr
         );
-        AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(smtp_host)
-            .port(smtp_port)
+        AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(addr.ip().to_string())
+            .port(addr.port())
             .timeout(Some(io_timeout))
     } else {
         if plaintext_requested() {
@@ -1080,7 +1151,7 @@ fn build_transport(
         // server through `loopback_test_connection`, which checks its pin.
         let tls_params = TlsParameters::builder(smtp_host.to_string())
             .build_rustls()
-            .map_err(|e| format!("TLS params error: {}", e))?;
+            .map_err(|e| smtp_tls_failure(smtp_host, smtp_port, &e.to_string()))?;
 
         if use_implicit_tls(account.smtp_secure, smtp_port) {
             AsyncSmtpTransport::<Tokio1Executor>::relay(smtp_host)
@@ -1148,14 +1219,23 @@ pub async fn test_connection(account: &ImapConfig) -> Result<(), String> {
         .to_string();
     let smtp_port = account.smtp_port.unwrap_or(587);
 
-    if is_loopback_host(&smtp_host) && !plaintext_requested() {
+    // Loopback is decided from the resolved addresses, not the name. A name
+    // that does not resolve goes the strict way, where lettre reports it.
+    let peer = resolve_peer(&smtp_host, smtp_port, Duration::from_secs(15)).await.ok();
+    let loopback_addrs = peer.filter(|p| p.loopback).map(|p| p.addrs);
+    if let (Some(addrs), false) = (&loopback_addrs, plaintext_requested()) {
         let conn = smtp_event(account, &smtp_host, smtp_port, "account setup", 0);
-        let tested = loopback_test_connection(account, &smtp_host, smtp_port).await;
+        let tested = loopback_test_connection(account, &smtp_host, smtp_port, addrs).await;
         settle(conn, &tested);
         return tested;
     }
+    let plaintext_to = if plaintext_requested() {
+        loopback_addrs.as_ref().and_then(|a| a.first().copied())
+    } else {
+        None
+    };
 
-    let transport = build_transport(account, Duration::from_secs(15))?;
+    let transport = build_transport(account, Duration::from_secs(15), plaintext_to)?;
 
     let conn = smtp_event(account, &smtp_host, smtp_port, "account setup", 0);
     let tested = test_outcome(transport.test_connection().await, account, &smtp_host, smtp_port);
@@ -1166,7 +1246,16 @@ pub async fn test_connection(account: &ImapConfig) -> Result<(), String> {
 /// `test_connection` for a loopback server, step by step so its pinned
 /// certificate is checked between the TLS handshake and AUTH (lettre's pooled
 /// transport authenticates inside its connect, before a caller could look).
-async fn loopback_test_connection(account: &ImapConfig, host: &str, port: u16) -> Result<(), String> {
+/// `addrs`: the loopback addresses `host` resolved to; only these are dialled.
+async fn loopback_test_connection(
+    account: &ImapConfig,
+    host: &str,
+    port: u16,
+    addrs: &[std::net::SocketAddr],
+) -> Result<(), String> {
+    if !all_loopback(addrs) {
+        return Err(format!("{}:{} is not a local server", host, port));
+    }
     use lettre::transport::smtp::client::AsyncSmtpConnection;
     use lettre::transport::smtp::extension::ClientId;
 
@@ -1174,13 +1263,13 @@ async fn loopback_test_connection(account: &ImapConfig, host: &str, port: u16) -
     let hello = ClientId::default();
     let friendly = |e: lettre::transport::smtp::Error| friendly_smtp_error(host, port, account.from_address(), &e.to_string());
     let (credentials, mechanisms) = smtp_credentials(account)?;
-    let tls = loopback_tls_params(host)?;
+    let tls = loopback_tls_params(host, port)?;
     let mut conn = if use_implicit_tls(account.smtp_secure, port) {
-        AsyncSmtpConnection::connect_tokio1((host, port), Some(io_timeout), &hello, Some(tls), None)
+        AsyncSmtpConnection::connect_tokio1(addrs, Some(io_timeout), &hello, Some(tls), None)
             .await
             .map_err(friendly)?
     } else {
-        let mut c = AsyncSmtpConnection::connect_tokio1((host, port), Some(io_timeout), &hello, None, None)
+        let mut c = AsyncSmtpConnection::connect_tokio1(addrs, Some(io_timeout), &hello, None, None)
             .await
             .map_err(friendly)?;
         c.starttls(tls, &hello).await.map_err(friendly)?;
@@ -1426,25 +1515,34 @@ async fn smtp_phased(
             permanent: e.is_permanent(),
             message: friendly(&e),
         };
-        let plaintext = plaintext_requested() && is_loopback_host(smtp_host);
+        // Resolve once and dial only these addresses: whether the peer is a
+        // loopback server is decided by the IP connected to, not the name.
+        let peer = resolve_peer(smtp_host, smtp_port, io_timeout)
+            .await
+            .map_err(|e| PhasedSendError::not_sent(friendly_smtp_error(smtp_host, smtp_port, &from_addr, &e)))?;
+        let addrs = peer.addrs.as_slice();
+        let plaintext = plaintext_requested() && peer.loopback;
+        if plaintext_requested() && !peer.loopback {
+            warn!("[smtp] MAILVAULT_SMTP_PLAINTEXT=1 ignored — {} is not loopback", smtp_host);
+        }
         let mut conn = if plaintext {
             warn!("[smtp] MAILVAULT_SMTP_PLAINTEXT=1 — TLS DISABLED for loopback {}:{}", smtp_host, smtp_port);
-            AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, None, None).await.map_err(before)?
+            AsyncSmtpConnection::connect_tokio1(addrs, Some(io_timeout), &hello, None, None).await.map_err(before)?
         } else {
-            let loopback = is_loopback_host(smtp_host);
+            let loopback = peer.loopback;
             let tls = if loopback {
-                loopback_tls_params(smtp_host).map_err(PhasedSendError::not_sent)?
+                loopback_tls_params(smtp_host, smtp_port).map_err(PhasedSendError::not_sent)?
             } else {
                 TlsParameters::builder(smtp_host.to_string())
                     .build_rustls()
-                    .map_err(|e| PhasedSendError::not_sent(format!("TLS params error: {}", e)))?
+                    .map_err(|e| PhasedSendError::not_sent(smtp_tls_failure(smtp_host, smtp_port, &e.to_string())))?
             };
             let c = if use_implicit_tls(account.smtp_secure, smtp_port) {
-                AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, Some(tls), None)
+                AsyncSmtpConnection::connect_tokio1(addrs, Some(io_timeout), &hello, Some(tls), None)
                     .await
                     .map_err(before)?
             } else {
-                let mut c = AsyncSmtpConnection::connect_tokio1((smtp_host, smtp_port), Some(io_timeout), &hello, None, None)
+                let mut c = AsyncSmtpConnection::connect_tokio1(addrs, Some(io_timeout), &hello, None, None)
                     .await
                     .map_err(before)?;
                 c.starttls(tls, &hello).await.map_err(before)?;
@@ -1589,12 +1687,41 @@ mod tests {
     }
 
     #[test]
-    fn loopback_host_detection() {
-        assert!(is_loopback_host("127.0.0.1"));
-        assert!(is_loopback_host("::1"));
-        assert!(is_loopback_host("localhost"));
-        assert!(is_loopback_host("LOCALHOST"));
-        assert!(!is_loopback_host("smtp.gmail.com"));
+    fn loopback_is_decided_by_the_addresses_not_the_name() {
+        let addr = |s: &str| s.parse::<std::net::SocketAddr>().unwrap();
+        assert!(all_loopback(&[addr("127.0.0.1:1025")]));
+        assert!(all_loopback(&[addr("[::1]:1025"), addr("127.0.0.1:1025")]));
+        // Whatever the name was (even "localhost" in a tampered hosts file),
+        // a non-loopback address among the results is not loopback.
+        assert!(!all_loopback(&[addr("192.0.2.10:1025")]));
+        assert!(!all_loopback(&[addr("127.0.0.1:1025"), addr("192.0.2.10:1025")]));
+        assert!(!all_loopback(&[]));
+    }
+
+    #[tokio::test]
+    async fn localhost_resolving_to_loopback_is_loopback() {
+        let peer = resolve_peer("localhost", 1025, Duration::from_secs(5)).await.unwrap();
+        assert!(peer.loopback, "localhost reached over {:?}", peer.addrs);
+        assert!(peer.addrs.iter().all(|a| a.ip().is_loopback() && a.port() == 1025));
+        let peer = resolve_peer("127.0.0.1", 1025, Duration::from_secs(5)).await.unwrap();
+        assert!(peer.loopback);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_resolves_to_a_public_address_is_not_loopback() {
+        // A literal resolves without DNS, so this stays hermetic; it is the
+        // address the connection would dial that decides.
+        let peer = resolve_peer("192.0.2.10", 1025, Duration::from_secs(5)).await.unwrap();
+        assert!(!peer.loopback);
+        assert_eq!(peer.addrs, vec!["192.0.2.10:1025".parse::<std::net::SocketAddr>().unwrap()]);
+    }
+
+    #[tokio::test]
+    async fn loopback_test_connection_refuses_a_non_loopback_address() {
+        let account = ImapConfig { smtp_host: Some("localhost".into()), ..account("a@example.test", None) };
+        let addrs = ["192.0.2.10:1025".parse::<std::net::SocketAddr>().unwrap()];
+        let err = loopback_test_connection(&account, "localhost", 1025, &addrs).await.unwrap_err();
+        assert!(err.contains("not a local server"), "{err}");
     }
 
     #[test]
@@ -1612,6 +1739,58 @@ mod tests {
         let msg = friendly_smtp_error("smtp.x.com", 465, "me@x.com", "some weird io error");
         assert!(msg.contains("smtp.x.com:465"));
         assert!(msg.contains("some weird io error"));
+    }
+
+    /// What lettre says for a TLS failure: its own Tls kind, or rustls's
+    /// words behind its connection step.
+    const TLS_RAW: [&str; 7] = [
+        "Connection error: invalid peer certificate: UnknownIssuer",
+        "Connection error: invalid peer certificate: certificate not valid for name \"smtp.x.com\"; certificate is only valid for DnsName(\"evil.test\")",
+        "Connection error: received fatal alert: HandshakeFailure",
+        "Connection error: peer is incompatible: Tls12NotOffered",
+        "tls error: invalid peer certificate: Expired",
+        "Connection error: peer misbehaved: IncorrectBinder",
+        "network error: received fatal alert: CertificateRequired",
+    ];
+    const TLS_LEAKS: [&str; 10] = [
+        "UnknownIssuer", "HandshakeFailure", "fatal alert", "DnsName", "evil.test", "Tls12NotOffered",
+        "Expired", "IncorrectBinder", "misbehaved", "incompatible",
+    ];
+
+    #[test]
+    fn a_tls_failure_carries_a_fixed_reason_not_the_librarys_text() {
+        for raw in TLS_RAW {
+            let msg = friendly_smtp_error("smtp.x.com", 465, "me@x.com", raw);
+            assert!(msg.starts_with("SMTP server smtp.x.com:465: TLS handshake failed: "), "{msg}");
+            assert!(!msg.contains("CertificateRequired"), "{msg}");
+            assert!(!crate::net::looks_like_network_down(&msg), "a certificate is not an outage: {msg}");
+            for leak in TLS_LEAKS {
+                assert!(!msg.contains(leak), "{leak:?} leaked into {msg:?}");
+            }
+            assert_eq!(crate::net::classify_connection_error(&msg).code(), "tls", "{msg}");
+        }
+        let cert = friendly_smtp_error("smtp.x.com", 465, "me@x.com", TLS_RAW[0]);
+        assert!(cert.contains("certificate"), "{cert}");
+    }
+
+    #[test]
+    fn a_server_reply_that_names_starttls_is_not_read_as_a_tls_failure() {
+        let msg = friendly_smtp_error("smtp.x.com", 587, "me@x.com", "permanent error (530): 5.7.0 Must issue a STARTTLS command first");
+        assert!(!msg.contains("TLS handshake failed"), "{msg}");
+    }
+
+    #[test]
+    fn a_pin_mismatch_reaches_the_app_without_fingerprints() {
+        let store = crate::tls_pin::PinStore::in_memory();
+        let ep = crate::tls_pin::endpoint("127.0.0.1", 1025);
+        store.verify(&ep, b"leaf A").unwrap();
+        let raw = store.verify(&ep, b"leaf B").unwrap_err();
+        let msg = smtp_tls_failure("127.0.0.1", 1025, &raw);
+        for fp in [crate::tls_pin::fingerprint(b"leaf A"), crate::tls_pin::fingerprint(b"leaf B")] {
+            assert!(!raw.contains(&fp) && !msg.contains(&fp), "{msg}");
+        }
+        assert!(msg.contains("certificate"), "{msg}");
+        assert_eq!(crate::net::classify_connection_error(&msg).code(), "tls", "{msg}");
     }
 
     // ── draft MIME ───────────────────────────────────────────────────────

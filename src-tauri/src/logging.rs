@@ -221,8 +221,15 @@ pub(crate) fn setup_logging_and_data_dir(app: &mut tauri::App) {
     // restart for weeks, so its own startup cleanup is not enough.
     let now = std::time::SystemTime::now();
     log_redact::cleanup_old_logs(&log_dir, now);
+    let mut prune_dirs = vec![log_dir.clone()];
     if let Ok(data_dir) = mailvault_core::paths::app_data_dir() {
         log_redact::cleanup_old_logs(&data_dir.join("logs"), now);
+        prune_dirs.push(data_dir.join("logs"));
+    }
+    // And every 6 hours after, on a background-QoS thread: the app can stay
+    // open for weeks, and the 7-day retention must hold without a relaunch.
+    if let Err(e) = log_redact::spawn_periodic_cleanup(prune_dirs, log_redact::LOG_CLEANUP_INTERVAL, background_qos) {
+        warn!("Periodic log cleanup could not start: {}", e);
     }
 
     if let Err(e) = allow_app_data_dir(app.handle()) {
@@ -239,4 +246,12 @@ pub(crate) fn setup_logging_and_data_dir(app: &mut tauri::App) {
 
     // Store log directory for later use
     app.manage(LogDir(log_dir));
+}
+
+/// Lower the calling thread to background QoS (macOS); a no-op elsewhere.
+fn background_qos() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_BACKGROUND, 0);
+    }
 }

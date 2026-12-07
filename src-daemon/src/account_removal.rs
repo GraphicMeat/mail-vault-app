@@ -579,19 +579,19 @@ impl PoolContext {
 
 pub(crate) async fn route(state: &Arc<DaemonState>, params: &Value, id: Value) -> RpcResponse {
     // Removing an account is signing out of it (CASA 2.2.1): besides the local tokens, a grant of
-    // MailVault's own Google client is revoked at Google. `revokeGoogle` is optional and
-    // defaults to true; no MailVault caller sends it. Google ends the grant per user and client,
+    // MailVault's own Google client is revoked at Google, always: no caller can opt out (a
+    // `revokeGoogle` field is refused like any other unknown one). Google ends the grant per user and client,
     // so MailVault on the user's other devices with that Google account (a phone the account was
     // transferred to included) must sign in again; the remove dialog says so. A grant of
     // Thunderbird's shared client is never revoked (see `google_revocation`).
-    let Some((account_id, revoke_google)) = removal_params(params) else {
+    let Some(account_id) = removal_params(params) else {
         return RpcResponse::error(id, ipc::INVALID_PARAMS, "errors.accountsInvalid");
     };
     let account_id = account_id.to_owned();
     let deadline = Instant::now() + OVERALL;
     let progress = Arc::new(Mutex::new(Control { stage: Stage::Pre, waiter_alive: true }));
     let _waiter = Waiter(Arc::clone(&progress));
-    let mut task = tokio::spawn(remove_owned(Arc::clone(state), account_id.clone(), revoke_google, deadline, Arc::clone(&progress)));
+    let mut task = tokio::spawn(remove_owned(Arc::clone(state), account_id.clone(), deadline, Arc::clone(&progress)));
     match tokio::time::timeout_at(deadline, &mut task).await {
         Ok(Ok(Ok(result))) => RpcResponse::success(id, result),
         Ok(Ok(Err(error))) => RpcResponse::error(id, ipc::INTERNAL_ERROR, error),
@@ -607,12 +607,11 @@ pub(crate) async fn route(state: &Arc<DaemonState>, params: &Value, id: Value) -
     }
 }
 
-/// `{accountId, revokeGoogle?}`: anything else, or a non-bool `revokeGoogle`, is refused. An
-/// absent `revokeGoogle` means revoke: removal signs out at Google unless the caller says not to.
-fn removal_params(params: &Value) -> Option<(&str, bool)> {
-    let p = params.as_object().filter(|p| p.keys().all(|k| k == "accountId" || k == "revokeGoogle"))?;
-    let revoke = match p.get("revokeGoogle") { None => true, Some(v) => v.as_bool()? };
-    Some((p.get("accountId")?.as_str().filter(|id| valid_id(id))?, revoke))
+/// `{accountId}` and nothing else: removal always signs out at Google (CASA 2.2.1), so the old
+/// `revokeGoogle` opt-out is refused like any other field.
+fn removal_params(params: &Value) -> Option<&str> {
+    let p = params.as_object().filter(|p| p.keys().all(|k| k == "accountId"))?;
+    p.get("accountId")?.as_str().filter(|id| valid_id(id))
 }
 
 /// The token to revoke with Google for the account `id` in the credential
@@ -625,31 +624,93 @@ fn google_revocation(snapshot: &credentials::BlobSnapshot, id: &str) -> Option<S
         text("oauth2ClientId"), text("oauth2RefreshToken"), text("oauth2AccessToken"))
 }
 
+/// The waits before each retry of a Google revoke that got no answer or a server error: three
+/// retries after the first attempt, then the grant is left to expire at Google.
+const REVOKE_RETRY_DELAYS: [Duration; 3] =
+    [Duration::from_secs(2), Duration::from_secs(10), Duration::from_secs(60)];
+
+/// Whether a failed revoke is worth another attempt: no answer (core's "Revoke request failed")
+/// or Google down for now (HTTP 5xx, 429). Any other refusal is final. A 200, or a 400
+/// `invalid_token` (already revoked), is core's `Ok` and never reaches here.
+fn revoke_retryable(error: &str) -> bool {
+    if error.starts_with("Revoke request failed") {
+        return true;
+    }
+    error
+        .strip_prefix("Revoke refused: HTTP ")
+        .and_then(|code| code.trim().parse::<u16>().ok())
+        .is_some_and(|code| code >= 500 || code == 429)
+}
+
+/// Runs `attempt` until it succeeds, fails for good, or the retries in `delays` run out, waiting
+/// with `wait` between attempts. Each outcome is logged with the cause only, never the token.
+async fn revoke_with_retries<A, AF, W, WF>(delays: &[Duration], mut attempt: A, mut wait: W) -> Result<(), String>
+where
+    A: FnMut() -> AF,
+    AF: std::future::Future<Output = Result<(), String>>,
+    W: FnMut(Duration) -> WF,
+    WF: std::future::Future<Output = ()>,
+{
+    let mut tries = 0usize;
+    loop {
+        tries += 1;
+        let error = match attempt().await {
+            Ok(()) => {
+                tracing::info!("[remove] Google revoke done (attempt {tries})");
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        match delays.get(tries - 1).filter(|_| revoke_retryable(&error)) {
+            Some(delay) => {
+                tracing::warn!("[remove] Google revoke attempt {tries} failed, retrying in {}s: {error}", delay.as_secs());
+                wait(*delay).await;
+            }
+            None => {
+                tracing::warn!("[remove] Google revoke failed after {tries} attempt(s); the account is removed and its tokens deleted here, the grant stays at Google until it expires or the user removes it: {error}");
+                return Err(error);
+            }
+        }
+    }
+}
+
 /// Ends the grant at Google (RFC 7009, `https://oauth2.googleapis.com/revoke`) on its own task,
 /// after the token was deleted locally. Never awaited by the removal: offline, a Google error or
-/// an already revoked grant leaves the removal complete, and the failure is logged without the
-/// token (core's error text holds only the cause or the HTTP status).
+/// an already revoked grant leaves the removal complete. No answer or a server error is retried
+/// (`REVOKE_RETRY_DELAYS`); the log lines carry the cause, never the token (core's error text
+/// holds only the cause or the HTTP status).
 fn spawn_google_revoke(app_dir: &Path, token: String) {
+    // Read once: every retry answers from the same armed hook, so a retry after a test disarmed
+    // it never reaches Google.
     #[cfg(test)]
     let hook = revoke_hooks().lock().unwrap_or_else(|e| e.into_inner()).get(app_dir).cloned();
     #[cfg(not(test))]
     let _ = app_dir;
     tokio::spawn(async move {
         #[cfg(test)]
-        let result = match hook {
-            Some((tx, answer)) => { let _ = tx.send(token); answer }
-            None => mailvault_core::oauth2::revoke_google_token(&token).await,
-        };
+        const NO_WAITS: [Duration; 3] = [Duration::ZERO; 3];
+        #[cfg(test)]
+        let delays: &[Duration] = if hook.is_some() { &NO_WAITS } else { &REVOKE_RETRY_DELAYS };
         #[cfg(not(test))]
-        let result = mailvault_core::oauth2::revoke_google_token(&token).await;
-        // Success is logged by core (`[OAuth2] Google grant revoked`).
-        if let Err(e) = result {
-            tracing::warn!("[remove] Google revoke failed; the account is removed and its tokens deleted here, the grant stays at Google until it expires or the user removes it: {e}");
-        }
+        let delays: &[Duration] = &REVOKE_RETRY_DELAYS;
+        let attempt = || {
+            let token = token.clone();
+            #[cfg(test)]
+            let hook = hook.clone();
+            async move {
+                #[cfg(test)]
+                if let Some((tx, answer)) = hook {
+                    let _ = tx.send(token);
+                    return answer;
+                }
+                mailvault_core::oauth2::revoke_google_token(&token).await
+            }
+        };
+        let _ = revoke_with_retries(delays, attempt, tokio::time::sleep).await;
     });
 }
 
-async fn remove_owned(state: Arc<DaemonState>, id: String, revoke_google: bool, deadline: Instant,
+async fn remove_owned(state: Arc<DaemonState>, id: String, deadline: Instant,
     progress: Progress) -> Result<Value, String> {
     #[cfg(test)]
     let _done = OWNED_DONE.take(&state.app_dir).map(credentials::TestTaskDone);
@@ -668,7 +729,8 @@ async fn remove_owned(state: Arc<DaemonState>, id: String, revoke_google: bool, 
         .await.map_err(|_| "errors.keychainUnavailable".to_owned())?
         .map_err(|e| e.catalog_key().to_owned())?;
     let pool_context = PoolContext::capture(&id, &listed, &snapshot);
-    let revoke = if revoke_google { google_revocation(&snapshot, &id) } else { None };
+    // Every client's tokens are deleted locally below; only an own-client grant is revoked.
+    let revoke = google_revocation(&snapshot, &id);
     let (projected, custody_ids) = account_bound_cache_projection(&state, &id)?;
     let mut other_ids: BTreeSet<String> = listed.accounts.iter()
         .filter_map(|row| row.get("id").and_then(Value::as_str)).map(str::to_owned).collect();
@@ -1041,16 +1103,57 @@ mod tests {
         }
     }
 
-    /// Removal is sign-out: revocation is the default, an explicit false is the only way out.
+    /// A revoke is retried only while Google gave no answer or a server error, three times at
+    /// most, with the waits growing; a 200 or 400 (core's `Ok`) or any other refusal ends it.
     #[test]
-    fn removal_params_revoke_unless_told_not_to() {
+    fn a_revoke_is_retried_only_on_no_answer_or_a_server_error() {
+        assert!(revoke_retryable("Revoke request failed: error sending request: offline"));
+        assert!(revoke_retryable("Revoke refused: HTTP 503"));
+        assert!(revoke_retryable("Revoke refused: HTTP 500"));
+        assert!(revoke_retryable("Revoke refused: HTTP 429"));
+        assert!(!revoke_retryable("Revoke refused: HTTP 401"));
+        assert!(!revoke_retryable("Revoke refused: HTTP 403"));
+        assert!(!revoke_retryable("something else"));
+        assert_eq!(REVOKE_RETRY_DELAYS.map(|d| d.as_secs()), [2, 10, 60]);
+
+        let run = |answers: Vec<Result<(), String>>| {
+            let answers = Mutex::new(answers.into_iter());
+            let tries = std::sync::atomic::AtomicUsize::new(0);
+            let waits = Mutex::new(Vec::new());
+            let result = futures::executor::block_on(revoke_with_retries(
+                &REVOKE_RETRY_DELAYS,
+                || {
+                    tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let next = answers.lock().unwrap().next().expect("no attempt past the script");
+                    async move { next }
+                },
+                |delay| {
+                    waits.lock().unwrap().push(delay.as_secs());
+                    async {}
+                },
+            ));
+            (result, tries.into_inner(), waits.into_inner().unwrap())
+        };
+        let offline = || Err("Revoke request failed: offline".to_owned());
+        let down = || Err("Revoke refused: HTTP 503".to_owned());
+
+        assert_eq!(run(vec![Ok(())]), (Ok(()), 1, vec![]));
+        assert_eq!(run(vec![offline(), down(), Ok(())]), (Ok(()), 3, vec![2, 10]));
+        assert_eq!(run(vec![offline(), offline(), offline(), offline()]), (offline(), 4, vec![2, 10, 60]));
+        let refused = Err("Revoke refused: HTTP 401".to_owned());
+        assert_eq!(run(vec![offline(), refused.clone()]), (refused, 2, vec![2]));
+    }
+
+    /// Removal is sign-out: there is no opt-out, a `revokeGoogle` field is refused outright.
+    #[test]
+    fn removal_params_refuse_a_revoke_google_opt_out() {
         let id = "acct-1";
-        assert_eq!(removal_params(&json!({"accountId": id})), Some((id, true)));
-        assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": true})), Some((id, true)));
-        assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": false})), Some((id, false)));
-        assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": "yes"})), None);
+        assert_eq!(removal_params(&json!({"accountId": id})), Some(id));
+        assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": false})), None);
+        assert_eq!(removal_params(&json!({"accountId": id, "revokeGoogle": true})), None);
         assert_eq!(removal_params(&json!({"accountId": id, "other": 1})), None);
         assert_eq!(removal_params(&json!({"revokeGoogle": true})), None);
+        assert_eq!(removal_params(&json!({})), None);
     }
 
     struct ImapPlaintextRestore(Option<std::ffi::OsString>);
@@ -1588,8 +1691,8 @@ mod tests {
     }
 
     /// A grant of Thunderbird's shared client is never revoked (it would sign the user out of
-    /// Thunderbird too), and neither is an own-client grant when the caller says not to;
-    /// both removals complete.
+    /// Thunderbird too), but its tokens are deleted locally; a removal asking not to revoke an
+    /// own-client grant is refused and changes nothing.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn removal_never_revokes_a_thunderbird_grant() {
         let rig = Rig::new(&["tb", "b"]);
@@ -1599,9 +1702,10 @@ mod tests {
         assert!(!rig.blob().contains_key("tb"));
         if let Some(own) = mailvault_core::oauth2::own_google_client_id() {
             rig.google_grant("b", own);
-            let reply = route(&rig.state, &json!({"accountId":"b","revokeGoogle":false}), json!(1)).await;
-            assert_eq!(reply.result.unwrap(), json!({"outcome":"complete","accountId":"b"}));
         }
+        let reply = route(&rig.state, &json!({"accountId":"b","revokeGoogle":false}), json!(1)).await;
+        assert!(reply.result.is_none(), "{reply:?}");
+        assert!(rig.blob().contains_key("b"), "a refused removal deletes nothing");
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(sent.try_recv().is_err(), "nothing was sent to Google");
         revoke_hooks().lock().unwrap().remove(&rig.app());

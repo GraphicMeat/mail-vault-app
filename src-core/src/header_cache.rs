@@ -171,7 +171,14 @@ pub fn clear(root: &Path, account_id: Option<&str>, mailbox: Option<&str>) -> Re
 
 /// `<root>/mailboxes/<account>/mailboxes.json` — the pre-SQL folder list.
 pub fn legacy_mailbox_cache(root: &Path, account_id: &str) -> PathBuf {
-    root.join("mailboxes").join(account_id).join("mailboxes.json")
+    legacy_mailbox_dir(root, account_id).join("mailboxes.json")
+}
+
+/// `<root>/mailboxes/<account>`, always a direct child of `<root>/mailboxes`:
+/// an id that is not one plain path component (`..`, `a/b`) is neutralised
+/// the same way the vault's account folders are.
+fn legacy_mailbox_dir(root: &Path, account_id: &str) -> PathBuf {
+    crate::vault_files::account_dir(&root.join("mailboxes"), account_id)
 }
 
 /// Read the pre-SQL folder list and retire it, so the next call finds nothing.
@@ -185,7 +192,7 @@ pub fn take_legacy_mailbox_cache(root: &Path, account_id: &str) -> Option<String
 
 /// Drop everything the pre-SQL folder list left behind for one account.
 pub fn delete_legacy_mailbox_cache(root: &Path, account_id: &str) -> Result<(), String> {
-    let dir = root.join("mailboxes").join(account_id);
+    let dir = legacy_mailbox_dir(root, account_id);
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| format!("Failed to remove mailbox cache: {}", e))?;
     }
@@ -197,6 +204,22 @@ pub fn delete_legacy_mailbox_cache(root: &Path, account_id: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_legacy_mailbox_cache_never_leaves_the_mailboxes_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        let keep = root.join("keep.txt");
+        fs::create_dir_all(root.join("mailboxes")).unwrap();
+        fs::write(&keep, "x").unwrap();
+        for id in ["..", "../..", "a/../..", "."] {
+            assert!(legacy_mailbox_cache(&root, id).starts_with(root.join("mailboxes")), "{id}");
+            delete_legacy_mailbox_cache(&root, id).unwrap();
+            assert!(keep.exists(), "{id} deleted outside mailboxes/");
+            assert!(root.join("mailboxes").exists(), "{id} deleted mailboxes/ itself");
+        }
+        assert_eq!(legacy_mailbox_cache(&root, "a@b.c"), root.join("mailboxes").join("a@b.c").join("mailboxes.json"));
+    }
     use crate::graph_ledger::LEDGER_FILE as GRAPH_ID_MAP_FILE;
 
     fn scratch(name: &str) -> PathBuf {

@@ -114,7 +114,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let data_b64 = req!(str_arg(&id, params, "data"));
             let encrypted = match base64::engine::general_purpose::STANDARD.decode(data_b64.as_bytes()) {
                 Ok(v) => v,
-                Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("E_TRANSFER_FORMAT: {e}"))),
+                Err(e) => { tracing::debug!("[transfer] bundle format error: {e}"); return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "E_TRANSFER_FORMAT: unreadable bundle".to_string())) }
             };
 
             let plaintext: Zeroizing<Vec<u8>> = match blocking(move || crypto::decrypt(&password, &encrypted)).await {
@@ -125,7 +125,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 
             let bundle_val: Value = match serde_json::from_slice(&plaintext) {
                 Ok(v) => v,
-                Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("E_TRANSFER_FORMAT: {e}"))),
+                Err(e) => { tracing::debug!("[transfer] bundle format error: {e}"); return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "E_TRANSFER_FORMAT: unreadable bundle".to_string())) }
             };
             match bundle_val.get("formatVersion").and_then(Value::as_u64) {
                 Some(1) => {}

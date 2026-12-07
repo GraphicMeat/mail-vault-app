@@ -208,6 +208,16 @@ impl SealedStore {
 /// `interactive`: whether macOS may show its prompt for this read (see
 /// `with_interaction`).
 fn load_credentials_blob(interactive: bool) -> Result<HashMap<String, String>, String> {
+    let blob = load_credentials_blob_unaudited(interactive);
+    audit_secret_read(
+        CREDENTIALS_KEY,
+        "account sign-in",
+        blob.as_ref().ok().map(|entries| !entries.is_empty()),
+    );
+    blob
+}
+
+fn load_credentials_blob_unaudited(interactive: bool) -> Result<HashMap<String, String>, String> {
     if let Some(store) = sealed() {
         return store.secrets().map(|s| s.credentials);
     }
@@ -255,14 +265,22 @@ fn keychain_blob(interactive: bool) -> Result<Option<HashMap<String, String>>, S
 pub(crate) async fn read_host_secrets() -> Result<mailvault_core::portable::Secrets, String> {
     let credentials = guarded(
         CREDENTIALS_KEY,
-        unshared(|| match test_credentials_path() {
-            Some(path) => match std::fs::read_to_string(&path) {
-                Ok(json) => serde_json::from_str(&json)
-                    .map_err(|e| format!("failed to parse test credentials: {e}")),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
-                Err(e) => Err(format!("failed to read test credentials {path:?}: {e}")),
-            },
-            None => keychain_blob(true).map(Option::unwrap_or_default),
+        unshared(|| {
+            let read: Result<HashMap<String, String>, String> = match test_credentials_path() {
+                Some(path) => match std::fs::read_to_string(&path) {
+                    Ok(json) => serde_json::from_str(&json)
+                        .map_err(|e| format!("failed to parse test credentials: {e}")),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+                    Err(e) => Err(format!("failed to read test credentials {path:?}: {e}")),
+                },
+                None => keychain_blob(true).map(Option::unwrap_or_default),
+            };
+            audit_secret_read(
+                CREDENTIALS_KEY,
+                "a portable copy",
+                read.as_ref().ok().map(|entries| !entries.is_empty()),
+            );
+            read
         }),
         RETRY_TIMEOUT,
     )
@@ -312,6 +330,7 @@ fn delete_host_secrets() -> Result<(), String> {
     let primary = open_entry(CREDENTIALS_KEY)
         .and_then(|e| e.get_password())
         .ok();
+    audit_secret_read(CREDENTIALS_KEY, "removing the host's secrets", Some(primary.is_some()));
     let nothing = mailvault_core::keychain::SplitSecret {
         primary: String::new(),
         parts: Vec::new(),
@@ -324,6 +343,7 @@ fn delete_host_secrets() -> Result<(), String> {
     let pgp_primary = open_entry(PGP_KEYS_ENTRY)
         .and_then(|e| e.get_password())
         .ok();
+    audit_secret_read(PGP_KEYS_ENTRY, "removing the host's secrets", Some(pgp_primary.is_some()));
     for part in
         mailvault_core::keychain::stale_parts(PGP_KEYS_ENTRY, pgp_primary.as_deref(), &nothing)
     {
@@ -839,6 +859,24 @@ fn audit_blob_read(blob: &Result<Option<HashMap<String, String>>, String>) {
         Ok(None) => info!("[keychain] audit: credential store read by the daemon, empty"),
         Err(_) => info!("[keychain] audit: credential store read by the daemon, refused"),
     }
+}
+
+/// Access audit for every other read of a stored secret (the AI key, the
+/// OpenPGP keys, a portable copy's or a writer's re-read of the account
+/// store): one line naming the item, why it was read and the outcome
+/// (`Some(true)` found, `Some(false)` nothing stored, `None` refused or
+/// unreadable). Never a value, never an entry's key.
+fn audit_secret_read(item: &str, purpose: &str, found: Option<bool>) {
+    let outcome = match found {
+        Some(true) => "found",
+        Some(false) => "empty",
+        None => "refused",
+    };
+    info!("[keychain] audit: {item} read by the daemon for {purpose}, {outcome}");
+}
+
+fn audit_found<T, E>(result: &Result<Option<T>, E>) -> Option<bool> {
+    result.as_ref().ok().map(Option::is_some)
 }
 
 fn load_blob_source(interactive: bool) -> Result<Option<HashMap<String, String>>, String> {
@@ -1523,6 +1561,12 @@ fn store_ai_endpoint_key(key: &str) -> Result<(), String> {
 /// `Ok(None)` (not an error) means nothing has been stored yet — the normal
 /// state for an endpoint (e.g. Ollama) that needs no key at all.
 fn resolve_ai_endpoint_key(interactive: bool) -> Result<Option<String>, String> {
+    let key = resolve_ai_endpoint_key_unaudited(interactive);
+    audit_secret_read(AI_ENDPOINT_KEY_ENTRY, "an AI request", audit_found(&key));
+    key
+}
+
+fn resolve_ai_endpoint_key_unaudited(interactive: bool) -> Result<Option<String>, String> {
     if let Some(store) = sealed() {
         return store.secrets().map(|s| s.ai_endpoint_key);
     }
@@ -1590,6 +1634,16 @@ fn test_pgp_keys_path() -> Option<PathBuf> {
 /// Nothing stored is an empty list; any other failure is an `Err`, never an
 /// empty list, because an import rewrites the whole entry from what it read.
 fn read_pgp_keys(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
+    let keys = read_pgp_keys_unaudited(interactive);
+    audit_secret_read(
+        PGP_KEYS_ENTRY,
+        "OpenPGP",
+        keys.as_ref().ok().map(|keys| !keys.is_empty()),
+    );
+    keys
+}
+
+fn read_pgp_keys_unaudited(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
     if sealed().is_some() {
         return Ok(Vec::new());
     }
@@ -1639,6 +1693,7 @@ fn write_pgp_keys(keys: &[mailvault_core::pgp::StoredKey]) -> Result<(), String>
     };
     let primary = entry(PGP_KEYS_ENTRY)?;
     let old = primary.get_password().ok();
+    audit_secret_read(PGP_KEYS_ENTRY, "replacing the OpenPGP keys", Some(old.is_some()));
     let generation = format!(
         "{:x}",
         mailvault_core::clock::now_ms_u64()
@@ -2481,11 +2536,13 @@ fn write_keychain_blob(json: &str) -> Result<(), String> {
     struct Keyring;
     impl SecretStore for Keyring {
         fn get(&mut self, name: &str) -> Result<Option<String>, String> {
-            match open_entry(name).and_then(|e| e.get_password()) {
+            let read = match open_entry(name).and_then(|e| e.get_password()) {
                 Ok(v) => Ok(Some(v)),
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(e.to_string()),
-            }
+            };
+            audit_secret_read(name, "replacing the account store", audit_found(&read));
+            read
         }
         fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
             open_entry(name)

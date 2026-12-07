@@ -6,13 +6,14 @@ import React from 'react';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { t } from '../i18n.js';
 
-const engine = vi.hoisted(() => ({ calls: [], shared: [], shareFails: false, reply: null }));
+const engine = vi.hoisted(() => ({ calls: [], shared: [], shareFails: false, reply: null, exportThrows: null }));
 
 vi.mock('../transport.js', () => ({
   daemonCall: vi.fn(async (method, params = {}) => {
     engine.calls.push([method, params]);
     switch (method) {
       case 'mobile.transfer.export':
+        if (engine.exportThrows) throw engine.exportThrows;
         return engine.reply;
       case 'mobile.transfer.discard':
         return { ok: true };
@@ -35,6 +36,7 @@ beforeEach(() => {
   engine.calls = [];
   engine.shared = [];
   engine.shareFails = false;
+  engine.exportThrows = null;
   engine.reply = { ok: true, path: PATH, name: 'MailVault-transfer-2026-11-15.mvtransfer', count: 2, skipped: [] };
   useMobileStore.setState({
     accounts: [{ id: 'a1', email: 'ada@example.test', displayName: 'Ada' }, { id: 'a2', email: 'grace@example.test', displayName: '' }],
@@ -83,6 +85,30 @@ describe('Settings > Move to another computer', () => {
     fireEvent.click(exportButton());
     await waitFor(() => expect(discards()).toEqual([{ path: PATH }]));
     expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('shows the engine\'s code, never its message', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    engine.exportThrows = Object.assign(new Error('keychain: item at /var/mobile/x could not be read (-25300)'), { code: 'INTERNAL' });
+    render(<TransferSettings />);
+    fill('twelve-chars-or-more');
+    fireEvent.click(exportButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(t('settings.transfer.errors.generic', { message: 'INTERNAL' }));
+    expect(alert.textContent).not.toContain('keychain');
+    quiet.mockRestore();
+  });
+
+  it('shows E_UNKNOWN for a rejection with no code', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    engine.exportThrows = new Error('raw library text');
+    render(<TransferSettings />);
+    fill('twelve-chars-or-more');
+    fireEvent.click(exportButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(t('settings.transfer.errors.generic', { message: 'E_UNKNOWN' }));
+    expect(alert.textContent).not.toContain('raw library text');
+    quiet.mockRestore();
   });
 
   it('names the accounts left out for want of a saved password', async () => {

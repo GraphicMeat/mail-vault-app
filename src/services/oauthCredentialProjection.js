@@ -30,6 +30,17 @@ async function project(ids) {
         || snapshot(account) !== before.get(account.id)) return account;
       let stored;
       try { stored = JSON.parse(fresh[account.id]); } catch { return account; }
+      // The stored grant is gone (the provider ended it and the daemon deleted
+      // its tokens): the app's copy goes too, so nothing here signs in with it
+      // or shows the account as signed in.
+      if (stored && stored.id === account.id && stored.authType === 'oauth2'
+        && !stored.oauth2RefreshToken && !stored.oauth2AccessToken) {
+        if (!account.oauth2AccessToken && !account.oauth2RefreshToken
+          && account.oauth2ExpiresAt == null) return account;
+        changed = true;
+        const { oauth2AccessToken, oauth2RefreshToken, oauth2ExpiresAt, ...rest } = account;
+        return rest;
+      }
       // A different refresh token may be a rotation or a new sign-in. With
       // no lineage in this notification, leave it to the next account read.
       if (!stored || stored.id !== account.id || stored.authType !== 'oauth2'

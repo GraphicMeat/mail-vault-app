@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 import { describeConnectionError, connectionFailureStatus } from '../connectionError';
 import { t } from '../../i18n';
 
-// The rule this file protects: the raw backend string is never the whole
-// message. It may ride along as `detail`, but `message` always names a
-// problem in the user's words and something they can do about it.
+// The rule this file protects: the raw backend string never reaches the UI.
+// `message` always names a problem in the user's words and something they can
+// do about it, and nothing in the result carries the backend text (CASA 4.1.4).
 
 const RAW = {
   auth: 'Connection test failed: AUTHENTICATIONFAILED Invalid credentials (Failure)',
@@ -27,9 +27,20 @@ describe('describeConnectionError', () => {
     }
   });
 
-  it('keeps the raw string as a detail so it can still be reported', () => {
-    expect(describeConnectionError(RAW.auth).detail).toBe(RAW.auth);
-    expect(describeConnectionError(RAW.weird).detail).toBe(RAW.weird);
+  it('carries no part of the raw backend string anywhere in the result', () => {
+    const samples = [
+      ...Object.values(RAW),
+      ...Object.values(RAW).map(raw => new Error(raw)),
+      ...['dns', 'refused', 'blocked_or_timeout', 'tls', 'auth', 'throttled', 'offline', 'imap_disabled', 'other']
+        .map(errorCode => Object.assign(new Error('TLS handshake with imap.example.test failed: invalid peer certificate: UnknownIssuer'), { errorCode, host: 'imap.example.test', port: 993 })),
+      Object.assign(new Error('E_JMAP_AUTH: authentication failed'), { errorCode: 'E_JMAP_AUTH' }),
+      Object.assign(new Error('E_JMAP_PROTOCOL: no apiUrl in {"secret":1}'), { errorCode: 'E_JMAP_PROTOCOL' }),
+    ];
+    for (const err of samples) {
+      const got = describeConnectionError(err);
+      expect(Object.keys(got).filter(k => k !== 'message' && k !== 'outlookImap')).toEqual([]);
+      expect(JSON.stringify(got)).not.toMatch(/AUTHENTICATIONFAILED|os error|EPROTO|UnknownIssuer|nodename|Connection test|E_JMAP|apiUrl|secret|me@example/);
+    }
   });
 
   it('names a recovery in every message', () => {
@@ -56,9 +67,9 @@ describe('describeConnectionError', () => {
 
   it('still says something useful with nothing to go on', () => {
     for (const empty of [undefined, null, '', '   ']) {
-      const { message, detail } = describeConnectionError(empty);
-      expect(message).toMatch(/try again/i);
-      expect(detail).toBeNull();
+      const got = describeConnectionError(empty);
+      expect(got.message).toMatch(/try again/i);
+      expect(got.detail).toBeUndefined();
     }
   });
 
@@ -80,11 +91,11 @@ describe('describeConnectionError with the daemon\'s errorCode', () => {
   );
 
   it('names the blocked host and port, so the user can tell IT what to open', () => {
-    const { message, detail } = describeConnectionError(failed('blocked_or_timeout'));
-    expect(message).toContain('imap.example.test');
-    expect(message).toContain('993');
-    expect(message).toMatch(/firewall|VPN/);
-    expect(detail).toMatch(/TCP connect/);
+    const got = describeConnectionError(failed('blocked_or_timeout'));
+    expect(got.message).toContain('imap.example.test');
+    expect(got.message).toContain('993');
+    expect(got.message).toMatch(/firewall|VPN/);
+    expect(JSON.stringify(got)).not.toMatch(/TCP connect|operation timed out/);
   });
 
   it('still reads when a blocked port comes without a host', () => {
@@ -157,10 +168,10 @@ describe('describeConnectionError on a JMAP account', () => {
   const fail = (message, errorCode) => Object.assign(new Error(message), { errorCode, host: 'api.fastmail.com', port: 443 });
 
   it('names a refused token by its code, not as the IMAP app-password problem', () => {
-    const { message, detail } = describeConnectionError(fail('E_JMAP_AUTH: authentication failed', 'E_JMAP_AUTH'));
-    expect(message).toBe(t('errors.jmapAuthFailed'));
-    expect(message).not.toMatch(/app password/i);
-    expect(detail).toBe('E_JMAP_AUTH: authentication failed');
+    const got = describeConnectionError(fail('E_JMAP_AUTH: authentication failed', 'E_JMAP_AUTH'));
+    expect(got.message).toBe(t('errors.jmapAuthFailed'));
+    expect(got.message).not.toMatch(/app password/i);
+    expect(got.detail).toBeUndefined();
   });
 
   it('maps each connection-test code', () => {
@@ -194,7 +205,7 @@ describe('describeConnectionError: Outlook.com with IMAP turned off', () => {
     const got = describeConnectionError(RAW_OFF);
     expect(got.message).toBe(`${t('errors.conn.problem.outlookImapOff')} ${t('errors.conn.recovery.turnOnOutlookImap')}`);
     expect(got.outlookImap).toBe(true);
-    expect(got.detail).toBe(RAW_OFF);
+    expect(JSON.stringify(got)).not.toMatch(/XOAUTH2|me@outlook\.com|authenticated but not connected/);
   });
 
   it('the daemon\'s imap_disabled code reads the same, raw text or not', () => {

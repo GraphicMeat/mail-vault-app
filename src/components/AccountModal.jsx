@@ -605,8 +605,9 @@ export function AccountModal({ onClose, onSuccess }) {
     } catch (err) {
       if (cancelled) return; // User cancelled — don't show error
       console.error('[AccountModal] OAuth2 sign-in failed:', err);
-      const providerLabel = { google: 'Google', microsoft: 'Microsoft', yahoo: 'Yahoo' }[currentProvider] || 'provider';
-      setError(googleClientErrorText(err, t, err.message || `${providerLabel} sign-in failed. Please try again.`));
+      // Catalog text only: the provider's or the daemon's own words (token
+      // endpoint replies, library errors) stay in the log line above.
+      setError(googleClientErrorText(err, t, t('account.oauthSignInFailed')));
     } finally {
       if (!cancelled) setOauthLoading(false);
       oauthAbortRef.current = null;
@@ -1272,10 +1273,8 @@ export function AccountModal({ onClose, onSuccess }) {
                 >
                   <AlertCircle size={16} className="flex-shrink-0 self-start mt-0.5" />
                   <div className="min-w-0">
+                    {/* Catalog text only, never the raw backend detail (CASA 4.1.4). */}
                     <p>{typeof error === 'string' ? error : error.message}</p>
-                    {typeof error !== 'string' && error.detail && (
-                      <p className="mt-1 text-xs text-mail-text-muted break-words">{error.detail}</p>
-                    )}
                   </div>
                 </motion.div>
               )}

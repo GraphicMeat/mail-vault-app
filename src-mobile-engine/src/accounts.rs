@@ -443,7 +443,7 @@ pub(crate) fn update(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     }
     let mut params = params;
     params["email"] = json!(row.email);
-    let old_secret = engine.secrets().get(&account_id).map_err(internal)?;
+    let old_secret = engine.read_secret(&account_id, "the account's credentials", "an account edit").map_err(internal)?;
     if params.get("password").and_then(Value::as_str).is_some_and(str::is_empty) {
         // Blank: the stored password, if the secret store still has one.
         match old_secret.as_deref().map(Credential::parse).and_then(|c| c.password).filter(|p| !p.is_empty()) {
@@ -567,20 +567,15 @@ pub(crate) fn is_unique_violation(db_error: &str) -> bool {
     db_error.contains("UNIQUE constraint failed")
 }
 
+/// Removing an account is signing out of it (CASA 2.2.1): its secret is deleted, and a grant of
+/// MailVault's own Google client is always revoked at Google too; there is no opt-out, and an old
+/// `revokeGoogle` field is refused. Google ends the grant per user and client, so MailVault on the
+/// user's other devices with that Google account (the computer a transfer came from included) must
+/// sign in again; Settings says so.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RemoveParams {
     account_id: String,
-    /// End a grant of MailVault's own Google client at Google too. Defaults to true: removing an
-    /// account is signing out of it (CASA 2.2.1), and no MailVault caller sends it. Google ends
-    /// the grant per user and client, so MailVault on the user's other devices with that Google
-    /// account (the computer a transfer came from included) must sign in again; Settings says so.
-    #[serde(default = "revoke_by_default")]
-    revoke_google: bool,
-}
-
-fn revoke_by_default() -> bool {
-    true
 }
 
 pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> {
@@ -626,13 +621,9 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     engine.live().stop_account(&p.account_id);
     // Rows first: a failure here leaves a secret for an account that is gone, and repeating the
     // call (which still reaches this line) removes it.
-    // Read before the delete: a grant of our own Google client is revoked after it (unless the
-    // caller opted out); a Thunderbird-client grant never is.
-    let revoke = if p.revoke_google {
-        engine.secrets().get(&p.account_id).ok().flatten().and_then(|raw| revocation_token(&raw))
-    } else {
-        None
-    };
+    // Read before the delete: a grant of our own Google client is revoked after it; a
+    // Thunderbird-client grant never is (its secret is still deleted).
+    let revoke = engine.read_secret(&p.account_id, "the account's credentials", "an account removal (Google sign-out)").ok().flatten().and_then(|raw| revocation_token(&raw));
     engine.secrets().delete(&p.account_id).map_err(internal)?;
     if let Some(token) = revoke {
         spawn_google_revoke(engine, token);
@@ -640,28 +631,88 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     Ok(json!({ "removed": existed }))
 }
 
+/// The waits before each retry of a Google revoke that got no answer or a server error: three
+/// retries after the first attempt, then the grant is left to expire at Google.
+const REVOKE_RETRY_DELAYS: [std::time::Duration; 3] =
+    [std::time::Duration::from_secs(2), std::time::Duration::from_secs(10), std::time::Duration::from_secs(60)];
+
+/// Whether a failed revoke is worth another attempt: no answer (core's "Revoke request failed")
+/// or Google down for now (HTTP 5xx, 429). Any other refusal is final. A 200, or a 400
+/// `invalid_token` (already revoked), is core's `Ok` and never reaches here.
+fn revoke_retryable(error: &str) -> bool {
+    if error.starts_with("Revoke request failed") {
+        return true;
+    }
+    error
+        .strip_prefix("Revoke refused: HTTP ")
+        .and_then(|code| code.trim().parse::<u16>().ok())
+        .is_some_and(|code| code >= 500 || code == 429)
+}
+
+/// Runs `attempt` until it succeeds, fails for good, or the retries in `delays` run out, waiting
+/// with `wait` between attempts. Each outcome goes to `log` with the cause only, never the token.
+fn revoke_with_retries(
+    delays: &[std::time::Duration],
+    mut attempt: impl FnMut() -> Result<(), String>,
+    mut wait: impl FnMut(std::time::Duration),
+    log: impl Fn(&str),
+) -> Result<(), String> {
+    let mut tries = 0usize;
+    loop {
+        tries += 1;
+        let error = match attempt() {
+            Ok(()) => {
+                log(&format!("[accounts] google revoke done (attempt {tries})"));
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        match delays.get(tries - 1).filter(|_| revoke_retryable(&error)) {
+            Some(delay) => {
+                log(&format!("[accounts] google revoke attempt {tries} failed, retrying in {}s: {error}", delay.as_secs()));
+                wait(*delay);
+            }
+            None => {
+                log(&format!(
+                    "[accounts] google revoke failed after {tries} attempt(s); the account is removed and its secret deleted, the grant stays at Google: {error}"
+                ));
+                return Err(error);
+            }
+        }
+    }
+}
+
 /// Ends the grant at Google (RFC 7009, `https://oauth2.googleapis.com/revoke`) on its own thread,
 /// after the secret was deleted. Best effort, off the RPC thread: offline, a Google error or an
-/// already revoked grant must not fail a removal. The log line carries the cause, never the token.
+/// already revoked grant must not fail a removal. No answer or a server error is retried
+/// (`REVOKE_RETRY_DELAYS`). The log lines carry the cause, never the token.
 fn spawn_google_revoke(engine: &Engine, token: String) {
+    // Read once: every retry answers from the same armed hook, so a retry after a test disarmed
+    // it never reaches Google.
     #[cfg(debug_assertions)]
     let hook = revoke_hooks().get(engine.cache_dir()).cloned();
-    #[cfg(not(debug_assertions))]
-    let _ = engine;
+    // Weak: a retry waiting a minute must not keep a closed engine's database open.
+    let shared = std::sync::Arc::downgrade(engine.shared());
     std::thread::spawn(move || {
         #[cfg(debug_assertions)]
-        let result = match hook {
-            Some((tx, answer)) => {
-                let _ = tx.send(token);
-                answer
-            }
-            None => crate::net::block_on(mailvault_core::oauth2::revoke_google_token(&token)),
-        };
+        const NO_WAITS: [std::time::Duration; 3] = [std::time::Duration::ZERO; 3];
+        #[cfg(debug_assertions)]
+        let delays: &[std::time::Duration] = if hook.is_some() { &NO_WAITS } else { &REVOKE_RETRY_DELAYS };
         #[cfg(not(debug_assertions))]
-        let result = crate::net::block_on(mailvault_core::oauth2::revoke_google_token(&token));
-        if let Err(e) = result {
-            eprintln!("[accounts] google revoke failed; the account is removed and its secret deleted, the grant stays at Google: {e}");
-        }
+        let delays: &[std::time::Duration] = &REVOKE_RETRY_DELAYS;
+        let attempt = || {
+            #[cfg(debug_assertions)]
+            if let Some((tx, answer)) = &hook {
+                let _ = tx.send(token.clone());
+                return answer.clone();
+            }
+            crate::net::block_on(mailvault_core::oauth2::revoke_google_token(&token))
+        };
+        let log = |line: &str| match shared.upgrade() {
+            Some(shared) => shared.log(line),
+            None => eprintln!("{line}"),
+        };
+        let _ = revoke_with_retries(delays, attempt, std::thread::sleep, log);
     });
 }
 
@@ -700,7 +751,7 @@ struct RevocableParams {
 /// and never revoked). Settings asks so the remove question can say so.
 pub(crate) fn revocable(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: RevocableParams = parse(params)?;
-    let raw = engine.secrets().get(&p.account_id).map_err(internal)?;
+    let raw = engine.read_secret(&p.account_id, "the account's credentials", "the remove question (Google sign-out)").map_err(internal)?;
     Ok(json!({ "revocable": raw.as_deref().and_then(revocation_token).is_some() }))
 }
 
@@ -730,13 +781,55 @@ mod tests {
         }
     }
 
-    /// Removal is sign-out: a removal that says nothing revokes; only an explicit false opts out.
+    /// A revoke is retried only while Google gave no answer or a server error, three times at
+    /// most, with the waits growing; a 200 or 400 (core's `Ok`) or any other refusal ends it.
+    /// The log lines never carry the token.
     #[test]
-    fn removal_revokes_unless_told_not_to() {
+    fn a_revoke_is_retried_only_on_no_answer_or_a_server_error() {
+        assert!(revoke_retryable("Revoke request failed: error sending request: offline"));
+        assert!(revoke_retryable("Revoke refused: HTTP 503"));
+        assert!(revoke_retryable("Revoke refused: HTTP 429"));
+        assert!(!revoke_retryable("Revoke refused: HTTP 401"));
+        assert!(!revoke_retryable("something else"));
+        assert_eq!(REVOKE_RETRY_DELAYS.map(|d| d.as_secs()), [2, 10, 60]);
+
+        let run = |answers: Vec<Result<(), String>>| {
+            let mut answers = answers.into_iter();
+            let mut tries = 0;
+            let mut waits = Vec::new();
+            let lines = std::cell::RefCell::new(Vec::<String>::new());
+            let result = revoke_with_retries(
+                &REVOKE_RETRY_DELAYS,
+                || {
+                    tries += 1;
+                    answers.next().expect("no attempt past the script")
+                },
+                |delay| waits.push(delay.as_secs()),
+                |line| lines.borrow_mut().push(line.to_string()),
+            );
+            let lines = lines.into_inner();
+            assert_eq!(lines.len(), tries, "one line per attempt");
+            assert!(lines.iter().all(|l| !l.contains("synthetic-refresh")), "{lines:?}");
+            (result, tries, waits)
+        };
+        let offline = || Err("Revoke request failed: offline".to_string());
+        let down = || Err("Revoke refused: HTTP 503".to_string());
+
+        assert_eq!(run(vec![Ok(())]), (Ok(()), 1, vec![]));
+        assert_eq!(run(vec![offline(), down(), Ok(())]), (Ok(()), 3, vec![2, 10]));
+        assert_eq!(run(vec![offline(), offline(), offline(), offline()]), (offline(), 4, vec![2, 10, 60]));
+        let refused = Err("Revoke refused: HTTP 401".to_string());
+        assert_eq!(run(vec![offline(), refused.clone()]), (refused, 2, vec![2]));
+    }
+
+    /// Removal is sign-out: there is no opt-out, a `revokeGoogle` field is refused outright.
+    #[test]
+    fn removal_refuses_a_revoke_google_opt_out() {
         let p: RemoveParams = serde_json::from_value(json!({ "accountId": "a" })).unwrap();
-        assert!(p.revoke_google);
-        let p: RemoveParams = serde_json::from_value(json!({ "accountId": "a", "revokeGoogle": false })).unwrap();
-        assert!(!p.revoke_google);
+        assert_eq!(p.account_id, "a");
+        for refused in [json!({ "accountId": "a", "revokeGoogle": false }), json!({ "accountId": "a", "revokeGoogle": true })] {
+            assert!(serde_json::from_value::<RemoveParams>(refused.clone()).is_err(), "{refused}");
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ import * as api from '../../services/api';
 import { t, useT  } from '../../i18n/index.js';
 import { T } from '../../i18n/T.jsx';
 import { usePrivateAttr, usePrivateInputClass } from '../../hooks/usePrivacy';
+import { describeConnectionError } from '../../utils/connectionError';
 
 /**
  * Verify a send-as address by actually sending a test message from it.
@@ -49,7 +50,12 @@ export function SendAsVerifyModal({ isOpen, account, sendAsAddress, displayName,
       setMessage(t('settings.sendAs.acceptedCheckTestMessage', { account: account.smtpHost || 'The server', sendAsAddress: pa(sendAsAddress, 'email'), recipient: pa(recipient.trim(), 'email') }));
     } catch (err) {
       setStatus('error');
-      setMessage(typeof err === 'string' ? err : (err?.message || 'Send failed'));
+      // Catalog text only: the server's reply and the TLS layer's words stay in the log.
+      console.error('[send-as] verification send failed:', err);
+      const raw = String((typeof err === 'string' ? err : err?.message) || '').toLowerCase();
+      setMessage(raw.includes('refused to send as') || raw.includes('sendasdenied')
+        ? t('settings.sendAs.refused', { sendAsAddress: pa(sendAsAddress, 'email') })
+        : describeConnectionError(err).message);
     }
   };
 

@@ -328,6 +328,45 @@ describe('AccountModal: what the connection test reached', () => {
   });
 });
 
+// CASA 4.1.4 / 6.2.1: a failed add shows catalog text only. The backend's own
+// words (TLS library state, a token endpoint's reply) stay out of the dialog.
+describe('AccountModal: a failure shows no raw backend text', () => {
+  const SIGNED_IN = { accessToken: 'access-token', refreshToken: 'refresh-token', expiresAt: 1234567890, email: TYPED_EMAIL };
+
+  beforeEach(() => {
+    mockAddAccount.mockReset();
+    mockGetOAuth2AuthUrl.mockReset().mockResolvedValue({ authUrl: 'https://accounts.google.com/o/oauth2/v2/auth?x=1', state: 'state-1' });
+    mockExchangeOAuth2Code.mockReset().mockResolvedValue(SIGNED_IN);
+    vi.spyOn(window, 'open').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('a TLS failure reads as the certificate message, without the library detail', async () => {
+    mockAddAccount.mockRejectedValue(Object.assign(
+      new Error('TLS handshake with imap.gmail.com failed: invalid peer certificate: UnknownIssuer'),
+      { errorCode: 'tls', host: 'imap.gmail.com', port: 993 },
+    ));
+    await openGmailStep2();
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with Google/i }));
+    expect(await screen.findByText(t('errors.conn.serverSSecurityCertificateCould'), { exact: false })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/UnknownIssuer|TLS handshake|invalid peer/);
+  });
+
+  it('a failed sign-in shows the catalog message, not the provider reply', async () => {
+    mockExchangeOAuth2Code.mockReset().mockRejectedValue(new Error('Token exchange failed: 400 {"error":"invalid_grant","error_description":"Bad Request"}'));
+    await openGmailStep2();
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with Google/i }));
+    expect(await screen.findByText(t('account.oauthSignInFailed'))).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/invalid_grant|Token exchange|Bad Request/);
+    expect(mockAddAccount).not.toHaveBeenCalled();
+  });
+});
+
 describe('AccountModal — privacy mode', () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 

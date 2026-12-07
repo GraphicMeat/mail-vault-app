@@ -46,12 +46,22 @@ impl std::fmt::Display for TransferError {
 
 impl std::error::Error for TransferError {}
 
+/// The error text a failed key derivation carries: fixed, never argon2's own
+/// words. Those name parameter limits and lengths (internal state, not for the
+/// app or the logs a user shares) and go to the debug log only.
+const KDF_FAILED: &str = "key derivation failed";
+
+fn kdf_failed(e: argon2::Error) -> TransferError {
+    tracing::debug!("[transfer] argon2 refused: {e}");
+    TransferError::Format(KDF_FAILED.into())
+}
+
 fn derive_key(password: &str, salt: &[u8], p: Params) -> Result<Zeroizing<[u8; 32]>, TransferError> {
-    let params = argon2::Params::new(p.m_kib, p.t, p.p, Some(32)).map_err(|e| TransferError::Format(e.to_string()))?;
+    let params = argon2::Params::new(p.m_kib, p.t, p.p, Some(32)).map_err(kdf_failed)?;
     let mut key = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(password.as_bytes(), salt, key.as_mut())
-        .map_err(|e| TransferError::Format(e.to_string()))?;
+        .map_err(kdf_failed)?;
     Ok(key)
 }
 
@@ -164,6 +174,16 @@ mod tests {
         let mut t0 = data.clone();
         t0[11..15].copy_from_slice(&0u32.to_le_bytes());
         assert!(matches!(decrypt("pw-pw-pw-pw-pw", &t0), Err(TransferError::Format(_))));
+    }
+
+    #[test]
+    fn a_kdf_failure_carries_fixed_text_not_argon2s() {
+        // t = 0 and a 1 KiB memory cost: argon2 itself refuses both.
+        for p in [Params { m_kib: MIN_M_KIB, t: 0, p: 1 }, Params { m_kib: 1, t: 1, p: 1 }] {
+            let err = encrypt_with("pw-pw-pw-pw-pw", b"x", p).unwrap_err();
+            assert!(matches!(&err, TransferError::Format(d) if d == KDF_FAILED), "{err}");
+            assert_eq!(err.to_string(), "E_TRANSFER_FORMAT: key derivation failed");
+        }
     }
 
     #[test]

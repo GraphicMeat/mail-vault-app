@@ -47,10 +47,27 @@ pub struct KeyInfo {
     pub created: u32,
 }
 
+// The errors this module answers with: a stable `E_PGP_*` code the app maps
+// to its catalog (`src/utils/pgpErrors.js`), then fixed English for the log.
+// rPGP's own text (packet and parser state, cipher detail) goes to a
+// `debug!` line only, never into an error (CASA 4.1.4 / 6.2.1).
+pub const E_NOT_A_KEY: &str = "E_PGP_NOT_A_KEY: Not an OpenPGP secret key";
+pub const E_PASSPHRASE: &str = "E_PGP_PASSPHRASE: The passphrase does not unlock this key";
+pub const E_DAMAGED: &str = "E_PGP_DAMAGED: The OpenPGP message is damaged";
+pub const E_DECRYPT: &str = "E_PGP_DECRYPT: OpenPGP decryption failed";
+pub const E_NO_KEY: &str = "E_PGP_NO_KEY: No imported OpenPGP key can decrypt this message";
+pub const E_NOT_ENCRYPTED: &str = "E_PGP_NOT_ENCRYPTED: The message is not OpenPGP encrypted";
+
+/// `code` for the error, `detail` (the library's words) for the debug log.
+fn failed(code: &str, detail: impl std::fmt::Display) -> String {
+    tracing::debug!("[pgp] {code}: {detail}");
+    code.to_string()
+}
+
 fn parse_key(armored: &str) -> Result<SignedSecretKey, String> {
     SignedSecretKey::from_string(armored.trim())
         .map(|(k, _)| k)
-        .map_err(|e| format!("Not an OpenPGP secret key: {e}"))
+        .map_err(|e| failed(E_NOT_A_KEY, e))
 }
 
 fn fingerprint(key: &SignedSecretKey) -> String {
@@ -83,7 +100,7 @@ pub fn validate(stored: &StoredKey) -> Result<KeyInfo, String> {
         enc.iter().any(|s| s.key.unlock(&pw, |_, _| Ok(())).is_ok())
     };
     if !unlocks {
-        return Err("The passphrase does not unlock this key".to_string());
+        return Err(E_PASSPHRASE.to_string());
     }
     Ok(describe(&key))
 }
@@ -154,7 +171,7 @@ fn open(armored: &[u8], keys: &[StoredKey]) -> Result<(Vec<u8>, String), String>
             Ok(key) => key,
             Err(e) => { last = e; continue; }
         };
-        let (msg, _) = Message::from_armor(armored).map_err(|e| format!("The OpenPGP message is damaged: {e}"))?;
+        let (msg, _) = Message::from_armor(armored).map_err(|e| failed(E_DAMAGED, e))?;
         let pw = Password::from(stored.passphrase.as_str());
         let ring = TheRing {
             secret_keys: vec![&key],
@@ -169,12 +186,12 @@ fn open(armored: &[u8], keys: &[StoredKey]) -> Result<(Vec<u8>, String), String>
             Err(e) => { last = e.to_string(); continue; }
         };
         while msg.is_compressed() {
-            msg = msg.decompress().map_err(|e| format!("OpenPGP decompression failed: {e}"))?;
+            msg = msg.decompress().map_err(|e| failed(E_DECRYPT, format!("decompression: {e}")))?;
         }
-        let data = msg.as_data_vec().map_err(|e| format!("OpenPGP decryption failed: {e}"))?;
+        let data = msg.as_data_vec().map_err(|e| failed(E_DECRYPT, e))?;
         return Ok((data, fingerprint(&key)));
     }
-    Err(format!("No imported OpenPGP key can decrypt this message ({last})"))
+    Err(failed(E_NO_KEY, last))
 }
 
 /// The header block of `message` without its Content-* headers (the
@@ -206,8 +223,8 @@ pub(crate) fn source_tag(original: &[u8]) -> String {
 /// `X-MailVault-*` headers first. `Err` when `raw` is not encrypted or no key
 /// opens it.
 pub fn decrypt(raw: &[u8], keys: &[StoredKey]) -> Result<Vec<u8>, String> {
-    let parsed = mailparse::parse_mail(raw).map_err(|e| format!("Failed to parse email: {e}"))?;
-    let target = target(&parsed).ok_or("The message is not OpenPGP encrypted")?;
+    let parsed = mailparse::parse_mail(raw).map_err(|e| failed(E_DAMAGED, format!("unparseable email: {e}")))?;
+    let target = target(&parsed).ok_or(E_NOT_ENCRYPTED)?;
     let (part, entity, fp) = match target {
         Target::Mime(part, armored) => {
             let (entity, fp) = open(&armored, keys)?;
@@ -398,7 +415,7 @@ mod tests {
         let other = keypair("Eve <eve@x.test>", None);
         let raw = pgp_mime(&encrypt(&key, INNER.as_bytes()));
         let err = decrypt(&raw, &[stored(&other, "")]).unwrap_err();
-        assert!(err.contains("No imported OpenPGP key"), "{err}");
+        assert_eq!(err, E_NO_KEY, "fixed text, no library detail");
         assert!(decrypt(&raw, &[]).is_err());
         // Several keys: the one that fits is found.
         assert!(decrypt(&raw, &[stored(&other, ""), stored(&key, "")]).is_ok());
@@ -410,7 +427,7 @@ mod tests {
         let raw = inline(&encrypt(&key, b"hello"));
         assert!(decrypt(&raw, &[stored(&key, "wrong")]).is_err());
         assert!(decrypt(&raw, &[stored(&key, "correct horse")]).is_ok());
-        assert!(validate(&stored(&key, "wrong")).is_err());
+        assert_eq!(validate(&stored(&key, "wrong")).unwrap_err(), E_PASSPHRASE);
         let info = validate(&stored(&key, "correct horse")).unwrap();
         assert_eq!(key_info(&stored(&key, "").armored).unwrap(), info, "listing needs no passphrase");
         assert_eq!(info.user_ids, vec!["Bob <bob@x.test>".to_string()]);
@@ -423,7 +440,7 @@ mod tests {
         let key = keypair("Bob <bob@x.test>", None);
         let public = key.to_public_key().to_armored_string(ArmorOptions::default()).unwrap();
         assert!(validate(&StoredKey { armored: public, passphrase: String::new() }).is_err());
-        assert!(key_info("hello").is_err());
+        assert_eq!(key_info("hello").unwrap_err(), E_NOT_A_KEY, "fixed text, no parser detail");
     }
 
     #[test]

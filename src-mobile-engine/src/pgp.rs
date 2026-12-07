@@ -47,7 +47,7 @@ fn internal(e: impl ToString) -> RpcError {
 /// The imported keys. `Err` when the store cannot be read, or holds something that does not
 /// parse (never overwritten then: an import would lose the keys already there).
 fn read_keys(shared: &Shared) -> Result<Vec<StoredKey>, String> {
-    match shared.secrets().get(ENTRY)? {
+    match shared.read_secret(ENTRY, "the OpenPGP keys", "OpenPGP")? {
         None => Ok(Vec::new()),
         Some(json) => serde_json::from_str(&json).map_err(|_| "the stored OpenPGP keys could not be read".to_string()),
     }
@@ -99,7 +99,7 @@ fn take_picked(cache_dir: &std::path::Path, handle: &str) -> Result<String, RpcE
     if let Some(dir) = path.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
-    String::from_utf8(read?).map_err(|_| RpcError::Invalid("Not an OpenPGP secret key".into()))
+    String::from_utf8(read?).map_err(|_| RpcError::Invalid(core_pgp::E_NOT_A_KEY.into()))
 }
 
 /// `mobile.pgp.importKey {armored | handle, passphrase?}` -> `{keys}`. The passphrase must unlock

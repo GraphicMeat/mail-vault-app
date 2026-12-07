@@ -12,8 +12,9 @@ use async_std::net::TcpStream;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
+use crate::net::tls_failure_reason;
 use crate::net_activity::{NetEvent, Protocol};
 use crate::transfer_stats::CountingStream;
 
@@ -520,7 +521,7 @@ async fn secure_transport(
             ));
             let tls_stream = bounded_step(TLS_TIMEOUT, handshake)
                 .await
-                .map_err(|e| format!("TLS handshake with {} failed: {}", config.host, e))?;
+                .map_err(|e| tls_failure("TLS handshake", &config.host, &e))?;
             Ok((Box::new(tls_stream), false))
         }
         ImapSecurity::StartTls => Ok((starttls_upgrade(config, stream, all_loopback).await?, true)),
@@ -537,6 +538,18 @@ async fn bounded_step<T, E: std::fmt::Display>(
         Ok(r) => r.map_err(|e| e.to_string()),
         Err(_) => Err(format!("timed out after {}s", limit.as_secs())),
     }
+}
+
+/// A failed TLS handshake as the error text words it: a fixed reason
+/// (`net::tls_failure_reason`), which is all the app and the warn line see.
+/// The TLS library's own text (alert names, issuer and verifier state, the
+/// pinned and presented fingerprints) goes to a `debug!` line only, off by
+/// default (CASA 4.1.4 / 6.2.1).
+fn tls_failure(step: &str, host: &str, detail: &str) -> String {
+    let reason = tls_failure_reason(detail);
+    warn!("[IMAP] {} with {} failed: {}", step, host, reason);
+    debug!("[IMAP] {} with {} failed, library detail: {}", step, host, detail);
+    format!("{} with {} failed: {}", step, host, reason)
 }
 
 /// Upgrade a plaintext connection to TLS via STARTTLS (RFC 3501 6.2.1):
@@ -596,7 +609,7 @@ async fn starttls_upgrade(
     ));
     let tls_stream = bounded_step(TLS_TIMEOUT, handshake)
         .await
-        .map_err(|e| format!("STARTTLS TLS handshake with {} failed: {}", config.host, e))?;
+        .map_err(|e| tls_failure("STARTTLS TLS handshake", &config.host, &e))?;
 
     Ok(Box::new(tls_stream))
 }
@@ -4856,5 +4869,69 @@ mod utf7_tests {
         for bad in ["&ANw", "&A-", "&2D0-", "&!!-"] {
             assert_eq!(utf7_decode(bad), None, "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tls_failure_text_tests {
+    use super::*;
+    use crate::net::{classify_connection_error, looks_like_network_down};
+    use pool::{is_connection_lost, is_retryable_connect_error};
+
+    /// What the two TLS backends (`tls.rs`) and `bounded_step` really say.
+    const RAW: [&str; 11] = [
+        "invalid peer certificate: UnknownIssuer",
+        "invalid peer certificate: Expired",
+        "received fatal alert: HandshakeFailure",
+        "connection closed via error",
+        "user canceled",
+        "Connection reset by peer (os error 54)",
+        "An existing connection was forcibly closed by the remote host. (os error 10054)",
+        "timed out after 15s",
+        "Network is unreachable (os error 51)",
+        "The certificate presented by local server 127.0.0.1:1143 does not match the one pinned for it \
+         (expected SHA-256 AB:CD:EF:01, got 12:34:56:78). If the bridge was reinstalled, save the account's \
+         server settings again to trust its new certificate.",
+        "the local server presented no certificate",
+    ];
+
+    /// Library words that must never reach the app.
+    const LEAKS: [&str; 10] = [
+        "UnknownIssuer", "Expired", "HandshakeFailure", "fatal alert", "via error",
+        "canceled", "SHA-256", "AB:CD:EF:01", "12:34:56:78", "forcibly",
+    ];
+
+    #[test]
+    fn every_reader_reads_the_mapped_text_as_it_read_the_raw_one() {
+        for step in ["TLS handshake", "STARTTLS TLS handshake"] {
+            for detail in RAW {
+                let raw = format!("{} with imap.example.com failed: {}", step, detail);
+                let mapped = tls_failure(step, "imap.example.com", detail);
+                assert_eq!(classify_connection_error(&raw).code(), classify_connection_error(&mapped).code(), "{mapped}");
+                assert_eq!(is_connection_lost(&raw), is_connection_lost(&mapped), "{mapped}");
+                assert_eq!(is_retryable_connect_error(&raw), is_retryable_connect_error(&mapped), "{mapped}");
+                assert_eq!(looks_like_network_down(&raw), looks_like_network_down(&mapped), "{mapped}");
+                assert!(mapped.starts_with(&format!("{} with imap.example.com failed: ", step)), "{mapped}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_mapped_text_carries_no_library_detail() {
+        for detail in RAW {
+            let mapped = tls_failure("TLS handshake", "imap.example.com", detail);
+            for leak in LEAKS {
+                assert!(!mapped.contains(leak), "{leak:?} leaked into {mapped:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_certificate_failure_still_reads_as_tls_and_keeps_the_os_error_number() {
+        let cert = tls_failure("TLS handshake", "h", "invalid peer certificate: UnknownIssuer");
+        assert_eq!(classify_connection_error(&cert).code(), "tls");
+        assert_eq!(tls_failure_reason("Connection refused (os error 61)"), "no secure connection could be agreed (os error 61)");
+        assert_eq!(tls_failure_reason("timed out after 15s"), "timed out after 15s");
+        assert_eq!(tls_failure_reason("timed out after 15s: UnknownIssuer"), "timed out");
     }
 }

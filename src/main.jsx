@@ -15,6 +15,8 @@ import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
 import './styles/index.css';
 import './features/blitz';
 import { WindowCaption } from './components/WindowCaption';
+// Last-resort boundary: error text and stack in development builds only.
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 
 const isComposeWindow = new URLSearchParams(window.location.search).has('compose');
 const isOriginalWindow = new URLSearchParams(window.location.search).has('original');
@@ -53,7 +55,6 @@ watchQuitShortcut();
 if (!isComposeWindow) useSettingsStore.persist?.onFinishHydration?.(() => {
   setLocale(useSettingsStore.getState().language || 'en').catch(() => {});
 });
-import { MAIL_DARK_BG, MAIL_DARK_TEXT } from './utils/mailChrome';
 
 // A row can vanish at four layers — the sidecar cache, `emails`, the filters
 // that produce `sortedEmails`, and the virtualizer's render window — and from
@@ -188,74 +189,6 @@ function dismissSplash() {
   }
 }
 
-// Error boundary to catch React rendering failures
-class ErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { hasError: false, error: null };
-  }
-
-  static getDerivedStateFromError(error) {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error, errorInfo) {
-    console.error('[ErrorBoundary] React rendering failed:', error, errorInfo);
-    this.setState({ stack: error?.stack || errorInfo?.componentStack || '' });
-    dismissSplash();
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return React.createElement('div', {
-        style: {
-          height: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: MAIL_DARK_BG,
-          color: MAIL_DARK_TEXT,
-          fontFamily: "'Instrument Sans', system-ui, sans-serif",
-          padding: '2rem',
-          textAlign: 'center'
-        }
-      },
-        React.createElement('div', null,
-          React.createElement('h1', {
-            style: { fontSize: '1.5rem', fontWeight: 700, marginBottom: '1rem' }
-          },
-            React.createElement('span', { style: { color: '#6366f1' } }, 'Mail'),
-            'Vault'
-          ),
-          React.createElement('p', {
-            style: { color: '#71717a', marginBottom: '1rem' }
-          }, 'Something went wrong. Please restart the app.'),
-          React.createElement('p', {
-            style: { color: '#71717a', fontSize: '0.75rem', fontFamily: 'monospace', maxWidth: '500px', wordBreak: 'break-word' }
-          }, String(this.state.error)),
-          this.state.stack && React.createElement('pre', {
-            style: { color: '#52525b', fontSize: '0.65rem', fontFamily: 'monospace', maxWidth: '500px', wordBreak: 'break-word', whiteSpace: 'pre-wrap', textAlign: 'left', marginTop: '0.75rem', maxHeight: '200px', overflow: 'auto', background: '#18181b', padding: '0.75rem', borderRadius: '0.5rem' }
-          }, this.state.stack),
-          React.createElement('button', {
-            onClick: () => window.location.reload(),
-            style: {
-              marginTop: '1rem',
-              padding: '0.5rem 1.5rem',
-              background: '#6366f1',
-              color: 'white',
-              border: 'none',
-              borderRadius: '0.5rem',
-              cursor: 'pointer',
-              fontSize: '0.875rem'
-            }
-          }, 'Reload')
-        )
-      );
-    }
-    return this.props.children;
-  }
-}
-
 // Component that dismisses splash once mounted (proves React rendered)
 function SplashDismisser({ children }) {
   useBackupScheduler({ main: !isAuxiliaryWindow });
@@ -269,7 +202,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     {/* Outside the error boundary: a crashed page must still be movable and closable. */}
     {isWindowsFrameless && <WindowCaption />}
-    <ErrorBoundary>
+    <AppErrorBoundary onCaught={dismissSplash}>
       {/* reducedMotion="user" makes every framer-motion animation in the app
           honour the OS "Reduce motion" setting — transforms and scales are
           dropped, opacity still crossfades. CSS-driven motion is handled by the
@@ -280,6 +213,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             : isSettingsWindow ? <SettingsWindow /> : isExportWindow ? <ExportWindow /> : <App />}</React.Suspense>
         </SplashDismisser>
       </MotionConfig>
-    </ErrorBoundary>
+    </AppErrorBoundary>
   </React.StrictMode>
 );

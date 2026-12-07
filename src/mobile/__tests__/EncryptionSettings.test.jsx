@@ -16,7 +16,8 @@ vi.mock('../transport.js', () => ({
       case 'mobile.pgp.listKeys':
         return { keys: engine.keys };
       case 'mobile.pgp.importKey':
-        if (params.passphrase === 'wrong') throw Object.assign(new Error('The passphrase does not unlock this key'), { code: 'INVALID' });
+        if (params.passphrase === 'wrong') throw Object.assign(new Error('E_PGP_PASSPHRASE: The passphrase does not unlock this key'), { code: 'INVALID' });
+        if (params.passphrase === 'raw') throw Object.assign(new Error('rpgp: packet parser state 0x2a'), { code: 'INTERNAL' });
         engine.keys = [KEY];
         return { keys: engine.keys };
       case 'mobile.pgp.removeKey':
@@ -67,8 +68,21 @@ describe('Settings > Encryption', () => {
     fireEvent.change(screen.getByLabelText(t('pgp.keyLabel')), { target: { value: 'key' } });
     fireEvent.click(screen.getByRole('button', { name: t('pgp.import') }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe(t('pgp.failed', { err: 'The passphrase does not unlock this key' }));
+    expect(alert.textContent).toBe(t('pgp.failed', { err: t('errors.pgpPassphrase') }));
     expect(screen.getByLabelText(t('pgp.keyLabel')).value).toBe('key');
+  });
+
+  it('shows the generic catalog message for an error with no OpenPGP code', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<EncryptionSettings />);
+    await waitFor(() => expect(screen.queryByTestId('pgp-no-keys')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(t('pgp.passphraseLabel')), { target: { value: 'raw' } });
+    fireEvent.change(screen.getByLabelText(t('pgp.keyLabel')), { target: { value: 'key' } });
+    fireEvent.click(screen.getByRole('button', { name: t('pgp.import') }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(t('pgp.failed', { err: t('errors.pgpGeneric') }));
+    expect(alert.textContent).not.toContain('rpgp');
+    quiet.mockRestore();
   });
 
   it('hands a picked key file to the engine by its handle only', async () => {

@@ -144,10 +144,11 @@ export function connectionFailureStatus(code, account) {
 
 /**
  * @param {unknown} err  whatever the Tauri command or store rejected with
- * @returns {{ message: string, detail: string|null }}
- *   `message` is what to show. `detail` is the raw backend string, worth
- *   showing underneath when it adds anything the message does not — it is
- *   what someone pastes into a bug report.
+ * @returns {{ message: string, outlookImap?: boolean }}
+ *   `message` is what to show, always catalog text. The raw backend string is
+ *   never part of the result: it can carry TLS library state, server replies
+ *   and other internals (CASA 4.1.4 / 6.2.1), so it stays in the log the
+ *   caller writes, never on screen.
  */
 export function describeConnectionError(err) {
   const raw = (typeof err === 'string' ? err : err?.message || String(err ?? '')).trim();
@@ -157,31 +158,28 @@ export function describeConnectionError(err) {
   // failed" would read as the IMAP app-password problem there.
   // A server fault (E_JMAP_PROTOCOL: a URL that is not a JMAP session, say) is
   // left to the generic rules below: in this form "check the settings above"
-  // is the useful advice, and the raw text stays as the detail.
+  // is the useful advice.
   const jmapKey = jmapErrorKey(err?.errorCode) || jmapErrorKey(raw);
-  if (jmapKey && jmapKey !== 'errors.jmapServerFault') return { message: t(jmapKey), detail: raw || null };
+  if (jmapKey && jmapKey !== 'errors.jmapServerFault') return { message: t(jmapKey) };
 
   const byCode = BY_CODE[err?.errorCode];
   if (byCode) {
     const rule = err.errorCode === 'blocked_or_timeout' && !err.host ? BLOCKED_NO_HOST : byCode;
     const vars = { host: err.host, port: err.port };
-    return { message: `${t(rule.problemKey, vars)} ${t(rule.recoveryKey, vars)}`, detail: raw || null, ...rule.flags };
+    return { message: `${t(rule.problemKey, vars)} ${t(rule.recoveryKey, vars)}`, ...rule.flags };
   }
 
   if (!raw) {
-    return { message: t('errors.conn.couldReachMailServerCheck'), detail: null };
+    return { message: t('errors.conn.couldReachMailServerCheck') };
   }
 
   const lower = raw.toLowerCase();
   const rule = RULES().find(r => r.match(lower));
   if (rule) {
-    return { message: `${t(rule.problemKey)} ${t(rule.recoveryKey)}`, detail: raw, ...rule.flags };
+    return { message: `${t(rule.problemKey)} ${t(rule.recoveryKey)}`, ...rule.flags };
   }
 
-  // Nothing matched. Still lead with what the user can do, and keep the raw
-  // text as the detail rather than dropping information we cannot classify.
-  return {
-    message: t('errors.conn.couldConnectMailServerCheck'),
-    detail: raw,
-  };
+  // Nothing matched. Still lead with what the user can do; the raw text is
+  // in the caller's log line.
+  return { message: t('errors.conn.couldConnectMailServerCheck') };
 }

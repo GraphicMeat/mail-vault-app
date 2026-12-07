@@ -378,8 +378,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       setTimeout(() => setSaved(false), 2000);
     } catch (error) {
       console.error('OAuth2 reconnect failed:', error);
-      const failure = googleClientErrorText(error, t);
-      alert(t('settings.accounts.couldReconnectAccountCheckPassword') + (failure || error));
+      // Catalog text only: the raw error (provider and token-endpoint replies) stays in the log above.
+      alert(t('settings.accounts.couldReconnectAccountCheckPassword') + googleClientErrorText(error, t, t('account.oauthSignInFailed')));
     } finally {
       setOauthReconnecting(false);
     }
@@ -418,7 +418,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
     } catch (error) {
       console.error('Transport switch failed:', error);
       const key = error?.message;
-      setTransportError(typeof key === 'string' && key.startsWith('errors.') ? t(key) : String(key || error));
+      setTransportError(typeof key === 'string' && key.startsWith('errors.') ? t(key) : t('account.oauthSignInFailed'));
       // Outlook refusing IMAP outlives this screen: the help stays for the
       // account until IMAP is on and a switch goes through.
       if (key === IMAP_REFUSED) setTransportRefusal(account.id, key);
@@ -447,7 +447,10 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       setTimeout(() => setSaved(false), 2000);
     } catch (error) {
       console.error('Failed to update password:', error);
-      alert((jmapToken ? t('account.jmapCouldNotSaveToken') : t('settings.accounts.couldSaveNewPasswordKeychain')) + error);
+      const key = error?.message;
+      // A catalog key reads as its text; anything else shows only its stable code, never the raw text.
+      const details = typeof key === 'string' && key.startsWith('errors.') ? t(key) : (typeof key === 'string' && /^E_[A-Z_]+/.exec(key)?.[0]) || 'E_KEYCHAIN_WRITE';
+      alert((jmapToken ? t('account.jmapCouldNotSaveToken') : t('settings.accounts.couldSaveNewPasswordKeychain')) + details);
     }
   };
 

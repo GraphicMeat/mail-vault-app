@@ -20,6 +20,7 @@ import { TrackingView } from '../../components/settings/views/TrackingView';
 import { EncryptionView } from '../../components/settings/views/EncryptionView';
 import { useMobileStore } from '../store.js';
 import { useT } from '../i18n.js';
+import { pgpErrorKey } from '../../utils/pgpErrors.js';
 import { daemonCall, pickFiles } from '../transport.js';
 import { MobileViewEnv, SaveFailed, openExternal, useSavePrefs } from './MobileViewEnv.jsx';
 
@@ -74,7 +75,8 @@ export function Encryption() {
       if (mounted.current) setKeys(reply?.keys || []);
       return true;
     } catch (e) {
-      if (mounted.current) setError(t('pgp.failed', { err: e?.message || String(e) }));
+      console.error('[pgp] key call failed:', e);
+      if (mounted.current) setError(t('pgp.failed', { err: t(pgpErrorKey(e)) }));
       return false;
     } finally {
       if (mounted.current) setBusy(false);
@@ -95,7 +97,8 @@ export function Encryption() {
     try {
       picked = await pickFiles('files');
     } catch (e) {
-      setError(t('pgp.failed', { err: e?.message || String(e) }));
+      console.error('[pgp] file pick failed:', e);
+      setError(t('pgp.failed', { err: t(pgpErrorKey(e)) }));
       return;
     }
     // Every picked file goes to the engine, which deletes each copy: none is left in the cache.

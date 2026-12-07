@@ -272,6 +272,11 @@ fn setup_logging(data_dir: &PathBuf) -> tracing_appender::non_blocking::WorkerGu
 
     info!("Daemon logging initialized at {:?}", log_dir);
     log_redact::cleanup_old_logs(&log_dir, std::time::SystemTime::now());
+    // And every 6 hours after: an always-on daemon may run for weeks, and the
+    // 7-day retention must hold without a restart.
+    if let Err(e) = log_redact::spawn_periodic_cleanup(vec![log_dir], log_redact::LOG_CLEANUP_INTERVAL, job_support::background_qos) {
+        warn!("Periodic log cleanup could not start: {}", e);
+    }
     guard
 }
 

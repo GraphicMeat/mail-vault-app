@@ -72,6 +72,15 @@ impl RefreshError {
     pub fn is_revoked(self) -> bool {
         self == RefreshError::Revoked
     }
+
+    /// The provider's own `invalid_grant` answer to a refresh: the grant itself is expired or
+    /// revoked (a password change, the user removed the app, an expired refresh token). Narrower
+    /// than [`RefreshError::is_revoked`]: a client this build cannot pair (`invalid_client`,
+    /// `unauthorized_client`) or an answer with no token is not one, because the grant may still
+    /// be good. Both apps delete the stored tokens of a grant refused this way (CASA 2.2.1/2.2.2).
+    pub fn is_invalid_grant(failure: &str) -> bool {
+        failure.starts_with("Token refresh failed: \"invalid_grant\"")
+    }
 }
 
 /// A Google client id with the secret it was issued with. Always a matched pair.
@@ -1200,6 +1209,25 @@ mod tests {
             assert_eq!(RefreshError::of(e), want, "{e}");
         }
         assert!(Revoked.is_revoked() && !Transient.is_revoked() && !Network.is_revoked());
+    }
+
+    #[test]
+    fn only_an_invalid_grant_answer_ends_the_grant() {
+        use super::RefreshError;
+        assert!(RefreshError::is_invalid_grant("Token refresh failed: \"invalid_grant\" \u{2014} Token has been expired or revoked."));
+        assert!(RefreshError::is_invalid_grant("Token refresh failed: \"invalid_grant\" \u{2014} AADSTS50173: password changed"));
+        for other in [
+            "Token refresh failed: \"invalid_client\" \u{2014} x",
+            "Token refresh failed: \"unauthorized_client\" \u{2014} x",
+            "No access_token in refresh response",
+            "This Google account was connected with a Google client this build does not include (x). Reconnect the account to fix it.",
+            "the refresh returned no token",
+            "Token refresh failed: \"temporarily_unavailable\" \u{2014} busy",
+            "Refresh request failed: invalid_grant in a proxy page",
+            "Refresh response parse failed: invalid_grant",
+        ] {
+            assert!(!RefreshError::is_invalid_grant(other), "{other}");
+        }
     }
 
     #[test]

@@ -20,7 +20,9 @@
 //! daemon's rule: an OAuth error answer such as `invalid_grant`, an answer with no token) marks
 //! the account `needs_auth = 1`, emits `mobile.sync.state {state: "error", code: "NEEDS_AUTH"}` and returns
 //! [`Fail::auth`]. From then on the account is parked: `backend::open` refuses it with no network,
-//! and the replay and outbox workers skip it, until `mobile.oauth.reauth` signs it in again.
+//! and the replay and outbox workers skip it, until `mobile.oauth.reauth` signs it in again. When
+//! the refusal is the provider's `invalid_grant` (the grant expired or was revoked, a password
+//! change), the stored refresh and access token are deleted too (CASA 2.2.1/2.2.2).
 
 use crate::accounts::{self, failure, load_account, map_error, AccountRow, Code, InsertError};
 use crate::db::{lock, Engine, Shared};
@@ -243,7 +245,7 @@ fn token(shared: &Shared, account: &str, refused: Option<&str>) -> Result<String
     if needs_auth != 0 {
         return Err(Fail::auth());
     }
-    let cred = match shared.secrets().get(account) {
+    let cred = match shared.read_secret(account, "the account's credentials", "an OAuth sign-in") {
         Ok(Some(s)) => Credential::parse(&s),
         Ok(None) => return Err(Fail::Code(Code::AuthFailed, "no secret stored for the account".into())),
         Err(e) => return Err(Fail::Code(Code::Invalid, format!("secret store: {e}"))),
@@ -282,6 +284,9 @@ fn token(shared: &Shared, account: &str, refused: Option<&str>) -> Result<String
         Err(e) => {
             let why = scrub(&e, &secrets);
             if RefreshError::of(&e).is_revoked() {
+                if RefreshError::is_invalid_grant(&e) {
+                    forget_ended_grant(shared, account, &refresh);
+                }
                 mark_needs_auth(shared, account, &why);
                 Err(Fail::auth())
             } else {
@@ -295,6 +300,33 @@ fn token(shared: &Shared, account: &str, refused: Option<&str>) -> Result<String
                 Err(Fail::Code(code, why))
             }
         }
+    }
+}
+
+/// The provider answered `invalid_grant` for `refused`: the grant is over, so its stored refresh
+/// and access token are deleted (CASA 2.2.1/2.2.2), only while the store still holds `refused`:
+/// a new sign-in or a rotated token written since stays. Called with the account's refresh lock
+/// held, the lock `reauth` writes under. A secret with no token left is deleted outright: an
+/// envelope holding nothing would read back as a bare password.
+fn forget_ended_grant(shared: &Shared, account: &str, refused: &str) {
+    let stored = match shared.read_secret(account, "the account's credentials", "deleting an ended grant") {
+        Ok(Some(raw)) => Credential::parse(&raw),
+        Ok(None) => return,
+        Err(e) => {
+            shared.log(&format!("[oauth] {account}: reading the ended grant's secret failed: {}", scrub(&e, &[refused])));
+            return;
+        }
+    };
+    if stored.refresh.as_deref() != Some(refused) {
+        return;
+    }
+    let written = match stored.password.as_deref().filter(|p| !p.is_empty()) {
+        Some(password) => shared.secrets().set(account, &Credential::from_password(password).to_secret()),
+        None => shared.secrets().delete(account),
+    };
+    match written {
+        Ok(()) => shared.log(&format!("[oauth] {account}: deleted the stored tokens of the grant the provider ended")),
+        Err(e) => shared.log(&format!("[oauth] {account}: deleting the ended grant's tokens failed: {}", scrub(&e, &stored.secrets()))),
     }
 }
 
@@ -605,7 +637,7 @@ fn complete(engine: &Engine, flow: &Flow, tokens: &TokenResponse) -> Result<Valu
             }
             if cred.refresh.is_none() {
                 // A provider may skip the refresh token on a repeat consent: the old one stays.
-                let old = shared.secrets().get(id).ok().flatten().map(|s| Credential::parse(&s));
+                let old = shared.read_secret(id, "the account's credentials", "a new sign-in").ok().flatten().map(|s| Credential::parse(&s));
                 cred.refresh = old.and_then(|c| c.refresh);
             }
             if cred.refresh.is_none() {
@@ -726,6 +758,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::secrets::SecretStore;
 
     #[test]
     fn refresh_refusals_are_the_daemons() {
@@ -770,6 +803,135 @@ mod tests {
         })
         .unwrap();
         (tmp, e)
+    }
+
+    /// A loopback token endpoint answering one request per entry, in order; `before` runs after
+    /// the request arrived and before the answer goes out. Answers the count of requests served.
+    type Before = Option<Box<dyn FnOnce() + Send>>;
+    fn token_endpoint(answers: Vec<(u16, String, Before)>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}/token", listener.local_addr().unwrap());
+        let posts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let served = std::sync::Arc::clone(&posts);
+        std::thread::spawn(move || {
+            for (status, body, before) in answers {
+                let Ok((conn, _)) = listener.accept() else { return };
+                let mut out = conn.try_clone().unwrap();
+                let mut reader = std::io::BufReader::new(conn);
+                let mut len = 0usize;
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = h.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut form = vec![0u8; len];
+                let _ = reader.read_exact(&mut form);
+                served.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if let Some(before) = before {
+                    before();
+                }
+                let _ = write!(
+                    out,
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = out.flush();
+            }
+        });
+        (origin, posts)
+    }
+
+    fn engine_with(secrets: std::sync::Arc<crate::MemorySecrets>) -> (tempfile::TempDir, Engine) {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), secrets).unwrap();
+        e.write(|c| {
+            c.execute(
+                "INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, kind, auth, provider, needs_auth, created_ms)
+                 VALUES ('acc_x', 'x@gmail.com', '', 'imap.gmail.com', 993, 'ssl', 'imap', 'oauth2', 'google', 0, 1)",
+                [],
+            )
+        })
+        .unwrap();
+        (tmp, e)
+    }
+
+    /// A grant whose access token is still valid for two minutes (inside the refresh margin).
+    fn stored_grant(refresh: &str, access: &str) -> String {
+        Credential {
+            refresh: Some(refresh.into()),
+            access: Some(access.into()),
+            expires_ms: Some(accounts::now_ms() + 120_000),
+            client_id: Some(mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID.into()),
+            password: None,
+        }
+        .to_secret()
+    }
+
+    fn invalid_grant() -> String {
+        json!({"error": "invalid_grant", "error_description": "Token has been expired or revoked."}).to_string()
+    }
+
+    /// CASA 2.2.1/2.2.2: `invalid_grant` deletes the stored refresh and access token and parks the
+    /// account; the access token still inside its lifetime is not used again.
+    #[test]
+    fn an_invalid_grant_deletes_the_stored_tokens_and_parks() {
+        let secrets = std::sync::Arc::new(crate::MemorySecrets::default());
+        let (_tmp, e) = engine_with(std::sync::Arc::clone(&secrets));
+        secrets.set("acc_x", &stored_grant("synthetic-ended-rt", "synthetic-still-valid")).unwrap();
+        let (origin, posts) = token_endpoint(vec![(400, invalid_grant(), None)]);
+        e.set_oauth_token_endpoint(&origin);
+
+        assert_eq!(e.oauth_access_token("acc_x"), Err("NEEDS_AUTH".to_string()));
+        assert!(parked(&e));
+        assert_eq!(secrets.get("acc_x").unwrap(), None, "the ended grant's tokens are deleted");
+        assert_eq!(e.oauth_access_token("acc_x"), Err("NEEDS_AUTH".to_string()), "nothing is used again");
+        assert_eq!(posts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// A token written while the refused refresh was out (a writer that does not take the refresh
+    /// lock) is not the refused one, so it survives; the account is still parked.
+    #[test]
+    fn a_token_stored_during_the_refused_refresh_survives() {
+        let secrets = std::sync::Arc::new(crate::MemorySecrets::default());
+        let (_tmp, e) = engine_with(std::sync::Arc::clone(&secrets));
+        secrets.set("acc_x", &stored_grant("synthetic-ended-rt", "synthetic-old-at")).unwrap();
+        let newer = stored_grant("synthetic-new-rt", "synthetic-new-at");
+        let writer = std::sync::Arc::clone(&secrets);
+        let written = newer.clone();
+        let before: Before = Some(Box::new(move || writer.set("acc_x", &written).unwrap()));
+        let (origin, _posts) = token_endpoint(vec![(400, invalid_grant(), before)]);
+        e.set_oauth_token_endpoint(&origin);
+
+        assert_eq!(e.oauth_access_token("acc_x"), Err("NEEDS_AUTH".to_string()));
+        assert_eq!(secrets.get("acc_x").unwrap().as_deref(), Some(newer.as_str()), "the newer token stays");
+    }
+
+    /// No answer, a provider down for now, or a refusal that is not `invalid_grant` keeps the
+    /// stored tokens.
+    #[test]
+    fn other_refresh_failures_keep_the_stored_tokens() {
+        for (status, body, parks) in [
+            (503, json!({"error": "temporarily_unavailable", "error_description": "busy"}).to_string(), false),
+            (400, json!({"error": "invalid_client", "error_description": "x"}).to_string(), true),
+        ] {
+            let secrets = std::sync::Arc::new(crate::MemorySecrets::default());
+            let (_tmp, e) = engine_with(std::sync::Arc::clone(&secrets));
+            let stored = stored_grant("synthetic-kept-rt", "synthetic-kept-at");
+            secrets.set("acc_x", &stored).unwrap();
+            let (origin, _posts) = token_endpoint(vec![(status, body.clone(), None)]);
+            e.set_oauth_token_endpoint(&origin);
+
+            assert!(e.oauth_access_token("acc_x").is_err(), "{body}");
+            assert_eq!(parked(&e), parks, "{body}");
+            assert_eq!(secrets.get("acc_x").unwrap().as_deref(), Some(stored.as_str()), "{body}");
+        }
     }
 
     fn parked(e: &Engine) -> bool {

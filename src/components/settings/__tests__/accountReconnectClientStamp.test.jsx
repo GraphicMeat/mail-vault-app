@@ -74,3 +74,16 @@ it('keeps no stale stamp when the exchange reports no client', async () => {
   expect(saved.oauth2ClientId).toBeUndefined();
   expect(mockPatchAccount.mock.calls[0][2].unset).toEqual(['oauth2ClientId']);
 });
+
+it('a failed reconnect alerts catalog text only, never the token endpoint reply', async () => {
+  mockExchangeOAuth2Code.mockRejectedValue(new Error('invalid_grant: Token has been expired or revoked. (trace 7f3a)'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  render(<AccountSettings accounts={[googleAccount()]} />);
+  fireEvent.click(screen.getByRole('tab', { name: t('settings.accounts.sectionConnection') }));
+  fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.reconnect') }));
+  await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+  expect(alert.mock.calls[0][0]).toBe(t('settings.accounts.couldReconnectAccountCheckPassword') + t('account.oauthSignInFailed'));
+  expect(alert.mock.calls[0][0]).not.toContain('invalid_grant');
+  expect(mockPatchAccount).not.toHaveBeenCalled();
+});

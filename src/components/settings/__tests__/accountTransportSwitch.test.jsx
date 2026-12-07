@@ -109,7 +109,8 @@ it('a sign-in that fails changes nothing and says why', async () => {
   fireEvent.change(select(), { target: { value: 'imap' } });
   fireEvent.click(switchButton());
 
-  expect((await screen.findByRole('alert')).textContent).toContain('cancelled');
+  // The catalog's message, never the raw error text (CASA 6.2.1).
+  expect((await screen.findByRole('alert')).textContent).toBe(t('account.oauthSignInFailed'));
   expect(mockSwitch).not.toHaveBeenCalled();
   expect(init).not.toHaveBeenCalled();
 });

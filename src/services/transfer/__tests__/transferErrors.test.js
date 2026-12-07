@@ -47,7 +47,7 @@ describe('transferErrorKey', () => {
   });
 
   it('falls back to the generic message', () => {
-    expect(transferErrorKey(new Error('daemon gone'))).toEqual({ key: 'settings.transfer.errors.generic', values: { message: 'daemon gone' } });
+    expect(transferErrorKey(new Error('daemon gone'))).toEqual({ key: 'settings.transfer.errors.generic', values: { message: 'E_UNKNOWN' } });
     expect(transferErrorKey(undefined).key).toBe('settings.transfer.errors.generic');
   });
 
@@ -56,7 +56,7 @@ describe('transferErrorKey', () => {
     expect(transferErrorKey(new Error('E_KEYCHAIN_UNAVAILABLE'), { applying: true }).key).toBe('settings.transfer.errors.keychain');
     expect(transferErrorKey(new Error('E_KEYCHAIN_WRITE: x'), { applying: true }).key).toBe('settings.transfer.errors.keychainWrite');
     expect(transferErrorKey(new Error('E_TRANSFER_FORMAT: appConfig'), { applying: true }))
-      .toEqual({ key: 'settings.transfer.errors.partial', values: { message: 'E_TRANSFER_FORMAT: appConfig' } });
+      .toEqual({ key: 'settings.transfer.errors.partial', values: { message: 'E_TRANSFER_FORMAT' } });
     expect(has('settings.transfer.errors.partial')).toBe(true);
     expect(has('settings.transfer.errors.generic')).toBe(true);
     expect(has('settings.transfer.errors.incomplete')).toBe(true);

@@ -1301,6 +1301,40 @@ fn workflow_request(params: &Value, add: bool) -> Result<(Request, String), Muta
         (request, target)
     })
 }
+/// The loopback-pin endpoints an account's servers use: its IMAP server and,
+/// if set, its SMTP server (`tls_pin::endpoint`).
+fn pin_endpoints(config: &mailvault_core::imap::ImapConfig) -> [Option<String>; 2] {
+    use mailvault_core::tls_pin::endpoint;
+    [
+        Some(endpoint(&config.host, config.effective_port())),
+        config.smtp_host.as_deref().map(|h| endpoint(h, config.smtp_port.unwrap_or(587))),
+    ]
+}
+/// Forget the pins of the endpoints a save changes: for IMAP and SMTP each,
+/// when the host or port differs from `before` (`None`: a new account), the
+/// old and the new endpoint, unless one of `others` (the other accounts) still
+/// uses it. An unchanged host and port keeps its pin, whatever else the save
+/// touched.
+fn forget_changed_pins(
+    store: &mailvault_core::tls_pin::PinStore,
+    before: Option<&mailvault_core::imap::ImapConfig>,
+    after: &mailvault_core::imap::ImapConfig,
+    others: &[mailvault_core::imap::ImapConfig],
+) {
+    let in_use: std::collections::HashSet<String> =
+        others.iter().flat_map(|c| pin_endpoints(c).into_iter().flatten()).collect();
+    let old = before.map(pin_endpoints).unwrap_or([None, None]);
+    for (old, new) in old.into_iter().zip(pin_endpoints(after)) {
+        if old == new {
+            continue;
+        }
+        for endpoint in [old, new].into_iter().flatten() {
+            if !in_use.contains(&endpoint) {
+                store.forget(&endpoint);
+            }
+        }
+    }
+}
 async fn run_account_workflow(
     state: &Arc<DaemonState>,
     params: &Value,
@@ -1451,20 +1485,24 @@ async fn run_account_workflow(
     if Instant::now() >= source_deadline {
         return Err(AccountSaveError::WriteFailed.into());
     }
-    // Adding an account, or saving its server settings, re-trusts whatever
-    // certificate its loopback servers present next (a reinstalled Proton Mail
-    // Bridge has a new self-signed one): forget their pins before the probe
-    // connects, so the probe pins afresh. Remote hosts have no pins.
-    let server_edit = match &request {
-        Request::Create { .. } => true,
-        Request::Patch { fields, .. } => {
-            ["imapHost", "imapPort", "imapSecure", "imapSecurity", "smtpHost", "smtpPort", "smtpSecure"]
-                .iter()
-                .any(|key| fields.contains_key(*key))
-        }
-    };
-    if server_edit && !config.uses_graph() && !config.uses_jmap() {
-        mailvault_core::tls_pin::forget_account_endpoints(&config);
+    // A loopback server's pinned certificate (Proton Mail Bridge) survives a
+    // save that keeps its host and port: re-saving the same settings must not
+    // re-trust whatever certificate the server presents next. Only an
+    // endpoint the save actually changes (or a new account brings) is
+    // forgotten, so the probe pins it afresh; one another account still uses
+    // keeps its pin. Remote hosts have no pins.
+    if !config.uses_graph() && !config.uses_jmap() {
+        let before = match &request {
+            Request::Patch { id, .. } => rows.get(id).and_then(|row| credentials::config_from_record(row).ok()),
+            Request::Create { .. } => None,
+        };
+        let others: Vec<mailvault_core::imap::ImapConfig> = rows
+            .iter()
+            .filter(|(id, _)| add || **id != target)
+            .filter_map(|(_, row)| credentials::config_from_record(row).ok())
+            .filter(|c| !c.uses_graph() && !c.uses_jmap())
+            .collect();
+        forget_changed_pins(mailvault_core::tls_pin::PinStore::global(), before.as_ref(), &config, &others);
     }
     let probe_deadline =
         (Instant::now() + Duration::from_secs(120)).min(overall - Duration::from_secs(90));
@@ -1616,6 +1654,61 @@ pub(crate) async fn save_probe_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn pin_config(host: &str, port: u16, smtp: &str, smtp_port: u16) -> mailvault_core::imap::ImapConfig {
+        serde_json::from_value(json!({
+            "email": "a@example.test",
+            "password": "pw",
+            "imapHost": host,
+            "imapPort": port,
+            "smtpHost": smtp,
+            "smtpPort": smtp_port,
+        }))
+        .unwrap()
+    }
+    #[test]
+    fn a_save_keeps_the_pin_unless_host_or_port_changed() {
+        use mailvault_core::tls_pin::{endpoint, PinStore};
+        let store = PinStore::in_memory();
+        let pin_both = |store: &PinStore| {
+            store.verify(&endpoint("127.0.0.1", 1143), b"imap leaf").unwrap();
+            store.verify(&endpoint("127.0.0.1", 1025), b"smtp leaf").unwrap();
+        };
+        pin_both(&store);
+        let saved = pin_config("127.0.0.1", 1143, "127.0.0.1", 1025);
+        // Same host and port (other fields may differ): both pins survive.
+        let mut edited = saved.clone();
+        edited.security = Some("starttls".into());
+        edited.name = Some("Renamed".into());
+        forget_changed_pins(&store, Some(&saved), &edited, &[]);
+        assert!(store.pinned(&endpoint("127.0.0.1", 1143)).is_some());
+        assert!(store.pinned(&endpoint("127.0.0.1", 1025)).is_some());
+        // A changed IMAP host forgets the IMAP pin only.
+        forget_changed_pins(&store, Some(&saved), &pin_config("localhost", 1143, "127.0.0.1", 1025), &[]);
+        assert!(store.pinned(&endpoint("127.0.0.1", 1143)).is_none(), "host changed: old pin forgotten");
+        assert!(store.pinned(&endpoint("127.0.0.1", 1025)).is_some(), "SMTP untouched");
+        // A changed SMTP port forgets the SMTP pin (old and new endpoint).
+        pin_both(&store);
+        store.verify(&endpoint("127.0.0.1", 1026), b"stale").unwrap();
+        forget_changed_pins(&store, Some(&saved), &pin_config("127.0.0.1", 1143, "127.0.0.1", 1026), &[]);
+        assert!(store.pinned(&endpoint("127.0.0.1", 1143)).is_some(), "IMAP untouched");
+        assert!(store.pinned(&endpoint("127.0.0.1", 1025)).is_none());
+        assert!(store.pinned(&endpoint("127.0.0.1", 1026)).is_none());
+    }
+    #[test]
+    fn a_new_account_never_unpins_an_endpoint_another_account_uses() {
+        use mailvault_core::tls_pin::{endpoint, PinStore};
+        let store = PinStore::in_memory();
+        store.verify(&endpoint("127.0.0.1", 1143), b"imap leaf").unwrap();
+        store.verify(&endpoint("127.0.0.1", 1025), b"smtp leaf").unwrap();
+        let bridge = pin_config("127.0.0.1", 1143, "127.0.0.1", 1025);
+        forget_changed_pins(&store, None, &bridge, std::slice::from_ref(&bridge));
+        assert!(store.pinned(&endpoint("127.0.0.1", 1143)).is_some());
+        assert!(store.pinned(&endpoint("127.0.0.1", 1025)).is_some());
+        // With no other account on it, adding the account pins afresh.
+        forget_changed_pins(&store, None, &bridge, &[]);
+        assert!(store.pinned(&endpoint("127.0.0.1", 1143)).is_none());
+        assert!(store.pinned(&endpoint("127.0.0.1", 1025)).is_none());
+    }
     struct Rig {
         state: Arc<DaemonState>,
         dir: tempfile::TempDir,

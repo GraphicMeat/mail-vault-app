@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { pgpListKeys, pgpImportKey, pgpRemoveKey } from '../../services/api';
 import { useT } from '../../i18n/index.js';
+import { pgpErrorKey } from '../../utils/pgpErrors.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { EncryptionView } from './views/EncryptionView';
 
@@ -27,7 +28,8 @@ export function EncryptionSettings() {
       setKeys(reply?.keys || []);
       return true;
     } catch (e) {
-      setError(t('pgp.failed', { err: e?.message || String(e) }));
+      console.error('[pgp] key call failed:', e);
+      setError(t('pgp.failed', { err: t(pgpErrorKey(e)) }));
       return false;
     } finally {
       setBusy(false);

@@ -300,6 +300,47 @@ fn is_tagged_answer(err: &str) -> bool {
     err.starts_with("NO ") || err.starts_with("BAD ") || err.contains(": NO ") || err.contains(": BAD ")
 }
 
+/// The fixed reason a failed TLS handshake (IMAP or SMTP) is worded with.
+/// The TLS library's own text (alert names, issuer and verifier state, the
+/// pinned and presented fingerprints) never reaches it: callers log that at
+/// `debug!` only. The reason is picked by the same tests the error's readers
+/// run (`classify_connection_error`, `imap::pool::is_connection_lost`,
+/// `imap::pool::is_retryable_connect_error`, `looks_like_network_down`), so
+/// each reads the mapped text the way it read the raw one. The OS error
+/// number, if any, rides along: the Offline and Refused classes key on it.
+pub fn tls_failure_reason(detail: &str) -> String {
+    let lowered = detail.to_ascii_lowercase();
+    // `imap::bounded_step`'s own words, no library state in them.
+    if let Some(rest) = detail.strip_prefix("timed out after ") {
+        if rest.strip_suffix('s').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+            return detail.to_string();
+        }
+    }
+    let reason = if lowered.contains("does not match the one pinned") {
+        "the local server's certificate changed since it was first trusted"
+    } else if lowered.contains("certificate") {
+        "the server's certificate was not accepted"
+    } else if crate::imap::pool::is_connection_lost(detail) {
+        "connection closed during the handshake"
+    } else if lowered.contains("timed out") || lowered.contains("timeout") {
+        "timed out"
+    } else {
+        "no secure connection could be agreed"
+    };
+    match os_error_code(detail) {
+        Some(code) => format!("{} (os error {})", reason, code),
+        None => reason.to_string(),
+    }
+}
+
+/// The `N` of an io::Error's "(os error N)" suffix.
+fn os_error_code(detail: &str) -> Option<i64> {
+    let start = detail.find("(os error ")? + "(os error ".len();
+    let tail = &detail[start..];
+    let end = tail.find(')')?;
+    tail[..end].trim().parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

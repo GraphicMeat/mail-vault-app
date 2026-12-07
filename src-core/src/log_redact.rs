@@ -154,6 +154,33 @@ pub fn cleanup_old_logs(dir: &Path, now: SystemTime) {
     }
 }
 
+/// How often a long-running process re-applies the 7-day log retention. The
+/// daemon (and the app shell) can run for weeks without a restart, so a
+/// prune at startup alone would let logs outlive the retention.
+pub const LOG_CLEANUP_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Run `cleanup_old_logs` over `dirs` every `every`, forever, on a dedicated
+/// thread of its own. `on_start` runs first on that thread (the daemon and the
+/// shell lower it to background QoS there). Each pass is one directory listing
+/// and a few unlinks, takes no lock anything else waits on, and the thread
+/// sleeps between passes, so it never competes with foreground work.
+pub fn spawn_periodic_cleanup(
+    dirs: Vec<PathBuf>,
+    every: Duration,
+    on_start: fn(),
+) -> io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new().name("log-retention".into()).spawn(move || {
+        on_start();
+        loop {
+            std::thread::sleep(every);
+            let now = SystemTime::now();
+            for dir in &dirs {
+                cleanup_old_logs(dir, now);
+            }
+        }
+    })
+}
+
 /// The newest file in `dir` whose name starts with `prefix`.
 pub fn latest_log(dir: &Path, prefix: &str) -> Option<PathBuf> {
     std::fs::read_dir(dir)
@@ -328,6 +355,32 @@ mod tests {
         assert!(!dir.join("mailvault.log.2026-09-01").exists());
         assert!(!dir.join("daemon.log.2026-09-01").exists());
         assert!(dir.join("notes.txt").exists() && dir.join("log_salt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_periodic_cleanup_removes_logs_older_than_a_week() {
+        let dir = scratch("periodic");
+        let old = dir.join("daemon.log.2026-01-01");
+        let fresh = dir.join("daemon.log.2026-12-06");
+        std::fs::write(&old, b"x").unwrap();
+        std::fs::write(&fresh, b"x").unwrap();
+        let eight_days = Duration::from_secs(8 * 24 * 60 * 60);
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(SystemTime::now() - eight_days)
+            .unwrap();
+        // Spawned after the files exist: nothing removes the old one but a
+        // periodic pass (there is no startup pass here).
+        spawn_periodic_cleanup(vec![dir.clone()], Duration::from_millis(20), || {}).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while old.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!old.exists(), "a periodic pass removes a log older than 7 days");
+        assert!(fresh.exists(), "a log younger than 7 days stays");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

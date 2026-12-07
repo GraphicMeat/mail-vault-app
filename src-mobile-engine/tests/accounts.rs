@@ -529,9 +529,36 @@ fn removal_revokes_an_own_client_grant_by_default_and_a_failed_revoke_still_remo
     }
 }
 
+/// Every read of a stored secret leaves one audit line naming the item, the purpose and the
+/// outcome, worded as the daemon's; never a value.
+#[test]
+fn every_secret_read_leaves_an_audit_line_without_the_value() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, secrets) = engine(tmp.path());
+    let lines = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let l = lines.clone();
+    assert!(e.set_log_sink(move |line| l.lock().unwrap().push(line.to_string())));
+    let tb = mailvault_core::oauth2::GOOGLE_THUNDERBIRD_CLIENT_ID;
+    secrets.set("tb", &format!(r#"{{"v":1,"refresh":"synthetic-r","access":"synthetic-a","clientId":"{tb}"}}"#)).unwrap();
+    e.rpc("mobile.accounts.revocable", json!({ "accountId": "tb" })).unwrap();
+    e.rpc("mobile.accounts.remove", json!({ "accountId": "tb" })).unwrap();
+    e.rpc("mobile.accounts.revocable", json!({ "accountId": "tb" })).unwrap();
+    let lines = lines.lock().unwrap().clone();
+    let audits: Vec<&String> = lines.iter().filter(|l| l.contains("[keychain] audit: the account's")).collect();
+    assert_eq!(
+        audits.iter().map(|l| l.as_str()).collect::<Vec<_>>(),
+        [
+            "[keychain] audit: the account's credentials read by the phone engine for the remove question (Google sign-out), found",
+            "[keychain] audit: the account's credentials read by the phone engine for an account removal (Google sign-out), found",
+            "[keychain] audit: the account's credentials read by the phone engine for the remove question (Google sign-out), empty",
+        ]
+    );
+    assert!(lines.iter().all(|l| !l.contains("synthetic-r") && !l.contains("synthetic-a")), "{lines:?}");
+}
+
 /// A grant of Thunderbird's shared client is never revoked (it would sign the user out of
-/// Thunderbird too), and an explicit `revokeGoogle: false` opts an own-client grant out; both
-/// removals still delete the secret.
+/// Thunderbird too) yet its removal still deletes the secret; a `revokeGoogle: false` opt-out
+/// is refused.
 #[test]
 fn removal_never_revokes_a_thunderbird_grant() {
     let tmp = tempfile::tempdir().unwrap();
@@ -543,7 +570,8 @@ fn removal_never_revokes_a_thunderbird_grant() {
     e.rpc("mobile.accounts.remove", json!({ "accountId": "tb" })).unwrap();
     if let Some(own) = mailvault_core::oauth2::own_google_client_id() {
         secrets.set("own", &format!(r#"{{"v":1,"refresh":"r","access":"a","clientId":"{own}"}}"#)).unwrap();
-        e.rpc("mobile.accounts.remove", json!({ "accountId": "own", "revokeGoogle": false })).unwrap();
+        assert!(e.rpc("mobile.accounts.remove", json!({ "accountId": "own", "revokeGoogle": false })).is_err(), "the opt-out is refused");
+        secrets.delete("own").unwrap();
     }
     assert!(secrets.is_empty());
     assert!(sent.recv_timeout(Duration::from_millis(300)).is_err(), "nothing was sent to Google");

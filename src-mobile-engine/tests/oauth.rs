@@ -508,7 +508,8 @@ fn reauth_clears_needs_auth_and_resumes_sync() {
     let other = f.flow(Some(&id), "authcode-other-0003", "someone.else@gmail.com");
     assert_eq!((other["ok"].clone(), other["code"].clone()), (json!(false), json!("AUTH_FAILED")), "{other}");
     assert_eq!(f.needs_auth(&id), 1);
-    assert_eq!(f.cred(&id).refresh, old.refresh);
+    // The refused grant's tokens were deleted when Google answered invalid_grant.
+    assert!(f.secrets.get(&id).unwrap().is_none(), "the refused grant's secret is deleted");
 
     // The reauth URL names the account.
     let begun = f.rpc("mobile.oauth.reauth", json!({ "accountId": id }));

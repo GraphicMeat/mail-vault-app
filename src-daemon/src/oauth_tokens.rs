@@ -239,6 +239,11 @@ impl Entry {
 #[derive(Default)]
 pub(crate) struct TokenStore {
     entries: Mutex<HashMap<String, Entry>>,
+    /// Per account: the grant fingerprint of a refresh token the provider
+    /// answered `invalid_grant` for. While the stored record still holds that
+    /// token nothing of it is used or refreshed, and the persistence worker
+    /// deletes its tokens from the record (CASA 2.2.1/2.2.2). Never logged.
+    ended: Mutex<HashMap<String, String>>,
     flights: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     persistence: PersistenceControl,
     #[cfg(test)]
@@ -338,8 +343,68 @@ impl TokenStore {
             .filter(|(_, e)| e.unsaved && e.pending.is_none())
             .map(|(id, _)| id.clone())
             .collect();
+        ids.extend(self.ended().keys().cloned());
         ids.sort();
+        ids.dedup();
         ids
+    }
+
+    /// The next write the worker owes `id`: an ended grant's token deletion
+    /// first (a refreshed pair of a dead grant is never worth storing).
+    fn persist_work(&self, id: &str) -> Option<PersistWork> {
+        if let Some(fingerprint) = self.ended().get(id).cloned() {
+            return Some(PersistWork::EndedGrant(fingerprint));
+        }
+        self.persistable(id).map(PersistWork::Pair)
+    }
+
+    fn ended(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.ended.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The provider answered `invalid_grant` for `refused`'s refresh token:
+    /// that grant is over. Its held entry goes (unless a newer one replaced
+    /// it), nothing of it is used again while the stored record still holds
+    /// it, and the worker deletes its tokens from the record. `Err` (stale)
+    /// when the store was written since `generation`: the caller then never
+    /// answers from the old snapshot, and the record's own fingerprint still
+    /// decides whether anything is deleted.
+    fn end_grant(&self, account_id: &str, refused: &Entry, generation: u64) -> Result<(), TokenError> {
+        let fingerprint = refused.grant.fingerprint(&refused.grant.refresh_token);
+        let current = {
+            let mut entries = self.entries();
+            let current = generation == credentials::write_generation();
+            if current
+                && entries.get(account_id).is_some_and(|held| {
+                    held.pending.is_none()
+                        && held.grant.fingerprint(&held.grant.refresh_token) == fingerprint
+                })
+            {
+                entries.remove(account_id);
+            }
+            current
+        };
+        self.ended().insert(account_id.to_string(), fingerprint);
+        self.wake_persistence();
+        if current {
+            Ok(())
+        } else {
+            Err(stale_snapshot())
+        }
+    }
+
+    /// Whether `record` still holds a grant the provider ended. A record that
+    /// holds another grant (a new sign-in) or none clears the mark.
+    fn holds_ended_grant(&self, account_id: &str, record: &Value) -> bool {
+        let mut ended = self.ended();
+        let Some(fingerprint) = ended.get(account_id) else {
+            return false;
+        };
+        if record_fingerprint(record, None).as_deref() == Some(fingerprint.as_str()) {
+            return true;
+        }
+        ended.remove(account_id);
+        false
     }
 
     fn persistable(&self, id: &str) -> Option<PersistablePair> {
@@ -418,6 +483,43 @@ impl TokenStore {
     }
 }
 
+enum PersistWork {
+    Pair(PersistablePair),
+    /// The grant fingerprint of a refresh token the provider ended.
+    EndedGrant(String),
+}
+
+/// The stored record's tokens become null, only while it still holds the
+/// ended grant (`chain` is that one fingerprint: a re-sign-in or a rotated
+/// token stored since answers `StaleGrant` and is left alone).
+fn ended_grant_change(id: &str, fingerprint: &str) -> credentials::CredChange {
+    credentials::CredChange::Update {
+        id: id.to_string(),
+        fields: json!({"oauth2AccessToken": null, "oauth2RefreshToken": null, "oauth2ExpiresAt": null})
+            .as_object()
+            .unwrap()
+            .clone(),
+        chain: Some(vec![fingerprint.to_string()]),
+    }
+}
+
+async fn forget_ended_grant(state: &Arc<DaemonState>, id: &str, fingerprint: String) -> bool {
+    match credentials::change_credentials_quiet(state, ended_grant_change(id, &fingerprint)).await {
+        Ok((changed, _)) => {
+            if !changed.is_empty() {
+                info!("[oauth] deleted the stored tokens of account {id}: the provider ended its sign-in");
+            }
+        }
+        Err(credentials::CredError::StaleGrant) => {}
+        Err(_) => return false,
+    }
+    let mut ended = state.tokens.ended();
+    if ended.get(id) == Some(&fingerprint) {
+        ended.remove(id);
+    }
+    true
+}
+
 async fn persist_one(state: &Arc<DaemonState>, pair: PersistablePair) -> bool {
     let id = pair.account_id.clone();
     #[cfg(test)]
@@ -484,7 +586,7 @@ pub(crate) fn start_persistence(state: Arc<DaemonState>) -> Option<tokio::task::
                 .unwrap_or(&ids[0])
                 .clone();
             cursor = Some(id.clone());
-            let Some(pair) = state.tokens.persistable(&id) else {
+            let Some(work) = state.tokens.persist_work(&id) else {
                 tokio::task::yield_now().await;
                 continue;
             };
@@ -496,7 +598,12 @@ pub(crate) fn start_persistence(state: Arc<DaemonState>) -> Option<tokio::task::
                 control.started.fetch_add(1, SeqCst);
                 control.turn_done.notify_waiters();
             }
-            let progressed = persist_one(&state, pair).await;
+            let progressed = match work {
+                PersistWork::Pair(pair) => persist_one(&state, pair).await,
+                PersistWork::EndedGrant(fingerprint) => {
+                    forget_ended_grant(&state, &id, fingerprint).await
+                }
+            };
             if progressed {
                 retry_at = None;
                 failure_floor = None;
@@ -1254,6 +1361,20 @@ async fn resolve_record_locked(
     wants: impl Fn() -> bool,
 ) -> Result<ResolvedRecord, TokenError> {
     retire_pending(state, account_id).await?;
+    if state.tokens.holds_ended_grant(account_id, &record.record) {
+        {
+            let mut entries = state.tokens.entries();
+            if entries.get(account_id).is_some_and(|held| {
+                held.pending.is_none() && Some(held.grant.fingerprint(&held.grant.refresh_token))
+                    == record_fingerprint(&record.record, None)
+            }) {
+                entries.remove(account_id);
+            }
+        }
+        // The deletion may not have landed yet (a busy store): ask again.
+        state.tokens.wake_persistence();
+        return Err(ended_grant_error());
+    }
     let Some(entry) = state.tokens.reconcile(account_id, record, &state.events)? else {
         return Ok(ResolvedRecord {
             token: unrefreshable_token(&record.record),
@@ -1373,6 +1494,22 @@ async fn refresh_record(
         FailKind::Unanswered
     };
     let message = scrub(&failure, &[&grant.refresh_token, &entry.access_token]);
+    // `invalid_grant`: the grant is over (expired, revoked, a password
+    // change). Its tokens are deleted and none of them is used again, the
+    // access token still inside its lifetime included; only a new sign-in
+    // helps. Any other refusal keeps the cooldown below.
+    if mailvault_core::oauth2::RefreshError::is_invalid_grant(&failure) {
+        state.tokens.end_grant(account_id, &entry, record.generation)?;
+        warn!(
+            "[oauth] the provider ended the sign-in of {}: {message}; its stored tokens are deleted and it needs a new sign-in",
+            grant.email
+        );
+        return Err(TokenError {
+            kind: FailKind::Refused,
+            message,
+            fallback: None,
+        });
+    }
     state
         .tokens
         .store_failure(account_id, kind, &message, record.generation)?;
@@ -1388,6 +1525,16 @@ async fn refresh_record(
         grant.email
     );
     Err(entry.failure(kind, message))
+}
+
+/// The answer while the stored record still holds a grant the provider
+/// ended: a sign-in refusal with no token to fall back on.
+fn ended_grant_error() -> TokenError {
+    TokenError {
+        kind: FailKind::Refused,
+        message: "The provider ended this sign-in (invalid_grant). Sign in to the account again.".to_string(),
+        fallback: None,
+    }
 }
 
 /// `config` (read with `record`) with the daemon's token in it. A failure
@@ -1431,7 +1578,10 @@ pub(crate) async fn resolve(
             }) => return Err(message),
             Err(e) => {
                 let mut stale = config;
-                if e.fallback.is_some() {
+                // A refusal with no fallback is an ended grant: the record's
+                // token is not sent either ("OAuth2 access token missing" is
+                // a sign-in failure to every worker).
+                if e.fallback.is_some() || e.kind == FailKind::Refused {
                     stale.access_token = e.fallback;
                 }
                 stale
@@ -1569,6 +1719,10 @@ async fn daemon_token(
             kind: FailKind::Unreadable,
             ..
         }) => return Err(NoToken::Keychain),
+        Err(TokenError {
+            kind: FailKind::NoRecord,
+            ..
+        }) => return Err(NoToken::NotHeld),
         Err(_) => return Err(NoToken::SignIn),
     };
     if let Some(email) = email.filter(|e| !e.is_empty()) {
@@ -1582,7 +1736,7 @@ async fn daemon_token(
                 .is_ok_and(|(config, _)| config.email.eq_ignore_ascii_case(email)),
         };
         if !matches {
-            return Err(NoToken::SignIn);
+            return Err(NoToken::NotHeld);
         }
     }
     Ok(token)
@@ -1630,6 +1784,9 @@ enum NoToken {
     SignIn,
     /// The keychain did not answer (locked, a prompt nobody answered).
     Keychain,
+    /// The store holds no record of this account for this address: one
+    /// being added (not stored yet), or an id stored for another address.
+    NotHeld,
 }
 
 impl NoToken {
@@ -1638,45 +1795,63 @@ impl NoToken {
     /// (`errors.E_OAUTH_*`).
     fn message(self) -> &'static str {
         match self {
-            NoToken::SignIn => "E_OAUTH_SIGN_IN_NEEDED: Sign in to this account again under Settings, Accounts.",
+            NoToken::SignIn | NoToken::NotHeld => "E_OAUTH_SIGN_IN_NEEDED: Sign in to this account again under Settings, Accounts.",
             NoToken::Keychain => {
                 "E_OAUTH_KEYCHAIN_UNAVAILABLE: The keychain could not be read for this account's sign-in. Unlock it, then try again."
             }
         }
     }
+
+    /// Whether the app's own token for the account must not go out either:
+    /// the daemon holds the account (its grant ended, its tokens were
+    /// deleted, it expired and could not be renewed), or the provider ended
+    /// its grant and the deletion has not landed yet. Only an account the
+    /// daemon has no record of (being added), or a keychain that did not
+    /// answer for an account with no ended grant, keeps the app's copy.
+    fn withholds_apps_token(self, state: &DaemonState, account_id: &str) -> bool {
+        self == NoToken::SignIn || state.tokens.ended().contains_key(account_id)
+    }
 }
 
 /// The daemon's token into one account a request carries (`slot`, an object
 /// or its JSON text), identified by its own `id` or else `fallback_id`.
+///
+/// `Err` when the daemon holds the account but has no token to give (its
+/// grant ended, its tokens were deleted): the slot's own tokens are taken
+/// out too, so no handler signs in with the app's copy of an ended grant.
 async fn inject_account(
     state: &DaemonState,
     slot: &mut Value,
     fallback_id: Option<&str>,
-) -> Option<Injected> {
+) -> Result<Option<Injected>, NoToken> {
     let as_text = slot.is_string();
     let mut account = match &*slot {
-        Value::String(text) => serde_json::from_str::<Value>(text).ok()?,
+        Value::String(text) => match serde_json::from_str::<Value>(text) {
+            Ok(account) => account,
+            Err(_) => return Ok(None),
+        },
         other => other.clone(),
     };
     if account.get("authType").and_then(Value::as_str) != Some("oauth2") {
-        return None;
+        return Ok(None);
     }
     let own_id = account
         .get("id")
         .and_then(Value::as_str)
         .filter(|a| !a.is_empty())
         .map(str::to_owned);
-    let account_id = own_id.or_else(|| fallback_id.map(str::to_owned))?;
+    let Some(account_id) = own_id.or_else(|| fallback_id.map(str::to_owned)) else {
+        return Ok(None);
+    };
     let email = account
         .get("email")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let token = daemon_token(state, &account_id, email.as_deref())
-        .await
-        .ok()?;
+    let resolved = daemon_token(state, &account_id, email.as_deref()).await;
     // A sign-in that just happened (Reconnect testing its new token before
     // saving it) carries a later expiry than anything held: it is newer than
-    // the daemon's, the same rule `reconcile` applies to the store.
+    // the daemon's, the same rule `reconcile` applies to the store. An ended
+    // grant holds nothing, so this never keeps a copy of one.
     let sent = account
         .get("oauth2AccessToken")
         .and_then(Value::as_str)
@@ -1689,24 +1864,49 @@ async fn inject_account(
     if sent.is_some()
         && matches!((sent_expiry, held_expiry), (Some(sent), Some(held)) if sent > held)
     {
-        return None;
+        return Ok(None);
     }
+    let token = match resolved {
+        Ok(token) => token,
+        Err(why) if why.withholds_apps_token(state, &account_id) => {
+            let Some(fields) = account.as_object_mut() else {
+                return Ok(None);
+            };
+            for field in ["oauth2AccessToken", "oauth2RefreshToken", "oauth2ExpiresAt"] {
+                fields.remove(field);
+            }
+            *slot = if as_text {
+                Value::String(account.to_string())
+            } else {
+                account
+            };
+            return Err(why);
+        }
+        Err(_) => return Ok(None),
+    };
     account["oauth2AccessToken"] = json!(token);
     *slot = if as_text {
         Value::String(account.to_string())
     } else {
         account
     };
-    Some(Injected { account_id, token })
+    Ok(Some(Injected { account_id, token }))
 }
+
+/// Methods that carry an account but never sign in with it: a withheld
+/// token is no reason to refuse them.
+const NO_SIGN_IN: [&str; 3] = ["imap_disconnect", "smtp_build_mime", "smtp_build_draft_mime"];
 
 /// Put the daemon's own token into a request, over any the app sent: in each
 /// OAuth2 account the params carry (`account` and the other `ACCOUNT_PARAMS`,
 /// as an object or as JSON text, identified by its `id` or the request's
 /// `accountId`; and `targets[].account`, a mail search's, by the target's
 /// `accountId`), and as `accessToken` in a `graph_*` call naming `accountId`.
-/// A token the app sent is kept only when the daemon has none for that
-/// account (one being added, not stored yet). Old callers keep working.
+/// A token the app sent is kept only when the daemon has no record of that
+/// account for that address (one being added, not stored yet), a keychain
+/// that did not answer, or a newer sign-in being tested. Where the daemon
+/// holds the account and has no token (its grant ended), the app's tokens
+/// are taken out and an IMAP/SMTP/Graph call is refused as sign-in needed.
 ///
 /// A `graph_*` call that names its account and carries no token at all, when
 /// the daemon has none either, is answered with why (`refusal`) instead of
@@ -1732,13 +1932,26 @@ pub(crate) async fn inject(state: &DaemonState, method: &str, params: &mut Value
         .and_then(Value::as_str)
         .filter(|a| !a.is_empty())
         .map(str::to_owned);
+    let mut refusal = None;
+    // An IMAP or SMTP call for an account whose sign-in the daemon holds no
+    // token for is answered as a sign-in refusal (the app's sign-in state),
+    // not with the handler's bare "OAuth2 access token missing".
+    let signs_in = (method.starts_with("imap_") || method.starts_with("smtp_"))
+        && !NO_SIGN_IN.contains(&method);
     for key in ACCOUNT_PARAMS {
         let names_request_account = key == "account" || key == "accountJson";
         let fallback = request_account.as_deref().filter(|_| names_request_account);
         if let Some(slot) = obj.get_mut(key) {
-            injected.extend(inject_account(state, slot, fallback).await);
+            match inject_account(state, slot, fallback).await {
+                Ok(done) => injected.extend(done),
+                Err(why) if signs_in && refusal.is_none() => {
+                    refusal = Some(why.message().to_string());
+                }
+                Err(_) => {}
+            }
         }
     }
+    // One search target that cannot sign in fails alone, not the search.
     if let Some(Value::Array(targets)) = obj.get_mut("targets") {
         for target in targets.iter_mut() {
             let target_account = target
@@ -1746,11 +1959,12 @@ pub(crate) async fn inject(state: &DaemonState, method: &str, params: &mut Value
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             if let Some(slot) = target.get_mut("account") {
-                injected.extend(inject_account(state, slot, target_account.as_deref()).await);
+                if let Ok(done) = inject_account(state, slot, target_account.as_deref()).await {
+                    injected.extend(done);
+                }
             }
         }
     }
-    let mut refusal = None;
     // `graph_allocate_uids` is the vault's uid ledger: no network, no token.
     if method.starts_with("graph_") && method != "graph_allocate_uids" {
         obj.remove("_nativeOriginHash");
@@ -1774,13 +1988,17 @@ pub(crate) async fn inject(state: &DaemonState, method: &str, params: &mut Value
                     obj.insert("accessToken".to_string(), json!(token));
                     injected.push(Injected { account_id, token });
                 }
+                // The app's `accessToken` goes out only for an account the
+                // daemon holds no record of; an ended grant's never does.
                 Err(why)
-                    if obj
-                        .get("accessToken")
-                        .and_then(Value::as_str)
-                        .map_or(true, str::is_empty) =>
+                    if why.withholds_apps_token(state, &account_id)
+                        || obj
+                            .get("accessToken")
+                            .and_then(Value::as_str)
+                            .map_or(true, str::is_empty) =>
                 {
-                    refusal = Some(why.message().to_string());
+                    obj.remove("accessToken");
+                    refusal.get_or_insert_with(|| why.message().to_string());
                 }
                 Err(_) => {}
             }
@@ -2493,6 +2711,222 @@ mod tests {
         }
     }
 
+    fn invalid_grant() -> (u16, String) {
+        (
+            400,
+            json!({"error":"invalid_grant","error_description":"Token has been expired or revoked."})
+                .to_string(),
+        )
+    }
+
+    fn stored_record(rig: &FreshRig) -> Value {
+        let blob: HashMap<String, String> = serde_json::from_str(
+            &std::fs::read_to_string(rig.state.app_dir.join("credentials.json")).unwrap(),
+        )
+        .unwrap();
+        serde_json::from_str(&blob["g"]).unwrap()
+    }
+
+    /// CASA 2.2.1/2.2.2: `invalid_grant` (a password change, a revoked or
+    /// expired grant) deletes the refresh and access token from the stored
+    /// record, and the access token still inside its lifetime is not used.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_invalid_grant_deletes_the_stored_tokens_and_uses_none_of_them() {
+        let mut record = fresh_grant("synthetic-ended-grant", "synthetic-still-valid");
+        // Valid for two more minutes, inside the refresh margin: refreshed first.
+        record["oauth2ExpiresAt"] = json!(now_ms() + 120_000);
+        let mut rig = FreshRig::new(record.clone());
+        let _mock = test_token_mock(vec![invalid_grant()]);
+
+        let first = recv(&rig.access());
+        assert!(
+            matches!(&first, Err(TokenError { kind: FailKind::Refused, fallback: None, .. })),
+            "{first:?}"
+        );
+        assert!(rig.state.tokens.entries().get("g").is_none(), "the held entry is dropped");
+        let state = Arc::clone(&rig.state);
+        let config = recv(&rig.spawn(async move { resolve(&state, "g", Read::Quiet).await }))
+            .expect("the config, without a token");
+        assert_eq!(config.access_token, None, "the still-valid token is not sent");
+        let mut params = json!({"accountId":"g"});
+        let injection = inject(&rig.state, "graph_get_folders", &mut params).await;
+        assert!(injection.injected.is_empty());
+        assert!(
+            injection.refusal.as_deref().is_some_and(|r| r.starts_with("E_OAUTH_SIGN_IN_NEEDED")),
+            "{:?}",
+            injection.refusal
+        );
+        assert_eq!(test_token_posts().len(), 1, "an ended grant is not refreshed again");
+        // The app's own copy of the ended grant is not used either: before
+        // the deletion lands (the grant marked ended) ...
+        apps_copy_is_withheld(&rig, &record).await;
+
+        let worker = TestPersistenceWorker::start(&rig.state);
+        worker.turn_after(0).await;
+        worker.stop().await;
+        let stored = stored_record(&rig);
+        for field in ["oauth2AccessToken", "oauth2RefreshToken", "oauth2ExpiresAt"] {
+            assert!(stored[field].is_null(), "{field} is deleted: {stored}");
+        }
+        assert_eq!(stored["email"], record["email"], "the account itself stays");
+        assert_eq!(stored["oauth2ClientId"], record["oauth2ClientId"]);
+        assert!(rig.state.tokens.ended().is_empty());
+        let after = recv(&rig.access());
+        assert!(matches!(after, Ok(None)), "nothing left to sign in with: {after:?}");
+        // ... and after it (a stored account with no tokens left).
+        apps_copy_is_withheld(&rig, &record).await;
+        assert!(test_token_posts().is_empty(), "no refresh since the refused one");
+    }
+
+    /// Requests that carry the app's copy of `record` (an ended grant): an
+    /// IMAP call, a migration's account text and a Graph call reach their
+    /// handler without it, the IMAP and Graph ones refused as sign-in needed.
+    async fn apps_copy_is_withheld(rig: &FreshRig, record: &Value) {
+        let apps_copy = json!({
+            "id": "g", "email": record["email"], "imapHost": "imap.gmail.com", "authType": "oauth2",
+            "oauth2AccessToken": record["oauth2AccessToken"],
+            "oauth2RefreshToken": record["oauth2RefreshToken"],
+            "oauth2ExpiresAt": record["oauth2ExpiresAt"],
+        });
+        let stale = |text: &str| {
+            text.contains(record["oauth2AccessToken"].as_str().unwrap())
+                || text.contains(record["oauth2RefreshToken"].as_str().unwrap())
+        };
+        let mut imap = json!({"account": apps_copy.clone(), "mailbox": "INBOX"});
+        let injection = inject(&rig.state, "imap_get_mailboxes", &mut imap).await;
+        assert!(injection.injected.is_empty());
+        assert!(
+            injection.refusal.as_deref().is_some_and(|r| r.starts_with("E_OAUTH_SIGN_IN_NEEDED")),
+            "{:?}",
+            injection.refusal
+        );
+        assert!(!stale(&imap.to_string()), "the app's tokens are taken out: {imap}");
+        let config: ImapConfig = serde_json::from_value(imap["account"].clone()).unwrap();
+        assert_eq!(config.access_token, None);
+        assert_eq!(imap["account"]["email"], record["email"], "the rest of the account stays");
+
+        let mut migration = json!({"sourceAccount": apps_copy.to_string()});
+        let injection = inject(&rig.state, "start_migration", &mut migration).await;
+        assert!(injection.injected.is_empty() && injection.refusal.is_none());
+        assert!(migration["sourceAccount"].is_string(), "text stays text");
+        assert!(!stale(&migration.to_string()), "{migration}");
+
+        let mut graph = json!({"accountId": "g", "accessToken": record["oauth2AccessToken"]});
+        let injection = inject(&rig.state, "graph_get_folders", &mut graph).await;
+        assert!(injection
+            .refusal
+            .as_deref()
+            .is_some_and(|r| r.starts_with("E_OAUTH_SIGN_IN_NEEDED")));
+        assert!(graph.get("accessToken").is_none(), "{graph}");
+    }
+
+    /// The deletion is a worker's write: a daemon that exits before it runs
+    /// leaves the tokens stored. After a restart (no ended mark, no held
+    /// entry) the next refresh gets `invalid_grant` again and ends the grant
+    /// again, and the worker deletes the tokens.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_ended_grant_left_stored_by_an_exit_is_deleted_after_a_restart() {
+        let mut record = fresh_grant("synthetic-ended-grant", "synthetic-still-valid");
+        record["oauth2ExpiresAt"] = json!(now_ms() + 120_000);
+        let mut rig = FreshRig::new(record.clone());
+        let _mock = test_token_mock(vec![invalid_grant(), invalid_grant()]);
+
+        let first = recv(&rig.access());
+        assert!(matches!(&first, Err(TokenError { kind: FailKind::Refused, .. })), "{first:?}");
+        assert_eq!(stored_record(&rig), record, "no worker ran: still stored");
+        // The restart: everything held in memory is gone.
+        rig.state.tokens.ended().clear();
+        rig.state.tokens.entries().clear();
+
+        let again = recv(&rig.access());
+        assert!(
+            matches!(&again, Err(TokenError { kind: FailKind::Refused, fallback: None, .. })),
+            "{again:?}"
+        );
+        assert_eq!(test_token_posts().len(), 2, "the restarted daemon asked once more");
+        let worker = TestPersistenceWorker::start(&rig.state);
+        worker.turn_after(0).await;
+        worker.stop().await;
+        let stored = stored_record(&rig);
+        for field in ["oauth2AccessToken", "oauth2RefreshToken", "oauth2ExpiresAt"] {
+            assert!(stored[field].is_null(), "{field} is deleted: {stored}");
+        }
+    }
+
+    /// A new sign-in stored while the refused refresh was out, or after the
+    /// refusal but before the deletion ran, is never deleted.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_sign_in_stored_around_an_invalid_grant_survives() {
+        for during_refresh in [true, false] {
+            let mut old = fresh_grant("synthetic-ended-grant", "synthetic-expired-token");
+            old["oauth2ExpiresAt"] = json!(1);
+            let mut rig = FreshRig::new(old);
+            let _mock = test_token_mock(vec![invalid_grant()]);
+            let new = fresh_grant("synthetic-new-grant", "synthetic-new-token");
+            let save = json!({"records":{"g":new.to_string()}});
+            if during_refresh {
+                let reached = rig.hook(&REFRESH_RESULT_HOOK, true);
+                let pending = rig.access();
+                recv(&reached);
+                assert!(recv(&rig.request("credentials.save", save)).error.is_none());
+                rig.release_all();
+                let answer = recv(&pending);
+                assert!(stale(&answer), "{answer:?}");
+            } else {
+                let refused = recv(&rig.access());
+                assert!(
+                    matches!(&refused, Err(TokenError { kind: FailKind::Refused, fallback: None, .. })),
+                    "{refused:?}"
+                );
+                assert!(recv(&rig.request("credentials.save", save)).error.is_none());
+            }
+            assert!(!rig.state.tokens.ended().is_empty(), "the refused grant is marked");
+
+            let worker = TestPersistenceWorker::start(&rig.state);
+            worker.turn_after(0).await;
+            worker.stop().await;
+            let stored = stored_record(&rig);
+            for field in ["oauth2AccessToken", "oauth2RefreshToken", "oauth2ExpiresAt"] {
+                assert_eq!(stored[field], new[field], "{field} of the new sign-in survives");
+            }
+            assert_eq!(
+                recv(&rig.access()).ok().flatten().as_deref(),
+                Some("synthetic-new-token")
+            );
+            assert!(rig.state.tokens.ended().is_empty());
+            assert_eq!(test_token_posts().len(), 1);
+        }
+    }
+
+    /// No answer, a provider down for now, or a refusal that is not
+    /// `invalid_grant` (a client this build cannot pair) keeps the stored
+    /// tokens, the still-valid token in use and the cooldown.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unanswered_or_other_refusal_keeps_the_stored_tokens() {
+        for (status, body) in [
+            (503, "Service Unavailable".to_string()),
+            (400, json!({"error":"server_error","error_description":"x"}).to_string()),
+            (400, json!({"error":"invalid_client","error_description":"x"}).to_string()),
+        ] {
+            let mut record = fresh_grant("synthetic-kept-grant", "synthetic-kept-token");
+            record["oauth2ExpiresAt"] = json!(now_ms() + 120_000);
+            let mut rig = FreshRig::new(record.clone());
+            let _mock = test_token_mock(vec![(status, body.clone())]);
+            assert_eq!(
+                recv(&rig.access()).ok().flatten().as_deref(),
+                Some("synthetic-kept-token"),
+                "{body}"
+            );
+            assert!(rig.state.tokens.ended().is_empty(), "{body}");
+            assert!(
+                rig.state.tokens.entries().get("g").unwrap().cooldown.is_some(),
+                "{body}"
+            );
+            assert_eq!(stored_record(&rig), record, "{body}");
+            assert_eq!(test_token_posts().len(), 1, "{body}");
+        }
+    }
+
     // These controls exercise actual consumers, native mutations and provider
     // responses. Dropping a completed rotation at the blob-generation fence
     // loses these offers; replaying the old grant adds a forbidden POST.
@@ -3158,8 +3592,8 @@ mod tests {
     }
 
     /// A provider that echoes the refresh token back in its error text: no
-    /// token reaches the error, an event or a log line. The expired token is
-    /// the error's fallback, for the server's own refusal to reach the user.
+    /// token reaches the error, an event or a log line. An `invalid_grant`
+    /// ended the grant, so the expired token is no fallback either.
     #[tokio::test]
     async fn a_refused_refresh_never_carries_a_token_into_the_error_an_event_or_a_log() {
         let _env = credentials::test_env_lock()
@@ -3195,7 +3629,9 @@ mod tests {
             assert!(!logged.contains(secret), "a token reached the log");
         }
         assert!(!failed.message.contains('\u{2014}'), "{}", failed.message);
-        assert_eq!(failed.fallback.as_deref(), Some("at-stored-0001"));
+        assert_eq!(failed.fallback, None, "an ended grant's token is not sent");
+        assert_eq!(again.kind, FailKind::Refused);
+        assert_eq!(again.fallback, None);
         assert!(
             events(&mut rx).is_empty(),
             "nothing announced for a failure"

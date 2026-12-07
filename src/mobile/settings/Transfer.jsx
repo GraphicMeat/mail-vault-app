@@ -57,7 +57,10 @@ export default function Transfer() {
       await shareFile({ path, name: reply.name, mime: 'application/octet-stream' });
       if (mounted.current) setDone({ count: reply.count, skipped: reply.skipped || [] });
     } catch (e) {
-      if (mounted.current) setError(t('settings.transfer.errors.generic', { message: e?.code || e?.message || '' }));
+      // Only the engine's stable code is shown, never its message (CASA 4.1.4 / 6.2.1).
+      console.error('[transfer] export failed:', e);
+      const code = typeof e?.code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.code) ? e.code : 'E_UNKNOWN';
+      if (mounted.current) setError(t('settings.transfer.errors.generic', { message: code }));
     } finally {
       // The file holds every secret it carries: gone as soon as the sheet answers.
       if (path) await daemonCall('mobile.transfer.discard', { path }).catch(() => {});

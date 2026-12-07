@@ -19,7 +19,7 @@ const inputClass = 'w-full px-3 py-1.5 text-xs bg-mail-bg border border-mail-bor
 const NO_LIMIT = { limitBytes: null, isProviderDefault: false };
 
 /**
- * The page: `error` (`{ detail }`, with `onRetry`) when the counts could not be read, `hover`
+ * The page: `error` (any truthy value; its detail is never shown, with `onRetry`) when the counts could not be read, `hover`
  * (`{ active, onToggle }`, desktop's "Show usage on hover"), and `children`: the account cards, or
  * the empty state when there are none (`empty`).
  */
@@ -29,7 +29,7 @@ export function DataUsageView({ error = null, onRetry, retrying = false, hover =
     <SettingsPageLayout>
       {error && (
         <div role="alert" className="flex items-center justify-between gap-4 text-sm text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-4">
-          <div><p className="font-medium">{t('settings.dataUsage.loadFailed')}</p>{error.detail && <p className="text-xs mt-1 break-words">{error.detail}</p>}</div>
+          <div><p className="font-medium">{t('settings.dataUsage.loadFailed')}</p></div>
           <Button size="sm" disabled={retrying} onClick={onRetry}>{t('common.retry')}</Button>
         </div>
       )}

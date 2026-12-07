@@ -114,7 +114,7 @@ it('never says nothing was imported when the apply step fails late', async () =>
   render(<ImportModal onClose={() => {}} reload={reload} />);
   await unlock();
   fireEvent.click(importButton());
-  await screen.findByText(t('settings.transfer.errors.partial', { message: 'apply_config failed' }));
+  await screen.findByText(t('settings.transfer.errors.partial', { message: 'E_UNKNOWN' }));
   fireEvent.click(screen.getByRole('button', { name: t('settings.transfer.restartNow') }));
   expect(reload).toHaveBeenCalledTimes(1);
 });

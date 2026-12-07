@@ -100,4 +100,40 @@ describe('AISettings learned rules', () => {
     expect(mockSend).toHaveBeenCalledWith('learning.import', { accountId: ACCOUNT.id, data: { version: 2, rules: [] } });
     expect(await screen.findByText(t('svc.ruleExporter.unsupportedFormatVersionAppSupports', { data: 2, EXPORT_VERSION: 1 }))).toBeTruthy();
   });
+
+  it('a failed export shows catalog text, not the daemon error', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockSend.mockImplementation((command) => {
+      if (command === 'learning.export') throw new Error('provider said: 401 sk-live-abc invalid');
+      return answer(command);
+    });
+    render(<AISettings />);
+    await screen.findByText('shop.example');
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(t('common.export')) }));
+    expect(await screen.findByText(t('settings.ai.exportRulesFailed'))).toBeTruthy();
+    expect(screen.queryByText(/sk-live-abc/)).toBeNull();
+  });
+
+  it('a failed import shows catalog text, not the daemon error', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockSend.mockImplementation((command) => {
+      if (command === 'learning.import') throw new Error('E_DB: database is locked at /Users/x/app.db');
+      return answer(command);
+    });
+    const realCreate = document.createElement.bind(document);
+    let picker = null;
+    vi.spyOn(document, 'createElement').mockImplementation((tag, opts) => {
+      const el = realCreate(tag, opts);
+      if (tag === 'input') { picker = el; el.click = () => {}; }
+      return el;
+    });
+    render(<AISettings />);
+    await screen.findByText('shop.example');
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(t('settings.ai.import')) }));
+    await act(async () => {
+      await picker.onchange({ target: { files: [{ text: async () => '{"version":1,"rules":[]}' }] } });
+    });
+    expect(await screen.findByText(t('settings.ai.importRulesFailed'))).toBeTruthy();
+    expect(screen.queryByText(/app\.db/)).toBeNull();
+  });
 });
