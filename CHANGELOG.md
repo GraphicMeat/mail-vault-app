@@ -6,6 +6,7 @@
 - Changed: removing a Google account that signed in with MailVault's own Google sign-in now always ends MailVault's access in that Google account, on desktop and the phone, instead of offering it as an option. The remove dialog says so. Accounts signed in through Thunderbird's sign-in are not affected.
 - Security: a mail server on this computer (such as Proton Mail Bridge) is now trusted only with the certificate it showed the first time; a different certificate is refused before your password is sent. Saving the account's server settings again accepts a new certificate.
 - Security: the connection between the app and its background service uses a new key every time the service starts.
+- Security: updated the JSON library to a version that rejects deeply nested input instead of overflowing the stack.
 - Security: the Google sign-in return page refuses a request with repeated or conflicting values instead of taking the last one.
 - Fixed: picking a file that is not an MBOX mailbox for an MBOX import now says so instead of importing nothing.
 
