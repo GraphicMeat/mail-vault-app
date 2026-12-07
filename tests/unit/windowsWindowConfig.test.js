@@ -48,3 +48,38 @@ describe('Windows main window config', () => {
     expect(win[0].height).toBeGreaterThanOrEqual(win[0].minHeight);
   });
 });
+
+/**
+ * Compose, Settings, Original and Export windows follow the main window's
+ * frame: on macOS the traffic lights float over the window's own header
+ * (Overlay, title hidden), on Windows WindowCaption draws the title bar.
+ * Their headers are drag regions, which only move a window whose capability
+ * grants the drag and caption permissions; a missing one fails silently.
+ */
+describe('pop-out window frame', () => {
+  const FRAME_PERMS = ['core:window:allow-start-dragging', 'core:window:allow-internal-toggle-maximize',
+    'core:window:allow-minimize', 'core:window:allow-toggle-maximize'];
+
+  it('grants every pop-out window the drag and caption permissions', () => {
+    const compose = JSON.parse(readFileSync('src-tauri/capabilities/compose.json', 'utf8'));
+    const main = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
+    for (const p of FRAME_PERMS) expect(compose.permissions).toContain(p);
+    for (const p of FRAME_PERMS) expect(main.permissions).toContain(p);
+    expect(main.windows).toEqual(expect.arrayContaining(['settings-*', 'original-*', 'export-*']));
+  });
+
+  it('builds compose and auxiliary windows without a native title bar', () => {
+    const src = readFileSync('src-tauri/src/app_windows.rs', 'utf8');
+    for (const name of ['open_compose_window', 'open_auxiliary_window']) {
+      const start = src.indexOf(`fn ${name}(`);
+      expect(start).toBeGreaterThan(-1);
+      const body = src.slice(start, src.indexOf('\n}\n', start));
+      expect(body).toMatch(/frameless_window\(/);
+    }
+    const helper = src.slice(src.indexOf('fn frameless_window'));
+    expect(helper).toMatch(/TitleBarStyle::Overlay/);
+    expect(helper).toMatch(/hidden_title\(true\)/);
+    expect(helper).toMatch(/traffic_light_position/);
+    expect(helper).toMatch(/#\[cfg\(windows\)\][^;]*decorations\(false\)/);
+  });
+});

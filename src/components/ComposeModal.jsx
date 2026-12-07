@@ -1033,7 +1033,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         <div data-testid="compose-main" className="flex flex-1 min-h-0 min-w-[268px] flex-col overflow-hidden">
         {/* Header stays with the composer so the reading context is a true
             sibling of the complete working surface, not only its editor. */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-mail-border shrink-0">
+        {/* A detached window has no native title bar: this header moves it and
+            makes room for the macOS traffic lights (window-frame.css). */}
+        <div {...(detached ? { 'data-tauri-drag-region': true, 'data-window-titlebar': true } : {})}
+          className="flex items-center justify-between px-4 py-3 border-b border-mail-border shrink-0">
           <h2 id={titleId} className="font-semibold text-mail-text">{getTitle()}</h2>
           <div className="flex items-center gap-1">
             {contextHtml && (

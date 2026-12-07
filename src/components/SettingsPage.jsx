@@ -60,6 +60,11 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   // Close on Escape — capture phase, and only while this is the top dialog, so
   // a confirmation opened inside Settings peels off first.
   const titleId = useId();
+  // The Settings window has no native title bar: its heading and page header
+  // move it, and the heading makes room for the macOS traffic lights
+  // (window-frame.css). As a modal in the main window they move nothing.
+  const [windowed] = useState(() => document.body.dataset.auxiliaryWindow === 'settings');
+  const titlebar = windowed ? { 'data-tauri-drag-region': true } : {};
 
   // Preserve existing menu links while making Appearance a direct destination.
   const resolvedInitialTab = normalizeTab(initialTab);
@@ -304,7 +309,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     >
         {/* Sidebar */}
         <div className="settings-sidebar">
-          <div className="settings-sidebar-heading">
+          <div {...titlebar} data-window-titlebar={windowed || undefined} className="settings-sidebar-heading">
             <h2 id={titleId} className="text-lg font-semibold text-mail-text">{t('settingsPage.settings')}</h2>
           </div>
           <nav className="settings-navigation" aria-label={t('settingsPage.settings')}>
@@ -324,7 +329,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
         {/* Content */}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="settings-header">
+          <div {...titlebar} className="settings-header">
             <div className="settings-header-context flex items-center gap-3 min-w-0">
               {hasConfigSubView && subView === 'config' && (
                 <Button variant="ghost" icon size="sm"

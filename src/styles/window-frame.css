@@ -1,4 +1,4 @@
-/* The main window draws into its own title bar (see main.jsx).
+/* Every app window draws into its own title bar (see main.jsx).
    macOS: titleBarStyle Overlay, trafficLightPosition x 16 / y 30 (tauri.conf.json).
    AppKit keeps the buttons 9px above that y, so they span x 16-76, y 21-35:
    centred on the sidebar's 56px top row.
@@ -31,3 +31,11 @@ html.platform-mac.main-window .onboarding-content { padding-top: 40px; }
 html.platform-win #root { padding-top: var(--window-caption-h); }
 html.platform-win .h-screen { height: calc(100vh - var(--window-caption-h)); }
 html.platform-win .onboarding-page { height: calc(100dvh - var(--window-caption-h)); }
+
+/* Pop-out windows (compose, settings, original, export; app_windows.rs) have no
+   native title bar either. macOS: the lights sit at x 16-76 over the header
+   marked data-window-titlebar, at a y per window. Windows: WindowCaption, as above. */
+html.platform-mac.tauri-window:not(.main-window) [data-window-titlebar] { padding-left: 88px; }
+html.platform-win body[data-auxiliary-window="settings"] .fixed:has(.settings-window) { top: var(--window-caption-h); }
+html.platform-win body[data-auxiliary-window="settings"] .settings-window { height: calc(100dvh - var(--window-caption-h)); }
+html.platform-win .compose-bridge-error { top: calc(var(--window-caption-h) + 8px); }

@@ -59,7 +59,7 @@ export function OriginalMessageWindow() {
 
   return <main className="flex h-screen flex-col gap-2 bg-mail-bg p-3" aria-busy={!html}>
     {blocked ? <SourceBlocked /> : html && <>
-      <div className="flex shrink-0 items-center justify-end gap-2">
+      <div data-tauri-drag-region data-window-titlebar className="flex shrink-0 items-center justify-end gap-2">
         {surface === 'popout' && title && <h1 className="mr-auto min-w-0 truncate text-sm font-semibold text-mail-text"><Private kind="text">{title}</Private></h1>}
         <OriginalThemeToggle dark={dark} onToggle={() => setDarkOverride(!dark)} testid="original-window-theme" />
       </div>

@@ -57,6 +57,13 @@ beforeEach(() => useSettingsStore.setState({ emailViewerTheme: 'light' }));
 afterEach(() => { cleanup(); handlers.length = 0; vi.clearAllMocks(); usePrivacyStore.setState({ enabled: false }); });
 
 describe('the original message window', () => {
+  it('drags the window by its top bar, which leaves room for the traffic lights', async () => {
+    await deliver({});
+    const bar = screen.getByTestId('original-window-theme').parentElement;
+    expect(bar.hasAttribute('data-tauri-drag-region')).toBe(true);
+    expect(bar.hasAttribute('data-window-titlebar')).toBe(true);
+  });
+
   it('opens in the theme the compose pane sent', async () => {
     await deliver({ dark: true });
     expect(frameTheme()).toBe('dark');

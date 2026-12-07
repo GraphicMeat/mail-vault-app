@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: the Settings, New Message, Original Message and Export windows lose their title bar strip too, like the main window. On macOS the window buttons sit in each window's own header, which also moves the window; on Windows the app draws the title bar in the app's colours.
+
 - Fixed: the list preview of a message whose plain-text part holds raw HTML no longer shows tags and style code; it shows the readable text.
 - Added: a Custom color palette in Settings > Appearance > Colors, on desktop and the phone. Pick a background, text and accent and MailVault works out the rest, or paste hex codes, start from any palette, and set every color by hand under Advanced. It warns when text is hard to read or the accent looks like the vault or server color, and the vault, server and status colors stay as they are.
 - Added: five muted color palettes, Mono, Slate, Stone, Sage and Clay: grey desks with a quiet accent, on desktop and on the phone. Charts and chat bubbles follow each palette's own accent.

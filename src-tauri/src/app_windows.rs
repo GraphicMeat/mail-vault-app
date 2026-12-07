@@ -43,6 +43,29 @@ pub(crate) async fn open_email_window(app: tauri::AppHandle, html: String, title
     Ok(())
 }
 
+/// Pop-out app windows (compose, settings, original, export) follow the main
+/// window's frame (tauri.conf.json): on macOS the traffic lights float over
+/// the page's own header, whose `data-window-titlebar` padding makes room for
+/// them; on Windows WindowCaption draws the title bar. AppKit draws the lights
+/// from `light_y - 9` to `light_y + 5`, so a header row of height H takes
+/// `light_y = H / 2 + 2`. Linux keeps its native frame, like the main window.
+/// The title stays set: it still names the window in the Window menu, Mission
+/// Control and the taskbar.
+fn frameless_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
+    builder: tauri::webview::WebviewWindowBuilder<'a, R, M>,
+    light_y: f64,
+) -> tauri::webview::WebviewWindowBuilder<'a, R, M> {
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, light_y));
+    #[cfg(windows)]
+    let builder = builder.decorations(false);
+    let _ = light_y;
+    builder
+}
+
 // Compose is application UI, not untrusted email HTML. It gets its own
 // webview so native resize and close behaviour remain owned by the platform.
 #[tauri::command]
@@ -82,12 +105,13 @@ pub(crate) async fn open_compose_window(
         w = w.min(avail_w);
         h = h.min(avail_h);
     }
-    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title(native_text(&app, "win_new_message", "New Message"))
         .inner_size(w, h)
         .min_inner_size(MIN_SIZE, MIN_SIZE)
-        .resizable(true)
-        .decorations(true)
+        .resizable(true);
+    // The lights centre on the compose header row (about 56px).
+    frameless_window(builder, 30.0)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(label)
@@ -108,17 +132,20 @@ pub(crate) async fn open_auxiliary_window(app: tauri::AppHandle, kind: String, t
     let url = format!("app.html?{}={}", kind, token);
     // The export window is a workbench: a preview beside its options.
     let workbench = kind == "export";
-    let (title, w, h) = match kind.as_str() {
-        "settings" => (native_text(&app, "win_settings", "Settings"), 1080.0, 760.0),
-        "export" => (native_text(&app, "win_export_message", "Export message"), 1200.0, 820.0),
-        _ => (native_text(&app, "win_original_message", "Original Message"), 700.0, 680.0),
+    // light_y centres the traffic lights on each window's header row: the
+    // Settings sidebar heading (72px), the Export header (20px inset), the
+    // Original top bar (56px).
+    let (title, w, h, light_y) = match kind.as_str() {
+        "settings" => (native_text(&app, "win_settings", "Settings"), 1080.0, 760.0, 38.0),
+        "export" => (native_text(&app, "win_export_message", "Export message"), 1200.0, 820.0, 36.0),
+        _ => (native_text(&app, "win_original_message", "Original Message"), 700.0, 680.0, 30.0),
     };
-    WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title(title)
         .inner_size(w, h)
         .min_inner_size(if workbench { 760.0 } else { 520.0 }, if workbench { 560.0 } else { 420.0 })
-        .resizable(true)
-        .decorations(true)
+        .resizable(true);
+    frameless_window(builder, light_y)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(label)
