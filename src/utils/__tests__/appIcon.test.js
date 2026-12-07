@@ -5,6 +5,12 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 beforeEach(() => { invoke.mockReset(); document.head.innerHTML = ''; delete window.__TAURI__; });
 describe('app icon selection', () => {
+  it.each(['purple', 'teal', 'red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone'])('applies the %s native icon', async icon => {
+    window.__TAURI__ = {};
+    await applyAppIcon(icon);
+    expect(invoke).toHaveBeenCalledWith('set_app_icon', { icon });
+    expect(document.querySelector('link').getAttribute('href')).toBe(APP_ICONS[icon]);
+  });
   it('falls back to purple for unknown saved choices', () => {
     expect(normalizeAppIcon('old')).toBe('purple');
     expect(normalizeAppIcon('teal')).toBe('teal');

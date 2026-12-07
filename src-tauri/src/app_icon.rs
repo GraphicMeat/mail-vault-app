@@ -4,6 +4,13 @@ fn icon_bytes(icon: &str) -> Result<&'static [u8], String> {
     match icon {
         "purple" => Ok(include_bytes!("../icons/alternates/purple.png")),
         "teal" => Ok(include_bytes!("../icons/alternates/teal.png")),
+        "red" => Ok(include_bytes!("../icons/alternates/red.png")),
+        "blue" => Ok(include_bytes!("../icons/alternates/blue.png")),
+        "green" => Ok(include_bytes!("../icons/alternates/green.png")),
+        "sand" => Ok(include_bytes!("../icons/alternates/sand.png")),
+        "clay" => Ok(include_bytes!("../icons/alternates/clay.png")),
+        "sage" => Ok(include_bytes!("../icons/alternates/sage.png")),
+        "stone" => Ok(include_bytes!("../icons/alternates/stone.png")),
         _ => Err("Unknown app icon".into()),
     }
 }
@@ -19,6 +26,13 @@ pub async fn set_app_icon(app: tauri::AppHandle, icon: String) -> Result<(), Str
     if let Some(tray) = app.tray_by_id("mailvault-tray") {
         let bytes: &[u8] = match icon.as_str() {
             "teal" => include_bytes!("../icons/alternates/teal-tray.png"),
+            "red" => include_bytes!("../icons/alternates/red-tray.png"),
+            "blue" => include_bytes!("../icons/alternates/blue-tray.png"),
+            "green" => include_bytes!("../icons/alternates/green-tray.png"),
+            "sand" => include_bytes!("../icons/alternates/sand-tray.png"),
+            "clay" => include_bytes!("../icons/alternates/clay-tray.png"),
+            "sage" => include_bytes!("../icons/alternates/sage-tray.png"),
+            "stone" => include_bytes!("../icons/alternates/stone-tray.png"),
             _ => include_bytes!("../icons/alternates/purple-tray.png"),
         };
         tray.set_icon(Some(
@@ -62,7 +76,11 @@ mod tests {
     #[test]
     fn only_bundled_icons_are_accepted() {
         assert!(icon_bytes("purple").is_ok());
-        assert!(icon_bytes("teal").is_ok());
+        for icon in [
+            "teal", "red", "blue", "green", "sand", "clay", "sage", "stone",
+        ] {
+            assert!(icon_bytes(icon).is_ok());
+        }
         assert!(icon_bytes("../../file").is_err());
     }
 }

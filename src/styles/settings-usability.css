@@ -40,3 +40,5 @@
   .settings-mobile-search-results .settings-nav-heading { padding: 8px; }
   .settings-page-description { display: none; }
 }
+
+.settings-visual-options.app-icon-options { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }

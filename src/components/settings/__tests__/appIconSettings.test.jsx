@@ -5,9 +5,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { AppIconSettings } from '../AppIconSettings';
 import { useSettingsStore, _mergePersistedSettings } from '../../../stores/settingsStore';
 const apply = vi.hoisted(() => vi.fn());
-vi.mock('../../../utils/appIcon', () => ({
-  APP_ICONS: { purple: '/purple.png', teal: '/teal.png' },
-  normalizeAppIcon: value => value === 'teal' ? 'teal' : 'purple',
+vi.mock('../../../utils/appIcon', async importOriginal => ({
+  ...await importOriginal(),
   applyAppIcon: apply,
 }));
 beforeEach(() => { apply.mockReset(); useSettingsStore.setState({ appIcon: 'purple' }); });
@@ -32,4 +31,18 @@ it('restores teal from saved settings and defaults old settings to purple', () =
   expect(_mergePersistedSettings({}, current).appIcon).toBe('purple');
   current.setAppIcon('unknown');
   expect(useSettingsStore.getState().appIcon).toBe('purple');
+});
+
+it.each(['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone'])('persists and restores the %s icon', icon => {
+  const current = useSettingsStore.getState();
+  current.setAppIcon(icon);
+  expect(useSettingsStore.getState().appIcon).toBe(icon);
+  expect(_mergePersistedSettings({ appIcon: icon }, current).appIcon).toBe(icon);
+});
+
+it('offers every available color', () => {
+  render(<AppIconSettings />);
+  for (const name of ['Purple', 'Teal', 'Red', 'Blue', 'Green', 'Sand', 'Clay', 'Sage', 'Stone']) {
+    expect(screen.getByRole('button', { name })).toBeTruthy();
+  }
 });

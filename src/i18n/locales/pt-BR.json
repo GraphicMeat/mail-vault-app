@@ -1,4 +1,11 @@
 {
+  "settings.icons.red": "Vermelho",
+  "settings.icons.blue": "Azul",
+  "settings.icons.green": "Verde",
+  "settings.icons.sand": "Areia",
+  "settings.icons.clay": "Argila",
+  "settings.icons.sage": "Sálvia",
+  "settings.icons.stone": "Pedra",
   "account.accountAddedSuccessfully": "Conta adicionada!",
   "account.allEnteredDetailsWillLost": "Todos os dados inseridos serão perdidos.",
   "account.aolMail": "AOL Mail",

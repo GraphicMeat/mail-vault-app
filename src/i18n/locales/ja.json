@@ -1,4 +1,11 @@
 {
+  "settings.icons.red": "レッド",
+  "settings.icons.blue": "ブルー",
+  "settings.icons.green": "グリーン",
+  "settings.icons.sand": "サンド",
+  "settings.icons.clay": "クレイ",
+  "settings.icons.sage": "セージ",
+  "settings.icons.stone": "ストーン",
   "account.accountAddedSuccessfully": "アカウントを追加しました",
   "account.allEnteredDetailsWillLost": "入力した内容はすべて失われます。",
   "account.aolMail": "AOL Mail",

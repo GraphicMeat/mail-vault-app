@@ -1,4 +1,11 @@
 {
+  "settings.icons.red": "레드",
+  "settings.icons.blue": "블루",
+  "settings.icons.green": "그린",
+  "settings.icons.sand": "샌드",
+  "settings.icons.clay": "클레이",
+  "settings.icons.sage": "세이지",
+  "settings.icons.stone": "스톤",
   "account.accountAddedSuccessfully": "계정이 추가되었습니다",
   "account.allEnteredDetailsWillLost": "입력한 내용이 모두 사라집니다.",
   "account.aolMail": "AOL Mail",

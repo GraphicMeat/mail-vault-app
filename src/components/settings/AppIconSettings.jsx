@@ -23,7 +23,7 @@ export function AppIconSettings() {
   return <SettingRow label={t('settings.icons.title')} description={t('settings.icons.hint')}
     preview={<figure aria-label={t('settings.icons.title')}><img src={APP_ICONS[selected]} width="80" height="80" alt="" /><figcaption>{t(`settings.icons.${selected}`)}</figcaption></figure>}>
     <div>
-      <div role="group" aria-label={t('settings.icons.title')} className="settings-visual-options">
+      <div role="group" aria-label={t('settings.icons.title')} className="settings-visual-options app-icon-options">
         {Object.entries(APP_ICONS).map(([value, src]) => <button type="button" key={value}
           disabled={pending} aria-label={t(`settings.icons.${value}`)} aria-pressed={selected === value}
           onClick={() => choose(value)}>

@@ -87,3 +87,10 @@ for name, image in [('purple', master), ('teal', teal)]:
     image.crop(image.getchannel('A').getbbox()).resize((64, 64), resample).save(alternates / f'{name}-tray.png')
 
 teal.resize((256, 256), resample).save(ROOT / 'src/assets/mailvault-icon-teal.png')
+
+# Additional enamel colors share the same native and preview sizes.
+for name in ['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
+    image = Image.open(ROOT / f'src/assets/icon-masters/{name}.png').convert('RGBA')
+    image.resize((512, 512), resample).save(alternates / f'{name}.png')
+    image.crop(image.getchannel('A').getbbox()).resize((64, 64), resample).save(alternates / f'{name}-tray.png')
+    image.resize((256, 256), resample).save(ROOT / f'src/assets/mailvault-icon-{name}.png')

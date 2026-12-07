@@ -17,3 +17,5 @@ python3 scripts/generate-icons.py
 The generator preserves `dmg-background.png`, which is installer artwork rather than an app icon.
 
 `alternates/` contains Purple and original Teal runtime icons. Both master artworks are retained in `src/assets/`.
+
+Additional color masters live in `src/assets/icon-masters/`: Red, Blue, Green, Sand, Clay, Sage, and Stone. The generator produces native, tray, and picker images for all nine colors.

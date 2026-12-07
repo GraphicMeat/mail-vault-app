@@ -1,4 +1,11 @@
 {
+  "settings.icons.red": "红色",
+  "settings.icons.blue": "蓝色",
+  "settings.icons.green": "绿色",
+  "settings.icons.sand": "沙色",
+  "settings.icons.clay": "陶土色",
+  "settings.icons.sage": "鼠尾草绿",
+  "settings.icons.stone": "石灰色",
   "account.accountAddedSuccessfully": "账户已添加",
   "account.allEnteredDetailsWillLost": "已输入的内容将全部丢失。",
   "account.aolMail": "AOL Mail",

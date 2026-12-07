@@ -1,4 +1,11 @@
 {
+  "settings.icons.red": "Red",
+  "settings.icons.blue": "Blue",
+  "settings.icons.green": "Green",
+  "settings.icons.sand": "Sand",
+  "settings.icons.clay": "Clay",
+  "settings.icons.sage": "Sage",
+  "settings.icons.stone": "Stone",
   "settings.icons.title": "App icon",
   "settings.icons.purple": "Purple",
   "settings.icons.teal": "Teal",
