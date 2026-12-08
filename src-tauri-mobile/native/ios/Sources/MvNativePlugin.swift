@@ -509,11 +509,37 @@ extension MvNativePlugin {
         invoke.resolve()
         return
       }
-      app.setAlternateIconName(name) { error in
-        if let error = error {
-          invoke.reject(error.localizedDescription, code: "INTERNAL")
-        } else {
+      self.switchAppIcon(app, to: name, invoke: invoke, retries: 1)
+    }
+  }
+
+  /// iOS can call the completion with an error (seen: after its notice is dismissed) while the
+  /// switch went through, so the icon in place decides; a switch that really failed is tried
+  /// once more before it rejects.
+  private func switchAppIcon(_ app: UIApplication, to name: String?, invoke: Invoke, retries: Int) {
+    app.setAlternateIconName(name) { error in
+      DispatchQueue.main.async {
+        guard let error = error else {
           invoke.resolve()
+          return
+        }
+        if app.alternateIconName == name {
+          invoke.resolve()
+          return
+        }
+        let ns = error as NSError
+        NSLog("[mv-native] setAppIcon %@ failed: %@ %ld %@", name ?? "primary", ns.domain, ns.code, ns.localizedDescription)
+        if retries > 0 {
+          // The name can settle late: look again before a second switch (and a second notice).
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if app.alternateIconName == name {
+              invoke.resolve()
+            } else {
+              self.switchAppIcon(app, to: name, invoke: invoke, retries: retries - 1)
+            }
+          }
+        } else {
+          invoke.reject(error.localizedDescription, code: "INTERNAL")
         }
       }
     }
@@ -550,3 +576,4 @@ extension MvNativePlugin {
 func initPlugin() -> Plugin {
   return MvNativePlugin()
 }
+
