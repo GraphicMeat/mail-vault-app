@@ -15,7 +15,8 @@ import {
 import { applyQuickActionPreset } from '../utils/quickActionPresets';
 import { clampComposeSize } from '../utils/composeSize';
 import { ownAddresses } from '../utils/ownAddresses';
-import { resolveGroupName } from '../services/accountGroups';
+import { resolveGroupName, normalizeGroupColors, normalizeGroupStyle, isGroupColor } from '../services/accountGroups';
+import { groupColorKey } from '../utils/accountAvatar';
 import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
 
@@ -183,6 +184,8 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   ...current,
   ...(persisted || {}),
   collapsedAccountGroups: normalizeCollapsedGroups(persisted?.collapsedAccountGroups),
+  accountGroupColors: normalizeGroupColors(persisted?.accountGroupColors),
+  sidebarGroupStyle: normalizeGroupStyle(persisted?.sidebarGroupStyle ?? current.sidebarGroupStyle),
   appIcon: normalizeAppIcon(persisted?.appIcon),
   notificationSettings: {
     ...current.notificationSettings,
@@ -490,6 +493,8 @@ export const useSettingsStore = create(
       lastComposeIdentity: null, // { accountId, address } — identity of the last sent message; a new compose keeps the address when it is reading that same account
       accountGroups: {},
       collapsedAccountGroups: {},
+      accountGroupColors: {}, // { [lowercased group name]: '#rrggbb' } — sidebar group colour
+      sidebarGroupStyle: 'tinted', // 'tinted' | 'bubble' | 'trailing' — sidebar group row look
       accountColors: {}, // { [accountId]: string (hex color) } — user overrides for avatar color
       
       // Default settings
@@ -1181,6 +1186,19 @@ export const useSettingsStore = create(
         return { collapsedAccountGroups: normalizeCollapsedGroups(collapsedAccountGroups) };
       }),
 
+      setAccountGroupColor: (name, color) => set(state => {
+        const key = groupColorKey(name);
+        if (!key || key.length > 40 || !isGroupColor(color)) return {};
+        return { accountGroupColors: { ...state.accountGroupColors, [key]: color.toLowerCase() } };
+      }),
+      clearAccountGroupColor: (name) => set(state => {
+        const key = groupColorKey(name);
+        if (!Object.hasOwn(state.accountGroupColors || {}, key)) return {};
+        const { [key]: _, ...rest } = state.accountGroupColors;
+        return { accountGroupColors: rest };
+      }),
+      setSidebarGroupStyle: (style) => set({ sidebarGroupStyle: normalizeGroupStyle(style) }),
+
       // Account color management
       setAccountColor: (accountId, color) => {
         set(state => ({
@@ -1686,6 +1704,8 @@ export const useSettingsStore = create(
           lastComposeIdentity: null,
           accountGroups: {},
           collapsedAccountGroups: {},
+          accountGroupColors: {},
+          sidebarGroupStyle: 'tinted',
           accountColors: {},
           defaultSignatureEnabled: true,
           undoSendEnabled: false,

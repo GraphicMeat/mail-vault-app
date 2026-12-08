@@ -15,6 +15,7 @@ import { groupAccounts, moveGroup, placeGroup, reorderWithinGroup } from '../../
 import { Button } from '../../ui/Button';
 import { SettingsTabs } from '../../ui/SettingsTabs';
 import { ReorderListView } from './ReorderListView';
+import { ColorSwatches } from './ColorSwatches';
 import { useT, useViewEnv } from './viewContext';
 import '../../../styles/account-settings-navigation.css';
 
@@ -700,35 +701,7 @@ export function AccountAdvancedView({ colors, color, onColor, onResetColor, down
           <p className="text-sm text-mail-text-muted mb-2">
             {copy.colorHint ?? t('settings.accounts.colorUsedAccountAvatarSidebar')}
           </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            {colors.map(option => {
-              const isSelected = color === option;
-              return (
-                <button
-                  key={option}
-                  onClick={() => onColor(option)}
-                  className={`w-7 h-7 rounded-full transition-all ${
-                    isSelected ? 'ring-2 ring-offset-2 ring-offset-mail-bg' : 'hover:scale-110'
-                  }`}
-                  style={{
-                    backgroundColor: option,
-                    '--tw-ring-color': option
-                  }}
-                  title={option}
-                  aria-label={`${t('settings.accounts.avatarColor')}: ${option}`} aria-pressed={isSelected}
-                />
-              );
-            })}
-            {onResetColor && (
-              <button
-                onClick={onResetColor}
-                className="text-xs text-mail-text-muted hover:text-mail-text transition-colors ml-1"
-                title={t('common.resetToDefault')}
-              >
-                {t('common.reset')}
-              </button>
-            )}
-          </div>
+          <ColorSwatches label={t('settings.accounts.avatarColor')} colors={colors} color={color} onColor={onColor} onReset={onResetColor} />
         </div>
       </div>
       {/* Download mode override (the default lives in Settings > Storage) */}

@@ -11,6 +11,7 @@ import { listRowGround } from '../../../utils/listRowGround';
 import { folderIconColor } from '../../../utils/folderIconColor';
 import { AFTER_DELETE_SAMPLE, CONVERSATION_CONTACT, sampleConversation } from '../../../data/previewSamples.js';
 import { useViewEnv, useT } from './viewContext';
+import { GroupMark } from './GroupMark';
 import '../../../styles/sidebar-layout-previews.css';
 import '../../../styles/sidebar-navigation.css';
 
@@ -131,6 +132,24 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
         {value !== 'hidden' && <span className="sidebar-backup-status" data-location={value} data-health={index ? 'warning' : 'success'}>
           {index ? <AlertCircle size={12} /> : <CheckCircle2 size={12} />}
         </span>}
+      </div>)}
+    </div>;
+  } else if (setting === 'sidebarGroupStyle') {
+    // All Inboxes, a group in the chosen look, two of its accounts: the arrow or badge in line
+    // with the All Inboxes icon and the avatars.
+    const fold = <span className="sidebar-group-toggle"><ChevronDown size={14} /></span>;
+    content = <div className="sidebar-group-preview" data-sidebar-density={sidebarDensity} aria-hidden="true">
+      <div className="sidebar-account-row sidebar-unified-row"><span className="sidebar-unified-icon"><Inbox size={17} /></span><span className="sidebar-account-name">{t('sidebar.allInboxes')}</span></div>
+      <div className="sidebar-account-row sidebar-group-row" data-group-style={value}>
+        {value !== 'trailing' && fold}
+        <span className="sidebar-group-open"><GroupMark style={value} color="#14b8a6" /><span className="sidebar-group-label">{t('workspace.groupRowsSample')}</span></span>
+        {value === 'trailing' && fold}
+      </div>
+      {accounts.slice(0, 2).map(account => <div key={account.id} className="sidebar-account-row">
+        <span className="sidebar-account-open">
+          <span className="sidebar-account-avatar" style={{ backgroundColor: accountColor?.(account) }}>{account.name[0]}</span>
+          <span className="sidebar-account-label"><span className="sidebar-account-name">{account.email}</span></span>
+        </span>
       </div>)}
     </div>;
   } else if (setting === 'sidebarStyle') {

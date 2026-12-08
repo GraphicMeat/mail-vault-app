@@ -39,3 +39,22 @@ export function groupUnread(accounts, group, { unreadPerAccount = {}, ...scope }
   return accountsInScope(accounts, { ...scope, group })
     .reduce((sum, account) => sum + (unreadPerAccount?.[account.id] || 0), 0);
 }
+
+// Sidebar group row: 'tinted' (fold arrow, then the inbox glyph in the group colour), 'bubble'
+// (fold arrow, then a badge in the group colour) or 'trailing' (badge first, fold arrow last).
+export const GROUP_STYLES = ['tinted', 'bubble', 'trailing'];
+export const normalizeGroupStyle = style => GROUP_STYLES.includes(style) ? style : 'tinted';
+
+const HEX = /^#[0-9a-f]{6}$/i;
+export const isGroupColor = color => typeof color === 'string' && HEX.test(color);
+
+/** `{ [lowercased group name]: '#rrggbb' }`, anything else dropped; at most 100 groups. */
+export function normalizeGroupColors(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [name, color] of Object.entries(raw)) {
+    const key = normalizeGroupName(name)?.toLocaleLowerCase();
+    if (key && name.trim().length <= 40 && isGroupColor(color)) out[key] = color.toLowerCase();
+  }
+  return Object.fromEntries(Object.entries(out).slice(-100));
+}

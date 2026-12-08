@@ -35,7 +35,7 @@
 .sidebar-account-indicators:empty { display: none; }
 .sidebar-account-selected .sidebar-unread-count { background: transparent; color: inherit; }
 .sidebar-unified-row { gap: 10px; padding: 7px 8px; font-size: 13px; font-weight: 500; }
-.sidebar-unified-icon { display: flex; justify-content: center; width: 26px; flex-shrink: 0; }
+.sidebar-unified-icon { display: flex; justify-content: center; width: var(--sidebar-avatar-size, 26px); flex-shrink: 0; }
 .sidebar-source-filter { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: stretch; gap: 2px; margin: 0 0 10px; padding: 3px; border-radius: 8px; background: var(--mail-bg); }
 .sidebar-source-filter button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 32px; padding: 5px 3px; border-radius: 6px; color: var(--mail-text-muted); font-size: 12px; font-weight: 500; line-height: 1.35; }
 .sidebar-source-filter button svg { flex-shrink: 0; }
@@ -144,7 +144,7 @@
 [data-sidebar-density="compact"] .sidebar-account-address { display: none; }
 [data-sidebar-density="compact"] .sidebar-unified-row,
 [data-sidebar-density="compact"] .sidebar-insights-row { gap: 8px; padding: 4px 8px; }
-[data-sidebar-density="compact"] .sidebar-unified-icon { width: 22px; }
+[data-sidebar-density="compact"] .sidebar-unified-icon { width: var(--sidebar-avatar-size, 22px); }
 [data-sidebar-density="compact"] .sidebar-account-switcher { min-height: 34px; padding: 5px 8px; gap: 8px; }
 [data-sidebar-density="compact"] .sidebar-connection-notice { margin-left: 38px; }
 [data-sidebar-density="compact"] .sidebar-switcher-section .sidebar-connection-notice { margin-left: 8px; }
@@ -187,12 +187,20 @@
 
 .sidebar-group-label { color: var(--mail-text-muted); font-size: 11px; padding-left: 8px; margin: 8px 0 2px; }
 [data-sidebar-density="compact"] .sidebar-group-label { margin-top: 4px; }
-.sidebar-group-toggle { display: grid; place-items: center; flex: none; align-self: stretch; width: 34px; margin-inline-start: 8px; color: var(--mail-text-muted); cursor: pointer; }
+.sidebar-group-row { --sidebar-group-gap: 10px; }
+[data-sidebar-density="compact"] .sidebar-group-row { --sidebar-group-gap: 8px; }
+/* The fold arrow takes the avatar column, centred under the All Inboxes icon and the avatars;
+   'trailing' gives that column to the group badge and ends the row with the arrow. */
+.sidebar-group-toggle { display: grid; place-items: center; flex: none; align-self: stretch; width: var(--sidebar-avatar-size); margin-inline-start: 8px; color: var(--mail-text-muted); cursor: pointer; }
 .sidebar-group-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.sidebar-group-open { display: flex; align-items: center; gap: 10px; flex: 1; align-self: stretch; min-width: 0; padding: 7px 8px 7px 0; color: inherit; text-align: left; }
+.sidebar-group-open { display: flex; align-items: center; gap: var(--sidebar-group-gap); flex: 1; align-self: stretch; min-width: 0; padding: 7px 8px 7px var(--sidebar-group-gap); color: inherit; text-align: left; }
+.sidebar-group-row[data-group-style="trailing"] .sidebar-group-open { padding-inline-start: 8px; }
+.sidebar-group-row[data-group-style="trailing"] .sidebar-group-toggle { width: 28px; margin-inline: 0 4px; }
+.sidebar-group-icon { flex: none; }
+.sidebar-group-avatar { display: flex; align-items: center; justify-content: center; flex: none; width: var(--sidebar-avatar-size); height: var(--sidebar-avatar-size); border-radius: 50%; color: white; }
 .sidebar-group-open .sidebar-group-label { flex: 1; min-width: 0; margin: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: inherit; }
-.sidebar-collapsed-group[aria-current="true"] { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
-.sidebar-collapsed-group { position: relative; display: grid; place-items: center; flex: none; width: 36px; min-height: 32px; margin: 2px auto; border-radius: 8px; color: var(--mail-text-muted); font-size: 11px; font-weight: 700; }
+.sidebar-collapsed-group { position: relative; display: grid; place-items: center; flex: none; width: 28px; min-height: 28px; margin: 4px auto; border-radius: 8px; color: white; font-size: 11px; font-weight: 700; }
+.sidebar-collapsed-group[aria-current="true"] { box-shadow: 0 0 0 2px var(--mail-surface), 0 0 0 4px var(--mail-accent); }
 .sidebar-collapsed-group-count { position: absolute; inset-block-start: -3px; inset-inline-end: -5px; padding: 1px 3px; border-radius: 8px; background: var(--mail-accent-tint); color: var(--mail-accent-text); font-size: 9px; }
 .sidebar-collapsed-divider { width: 24px; height: 1px; background: var(--mail-border); margin: 4px auto; flex: none; }
 

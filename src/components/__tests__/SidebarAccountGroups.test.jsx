@@ -10,6 +10,7 @@ import { openFolder } from '../../services/workflows/loadSubtree';
 import { getUnifiedFolder, putUnifiedFolder } from '../../services/workflows/unifiedFolderCache';
 import { readFileSync } from 'node:fs';
 import { t } from '../../i18n';
+import { hashColor } from '../../utils/accountAvatar';
 import '../../services/workflows/bindStoreActions';
 
 vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
@@ -27,7 +28,7 @@ beforeEach(() => {
   useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list',
     sidebarBackupStatusLocation: 'avatar', accountGroups: { a: 'Personal', b: 'Work', c: 'Work' },
     accountOrder: [], hiddenAccounts: {}, accountColors: {}, displayNames: {}, unreadPerAccount: {}, collapsedAccountGroups: {},
-    expandedFolders: {}, transferHoverEnabled: false, billingProfile: null });
+    accountGroupColors: {}, sidebarGroupStyle: 'tinted', expandedFolders: {}, transferHoverEnabled: false, billingProfile: null });
   useMailStore.setState({ accounts, activeAccountId: 'a', activeMailbox: 'INBOX', unifiedInbox: false, unifiedGroup: null,
     mailboxes: [], emails: [], localEmails: [], connectionStatus: 'connected', connectionError: null,
     connectionErrorType: null, suspectEmptyServerData: null, loading: false, loadingMore: false,
@@ -256,5 +257,52 @@ describe('sidebar account groups', () => {
     const divider = document.querySelector('.sidebar-collapsed-divider');
     expect(divider).toBeTruthy();
     expect(divider.title).not.toBe('Work');
+  });
+  const rgb = hex => `rgb(${hex.slice(1).match(/../g).map(part => parseInt(part, 16)).join(', ')})`;
+  const rowOf = name => within(screen.getByRole('group', { name })).getByRole('button', { name: `${name} inbox` }).closest('.sidebar-account-row');
+  it('tinted (default): fold first, then the inbox glyph in the group colour', () => {
+    useSettingsStore.setState({ accountGroupColors: { work: '#14b8a6' } });
+    render(<Sidebar />);
+    const row = rowOf('Work');
+    expect(row.dataset.groupStyle).toBe('tinted');
+    expect(row.firstElementChild.classList.contains('sidebar-group-toggle')).toBe(true);
+    const glyph = row.querySelector('.sidebar-group-open .sidebar-group-icon');
+    expect(glyph.style.color).toBe(rgb('#14b8a6'));
+    expect(row.querySelector('.sidebar-group-avatar')).toBeNull();
+    expect(rowOf('Personal').querySelector('.sidebar-group-icon').style.color).toBe(rgb(hashColor('personal')));
+  });
+  it('bubble: fold first, then a bubble in the group colour', () => {
+    useSettingsStore.setState({ sidebarGroupStyle: 'bubble', accountGroupColors: { work: '#14b8a6' } });
+    render(<Sidebar />);
+    const row = rowOf('Work');
+    expect(row.firstElementChild.classList.contains('sidebar-group-toggle')).toBe(true);
+    expect(row.querySelector('.sidebar-group-open .sidebar-group-avatar').style.backgroundColor).toBe(rgb('#14b8a6'));
+  });
+  it('trailing: bubble leads the row, fold at its end after the folded count', () => {
+    useSettingsStore.setState({ sidebarGroupStyle: 'trailing', unreadPerAccount: { b: 3, c: 4 } });
+    render(<Sidebar />);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Work' })).getByRole('button', { name: 'Collapse Work' }));
+    const row = rowOf('Work');
+    expect(row.dataset.groupStyle).toBe('trailing');
+    expect(row.firstElementChild.classList.contains('sidebar-group-open')).toBe(true);
+    expect(row.lastElementChild.classList.contains('sidebar-group-toggle')).toBe(true);
+    expect(row.querySelector('.sidebar-group-open').firstElementChild.classList.contains('sidebar-group-avatar')).toBe(true);
+    expect(row.querySelector('.sidebar-group-open .sidebar-unread-count')?.textContent).toBe('7');
+  });
+  it('colours a group named toString with its hashed colour', () => {
+    useSettingsStore.setState({ accountGroups: { a: 'toString', b: 'Work', c: 'Work' } });
+    render(<Sidebar />);
+    expect(rowOf('toString').querySelector('.sidebar-group-icon').style.color).toBe(rgb(hashColor('tostring')));
+  });
+  it('the rail chip wears the group colour', () => {
+    useSettingsStore.setState({ sidebarCollapsed: true, accountGroupColors: { work: '#14b8a6' } });
+    render(<Sidebar />);
+    const rail = document.querySelector('.sidebar-collapsed-accounts');
+    expect(within(rail).getByRole('button', { name: 'Work inbox' }).style.backgroundColor).toBe(rgb('#14b8a6'));
+  });
+  it('lines the fold column up with the All Inboxes icon and avatars in both densities', () => {
+    const css = readFileSync('src/styles/sidebar-navigation.css', 'utf8');
+    expect(css).toMatch(/\.sidebar-group-toggle\s*\{[^}]*width:\s*var\(--sidebar-avatar-size\)/);
+    expect(css).toMatch(/\.sidebar-unified-icon\s*\{[^}]*width:\s*var\(--sidebar-avatar-size[,)]/);
   });
 });

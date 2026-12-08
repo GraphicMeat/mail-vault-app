@@ -143,3 +143,18 @@ it('privacy mode masks chip, cloud, and suggestions', () => {
   fireEvent.change(input(), { target: { value: 'Wo' } });
   expect(screen.queryAllByRole('option')).toHaveLength(0);
 });
+it('picks a colour for the current group and resets it', () => {
+  useSettingsStore.setState({ accountGroupColors: {} });
+  render(<AccountGroupField accountId="b" />);
+  const colours = screen.getByRole('group', { name: 'Group color' });
+  fireEvent.click(within(colours).getByRole('button', { name: 'Group color: #14b8a6' }));
+  expect(useSettingsStore.getState().accountGroupColors).toEqual({ work: '#14b8a6' });
+  expect(within(colours).getByRole('button', { name: 'Group color: #14b8a6' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(colours).getByRole('button', { name: 'Reset' }));
+  expect(useSettingsStore.getState().accountGroupColors).toEqual({});
+});
+it('offers no group colour while the account has no group', () => {
+  useSettingsStore.setState({ accountGroups: { b: 'Work' } });
+  render(<AccountGroupField accountId="a" />);
+  expect(screen.queryByRole('group', { name: 'Group color' })).toBeNull();
+});

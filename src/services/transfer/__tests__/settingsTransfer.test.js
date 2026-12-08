@@ -68,6 +68,13 @@ describe('collectSettings', () => {
   });
 });
 
+it('carries the colours of the exported accounts\' groups only', async () => {
+  h.settings.accountGroupColors = { personal: '#14b8a6', work: '#8b5cf6', gone: '#84cc16' };
+  expect(collectSettings(['A']).accountSettings.accountGroupColors).toEqual({ personal: '#14b8a6' });
+  h.settings.accountGroupColors = { work: '#8b5cf6' };
+  await applySettings({ accountSettings: { accountGroupColors: { personal: '#14b8a6', work: '#ec4899', bad: 'url(x)' } } }, {});
+  expect(h.settings.accountGroupColors).toEqual({ personal: '#14b8a6', work: '#ec4899' });
+});
 it('exports groups only for selected accounts', () => {
   expect(collectSettings(['A']).accountSettings.accountGroups).toEqual({ A: 'Personal' });
 });

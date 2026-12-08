@@ -37,3 +37,12 @@ export function getAccountInitial(account, displayName) {
 export function getAccountColor(accountColors, account) {
   return accountColors[account.id] || hashColor(account.email || account.id);
 }
+
+// A group's colour: the user's pick, keyed by the lowercased name (names match
+// case-insensitively), else one hashed from that name. Own keys only: a group
+// named `toString` must not read Object.prototype.
+export const groupColorKey = name => String(name ?? '').toLocaleLowerCase();
+export function getGroupColor(groupColors, name) {
+  const key = groupColorKey(name);
+  return (groupColors && Object.hasOwn(groupColors, key) && groupColors[key]) || hashColor(key);
+}

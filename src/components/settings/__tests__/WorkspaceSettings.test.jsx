@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { WorkspaceSettings } from '../WorkspaceSettings';
 import { useSettingsStore } from '../../../stores/settingsStore';
 
@@ -31,5 +31,15 @@ describe('workspace choices', () => {
     expect(screen.getAllByText(/Chat uses its own conversation layout/).length).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Email' }));
     expect(below.disabled).toBe(false);
+  });
+
+  it('picks the account group row style, tinted icon by default, with a sample row', () => {
+    useSettingsStore.setState({ sidebarGroupStyle: 'tinted' });
+    render(<WorkspaceSettings windowIsNarrow={false} />);
+    const group = screen.getByRole('group', { name: 'Account group rows' });
+    expect(within(group).getByRole('button', { name: 'Colored icon' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(group).getByRole('button', { name: 'Arrow at end' }));
+    expect(useSettingsStore.getState().sidebarGroupStyle).toBe('trailing');
+    expect(document.querySelector('.sidebar-group-preview [data-group-style="trailing"]')).toBeTruthy();
   });
 });

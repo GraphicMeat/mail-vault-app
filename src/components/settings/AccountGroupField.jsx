@@ -7,6 +7,8 @@ import { usePrivacyActive, usePrivateAttr, usePrivateInputClass } from '../../ho
 import { groupNames, matchGroups } from '../../services/accountGroups';
 import { TypeaheadChips } from '../ui/TypeaheadChips';
 import { GroupCloud } from './GroupCloud';
+import { ColorSwatches } from './views/ColorSwatches';
+import { AVATAR_COLORS, getGroupColor, groupColorKey } from '../../utils/accountAvatar';
 
 export function AccountGroupField({ accountId }) {
   const t = useT();
@@ -16,6 +18,9 @@ export function AccountGroupField({ accountId }) {
   const accountGroups = useSettingsStore(state => state.accountGroups);
   const accounts = useMailStore(state => state.accounts);
   const setAccountGroup = useSettingsStore(state => state.setAccountGroup);
+  const groupColors = useSettingsStore(state => state.accountGroupColors);
+  const setGroupColor = useSettingsStore(state => state.setAccountGroupColor);
+  const clearGroupColor = useSettingsStore(state => state.clearAccountGroupColor);
   const [draft, setDraft] = useState('');
   useEffect(() => setDraft(''), [accountId]);
   const current = accountGroups[accountId];
@@ -45,5 +50,12 @@ export function AccountGroupField({ accountId }) {
       inputClassName={`${privateInput} w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg text-mail-text placeholder-mail-text-muted focus:border-mail-accent transition-all`} />
     <GroupCloud groups={groups.map(group => ({ ...group, label: privateAttr(group.name, 'name') }))}
       current={current} onPick={assign} onClear={clear} />
+    {current && <div className="mt-4">
+      <span className="block text-sm font-medium text-mail-text mb-1">{t('settings.accounts.groupColor')}</span>
+      <p className="text-sm text-mail-text-muted mb-2">{t('settings.accounts.groupColorHint')}</p>
+      <ColorSwatches label={t('settings.accounts.groupColor')} colors={AVATAR_COLORS} color={getGroupColor(groupColors, current)}
+        onColor={color => setGroupColor(current, color)}
+        onReset={Object.hasOwn(groupColors || {}, groupColorKey(current)) ? () => clearGroupColor(current) : undefined} />
+    </div>}
   </div>;
 }

@@ -34,6 +34,9 @@ const GROUPS = [
   { key: 'listPreviewLines', titleKey: 'listPreview.title', chatDisables: true },
   { key: 'folderIconStyle', titleKey: 'workspace.folderIcons',
     options: [['colorful', 'folderIconsColorful', 'folderIconsColorfulHint'], ['theme', 'folderIconsTheme', 'folderIconsThemeHint']] },
+  // An account group's row: its colour as a tinted glyph or a badge, the fold arrow first or last.
+  { key: 'sidebarGroupStyle', titleKey: 'workspace.groupRows',
+    options: [['tinted', 'groupRowsTinted', 'groupRowsTintedHint'], ['bubble', 'groupRowsBubble', 'groupRowsBubbleHint'], ['trailing', 'groupRowsTrailing', 'groupRowsTrailingHint']] },
   { key: 'sidebarBackupStatusLocation', titleKey: 'workspace.backupStatusLocation',
     options: [['avatar', 'backupStatusAvatar', 'backupStatusAvatarHint'], ['row', 'backupStatusRow', 'backupStatusRowHint'], ['hidden', 'backupStatusHidden', 'backupStatusHiddenHint']] },
   { key: 'sidebarStyle', titleKey: 'workspace.navigation',
@@ -150,7 +153,7 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
               : disabled ? undefined : <StableHint hints={options.map(option => hintOf(key, option))}
                 current={hintOf(key, options.find(([value]) => value === values[key]) || options[0])} />
           } preview={key === 'listDensity' && shown.has('listPreviewLines') ? undefined : previewOf(key, values[key], t(titleKey), disabled)}>
-            <div role="group" className="settings-segments">
+            <div role="group" className="settings-segments" aria-label={t(titleKey)}>
               {options.map(([value, label, , Icon]) => (
                 <button type="button" key={value} aria-pressed={values[key] === value} disabled={disabled}
                   onClick={() => onChange(key, value)}>

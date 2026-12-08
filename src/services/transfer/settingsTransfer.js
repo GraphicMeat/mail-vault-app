@@ -4,7 +4,8 @@ import { useSettingsStore, hasPremiumAccess, FETCH_MODES } from '../../stores/se
 import { useThemeStore } from '../../stores/themeStore';
 import { flushSafeStorage } from '../../stores/safeStorage';
 import { quickActionOverridesAsDiffs } from '../../utils/quickActions';
-import { resolveGroupName } from '../accountGroups';
+import { normalizeGroupColors, resolveGroupName } from '../accountGroups';
+import { groupColorKey } from '../../utils/accountAvatar';
 import { legacySidebarLayout, normalizeSidebarParts } from '../../utils/sidebarLayouts';
 
 // Deliberately NOT transferred:
@@ -25,7 +26,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',
   'emailRowHighlight', 'dateFormat', 'customDateFormat', 'timeFormat', 'language',
   'signatureDisplay', 'actionButtonDisplay', 'emailViewerTheme', 'appFont', 'textScale', 'showMenuBar', 'sidebarStyle',
-  'sidebarAccounts', 'sidebarFolders', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'searchHistoryLimit',
+  'sidebarAccounts', 'sidebarFolders', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarGroupStyle', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'searchHistoryLimit',
   'emailTemplates', 'quickActions', 'keyboardShortcuts', 'keyboardShortcutsEnabled',
   'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',
@@ -47,6 +48,11 @@ export function collectSettings(accountIds) {
   const s = useSettingsStore.getState();
   const accountSettings = Object.fromEntries(PER_ACCOUNT_MAPS.map(key => [key, pickIds(s[key], accountIds)]));
   accountSettings.notificationSettings = { accounts: pickIds(s.notificationSettings?.accounts, accountIds) };
+  // Group colours are keyed by name: only those of the exported accounts' groups go along.
+  const exportedGroups = new Set(accountIds.map(id => s.accountGroups?.[id]).filter(name => typeof name === 'string')
+    .map(groupColorKey));
+  accountSettings.accountGroupColors = Object.fromEntries(Object.entries(normalizeGroupColors(s.accountGroupColors))
+    .filter(([key]) => exportedGroups.has(key)));
 
   const appSettings = Object.fromEntries(
     GLOBAL_SETTINGS_ALLOWLIST.filter(key => s[key] !== undefined).map(key => [key, s[key]]));
@@ -95,6 +101,7 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
       groupNames.push(name);
     } else delete patch.accountGroups[id];
   }
+  patch.accountGroupColors = { ...normalizeGroupColors(s.accountGroupColors), ...normalizeGroupColors(acct.accountGroupColors) };
   let notificationSettings = {
     ...s.notificationSettings,
     accounts: { ...s.notificationSettings?.accounts, ...remap(acct.notificationSettings?.accounts) },

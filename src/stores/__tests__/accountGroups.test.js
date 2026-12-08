@@ -7,6 +7,7 @@ vi.mock('../safeStorage', () => ({ safeStorage: {
   removeItem: key => storage.delete(key),
 } }));
 const { useSettingsStore, _mergePersistedSettings } = await import('../settingsStore');
+const { getGroupColor, hashColor } = await import('../../utils/accountAvatar');
 
 beforeEach(() => useSettingsStore.getState().resetSettings());
 
@@ -77,5 +78,41 @@ describe('account group settings', () => {
       useSettingsStore.getState().toggleAccountGroupCollapsed(name);
       expect(useSettingsStore.getState().collapsedAccountGroups).toEqual({});
     }
+  });
+  it('keeps one colour per group, case-insensitive, and clears it', () => {
+    const store = useSettingsStore.getState();
+    store.setAccountGroupColor('Work', '#14b8a6');
+    expect(useSettingsStore.getState().accountGroupColors).toEqual({ work: '#14b8a6' });
+    expect(getGroupColor(useSettingsStore.getState().accountGroupColors, 'WORK')).toBe('#14b8a6');
+    store.clearAccountGroupColor('work');
+    expect(useSettingsStore.getState().accountGroupColors).toEqual({});
+    expect(getGroupColor({}, 'Work')).toBe(hashColor('work'));
+  });
+  it('a group named toString gets its hashed colour, not a prototype function', () => {
+    expect(getGroupColor({}, 'toString')).toBe(hashColor('tostring'));
+    expect(getGroupColor({}, 'constructor')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+  it('drops malformed group colours on load', () => {
+    expect(_mergePersistedSettings({ accountGroupColors: 42 }, {}).accountGroupColors).toEqual({});
+    expect(_mergePersistedSettings({ accountGroupColors: { Work: '#14B8A6', bad: 'red', '': '#000000', [`${'x'.repeat(41)}`]: '#000000' } }, {})
+      .accountGroupColors).toEqual({ work: '#14b8a6' });
+    useSettingsStore.getState().setAccountGroupColor('Work', 'url(x)');
+    expect(useSettingsStore.getState().accountGroupColors).toEqual({});
+  });
+  it('group row style defaults to tinted and normalizes', () => {
+    expect(useSettingsStore.getState().sidebarGroupStyle).toBe('tinted');
+    useSettingsStore.getState().setSidebarGroupStyle('trailing');
+    expect(useSettingsStore.getState().sidebarGroupStyle).toBe('trailing');
+    useSettingsStore.getState().setSidebarGroupStyle('nope');
+    expect(useSettingsStore.getState().sidebarGroupStyle).toBe('tinted');
+    expect(_mergePersistedSettings({ sidebarGroupStyle: 'bubble' }, {}).sidebarGroupStyle).toBe('bubble');
+    expect(_mergePersistedSettings({ sidebarGroupStyle: 9 }, {}).sidebarGroupStyle).toBe('tinted');
+  });
+  it('resets group colours and row style', () => {
+    useSettingsStore.getState().setAccountGroupColor('Work', '#14b8a6');
+    useSettingsStore.getState().setSidebarGroupStyle('bubble');
+    useSettingsStore.getState().resetSettings();
+    expect(useSettingsStore.getState().accountGroupColors).toEqual({});
+    expect(useSettingsStore.getState().sidebarGroupStyle).toBe('tinted');
   });
 });
