@@ -148,7 +148,7 @@ pub(crate) fn probe(host: &str, port: u16) -> Probe {
         }
         let result = async {
             let tcp = step("tcp", imap::TCP_CONNECT_TIMEOUT, TcpStream::connect(&addrs[..])).await?;
-            step("tls", imap::TLS_TIMEOUT, imap::tls::connect(host, tcp, false)).await
+            step("tls", imap::TLS_TIMEOUT, imap::tls::connect(host, tcp, None)).await
         }
         .await;
         match result {
