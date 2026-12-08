@@ -1265,6 +1265,8 @@ mod tests {
         assert!(v.get("totalBytes").is_some());
         assert!(v.get("totalMB").is_some());
         assert!(v.get("emailCount").is_some());
+        assert!(v.get("vaultBytes").is_some());
+        assert!(v.get("vaultCount").is_some());
     }
 
     #[tokio::test]

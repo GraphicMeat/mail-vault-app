@@ -553,11 +553,13 @@ impl Save {
             }
             let policy = policy.clone();
             let (st, acct, mbox) = (Arc::clone(&self.state), self.account_id.clone(), mailbox.clone());
-            let missing = match in_background(move || folder_gap(&st, &acct, &mbox, &policy, CACHE_CHUNK, now_ms())).await? {
+            let mut missing = match in_background(move || folder_gap(&st, &acct, &mbox, &policy, CACHE_CHUNK, now_ms())).await? {
                 Ok(folder) => folder.missing,
                 Err(Unknown::Account) => return Err(format!("{E_ACCOUNT_NOT_FOUND}: {}", self.account_id)),
                 Err(Unknown::Cache(e)) => return Err(format!("{E_HEADER_CACHE_UNAVAILABLE}: {e}")),
             };
+            // Newest first, as the backup takes a folder.
+            mailvault_core::backup::newest_first(&mut missing);
             if !missing.is_empty() {
                 (self.on_progress)(BackupProgress {
                     account_id: self.account_id.clone(), folder: mailbox.clone(), total_folders, completed_folders,
@@ -1191,7 +1193,14 @@ mod tests {
     /// The uids the server was asked for a whole message, sorted: every
     /// `UID FETCH <uid> (... BODY.PEEK[])` the backup step sends.
     fn fetched(server: &MockImap) -> Vec<u32> {
-        let mut uids: Vec<u32> = server
+        let mut uids = fetched_in_order(server);
+        uids.sort_unstable();
+        uids
+    }
+
+    /// `fetched`, in the order the server was asked.
+    fn fetched_in_order(server: &MockImap) -> Vec<u32> {
+        server
             .commands()
             .iter()
             .filter(|c| c.to_uppercase().contains("BODY.PEEK[]"))
@@ -1200,9 +1209,7 @@ mod tests {
                 let is_uid_fetch = words.get(1)?.eq_ignore_ascii_case("UID") && words.get(2)?.eq_ignore_ascii_case("FETCH");
                 if is_uid_fetch { words.get(3)?.parse().ok() } else { None }
             })
-            .collect();
-        uids.sort_unstable();
-        uids
+            .collect()
     }
 
     /// The account's terminal `backup-progress` frame.
@@ -1270,6 +1277,23 @@ mod tests {
         assert_eq!(again["completed_emails"], json!(0), "{again}");
         assert_eq!(again["total_folders"], json!(0), "{again}");
         assert_eq!(fetched(&server), vec![1, 3, 5, 10, 11, 12], "nothing fetched the second time");
+        released(&r.s).await;
+    }
+
+    /// A save takes each folder newest first, as the backup does: the one
+    /// message it tries alone is the folder's newest, so a save cut short
+    /// still holds the recent mail.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_save_takes_each_folder_newest_first() {
+        let server = MockImap::start(Scenario::new().mailbox(folder("INBOX", 1..=5)));
+        let r = rig();
+        cached(&r.s, "INBOX", 1..=5);
+        let mut rx = r.s.events.subscribe();
+
+        ok(save_now(&r.s, &server).await);
+        let done = terminal(&mut rx).await;
+        assert_eq!(done["completed_emails"], json!(5), "{done}");
+        assert_eq!(fetched_in_order(&server).first(), Some(&5), "{:?}", fetched_in_order(&server));
         released(&r.s).await;
     }
 

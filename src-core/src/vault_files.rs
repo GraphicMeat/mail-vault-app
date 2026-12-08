@@ -688,6 +688,13 @@ pub struct MaildirStorageStats {
     pub total_mb: f64,
     #[serde(rename = "emailCount")]
     pub email_count: u32,
+    /// Of `total_bytes`, the vault's own (`archived`) copies: what a backup
+    /// saved, never what the download mode only cached.
+    #[serde(rename = "vaultBytes")]
+    pub vault_bytes: u64,
+    /// Of `email_count`, those copies.
+    #[serde(rename = "vaultCount")]
+    pub vault_count: u32,
 }
 
 /// The vault's messages and what they take on disk, of one account or of all
@@ -708,6 +715,8 @@ pub fn storage_stats(root: &Path, account_id: Option<&str>) -> MaildirStorageSta
         total_bytes: usage.bytes,
         total_mb: usage.bytes as f64 / (1024.0 * 1024.0),
         email_count: usage.messages,
+        vault_bytes: usage.vault_bytes,
+        vault_count: usage.vault_messages,
     }
 }
 
@@ -1720,6 +1729,34 @@ mod tests {
         assert_eq!(a1.total_bytes, bytes("shared") + bytes("maildir only") + record("a1", "INBOX", 1) + record("a1", "Work", 1) + bytes("shared"));
         let none = storage_stats(root, Some("nobody"));
         assert_eq!((none.email_count, none.total_bytes), (0, 0));
+    }
+
+    /// What backup put in the vault (an `archived` copy) is counted apart
+    /// from what the download mode only cached. The backup card's "Backed
+    /// up" and size are these: 2026-12-08 a run that saved 1,395 messages
+    /// read "0 emails, 811 MB", the success counter beside the cache's size.
+    #[test]
+    fn storage_stats_counts_the_vaults_archived_copies_apart_from_the_cache() {
+        for format in [Format::Maildir, Format::Jmap] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let eml = |id: &str| format!("Message-ID: <{id}@x.test>\r\nSubject: {id}\r\n\r\n{id}\r\n").into_bytes();
+            let archived = vec!["archived".to_string()];
+            crate::message_store::set_vault_format(root, format).unwrap();
+            crate::message_store::write(root, "a1", "INBOX", 1, &eml("kept"), &archived).unwrap();
+            crate::message_store::write(root, "a1", "INBOX", 2, &eml("cached"), &[]).unwrap();
+            crate::message_store::write(root, "a1", "Work", 3, &eml("kept too"), &archived).unwrap();
+
+            let stats = storage_stats(root, Some("a1"));
+            assert_eq!(stats.email_count, 3, "{format:?}");
+            assert_eq!(stats.vault_count, 2, "{format:?}");
+            let inbox = crate::message_store::mailbox_dir(root, "a1", "INBOX");
+            let cached = match format {
+                Format::Maildir => eml("cached").len() as u64,
+                Format::Jmap => fs::metadata(inbox.join("jmap/2.json")).unwrap().len() + eml("cached").len() as u64,
+            };
+            assert_eq!(stats.total_bytes - stats.vault_bytes, cached, "{format:?}: only the cached copy is left out");
+        }
     }
 
     /// An account id that is not one plain path component can never lead

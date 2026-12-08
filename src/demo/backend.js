@@ -1923,7 +1923,7 @@ export function createDemoBackend({ initialSettings = {}, initialPendingOperatio
         }
         return { appended: entries.length, simulated: true };
       }
-      case 'maildir_storage_stats': return { totalMB: 0.16, totalBytes: 167000, emailCount: messages.filter(row => row.vaultPresent).length, mailboxCount: new Set(messages.filter(row => row.vaultPresent).map(row => `${row.accountId}|${row.mailbox}`)).size };
+      case 'maildir_storage_stats': return { totalMB: 0.16, totalBytes: 167000, emailCount: messages.filter(row => row.vaultPresent).length, vaultBytes: 167000, vaultCount: messages.filter(row => row.vaultPresent && (!args.accountId || row.accountId === args.accountId)).length, mailboxCount: new Set(messages.filter(row => row.vaultPresent).map(row => `${row.accountId}|${row.mailbox}`)).size };
       case 'check_network_connectivity': return true;
       case 'spellcheck_status': return { available: false, language: null };
       case 'get_client_info': return { version: '2.13.1-demo', platform: 'browser', simulated: true };

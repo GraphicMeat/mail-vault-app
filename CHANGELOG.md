@@ -10,6 +10,9 @@
 - Security: updated the JSON library to a version that rejects deeply nested input instead of overflowing the stack.
 - Security: the Google sign-in return page refuses a request with repeated or conflicting values instead of taking the last one.
 - Fixed: picking a file that is not an MBOX mailbox for an MBOX import now says so instead of importing nothing.
+- Changed: a backup and "Save them now" take each folder newest first, so a first backup of a long mailbox saves this year's mail before 2005's.
+- Fixed: "Backup failed, click to view" opened a backup card that never said why when the global schedule was on. Every layout now shows the reason, in your language.
+- Fixed: a backup card's "Backed up" and size count the mail in your vault, instead of only what fully successful runs saved and the size of every cached copy on this computer. A run that saved mail and then failed now counts what it saved.
 
 - Changed: the Settings, New Message, Original Message and Export windows lose their title bar strip too, like the main window. On macOS the window buttons sit in each window's own header, which also moves the window; on Windows the app draws the title bar in the app's colours.
 

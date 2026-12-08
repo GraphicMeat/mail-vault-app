@@ -304,6 +304,26 @@ async fn backup_worker_configured_and_unknown_slot_stay_pending_without_provider
     assert!(r.calls.try_recv().is_err());
     finish(r).await;
 }
+/// A run that saved mail and then failed still counts what it saved.
+/// 2026-12-08 a first backup put 1,395 messages in the vault, ended failed,
+/// and every count read 0.
+#[tokio::test]
+async fn backup_worker_failed_run_counts_what_it_saved() {
+    let mut r = rig();
+    manual(&r.state, "one", "partial").await;
+    let c = call(&mut r).await;
+    let mut out = result(5);
+    out.success = false;
+    out.error_message = Some("folder went away".into());
+    c.reply.send(Ok(out)).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["partial"]["status"] == "failed").await;
+    let settings = settings(&r.state);
+    assert_eq!(settings["backupState"]["one"]["lastStatus"], "failed");
+    assert_eq!(settings["backupState"]["one"]["emailsBackedUp"], 5);
+    assert_eq!(settings["backupHistory"]["one"][0]["emailsBackedUp"], 5);
+    assert_eq!(settings["backupHistory"]["one"][0]["success"], false);
+    finish(r).await;
+}
 #[tokio::test]
 async fn backup_worker_early_error_is_failed_once_with_real_bus_and_settings() {
     let mut r = rig();

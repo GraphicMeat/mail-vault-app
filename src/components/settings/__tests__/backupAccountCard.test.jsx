@@ -199,11 +199,57 @@ describe('BackupAccountCard - the stored size on the card', () => {
     delete window.__TAURI__;
   });
 
-  it("shows the account's stored size once maildir_storage_stats replies", async () => {
-    renderCard();
-    // M4a: was stuck at '--' forever because the card read the wrong key
-    // (`total_bytes`) off a reply that has always been `totalBytes`.
-    await waitFor(() => expect(screen.getByText('2 KB')).toBeTruthy());
+  // 2026-12-08: a first backup saved 1,395 messages, then ended failed. The
+  // card read "Backed up 0 emails" (a counter only a successful run adds to)
+  // and "Storage 811 MB" (the whole local store, mostly the download mode's
+  // cache). Both now read what the vault holds: its archived copies.
+  it.each([
+    ['with its own schedule', false],
+    ['under the global schedule', true],
+  ])("reads Backed up and the size from the vault's copies %s", async (_, globalEnabled) => {
+    sendMock.mockResolvedValue({ totalBytes: 850 * 1048576, emailCount: 5249, vaultBytes: 2048, vaultCount: 1395 });
+    useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'failed', emailsBackedUp: 0, lastBackupTime: Date.now() - 60_000 } } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
+
+    await waitFor(() => expect(screen.getByText('1395 emails')).toBeTruthy());
+    expect(screen.getByText('2 KB')).toBeTruthy();
+    expect(screen.queryByText('0 emails')).toBe(null);
+    expect(screen.queryByText('850.00 MB')).toBe(null);
+  });
+
+  it('reads the vault again when a run ends', async () => {
+    sendMock.mockResolvedValue({ totalBytes: 4096, emailCount: 2, vaultBytes: 2048, vaultCount: 1 });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+    await waitFor(() => expect(screen.getByText('1 email')).toBeTruthy());
+
+    sendMock.mockResolvedValue({ totalBytes: 8192, emailCount: 4, vaultBytes: 4096, vaultCount: 3 });
+    act(() => { useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'success', lastBackupTime: Date.now() } } }); });
+
+    await waitFor(() => expect(screen.getByText('3 emails')).toBeTruthy());
+    expect(screen.getByText('4 KB')).toBeTruthy();
+  });
+});
+
+// 2026-12-08: the sidebar said "Backup failed, click to view" and opened a
+// card under the global schedule that never showed why. The error showed only
+// on the per-account layout, and there as a raw catalog key.
+describe('BackupAccountCard - why the last run did not finish', () => {
+  it.each([
+    ['with its own schedule', false],
+    ['under the global schedule', true],
+  ])('words the failure %s', (_, globalEnabled) => {
+    useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'failed', lastError: 'errors.backupStalled', lastBackupTime: Date.now() - 60_000 } } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
+
+    expect(screen.getByText('Backup stopped responding. It will finish stopping before another attempt starts.')).toBeTruthy();
+    expect(screen.queryByText(/errors\.backupStalled/)).toBe(null);
+  });
+
+  it('shows the daily-limit pause under the global schedule', () => {
+    useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'limit', lastError: 'Paused at the daily limit', lastBackupTime: Date.now() - 60_000 } } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+
+    expect(screen.getByTestId('backup-limit-notice').textContent).toContain('Paused at the daily limit');
   });
 });
 

@@ -23,7 +23,7 @@ import {
   HardDrive,
 } from 'lucide-react';
 import { decodeImapUtf7 } from '../../utils/imapUtf7';
-import { t as tr, t, useT   } from '../../i18n/index.js';
+import { t as tr, t, tErr, useT   } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 
@@ -94,7 +94,9 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const [runningManual, setRunningManual] = useState(false);
   const [manualStatus, setManualStatus] = useState('idle');
   const [manualError, setManualError] = useState(null);
-  const [storageSize, setStorageSize] = useState(null);
+  // What the vault holds for this account: its archived copies, the ones a
+  // backup saved, never what the download mode only cached.
+  const [vault, setVault] = useState(null);
   const [accountFolders, setAccountFolders] = useState([]);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [archiveProgress, setArchiveProgress] = useState(null);
@@ -121,13 +123,21 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   useEffect(() => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke) return;
-    send('maildir_storage_stats', { accountId: account.id })
-      .then(stats => setStorageSize(stats?.totalBytes ?? null))
-      .catch(() => {});
     invoke('list_mailboxes', { accountJson: JSON.stringify(account) })
       .then(folders => setAccountFolders((folders || []).filter(f => !f.noselect).map(f => f.name || f.path)))
       .catch(() => {});
   }, [account.id]);
+
+  // Read again whenever a run ends (or its outcome lands): a run that saved
+  // mail and then failed still put it in the vault.
+  useEffect(() => {
+    if (!window.__TAURI__?.core?.invoke) return;
+    let current = true;
+    send('maildir_storage_stats', { accountId: account.id })
+      .then(stats => { if (current) setVault(stats ? { count: stats.vaultCount ?? null, bytes: stats.vaultBytes ?? null } : null); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [account.id, state.lastBackupTime, state.lastStatus, isActive]);
 
   useEffect(() => {
     let unlistenArchive;
@@ -241,6 +251,28 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     </div>
   );
 
+  // Why the last run did not finish cleanly. Every layout shows it: the
+  // sidebar's "Backup failed, click to view" opens this card.
+  const lastRunNotice = (
+    <>
+      {state.lastStatus === 'failed' && state.lastError && (
+        <div className="text-mail-danger text-xs" data-testid="backup-failed-notice">{tErr(state.lastError)}</div>
+      )}
+      {state.lastStatus === 'limit' && state.lastError && (
+        <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2" data-testid="backup-limit-notice">
+          <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+          <span>{tErr(state.lastError)}</span>
+        </div>
+      )}
+      {state.lastStatus === 'degraded' && (
+        <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2">
+          <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+          <span>{state.lastError ? tErr(state.lastError) : t('settings.backup.account.backedUpLocallyExternalFailed')}</span>
+        </div>
+      )}
+    </>
+  );
+
   const scheduleContent = (
     <div className="space-y-4">
       <AnimatePresence>
@@ -319,11 +351,11 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         </div>
         <div>
           <div className="text-xs text-mail-text-muted">{t('settings.backup.account.backedUp')}</div>
-          <div className="text-sm font-semibold text-mail-text">{tr('common.emailCount', { count: state.emailsBackedUp || 0 })}</div>
+          <div className="text-sm font-semibold text-mail-text">{vault?.count == null ? '--' : tr('common.emailCount', { count: vault.count })}</div>
         </div>
         <div>
           <div className="text-xs text-mail-text-muted">{t('settings.backup.account.storage')}</div>
-          <div className="text-sm font-semibold text-mail-text">{formatSize(storageSize)}</div>
+          <div className="text-sm font-semibold text-mail-text">{formatSize(vault?.bytes)}</div>
         </div>
       </div>
 
@@ -331,21 +363,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
 
       {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
       {pendingNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.pendingAccess')}</div>}
-      {state.lastStatus === 'failed' && state.lastError && (
-        <div className="text-mail-danger text-xs">{state.lastError}</div>
-      )}
-      {state.lastStatus === 'limit' && state.lastError && (
-        <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2" data-testid="backup-limit-notice">
-          <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
-          <span>{state.lastError}</span>
-        </div>
-      )}
-      {state.lastStatus === 'degraded' && (
-        <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2">
-          <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
-          <span>{state.lastError || 'Backed up locally, but external backup failed for some emails.'}</span>
-        </div>
-      )}
+      {lastRunNotice}
 
       {/* History Table */}
       <div className="pt-3 border-t border-mail-border">
@@ -541,14 +559,15 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
             </div>
             <div>
               <div className="text-xs text-mail-text-muted">{t('settings.backup.account.backedUp')}</div>
-              <div className="text-sm font-semibold text-mail-text">{tr('common.emailCount', { count: state.emailsBackedUp || 0 })}</div>
+              <div className="text-sm font-semibold text-mail-text">{vault?.count == null ? '--' : tr('common.emailCount', { count: vault.count })}</div>
             </div>
             <div>
               <div className="text-xs text-mail-text-muted">{t('settings.backup.account.storage')}</div>
-              <div className="text-sm font-semibold text-mail-text">{formatSize(storageSize)}</div>
+              <div className="text-sm font-semibold text-mail-text">{formatSize(vault?.bytes)}</div>
             </div>
           </div>
           {verificationSection}
+          {lastRunNotice}
           <div data-testid="backup-now-controls" className="pt-2 border-t border-mail-border space-y-2">
             {live && (
               <div className="space-y-1" data-testid="backup-card-progress">

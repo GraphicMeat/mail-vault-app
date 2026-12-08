@@ -1540,11 +1540,9 @@ fn apply_outcome(
             let result = out.result.as_ref().unwrap_or(&fallback);
             let success = out.status == "success";
             let failed_credentials = out.status == "failed_credentials";
-            let emails = if success {
-                result["emails_backed_up"].as_u64().unwrap_or(0)
-            } else {
-                0
-            };
+            // What the run saved, a run that failed part way included: its
+            // copies are in the vault all the same.
+            let emails = result["emails_backed_up"].as_u64().unwrap_or(0);
             let external = result["external_copy_ok"] != false;
             let errors = result["errors"].as_u64().unwrap_or(0);
             let error = out
@@ -1583,7 +1581,7 @@ fn apply_outcome(
             if !failed_credentials {
                 state["lastBackupTime"] = json!(out.at);
             }
-            if success {
+            if success || emails > 0 {
                 state["emailsBackedUp"] = json!(old["emailsBackedUp"]
                     .as_u64()
                     .unwrap_or(0)

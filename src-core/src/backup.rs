@@ -607,6 +607,21 @@ struct ImapFolderOutcome {
     unlisted: Option<String>,
 }
 
+/// A folder's uids newest first. A uid is handed out in arrival order, so
+/// the highest is the newest: a run cut short (the daily limit, a failure, a
+/// person who closed the app) has saved the recent mail, not the oldest.
+pub fn newest_first(uids: &mut [u32]) {
+    uids.sort_unstable_by(|a, b| b.cmp(a));
+}
+
+/// `newest_first` over a ledger plan (listing index, uid). For a JMAP folder,
+/// whose listing is handed to the ledger oldest first. Not for Graph: its
+/// listing, and so its plan, is already newest first (`receivedDateTime
+/// desc`), and there the higher uid is the older message.
+pub fn newest_first_plan(plan: &mut [(usize, u32)]) {
+    plan.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+}
+
 async fn backup_imap_folder(
     ctx: BackupRunContext,
     index: usize,
@@ -714,11 +729,12 @@ async fn backup_imap_folder(
         .await
         .map_err(|e| format!("pre-sync panicked: {e}"))??
     };
-    let missing = server_uids
+    let mut missing = server_uids
         .iter()
         .filter(|uid| !local_uids.contains(uid))
         .copied()
         .collect::<Vec<_>>();
+    newest_first(&mut missing);
     info!(
         "backup: {}: server={} local={} missing={}",
         mailbox,
@@ -1652,7 +1668,8 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
                     total_errors += 1;
                     refused.get_or_insert((folder_idx, format!("{} was not backed up: {}", mailbox_path, e)));
                 }
-                Ok(plan) => {
+                Ok(mut plan) => {
+                    newest_first_plan(&mut plan);
                     let wanted: Vec<String> = plan.iter().map(|(idx, _)| listed[*idx].clone()).collect();
                     let got = client.get_emails(&wanted, &["id", "blobId", "keywords", "threadId"]).await.map_err(|e| e.to_string())?;
                     let by_id: std::collections::HashMap<String, serde_json::Value> =
@@ -3303,6 +3320,21 @@ mod tests {
 
     fn change(uid: u32, flags: &[&str]) -> (u32, Vec<String>) {
         (uid, flags.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// A backup takes each folder newest first: a uid is handed out in
+    /// arrival order, so the highest is the newest. 2026-12-08 a first backup
+    /// of a 20-year Gmail All Mail spent its day on 2005 and 2006 while the
+    /// person wanted last year safe first.
+    #[test]
+    fn a_backup_fetches_newest_first() {
+        let mut uids = vec![3, 1, 7, 2];
+        newest_first(&mut uids);
+        assert_eq!(uids, vec![7, 3, 2, 1]);
+        // A ledger plan (Graph, JMAP): listing index, uid.
+        let mut plan = vec![(0usize, 4u32), (1, 9), (2, 5)];
+        newest_first_plan(&mut plan);
+        assert_eq!(plan, vec![(1, 9), (2, 5), (0, 4)]);
     }
 
     /// The real `catch_up_changes(server_flags: &[(u32, Vec<String>)], local_uids:

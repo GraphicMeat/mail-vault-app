@@ -540,6 +540,11 @@ pub struct DiskUsage {
     /// Every Maildir file and every record file, and each blob the records
     /// name once, however many records share it.
     pub bytes: u64,
+    /// Of `messages`, the vault's own copies: those marked `archived` (what
+    /// a backup or an archive saved), not what the download mode cached.
+    pub vault_messages: u32,
+    /// Of `bytes`, what those copies take, by the same rules.
+    pub vault_bytes: u64,
 }
 
 /// The storage counters (`vault_files::storage_stats`) over the mailbox
@@ -552,6 +557,7 @@ pub struct DiskUsage {
 pub fn disk_usage(mailbox_dirs: &[PathBuf]) -> DiskUsage {
     let mut usage = DiskUsage::default();
     let mut blobs_seen: HashSet<String> = HashSet::new();
+    let mut vault_blobs_seen: HashSet<String> = HashSet::new();
     for mailbox_dir in mailbox_dirs {
         let root = root_of(mailbox_dir);
         let mut held = HashSet::new();
@@ -564,15 +570,32 @@ pub fn disk_usage(mailbox_dirs: &[PathBuf]) -> DiskUsage {
             let Ok(rec) = read_record(&entry.path()) else { continue };
             held.insert(uid);
             usage.messages += 1;
+            let blob_len = || fs::metadata(blobs::blob_path(root, &rec.blob)).map_or(0, |m| m.len());
             if blobs_seen.insert(rec.blob.clone()) {
-                usage.bytes += fs::metadata(blobs::blob_path(root, &rec.blob)).map_or(0, |m| m.len());
+                usage.bytes += blob_len();
+            }
+            if rec.local.archived {
+                usage.vault_messages += 1;
+                usage.vault_bytes += meta.len();
+                if vault_blobs_seen.insert(rec.blob.clone()) {
+                    usage.vault_bytes += blob_len();
+                }
             }
         }
         for entry in fs::read_dir(messages_in(mailbox_dir)).into_iter().flatten().flatten() {
-            let Some(uid) = maildir::vault_filename_uid(&entry.file_name().to_string_lossy()) else { continue };
-            usage.bytes += entry.metadata().map_or(0, |m| m.len());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(uid) = maildir::vault_filename_uid(&name) else { continue };
+            let len = entry.metadata().map_or(0, |m| m.len());
+            usage.bytes += len;
+            let archived = maildir::parse_flags_from_filename(&name).iter().any(|f| f == "archived");
+            if archived {
+                usage.vault_bytes += len;
+            }
             if !held.contains(&uid) {
                 usage.messages += 1;
+                if archived {
+                    usage.vault_messages += 1;
+                }
             }
         }
     }
