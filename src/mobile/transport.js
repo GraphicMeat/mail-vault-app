@@ -162,7 +162,7 @@ export async function notificationPermission() {
   }
 }
 
-// The home screen icon (Settings > Appearance > App icon, `appIcon`): `purple` or `teal`. A
+// The home screen icon (Settings > Appearance > App icon, `appIcon`): a name in APP_ICON_NAMES. A
 // no-op when it already is. Rejects with the shell's code: `INVALID`, `INTERNAL`.
 export async function setAppIcon(icon) {
   const invoke = requireInvoke();

@@ -140,7 +140,7 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Mail view: the list, or chat (the folder by person, `chat.rs`; ChatView.jsx).
     ("viewStyle", Kind::OneOf(&["list", "chat"]), "\"list\""),
     // The home screen icon (the shell sets the OS alternate icon: `mobile_app_icon`).
-    ("appIcon", Kind::OneOf(&["purple", "teal"]), "\"purple\""),
+    ("appIcon", Kind::OneOf(&["purple", "teal", "red", "blue", "green", "sand", "clay", "sage", "stone"]), "\"purple\""),
     ("autoSaveDrafts", Kind::Bool, "true"),
     ("attachmentReminder", Kind::Bool, "true"),
     // The body reply carries core's link scan (body.rs); the viewer marks flagged links and, with

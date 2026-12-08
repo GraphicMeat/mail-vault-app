@@ -245,3 +245,20 @@ fn an_accounts_colour_is_set_checked_and_cleared() {
     let got = e.rpc("mobile.accountSettings.set", json!({ "accountId": id, "values": { "color": null } })).unwrap();
     assert_eq!(got["color"], Value::Null, "back to the colour hashed from the address");
 }
+
+/// Every icon the App icon picker offers (`src/utils/appIconOptions.js`) is a stored pref: a
+/// refused one leaves the home screen icon switched while the pref, and so the next launch, says
+/// purple.
+#[test]
+fn every_app_icon_the_picker_offers_is_stored() {
+    let src = include_str!("../../src/utils/appIconOptions.js");
+    let list = &src[src.find('[').unwrap()..src.find(']').unwrap()];
+    let names: Vec<&str> = list.split('\'').skip(1).step_by(2).collect();
+    assert_eq!(names.len(), 9, "{names:?}");
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    for name in &names {
+        assert_eq!(e.rpc("mobile.prefs.set", json!({ "appIcon": name })).unwrap()["appIcon"], *name);
+    }
+    assert_eq!(e.rpc("mobile.prefs.set", json!({ "appIcon": "orange" })).unwrap_err().code(), "INVALID");
+}
