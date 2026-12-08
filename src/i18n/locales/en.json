@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "Only copy",
   "settings.colors.lockedSuccess": "Success",
   "settings.colors.lockedWarning": "Warning",
-  "settings.colors.lockedDanger": "Danger"
+  "settings.colors.lockedDanger": "Danger",
+  "workspace.sidebarFoldersPinned": "Pinned only",
+  "workspace.sidebarFoldersPinnedHint": "Inbox and pinned folders; the rest wait behind one row.",
+  "workspace.sidebarFoldersSmart": "Smart",
+  "workspace.sidebarFoldersSmartHint": "Folders with unread mail or mail from the last 7 days; quiet ones fold away.",
+  "workspace.sidebarFoldersTabs": "Tabs",
+  "workspace.sidebarFoldersTabsHint": "Folders sit as chips above the message list.",
+  "workspace.sidebarFoldersTree": "Account tree",
+  "workspace.sidebarFoldersTreeHint": "Each account has an arrow that opens its folders.",
+  "workspace.sidebarStructure": "Structure",
+  "workspace.sidebarLook": "Look",
+  "settings.appearance.section.window": "Window",
+  "settings.appearance.section.sidebar": "Sidebar",
+  "settings.appearance.section.messageList": "Message list"
 }

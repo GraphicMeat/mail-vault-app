@@ -119,10 +119,10 @@ describe('settings page search', () => {
     ['conversation', 'Conversations', 'Reading'],
     ['toolbar', 'Action button style', 'Reading'],
     ['date', 'Date Format', 'Date & time'],
-    ['reading pane', 'Reading pane', 'Layout'],
-    ['account switcher', 'Sidebar accounts', 'Layout'],
-    ['folders under account', 'Sidebar folders', 'Layout'],
-    ['backup icon', 'Backup status location', 'Layout'],
+    ['reading pane', 'Reading pane', 'Window'],
+    ['account switcher', 'Sidebar accounts', 'Sidebar'],
+    ['folders under account', 'Sidebar folders', 'Sidebar'],
+    ['backup icon', 'Backup status location', 'Sidebar'],
   ])('finds %s and opens its Appearance section', async (query, result, section) => {
     render(<SettingsPage onClose={() => {}} />);
     const nav = within(screen.getByRole('navigation', { name: 'Settings' }));

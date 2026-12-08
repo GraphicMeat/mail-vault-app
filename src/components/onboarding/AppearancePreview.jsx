@@ -1,5 +1,5 @@
 import React from 'react';
-import { Archive, ChevronDown, Cloud, FolderInput, Forward, HardDrive, Inbox, Mail, MailOpen, MoreHorizontal, PenSquare, Reply, ReplyAll, Send, Star, Sun, Moon, Trash2, ImageDown } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Cloud, FolderInput, Forward, HardDrive, Inbox, Mail, MailOpen, MoreHorizontal, PenSquare, Reply, ReplyAll, Send, Star, Sun, Moon, Trash2, ImageDown } from 'lucide-react';
 import { PREVIEW_ACCOUNTS, previewConversation, previewRows } from '../../data/previewMail';
 import { useT } from '../../i18n';
 import { getEmailColors } from '../../utils/mailChrome';
@@ -52,6 +52,16 @@ function SampleSidebarNav({ accounts: accountsShown, folders: foldersAt }) {
   const folders = [[Inbox, 'sidebar.inbox'], [Archive, 'common.archive'], [Send, 'list.sent']]
     .map(([Icon, key], index) => item(key, index === 0, <><Icon size={13} aria-hidden="true" /><span>{t(key)}</span></>));
   const folderNav = <div className="onboarding-sample-nav onboarding-sample-folder-nav">{folders}</div>;
+  // The account tree: every account has an arrow on its right, the first one open on its folders.
+  if (foldersAt === 'tree') return <div className="onboarding-sample-nav">
+    {PREVIEW_ACCOUNTS.map((a, index) => <React.Fragment key={a.id}>
+      {item(a.id, index === 0, <><i aria-hidden="true">{a.name[0]}</i><span>{a.name}</span>
+        <span data-testid="preview-account-chevron" aria-expanded={index === 0} style={{ marginLeft: 'auto', display: 'inline-flex' }}>
+          {index === 0 ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+        </span></>)}
+      {index === 0 && <div className="onboarding-sample-nav onboarding-sample-folder-nav onboarding-sample-nested-folders">{folders}</div>}
+    </React.Fragment>)}
+  </div>;
   if (foldersAt === 'nested') return <div className="onboarding-sample-nav">
     {account(PREVIEW_ACCOUNTS[0], 0)}
     <div className="onboarding-sample-nav onboarding-sample-folder-nav onboarding-sample-nested-folders">{folders}</div>
@@ -77,7 +87,7 @@ export function AppearancePreview({ layoutMode, sidebarStyle, viewStyle, emailLi
   const threeColumn = layoutMode === 'three-column';
   // A scene (the habits step) is a mail list and a reader, whatever the view.
   const chat = viewStyle === 'chat' && !scene;
-  const sidebarFoldersShown = sidebarAccounts === 'switcher' && sidebarFolders === 'nested' ? 'separate' : sidebarFolders;
+  const sidebarFoldersShown = sidebarAccounts === 'switcher' && (sidebarFolders === 'nested' || sidebarFolders === 'tree') ? 'separate' : sidebarFolders;
   const singleLine = emailListStyle !== 'compact';
   const threadSlot = threadMode === 'expandable';
   const emailTheme = emailViewerTheme === 'system' ? theme : emailViewerTheme;

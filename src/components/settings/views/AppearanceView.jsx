@@ -8,22 +8,29 @@ import '../../../styles/settings-usability.css';
 export const APPEARANCE_SECTIONS = [
   { id: 'colors', key: 'colors' },
   { id: 'text', key: 'text' },
-  { id: 'layout', key: 'layout' },
+  { id: 'window', key: 'window' },
+  { id: 'sidebar', key: 'sidebar' },
+  { id: 'message-list', key: 'messageList' },
   { id: 'reading', key: 'reading' },
   { id: 'date-time', key: 'dateTime' },
   { id: 'quick-actions', key: 'quickActions' },
-  { id: 'language', key: 'language' },
 ];
-export const validAppearanceSection = value => APPEARANCE_SECTIONS.some(section => section.id === value) ? value : 'colors';
+// Old section ids that still arrive as deep links. `layout` was one tab of 14 rows; the sidebar's
+// part of it is the biggest. Language is General's now: the caller redirects before asking here.
+const MOVED = { layout: 'sidebar' };
+export const validAppearanceSection = value => {
+  const id = MOVED[value] || value;
+  return APPEARANCE_SECTIONS.some(section => section.id === id) ? id : 'colors';
+};
 
 export function AppearanceView({ section, onSectionChange, children }) {
   const t = useT();
   return (
-    <SettingsTabs tabs={APPEARANCE_SECTIONS.map(({ id, key }) => ({ id, label: key === 'quickActions' ? t('quickActions.title') : key === 'language' ? t('settings.tab.language') : t(`settings.appearance.section.${key}`) }))}
+    <SettingsTabs tabs={APPEARANCE_SECTIONS.map(({ id, key }) => ({ id, label: key === 'quickActions' ? t('quickActions.title') : t(`settings.appearance.section.${key}`) }))}
       value={section} onChange={onSectionChange} label={t('settings.appearance.appearance')}>
       <div className="appearance-settings">
         {/* Quick actions draws the person's own mail, not samples. */}
-        {!['language', 'quick-actions'].includes(section) && <p className="appearance-preview-intro">{t('settings.preview.intro')}</p>}
+        {section !== 'quick-actions' && <p className="appearance-preview-intro">{t('settings.preview.intro')}</p>}
         {children}
       </div>
     </SettingsTabs>

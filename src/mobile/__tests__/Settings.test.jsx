@@ -296,10 +296,11 @@ describe('Settings pages, as desktop lays them out', () => {
     // Desktop's order (settingsManifest.js); Portable is not on the phone;
     // Migration, Cleanup, Backup and Time Capsule are, as their desktop notices. Billing is in the
     // footer where desktop has it, Premium or not.
-    expect(pageRows()).toEqual(['appearance', 'mail-preferences', 'accounts', 'templates', 'migration', 'views', 'auto-tags', 'ai-providers', 'unsubscribe', 'cleanup',
+    expect(pageRows()).toEqual(['appearance', 'mail-preferences', 'language', 'accounts', 'templates', 'migration', 'views', 'auto-tags', 'ai-providers', 'unsubscribe', 'cleanup',
       'storage', 'backup', 'time-capsule', 'privacy', 'billing', 'diagnostics', 'help']);
-    // The pages, with no Premium row.
-    expect([...document.querySelectorAll('.settings-nav-item')]).toHaveLength(17);
+    // The pages, with no Premium row. Language is the phone's own row beside Mail preferences:
+    // desktop holds it in Mail preferences' tabs.
+    expect([...document.querySelectorAll('.settings-nav-item')]).toHaveLength(18);
     const headings = [...document.querySelectorAll('.settings-nav-heading')].map((h) => h.textContent);
     expect(headings).toEqual([
       t('settings.navigation.general'),
@@ -329,7 +330,7 @@ describe('Settings pages, as desktop lays them out', () => {
   it('every navigation row wears a colour tile behind its glyph', () => {
     render(<Settings onClose={() => {}} />);
     const rows = [...document.querySelectorAll('.settings-nav-item')];
-    expect(rows).toHaveLength(17);
+    expect(rows).toHaveLength(18);
     for (const row of rows) expect(row.querySelector('[data-settings-tile]'), row.textContent).toBeTruthy();
     expect(document.querySelector('[data-mv-settings-page="billing"] [data-settings-tile="billing"]')).toBeTruthy();
   });
@@ -342,7 +343,7 @@ describe('Settings pages, as desktop lays them out', () => {
     fireEvent.click(screen.getByRole('tab', { name: t('settings.notifications.notifications') }));
     await waitFor(() => expect(toggle()).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: t('common.back') }));
-    expect(pageRows()).toHaveLength(17);
+    expect(pageRows()).toHaveLength(18);
     expect(heading()).toBe(t('mobile.settings.title'));
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: t('common.back') }));
@@ -411,13 +412,52 @@ describe('Settings pages, as desktop lays them out', () => {
     render(<Settings onClose={() => {}} page="appearance" />);
     expect(heading()).toBe(t('settings.appearance.appearance'));
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      t('settings.appearance.section.colors'), t('settings.appearance.section.text'), t('settings.appearance.section.layout'),
-      t('settings.appearance.section.reading'), t('settings.appearance.section.dateTime'), t('quickActions.title'), t('settings.tab.language'),
+      t('settings.appearance.section.colors'), t('settings.appearance.section.text'), t('settings.appearance.section.window'),
+      t('settings.appearance.section.sidebar'), t('settings.appearance.section.messageList'),
+      t('settings.appearance.section.reading'), t('settings.appearance.section.dateTime'), t('quickActions.title'),
     ]);
     expect(screen.getByRole('button', { name: t('settings.section.system') }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: t('settings.colors.indigo') }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('combobox', { name: t('settings.appearance.emailViewerTheme') })).toBeTruthy();
     expect(screen.getByRole('group', { name: t('settings.icons.title') })).toBeTruthy();
+  });
+
+  it('the Appearance tabs hold the phone\'s rows: mail view, folder icons, list density and preview lines', () => {
+    render(<Settings onClose={() => {}} page="appearance" />);
+    const labels = () => [...document.querySelectorAll('.setting-row-copy > :first-child')].map((el) => el.textContent);
+    fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.window') }));
+    expect(labels()).toEqual([t('workspace.mailExperience')]);
+    fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.sidebar') }));
+    expect(labels()).toEqual([t('workspace.folderIcons')]);
+    fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.messageList') }));
+    expect(labels()).toEqual([t('workspace.listDensity'), t('listPreview.title')]);
+  });
+
+  it('the old layout section opens Sidebar, and the language section opens the Language page', () => {
+    render(<Settings onClose={() => {}} page="appearance" section="layout" />);
+    expect(screen.getByRole('tab', { name: t('settings.appearance.section.sidebar') }).getAttribute('aria-selected')).toBe('true');
+    cleanup();
+    render(<Settings onClose={() => {}} page="appearance" section="language" />);
+    expect(heading()).toBe(t('settings.tab.language'));
+    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(screen.getByRole('radiogroup')).toBeTruthy();
+  });
+
+  it('Language is a row of its own beside Mail preferences, and opens the nine languages', () => {
+    render(<Settings onClose={() => {}} />);
+    const general = [...document.querySelectorAll('.settings-nav-group')].find((group) => group.querySelector('[data-mv-settings-page="mail-preferences"]'));
+    expect([...general.querySelectorAll('.settings-nav-item')].map((row) => row.textContent))
+      .toEqual([t('settings.appearance.appearance'), t('settings.navigation.mailPreferences'), t('settings.tab.language')]);
+    fireEvent.click(general.querySelector('[data-mv-settings-page="language"]'));
+    expect(heading()).toBe(t('settings.tab.language'));
+    expect(screen.getAllByRole('radio').length).toBe(9);
+    fireEvent.click(screen.getByRole('button', { name: t('common.back') }));
+    expect(document.querySelector('[data-mv-settings-on]').getAttribute('data-mv-settings-on')).toBe('root');
+  });
+
+  it('the old language page id lands on Language', () => {
+    render(<Settings onClose={() => {}} page="language" />);
+    expect(heading()).toBe(t('settings.tab.language'));
   });
 
   it('Encryption is a tab of Privacy & security, as on desktop, and Back returns to the list', () => {

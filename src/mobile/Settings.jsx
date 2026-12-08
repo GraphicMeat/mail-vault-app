@@ -49,6 +49,7 @@ import Help from './settings/Help.jsx';
 import Transfer from './settings/Transfer.jsx';
 import NetworkActivity from './settings/NetworkActivity.jsx';
 import Appearance from './settings/Appearance.jsx';
+import Language from './settings/Language.jsx';
 import { Behavior, Notifications } from './settings/MailPreferences.jsx';
 import Fields from './settings/Fields.jsx';
 import { Encryption, Security, Tracking } from './settings/Privacy.jsx';
@@ -91,9 +92,9 @@ export function placeOf(page) {
     networkActivity: { nav: 'privacy', tab: 'network-activity' },
     pending: { nav: 'diagnostics', tab: 'daemon' },
     quickActions: { nav: 'appearance', section: 'quick-actions' },
-    // Desktop's old ids for Appearance and its Language section (SettingsPage normalizeTab).
+    // Desktop's old id for Appearance. Language is a page of its own here, a tab of General on desktop.
     general: { nav: 'appearance' },
-    language: { nav: 'appearance', section: 'language' },
+    language: { nav: 'language' },
   };
   if (!page || page === 'root') return { nav: 'root' };
   if (OLD[page]) return OLD[page];
@@ -110,7 +111,8 @@ export function placeOf(page) {
  */
 export default function Settings({ onClose, onReplayTour, onAddAccount, version = APP_VERSION, page: startPage = 'root', section: startSection = null, account: startAccount = null, newView = false }) {
   const t = useT();
-  const [place, setPlace] = useState(() => ({ ...placeOf(startPage), ...(startSection ? { section: startSection } : {}) }));
+  const [place, setPlace] = useState(() => (startSection === 'language' && startPage === 'appearance' ? { nav: 'language' }
+    : { ...placeOf(startPage), ...(startSection ? { section: startSection } : {}) }));
   const [query, setQuery] = useState('');
   const contentRef = useRef(null);
   const searchTarget = useRef(null);
@@ -204,7 +206,9 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, version 
   } else if (entry && onPhoneNotice(MOBILE_PAGES[nav])) {
     body = <DesktopNoticeView feature={t(entry.labelKey)} icon={entry.icon} />;
   } else if (nav === 'appearance') {
-    body = <Appearance section={place.section} onSectionChange={(section) => setPlace((p) => ({ ...p, section }))} version={version} />;
+    body = <Appearance section={place.section} onSectionChange={(section) => setPlace((p) => ({ ...p, section }))} />;
+  } else if (nav === 'language') {
+    body = <Language version={version} />;
   } else if (nav === 'mail-preferences') {
     const section = MAIL_SECTIONS.some(([id]) => id === place.section) ? place.section : 'behavior';
     body = tabbed(MAIL_SECTIONS.map(([id, key]) => ({ id, label: t(key) })), section, (id) => go({ nav, section: id }), t('settings.navigation.mailPreferences'));
@@ -272,7 +276,8 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, version 
                   ) : (
                     <>
                       {settingsSections.map((section) => {
-                        const tabs = section.tabs.filter(visible);
+                        // Language is a tab of Mail preferences on desktop, a row of its own beside it here.
+                        const tabs = [...section.tabs, ...(section.ids.includes('mail-preferences') ? [tabsById.language] : [])].filter(visible);
                         return tabs.length ? (
                           <SettingsCard key={section.labelKey} className="settings-nav-group">
                             <p className="settings-nav-heading">{t(section.labelKey)}</p>

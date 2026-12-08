@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "Unica copia",
   "settings.colors.lockedSuccess": "Riuscito",
   "settings.colors.lockedWarning": "Avviso",
-  "settings.colors.lockedDanger": "Pericolo"
+  "settings.colors.lockedDanger": "Pericolo",
+  "workspace.sidebarFoldersPinned": "Solo fissate",
+  "workspace.sidebarFoldersPinnedHint": "Posta in arrivo e cartelle fissate; il resto sta dietro una riga.",
+  "workspace.sidebarFoldersSmart": "Intelligente",
+  "workspace.sidebarFoldersSmartHint": "Cartelle con posta non letta o degli ultimi 7 giorni; quelle tranquille si richiudono.",
+  "workspace.sidebarFoldersTabs": "Schede",
+  "workspace.sidebarFoldersTabsHint": "Le cartelle compaiono come etichette sopra l’elenco dei messaggi.",
+  "workspace.sidebarFoldersTree": "Albero degli account",
+  "workspace.sidebarFoldersTreeHint": "Ogni account ha una freccia che apre le sue cartelle.",
+  "workspace.sidebarStructure": "Struttura",
+  "workspace.sidebarLook": "Aspetto",
+  "settings.appearance.section.window": "Finestra",
+  "settings.appearance.section.sidebar": "Barra laterale",
+  "settings.appearance.section.messageList": "Elenco dei messaggi"
 }

@@ -43,7 +43,7 @@ const group = (name) => document.querySelector(`[role="group"][aria-labelledby="
 const press = (name, choice) => act(async () => { fireEvent.click(within(group(name)).getByRole('button', { name: choice })); });
 
 async function layout() {
-  const view = render(<Appearance section="layout" />);
+  const view = render(<Appearance section="message-list" />);
   await settle();
   return view.container;
 }

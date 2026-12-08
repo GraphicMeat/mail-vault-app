@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "Única copia",
   "settings.colors.lockedSuccess": "Correcto",
   "settings.colors.lockedWarning": "Advertencia",
-  "settings.colors.lockedDanger": "Peligro"
+  "settings.colors.lockedDanger": "Peligro",
+  "workspace.sidebarFoldersPinned": "Solo fijadas",
+  "workspace.sidebarFoldersPinnedHint": "Bandeja de entrada y carpetas fijadas; el resto queda tras una fila.",
+  "workspace.sidebarFoldersSmart": "Inteligente",
+  "workspace.sidebarFoldersSmartHint": "Carpetas con correo sin leer o de los últimos 7 días; las tranquilas se pliegan.",
+  "workspace.sidebarFoldersTabs": "Pestañas",
+  "workspace.sidebarFoldersTabsHint": "Las carpetas aparecen como fichas sobre la lista de mensajes.",
+  "workspace.sidebarFoldersTree": "Árbol de cuentas",
+  "workspace.sidebarFoldersTreeHint": "Cada cuenta tiene una flecha que abre sus carpetas.",
+  "workspace.sidebarStructure": "Estructura",
+  "workspace.sidebarLook": "Aspecto",
+  "settings.appearance.section.window": "Ventana",
+  "settings.appearance.section.sidebar": "Barra lateral",
+  "settings.appearance.section.messageList": "Lista de mensajes"
 }

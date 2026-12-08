@@ -288,8 +288,7 @@ describe('Settings preference rows', () => {
   });
 
   it('the language row stores the language', async () => {
-    render(<Settings onClose={() => {}} page="appearance" />);
-    tab('settings.tab.language');
+    render(<Settings onClose={() => {}} page="language" />);
     await act(async () => { fireEvent.click(screen.getByTestId('language-row-de')); });
     expect(engine.calls).toContainEqual(['mobile.settings.set', { language: 'de' }]);
     await act(async () => { fireEvent.click(screen.getByTestId('language-row-en')); });

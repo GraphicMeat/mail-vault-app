@@ -68,6 +68,7 @@
   width: 100%;
   height: 204px;
   overflow: hidden;
+  border: 1px solid var(--mail-border);
   border-radius: 8px;
   background: var(--mail-bg);
   color: var(--mail-text);
@@ -85,7 +86,10 @@
   font-weight: 600;
 }
 .sidebar-layout-sample-header > span { color: var(--mail-text-muted); }
-.sidebar-layout-sample-body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.sidebar-layout-sample-body { display: flex; flex: 1; flex-direction: row; min-height: 0; overflow: hidden; }
+/* The sidebar as the mode draws it, beside three messages of the list. */
+.sidebar-layout-sample-sidebar { display: flex; flex: 0 0 56%; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--mail-border); }
+.sidebar-layout-sample-list { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow: hidden; background: var(--mail-surface); }
 .sidebar-layout-sample-heading {
   display: block;
   padding: 4px 8px;
@@ -99,11 +103,27 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 24px;
-  padding: 2px 4px;
+  height: 20px;
+  padding: 1px 4px;
+  font-size: 11px;
 }
-.sidebar-layout-sample-row > span:last-child,
-.sidebar-layout-sample-switcher > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-layout-sample-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-layout-sample-count { flex-shrink: 0; color: var(--mail-accent-text); font-size: 10px; font-weight: 600; }
+.sidebar-layout-sample-account .sidebar-layout-sample-name { font-weight: 600; }
+.sidebar-layout-sample-pin { flex-shrink: 0; color: var(--mail-accent-text); }
+.sidebar-layout-sample-chevron { flex-shrink: 0; color: var(--mail-text-muted); }
+.sidebar-layout-sample-chevron[data-open="true"] { color: var(--mail-text); }
+.sidebar-layout-sample-indent { padding-left: 14px; }
+.sidebar-layout-sample-more { color: var(--mail-text-muted); }
+/* Tabs: the folders as chips above the list's rows. */
+.sidebar-layout-sample-chips { display: flex; flex-shrink: 0; gap: 3px; padding: 4px; overflow: hidden; border-bottom: 1px solid var(--mail-border); }
+.sidebar-layout-sample-chip { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; padding: 0 5px; border: 1px solid var(--mail-border-strong); border-radius: 9999px; font-size: 9px; line-height: 14px; white-space: nowrap; }
+.sidebar-layout-sample-chip-on { border-color: transparent; background: var(--mail-accent-tint); color: var(--mail-accent-text); }
+/* A message row of the list sample: sender over subject. */
+.sidebar-layout-sample-message { flex-direction: column; align-items: flex-start; gap: 0; height: 32px; padding: 3px 6px; border-bottom: 1px solid var(--mail-border); line-height: 1.3; }
+.sidebar-layout-sample-message > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 500; }
+.sidebar-layout-sample-message[data-unread="true"] > b { font-weight: 700; }
+.sidebar-layout-sample-message > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mail-text-muted); font-size: 9px; }
 .sidebar-layout-sample-active { border-radius: 4px; background: var(--mail-accent-tint); color: var(--mail-accent-text); }
 .sidebar-layout-sample-avatar {
   display: inline-flex;
@@ -117,21 +137,7 @@
   color: var(--mail-text-muted);
   font-size: 11px;
 }
-.sidebar-layout-sample-active .sidebar-layout-sample-avatar { color: var(--mail-accent-text); }
 .sidebar-layout-sample-row > svg { flex-shrink: 0; }
-.sidebar-layout-sample-shared .sidebar-layout-sample-body { position: relative; padding-right: 4px; }
-.sidebar-layout-sample-shared .sidebar-layout-sample-accounts .sidebar-layout-sample-row:last-child { display: none; }
-.sidebar-layout-sample-shared .sidebar-layout-sample-body::after,
-.sidebar-layout-sample-separate .sidebar-layout-sample-scroll::after {
-  position: absolute;
-  top: 8px;
-  right: 3px;
-  width: 2px;
-  height: 32px;
-  border-radius: 9999px;
-  background: var(--mail-text-muted);
-  content: '';
-}
 .sidebar-layout-sample-separate .sidebar-layout-sample-accounts { flex: 0 0 76px; overflow: hidden; }
 .sidebar-layout-sample-separate .sidebar-layout-sample-folders { flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--mail-border); }
 .sidebar-layout-sample-switcher {
@@ -151,19 +157,23 @@
 @container (max-width: 540px) {
   .sidebar-layout-choices { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .sidebar-layout-choice { flex-direction: row; align-items: center; }
-  .sidebar-layout-sample { width: 45%; height: 176px; }
+  .sidebar-layout-sample { width: 55%; height: 176px; }
   .sidebar-layout-choice-copy { flex: 1; min-width: 0; }
 }
 
-/* Folders under the account: the selected account's folders follow its row. */
-.sidebar-layout-sample-nested .sidebar-layout-sample-accounts { flex: 1; min-height: 0; overflow: hidden; }
-.sidebar-layout-sample-nested .sidebar-layout-sample-active { background: var(--mail-surface-hover); color: var(--mail-text); }
-.sidebar-layout-sample-nested .sidebar-layout-sample-active .sidebar-layout-sample-avatar { color: inherit; }
+/* Folders under the account (nested, tree, pinned, smart): the selected account's folders follow its row. */
+:is(.sidebar-layout-sample-nested, .sidebar-layout-sample-tree, .sidebar-layout-sample-pinned, .sidebar-layout-sample-smart) .sidebar-layout-sample-accounts { flex: 1; min-height: 0; overflow: hidden; }
 .sidebar-layout-sample-current { border-radius: 4px; background: var(--mail-accent-tint); color: var(--mail-accent-text); }
+.sidebar-layout-sample-folders { flex: 1; }
 
 /* The folder icon choice's sample: a few folders in the chosen colours. */
 .preview-folder-sample { display: grid; gap: 2px; max-width: 220px; padding: 6px 8px; border-radius: 8px; background: var(--mail-surface); }
 .preview-folder-sample-row { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 0.8125rem; color: var(--mail-text); }
 /* Customize Sidebar's sample (SidebarItemsPreview): shortcuts, accounts, and the bottom bar. */
+.sidebar-layout-sample-items .sidebar-layout-sample-body { flex-direction: column; }
 .sidebar-layout-sample-items .sidebar-layout-sample-scroll { overflow: hidden; }
 .sidebar-layout-sample-footer { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-top: auto; padding: 6px 10px; border-top: 1px solid var(--mail-border); color: var(--mail-text-muted); }
+
+/* Appearance > Sidebar's Structure / Look subheads. */
+.settings-subhead { margin: 20px 0 4px; color: var(--mail-text-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.settings-subhead:first-of-type { margin-top: 4px; }

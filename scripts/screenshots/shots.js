@@ -1052,10 +1052,10 @@ describe('MailVault marketing screenshots', function () {
         'appearance colors section not on screen');
     });
 
-    // The layout section is what the website's "can I change the layout"
-    // answers point at: reading pane, sidebar, message rows in one frame.
+    // The Window section is what the website's "can I change the layout"
+    // answers point at: mail view, reading pane, folder navigation in one frame.
     await step('settings-layout', async () => {
-      await openAppearance('layout');
+      await openAppearance('window');
       await expectState((s) => s.settingsPage === 'appearance' && s.text.includes(L('workspace.readingPane')),
         'appearance layout section not on screen');
     });

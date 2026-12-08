@@ -1161,7 +1161,7 @@ describe('footage: Product Hunt tier 1', function () {
       await take.click(SEL.row, 'thread-row', { text: thread });
       await take.waitFor(readerOpen, 'thread to open', 10000, L('viewer.selectEmailRead'));
       await take.hold(4200);
-      await toAppearanceTab(take, L('settings.appearance.section.layout'), 'layout-tab',
+      await toAppearanceTab(take, L('settings.appearance.section.window'), 'window-tab',
         () => !!document.querySelector('[data-testid="appearance-layout-section"]')?.offsetHeight);
       await take.hold(1200);
       await take.click('[data-testid="appearance-layout-section"] .settings-segments button', 'chat-view', { text: L('workspace.chatView') });

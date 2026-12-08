@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Moon, Sun, Volume2 } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS } from '../../utils/sidebarLayouts';
+import { SIDEBAR_ACCOUNTS } from '../../utils/sidebarLayouts';
+
+// A first-run quick pick stays short: the three layouts everyone knows and the account tree
+// (Apple Mail's). Pinned only, Smart and Tabs need pins and habits; they live in Settings > Sidebar.
+const ONBOARDING_FOLDERS = ['shared', 'separate', 'nested', 'tree'];
 import { useThemeStore, PALETTES } from '../../stores/themeStore';
 
 // Custom needs its editor (Settings > Appearance > Colors), so the first run offers the presets.
@@ -98,7 +102,7 @@ export function AppearanceStep({ onContinue }) {
     // Same choices as Settings; the sidebar works the same in the chat view.
     sidebarGroup('accounts', 'sidebarAccounts', SIDEBAR_ACCOUNTS),
     // Folders under the account need the account list: off while the switcher is picked.
-    sidebarGroup('folders', 'sidebarFolders', SIDEBAR_FOLDERS, value => value === 'nested' && settings.sidebarAccounts === 'switcher'),
+    sidebarGroup('folders', 'sidebarFolders', ONBOARDING_FOLDERS, value => (value === 'nested' || value === 'tree') && settings.sidebarAccounts === 'switcher'),
   ] : section === 'reading' ? [
     { id: 'density', key: 'emailListStyle', setter: 'setEmailListStyle', label: 'workspace.messageRows', disabled: chat, pic: true, options: [['compact', 'workspace.twoLineRows', 'workspace.twoLineRowsHint'], ['default', 'workspace.singleLineRows', 'workspace.singleLineRowsHint']] },
     { id: 'threads', key: 'threadMode', setter: 'setThreadMode', label: 'settings.appearance.threadMode', disabled: chat, options: [['grouped', 'settings.appearance.threadModeGrouped', 'settings.appearance.threadModeGroupedHint'], ['expandable', 'settings.appearance.threadModeExpandable', 'settings.appearance.threadModeExpandableHint'], ['flat', 'onboarding.separateMessages', 'settings.appearance.threadModeFlatHint']] },

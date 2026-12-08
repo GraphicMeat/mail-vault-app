@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AppearanceSettings } from '../AppearanceSettings';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useThemeStore } from '../../../stores/themeStore';
@@ -23,7 +23,7 @@ afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLocale('en');
 
 it('gives every Appearance preference a sample without adding mail actions to settings', () => {
   const { container } = render(<AppearanceSettings />);
-  for (const section of ['Colors', 'Layout', 'Reading', 'Date & time']) {
+  for (const section of ['Colors', 'Window', 'Sidebar', 'Message list', 'Reading', 'Date & time']) {
     fireEvent.click(screen.getByRole('tab', { name: section, exact: true }));
     for (const row of container.querySelectorAll('.setting-row')) {
       // Message list density shares the sample under Preview lines, the row after it.
@@ -86,19 +86,24 @@ it('offers Teal and the muted palettes after Indigo and Graphite, previews them,
 });
 
 it('shows workspace changes while clearly identifying saved email-only choices in Chat', () => {
-  render(<AppearanceSettings initialSection="layout" />);
+  render(<AppearanceSettings initialSection="window" />);
   fireEvent.click(screen.getByRole('button', { name: 'Below the list' }));
   expect(example('Reading pane').querySelector('.preview-mail-below')).not.toBeNull();
   expect(example('Mail view').querySelector('.preview-mail-below')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Bubbles' }));
   expect(example('Folder navigation').querySelector('.preview-navigation-bubbles')).not.toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Single line' }));
-  expect(example('Message rows').querySelector('.preview-single-line')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
   expect(within(example('Mail view')).getByText('Two works for me.')).toBeTruthy();
   expect(within(example('Reading pane')).getByText('Saved layout · Email view')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Below the list' }).disabled).toBe(true);
   expect(useSettingsStore.getState().layoutMode).toBe('two-column');
+});
+
+it('shows the message rows as one line or two on the Message list tab', () => {
+  render(<AppearanceSettings initialSection="message-list" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Single line' }));
+  expect(useSettingsStore.getState().emailListStyle).toBe('default');
+  expect(example('Message rows').querySelector('.preview-single-line')).not.toBeNull();
 });
 
 it('shows grouped, expanded and separate messages, and reverses the sample reply order', () => {
@@ -117,7 +122,7 @@ it('shows grouped, expanded and separate messages, and reverses the sample reply
 
 it('sets the message list density beside the sidebar\'s, on the list sample it shares with preview lines, without touching the sidebar', () => {
   useSettingsStore.setState({ listDensity: 'comfortable', sidebarDensity: 'comfortable', listPreviewLines: 2 });
-  render(<AppearanceSettings initialSection="layout" />);
+  render(<AppearanceSettings initialSection="message-list" />);
   const group = screen.getByRole('group', { name: 'Message list density' });
   expect(document.querySelectorAll('.preview-list-sample')).toHaveLength(1);
   const sample = () => example('Messages').querySelector('.preview-list-sample > .preview-message-rows');
@@ -132,19 +137,20 @@ it('sets the message list density beside the sidebar\'s, on the list sample it s
   expect(within(group).getByRole('button', { name: 'Compact' }).getAttribute('aria-pressed')).toBe('true');
   expect(sample().dataset.listDensity).toBe('compact');
   expect(screen.getByText('Shorter message rows, so more of the list fits on screen.')).toBeTruthy();
-  // The sidebar's own control sits just before it.
+  // It has its own tab now, the sidebar's controls on the tab before.
   const labels = [...document.querySelectorAll('.setting-row-copy > :first-child')].map(label => label.textContent);
-  expect(labels.indexOf('Message list density')).toBe(labels.indexOf('Sidebar density') + 1);
+  expect(labels).not.toContain('Sidebar density');
+  expect(labels.indexOf('Message list density')).toBe(0);
   // Preview lines right after it, the shared sample under the pair.
   expect(labels.indexOf('Preview lines')).toBe(labels.indexOf('Message list density') + 1);
-  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+  act(() => useSettingsStore.setState({ viewStyle: 'chat' }));
   expect(within(group).getByRole('button', { name: 'Comfortable' }).disabled).toBe(true);
   useSettingsStore.setState({ listDensity: 'comfortable', viewStyle: 'list', listPreviewLines: 1 });
 });
 
 it('changes backup placement immediately without changing the backup schedule', () => {
   useSettingsStore.setState({ sidebarBackupStatusLocation: 'avatar', backupGlobalEnabled: true });
-  render(<AppearanceSettings initialSection="layout" />);
+  render(<AppearanceSettings initialSection="sidebar" />);
   const group = screen.getByRole('group', { name: 'Backup status location' });
   for (const [name, value] of [['End of row', 'row'], ['Hidden', 'hidden'], ['On avatar', 'avatar']]) {
     fireEvent.click(within(group).getByRole('button', { name, exact: true }));

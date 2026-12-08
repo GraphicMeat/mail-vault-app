@@ -8,16 +8,16 @@
 //   email viewer's theme.
 // - Text: text size and font (prefs.js applyLook). Every font ships with the app; the phone
 //   downloads none, so desktop's "More fonts" is not here.
-// - Layout: mail view (with desktop's sample conversation for the chat view), folder icons
-//   (colourful or theme; `folderIconStyle`), list density and
-//   preview lines (rowHeight, MessageRow.jsx), the pair sharing one sample drawn with the list's
-//   own row face (MessageRow.jsx RowFace) over sample messages, at the chosen text size.
+// - Window: the mail view (with desktop's sample conversation for the chat view).
+// - Sidebar: the folder icons (colourful or theme; `folderIconStyle`), the drawer's only look row.
+// - Message list: list density and preview lines (rowHeight, MessageRow.jsx), the pair sharing one
+//   sample drawn with the list's own row face (MessageRow.jsx RowFace) over sample messages, at
+//   the chosen text size.
 // - Reading: conversations, their order, signatures and the viewer toolbar's buttons.
 // - Date & time: date and time formats; a custom pattern is written as typing pauses.
 // - Quick actions: desktop's presets, action list and add row for the viewer's bar
 //   (QuickActions.jsx).
-// - Language: the nine languages (`mobile.settings.set` `language`, loaded at once) and the
-//   translation issue report, opened in the system browser.
+// Language is its own page (settings/Language.jsx), as it is a tab of General on desktop.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { APP_ICONS } from '../../utils/appIconImages';
 import { AppearanceView, validAppearanceSection } from '../../components/settings/views/AppearanceView';
@@ -27,20 +27,17 @@ import { TextSettingsView } from '../../components/settings/views/TextSettingsVi
 import { WorkspaceView } from '../../components/settings/views/WorkspaceView';
 import { FIRST_REPLY, SAMPLE_DATE, SampleConversationView } from '../../components/settings/views/PreviewViews';
 import { DateTimeView, ReadingView } from '../../components/settings/views/ReadingDateViews';
-import { LanguageView, TranslationIssueReportView } from '../../components/settings/views/LanguageView';
 import { getEmailColors } from '../../utils/mailChrome';
 import { applyCustomPalette, normalizeCustomPalette } from '../../utils/customPalette';
-import { translationReportUrl } from '../../utils/translationReport.js';
 import { useMobileStore } from '../store.js';
-import { getMobileLocale, loadMobileLocale, useT } from '../i18n.js';
-import { daemonCall, setAppIcon } from '../transport.js';
+import { useT } from '../i18n.js';
+import { setAppIcon } from '../transport.js';
 import { normalizeAppIcon } from '../appIcon.js';
 import { APP_FONTS, PALETTES, TEXT_SCALES, THEMES, fontStack, rowHeight, viewerTheme } from '../prefs.js';
 import { RowFace } from '../MessageRow.jsx';
 import QuickActions from './QuickActions.jsx';
-import { MobileViewEnv, SaveFailed, useSavePrefs, openExternal } from './MobileViewEnv.jsx';
+import { MobileViewEnv, SaveFailed, useSavePrefs } from './MobileViewEnv.jsx';
 
-const APP_VERSION = import.meta.env?.MV_APP_VERSION || '';
 const ICONS = APP_ICONS;
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
 
@@ -134,8 +131,10 @@ function Text({ save }) {
   );
 }
 
-/** The layout rows a phone has: the mail view, the list's density and preview lines, and the folder icons. */
-const LAYOUT_ROWS = ['viewStyle', 'listDensity', 'listPreviewLines', 'folderIconStyle'];
+/** The rows a phone has on each layout tab: desktop's lists less the ones for a window and its sidebar. */
+const WINDOW_PHONE_ROWS = ['viewStyle'];
+const SIDEBAR_PHONE_ROWS = ['folderIconStyle'];
+const LIST_PHONE_ROWS = ['listDensity', 'listPreviewLines'];
 
 /** A folder's own colour is picked by holding it in the drawer, not by a right click. */
 const LAYOUT_HINTS = { 'folderIconStyle.colorful': 'mobile.drawer.folderIconsColorfulHint' };
@@ -159,9 +158,9 @@ function ListSample({ density, previewLines }) {
   );
 }
 
-function Layout({ save }) {
+function Layout({ save, rows }) {
   const prefs = useMobileStore((s) => s.prefs);
-  return <WorkspaceView values={prefs} rows={LAYOUT_ROWS} hintKeys={LAYOUT_HINTS} onChange={(key, value) => save({ [key]: value })}
+  return <WorkspaceView values={prefs} rows={rows} hintKeys={LAYOUT_HINTS} onChange={(key, value) => save({ [key]: value })}
     preview={{ chatSample: <SampleConversationView compact />, listSample: (sample) => <ListSample {...sample} /> }} />;
 }
 
@@ -206,24 +205,8 @@ function DateTime({ save }) {
   return <DateTimeView values={values} onChange={onChange} systemLanguage={typeof navigator !== 'undefined' ? navigator.language : ''} />;
 }
 
-function Language({ version }) {
-  const [active, setActive] = useState(getMobileLocale());
-  const pick = (code) => {
-    setActive(code);
-    // A failed write still switches this run; the next launch then follows the system.
-    daemonCall('mobile.settings.set', { language: code }).catch(() => {});
-    loadMobileLocale([code], code);
-  };
-  return (
-    <LanguageView active={active} onPick={pick}>
-      <TranslationIssueReportView initialLang={active}
-        onSubmit={({ lang, wrong, fix, where }) => openExternal(translationReportUrl({ lang, version, wrong, fix, where }))} />
-    </LanguageView>
-  );
-}
-
 /** `section`: the section to open on (a search result's); `onSectionChange` follows the tabs. */
-export default function Appearance({ section: wanted = 'colors', onSectionChange, version = APP_VERSION }) {
+export default function Appearance({ section: wanted = 'colors', onSectionChange }) {
   const [section, setSection] = useState(() => validAppearanceSection(wanted));
   useEffect(() => setSection(validAppearanceSection(wanted)), [wanted]);
   const [save, failed] = useSavePrefs();
@@ -232,11 +215,12 @@ export default function Appearance({ section: wanted = 'colors', onSectionChange
       <AppearanceView section={section} onSectionChange={(value) => { setSection(value); onSectionChange?.(value); }}>
         {section === 'colors' && <ColorScheme save={save} />}
         {section === 'text' && <Text save={save} />}
-        {section === 'layout' && <Layout save={save} />}
+        {section === 'window' && <Layout save={save} rows={WINDOW_PHONE_ROWS} />}
+        {section === 'sidebar' && <Layout save={save} rows={SIDEBAR_PHONE_ROWS} />}
+        {section === 'message-list' && <Layout save={save} rows={LIST_PHONE_ROWS} />}
         {section === 'reading' && <Reading save={save} />}
         {section === 'date-time' && <DateTime save={save} />}
         {section === 'quick-actions' && <QuickActions />}
-        {section === 'language' && <Language version={version} />}
         <SaveFailed failed={failed} />
       </AppearanceView>
     </MobileViewEnv>

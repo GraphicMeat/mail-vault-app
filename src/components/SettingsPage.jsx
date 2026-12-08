@@ -10,6 +10,7 @@ import {
 } from './settings/settingsManifest';
 import { GeneralSettings } from './settings/GeneralSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
+import { validAppearanceSection } from './settings/views/AppearanceView';
 import { AccountSettings } from './settings/AccountSettings';
 import { TemplateSettings } from './settings/TemplateSettings';
 import { StorageSettings } from './settings/StorageSettings';
@@ -48,7 +49,9 @@ export { allTabs, settingsHosts, settingSearchGroups };
 const accountPillTabIds = new Set(['cleanup', 'time-capsule']);
 const sections = settingsSections;
 
-const normalizeTab = tab => tab === 'general' || tab === 'language' ? 'appearance' : tab === 'ai' ? 'cleanup'
+// Language is a tab of Mail preferences (General) now; its old page id and Appearance's old
+// `language` section both lead there.
+const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language' ? 'mail-preferences' : tab === 'ai' ? 'cleanup'
   : settingsHosts[tab]?.pages[0] || tab;
 
 export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, initialTab, initialAccountId, initialSection,
@@ -68,11 +71,13 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
 
   // Preserve existing menu links while making Appearance a direct destination.
   const resolvedInitialTab = normalizeTab(initialTab);
-  const [activeTab, setActiveTab] = useState(allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance');
+  // Appearance's old `language` section is Mail preferences' Language tab.
+  const languageWanted = initialTab === 'language' || (initialTab === 'appearance' && initialSection === 'language');
+  const [activeTab, setActiveTab] = useState(languageWanted ? 'mail-preferences'
+    : allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance');
   const [query, setQuery] = useState('');
-  const [appearanceSection, setAppearanceSection] = useState(initialTab === 'language' ? 'language'
-    : resolvedInitialTab === 'appearance' ? initialSection || 'colors' : 'colors');
-  const [generalSubTab, setGeneralSubTab] = useState(resolvedInitialTab === 'mail-preferences' ? initialSection || 'behavior' : 'behavior');
+  const [appearanceSection, setAppearanceSection] = useState(resolvedInitialTab === 'appearance' && !languageWanted ? validAppearanceSection(initialSection) : 'colors');
+  const [generalSubTab, setGeneralSubTab] = useState(languageWanted ? 'language' : resolvedInitialTab === 'mail-preferences' ? initialSection || 'behavior' : 'behavior');
   const [accountSection, setAccountSection] = useState(resolvedInitialTab === 'accounts' ? initialSection || 'profile' : 'profile');
   const [subView, setSubView] = useState(null); // null = feature view, 'config' = settings sub-view
   const [selectedFeatureAccountId, setSelectedFeatureAccountId] = useState(initialAccountId || activeAccountId || accounts[0]?.id);
@@ -105,7 +110,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   // Reset subView when switching tabs
   const switchTab = (tabId) => {
     // Language became Appearance's last section; its old page id still leads there.
-    if (tabId === 'language') setAppearanceSection('language');
+    if (tabId === 'language') setGeneralSubTab('language');
     setActiveTab(normalizeTab(tabId));
     setSubView(null);
     setFeatureDetailActive(false);
@@ -130,9 +135,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const host = hostOf[activeTab];
   const pageTab = host || currentTab;
   const sectionKey = activeTab === 'appearance'
-    ? { colors: 'settings.appearance.section.colors', layout: 'settings.appearance.section.layout', reading: 'settings.appearance.section.reading', 'date-time': 'settings.appearance.section.dateTime', 'quick-actions': 'quickActions.title', language: 'settings.tab.language' }[appearanceSection]
+    ? { colors: 'settings.appearance.section.colors', text: 'settings.appearance.section.text', window: 'settings.appearance.section.window', sidebar: 'settings.appearance.section.sidebar', 'message-list': 'settings.appearance.section.messageList', reading: 'settings.appearance.section.reading', 'date-time': 'settings.appearance.section.dateTime', 'quick-actions': 'quickActions.title' }[appearanceSection]
     : activeTab === 'mail-preferences'
-      ? { behavior: 'generalSettings.behavior', notifications: 'settings.notifications.notifications', shortcuts: 'shortcuts.keyboardShortcuts', fields: 'fields.section' }[generalSubTab]
+      ? { behavior: 'generalSettings.behavior', notifications: 'settings.notifications.notifications', shortcuts: 'shortcuts.keyboardShortcuts', fields: 'fields.section', language: 'settings.tab.language' }[generalSubTab]
       : activeTab === 'accounts'
         ? { profile: 'settings.accounts.sectionProfile', aliases: 'settings.accounts.sectionAliases', connection: 'settings.accounts.sectionConnection', advanced: 'settings.accounts.sectionAdvanced' }[accountSection]
         : host && host.labelKey !== currentTab.labelKey ? currentTab.labelKey : null;

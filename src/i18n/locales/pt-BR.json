@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "Única cópia",
   "settings.colors.lockedSuccess": "Sucesso",
   "settings.colors.lockedWarning": "Aviso",
-  "settings.colors.lockedDanger": "Perigo"
+  "settings.colors.lockedDanger": "Perigo",
+  "workspace.sidebarFoldersPinned": "Só fixadas",
+  "workspace.sidebarFoldersPinnedHint": "Caixa de entrada e pastas fixadas; o resto fica atrás de uma linha.",
+  "workspace.sidebarFoldersSmart": "Inteligente",
+  "workspace.sidebarFoldersSmartHint": "Pastas com e-mails não lidos ou dos últimos 7 dias; as tranquilas se recolhem.",
+  "workspace.sidebarFoldersTabs": "Abas",
+  "workspace.sidebarFoldersTabsHint": "As pastas aparecem como etiquetas acima da lista de mensagens.",
+  "workspace.sidebarFoldersTree": "Árvore de contas",
+  "workspace.sidebarFoldersTreeHint": "Cada conta tem uma seta que abre suas pastas.",
+  "workspace.sidebarStructure": "Estrutura",
+  "workspace.sidebarLook": "Aparência",
+  "settings.appearance.section.window": "Janela",
+  "settings.appearance.section.sidebar": "Barra lateral",
+  "settings.appearance.section.messageList": "Lista de mensagens"
 }

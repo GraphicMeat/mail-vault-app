@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "唯一副本",
   "settings.colors.lockedSuccess": "成功",
   "settings.colors.lockedWarning": "警告",
-  "settings.colors.lockedDanger": "危险"
+  "settings.colors.lockedDanger": "危险",
+  "workspace.sidebarFoldersPinned": "仅固定",
+  "workspace.sidebarFoldersPinnedHint": "仅显示收件箱和固定文件夹，其余收在一行后面。",
+  "workspace.sidebarFoldersSmart": "智能",
+  "workspace.sidebarFoldersSmartHint": "显示有未读邮件或近 7 天邮件的文件夹，不活跃的会折叠。",
+  "workspace.sidebarFoldersTabs": "标签页",
+  "workspace.sidebarFoldersTabsHint": "文件夹以标签形式显示在邮件列表上方。",
+  "workspace.sidebarFoldersTree": "账户树",
+  "workspace.sidebarFoldersTreeHint": "每个账户都有一个箭头，可展开其文件夹。",
+  "workspace.sidebarStructure": "结构",
+  "workspace.sidebarLook": "外观",
+  "settings.appearance.section.window": "窗口",
+  "settings.appearance.section.sidebar": "侧边栏",
+  "settings.appearance.section.messageList": "邮件列表"
 }

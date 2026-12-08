@@ -151,14 +151,13 @@ describe('Billing', () => {
 
 describe('translation report', () => {
   it('sits under the language list and opens a prefilled discussion once both texts are given', async () => {
-    // Desktop's report (TranslationIssueReportView), in Appearance > Language; the link goes out as
+    // Desktop's report (TranslationIssueReportView), on the Language page; the link goes out as
     // a plain https anchor, which the shell hands to the system browser.
     const opened = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function record() {
       opened.push({ href: this.href, target: this.target });
     });
-    render(<Settings onClose={() => {}} page="appearance" />);
-    fireEvent.click(screen.getByRole('tab', { name: t('settings.tab.language') }));
+    render(<Settings onClose={() => {}} page="language" />);
     const submit = () => screen.getByTestId('tr-submit');
     expect(submit().disabled).toBe(true);
     fireEvent.change(screen.getByTestId('tr-lang'), { target: { value: 'de' } });

@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "唯一のコピー",
   "settings.colors.lockedSuccess": "成功",
   "settings.colors.lockedWarning": "警告",
-  "settings.colors.lockedDanger": "危険"
+  "settings.colors.lockedDanger": "危険",
+  "workspace.sidebarFoldersPinned": "ピン留めのみ",
+  "workspace.sidebarFoldersPinnedHint": "受信トレイとピン留めしたフォルダだけ表示し、残りは1行にまとめます。",
+  "workspace.sidebarFoldersSmart": "スマート",
+  "workspace.sidebarFoldersSmartHint": "未読メールまたは直近7日以内のメールがあるフォルダを表示し、動きの少ないものは折りたたみます。",
+  "workspace.sidebarFoldersTabs": "タブ",
+  "workspace.sidebarFoldersTabsHint": "フォルダをメッセージ一覧の上にチップとして並べます。",
+  "workspace.sidebarFoldersTree": "アカウントツリー",
+  "workspace.sidebarFoldersTreeHint": "各アカウントの矢印でフォルダを開きます。",
+  "workspace.sidebarStructure": "構成",
+  "workspace.sidebarLook": "外観",
+  "settings.appearance.section.window": "ウインドウ",
+  "settings.appearance.section.sidebar": "サイドバー",
+  "settings.appearance.section.messageList": "メッセージ一覧"
 }

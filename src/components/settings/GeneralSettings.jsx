@@ -3,10 +3,11 @@ import { BehaviorSettings } from './BehaviorSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { ShortcutsSettings } from './ShortcutsSettings';
 import { FieldsSettings } from './FieldsSettings';
+import { LanguageSettings } from './LanguageSettings';
 import { SettingsTabs } from '../ui/SettingsTabs';
 import { useT } from '../../i18n/index.js';
 
-const validSubTab = value => ['behavior', 'notifications', 'fields', 'shortcuts'].includes(value) ? value : 'behavior';
+const validSubTab = value => ['behavior', 'notifications', 'fields', 'shortcuts', 'language'].includes(value) ? value : 'behavior';
 
 export function GeneralSettings({ accounts, initialSubTab = 'behavior', onSubTabChange, active = true }) {
   const t = useT();
@@ -17,6 +18,7 @@ export function GeneralSettings({ accounts, initialSubTab = 'behavior', onSubTab
     { id: 'notifications', label: t('settings.notifications.notifications') },
     { id: 'fields', label: t('fields.section') },
     { id: 'shortcuts', label: t('shortcuts.keyboardShortcuts') },
+    { id: 'language', label: t('settings.tab.language') },
   ];
 
   return (
@@ -26,6 +28,7 @@ export function GeneralSettings({ accounts, initialSubTab = 'behavior', onSubTab
         {generalSubTab === 'notifications' && <NotificationSettings accounts={accounts} />}
         {generalSubTab === 'fields' && <FieldsSettings />}
         {generalSubTab === 'shortcuts' && <ShortcutsSettings active={active} />}
+        {generalSubTab === 'language' && <LanguageSettings />}
     </SettingsTabs>
   );
 }

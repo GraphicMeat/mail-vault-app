@@ -493,7 +493,7 @@ describe('footage: Product Hunt tier 3a', function () {
   it('c38-layouts', async function () {
     const LAYOUT = '[data-testid="appearance-layout-section"] .settings-segments button';
     const layoutIs = (m) => window.__SETTINGS_STORE__?.getState?.().layoutMode === m;
-    const toLayout = (take) => toSettingsPage(take, L('settings.appearance.appearance'), L('settings.appearance.section.layout'),
+    const toLayout = (take) => toSettingsPage(take, L('settings.appearance.appearance'), L('settings.appearance.section.window'),
       () => !!document.querySelector('[data-testid="appearance-layout-section"]'), 'layout settings');
     await shoot(this, 'c38-layouts', async (take) => {
       await take.hold(700);
@@ -608,7 +608,8 @@ describe('footage: Product Hunt tier 3a', function () {
     const english = L('settings.appearance.appearance');
     await shoot(this, 'c40-languages', async (take) => {
       await take.hold(800);
-      await toSettingsPage(take, english, L('settings.tab.language'),
+      // Language is a tab of Mail preferences (General) since Appearance's Layout split.
+      await toSettingsPage(take, L('settings.navigation.mailPreferences'), L('settings.tab.language'),
         () => !!document.querySelector('[data-testid="language-row-de"]'), 'language list');
       await take.hold(1000);
       const seen = [];

@@ -80,7 +80,7 @@ describe('the preference rows', () => {
     expect(screen.getByTestId('font-system')).toBeTruthy();
     expect(document.querySelector('[data-testid^="font-google"]')).toBe(null);
     expect(screen.queryByRole('button', { name: new RegExp(t('settings.text.moreFonts')) })).toBe(null);
-    tab('settings.appearance.section.layout');
+    tab('settings.appearance.section.messageList');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('workspace.sidebarDensityCompact') })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('listPreview.off') })); });
     tab('settings.appearance.section.reading');

@@ -44,7 +44,14 @@ const GROUPS = [
   { key: 'emailListStyle', titleKey: 'workspace.messageRows', chatDisables: true,
     options: [['compact', 'twoLineRows', 'twoLineRowsHint'], ['default', 'singleLineRows', 'singleLineRowsHint']] },
 ];
-export const WORKSPACE_ROWS = [...GROUPS.map(group => group.key), 'showMenuBar'];
+// Appearance's three layout tabs, each a list of these rows in the order it shows them. The
+// sidebar's Structure (what is in it, where folders sit) comes before its Look (how it is drawn).
+export const WINDOW_ROWS = ['viewStyle', 'layoutMode', 'sidebarStyle', 'showMenuBar'];
+export const SIDEBAR_STRUCTURE_ROWS = ['sidebarAccounts', 'sidebarFolders', 'sidebarItems'];
+export const SIDEBAR_LOOK_ROWS = ['sidebarDensity', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation'];
+export const SIDEBAR_ROWS = [...SIDEBAR_STRUCTURE_ROWS, ...SIDEBAR_LOOK_ROWS];
+export const LIST_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle'];
+export const WORKSPACE_ROWS = [...WINDOW_ROWS, ...SIDEBAR_ROWS, ...LIST_ROWS];
 
 /**
  * Settings' side of Customize Sidebar: a switch per shortcut (on: shown), above or below the
@@ -85,22 +92,26 @@ function SidebarItemsRow({ values, onChange }) {
 
 /**
  * One of the sidebar's two layout choices (`part`: `sidebarAccounts` or `sidebarFolders`), a card
- * per option whose sample draws it with the other choice as set. Folders under the account need
- * the account list, so that card is off while the switcher is chosen, and says so.
+ * per option whose sample draws it with the other choice as set. Folders under the account (and
+ * the account tree) need the account list, so those cards are off while the switcher is chosen,
+ * and say so.
  */
+// Folders that sit under the accounts need the account list; a switcher has none.
+const needsList = value => value === 'nested' || value === 'tree';
+
 function SidebarPartRow({ part, values, onChange, choiceId }) {
   const t = useT();
   const accounts = values.sidebarAccounts === 'switcher' ? 'switcher' : 'list';
   const folders = SIDEBAR_FOLDERS.includes(values.sidebarFolders) ? values.sidebarFolders : 'shared';
   const options = part === 'sidebarAccounts' ? SIDEBAR_ACCOUNTS : SIDEBAR_FOLDERS;
-  const current = part === 'sidebarAccounts' ? accounts : folders === 'nested' && accounts === 'switcher' ? 'separate' : folders;
+  const current = part === 'sidebarAccounts' ? accounts : needsList(folders) && accounts === 'switcher' ? 'separate' : folders;
   return <SettingRow label={t(`workspace.${part}`)} className="sidebar-layout-setting">
     <div role="group" className="sidebar-layout-choices">
       {options.map(value => {
         const suffix = value[0].toUpperCase() + value.slice(1);
         const label = t(`workspace.${part}${suffix}`);
         const hintId = `${choiceId}-${part}-${value}-hint`;
-        const disabled = part === 'sidebarFolders' && value === 'nested' && accounts === 'switcher';
+        const disabled = part === 'sidebarFolders' && needsList(value) && accounts === 'switcher';
         return <button key={value} type="button" className="sidebar-layout-choice" aria-label={label}
           aria-describedby={hintId} aria-pressed={current === value} disabled={disabled}
           onClick={() => onChange(part, value)}>
@@ -135,45 +146,57 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
     listDensity={values.listDensity} listPreviewLines={previewLines} />;
   // Density and preview lines share one sample, under preview lines when both are here.
   const listLabel = t('workspace.messages');
+  const known = rows.filter(key => GROUPS.some(group => group.key === key));
+  // The sidebar's Structure and Look subheads, only when this page holds rows of both.
+  const firstStructure = known.find(key => SIDEBAR_STRUCTURE_ROWS.includes(key));
+  const firstLook = known.find(key => SIDEBAR_LOOK_ROWS.includes(key));
+  const renderRow = ({ key, titleKey, options, disabled }) => {
+    if (key === 'listPreviewLines') return <SettingRow key={key} label={t('listPreview.title')}
+      description={disabled ? undefined : <StableHint hints={[t('listPreview.linesHint'), t('listPreview.offHint')]} current={t(previewLines ? 'listPreview.linesHint' : 'listPreview.offHint')} />}
+      preview={previewOf(key, previewLines, shown.has('listDensity') ? listLabel : t('listPreview.title'), disabled)}>
+      <div role="group" className="settings-segments" data-testid="list-preview-lines">
+        {PREVIEW_LINE_CHOICES.map(([value, choiceKey]) => (
+          <button type="button" key={value} aria-pressed={previewLines === value} disabled={disabled}
+            onClick={() => onChange('listPreviewLines', value)}>
+            {t(choiceKey)}
+          </button>
+        ))}
+      </div>
+    </SettingRow>;
+    if (key === 'sidebarItems') return <SidebarItemsRow key={key} values={values} onChange={onChange} />;
+    return key === 'sidebarAccounts' || key === 'sidebarFolders' ? (
+      <SidebarPartRow key={key} part={key} values={values} onChange={onChange} choiceId={choiceId} />
+    ) : (
+      <SettingRow key={key} label={t(titleKey)} description={
+        key === 'layoutMode' && !chat && windowIsNarrow
+          ? t('settings.appearance.windowTooNarrowForThreeColumns')
+          : disabled ? undefined : <StableHint hints={options.map(option => hintOf(key, option))}
+            current={hintOf(key, options.find(([value]) => value === values[key]) || options[0])} />
+      } preview={key === 'listDensity' && shown.has('listPreviewLines') ? undefined : previewOf(key, values[key], t(titleKey), disabled)}>
+        <div role="group" className="settings-segments" aria-label={t(titleKey)}>
+          {options.map(([value, label, , Icon]) => (
+            <button type="button" key={value} aria-pressed={values[key] === value} disabled={disabled}
+              onClick={() => onChange(key, value)}>
+              {Icon && <Icon size={16} aria-hidden="true" />}{t(`workspace.${label}`)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+    );
+  };
   return (
     <section className="settings-preference-group" data-testid="appearance-layout-section" aria-labelledby="workspace-settings-title">
       <h4 id="workspace-settings-title">{t('workspace.title')}</h4>
-      {GROUPS.filter(({ key }) => shown.has(key)).map(({ key, titleKey, options, chatDisables }) => {
-        const disabled = chatDisables && chat;
-        if (key === 'listPreviewLines') return <SettingRow key={key} label={t('listPreview.title')}
-          description={disabled ? undefined : <StableHint hints={[t('listPreview.linesHint'), t('listPreview.offHint')]} current={t(previewLines ? 'listPreview.linesHint' : 'listPreview.offHint')} />}
-          preview={previewOf(key, previewLines, shown.has('listDensity') ? listLabel : t('listPreview.title'), disabled)}>
-          <div role="group" className="settings-segments" data-testid="list-preview-lines">
-            {PREVIEW_LINE_CHOICES.map(([value, choiceKey]) => (
-              <button type="button" key={value} aria-pressed={previewLines === value} disabled={disabled}
-                onClick={() => onChange('listPreviewLines', value)}>
-                {t(choiceKey)}
-              </button>
-            ))}
-          </div>
-        </SettingRow>;
-        if (key === 'sidebarItems') return <SidebarItemsRow key={key} values={values} onChange={onChange} />;
-        return key === 'sidebarAccounts' || key === 'sidebarFolders' ? (
-          <SidebarPartRow key={key} part={key} values={values} onChange={onChange} choiceId={choiceId} />
-        ) : (
-          <SettingRow key={key} label={t(titleKey)} description={
-            key === 'layoutMode' && !chat && windowIsNarrow
-              ? t('settings.appearance.windowTooNarrowForThreeColumns')
-              : disabled ? undefined : <StableHint hints={options.map(option => hintOf(key, option))}
-                current={hintOf(key, options.find(([value]) => value === values[key]) || options[0])} />
-          } preview={key === 'listDensity' && shown.has('listPreviewLines') ? undefined : previewOf(key, values[key], t(titleKey), disabled)}>
-            <div role="group" className="settings-segments" aria-label={t(titleKey)}>
-              {options.map(([value, label, , Icon]) => (
-                <button type="button" key={value} aria-pressed={values[key] === value} disabled={disabled}
-                  onClick={() => onChange(key, value)}>
-                  {Icon && <Icon size={16} aria-hidden="true" />}{t(`workspace.${label}`)}
-                </button>
-              ))}
-            </div>
-          </SettingRow>
-        );
+      {known.map(key => {
+        const group = GROUPS.find(candidate => candidate.key === key);
+        const subhead = !(firstStructure && firstLook) ? null
+          : key === firstStructure ? t('workspace.sidebarStructure') : key === firstLook ? t('workspace.sidebarLook') : null;
+        return <React.Fragment key={key}>
+          {subhead && <h5 className="settings-subhead">{subhead}</h5>}
+          {renderRow({ ...group, disabled: group.chatDisables && chat })}
+        </React.Fragment>;
       })}
-      {chat && <p className="mt-2 text-xs text-mail-text-muted">{t('workspace.emailViewOnly')}</p>}
+      {chat && known.some(key => GROUPS.find(group => group.key === key).chatDisables) && <p className="mt-2 text-xs text-mail-text-muted">{t('workspace.emailViewOnly')}</p>}
       {shown.has('showMenuBar') && <SettingRow label={t('workspace.menuBar')} description={t('workspace.menuBarHint')}>
         <ToggleSwitch active={values.showMenuBar !== false} testId="show-menu-bar"
           onClick={() => onChange('showMenuBar', values.showMenuBar === false)} />

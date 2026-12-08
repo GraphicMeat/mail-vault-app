@@ -40,18 +40,18 @@ function Session({ initialTab }) {
 const minimize = () => fireEvent.click(screen.getByRole('button', { name: t('settingsPage.minimize') }));
 const restore = () => fireEvent.click(screen.getByRole('button', { name: t('settingsPage.restore') }));
 
-it('restores Appearance Layout at Message rows without resetting its scroller or controls', () => {
+it('restores Appearance Message list at Message rows without resetting its scroller or controls', () => {
   render(<Session />);
-  fireEvent.click(screen.getByRole('tab', { name: 'Layout' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Message list' }));
   const content = screen.getByTestId('settings-content');
   const messageRows = screen.getByRole('group', { name: 'Message rows' });
   content.scrollTop = 640;
   minimize();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(screen.getByTestId('settings-bubble').textContent).toContain('Appearance · Layout');
+  expect(screen.getByTestId('settings-bubble').textContent).toContain('Appearance · Message list');
   expect(document.activeElement).toBe(screen.getByRole('button', { name: t('settingsPage.restore') }));
   restore();
-  expect(screen.getByRole('tab', { name: 'Layout' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: 'Message list' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByTestId('settings-content')).toBe(content);
   expect(content.scrollTop).toBe(640);
   expect(screen.getByRole('group', { name: 'Message rows' })).toBe(messageRows);
@@ -84,12 +84,12 @@ it('releases mail keyboard control while minimized and restores modal Escape beh
 
 it('resumes from the ordinary Settings entry and follows an explicit page link', () => {
   render(<Session />);
-  fireEvent.click(screen.getByRole('tab', { name: 'Layout' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Message list' }));
   const content = screen.getByTestId('settings-content');
   minimize();
   fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
   expect(screen.getByTestId('settings-content')).toBe(content);
-  expect(screen.getByRole('tab', { name: 'Layout' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: 'Message list' }).getAttribute('aria-selected')).toBe('true');
   minimize();
   fireEvent.click(screen.getByRole('button', { name: 'Open templates' }));
   expect(screen.getByRole('button', { name: 'Add Template' })).toBeTruthy();

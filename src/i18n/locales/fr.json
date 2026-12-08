@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "Unique copie",
   "settings.colors.lockedSuccess": "Réussite",
   "settings.colors.lockedWarning": "Avertissement",
-  "settings.colors.lockedDanger": "Danger"
+  "settings.colors.lockedDanger": "Danger",
+  "workspace.sidebarFoldersPinned": "Épinglés seulement",
+  "workspace.sidebarFoldersPinnedHint": "Boîte de réception et dossiers épinglés ; le reste tient derrière une ligne.",
+  "workspace.sidebarFoldersSmart": "Intelligent",
+  "workspace.sidebarFoldersSmartHint": "Dossiers avec du courrier non lu ou des 7 derniers jours ; les calmes se replient.",
+  "workspace.sidebarFoldersTabs": "Onglets",
+  "workspace.sidebarFoldersTabsHint": "Les dossiers s’affichent en pastilles au-dessus de la liste des messages.",
+  "workspace.sidebarFoldersTree": "Arborescence des comptes",
+  "workspace.sidebarFoldersTreeHint": "Chaque compte a une flèche qui ouvre ses dossiers.",
+  "workspace.sidebarStructure": "Organisation",
+  "workspace.sidebarLook": "Apparence",
+  "settings.appearance.section.window": "Fenêtre",
+  "settings.appearance.section.sidebar": "Barre latérale",
+  "settings.appearance.section.messageList": "Liste des messages"
 }

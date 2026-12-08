@@ -226,7 +226,7 @@ describe('appearance step', () => {
     expect(within(accounts).getAllByRole('button').map(b => b.dataset.testid))
       .toEqual(['appearance-sidebar-accounts-list', 'appearance-sidebar-accounts-switcher']);
     expect(within(folders).getAllByRole('button').map(b => b.dataset.testid))
-      .toEqual(['appearance-sidebar-folders-shared', 'appearance-sidebar-folders-separate', 'appearance-sidebar-folders-nested']);
+      .toEqual(['appearance-sidebar-folders-shared', 'appearance-sidebar-folders-separate', 'appearance-sidebar-folders-nested', 'appearance-sidebar-folders-tree']);
     for (const button of screen.getAllByRole('button').filter(b => /appearance-sidebar-/.test(b.dataset.testid))) expect(button.disabled).toBe(false);
     fireEvent.click(screen.getByTestId('appearance-sidebar-folders-nested'));
     expect(useSettingsStore.getState().sidebarFolders).toBe('nested');
@@ -247,12 +247,33 @@ describe('appearance step', () => {
     expect(screen.getByTestId('appearance-sidebar-folders-nested').disabled).toBe(false);
   });
 
+  it('keeps the quick pick short: pinned, smart and tabs live in Settings, the account tree is offered', () => {
+    render(<AppearanceStep onContinue={() => {}} />);
+    fireEvent.click(tab('layout'));
+    for (const value of ['pinned', 'smart', 'tabs']) expect(screen.queryByTestId(`appearance-sidebar-folders-${value}`)).toBeNull();
+    fireEvent.click(screen.getByTestId('appearance-sidebar-folders-tree'));
+    expect(useSettingsStore.getState().sidebarFolders).toBe('tree');
+    fireEvent.click(screen.getByTestId('appearance-sidebar-accounts-switcher'));
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+    expect(screen.getByTestId('appearance-sidebar-folders-tree').disabled).toBe(true);
+  });
+
+  it('draws the account tree in the demo window: a chevron on each account, the first one open', () => {
+    useSettingsStore.setState({ sidebarFolders: 'tree' });
+    render(<AppearanceStep onContinue={() => {}} />);
+    const sidebar = screen.getByTestId('preview-pane-sidebar');
+    expect(sidebar.dataset).toMatchObject({ accounts: 'list', folders: 'tree' });
+    expect(within(sidebar).getAllByTestId('preview-account-chevron').length).toBe(3);
+    expect(within(sidebar).getAllByTestId('preview-account-chevron').map(chevron => chevron.getAttribute('aria-expanded'))).toEqual(['true', 'false', 'false']);
+    expect(within(sidebar).getByText(t('sidebar.inbox'))).toBeTruthy();
+  });
+
   it('redraws the preview sidebar when accounts or folders are picked', () => {
     render(<AppearanceStep onContinue={() => {}} />);
     fireEvent.click(tab('layout'));
     const sidebar = () => screen.getByTestId('preview-pane-sidebar').dataset;
     expect(sidebar()).toMatchObject({ accounts: 'list', folders: 'shared' });
-    for (const value of ['separate', 'nested', 'shared']) {
+    for (const value of ['separate', 'nested', 'tree', 'shared']) {
       fireEvent.click(screen.getByTestId(`appearance-sidebar-folders-${value}`));
       expect(sidebar()).toMatchObject({ accounts: 'list', folders: value });
     }

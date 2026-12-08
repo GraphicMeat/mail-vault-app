@@ -4,9 +4,9 @@ import { ColorSchemeSettings } from './ColorSchemeSettings';
 import { TextSettings } from './TextSettings';
 import { WorkspaceSettings } from './WorkspaceSettings';
 import { QuickActionsSettings } from './QuickActionsSettings';
-import { LanguageSettings } from './LanguageSettings';
 import { BodyRendererSettingsSlot } from '../email/bodyRendererRegistry';
 import { AppearanceView, validAppearanceSection } from './views/AppearanceView';
+import { LIST_ROWS, SIDEBAR_ROWS, WINDOW_ROWS } from './views/WorkspaceView';
 import { DateTimeView, ReadingView } from './views/ReadingDateViews';
 import { DesktopViewEnv } from './DesktopViewEnv';
 
@@ -44,9 +44,10 @@ export function AppearanceSettings({ initialSection = 'colors', onSectionChange 
           <BodyRendererSettingsSlot />
         </>}
         {section === 'text' && <TextSettings />}
-        {section === 'layout' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} />}
+        {section === 'window' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={WINDOW_ROWS} />}
+        {section === 'sidebar' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={SIDEBAR_ROWS} />}
+        {section === 'message-list' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={LIST_ROWS} />}
         {section === 'quick-actions' && <QuickActionsSettings />}
-        {section === 'language' && <LanguageSettings />}
         {section === 'reading' && <ReadingView values={settings} onChange={set} />}
         {section === 'date-time' && <DateTimeView values={settings} onChange={set} systemLanguage={navigator.language} />}
       </AppearanceView>

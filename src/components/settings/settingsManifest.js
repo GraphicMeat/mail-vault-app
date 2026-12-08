@@ -153,22 +153,26 @@ export const settingSearchGroups = [
     ['settings.text.size', 'text size font size zoom bigger larger smaller scale accessibility'],
     ['settings.text.font', 'font typeface family monospace coding developer dyslexia legibility'],
   ] },
-  { id: 'appearance', section: 'layout', sectionKey: 'settings.appearance.section.layout', settings: [
+  { id: 'appearance', section: 'window', sectionKey: 'settings.appearance.section.window', settings: [
     ['workspace.mailExperience', 'mail view email chat'],
     ['workspace.readingPane', 'reading pane layout columns beside below'],
+    ['workspace.navigation', 'sidebar navigation folders bubbles list'],
+    ['workspace.menuBar', 'menu bar menubar file logs hide linux title bar'],
+  ] },
+  { id: 'appearance', section: 'sidebar', sectionKey: 'settings.appearance.section.sidebar', settings: [
     ['workspace.sidebarAccounts', 'sidebar layout accounts list account switcher menu'],
-    ['workspace.sidebarFolders', 'sidebar layout folders section scroll separate split stacked under account nested'],
+    ['workspace.sidebarFolders', 'sidebar layout folders section scroll separate split stacked under account nested pinned only smart quiet tabs chips account tree arrow expand mail app'],
     ['workspace.sidebarItems', 'sidebar customize hide show notes to self contacts scheduled insights views shortcuts focus session toolbar bottom bar reorder accounts order all inboxes links report bug discord download progress'],
     ['sidebar.customize.position', 'sidebar shortcuts position above below accounts bottom top move notes contacts'],
     ['sidebar.customize.progressPosition', 'sidebar download progress bar position top bottom move emails downloaded'],
     ['workspace.groupRows', 'account group rows color colour badge icon fold arrow chevron collapse expand sidebar'],
     ['workspace.backupStatusLocation', 'backup status location indicator icon badge avatar green check info hide hidden sidebar'],
-    ['workspace.navigation', 'sidebar navigation folders bubbles list'],
+    ['workspace.folderIcons', 'folder icons color colorful theme accent drawer sidebar'],
+  ] },
+  { id: 'appearance', section: 'message-list', sectionKey: 'settings.appearance.section.messageList', settings: [
     ['workspace.messageRows', 'message rows density compact single two lines'],
     ['workspace.listDensity', 'message list rows density compact comfortable spacing dense tight'],
     ['listPreview.title', 'preview snippet excerpt body text lines message list rows'],
-    ['workspace.folderIcons', 'folder icons color colorful theme accent drawer sidebar'],
-    ['workspace.menuBar', 'menu bar menubar file logs hide linux title bar'],
   ] },
   { id: 'appearance', section: 'reading', sectionKey: 'settings.appearance.section.reading', settings: [
     ['settings.appearance.threadMode', 'conversation conversations thread threads grouping ungroup'],
@@ -317,7 +321,7 @@ export const settingSearchGroups = [
     ['settings.templates.templateName', 'email template name create new'],
     ['settings.templates.templateBody', 'email template body content text canned response'],
   ] },
-  { id: 'appearance', section: 'language', sectionKey: 'settings.tab.language', settings: [
+  { id: 'language', settings: [
     ['settings.language.report.title', 'translation issue report wrong incorrect language bug'],
   ] },
   { id: 'ai-providers', settings: [

@@ -27,11 +27,11 @@ it('leaving a page with unsaved changes asks first and lists them', async () => 
   render(<SettingsPage initialTab="language" onClose={() => {}} />);
   holdChanges();
   fireEvent.click(nav('Privacy & security'));
-  expect(page()).toBe('appearance');
+  expect(page()).toBe('mail-preferences');
   const dialog = await screen.findByTestId('unsaved-changes');
   expect(within(dialog).getByTestId('unsaved-list').textContent).toBe('View nameContains');
   fireEvent.click(within(dialog).getByTestId('unsaved-keep'));
-  expect(page()).toBe('appearance');
+  expect(page()).toBe('mail-preferences');
   expect(screen.queryByTestId('unsaved-changes')).toBeNull();
 
   fireEvent.click(nav('Privacy & security'));

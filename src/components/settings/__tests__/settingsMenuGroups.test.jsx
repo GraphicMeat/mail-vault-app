@@ -58,11 +58,35 @@ it('opens a folded page id on its host with that tab selected', () => {
   expect(page()).toBe('tracking');
 });
 
-it('opens the old Language page as the last Appearance section', () => {
+it('opens the old Language page as a Mail preferences tab', () => {
   render(<SettingsPage initialTab="language" onClose={() => {}} />);
-  expect(current()).toBe('Appearance');
+  expect(current()).toBe('Mail preferences');
+  expect(selectedTab()).toEqual(['Language']);
+  expect(page()).toBe('mail-preferences');
+  expect(screen.getByRole('radiogroup', { name: 'App language' })).toBeTruthy();
+});
+
+it('sends the old Appearance language section to the same Mail preferences tab', () => {
+  render(<SettingsPage initialTab="appearance" initialSection="language" onClose={() => {}} />);
+  expect(current()).toBe('Mail preferences');
   expect(selectedTab()).toEqual(['Language']);
   expect(screen.getByRole('radiogroup', { name: 'App language' })).toBeTruthy();
+});
+
+it('opens the old Appearance layout section on Sidebar, and the breadcrumb names it', () => {
+  const labels = [];
+  render(<SettingsPage initialTab="appearance" initialSection="layout" onClose={() => {}} onNavigationLabelChange={label => labels.push(label)} />);
+  expect(current()).toBe('Appearance');
+  expect(selectedTab()).toEqual(['Sidebar']);
+  expect(labels.at(-1)).toBe('Appearance · Sidebar');
+});
+
+it('finds Language through search and opens it in Mail preferences', () => {
+  render(<SettingsPage onClose={() => {}} />);
+  fireEvent.change(screen.getAllByRole('textbox', { name: 'Find a setting' })[0], { target: { value: 'translation issue' } });
+  fireEvent.click(screen.getAllByRole('button').find(button => /Report a translation issue|translation/i.test(button.textContent) && button.classList.contains('settings-search-result')));
+  expect(current()).toBe('Mail preferences');
+  expect(selectedTab()).toEqual(['Language']);
 });
 
 it('opens Data Usage under Storage', () => {

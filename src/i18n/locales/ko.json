@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "유일한 사본",
   "settings.colors.lockedSuccess": "성공",
   "settings.colors.lockedWarning": "경고",
-  "settings.colors.lockedDanger": "위험"
+  "settings.colors.lockedDanger": "위험",
+  "workspace.sidebarFoldersPinned": "고정한 폴더만",
+  "workspace.sidebarFoldersPinnedHint": "받은편지함과 고정한 폴더만 보이고 나머지는 한 줄 뒤에 둡니다.",
+  "workspace.sidebarFoldersSmart": "스마트",
+  "workspace.sidebarFoldersSmartHint": "읽지 않은 메일이나 최근 7일 이내 메일이 있는 폴더만 보이고 조용한 폴더는 접습니다.",
+  "workspace.sidebarFoldersTabs": "탭",
+  "workspace.sidebarFoldersTabsHint": "폴더가 메시지 목록 위에 칩으로 표시됩니다.",
+  "workspace.sidebarFoldersTree": "계정 트리",
+  "workspace.sidebarFoldersTreeHint": "각 계정의 화살표로 폴더를 엽니다.",
+  "workspace.sidebarStructure": "구성",
+  "workspace.sidebarLook": "모양",
+  "settings.appearance.section.window": "창",
+  "settings.appearance.section.sidebar": "사이드바",
+  "settings.appearance.section.messageList": "메시지 목록"
 }

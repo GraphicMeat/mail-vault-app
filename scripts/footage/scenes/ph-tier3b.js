@@ -289,9 +289,9 @@ describe(`footage: Product Hunt tier 3b (${THEME})`, function () {
         await take.hold(600);
         await take.click('[data-testid="settings-page"] .settings-nav-item', 'appearance', { text: L('settings.appearance.appearance') });
         await take.waitFor((t) => [...document.querySelectorAll('[data-testid="settings-page"] [role="tab"]')]
-          .some((b) => (b.innerText || '').includes(t)), 'appearance tabs', 8000, L('settings.appearance.section.layout'));
+          .some((b) => (b.innerText || '').includes(t)), 'appearance tabs', 8000, L('settings.appearance.section.messageList'));
         await take.hold(500);
-        await take.click('[data-testid="settings-page"] [role="tab"]', 'layout-tab', { text: L('settings.appearance.section.layout') });
+        await take.click('[data-testid="settings-page"] [role="tab"]', 'list-tab', { text: L('settings.appearance.section.messageList') });
         await take.waitFor(visible, 'preview lines row', 8000, LINES);
         // Density first (its row sits above), each row scrolled into view before its clicks.
         if (!(await tagRowButton(L('workspace.listDensity'), L('workspace.sidebarDensityCompact'), 'density-compact'))) throw new Error('no list density Compact button');

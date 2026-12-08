@@ -54,7 +54,7 @@ it('opens the complete default Settings screen and applies its palette controls'
 
 it('updates the narrow-window explanation when the window crosses the layout breakpoint', async () => {
   await openSettings();
-  fireEvent.click(screen.getByRole('tab', { name: 'Layout', exact: true }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Window', exact: true }));
   expect(screen.queryByText(/This window is too narrow/)).toBeNull();
   act(() => {
     media.matches = true;

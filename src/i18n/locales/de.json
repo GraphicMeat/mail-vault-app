@@ -4984,5 +4984,18 @@
   "settings.colors.lockedOnlyCopy": "Einzige Kopie",
   "settings.colors.lockedSuccess": "Erfolg",
   "settings.colors.lockedWarning": "Warnung",
-  "settings.colors.lockedDanger": "Gefahr"
+  "settings.colors.lockedDanger": "Gefahr",
+  "workspace.sidebarFoldersPinned": "Nur angeheftete",
+  "workspace.sidebarFoldersPinnedHint": "Posteingang und angeheftete Ordner; der Rest steckt hinter einer Zeile.",
+  "workspace.sidebarFoldersSmart": "Intelligent",
+  "workspace.sidebarFoldersSmartHint": "Ordner mit ungelesener oder neuer Post der letzten 7 Tage; ruhige klappen weg.",
+  "workspace.sidebarFoldersTabs": "Reiter",
+  "workspace.sidebarFoldersTabsHint": "Ordner erscheinen als Chips über der Nachrichtenliste.",
+  "workspace.sidebarFoldersTree": "Kontobaum",
+  "workspace.sidebarFoldersTreeHint": "Jedes Konto hat einen Pfeil, der seine Ordner öffnet.",
+  "workspace.sidebarStructure": "Aufbau",
+  "workspace.sidebarLook": "Aussehen",
+  "settings.appearance.section.window": "Fenster",
+  "settings.appearance.section.sidebar": "Seitenleiste",
+  "settings.appearance.section.messageList": "Nachrichtenliste"
 }
