@@ -156,7 +156,8 @@ export const settingSearchGroups = [
   { id: 'appearance', section: 'layout', sectionKey: 'settings.appearance.section.layout', settings: [
     ['workspace.mailExperience', 'mail view email chat'],
     ['workspace.readingPane', 'reading pane layout columns beside below'],
-    ['workspace.sidebarLayout', 'sidebar accounts folders split stacked account switcher'],
+    ['workspace.sidebarAccounts', 'sidebar layout accounts list account switcher menu'],
+    ['workspace.sidebarFolders', 'sidebar layout folders section scroll separate split stacked under account nested'],
     ['workspace.sidebarItems', 'sidebar customize hide show notes to self contacts scheduled insights views shortcuts focus session toolbar bottom bar reorder accounts order'],
     ['sidebar.customize.position', 'sidebar shortcuts position above below accounts bottom top move notes contacts'],
     ['workspace.backupStatusLocation', 'backup status location indicator icon badge avatar green check info hide hidden sidebar'],
@@ -455,7 +456,7 @@ const NOT_ON_PHONE = {
   'the default mail app is chosen in the phone system settings': ['settings.behavior.defaultMail.title'],
   'compose opens in its own window, a phone has one screen': ['settings.behavior.composeOpen.title'],
   'reading pane position: a phone shows the list and the message one at a time': ['workspace.readingPane'],
-  'sidebar layout: the phone has a drawer, not a sidebar': ['workspace.sidebarLayout', 'workspace.sidebarItems', 'sidebar.customize.position', 'workspace.navigation'],
+  'sidebar layout: the phone has a drawer, not a sidebar': ['workspace.sidebarAccounts', 'workspace.sidebarFolders', 'workspace.sidebarItems', 'sidebar.customize.position', 'workspace.navigation'],
   'menu bar (Linux desktop window)': ['workspace.menuBar'],
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],

@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen, act } from '@testing-library/react';
 import { PEOPLE, FIXTURE_MESSAGE, expectNoLeak } from '../../test/privacyFixtures';
 import '../../services/workflows/bindStoreActions';
+import { legacySidebarLayout } from '../../utils/sidebarLayouts';
 
 const { bodies } = vi.hoisted(() => ({ bodies: new Map() }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
@@ -114,7 +115,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   useSettingsStore.setState({
     listPreviewLines: 2, threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first', emailViewerTheme: 'light',
-    sidebarLayout: 'stacked', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
+    sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
     displayNames: {}, hiddenAccounts: {}, accountOrder: [], accountColors: {}, unreadPerAccount: {},
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null, lastMailboxPerAccount: {},
   });
@@ -189,7 +190,7 @@ describe('privacy leak guard', () => {
 
   it(`Sidebar account list with an account named ${OWEN} <${OWEN_ADDR}>`, () => {
     for (const sidebarLayout of ['stacked', 'switcher']) {
-      useSettingsStore.setState({ sidebarLayout });
+      useSettingsStore.setState(legacySidebarLayout(sidebarLayout));
       render(<Sidebar />);
       // The switcher's chooser lists every account again, in a popover.
       if (sidebarLayout === 'switcher') fireEvent.click(screen.getByRole('button', { name: new RegExp(t('sidebar.switchAccount')) }));

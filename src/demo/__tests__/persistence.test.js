@@ -194,7 +194,7 @@ describe('browser demo workspace persistence', () => {
   });
 
   it('mirrors a hydrated settings-store change before the native debounce elapses', async () => {
-    let state = { language: 'en', sidebarLayout: 'stacked' };
+    let state = { language: 'en', sidebarAccounts: 'list', sidebarFolders: 'shared' };
     let listener;
     const store = {
       getState: () => state,

@@ -55,13 +55,13 @@ describe('OnboardingRefreshPrompt', () => {
   });
 
   it('restarts the existing flow without resetting preferences', async () => {
-    useSettingsStore.setState({ sidebarLayout: 'split', viewStyle: 'chat' });
+    useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'separate', viewStyle: 'chat' });
     render(<OnboardingRefreshPrompt />);
     fireEvent.click(screen.getByRole('button', { name: t('onboarding.refreshRestart') }));
     expect(useSettingsStore.getState()).toMatchObject({
       onboardingComplete: false,
       appearanceOnboardingPromptSeen: true,
-      sidebarLayout: 'split',
+      sidebarAccounts: 'list', sidebarFolders: 'separate',
       viewStyle: 'chat',
     });
     await waitFor(() => expect(prompt()).toBeNull());

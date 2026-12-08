@@ -36,13 +36,14 @@ describe('Insights native workspace and responsive states', function () {
   });
 
   it('enters and returns from each sidebar layout through the visible control', async () => {
-    for (const [layout, label] of [['stacked', 'Stacked'], ['split', 'Split sections'], ['switcher', 'Account switcher']]) {
+    for (const [layout, labels] of [['list/shared', ['Account list', 'With accounts']], ['list/separate', ['Account list', 'Own section']],
+      ['switcher/separate', ['Account switcher', 'Own section']]]) {
       await appearanceSection('layout');
-      await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
+      for (const label of labels) await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
       await closeSettings();
       const before = await browser.execute(() => ({ mailbox: window.__MAIL_STORE__?.getState().activeMailbox,
         account: window.__MAIL_STORE__?.getState().activeAccountId,
-        layout: document.querySelector('[data-sidebar-layout]')?.dataset.sidebarLayout }));
+        layout: (nav => nav && `${nav.dataset.sidebarAccounts}/${nav.dataset.sidebarFolders}`)(document.querySelector('[data-sidebar-accounts]')) }));
       assert.equal(before.layout, layout);
       assert.ok(before.account && before.mailbox, 'Read actual mailbox state before opening Insights');
       await openInsights(); await setInsightsRange();
@@ -175,7 +176,7 @@ describe('Insights native workspace and responsive states', function () {
 
   it('returns to the ordinary mail workspace when an account is selected from Insights', async () => {
     await appearanceSection('layout');
-    await clickReachable('[data-testid="settings-page"] button[aria-label="Stacked"]');
+    for (const label of ['Account list', 'With accounts']) await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
     await closeSettings();
     await openInsights();
     try {

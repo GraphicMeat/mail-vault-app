@@ -120,7 +120,8 @@ describe('settings page search', () => {
     ['toolbar', 'Action button style', 'Reading'],
     ['date', 'Date Format', 'Date & time'],
     ['reading pane', 'Reading pane', 'Layout'],
-    ['account switcher', 'Sidebar layout', 'Layout'],
+    ['account switcher', 'Sidebar accounts', 'Layout'],
+    ['folders under account', 'Sidebar folders', 'Layout'],
     ['backup icon', 'Backup status location', 'Layout'],
   ])('finds %s and opens its Appearance section', async (query, result, section) => {
     render(<SettingsPage onClose={() => {}} />);

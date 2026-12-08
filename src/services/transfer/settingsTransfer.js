@@ -5,6 +5,7 @@ import { useThemeStore } from '../../stores/themeStore';
 import { flushSafeStorage } from '../../stores/safeStorage';
 import { quickActionOverridesAsDiffs } from '../../utils/quickActions';
 import { resolveGroupName } from '../accountGroups';
+import { legacySidebarLayout, normalizeSidebarParts } from '../../utils/sidebarLayouts';
 
 // Deliberately NOT transferred:
 // - cleanupRules: destructive automation must never silently arm on a new machine.
@@ -24,7 +25,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',
   'emailRowHighlight', 'dateFormat', 'customDateFormat', 'timeFormat', 'language',
   'signatureDisplay', 'actionButtonDisplay', 'emailViewerTheme', 'appFont', 'textScale', 'showMenuBar', 'sidebarStyle',
-  'sidebarLayout', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'searchHistoryLimit',
+  'sidebarAccounts', 'sidebarFolders', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'searchHistoryLimit',
   'emailTemplates', 'quickActions', 'keyboardShortcuts', 'keyboardShortcutsEnabled',
   'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',
@@ -102,6 +103,12 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
   if (applyGlobal && snapshot.appSettings) {
     for (const key of GLOBAL_SETTINGS_ALLOWLIST) {
       if (snapshot.appSettings[key] !== undefined) patch[key] = snapshot.appSettings[key];
+    }
+    // A file from before accounts and folders were split carries one `sidebarLayout`.
+    const file = snapshot.appSettings;
+    if (file.sidebarLayout && !file.sidebarAccounts && !file.sidebarFolders) Object.assign(patch, legacySidebarLayout(file.sidebarLayout));
+    if ('sidebarAccounts' in patch || 'sidebarFolders' in patch) {
+      Object.assign(patch, normalizeSidebarParts(patch.sidebarAccounts ?? s.sidebarAccounts, patch.sidebarFolders ?? s.sidebarFolders));
     }
     // Mirrors settingsStore's setAiSettings: a different endpoint is never
     // pre-consented. An import must not grant consent either, even for the

@@ -30,8 +30,8 @@
 .onboarding-sample-nav-item > svg { flex-shrink: 0; }
 .onboarding-sample-nav-active { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
 .onboarding-sample-nav-heading { display: block; margin: 20px 6px 8px; color: var(--mail-text-muted); }
-/* Sidebar layouts (Settings → Workspace): two sections, an account menu, folders under the account. */
-.onboarding-sample-sidebar[data-layout="split"] { display: flex; flex-direction: column; }
+/* Sidebar accounts and folders (Settings → Layout): two sections, an account menu, folders under the account. */
+.onboarding-sample-sidebar[data-folders="separate"] { display: flex; flex-direction: column; }
 .onboarding-sample-sidebar-section { flex: 1 1 0; min-height: 0; overflow: hidden; }
 .onboarding-sample-sidebar-section + .onboarding-sample-sidebar-section { margin-top: 10px; border-top: 1px solid var(--mail-border); }
 .onboarding-sample-sidebar-section .onboarding-sample-nav-heading { margin-top: 10px; }

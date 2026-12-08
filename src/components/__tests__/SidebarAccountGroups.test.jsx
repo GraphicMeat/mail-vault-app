@@ -24,7 +24,7 @@ const accounts = [
   { id: 'c', name: 'Carol', email: 'carol@example.com' },
 ];
 beforeEach(() => {
-  useSettingsStore.setState({ sidebarLayout: 'stacked', sidebarCollapsed: false, sidebarStyle: 'list',
+  useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list',
     sidebarBackupStatusLocation: 'avatar', accountGroups: { a: 'Personal', b: 'Work', c: 'Work' },
     accountOrder: [], hiddenAccounts: {}, accountColors: {}, displayNames: {}, unreadPerAccount: {}, collapsedAccountGroups: {},
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null });
@@ -98,7 +98,7 @@ describe('sidebar account groups', () => {
     const rail = render(<Sidebar />);
     expect(screen.getByTestId('all-inboxes-btn').textContent).toContain('5');
     rail.unmount();
-    useSettingsStore.setState({ sidebarCollapsed: false, sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarCollapsed: false, sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     useMailStore.setState({ unifiedInbox: true, unifiedGroup: null });
     render(<Sidebar />);
     const top = screen.getByRole('button', { name: new RegExp(t('sidebar.switchAccount')) });
@@ -157,7 +157,7 @@ describe('sidebar account groups', () => {
     expect(within(group()).getByRole('button', { name: /Alice/ })).toBeTruthy();
   });
   it('opens a folded group from the chooser and exposes matches during search', async () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher', collapsedAccountGroups: { Work: true } });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate', collapsedAccountGroups: { Work: true } });
     const load = useMailStore.getState().loadUnifiedInbox;
     useMailStore.setState({ loadUnifiedInbox: vi.fn().mockResolvedValue() });
     render(<Sidebar />);
@@ -214,7 +214,7 @@ describe('sidebar account groups', () => {
     expect(screen.getByRole('group', { name: 'Work' })).toBeTruthy();
   });
   it('groups filtered chooser results', () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     render(<Sidebar />);
     fireEvent.click(screen.getByRole('button', { name: /Switch account/ }));
     const chooser = screen.getByRole('dialog', { name: 'Accounts' });

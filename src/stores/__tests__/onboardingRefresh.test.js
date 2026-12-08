@@ -23,13 +23,15 @@ describe('appearance onboarding invitation', () => {
   it('keeps a completed legacy install eligible after asynchronous hydration', async () => {
     safeStorage.setItem('mailvault-settings', JSON.stringify({
       version: 5,
-      state: { onboardingComplete: true, sidebarLayout: 'split', language: 'de' },
+      state: { onboardingComplete: true, sidebarAccounts: 'list', sidebarFolders: 'separate', language: 'de' },
     }));
     await useSettingsStore.persist.rehydrate();
+    expect(useSettingsStore.getState().sidebarLayout).toBeUndefined();
     expect(useSettingsStore.getState()).toMatchObject({
       onboardingComplete: true,
       appearanceOnboardingPromptSeen: false,
-      sidebarLayout: 'split',
+      sidebarAccounts: 'list',
+      sidebarFolders: 'separate',
       language: 'de',
     });
   });
@@ -52,7 +54,7 @@ describe('appearance onboarding invitation', () => {
     useSettingsStore.setState({
       onboardingComplete: true,
       appearanceOnboardingPromptSeen: true,
-      sidebarLayout: 'switcher',
+      sidebarAccounts: 'switcher', sidebarFolders: 'separate',
       layoutMode: 'two-column',
       viewStyle: 'chat',
       language: 'de',
@@ -61,7 +63,7 @@ describe('appearance onboarding invitation', () => {
     expect(useSettingsStore.getState()).toMatchObject({
       onboardingComplete: false,
       appearanceOnboardingPromptSeen: true,
-      sidebarLayout: 'switcher',
+      sidebarAccounts: 'switcher', sidebarFolders: 'separate',
       layoutMode: 'two-column',
       viewStyle: 'chat',
       language: 'de',

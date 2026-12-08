@@ -25,7 +25,7 @@ describe('Group inbox capture', function () {
     assert.ok(browser.mockAccounts.length >= 3, 'Three mock accounts required');
     const [personal, workOne, workTwo] = browser.mockAccounts;
     await browser.execute((a, b, c) => window.__SETTINGS_STORE__.setState({
-      language: 'en', sidebarLayout: 'stacked', sidebarCollapsed: false,
+      language: 'en', sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false,
       hiddenAccounts: {}, accountOrder: [a.id, b.id, c.id], collapsedAccountGroups: {},
       accountGroups: { [a.id]: 'Personal', [b.id]: 'Work', [c.id]: 'Work' },
       unreadPerAccount: { [b.id]: 3, [c.id]: 4 },

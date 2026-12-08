@@ -64,13 +64,12 @@
 .sidebar-version { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-version-build { display: block; overflow: hidden; text-overflow: ellipsis; font-family: var(--mail-font-mono, 'JetBrains Mono', ui-monospace, monospace); font-size: 10px; opacity: 0.8; }
 
-/* Alternate layouts keep the familiar account rows and reserve space for folders. */
-.sidebar-navigation-scroll[data-sidebar-layout="split"],
-.sidebar-navigation-scroll[data-sidebar-layout="switcher"] { display: flex; flex-direction: column; overflow: hidden; gap: 16px; scrollbar-gutter: auto; }
-.sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 76px; max-height: 35%; }
-.sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-list { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0; }
-.sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
+/* Folders in their own section scroll on their own; an account list above them scrolls too. */
+.sidebar-navigation-scroll[data-sidebar-folders="separate"] { display: flex; flex-direction: column; overflow: hidden; gap: 16px; scrollbar-gutter: auto; }
+.sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 76px; max-height: 35%; }
+.sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-list { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0; }
+.sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .sidebar-navigation-scroll .sidebar-section-heading, .sidebar-navigation-scroll .sidebar-source-filter, .sidebar-navigation-scroll .sidebar-find-field { flex-shrink: 0; }
 .sidebar-switcher-section { flex-shrink: 0; }
 .sidebar-account-switcher { display: flex; flex: 1; align-items: center; min-width: 0; width: 100%; min-height: 48px; gap: 8px; padding: 8px; border: 1px solid var(--mail-border); border-radius: 8px; color: var(--mail-text); text-align: left; }
@@ -121,10 +120,10 @@
 
 /* In exceptionally short browser windows, keep every folder reachable. */
 @media (max-height: 520px) {
-  .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) { display: block; overflow-y: auto; }
-  .sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-section { max-height: 160px; }
-  .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { margin-top: 16px; }
-  .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-list { flex: none; overflow: visible; }
+  .sidebar-navigation-scroll[data-sidebar-folders="separate"] { display: block; overflow-y: auto; }
+  .sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-section { max-height: 160px; }
+  .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { margin-top: 16px; }
+  .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { flex: none; overflow: visible; }
 }
 
 /* Density changes spacing without changing the account/folder arrangement.
@@ -137,8 +136,8 @@
 [data-sidebar-density="compact"] .sidebar-section-heading { min-height: 24px; margin-bottom: 2px; }
 [data-sidebar-density="compact"] .sidebar-folder-section > .sidebar-section-heading { min-height: 28px; }
 [data-sidebar-density="compact"] .sidebar-folder-section { margin-top: 8px; }
-[data-sidebar-density="compact"] .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { margin-top: 0; }
-[data-sidebar-density="compact"] .sidebar-navigation-scroll[data-sidebar-layout="split"] .sidebar-account-section { min-height: 60px; }
+[data-sidebar-density="compact"] .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { margin-top: 0; }
+[data-sidebar-density="compact"] .sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-section { min-height: 60px; }
 [data-sidebar-density="compact"] .sidebar-account-row { --sidebar-avatar-size: 22px; min-height: 32px; margin-bottom: 0; border-radius: 6px; }
 [data-sidebar-density="compact"] .sidebar-account-open { min-height: 32px; gap: 8px; padding: 4px 8px; border-radius: 6px; }
 [data-sidebar-density="compact"] .sidebar-account-avatar { width: 22px; height: 22px; }
@@ -167,7 +166,7 @@
 [data-sidebar-density="compact"] .sidebar-footer { padding: 4px 8px 6px; }
 
 @media (max-height: 520px) {
-  [data-sidebar-density="compact"] .sidebar-navigation-scroll:is([data-sidebar-layout="split"], [data-sidebar-layout="switcher"]) .sidebar-folder-section { margin-top: 8px; }
+  [data-sidebar-density="compact"] .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { margin-top: 8px; }
 }
 
 /* The unread filter went on in a folder that holds no unread mail: the open

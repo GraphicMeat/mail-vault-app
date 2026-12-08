@@ -123,6 +123,17 @@ describe('applySettings', () => {
     expect(h.flush).toHaveBeenCalledTimes(1);
   });
 
+  it('carries the sidebar accounts and folders, and reads a file from before the split as the same sidebar', async () => {
+    h.settings.sidebarAccounts = 'switcher';
+    h.settings.sidebarFolders = 'shared';
+    expect(collectSettings(['A']).appSettings).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
+    await applySettings({ appSettings: { sidebarLayout: 'nested' } }, {}, { applyGlobal: true });
+    expect(h.settings).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
+    expect(h.settings.sidebarLayout).toBeUndefined();
+    await applySettings({ appSettings: { sidebarAccounts: 'switcher', sidebarFolders: 'nested' } }, {}, { applyGlobal: true });
+    expect(h.settings).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+  });
+
   it('applies allowlisted globals, notification globals and theme only when asked', async () => {
     await applySettings(snapshot, {}, { applyGlobal: true });
     expect(h.settings.undoSendDelay).toBe(30);

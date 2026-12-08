@@ -164,38 +164,45 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
   return <PreviewFrame label={label} note={disabled ? t('settings.preview.savedEmailLayout') : undefined}>{content}</PreviewFrame>;
 }
 
-/** A bounded sidebar sample for each choice, visible even before selecting it. */
-export function SidebarLayoutPreview({ layout }) {
+/**
+ * A bounded sidebar sample for one accounts and folders pair, visible even before selecting it.
+ * A switcher has no list for folders to sit under: they take their own section, as in the sidebar.
+ */
+export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared' }) {
   const t = useT();
-  const folders = [
+  const switcher = accounts === 'switcher';
+  const shown = switcher && folders === 'nested' ? 'separate' : folders;
+  const folderRows = [
     [Inbox, 'sidebar.inbox'], [Archive, 'common.archive'], [Send, 'list.sent'],
     [FileText, 'sidebar.drafts'], [Folder, 'sidebar.folders'],
   ];
   const accountRows = ['Prime Cut Studio', 'Rowan Marsh', 'Studio Accounts', 'Nell Okafor', 'Priya Raines'];
-  return <span className={`sidebar-layout-sample sidebar-layout-sample-${layout}`} data-sidebar-layout-preview={layout} aria-hidden="true">
+  const heading = key => <span className="sidebar-layout-sample-heading">{t(key)}</span>;
+  return <span className={`sidebar-layout-sample sidebar-layout-sample-${shown}`} data-sidebar-preview-accounts={accounts}
+    data-sidebar-preview-folders={shown} aria-hidden="true">
     <span className="sidebar-layout-sample-header">MailVault<span>···</span></span>
     <span className="sidebar-layout-sample-body">
-      {layout === 'nested' ? <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">
-        <span className="sidebar-layout-sample-heading">{t('workspace.accounts')}</span>
+      {shown === 'nested' ? <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">
+        {heading('workspace.accounts')}
         {accountRows.slice(0, 3).map((name, index) => <React.Fragment key={name}>
           <span className={`sidebar-layout-sample-row ${index === 0 ? 'sidebar-layout-sample-active' : ''}`}>
             <span className="sidebar-layout-sample-avatar">{name[0]}</span><span>{name}</span>
           </span>
-          {index === 0 && folders.slice(0, 3).map(([Icon, key], folder) => <span className={`sidebar-layout-sample-row sidebar-layout-sample-folder ${folder === 0 ? 'sidebar-layout-sample-current' : ''}`} key={key}>
+          {index === 0 && folderRows.slice(0, 3).map(([Icon, key], folder) => <span className={`sidebar-layout-sample-row sidebar-layout-sample-folder ${folder === 0 ? 'sidebar-layout-sample-current' : ''}`} key={key}>
             <Icon size={13} /><span>{t(key)}</span>
           </span>)}
         </React.Fragment>)}
-      </span> : layout === 'switcher' ? <span className="sidebar-layout-sample-switcher">
+      </span> : switcher ? <span className="sidebar-layout-sample-switcher">
         <span className="sidebar-layout-sample-avatar">P</span><span>Prime Cut Studio</span><ChevronDown size={13} />
       </span> : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">
-        <span className="sidebar-layout-sample-heading">{t('workspace.accounts')}</span>
+        {heading('workspace.accounts')}
         {accountRows.map((name, index) => <span className={`sidebar-layout-sample-row ${index === 0 ? 'sidebar-layout-sample-active' : ''}`} key={name}>
           <span className="sidebar-layout-sample-avatar">{name[0]}</span><span>{name}</span>
         </span>)}
       </span>}
-      {layout !== 'nested' && <span className="sidebar-layout-sample-folders sidebar-layout-sample-scroll">
-        <span className="sidebar-layout-sample-heading">{t('sidebar.folders')}</span>
-        {folders.map(([Icon, key], index) => <span className={`sidebar-layout-sample-row ${index === 0 ? 'sidebar-layout-sample-active' : ''}`} key={key}>
+      {shown !== 'nested' && <span className="sidebar-layout-sample-folders sidebar-layout-sample-scroll">
+        {heading('sidebar.folders')}
+        {folderRows.map(([Icon, key], index) => <span className={`sidebar-layout-sample-row ${index === 0 ? 'sidebar-layout-sample-active' : ''}`} key={key}>
           <Icon size={13} /><span>{t(key)}</span>
         </span>)}
       </span>}

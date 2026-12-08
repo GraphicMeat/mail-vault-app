@@ -83,7 +83,7 @@ function seedFrontendSettings() {
         language: LOCALE,
         viewStyle: 'list',
         layoutMode: 'three-column',
-        sidebarLayout: 'stacked',
+        sidebarAccounts: 'list', sidebarFolders: 'shared',
         sidebarDensity: 'compact',
         sidebarBackupStatusLocation: 'avatar',
         emailListStyle: 'compact',

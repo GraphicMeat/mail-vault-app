@@ -55,7 +55,7 @@ describe('Account groups capture', function () {
     await browser.setWindowRect(0, 0, 1280, 1000);
     const [personal, workOne, workTwo] = browser.mockAccounts;
     await browser.execute((a, b, c) => window.__SETTINGS_STORE__.setState({
-      language: 'en', sidebarLayout: 'stacked', sidebarCollapsed: false,
+      language: 'en', sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false,
       hiddenAccounts: {}, accountOrder: [a, b, c],
       accountGroups: { [a]: 'Personal', [b]: 'Work', [c]: 'Work' },
       displayNames: { [a]: 'Personal mail', [b]: 'Work mail', [c]: 'Team mail' },

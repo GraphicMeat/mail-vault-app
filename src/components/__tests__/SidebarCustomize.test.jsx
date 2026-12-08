@@ -33,7 +33,7 @@ const NONE_HIDDEN = { scheduled: false, insights: false, views: false, notes: fa
 beforeEach(() => {
   vi.clearAllMocks();
   useSettingsStore.setState({
-    sidebarLayout: 'stacked', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
+    sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
     displayNames: { studio: 'Design studio' }, hiddenAccounts: { hidden: true },
     accountOrder: [], accountColors: {}, unreadPerAccount: {},
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,

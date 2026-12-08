@@ -35,7 +35,7 @@ beforeEach(() => {
   activateAccount.mockClear();
   refreshAllAccounts.mockClear();
   useSettingsStore.setState({
-    sidebarCollapsed: false, sidebarStyle: 'list', sidebarLayout: 'stacked', hiddenAccounts: {}, accountOrder: [],
+    sidebarCollapsed: false, sidebarStyle: 'list', sidebarAccounts: 'list', sidebarFolders: 'shared', hiddenAccounts: {}, accountOrder: [],
     backupGlobalEnabled: false, billingProfile: null, transferHoverEnabled: false,
   });
   useMailStore.setState({

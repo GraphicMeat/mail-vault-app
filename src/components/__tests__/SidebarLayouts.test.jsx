@@ -10,6 +10,7 @@ import { openFolder } from '../../services/workflows/loadSubtree';
 import { t } from '../../i18n';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import '../../services/workflows/bindStoreActions';
+import { legacySidebarLayout } from '../../utils/sidebarLayouts';
 
 vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
 const openInBrowser = vi.fn(() => Promise.resolve(true));
@@ -33,7 +34,7 @@ const setUnifiedInbox = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   useSettingsStore.setState({
-    sidebarLayout: 'stacked', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
+    sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
     displayNames: { studio: 'Design studio' }, hiddenAccounts: { hidden: true },
     accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
@@ -53,12 +54,12 @@ const openChooser = () => { switcher().focus(); fireEvent.click(switcher()); ret
 
 describe('Sidebar layouts', () => {
   it('keeps split section controls outside their independent lists', () => {
-    useSettingsStore.setState({ sidebarLayout: 'split' });
+    useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'separate' });
     render(<Sidebar />);
     const accountList = screen.getByTestId('sidebar-account-list');
     const folderList = screen.getByTestId('sidebar-folder-list');
-    expect(accountList.closest('[data-sidebar-layout="split"]')).toBeTruthy();
-    expect(folderList.closest('[data-sidebar-layout="split"]')).toBeTruthy();
+    expect(accountList.closest('[data-sidebar-accounts="list"][data-sidebar-folders="separate"]')).toBeTruthy();
+    expect(folderList.closest('[data-sidebar-accounts="list"][data-sidebar-folders="separate"]')).toBeTruthy();
     expect(within(accountList).queryByRole('heading')).toBeNull();
     expect(within(folderList).queryByRole('group', { name: t('sidebar.mailSource') })).toBeNull();
     expect(within(folderList).queryByRole('searchbox')).toBeNull();
@@ -66,8 +67,26 @@ describe('Sidebar layouts', () => {
     expect(within(accountList).getByText('personal@example.com')).toBeTruthy();
   });
 
+  it('draws the account switcher above folders in one scroll', () => {
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
+    render(<Sidebar />);
+    const nav = screen.getByTestId('sidebar-folder-list').closest('[data-sidebar-accounts]');
+    expect(nav.dataset).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
+    expect(nav.contains(switcher())).toBe(true);
+    expect(screen.queryByTestId('sidebar-account-list')).toBeNull();
+    expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+  });
+
+  it('never nests folders under a switcher that has no account list', () => {
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'nested' });
+    render(<Sidebar />);
+    expect(switcher()).toBeTruthy();
+    expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.getByTestId('folder-selector')).toBeTruthy();
+  });
+
   it('offers searchable accounts, preserves last folder, and restores trigger focus', () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     render(<Sidebar />);
     expect(screen.queryByText('personal@example.com')).toBeNull();
     const chooser = openChooser();
@@ -87,7 +106,7 @@ describe('Sidebar layouts', () => {
   });
 
   it('keeps All Inboxes and Add account accessible, including when search has no results', () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     const onAddAccount = vi.fn();
     render(<Sidebar onAddAccount={onAddAccount} />);
     let chooser = openChooser();
@@ -101,7 +120,7 @@ describe('Sidebar layouts', () => {
   });
 
   it('closes the account chooser with Escape and uses arrows between results', () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     render(<Sidebar />);
     const chooser = openChooser();
     fireEvent.keyDown(within(chooser).getByRole('searchbox'), { key: 'ArrowDown' });
@@ -116,7 +135,7 @@ describe('Sidebar layouts', () => {
 
 
   it('isolates account chooser keys from real global mail actions', () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher', keyboardShortcutsEnabled: true,
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate', keyboardShortcutsEnabled: true,
       keyboardShortcuts: { deleteEmail: '#', reply: 'r', nextEmail: 'j', previousEmail: 'k' },
     });
     const handlers = { deleteEmail: vi.fn(), reply: vi.fn(), nextEmail: vi.fn(), previousEmail: vi.fn() };
@@ -133,7 +152,7 @@ describe('Sidebar layouts', () => {
   });
 
   it.each([1, 2])('shows empty account search only without a unified result (%s visible accounts)', count => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     useMailStore.setState({ accounts: accounts.slice(0, count) });
     render(<Sidebar />);
     const chooser = openChooser();
@@ -144,7 +163,7 @@ describe('Sidebar layouts', () => {
 
   it('shows active connection repair outside the closed chooser, without duplicating it inside', () => {
     vi.useFakeTimers();
-    useSettingsStore.setState({ sidebarLayout: 'switcher' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     useMailStore.setState({ connectionStatus: 'error', connectionErrorType: 'passwordMissing' });
     const onOpenAccounts = vi.fn();
     render(<Sidebar onOpenAccounts={onOpenAccounts} />);
@@ -158,7 +177,7 @@ describe('Sidebar layouts', () => {
   });
 
   it.each(['stacked', 'split', 'switcher', 'nested'])('clears folder search when the account changes in %s', layout => {
-    useSettingsStore.setState({ sidebarLayout: layout });
+    useSettingsStore.setState({ ...legacySidebarLayout(layout) });
     render(<Sidebar />);
     const search = screen.getByRole('searchbox', { name: t('sidebar.findFolder') });
     fireEvent.change(search, { target: { value: 'Project 11' } });
@@ -174,12 +193,12 @@ describe('Sidebar layouts', () => {
     const row = name => screen.getByRole('button', { name: new RegExp(`^${name}`) }).closest('.sidebar-account-row');
 
     it('saves the layout through the store', () => {
-      useSettingsStore.getState().setSidebarLayout('nested');
-      expect(useSettingsStore.getState().sidebarLayout).toBe('nested');
+      useSettingsStore.getState().setSidebarFolders('nested');
+      expect(useSettingsStore.getState().sidebarFolders).toBe('nested');
     });
 
     it('opens the folder selector right below the selected account, with no Folders section', () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
       render(<Sidebar />);
       const list = screen.getByTestId('sidebar-account-list');
       expect(list.contains(selector())).toBe(true);
@@ -193,7 +212,7 @@ describe('Sidebar layouts', () => {
     });
 
     it('puts New folder on the selected account row', () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
       render(<Sidebar />);
       const button = screen.getByTestId('new-folder-btn');
       expect(row('Design studio').contains(button)).toBe(true);
@@ -201,7 +220,7 @@ describe('Sidebar layouts', () => {
     });
 
     it('moves under the next account picked', () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
       render(<Sidebar />);
       act(() => useMailStore.setState({ activeAccountId: 'personal', mailboxes: [{ name: 'INBOX', path: 'INBOX' }] }));
       expect(before(row('Personal'), selector())).toBe(true);
@@ -211,7 +230,7 @@ describe('Sidebar layouts', () => {
     });
 
     it('keeps a picked account under the pointer while the folders above it close', () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
       const { container } = render(<Sidebar />);
       const scroller = container.querySelector('.sidebar-navigation-scroll');
       Object.defineProperty(scroller, 'scrollTop', { value: 1000, writable: true, configurable: true });
@@ -226,7 +245,7 @@ describe('Sidebar layouts', () => {
     });
 
     it('opens the All Inboxes folders below the All Inboxes row', () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested' });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
       useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
       render(<Sidebar />);
       expect(before(screen.getByTestId('all-inboxes-btn'), selector())).toBe(true);
@@ -236,7 +255,7 @@ describe('Sidebar layouts', () => {
     });
 
     it("opens a group inbox's folders below that group's header", () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested', accountGroups: { studio: 'Work', personal: 'Work' } });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested', accountGroups: { studio: 'Work', personal: 'Work' } });
       useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' });
       render(<Sidebar />);
       const group = screen.getByRole('group', { name: 'Work' });
@@ -247,7 +266,7 @@ describe('Sidebar layouts', () => {
     });
 
     it("keeps the selector and New folder under the header when the active account's group is collapsed", () => {
-      useSettingsStore.setState({ sidebarLayout: 'nested', accountGroups: { studio: 'Work' }, collapsedAccountGroups: { Work: true } });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested', accountGroups: { studio: 'Work' }, collapsedAccountGroups: { Work: true } });
       render(<Sidebar />);
       const group = screen.getByRole('group', { name: 'Work' });
       expect(group.contains(selector())).toBe(true);
@@ -261,7 +280,7 @@ describe('Sidebar layouts', () => {
       ['All Inboxes', {}, { unifiedInbox: true, unifiedFolder: 'INBOX' }],
       ['a group inbox', { accountGroups: { studio: 'Work', personal: 'Work' } }, { unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' }],
     ])('closes the folders while a view is open and reopens them in the same source for %s', (_name, settings, mail) => {
-      useSettingsStore.setState({ sidebarLayout: 'nested', ...settings });
+      useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'nested', ...settings });
       useMailStore.setState({ viewMode: 'server', ...mail });
       useViewStore.setState({ activeViewId: 'view-1' });
       render(<Sidebar />);
@@ -280,7 +299,7 @@ describe('Sidebar layouts', () => {
   });
 
   it('finds and opens an exact folder and preserves the query while refreshing a small result list', () => {
-    useSettingsStore.setState({ sidebarLayout: 'split' });
+    useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'separate' });
     render(<Sidebar />);
     const search = screen.getByRole('searchbox', { name: t('sidebar.findFolder') });
     fireEvent.change(search, { target: { value: 'Project 11' } });
@@ -319,7 +338,7 @@ describe('Sidebar layouts', () => {
   });
 
   it('keeps backup actions separate in the chooser and closes before opening backup settings', () => {
-    useSettingsStore.setState({ sidebarLayout: 'switcher',
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate',
       billingProfile: { hasSubscription: true, premiumAccess: true, status: 'active' },
       backupSchedules: { studio: { enabled: true, interval: 'daily' } },
       backupState: { studio: { lastStatus: 'success', lastBackupTime: Date.now() } },
@@ -337,18 +356,18 @@ describe('Sidebar layouts', () => {
   });
 
   it('keeps collapsed mode unchanged and preserves direct Inbox activation in the lists', () => {
-    useSettingsStore.setState({ sidebarLayout: 'split' });
+    useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'separate' });
     render(<Sidebar />);
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Personal, personal@example.com' }));
     expect(activateAccount).toHaveBeenCalledWith('personal', 'INBOX');
-    act(() => useSettingsStore.setState({ sidebarCollapsed: true, sidebarLayout: 'switcher' }));
+    act(() => useSettingsStore.setState({ sidebarCollapsed: true, sidebarAccounts: 'switcher', sidebarFolders: 'separate' }));
     expect(screen.queryByRole('button', { name: new RegExp(t('sidebar.switchAccount')) })).toBeNull();
     expect(screen.getByRole('button', { name: 'Personal, personal@example.com' })).toBeTruthy();
   });
 
   it.each(['stacked', 'split', 'switcher', 'collapsed'])('hides backup status in %s without disabling backups, then restores the account action', layout => {
     useSettingsStore.setState({
-      sidebarLayout: layout === 'collapsed' ? 'stacked' : layout, sidebarCollapsed: layout === 'collapsed',
+      ...legacySidebarLayout(layout === 'collapsed' ? 'stacked' : layout), sidebarCollapsed: layout === 'collapsed',
       sidebarBackupStatusLocation: 'hidden', backupGlobalEnabled: true,
       billingProfile: { hasSubscription: true, premiumAccess: true, status: 'active' },
       backupState: { studio: { lastStatus: 'degraded', lastBackupTime: Date.now() } },

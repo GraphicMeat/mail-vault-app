@@ -114,34 +114,34 @@ describe('sample row gutter', () => {
     const sidebar = () => screen.getByTestId('preview-pane-sidebar');
     const shown = name => within(sidebar()).queryByText(name);
 
-    it('stacked: every account, then a Folders heading, in one list', () => {
-      render(<AppearancePreview {...base} sidebarLayout="stacked" />);
-      expect(sidebar().dataset.layout).toBe('stacked');
+    it('account list with folders: every account, then a Folders heading, in one list', () => {
+      render(<AppearancePreview {...base} sidebarAccounts="list" sidebarFolders="shared" />);
+      expect(sidebar().dataset).toMatchObject({ accounts: 'list', folders: 'shared' });
       for (const a of PREVIEW_ACCOUNTS) expect(shown(a.name)).toBeTruthy();
       expect(shown(t('sidebar.folders'))).toBeTruthy();
       expect(sidebar().querySelectorAll('.onboarding-sample-sidebar-section')).toHaveLength(0);
     });
 
-    it('split: accounts and folders in two separate sections', () => {
-      render(<AppearancePreview {...base} sidebarLayout="split" />);
-      expect(sidebar().dataset.layout).toBe('split');
+    it('folders in their own section: accounts and folders in two sections', () => {
+      render(<AppearancePreview {...base} sidebarAccounts="list" sidebarFolders="separate" />);
       const sections = sidebar().querySelectorAll('.onboarding-sample-sidebar-section');
       expect(sections).toHaveLength(2);
       for (const a of PREVIEW_ACCOUNTS) expect(within(sections[0]).getByText(a.name)).toBeTruthy();
       expect(within(sections[1]).getByText(t('sidebar.inbox'))).toBeTruthy();
     });
 
-    it('switcher: only the chosen account, as a menu, above the folders', () => {
-      render(<AppearancePreview {...base} sidebarLayout="switcher" />);
-      expect(sidebar().dataset.layout).toBe('switcher');
+    it.each(['shared', 'separate'])('switcher with %s folders: only the chosen account, as a menu, above the folders', folders => {
+      render(<AppearancePreview {...base} sidebarAccounts="switcher" sidebarFolders={folders} />);
+      expect(sidebar().dataset).toMatchObject({ accounts: 'switcher', folders });
       expect(within(sidebar()).getByTestId('preview-account-switcher').textContent).toContain(PREVIEW_ACCOUNTS[0].name);
       for (const a of PREVIEW_ACCOUNTS.slice(1)) expect(shown(a.name)).toBeNull();
       expect(shown(t('sidebar.inbox'))).toBeTruthy();
+      expect(sidebar().querySelectorAll('.onboarding-sample-sidebar-section')).toHaveLength(folders === 'separate' ? 2 : 0);
     });
 
     it('nested: folders right under the selected account, no Folders heading', () => {
-      render(<AppearancePreview {...base} sidebarLayout="nested" />);
-      expect(sidebar().dataset.layout).toBe('nested');
+      render(<AppearancePreview {...base} sidebarAccounts="list" sidebarFolders="nested" />);
+      expect(sidebar().dataset.folders).toBe('nested');
       expect(shown(t('sidebar.folders'))).toBeNull();
       const nav = sidebar().querySelector('.onboarding-sample-nav');
       const names = [...nav.children].map(el => el.textContent);

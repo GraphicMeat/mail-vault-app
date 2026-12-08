@@ -19,7 +19,7 @@ vi.mock('../../../services/api', async (importOriginal) => ({
 
 beforeEach(() => {
   useThemeStore.setState({ theme: 'dark', palette: 'indigo' });
-  useSettingsStore.setState({ layoutMode: 'three-column', sidebarStyle: 'list', sidebarLayout: 'stacked', viewStyle: 'list', emailListStyle: 'compact', threadMode: 'grouped', afterDeleteSelect: 'none', emailRowHighlight: 'hover', emailViewerTheme: 'system', actionButtonDisplay: 'icon-label', quickActions: normalizeQuickActions(DEFAULT_QUICK_ACTIONS) });
+  useSettingsStore.setState({ layoutMode: 'three-column', sidebarStyle: 'list', sidebarAccounts: 'list', sidebarFolders: 'shared', viewStyle: 'list', emailListStyle: 'compact', threadMode: 'grouped', afterDeleteSelect: 'none', emailRowHighlight: 'hover', emailViewerTheme: 'system', actionButtonDisplay: 'icon-label', quickActions: normalizeQuickActions(DEFAULT_QUICK_ACTIONS) });
 });
 afterEach(cleanup);
 const tab = name => screen.getByRole('tab', { name: t(`settings.appearance.section.${name}`) });
@@ -90,11 +90,11 @@ describe('appearance step', () => {
   });
   it('applies current recommended defaults, including Follow the pointer', () => {
     useThemeStore.setState({ theme: 'light', palette: 'indigo' });
-    useSettingsStore.setState({ layoutMode: 'two-column', sidebarStyle: 'tagcloud', sidebarLayout: 'switcher', viewStyle: 'chat', emailListStyle: 'default', threadMode: 'flat', afterDeleteSelect: 'next', emailRowHighlight: 'selection' });
+    useSettingsStore.setState({ layoutMode: 'two-column', sidebarStyle: 'tagcloud', sidebarAccounts: 'switcher', sidebarFolders: 'separate', viewStyle: 'chat', emailListStyle: 'default', threadMode: 'flat', afterDeleteSelect: 'next', emailRowHighlight: 'selection' });
     render(<AppearanceStep onContinue={() => {}} />);
     fireEvent.click(screen.getByTestId('appearance-recommended'));
     expect(useThemeStore.getState()).toMatchObject({ theme: 'dark', palette: 'graphite' });
-    expect(useSettingsStore.getState()).toMatchObject({ layoutMode: 'three-column', sidebarStyle: 'list', sidebarLayout: 'stacked', viewStyle: 'list', emailListStyle: 'compact', threadMode: 'expandable', afterDeleteSelect: 'next', emailRowHighlight: 'hover' });
+    expect(useSettingsStore.getState()).toMatchObject({ layoutMode: 'three-column', sidebarStyle: 'list', sidebarAccounts: 'list', sidebarFolders: 'shared', viewStyle: 'list', emailListStyle: 'compact', threadMode: 'expandable', afterDeleteSelect: 'next', emailRowHighlight: 'hover' });
     expect(useSettingsStore.getState().quickActions.styleLinks.global).toBe(false);
   });
 
@@ -216,32 +216,48 @@ describe('appearance step', () => {
     expect(onContinue).toHaveBeenCalledOnce();
     expect(useSettingsStore.getState()).toMatchObject({ sidebarStyle: 'tagcloud', afterDeleteSelect: 'next', emailRowHighlight: 'selection' });
   });
-  it('offers every sidebar layout on the Layout tab, folders under the account included', () => {
+  it('offers accounts and folders as two choices on the Layout tab, folders under the account included', () => {
     useSettingsStore.setState({ viewStyle: 'chat' });
     render(<AppearanceStep onContinue={() => {}} />);
     fireEvent.click(tab('layout'));
-    const group = screen.getByTestId('appearance-control-sidebar-layout');
-    expect(within(group).getAllByRole('button').map(b => b.dataset.testid))
-      .toEqual(['appearance-sidebar-layout-stacked', 'appearance-sidebar-layout-split', 'appearance-sidebar-layout-switcher', 'appearance-sidebar-layout-nested']);
-    for (const button of within(group).getAllByRole('button')) expect(button.disabled).toBe(false);
-    fireEvent.click(screen.getByTestId('appearance-sidebar-layout-nested'));
-    expect(useSettingsStore.getState().sidebarLayout).toBe('nested');
-    expect(screen.getByTestId('appearance-sidebar-layout-nested').getAttribute('aria-pressed')).toBe('true');
-    expect(within(group).getByText(t('workspace.sidebarLayoutNestedHint'))).toBeTruthy();
+    expect(screen.queryByTestId('appearance-control-sidebar-layout')).toBeNull();
+    const accounts = screen.getByTestId('appearance-control-sidebar-accounts');
+    const folders = screen.getByTestId('appearance-control-sidebar-folders');
+    expect(within(accounts).getAllByRole('button').map(b => b.dataset.testid))
+      .toEqual(['appearance-sidebar-accounts-list', 'appearance-sidebar-accounts-switcher']);
+    expect(within(folders).getAllByRole('button').map(b => b.dataset.testid))
+      .toEqual(['appearance-sidebar-folders-shared', 'appearance-sidebar-folders-separate', 'appearance-sidebar-folders-nested']);
+    for (const button of screen.getAllByRole('button').filter(b => /appearance-sidebar-/.test(b.dataset.testid))) expect(button.disabled).toBe(false);
+    fireEvent.click(screen.getByTestId('appearance-sidebar-folders-nested'));
+    expect(useSettingsStore.getState().sidebarFolders).toBe('nested');
+    expect(screen.getByTestId('appearance-sidebar-folders-nested').getAttribute('aria-pressed')).toBe('true');
+    expect(within(folders).getByText(t('workspace.sidebarFoldersNestedHint'))).toBeTruthy();
     fireEvent.click(screen.getByTestId('appearance-recommended'));
-    expect(useSettingsStore.getState().sidebarLayout).toBe('stacked');
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
   });
 
-  it('redraws the preview sidebar when a sidebar layout is picked', () => {
+  it('turns off folders under the account while the switcher is picked', () => {
+    useSettingsStore.setState({ sidebarFolders: 'nested' });
     render(<AppearanceStep onContinue={() => {}} />);
     fireEvent.click(tab('layout'));
-    const sidebar = () => screen.getByTestId('preview-pane-sidebar');
-    expect(sidebar().dataset.layout).toBe('stacked');
-    for (const value of ['split', 'switcher', 'nested', 'stacked']) {
-      fireEvent.click(screen.getByTestId(`appearance-sidebar-layout-${value}`));
-      expect(useSettingsStore.getState().sidebarLayout).toBe(value);
-      expect(sidebar().dataset.layout).toBe(value);
+    fireEvent.click(screen.getByTestId('appearance-sidebar-accounts-switcher'));
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+    expect(screen.getByTestId('appearance-sidebar-folders-nested').disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('appearance-sidebar-accounts-list'));
+    expect(screen.getByTestId('appearance-sidebar-folders-nested').disabled).toBe(false);
+  });
+
+  it('redraws the preview sidebar when accounts or folders are picked', () => {
+    render(<AppearanceStep onContinue={() => {}} />);
+    fireEvent.click(tab('layout'));
+    const sidebar = () => screen.getByTestId('preview-pane-sidebar').dataset;
+    expect(sidebar()).toMatchObject({ accounts: 'list', folders: 'shared' });
+    for (const value of ['separate', 'nested', 'shared']) {
+      fireEvent.click(screen.getByTestId(`appearance-sidebar-folders-${value}`));
+      expect(sidebar()).toMatchObject({ accounts: 'list', folders: value });
     }
+    fireEvent.click(screen.getByTestId('appearance-sidebar-accounts-switcher'));
+    expect(sidebar()).toMatchObject({ accounts: 'switcher', folders: 'shared' });
   });
 
   // The demo window is the same box on every tab: Quick actions draws its

@@ -10,59 +10,81 @@ import { useSettingsStore } from '../../../stores/settingsStore';
 vi.mock('../../../i18n/index.js', async importOriginal => ({ ...(await importOriginal()), useT: () => key => key }));
 
 beforeEach(() => {
-  useSettingsStore.setState({ sidebarLayout: 'stacked', sidebarDensity: 'comfortable', sidebarStyle: 'list', viewStyle: 'list', layoutMode: 'three-column', emailListStyle: 'compact' });
+  useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarDensity: 'comfortable', sidebarStyle: 'list', viewStyle: 'list', layoutMode: 'three-column', emailListStyle: 'compact' });
 });
 afterEach(cleanup);
 
-it('shows all four structural examples before any choice is changed', () => {
+const accountsGroup = () => screen.getByRole('group', { name: 'workspace.sidebarAccounts' });
+const foldersGroup = () => screen.getByRole('group', { name: 'workspace.sidebarFolders' });
+const sampleOf = button => button.querySelector('[data-sidebar-preview-accounts]');
+
+it('shows accounts and folders as two rows, each choice with its own sample', () => {
   render(<WorkspaceSettings windowIsNarrow={false} />);
-  const group = screen.getByRole('group', { name: 'workspace.sidebarLayout' });
-  const buttons = within(group).getAllByRole('button');
-  expect(buttons).toHaveLength(4);
-  for (const layout of ['stacked', 'split', 'switcher', 'nested']) {
-    const sample = group.querySelector(`[data-sidebar-layout-preview="${layout}"]`);
-    expect(sample).not.toBeNull();
-    expect(sample.querySelectorAll('.sidebar-layout-sample-row').length).toBeGreaterThan(3);
-  }
-  expect(within(group).getByRole('button', { name: 'workspace.sidebarLayoutStacked' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('group', { name: 'workspace.sidebarLayout' })).toBeNull();
+  const accounts = within(accountsGroup()).getAllByRole('button');
+  const folders = within(foldersGroup()).getAllByRole('button');
+  expect(accounts.map(button => button.getAttribute('aria-label'))).toEqual(['workspace.sidebarAccountsList', 'workspace.sidebarAccountsSwitcher']);
+  expect(folders.map(button => button.getAttribute('aria-label'))).toEqual(['workspace.sidebarFoldersShared', 'workspace.sidebarFoldersSeparate', 'workspace.sidebarFoldersNested']);
+  for (const button of [...accounts, ...folders]) expect(sampleOf(button).querySelectorAll('.sidebar-layout-sample-row').length).toBeGreaterThan(3);
+  expect(accounts[0].getAttribute('aria-pressed')).toBe('true');
+  expect(folders[0].getAttribute('aria-pressed')).toBe('true');
 });
 
-it('changes the saved layout while leaving folder style and reading preferences alone', () => {
+it('draws each sample as the sidebar that choice would give with the other row as set', () => {
+  useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
   render(<WorkspaceSettings windowIsNarrow={false} />);
-  const group = screen.getByRole('group', { name: 'workspace.sidebarLayout' });
-  for (const [name, value] of [['workspace.sidebarLayoutSplit', 'split'], ['workspace.sidebarLayoutSwitcher', 'switcher'], ['workspace.sidebarLayoutNested', 'nested'], ['workspace.sidebarLayoutStacked', 'stacked']]) {
-    fireEvent.click(within(group).getByRole('button', { name }));
-    expect(useSettingsStore.getState().sidebarLayout).toBe(value);
-    expect(within(group).getByRole('button', { name }).getAttribute('aria-pressed')).toBe('true');
-    expect(useSettingsStore.getState().sidebarStyle).toBe('list');
-    expect(useSettingsStore.getState().layoutMode).toBe('three-column');
+  const pair = button => [sampleOf(button).dataset.sidebarPreviewAccounts, sampleOf(button).dataset.sidebarPreviewFolders];
+  expect(within(accountsGroup()).getAllByRole('button').map(pair)).toEqual([['list', 'separate'], ['switcher', 'separate']]);
+  expect(within(foldersGroup()).getAllByRole('button').slice(0, 2).map(pair)).toEqual([['switcher', 'shared'], ['switcher', 'separate']]);
+});
+
+it('changes one part and leaves the other, folder style and reading preferences alone', () => {
+  render(<WorkspaceSettings windowIsNarrow={false} />);
+  for (const [name, value] of [['workspace.sidebarFoldersSeparate', 'separate'], ['workspace.sidebarFoldersNested', 'nested'], ['workspace.sidebarFoldersShared', 'shared']]) {
+    fireEvent.click(within(foldersGroup()).getByRole('button', { name }));
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarFolders: value, sidebarAccounts: 'list', sidebarStyle: 'list', layoutMode: 'three-column' });
+    expect(within(foldersGroup()).getByRole('button', { name }).getAttribute('aria-pressed')).toBe('true');
   }
+  fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsSwitcher' }));
+  expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
   fireEvent.click(screen.getByRole('button', { name: 'workspace.navigationBubbles' }));
-  expect(useSettingsStore.getState().sidebarStyle).toBe('tagcloud');
-  expect(useSettingsStore.getState().sidebarLayout).toBe('stacked');
+  expect(useSettingsStore.getState()).toMatchObject({ sidebarStyle: 'tagcloud', sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
 });
 
-it('keeps sidebar alternatives usable in Chat and explains every option', () => {
+it('turns off folders under the account while the switcher is chosen, and says why', () => {
+  useSettingsStore.setState({ sidebarFolders: 'nested' });
+  render(<WorkspaceSettings windowIsNarrow={false} />);
+  fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsSwitcher' }));
+  expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+  const nested = within(foldersGroup()).getByRole('button', { name: 'workspace.sidebarFoldersNested' });
+  expect(nested.disabled).toBe(true);
+  expect(document.getElementById(nested.getAttribute('aria-describedby'))?.textContent).toBe('workspace.sidebarFoldersNeedsList');
+  fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsList' }));
+  expect(within(foldersGroup()).getByRole('button', { name: 'workspace.sidebarFoldersNested' }).disabled).toBe(false);
+});
+
+it('keeps sidebar choices usable in Chat and explains every option', () => {
   useSettingsStore.setState({ viewStyle: 'chat' });
   render(<WorkspaceSettings windowIsNarrow />);
-  const group = screen.getByRole('group', { name: 'workspace.sidebarLayout' });
-  for (const label of ['Stacked', 'Split', 'Switcher', 'Nested']) {
-    const button = within(group).getByRole('button', { name: `workspace.sidebarLayout${label}` });
-    expect(button.disabled).toBe(false);
-    const hint = document.getElementById(button.getAttribute('aria-describedby'));
-    expect(hint?.textContent).toBe(`workspace.sidebarLayout${label}Hint`);
+  for (const [group, prefix, labels] of [[accountsGroup(), 'workspace.sidebarAccounts', ['List', 'Switcher']],
+    [foldersGroup(), 'workspace.sidebarFolders', ['Shared', 'Separate', 'Nested']]]) {
+    for (const label of labels) {
+      const button = within(group).getByRole('button', { name: `${prefix}${label}` });
+      expect(button.disabled).toBe(false);
+      expect(document.getElementById(button.getAttribute('aria-describedby'))?.textContent).toBe(`${prefix}${label}Hint`);
+    }
   }
 });
 
 it('lets users change density independently of their layout and folder style', () => {
-  useSettingsStore.setState({ sidebarLayout: 'split', sidebarStyle: 'tagcloud', viewStyle: 'chat' });
+  useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'separate', sidebarStyle: 'tagcloud', viewStyle: 'chat' });
   render(<WorkspaceSettings windowIsNarrow />);
   const group = screen.getByRole('group', { name: 'workspace.sidebarDensity' });
   const compact = within(group).getByRole('button', { name: 'workspace.sidebarDensityCompact' });
   fireEvent.click(compact);
   expect(useSettingsStore.getState().sidebarDensity).toBe('compact');
   expect(compact.getAttribute('aria-pressed')).toBe('true');
-  expect(useSettingsStore.getState().sidebarLayout).toBe('split');
+  expect(useSettingsStore.getState().sidebarFolders).toBe('separate');
   expect(useSettingsStore.getState().sidebarStyle).toBe('tagcloud');
   fireEvent.click(within(group).getByRole('button', { name: 'workspace.sidebarDensityComfortable' }));
   expect(useSettingsStore.getState().sidebarDensity).toBe('comfortable');

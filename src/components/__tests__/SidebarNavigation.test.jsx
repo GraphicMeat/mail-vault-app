@@ -11,6 +11,7 @@ import { useViewStore } from '../../stores/viewStore';
 import { setHoveredAccount, clearHoveredAccount, useAccountHoverStore } from '../../stores/accountHoverStore';
 import { t } from '../../i18n';
 import '../../services/workflows/bindStoreActions';
+import { legacySidebarLayout } from '../../utils/sidebarLayouts';
 
 vi.mock('../../services/db', async importOriginal => ({
   ...await importOriginal(),
@@ -27,7 +28,7 @@ const VIEW = { id: 'v1', name: 'Receipts', icon: 'tag', position: 0, builtin: nu
 
 beforeEach(() => {
   useSettingsStore.setState({
-    sidebarCollapsed: false, sidebarStyle: 'list', sidebarLayout: 'stacked', sidebarBackupStatusLocation: 'avatar',
+    sidebarCollapsed: false, sidebarStyle: 'list', sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarBackupStatusLocation: 'avatar',
     backupGlobalEnabled: false, backupSchedules: {}, backupState: {}, displayNames: { studio: 'Design studio' },
     hiddenAccounts: {}, accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
@@ -308,7 +309,7 @@ describe('Insights workspace entry', () => {
   it.each([
     ['list','stacked',false],['tagcloud','stacked',false],['list','split',false],['list','switcher',false],['list','stacked',true],
   ])('is independently reachable in %s / %s / collapsed %s', (style,layout,collapsed) => {
-    useSettingsStore.setState({sidebarStyle:style,sidebarLayout:layout,sidebarCollapsed:collapsed});
+    useSettingsStore.setState({sidebarStyle:style,...legacySidebarLayout(layout),sidebarCollapsed:collapsed});
     const open=vi.fn();render(<Sidebar onOpenInsights={open} insightsOpen />);
     const button=screen.getByRole('button',{name:t('insights.title')});
     expect(button.getAttribute('aria-current')).toBe('page');
@@ -318,7 +319,7 @@ describe('Insights workspace entry', () => {
   it.each([
     ['list','stacked',false],['tagcloud','stacked',false],['list','split',false],['list','switcher',false],['list','stacked',true],
   ])('sits directly below Scheduled in %s / %s / collapsed %s', (style,layout,collapsed) => {
-    useSettingsStore.setState({sidebarStyle:style,sidebarLayout:layout,sidebarCollapsed:collapsed});
+    useSettingsStore.setState({sidebarStyle:style,...legacySidebarLayout(layout),sidebarCollapsed:collapsed});
     render(<Sidebar onOpenInsights={() => {}} />);
     const scheduled = screen.getByTestId(collapsed ? 'sidebar-scheduled-btn-collapsed' : 'sidebar-scheduled-btn');
     const insights = screen.getByTestId('open-insights');

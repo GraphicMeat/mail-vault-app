@@ -103,7 +103,7 @@ describe('Sidebar backup status placement', function () {
     await browser.execute((luke, vader) => {
       const now = Date.now();
       window.__SETTINGS_STORE__.setState({
-        language: 'en', sidebarLayout: 'stacked', sidebarDensity: 'comfortable', sidebarCollapsed: false,
+        language: 'en', sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarDensity: 'comfortable', sidebarCollapsed: false,
         sidebarBackupStatusLocation: 'avatar', viewStyle: 'list', transferHoverEnabled: false,
         displayNames: { [luke]: 'A deliberately long account name for backup placement' },
         billingProfile: { hasSubscription: true, premiumAccess: true, status: 'active' },
@@ -169,9 +169,10 @@ describe('Sidebar backup status placement', function () {
   });
 
   it('opens the account’s backup details from stacked, split, and switcher layouts without switching mail accounts', async () => {
-    for (const layout of ['Stacked', 'Split sections', 'Account switcher']) {
+    for (const [layout, folders] of [['Account list', 'With accounts'], ['Account list', 'Own section'], ['Account switcher', 'Own section']]) {
       await layoutSettings();
       await choose(layout);
+      await choose(folders);
       await closeSettings();
       const previousAccount = await browser.execute(() => window.__MAIL_STORE__.getState().activeAccountId);
       if (layout === 'Account switcher') {

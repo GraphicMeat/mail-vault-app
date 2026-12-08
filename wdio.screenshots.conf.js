@@ -116,7 +116,7 @@ function seedFrontendSettings(accounts) {
         // store default and only the rendered PNG shows it.
         viewStyle: 'list',            // Mail view: Email (not Chat)
         layoutMode: 'three-column',   // Reading pane: Beside the list
-        sidebarLayout: 'stacked',     // Sidebar layout: Stacked
+        sidebarAccounts: 'list', sidebarFolders: 'shared', // Sidebar: account list, folders below
         sidebarDensity: 'compact',    // Sidebar density: Compact
         sidebarBackupStatusLocation: 'avatar', // Backup status: On avatar
         emailListStyle: 'compact',    // Message rows: Two lines

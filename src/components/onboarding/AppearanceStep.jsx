@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Moon, Sun, Volume2 } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { SIDEBAR_LAYOUTS } from '../../utils/sidebarLayouts';
+import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS } from '../../utils/sidebarLayouts';
 import { useThemeStore, PALETTES } from '../../stores/themeStore';
 
 // Custom needs its editor (Settings > Appearance > Colors), so the first run offers the presets.
@@ -84,15 +84,21 @@ export function AppearanceStep({ onContinue }) {
   const chat = settings.viewStyle === 'chat';
   const nextSection = SECTIONS[SECTIONS.indexOf(section) + 1];
   const tabs = SECTIONS.map(id => ({ id, label: id === 'quick-actions' ? t('quickActions.title') : t(`settings.appearance.section.${id}`) }));
+  const sidebarGroup = (id, key, values, off = () => false) => ({
+    id: `sidebar-${id}`, key, setter: `set${key[0].toUpperCase()}${key.slice(1)}`, label: `workspace.${key}`, wrap: true,
+    options: values.map(value => {
+      const suffix = value[0].toUpperCase() + value.slice(1);
+      return [value, `workspace.${key}${suffix}`, `workspace.${key}${suffix}Hint`, off(value)];
+    }),
+  });
   // `pic`: the option drawn as a small picture of the window above its name.
   const groups = section === 'layout' ? [
     { id: 'layout', key: 'layoutMode', setter: 'setLayoutMode', label: 'workspace.readingPane', disabled: chat, pic: true, options: [['three-column', 'workspace.besideList', 'workspace.besideListHint'], ['two-column', 'workspace.belowList', 'workspace.belowListHint']] },
     { id: 'view', key: 'viewStyle', setter: 'setViewStyle', label: 'workspace.mailExperience', options: [['list', 'workspace.emailView', 'workspace.emailViewHint'], ['chat', 'workspace.chatView', 'workspace.chatViewHint']] },
     // Same choices as Settings; the sidebar works the same in the chat view.
-    { id: 'sidebar-layout', key: 'sidebarLayout', setter: 'setSidebarLayout', label: 'workspace.sidebarLayout', wrap: true, options: SIDEBAR_LAYOUTS.map(value => {
-      const suffix = value[0].toUpperCase() + value.slice(1);
-      return [value, `workspace.sidebarLayout${suffix}`, `workspace.sidebarLayout${suffix}Hint`];
-    }) },
+    sidebarGroup('accounts', 'sidebarAccounts', SIDEBAR_ACCOUNTS),
+    // Folders under the account need the account list: off while the switcher is picked.
+    sidebarGroup('folders', 'sidebarFolders', SIDEBAR_FOLDERS, value => value === 'nested' && settings.sidebarAccounts === 'switcher'),
   ] : section === 'reading' ? [
     { id: 'density', key: 'emailListStyle', setter: 'setEmailListStyle', label: 'workspace.messageRows', disabled: chat, pic: true, options: [['compact', 'workspace.twoLineRows', 'workspace.twoLineRowsHint'], ['default', 'workspace.singleLineRows', 'workspace.singleLineRowsHint']] },
     { id: 'threads', key: 'threadMode', setter: 'setThreadMode', label: 'settings.appearance.threadMode', disabled: chat, options: [['grouped', 'settings.appearance.threadModeGrouped', 'settings.appearance.threadModeGroupedHint'], ['expandable', 'settings.appearance.threadModeExpandable', 'settings.appearance.threadModeExpandableHint'], ['flat', 'onboarding.separateMessages', 'settings.appearance.threadModeFlatHint']] },
@@ -103,7 +109,8 @@ export function AppearanceStep({ onContinue }) {
     setPalette('graphite');
     settings.setLayoutMode('three-column');
     settings.setSidebarStyle('list');
-    settings.setSidebarLayout('stacked');
+    settings.setSidebarAccounts('list');
+    settings.setSidebarFolders('shared');
     settings.setViewStyle('list');
     settings.setEmailListStyle('compact');
     settings.setThreadMode('expandable');
@@ -122,7 +129,7 @@ export function AppearanceStep({ onContinue }) {
   };
 
   // One demo window on every tab, in one place; Quick actions fills its list.
-  const preview = (listSlot = null) => <AppearancePreview layoutMode={settings.layoutMode} sidebarStyle={settings.sidebarStyle} sidebarLayout={settings.sidebarLayout}
+  const preview = (listSlot = null) => <AppearancePreview layoutMode={settings.layoutMode} sidebarStyle={settings.sidebarStyle} sidebarAccounts={settings.sidebarAccounts} sidebarFolders={settings.sidebarFolders}
     viewStyle={settings.viewStyle} emailListStyle={settings.emailListStyle} threadMode={settings.threadMode}
     theme={theme} palette={palette} emailViewerTheme={settings.emailViewerTheme}
     highlight={settings.emailRowHighlight} actionButtonDisplay={settings.actionButtonDisplay} appFont={settings.appFont} listSlot={listSlot} />;
@@ -166,7 +173,7 @@ export function AppearanceStep({ onContinue }) {
             return <fieldset key={id} data-testid={`appearance-control-${id}`}>
               <legend>{t(label)}</legend>
               <div className={`onboarding-choices${pic ? ' onboarding-pictures' : ''}${wrap ? ' onboarding-choices-wrap' : ''}`}>
-                {options.map(([option, text]) => <Choice key={option} id={`appearance-${id}-${option}`} active={value} value={option} onPick={settings[setter]} disabled={disabled}>
+                {options.map(([option, text, , off]) => <Choice key={option} id={`appearance-${id}-${option}`} active={value} value={option} onPick={settings[setter]} disabled={disabled || off}>
                   {pic && <span className="onboarding-pic" data-pic={option} aria-hidden="true"><i /><i /><i /><i /></span>}
                   <span>{t(text)}</span>
                 </Choice>)}

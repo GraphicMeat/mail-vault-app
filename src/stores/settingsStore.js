@@ -1,6 +1,6 @@
 import { APP_ICON_NAMES, normalizeAppIcon } from '../utils/appIconOptions';
 import { create } from 'zustand';
-import { SIDEBAR_LAYOUTS } from '../utils/sidebarLayouts';
+import { legacySidebarLayout, normalizeSidebarParts } from '../utils/sidebarLayouts';
 import { SIDEBAR_SHORTCUTS, normalizeSidebarHidden, normalizeShortcutsAt } from '../utils/sidebarCustomize';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
@@ -70,7 +70,6 @@ export const DEFAULT_SHORTCUTS = {
 //
 // Exported (test-only name) so a spec can exercise the shortcut-merge
 // behaviour directly, without standing up zustand/persist's storage plumbing.
-const normalizeSidebarLayout = layout => SIDEBAR_LAYOUTS.includes(layout) ? layout : 'stacked';
 const normalizeSidebarDensity = density => density === 'compact' ? 'compact' : 'comfortable';
 // The message list's rows, the same two choices apart from the sidebar's.
 const normalizeListDensity = density => density === 'compact' ? 'compact' : 'comfortable';
@@ -180,7 +179,7 @@ const mergeShortcuts = (persisted) => {
   ]));
 };
 
-export const _mergePersistedSettings = (persisted, current) => ({
+export const _mergePersistedSettings = (persisted, current) => withoutLegacySidebarLayout({
   ...current,
   ...(persisted || {}),
   collapsedAccountGroups: normalizeCollapsedGroups(persisted?.collapsedAccountGroups),
@@ -194,7 +193,11 @@ export const _mergePersistedSettings = (persisted, current) => ({
       ? persisted.notificationSettings.sound
       : current.notificationSettings?.sound),
   },
-  sidebarLayout: normalizeSidebarLayout(persisted?.sidebarLayout ?? current.sidebarLayout),
+  ...(() => {
+    const legacy = persisted?.sidebarLayout ? legacySidebarLayout(persisted.sidebarLayout) : {};
+    return normalizeSidebarParts(persisted?.sidebarAccounts ?? legacy.sidebarAccounts ?? current.sidebarAccounts,
+      persisted?.sidebarFolders ?? legacy.sidebarFolders ?? current.sidebarFolders);
+  })(),
   sidebarDensity: normalizeSidebarDensity(persisted?.sidebarDensity ?? current.sidebarDensity),
   sidebarHidden: normalizeSidebarHidden(persisted?.sidebarHidden ?? current.sidebarHidden),
   sidebarShortcutsAt: normalizeShortcutsAt(persisted?.sidebarShortcutsAt ?? current.sidebarShortcutsAt),
@@ -220,6 +223,10 @@ export const _mergePersistedSettings = (persisted, current) => ({
   blitzGpu: (persisted?.blitzGpu ?? current.blitzGpu) === true,
   socialExport: normalizeSocialExport(persisted?.socialExport ?? current.socialExport),
 });
+
+// The old single `sidebarLayout` is read once into accounts and folders above, then dropped.
+// eslint-disable-next-line no-unused-vars
+function withoutLegacySidebarLayout({ sidebarLayout, ...settings }) { return settings; }
 
 function normalizeCollapsedGroups(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -635,7 +642,8 @@ export const useSettingsStore = create(
       recentSearchesCollapsed: false, // Whether the search box's recent searches are folded away
       sidebarAccountsRatio: 0.4, // Maximum account share of the navigation area (0.1 - 0.85)
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
-      sidebarLayout: 'stacked', // 'stacked' | 'split' | 'switcher' | 'nested' (folders under the selected account)
+      sidebarAccounts: 'list', // 'list' | 'switcher' — every account, or one picked from a menu
+      sidebarFolders: 'shared', // 'shared' | 'separate' | 'nested' — below the accounts, own scroll, under the account
       sidebarDensity: 'comfortable', // 'comfortable' | 'compact' — independent of layout and folder style
       // Customize Sidebar (utils/sidebarCustomize.js): shortcuts hidden, above or below the
       // accounts, and the bottom bar. Defaults: the sidebar as it was.
@@ -1439,7 +1447,15 @@ export const useSettingsStore = create(
       toggleSidebarCollapsed: () => set(state => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       setSidebarAccountsRatio: (ratio) => set({ sidebarAccountsRatio: Math.max(0.1, Math.min(0.85, ratio)) }),
       setSidebarStyle: (style) => set({ sidebarStyle: style === 'tagcloud' ? 'tagcloud' : 'list' }),
-      setSidebarLayout: (layout) => set({ sidebarLayout: normalizeSidebarLayout(layout) }),
+      setSidebarAccounts: (accounts) => {
+        if (accounts !== 'list' && accounts !== 'switcher') return;
+        set(state => normalizeSidebarParts(accounts, state.sidebarFolders));
+      },
+      // Folders under the account need the account list: refused while the switcher is chosen.
+      setSidebarFolders: (folders) => set(state => {
+        const next = normalizeSidebarParts(state.sidebarAccounts, folders);
+        return next.sidebarFolders === folders ? next : {};
+      }),
       // One shortcut (`key`, `hidden`), or the whole map (Settings > Appearance > Layout).
       setSidebarHidden: (key, hidden) => {
         if (key && typeof key === 'object') { set({ sidebarHidden: normalizeSidebarHidden(key) }); return; }
@@ -1739,7 +1755,8 @@ export const useSettingsStore = create(
           viewsSectionCollapsed: false,
           recentSearchesCollapsed: false,
           sidebarStyle: 'list',
-          sidebarLayout: 'stacked',
+          sidebarAccounts: 'list',
+          sidebarFolders: 'shared',
           sidebarDensity: 'comfortable',
           sidebarHidden: normalizeSidebarHidden(null),
           sidebarShortcutsAt: 'top',

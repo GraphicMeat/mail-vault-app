@@ -10,7 +10,7 @@ import { Check, Columns, Rows } from 'lucide-react';
 import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { SidebarItemsPreview, SidebarLayoutPreview, WorkspacePreviewView } from './PreviewViews';
-import { SIDEBAR_LAYOUTS } from '../../../utils/sidebarLayouts';
+import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS } from '../../../utils/sidebarLayouts';
 import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS, normalizeSidebarHidden } from '../../../utils/sidebarCustomize';
 import { useT } from './viewContext';
 
@@ -21,7 +21,9 @@ const GROUPS = [
     options: [['list', 'emailView', 'emailViewHint'], ['chat', 'chatView', 'chatViewHint']] },
   { key: 'layoutMode', titleKey: 'workspace.readingPane', chatDisables: true,
     options: [['three-column', 'besideList', 'besideListHint', Columns], ['two-column', 'belowList', 'belowListHint', Rows]] },
-  { key: 'sidebarLayout', titleKey: 'workspace.sidebarLayout' },
+  // How accounts show, then where folders sit: two choices, each drawn with the other as set.
+  { key: 'sidebarAccounts', titleKey: 'workspace.sidebarAccounts' },
+  { key: 'sidebarFolders', titleKey: 'workspace.sidebarFolders' },
   // Customize Sidebar's choices, reachable without its menu: each shortcut, where they sit, the bottom bar.
   { key: 'sidebarItems', titleKey: 'workspace.sidebarItems' },
   { key: 'sidebarDensity', titleKey: 'workspace.sidebarDensity',
@@ -69,6 +71,39 @@ function SidebarItemsRow({ values, onChange }) {
   </SettingRow>;
 }
 
+/**
+ * One of the sidebar's two layout choices (`part`: `sidebarAccounts` or `sidebarFolders`), a card
+ * per option whose sample draws it with the other choice as set. Folders under the account need
+ * the account list, so that card is off while the switcher is chosen, and says so.
+ */
+function SidebarPartRow({ part, values, onChange, choiceId }) {
+  const t = useT();
+  const accounts = values.sidebarAccounts === 'switcher' ? 'switcher' : 'list';
+  const folders = SIDEBAR_FOLDERS.includes(values.sidebarFolders) ? values.sidebarFolders : 'shared';
+  const options = part === 'sidebarAccounts' ? SIDEBAR_ACCOUNTS : SIDEBAR_FOLDERS;
+  const current = part === 'sidebarAccounts' ? accounts : folders === 'nested' && accounts === 'switcher' ? 'separate' : folders;
+  return <SettingRow label={t(`workspace.${part}`)} className="sidebar-layout-setting">
+    <div role="group" className="sidebar-layout-choices">
+      {options.map(value => {
+        const suffix = value[0].toUpperCase() + value.slice(1);
+        const label = t(`workspace.${part}${suffix}`);
+        const hintId = `${choiceId}-${part}-${value}-hint`;
+        const disabled = part === 'sidebarFolders' && value === 'nested' && accounts === 'switcher';
+        return <button key={value} type="button" className="sidebar-layout-choice" aria-label={label}
+          aria-describedby={hintId} aria-pressed={current === value} disabled={disabled}
+          onClick={() => onChange(part, value)}>
+          <SidebarLayoutPreview accounts={part === 'sidebarAccounts' ? value : disabled ? 'list' : accounts}
+            folders={part === 'sidebarFolders' ? value : folders} />
+          <span className="sidebar-layout-choice-copy">
+            <span className="sidebar-layout-choice-label">{label}<Check size={15} aria-hidden="true" /></span>
+            <span id={hintId} className="sidebar-layout-choice-hint">{t(disabled ? 'workspace.sidebarFoldersNeedsList' : `workspace.${part}${suffix}Hint`)}</span>
+          </span>
+        </button>;
+      })}
+    </div>
+  </SettingRow>;
+}
+
 /** The hint of the current choice among all of them, stacked: as tall as the longest. */
 function StableHint({ hints, current }) {
   return <span className="setting-hint-stack">
@@ -106,25 +141,8 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
           </div>
         </SettingRow>;
         if (key === 'sidebarItems') return <SidebarItemsRow key={key} values={values} onChange={onChange} />;
-        return key === 'sidebarLayout' ? (
-          <SettingRow key={key} label={t('workspace.sidebarLayout')} className="sidebar-layout-setting">
-            <div role="group" className="sidebar-layout-choices">
-              {SIDEBAR_LAYOUTS.map(value => {
-                const suffix = value[0].toUpperCase() + value.slice(1);
-                const label = t(`workspace.sidebarLayout${suffix}`);
-                const hintId = `${choiceId}-${value}-hint`;
-                return <button key={value} type="button" className="sidebar-layout-choice" aria-label={label}
-                  aria-describedby={hintId} aria-pressed={values.sidebarLayout === value}
-                  onClick={() => onChange('sidebarLayout', value)}>
-                  <SidebarLayoutPreview layout={value} />
-                  <span className="sidebar-layout-choice-copy">
-                    <span className="sidebar-layout-choice-label">{label}<Check size={15} aria-hidden="true" /></span>
-                    <span id={hintId} className="sidebar-layout-choice-hint">{t(`workspace.sidebarLayout${suffix}Hint`)}</span>
-                  </span>
-                </button>;
-              })}
-            </div>
-          </SettingRow>
+        return key === 'sidebarAccounts' || key === 'sidebarFolders' ? (
+          <SidebarPartRow key={key} part={key} values={values} onChange={onChange} choiceId={choiceId} />
         ) : (
           <SettingRow key={key} label={t(titleKey)} description={
             key === 'layoutMode' && !chat && windowIsNarrow

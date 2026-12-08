@@ -468,42 +468,60 @@ describe('emailRenderer', () => {
   });
 });
 
-describe('sidebarLayout', () => {
-  it('keeps the current stacked navigation as the default and reset layout', () => {
-    expect(useSettingsStore.getState().sidebarLayout).toBe('stacked');
-    useSettingsStore.getState().setSidebarLayout('split');
-    expect(useSettingsStore.getState().sidebarLayout).toBe('split');
+describe('sidebar accounts and folders', () => {
+  it('keeps the account list with folders in one scroll as the default and reset layout', () => {
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
+    useSettingsStore.getState().setSidebarAccounts('switcher');
+    useSettingsStore.getState().setSidebarFolders('separate');
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     useSettingsStore.getState().resetSettings();
-    expect(useSettingsStore.getState().sidebarLayout).toBe('stacked');
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
   });
 
-  it('accepts each alternative independently of folder style and normalizes invalid choices', () => {
+  it('sets each part on its own, apart from folder style, and ignores unknown values', () => {
     useSettingsStore.getState().setSidebarStyle('tagcloud');
-    for (const layout of ['stacked', 'split', 'switcher']) {
-      useSettingsStore.getState().setSidebarLayout(layout);
-      expect(useSettingsStore.getState().sidebarLayout).toBe(layout);
-      expect(useSettingsStore.getState().sidebarStyle).toBe('tagcloud');
+    for (const folders of ['shared', 'separate', 'nested']) {
+      useSettingsStore.getState().setSidebarFolders(folders);
+      expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: folders, sidebarStyle: 'tagcloud' });
     }
-    useSettingsStore.getState().setSidebarLayout('unknown');
-    expect(useSettingsStore.getState().sidebarLayout).toBe('stacked');
-    useSettingsStore.getState().setSidebarStyle('list');
+    useSettingsStore.getState().setSidebarFolders('unknown');
+    expect(useSettingsStore.getState().sidebarFolders).toBe('nested');
+    useSettingsStore.getState().setSidebarAccounts('unknown');
+    expect(useSettingsStore.getState().sidebarAccounts).toBe('list');
+    useSettingsStore.getState().resetSettings();
   });
 
-  it('writes a selected layout to the persisted settings', async () => {
+  it('moves folders under the account to their own section when the switcher is picked', () => {
+    useSettingsStore.getState().setSidebarFolders('nested');
+    useSettingsStore.getState().setSidebarAccounts('switcher');
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+    useSettingsStore.getState().setSidebarFolders('nested');
+    expect(useSettingsStore.getState().sidebarFolders).toBe('separate');
+    useSettingsStore.getState().resetSettings();
+  });
+
+  it('writes both parts to the persisted settings', async () => {
     const { safeStorage } = await import('../safeStorage');
-    useSettingsStore.getState().setSidebarLayout('switcher');
+    useSettingsStore.getState().setSidebarAccounts('switcher');
+    useSettingsStore.getState().setSidebarFolders('shared');
     const persisted = JSON.parse(safeStorage.getItem('mailvault-settings'));
-    expect(persisted.state.sidebarLayout).toBe('switcher');
-    useSettingsStore.getState().setSidebarLayout('stacked');
+    expect(persisted.state).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
+    useSettingsStore.getState().resetSettings();
   });
 
-  it('restores saved layouts and preserves existing installations without the preference', () => {
+  it('restores an old single layout as the same sidebar and drops the old key', () => {
     const current = useSettingsStore.getState();
-    for (const layout of ['stacked', 'split', 'switcher']) {
-      expect(_mergePersistedSettings({ sidebarLayout: layout }, current).sidebarLayout).toBe(layout);
+    for (const [layout, sidebarAccounts, sidebarFolders] of [['stacked', 'list', 'shared'], ['split', 'list', 'separate'],
+      ['switcher', 'switcher', 'separate'], ['nested', 'list', 'nested'], ['obsolete', 'list', 'shared']]) {
+      const merged = _mergePersistedSettings({ sidebarLayout: layout }, current);
+      expect(merged).toMatchObject({ sidebarAccounts, sidebarFolders });
+      expect('sidebarLayout' in merged).toBe(false);
     }
-    expect(_mergePersistedSettings({}, current).sidebarLayout).toBe('stacked');
-    expect(_mergePersistedSettings({ sidebarLayout: 'obsolete' }, current).sidebarLayout).toBe('stacked');
+    expect(_mergePersistedSettings({}, current)).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
+    expect(_mergePersistedSettings({ sidebarLayout: 'split', sidebarAccounts: 'switcher', sidebarFolders: 'shared' }, current))
+      .toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
+    expect(_mergePersistedSettings({ sidebarAccounts: 'switcher', sidebarFolders: 'nested' }, current))
+      .toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
   });
 });
 
@@ -564,11 +582,11 @@ describe('message list density persistence', () => {
 describe('backup status placement persistence', () => {
   it.each(['avatar', 'row', 'hidden'])('persists and restores %s without changing sidebar layout or density', async placement => {
     const { safeStorage } = await import('../safeStorage');
-    useSettingsStore.setState({ sidebarLayout: 'switcher', sidebarDensity: 'compact' });
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'shared', sidebarDensity: 'compact' });
     useSettingsStore.getState().setSidebarBackupStatusLocation(placement);
     const restored = _mergePersistedSettings(JSON.parse(safeStorage.getItem('mailvault-settings')).state, useSettingsStore.getInitialState());
     expect(restored.sidebarBackupStatusLocation).toBe(placement);
-    expect(restored.sidebarLayout).toBe('switcher');
+    expect(restored).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
     expect(restored.sidebarDensity).toBe('compact');
     useSettingsStore.getState().resetSettings();
   });

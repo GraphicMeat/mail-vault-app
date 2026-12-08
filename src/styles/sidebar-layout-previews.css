@@ -27,10 +27,12 @@
   color: var(--mail-text);
   text-align: left;
 }
-.sidebar-layout-choice:hover {
+.sidebar-layout-choice:hover:not(:disabled) {
   border-color: var(--mail-text-muted);
   background: var(--mail-surface-hover);
 }
+/* Folders under the account while the switcher is chosen: shown, greyed, with the reason as its hint. */
+.sidebar-layout-choice:disabled { opacity: 0.5; cursor: default; }
 .sidebar-layout-choice[aria-pressed="true"] {
   border-color: var(--mail-accent-text);
   background: var(--mail-accent-tint);
@@ -117,11 +119,10 @@
 }
 .sidebar-layout-sample-active .sidebar-layout-sample-avatar { color: var(--mail-accent-text); }
 .sidebar-layout-sample-row > svg { flex-shrink: 0; }
-.sidebar-layout-sample-stacked .sidebar-layout-sample-body { position: relative; padding-right: 4px; }
-.sidebar-layout-sample-stacked .sidebar-layout-sample-accounts .sidebar-layout-sample-row:last-child { display: none; }
-.sidebar-layout-sample-stacked .sidebar-layout-sample-body::after,
-.sidebar-layout-sample-split .sidebar-layout-sample-scroll::after,
-.sidebar-layout-sample-switcher .sidebar-layout-sample-folders::after {
+.sidebar-layout-sample-shared .sidebar-layout-sample-body { position: relative; padding-right: 4px; }
+.sidebar-layout-sample-shared .sidebar-layout-sample-accounts .sidebar-layout-sample-row:last-child { display: none; }
+.sidebar-layout-sample-shared .sidebar-layout-sample-body::after,
+.sidebar-layout-sample-separate .sidebar-layout-sample-scroll::after {
   position: absolute;
   top: 8px;
   right: 3px;
@@ -131,10 +132,9 @@
   background: var(--mail-text-muted);
   content: '';
 }
-.sidebar-layout-sample-split .sidebar-layout-sample-accounts { flex: 0 0 76px; overflow: hidden; }
-.sidebar-layout-sample-split .sidebar-layout-sample-folders { flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--mail-border); }
-.sidebar-layout-sample-switcher .sidebar-layout-sample-folders { flex: 1; min-height: 0; overflow: hidden; }
-.sidebar-layout-sample-switcher .sidebar-layout-sample-switcher {
+.sidebar-layout-sample-separate .sidebar-layout-sample-accounts { flex: 0 0 76px; overflow: hidden; }
+.sidebar-layout-sample-separate .sidebar-layout-sample-folders { flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--mail-border); }
+.sidebar-layout-sample-switcher {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -147,7 +147,7 @@
   border-radius: 4px;
   font-weight: 500;
 }
-.sidebar-layout-sample-switcher .sidebar-layout-sample-switcher > svg { flex-shrink: 0; margin-left: auto; }
+.sidebar-layout-sample-switcher > svg { flex-shrink: 0; margin-left: auto; }
 @container (max-width: 540px) {
   .sidebar-layout-choices { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .sidebar-layout-choice { flex-direction: row; align-items: center; }

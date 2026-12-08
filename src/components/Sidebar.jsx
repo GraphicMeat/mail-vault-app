@@ -370,7 +370,11 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
   const sidebarCollapsed = useSettingsStore(s => s.sidebarCollapsed);
   const toggleSidebarCollapsed = useSettingsStore(s => s.toggleSidebarCollapsed);
-  const sidebarLayout = useSettingsStore(s => s.sidebarLayout) || 'stacked';
+  const sidebarAccounts = useSettingsStore(s => s.sidebarAccounts) === 'switcher' ? 'switcher' : 'list';
+  // A switcher has no account list for folders to sit under: they take their own section there.
+  const folderSetting = useSettingsStore(s => s.sidebarFolders);
+  const sidebarFolders = ['separate', 'nested'].includes(folderSetting)
+    ? (folderSetting === 'nested' && sidebarAccounts === 'switcher' ? 'separate' : folderSetting) : 'shared';
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
   const accountOrder = useSettingsStore(s => s.accountOrder);
   const setAccountOrder = useSettingsStore(s => s.setAccountOrder);
@@ -543,7 +547,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const unifiedGroup = useAccountStore(s => s.unifiedGroup);
   const setUnifiedInbox = useAccountStore(s => s.setUnifiedInbox);
 
-  useEffect(() => { setChooserPosition(null); }, [sidebarLayout, sidebarCollapsed, activeAccountId, unifiedInbox]);
+  useEffect(() => { setChooserPosition(null); }, [sidebarAccounts, sidebarFolders, sidebarCollapsed, activeAccountId, unifiedInbox]);
 
   const orderedAccounts = useMemo(
     () => getOrderedAccounts(accounts).filter(a => !hiddenAccounts[a.id]),
@@ -1001,10 +1005,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     accountTriggerRef.current.focus();
     setChooserPosition({ left: rect.left, top: rect.bottom + 6, width: Math.max(280, rect.width) });
   };
-  const useSwitcher = sidebarLayout === 'switcher';
+  const useSwitcher = sidebarAccounts === 'switcher';
   // Folders under the selected account: the same selector, mounted inside the
   // account list right below that account (or All Inboxes), not in a section.
-  const nested = sidebarLayout === 'nested';
+  const nested = sidebarFolders === 'nested';
   // An open view closes the folders under the selected row; picking an inbox
   // again reopens them, in the mail source (All mail / Server / Vault) kept in the store.
   const nestedFolders = nested && !activeViewId;
@@ -1174,7 +1178,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           hidden={hidden} onToggleHidden={useSettingsStore.getState().setSidebarHidden}
           shortcutsAt={shortcutsAt} onShortcutsAt={useSettingsStore.getState().setSidebarShortcutsAt}
           footer={footerShown} onToggleFooter={useSettingsStore.getState().setSidebarFooter} />
-      </div> : <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-layout={sidebarLayout} onContextMenu={onNavContextMenu}>
+      </div> : <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-accounts={sidebarAccounts} data-sidebar-folders={sidebarFolders} onContextMenu={onNavContextMenu}>
         {shortcutsAt === 'top' && shortcutsBlock}
         <section className={`sidebar-account-section ${useSwitcher ? 'sidebar-switcher-section' : ''}`} aria-label={t('workspace.accounts')}>
           {useSwitcher ? <>

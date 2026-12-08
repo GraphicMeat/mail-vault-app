@@ -1,5 +1,5 @@
 /**
- * E2E: the "Folders under account" sidebar layout.
+ * E2E: the "Under the account" sidebar folders choice.
  *
  * Picks the layout through its visible Settings card, then checks the folder
  * selector opens directly below the selected account inside the account list,
@@ -24,7 +24,7 @@ const placement = () => browser.execute(() => {
   const selector = document.querySelector('[data-testid="folder-selector"]');
   const selected = list?.querySelector('.sidebar-account-selected');
   return {
-    layout: document.querySelector('[data-sidebar-layout]')?.dataset.sidebarLayout,
+    folders: document.querySelector('[data-sidebar-folders]')?.dataset.sidebarFolders,
     inList: !!(list && selector && list.contains(selector)),
     afterSelected: !!(selected && selector && (selected.compareDocumentPosition(selector) & Node.DOCUMENT_POSITION_FOLLOWING)),
     newFolderOnRow: !!selected?.querySelector('[data-testid="new-folder-btn"]'),
@@ -44,12 +44,12 @@ describe('Sidebar: folders under the account', function () {
   });
 
   after(async function () {
-    if (ready) await pickLayout('Stacked');
+    if (ready) await pickLayout('With accounts');
   });
 
   it('opens source filter, folder search and folders below the selected account', async () => {
-    await pickLayout('Folders under account');
-    await browser.waitUntil(async () => (await placement()).layout === 'nested', { timeout: 5000 });
+    await pickLayout('Under the account');
+    await browser.waitUntil(async () => (await placement()).folders === 'nested', { timeout: 5000 });
     // An account, not All Inboxes, so the row carries New folder.
     await browser.execute(() => {
       const row = document.querySelector('[data-testid="sidebar-account-list"] .sidebar-account-open');
@@ -76,9 +76,9 @@ describe('Sidebar: folders under the account', function () {
       `[data-testid="folder-selector"] [data-testid="folder-row"][data-path="${CSS.escape(p)}"]`)?.getAttribute('aria-current') === 'true', target), { timeout: 10000 });
   });
 
-  it('brings the Folders section back with Stacked', async () => {
-    await pickLayout('Stacked');
-    await browser.waitUntil(async () => (await placement()).layout === 'stacked', { timeout: 5000 });
+  it('brings the Folders section back with folders below the accounts', async () => {
+    await pickLayout('With accounts');
+    await browser.waitUntil(async () => (await placement()).folders === 'shared', { timeout: 5000 });
     const shown = await placement();
     assert.equal(shown.inList, false);
     assert.equal(shown.heading, 1);
