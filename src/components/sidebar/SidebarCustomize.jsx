@@ -4,7 +4,7 @@
 // `sidebarProgressAt`, `accountOrder`); see utils/sidebarCustomize.js. Nothing here changes a default.
 import React, { useEffect } from 'react';
 import {
-  ChevronDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Link, Moon, Shield, SlidersHorizontal, Sun, Timer,
+  ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Link, Moon, Shield, SlidersHorizontal, Sun, Timer,
 } from 'lucide-react';
 import '../../styles/account-settings-navigation.css';
 import { Popover, MenuItem } from '../ui/Popover';
@@ -24,13 +24,17 @@ import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize
  * and with only its links hidden, the links (all of it is also in the app menu or Settings, so
  * nothing is lost by hiding the bar).
  */
-export function SidebarMoreMenu({ position, onClose, footerShown, linksShown = footerShown, onCustomize, onStartFocus, privacyOn, onTogglePrivacy,
+export function SidebarMoreMenu({ position, onClose, footerShown, linksShown = footerShown, onFoldAll, onUnfoldAll, onCustomize, onStartFocus, privacyOn, onTogglePrivacy,
   theme, onToggleTheme, onReportBug, onReferFriend, onDiscord, onX }) {
   const t = useT();
   const run = action => () => { onClose(); action?.(); };
   return (
     <Popover open={!!position} onClose={onClose} style={position || undefined} role="menu" data-testid="sidebar-more-menu">
       <MenuItem onClick={run(onCustomize)}><SlidersHorizontal size={14} aria-hidden="true" />{t('sidebar.customize.open')}</MenuItem>
+      {onFoldAll && onUnfoldAll && <>
+        <MenuItem onClick={run(onFoldAll)}><ChevronsDownUp size={14} aria-hidden="true" />{t('sidebar.foldAll')}</MenuItem>
+        <MenuItem onClick={run(onUnfoldAll)}><ChevronsUpDown size={14} aria-hidden="true" />{t('sidebar.unfoldAll')}</MenuItem>
+      </>}
       {!footerShown && <>
         <div className="sidebar-menu-separator" role="separator" />
         <MenuItem onClick={run(onStartFocus)}><Timer size={14} aria-hidden="true" />{t('sidebar.menu.startFocus')}</MenuItem>

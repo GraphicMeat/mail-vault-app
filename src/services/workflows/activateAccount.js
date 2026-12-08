@@ -44,6 +44,7 @@ import {
   setArchivedGroup,
 } from '../../stores/slices/messageListSlice';
 import { t } from '../../i18n/index.js';
+import { prunePinsToServerList } from './pinnedFolders';
 
 // ── AbortController for activateAccount — cancels previous activation on rapid switch ──
 let _activeController = null;
@@ -238,6 +239,9 @@ async function loadMailboxes(accountId, account, requestedMailbox, signal, useMa
       } else {
         useMailStoreRef.setState({ mailboxesFetchedAt: fetchedAt });
       }
+
+      // The one place this list is known to be this account's: a renamed or deleted folder loses its pin.
+      prunePinsToServerList(accountId, freshMailboxes);
 
       // The daemon has stored the list it fetched; only the app's own Graph listing is stored here.
       if (!listing.stored) db.saveMailboxes(accountId, freshMailboxes);

@@ -28,7 +28,7 @@ import { AccountSections } from './sidebar/AccountSections';
 import { UnifiedFolderList } from './sidebar/UnifiedFolderList';
 import { useAccountGroupNav } from '../hooks/useAccountGroupNav';
 import { groupAccounts, groupUnread } from '../services/accountGroups';
-import { BackupStatusIcon, CollapsedAccountButton, ExpandedAccountRow } from './sidebar/AccountRows';
+import { BackupStatusIcon, CollapsedAccountButton, ExpandedAccountRow, FoldChevron } from './sidebar/AccountRows';
 import { SidebarViews } from './SidebarViews';
 import { useViewStore } from '../stores/viewStore';
 import { useScheduledStore, scheduledPendingCount } from '../stores/scheduledStore';
@@ -52,6 +52,7 @@ import { appLink } from '../services/appLink.js';
 import { usePrivacyStore } from '../stores/privacyStore';
 import { useFocusStore } from '../stores/focusStore';
 import { SidebarMoreMenu, SidebarEditBar, SidebarEditPanel, SidebarStatusChips } from './sidebar/SidebarCustomize';
+import { normalizeSidebarParts } from '../utils/sidebarLayouts';
 import { moveVisibleAccount, normalizeSidebarHidden, reorderVisibleAccounts } from '../utils/sidebarCustomize';
 import {
   Inbox,
@@ -373,8 +374,16 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const sidebarAccounts = useSettingsStore(s => s.sidebarAccounts) === 'switcher' ? 'switcher' : 'list';
   // A switcher has no account list for folders to sit under: they take their own section there.
   const folderSetting = useSettingsStore(s => s.sidebarFolders);
-  const sidebarFolders = ['separate', 'nested'].includes(folderSetting)
-    ? (folderSetting === 'nested' && sidebarAccounts === 'switcher' ? 'separate' : folderSetting) : 'shared';
+  // The mode as chosen (switcher + nested already separate); Pinned only and Smart sit where shared
+  // does and only filter, Tabs draws no folder block here, and the account tree draws it per account.
+  const { sidebarFolders: folderMode } = normalizeSidebarParts(sidebarAccounts, folderSetting);
+  const sidebarFolders = folderMode === 'pinned' || folderMode === 'smart' ? 'shared' : folderMode;
+  const foldedAccounts = useSettingsStore(s => s.foldedAccounts);
+  const pinnedFolders = useSettingsStore(s => s.pinnedFolders);
+  const toggleAccountFolded = useSettingsStore(s => s.toggleAccountFolded);
+  const setAllFolded = useSettingsStore(s => s.setAllFolded);
+  const togglePinnedFolder = useSettingsStore(s => s.togglePinnedFolder);
+  const folderActivity = useAccountStore(s => s.folderActivity);
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
   // Smart folder mode asks the daemon for each folder's newest message date: when the mode is
   // chosen, and again whenever the folder list changes. Fire and forget; a missing answer hides nothing.
@@ -643,6 +652,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     );
   };
 
+  // The account the open folder menu belongs to: the one on screen, or (account tree) another one.
+  const folderMenuAccount = folderMenu?.accountId || activeAccountId;
   const folderOpsUi = (
     <>
       <FolderContextMenu
@@ -653,7 +664,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         onRename={(node) => setNameDialog({ mode: 'rename', node })}
         onMove={(node) => setMoveDialog(node)}
         onDelete={deleteFolder}
-        onSetColor={(node, color) => setFolderIconColor(activeAccountId, node.path, color)}
+        onSetColor={(node, color) => setFolderIconColor(folderMenuAccount, node.path, color)}
+        onTogglePin={node => togglePinnedFolder(folderMenuAccount, node.path)}
+        pinned={!!folderMenu && (pinnedFolders?.[folderMenuAccount] || []).includes(folderMenu.node.path)}
+        foreign={folderMenuAccount !== activeAccountId}
         importRunning={importRunning}
       />
       <FolderNameDialog
@@ -707,7 +721,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     </>
   );
 
-  const onFolderContextMenu = (node, at) => setFolderMenu({ node, ...at });
+  const onFolderContextMenu = (node, at, accountId = activeAccountId) => setFolderMenu({ node, ...at, accountId });
 
   // Shared hover bubble (rendered in both collapsed and expanded views)
   const hoverBubble = hoverAccountId && hoverPos && (
@@ -780,7 +794,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const startCustomizing = () => { if (collapsed) toggleSidebarCollapsed(); setEditing(true); };
   const stopCustomizing = useCallback(() => setEditing(false), []);
   const togglePrivacy = () => { if (usePrivacyStore.getState().setEnabled(!privacyOn) === 'premium') onOpenSettings?.('billing'); };
+  // Fold all / Unfold all: every shown account, plus All Inboxes when it is drawn.
+  const foldIds = [...orderedAccounts.map(a => a.id), ...(showUnifiedInbox ? ['__unified'] : [])];
+  const foldAll = () => setAllFolded(foldIds, true);
+  const unfoldAll = () => setAllFolded(foldIds, false);
   const moreMenuUi = <SidebarMoreMenu position={moreMenu} onClose={() => setMoreMenu(null)} footerShown={footerShown} linksShown={linksShown}
+    onFoldAll={collapsed ? undefined : foldAll} onUnfoldAll={collapsed ? undefined : unfoldAll}
     onCustomize={startCustomizing} onStartFocus={() => setFocusSignal(n => n + 1)} privacyOn={privacyOn} onTogglePrivacy={togglePrivacy}
     theme={theme} onToggleTheme={toggleTheme} onReportBug={onReportBug} onReferFriend={onReferFriend}
     onDiscord={() => openInBrowser(DISCORD_INVITE).catch(() => {})} onX={() => openInBrowser(X_PROFILE).catch(() => {})} />;
@@ -1032,14 +1051,25 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const activeGroup = accountGroups?.[activeAccountId];
   const nestedGroup = unifiedInbox ? unifiedGroup
     : activeGroup && groupNav.collapsed?.[activeGroup] ? activeGroup : null;
+  // The fold of the folder block on screen: the selected account's, or All Inboxes' (`__unified`).
+  const foldKey = unifiedInbox ? '__unified' : activeAccountId;
+  const folded = !!foldedAccounts?.[foldKey];
   const renderFolderSelector = (heading = false, newFolder = false) => (
     <FolderSelector heading={heading} newFolder={newFolder} unifiedInbox={unifiedInbox} mailHidden={mailHidden} onOpenMail={onOpenMail}
+      folderMode={folderMode} folded={folded} pinned={pinnedFolders?.[activeAccountId]} activity={folderActivity?.[activeAccountId]}
+      headingFold={useSwitcher ? <FoldChevron name={shownAccountLabel} folded={folded} onToggle={() => toggleAccountFolded(foldKey)} /> : null}
       onNewFolder={openNewFolder} accountId={activeAccountId} mailboxes={shownMailboxes}
       activeMailbox={activeViewId || mailHidden ? null : activeMailbox} expanded={expandedFolders}
       onToggle={toggleFolder} onSelect={selectFolder} counts={folderStatus?.[activeAccountId]}
       onContextMenu={onFolderContextMenu} flash={unreadFlash} onFlashEnd={clearUnreadFlash} />
   );
+  const unifiedFolded = !!foldedAccounts?.__unified;
+  const unifiedFoldable = !useSwitcher && sidebarFolders !== 'tabs';
+  const unifiedFoldSide = sidebarFolders === 'tree' ? 'right' : 'left';
   const renderUnifiedRow = (chooser = false) => showUnifiedInbox && (
+    <div className={chooser || !unifiedFoldable ? undefined : `sidebar-unified-wrap sidebar-unified-fold-${unifiedFoldSide}`}>
+    {!chooser && unifiedFoldable && unifiedFoldSide === 'left' && <FoldChevron name={t('sidebar.allInboxes')} folded={unifiedFolded}
+      onToggle={() => toggleAccountFolded('__unified')} side="left" />}
     <button type="button" data-account-choice data-testid="all-inboxes-btn" aria-current={unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId ? 'true' : undefined}
       className={`sidebar-account-row sidebar-unified-row ${unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId ? 'sidebar-account-selected' : ''}`}
       onClick={() => {
@@ -1052,6 +1082,9 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       <span className="flex-1 min-w-0 truncate text-left">{t('sidebar.allInboxes')}</span>
       {allUnread > 0 && <span className="sidebar-unread-count" aria-hidden="true">{allUnread > 99 ? '99+' : allUnread}</span>}
     </button>
+    {!chooser && unifiedFoldable && unifiedFoldSide === 'right' && <FoldChevron name={t('sidebar.allInboxes')} folded={unifiedFolded}
+      onToggle={() => toggleAccountFolded('__unified')} side="right" />}
+    </div>
   );
   const renderAccount = (account, chooser = false) => (
     <div key={account.id}
@@ -1071,6 +1104,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           openMailFolder(account.id, lastMailbox || 'INBOX');
         }}
         onOpenBackup={id => { if (chooser) closeChooser(); onOpenBackup?.(id); }}
+        foldable={!chooser && !useSwitcher && sidebarFolders !== 'tabs'} folded={!!foldedAccounts?.[account.id]}
+        onToggleFold={() => toggleAccountFolded(account.id)} foldSide={sidebarFolders === 'tree' ? 'right' : 'left'}
         trailing={nestedFolders && !chooser && !unifiedInbox && account.id === activeAccountId ? <NewFolderButton onClick={openNewFolder} /> : null} />
     </div>
   );
@@ -1193,7 +1228,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           shortcutsAt={shortcutsAt} onShortcutsAt={useSettingsStore.getState().setSidebarShortcutsAt}
           footer={footerShown} onToggleFooter={useSettingsStore.getState().setSidebarFooter}
           progressAt={progressAt} onProgressAt={useSettingsStore.getState().setSidebarProgressAt} />
-      </div> : <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-accounts={sidebarAccounts} data-sidebar-folders={sidebarFolders} onContextMenu={onNavContextMenu}>
+      </div> : <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-accounts={sidebarAccounts} data-sidebar-folders={folderMode} onContextMenu={onNavContextMenu}>
         {shortcutsAt === 'top' && shortcutsBlock}
         <section className={`sidebar-account-section ${useSwitcher ? 'sidebar-switcher-section' : ''}`} aria-label={t('workspace.accounts')}>
           {useSwitcher ? <>
@@ -1245,7 +1280,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           </>}
         </section>
 
-        {!nested && renderFolderSelector(true)}
+        {!nested && sidebarFolders !== 'tabs' && sidebarFolders !== 'tree' && renderFolderSelector(true)}
         {shortcutsAt === 'bottom' && shortcutsBlock}
       </div>}
       {chooserPosition && useSwitcher && <AccountChooser position={chooserPosition} onClose={closeChooser}

@@ -83,12 +83,12 @@ describe('sidebar account groups', () => {
     fireEvent.click(toggle());
     expect(within(work()).getByRole('button', { name: 'Expand Work' }).getAttribute('aria-expanded')).toBe('false');
     expect(work().textContent).toContain('7');
-    expect(within(work()).queryByRole('button', { name: /Bob/ })).toBeNull();
+    expect(within(work()).queryByRole('button', { name: /^Bob/ })).toBeNull();
     view.unmount();
     render(<Sidebar />);
     expect(within(work()).getByRole('button', { name: 'Expand Work' })).toBeTruthy();
     fireEvent.click(within(work()).getByRole('button', { name: 'Expand Work' }));
-    expect(within(work()).getByRole('button', { name: /Bob/ })).toBeTruthy();
+    expect(within(work()).getByRole('button', { name: /^Bob/ })).toBeTruthy();
   });
   it('All Inboxes shows the unread sum of every shown account', () => {
     useSettingsStore.setState({ unreadPerAccount: { a: 2, b: 3, c: 4 }, hiddenAccounts: { c: true } });
@@ -151,11 +151,11 @@ describe('sidebar account groups', () => {
     useSettingsStore.setState({ accountGroups: { a: 'toString', b: 'Work', c: 'Work' } });
     render(<Sidebar />);
     const group = () => screen.getByRole('group', { name: 'toString' });
-    expect(within(group()).getByRole('button', { name: /Alice/ })).toBeTruthy();
+    expect(within(group()).getByRole('button', { name: /^Alice/ })).toBeTruthy();
     fireEvent.click(within(group()).getByRole('button', { name: 'Collapse toString' }));
-    expect(within(group()).queryByRole('button', { name: /Alice/ })).toBeNull();
+    expect(within(group()).queryByRole('button', { name: /^Alice/ })).toBeNull();
     fireEvent.click(within(group()).getByRole('button', { name: 'Expand toString' }));
-    expect(within(group()).getByRole('button', { name: /Alice/ })).toBeTruthy();
+    expect(within(group()).getByRole('button', { name: /^Alice/ })).toBeTruthy();
   });
   it('opens a folded group from the chooser and exposes matches during search', async () => {
     useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate', collapsedAccountGroups: { Work: true } });
@@ -164,9 +164,9 @@ describe('sidebar account groups', () => {
     render(<Sidebar />);
     fireEvent.click(screen.getByRole('button', { name: /Switch account/ }));
     const chooser = screen.getByRole('dialog', { name: 'Accounts' });
-    expect(within(chooser).queryByRole('button', { name: /Bob/ })).toBeNull();
+    expect(within(chooser).queryByRole('button', { name: /^Bob/ })).toBeNull();
     fireEvent.change(within(chooser).getByRole('searchbox'), { target: { value: 'bob' } });
-    expect(within(chooser).getByRole('button', { name: /Bob/ })).toBeTruthy();
+    expect(within(chooser).getByRole('button', { name: /^Bob/ })).toBeTruthy();
     fireEvent.click(within(chooser).getByRole('button', { name: 'Work inbox' }));
     await vi.waitFor(() => expect(useMailStore.getState().unifiedGroup).toBe('Work'));
     expect(screen.queryByRole('dialog', { name: 'Accounts' })).toBeNull();
@@ -188,7 +188,7 @@ describe('sidebar account groups', () => {
     render(<Sidebar />);
     const personal = screen.getByRole('group', { name: 'Personal' });
     const work = screen.getByRole('group', { name: 'Work' });
-    expect(within(personal).getByRole('button', { name: /Alice/ })).toBeTruthy();
+    expect(within(personal).getByRole('button', { name: /^Alice/ })).toBeTruthy();
     expect([...work.querySelectorAll('.sidebar-account-open')].map(row => row.getAttribute('aria-label')))
       .toEqual(['Bob, bob@example.com', 'Carol, carol@example.com']);
     expect(within(screen.getByTestId('sidebar-account-list')).queryByRole('heading')).toBeNull();
@@ -227,7 +227,7 @@ describe('sidebar account groups', () => {
     vi.useFakeTimers();
     const onOpenAccounts = vi.fn();
     render(<Sidebar onOpenAccounts={onOpenAccounts} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Work' })).getByRole('button', { name: /Bob/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Work' })).getByRole('button', { name: /^Bob/ }));
     expect(openFolder).toHaveBeenCalledWith('b', 'INBOX');
     act(() => useMailStore.setState({ activeAccountId: 'b', connectionStatus: 'error', connectionErrorType: 'passwordMissing' }));
     act(() => vi.advanceTimersByTime(3000));

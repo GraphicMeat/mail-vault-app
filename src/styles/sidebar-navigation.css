@@ -243,3 +243,23 @@
 .sidebar-status-fill { flex-basis: 100%; }
 .sidebar-items-choices { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
 .sidebar-items-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--mail-text); }
+
+/* Folding an account's folders: a real button on the row (left of the avatar, or on the right edge in the account tree). */
+.sidebar-fold-toggle { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--mail-text-muted); }
+.sidebar-fold-toggle:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
+.sidebar-fold-toggle:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
+.sidebar-account-fold-left > .sidebar-fold-toggle { margin-left: 2px; }
+.sidebar-account-fold-left > .sidebar-account-open { padding-left: 4px; }
+.sidebar-account-fold-right > .sidebar-fold-toggle { margin-right: 4px; }
+.sidebar-unified-wrap { position: relative; }
+.sidebar-unified-wrap > .sidebar-fold-toggle { position: absolute; top: 50%; z-index: 1; transform: translateY(-50%); }
+.sidebar-unified-fold-left > .sidebar-fold-toggle { left: 2px; }
+.sidebar-unified-fold-left > .sidebar-unified-row { padding-left: 30px; }
+.sidebar-unified-fold-right > .sidebar-fold-toggle { right: 4px; }
+.sidebar-unified-fold-right > .sidebar-unified-row { padding-right: 32px; }
+.sidebar-section-heading > .sidebar-fold-toggle { margin-right: 2px; }
+.sidebar-more-folders { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 8px 4px 28px; border-radius: 8px; color: var(--mail-text-muted); font-size: 12px; text-align: left; }
+.sidebar-more-folders:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
+.sidebar-more-folders:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
+.sidebar-folders-loading { padding: 6px 10px; color: var(--mail-text-muted); font-size: 12px; }
+.sidebar-section-heading > .sidebar-fold-toggle + h2 { flex: 1; }

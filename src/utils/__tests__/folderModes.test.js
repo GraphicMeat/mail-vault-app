@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SMART_WINDOW_MS, isAlwaysShown, tabFolders, visibleFolderPaths } from '../folderModes';
+import { SMART_WINDOW_MS, foldedFolderPaths, isAlwaysShown, tabFolders, visibleFolderPaths } from '../folderModes';
 
 const DAY = 24 * 3600 * 1000;
 const boxes = paths => paths.map(path => ({ path }));
@@ -87,5 +87,18 @@ describe('folder modes', () => {
     ];
     expect(tabFolders({ mailboxes, pinned: ['Sent', 'Clients', 'Gone'] }).map(n => n.path))
       .toEqual(['INBOX', 'Sent', 'Clients', 'Drafts', 'Archive', 'Junk', 'Trash']);
+  });
+
+  // A folded account is not Pinned only: Inbox is not kept for free there.
+  it('folded keeps only pins, the open folder and their parents', () => {
+    const mailboxes = boxes(['INBOX', 'Work', 'Work/Clients', 'Work/Other', 'Sent', 'Drafts']);
+    const shown = foldedFolderPaths({ mailboxes, pinned: ['Work/Clients', 'Gone'], activePath: 'Drafts' });
+    expect([...shown].sort()).toEqual(['Drafts', 'Work', 'Work/Clients']);
+  });
+
+  it('folded with nothing pinned shows just the open folder', () => {
+    expect([...foldedFolderPaths({ mailboxes: base, pinned: [], activePath: 'INBOX' })]).toEqual(['INBOX']);
+    expect(foldedFolderPaths({ mailboxes: base, pinned: [], activePath: null }).size).toBe(0);
+    expect(foldedFolderPaths({}).size).toBe(0);
   });
 });

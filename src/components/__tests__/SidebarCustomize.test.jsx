@@ -118,10 +118,10 @@ describe('Sidebar customization', () => {
     }
   });
 
-  it('offers only Customize in the menu while the bottom bar is shown', () => {
+  it('offers Customize and the fold commands, nothing of the bottom bar, while it is shown', () => {
     render(<Sidebar />);
     const menu = openMenu();
-    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([t('sidebar.customize.open')]);
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([t('sidebar.customize.open'), t('sidebar.foldAll'), t('sidebar.unfoldAll')]);
   });
 
   it('still shows a running focus session and privacy mode with the bottom bar hidden', () => {

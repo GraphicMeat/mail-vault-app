@@ -1,5 +1,5 @@
 import React, { useMemo, createContext, useContext } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pin } from 'lucide-react';
 import { getMailboxIcon } from '../utils/mailboxIcon.js';
 import { buildMailboxTree } from '../services/workflows/mailboxTree';
 import { mailboxLabel } from '../utils/imapUtf7';
@@ -14,6 +14,21 @@ export { getMailboxIcon };
 
 // Custom icon colours are saved per account; the tree is told which one it draws.
 const AccountScope = createContext(null);
+// The account's pinned paths (a Set), so a row can draw its pin without every level passing it down.
+const PinnedScope = createContext(null);
+
+/** The tree without the folders `keep` leaves out; a folder with nothing left under it is a leaf. */
+const pruneTree = (nodes, keep) => nodes.filter(node => keep.has(node.path))
+  .map(node => (node.children.length ? { ...node, children: pruneTree(node.children, keep) } : node));
+
+/** The pin after a pinned folder's name: it says why the folder stays when others fold away. */
+function PinGlyph({ path, size = 11 }) {
+  const t = useT();
+  const pinned = useContext(PinnedScope);
+  if (!pinned?.has(path)) return null;
+  return <Pin size={size} role="img" aria-label={t('sidebar.pinnedFolder')} data-testid="folder-pin"
+    className="shrink-0 text-mail-accent-text" />;
+}
 
 /** A folder's icon: its role colour, the theme accent, or the colour picked for it.
  *  Outside a tree (Move to, a view's folders) the caller names the account. */
@@ -135,6 +150,7 @@ function FolderRow({ node, activeMailbox, expanded, onToggle, onSelect, compact,
         )}
         <FolderIcon node={node} size={compact ? 14 : 16} className="shrink-0" />
         {!compact && <span className="text-sm flex-1 truncate">{label}</span>}
+        {!compact && <PinGlyph path={node.path} />}
         {isActive && flash?.path === node.path && (
           <span key={flash.n} data-testid="folder-flash" className="folder-flash" aria-hidden="true" onAnimationEnd={onFlashEnd} />
         )}
@@ -225,18 +241,32 @@ function FolderSearchResults({ tree, query, activeMailbox, onSelect, counts, onC
  * Takes the FLAT mailbox list the store holds and derives the hierarchy here —
  * see mailboxTree.js for why the stored list must stay flat.
  */
-export function FolderTree({ accountId = null, ...props }) {
-  return <AccountScope.Provider value={accountId}><FolderTreeBody {...props} /></AccountScope.Provider>;
+export function FolderTree({ accountId = null, pinned = null, ...props }) {
+  return <AccountScope.Provider value={accountId}><PinnedScope.Provider value={pinned}>
+    <FolderTreeBody {...props} />
+  </PinnedScope.Provider></AccountScope.Provider>;
+}
+
+/**
+ * `visiblePaths` (a Set) draws only those folders, `reveal` opens the parents that hold a pinned or
+ * open one; search still looks through every folder, so no mode makes one unreachable.
+ */
+function useShownTree(mailboxes, visiblePaths, reveal, expanded) {
+  const all = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
+  const allLocal = useMemo(() => localNodes(mailboxes), [mailboxes]);
+  const tree = useMemo(() => (visiblePaths ? pruneTree(all, visiblePaths) : all), [all, visiblePaths]);
+  const local = useMemo(() => (visiblePaths ? allLocal.filter(node => visiblePaths.has(node.path)) : allLocal), [allLocal, visiblePaths]);
+  const open = useMemo(() => (reveal?.size ? new Set([...expanded, ...reveal]) : expanded), [expanded, reveal]);
+  return { all, allLocal, tree, local, open };
 }
 
 function FolderTreeBody({
-  mailboxes, activeMailbox, expanded, onToggle, onSelect, compact = false, counts, onContextMenu, searchQuery = '',
-  flash, onFlashEnd,
+  mailboxes, activeMailbox, expanded: storedExpanded, onToggle, onSelect, compact = false, counts, onContextMenu, searchQuery = '',
+  flash, onFlashEnd, visiblePaths = null, reveal = null,
 }) {
-  const tree = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
-  const local = useMemo(() => localNodes(mailboxes), [mailboxes]);
+  const { all, allLocal, tree, local, open: expanded } = useShownTree(mailboxes, visiblePaths, reveal, storedExpanded);
 
-  if (searchQuery.trim()) return <FolderSearchResults tree={[...tree, ...local]} query={searchQuery}
+  if (searchQuery.trim()) return <FolderSearchResults tree={[...all, ...allLocal]} query={searchQuery}
     activeMailbox={activeMailbox} onSelect={onSelect} counts={counts} onContextMenu={onContextMenu} />;
 
   const row = node => (
@@ -288,6 +318,7 @@ function FolderChip({ node, trail, activeMailbox, expanded, onToggle, onSelect, 
     >
       <FolderIcon node={node} size={12} className="shrink-0" />
       <span className="truncate max-w-[180px]">{label}</span>
+      <PinGlyph path={node.path} size={10} />
       {showCount && (
         <span data-testid="folder-unseen" className="ml-1 text-[11px] tabular-nums opacity-80">
           {unseen > 99 ? '99+' : unseen}
@@ -333,15 +364,19 @@ function BubbleLevel({ nodes, trail, ...rest }) {
  * ("Telefonie › NFon AG") read as unrelated folders — and a parent gets the
  * tree's chevron, with its children indented beneath it while open.
  */
-export function FolderBubbles({ accountId = null, ...props }) {
-  return <AccountScope.Provider value={accountId}><FolderBubblesBody {...props} /></AccountScope.Provider>;
+export function FolderBubbles({ accountId = null, pinned = null, ...props }) {
+  return <AccountScope.Provider value={accountId}><PinnedScope.Provider value={pinned}>
+    <FolderBubblesBody {...props} />
+  </PinnedScope.Provider></AccountScope.Provider>;
 }
 
-function FolderBubblesBody({ mailboxes, activeMailbox, expanded, onToggle, onSelect, counts, onContextMenu, searchQuery = '' }) {
-  const tree = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
-  const local = useMemo(() => localNodes(mailboxes), [mailboxes]);
+function FolderBubblesBody({
+  mailboxes, activeMailbox, expanded: storedExpanded, onToggle, onSelect, counts, onContextMenu, searchQuery = '',
+  visiblePaths = null, reveal = null,
+}) {
+  const { all, allLocal, tree, local, open: expanded } = useShownTree(mailboxes, visiblePaths, reveal, storedExpanded);
 
-  if (searchQuery.trim()) return <FolderSearchResults tree={[...tree, ...local]} query={searchQuery}
+  if (searchQuery.trim()) return <FolderSearchResults tree={[...all, ...allLocal]} query={searchQuery}
     activeMailbox={activeMailbox} onSelect={onSelect} counts={counts} onContextMenu={onContextMenu} />;
 
   const rest = { activeMailbox, expanded, onToggle, onSelect, counts, onContextMenu };

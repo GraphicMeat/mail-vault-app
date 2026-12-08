@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { AlertCircle, CheckCircle2, Loader } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Loader } from 'lucide-react';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { useAccountHoverStore } from '../../stores/accountHoverStore';
 import { useT } from '../../i18n/index.js';
@@ -103,19 +103,39 @@ export const CollapsedAccountButton = memo(function CollapsedAccountButton({
   );
 });
 
+/**
+ * The fold control of an account's folders: a real button (never hover-only) whose label names what it
+ * will do. `side` is where it sits on the row: left of the avatar, or on the right edge (account tree).
+ */
+export function FoldChevron({ name, folded, onToggle, side = 'left' }) {
+  const t = useT();
+  const label = t(folded ? 'sidebar.showFoldersOf' : 'sidebar.hideFoldersOf', { name });
+  const Icon = folded ? ChevronRight : ChevronDown;
+  return (
+    <button type="button" className="sidebar-fold-toggle" data-side={side} data-testid="fold-toggle"
+      aria-expanded={!folded} aria-label={label} title={label}
+      onClick={event => { event.stopPropagation(); onToggle(); }} onDoubleClick={event => event.stopPropagation()}>
+      <Icon size={14} aria-hidden="true" />
+    </button>
+  );
+}
+
 /** Account identity is the same in both navigation styles. Folder style is independent. */
 export const ExpandedAccountRow = memo(function ExpandedAccountRow({
   account, label, isActive, color, initial, unifiedInbox, connectionStatus,
   unreadCount, onActivate, onActivateInbox, onOpenBackup, insightsOpen = false, trailing = null,
+  foldable = false, folded = false, onToggleFold, foldSide = 'left',
 }) {
   const t = useT();
   const pa = usePrivateAttr();
   const selected = isActive && !unifiedInbox && !insightsOpen;
   const showAddress = label !== account.email;
+  const foldName = showAddress ? pa(label, 'name') : pa(account.email, 'email');
   // A list row in a spanning view is pointing at this account.
   const pointed = useAccountHoverStore(s => s.accountId === account.id);
   return (
-    <div className={`sidebar-account-row ${selected ? 'sidebar-account-selected' : ''}${pointed ? ' sidebar-account-pointed' : ''}`}>
+    <div className={`sidebar-account-row ${selected ? 'sidebar-account-selected' : ''}${pointed ? ' sidebar-account-pointed' : ''}${foldable ? ` sidebar-account-foldable sidebar-account-fold-${foldSide}` : ''}`}>
+      {foldable && foldSide === 'left' && <FoldChevron name={foldName} folded={folded} onToggle={onToggleFold} side="left" />}
       <button type="button" className="sidebar-account-open"
         aria-label={showAddress ? `${pa(label, 'name')}, ${pa(account.email, 'email')}` : pa(account.email, 'email')}
         aria-current={selected ? 'true' : undefined}
@@ -137,6 +157,7 @@ export const ExpandedAccountRow = memo(function ExpandedAccountRow({
       </button>
       <BackupStatusIcon accountId={account.id} onClick={onOpenBackup} />
       {trailing}
+      {foldable && foldSide === 'right' && <FoldChevron name={foldName} folded={folded} onToggle={onToggleFold} side="right" />}
     </div>
   );
 });

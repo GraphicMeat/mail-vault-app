@@ -47,6 +47,20 @@ export function visibleFolderPaths({ mode, mailboxes, pinned, counts, activity, 
   return { shown, hiddenCount: all.size - shown.size };
 }
 
+/**
+ * What a folded account still draws: its pinned folders, the folder being read and their parents.
+ * Not Pinned only: Inbox earns no place here unless it is pinned or open. Unknown pins draw nothing.
+ */
+export function foldedFolderPaths({ mailboxes, pinned, activePath } = {}) {
+  const list = Array.isArray(mailboxes) ? mailboxes.filter(box => box && typeof box.path === 'string') : [];
+  const pins = new Set(Array.isArray(pinned) ? pinned : []);
+  const shown = new Set(list.map(box => box.path).filter(path => pins.has(path) || path === activePath));
+  for (const path of [...shown]) {
+    for (const box of list) if (isParentOf(box.path, path)) shown.add(box.path);
+  }
+  return shown;
+}
+
 /** The Tabs chip row: Inbox, the pinned folders in pin order, then the system folders that exist. */
 export function tabFolders({ mailboxes, pinned } = {}) {
   const list = Array.isArray(mailboxes) ? mailboxes.filter(box => box && typeof box.path === 'string') : [];

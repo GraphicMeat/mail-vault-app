@@ -22,7 +22,7 @@ function UnifiedIcon({ folder, ...props }) {
   return <Icon {...props} style={{ color: folderIconColor(folder, { style }) }} />;
 }
 
-export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '' }) {
+export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false }) {
   // A full page or an open view over the mail list leaves no folder looking selected.
   const current = useAccountStore(s => s.unifiedFolder);
   const viewOpen = useViewStore(s => !!s.activeViewId);
@@ -43,7 +43,10 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
   const unreadPerAccount = useSettingsStore(s => s.unreadPerAccount);
   const inboxUnread = groupUnread(accounts, group || null, { hiddenAccounts, accountGroups, unreadPerAccount });
   const query = searchQuery.trim().toLocaleLowerCase();
-  const folders = UNIFIED_FOLDERS().filter(folder => !query || folder.name.toLocaleLowerCase().includes(query));
+  // Folded: only the folder being read stays (a search, meaning the list is unfolded in practice, lists all).
+  const folders = UNIFIED_FOLDERS().filter(folder => (!query || folder.name.toLocaleLowerCase().includes(query))
+    && (!folded || query || folder.id === unifiedFolder));
+  if (folded && !folders.length) return null;
   if (!folders.length) return <p role="status" className="px-2 py-3 text-xs text-mail-text-muted">{tr('sidebar.noFoldersFound')}</p>;
 
   if (compact) {

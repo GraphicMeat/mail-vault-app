@@ -4,7 +4,7 @@ import { useT } from '../../i18n/index.js';
 import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { Button } from '../ui/Button';
-import { FolderBubbles, FolderTree } from '../FolderTree';
+import { AccountFolders } from './AccountFolders';
 import { UnifiedFolderList } from './UnifiedFolderList';
 
 const SOURCES = [
@@ -12,6 +12,23 @@ const SOURCES = [
   { id: 'server', icon: Cloud, label: 'sidebar.viewServer' },
   { id: 'local', icon: HardDrive, label: 'sidebar.viewVault' },
 ];
+
+/** The mail source switch (All mail / Server / Vault): the folder block's, and the Tabs overflow menu's. */
+export function MailSourceFilter({ onOpenMail }) {
+  const t = useT();
+  const viewMode = useUiStore(s => s.viewMode);
+  const setViewMode = useUiStore(s => s.setViewMode);
+  return (
+    <div className="sidebar-source-filter" role="group" aria-label={t('sidebar.mailSource')}>
+      {SOURCES.map(mode => (
+        <button key={mode.id} type="button" onClick={() => { onOpenMail?.(); setViewMode(mode.id); }} aria-pressed={viewMode === mode.id}
+          title={t(`workspace.sourceHint.${mode.id}`)}>
+          <mode.icon size={13} aria-hidden="true" /><span>{t(mode.label)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /**
  * Folder selection: mail source, folder search and the folder list of the
@@ -23,38 +40,30 @@ const SOURCES = [
 export function FolderSelector({
   heading = false, newFolder = false, unifiedInbox = false, mailHidden = false, onOpenMail, onNewFolder,
   accountId, mailboxes, activeMailbox, expanded, onToggle, onSelect, counts, onContextMenu, flash, onFlashEnd,
+  folderMode = 'shared', folded = false, pinned, activity, headingFold = null,
 }) {
   const t = useT();
-  const viewMode = useUiStore(s => s.viewMode);
-  const setViewMode = useUiStore(s => s.setViewMode);
   const tagCloud = useSettingsStore(s => s.sidebarStyle) === 'tagcloud';
   const [query, setQuery] = useState('');
   useEffect(() => { setQuery(''); }, [accountId, unifiedInbox]);
-  const Folders = tagCloud ? FolderBubbles : FolderTree;
 
   const body = <>
-    <div className="sidebar-source-filter" role="group" aria-label={t('sidebar.mailSource')}>
-      {SOURCES.map(mode => (
-        <button key={mode.id} type="button" onClick={() => { onOpenMail?.(); setViewMode(mode.id); }} aria-pressed={viewMode === mode.id}
-          title={t(`workspace.sourceHint.${mode.id}`)}>
-          <mode.icon size={13} aria-hidden="true" /><span>{t(mode.label)}</span>
-        </button>
-      ))}
-    </div>
-    <div className="sidebar-find-row">
+    {!folded && <MailSourceFilter onOpenMail={onOpenMail} />}
+    {!folded && <div className="sidebar-find-row">
       <label className="sidebar-find-field">
         <Search size={14} aria-hidden="true" />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)}
           aria-label={t('sidebar.findFolder')} placeholder={t('sidebar.findFolder')} />
       </label>
       {newFolder && <NewFolderButton onClick={onNewFolder} />}
-    </div>
+    </div>}
     <div className="sidebar-folder-list" data-testid="sidebar-folder-list">
-      {unifiedInbox ? <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} searchQuery={query} /> : (
-        <Folders accountId={accountId} mailboxes={mailboxes} activeMailbox={activeMailbox} expanded={expanded}
-          onToggle={onToggle} onSelect={onSelect} counts={counts}
-          onContextMenu={onContextMenu} searchQuery={query}
-          flash={flash} onFlashEnd={onFlashEnd} />
+      {unifiedInbox ? <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} searchQuery={folded ? '' : query} folded={folded} /> : (
+        <AccountFolders accountId={accountId} mailboxes={mailboxes} activeMailbox={activeMailbox} expanded={expanded}
+          onToggle={onToggle} onSelect={onSelect} counts={counts} tagCloud={tagCloud}
+          onContextMenu={onContextMenu} searchQuery={folded ? '' : query}
+          flash={flash} onFlashEnd={onFlashEnd}
+          mode={folderMode} folded={folded} pinned={pinned} activity={activity} />
       )}
     </div>
   </>;
@@ -62,6 +71,7 @@ export function FolderSelector({
   if (!heading) return <div className="sidebar-folder-selector sidebar-folder-selector-nested" data-testid="folder-selector">{body}</div>;
   return <section className="sidebar-folder-section" aria-label={t('sidebar.folders')} data-testid="folder-selector">
     <div className="sidebar-section-heading">
+      {headingFold}
       <h2>{t('sidebar.folders')}</h2>
       {!unifiedInbox && <NewFolderButton onClick={onNewFolder} />}
     </div>

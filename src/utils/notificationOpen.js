@@ -1,3 +1,5 @@
+import { useSettingsStore } from '../stores/settingsStore';
+
 /**
  * Clicking a new-mail banner opens the message it announced, in the folder it
  * arrived in.
@@ -60,6 +62,10 @@ function bridge(listen, event, drainWith) {
 export async function openNotificationTarget({ accountId, mailbox, uid }, getState) {
   const state = getState();
   if (!state.accounts?.some(a => a.id === accountId)) return;
+  // A folder opened from outside the sidebar (banner, contact, unsubscribe list) must be in view: a
+  // fold would hide it, so the account unfolds. The sidebar's own clicks do not come through here.
+  const settings = useSettingsStore.getState();
+  if (settings.foldedAccounts?.[accountId]) settings.setAllFolded([accountId], false);
   const onScreen = state.activeAccountId === accountId && state.activeMailbox === mailbox
     && !state.unifiedInbox && !state.mailboxScope;
   if (!onScreen) await state.activateAccount(accountId, mailbox);
