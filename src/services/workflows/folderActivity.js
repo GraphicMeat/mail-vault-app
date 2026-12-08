@@ -5,6 +5,10 @@
 import { send } from '../transport';
 
 const generations = new Map();
+// The last question asked per account: { key, at }. The same folders of the same account asked again
+// within this long is dropped: a folder list stored anew with the same folders asks nothing new.
+const recent = new Map();
+const REPEAT_MS = 10_000;
 
 function flatPaths(nodes, out = []) {
   for (const node of Array.isArray(nodes) ? nodes : []) {
@@ -18,13 +22,21 @@ function flatPaths(nodes, out = []) {
  *  `folderActivity[accountId]`: `{ [path]: ms }`, or `null` when the daemon cannot say. */
 export async function refreshFolderActivity(accountId, mailboxes) {
   if (!accountId) return;
+  const paths = flatPaths(mailboxes);
+  const key = paths.map(box => box.path).sort().join('\u0000');
+  const last = recent.get(accountId);
+  if (last && last.key === key && Date.now() - last.at <= REPEAT_MS) return;
+  const asked = { key, at: Date.now() };
+  recent.set(accountId, asked);
   const generation = (generations.get(accountId) || 0) + 1;
   generations.set(accountId, generation);
   const { useMailStore } = await import('./boundStore');
   let result;
   try {
-    result = await send('folders.activity', { accountId, mailboxes: flatPaths(mailboxes) });
+    result = await send('folders.activity', { accountId, mailboxes: paths });
   } catch (error) {
+    // A failed question may be asked again at once.
+    if (recent.get(accountId) === asked) recent.delete(accountId);
     console.warn('[folderActivity] refresh failed:', error);
     return;
   }
@@ -36,4 +48,10 @@ export async function refreshFolderActivity(accountId, mailboxes) {
     if (!state.accounts?.some(account => account.id === accountId)) return state;
     return { folderActivity: { ...(state.folderActivity || {}), [accountId]: activity } };
   });
+}
+
+/** Tests: forget the questions asked. */
+export function _resetFolderActivity() {
+  recent.clear();
+  generations.clear();
 }
