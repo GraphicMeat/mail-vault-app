@@ -138,6 +138,7 @@ export const RPC_METHODS = Object.freeze([
   "folder_move.resume",
   "folder_move.start",
   "folder_move.status",
+  "folders.activity",
   "folders.status",
   "follow_up.create",
   "follow_up.dismiss",

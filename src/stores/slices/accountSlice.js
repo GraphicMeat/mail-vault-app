@@ -23,6 +23,10 @@ export const createAccountSlice = (set) => ({
   // Per-account STATUS counts for folders that are not open:
   // { [accountId]: { [path]: { path, messages, unseen, uidNext, uidValidity } } }
   folderStatus: {},
+  // Newest message date (ms) per folder, from the daemon's search index, for the Smart folder mode:
+  // { [accountId]: { [path]: ms } | null }. null = the daemon cannot say; a folder without an entry
+  // counts as active. Written only by services/workflows/folderActivity.js.
+  folderActivity: {},
   activeMailbox: 'INBOX',
   // Set while the list shows a whole branch: { root, paths }. activeMailbox
   // stays the branch root — a real, SELECT-able path — so nothing that treats

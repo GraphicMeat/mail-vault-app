@@ -137,6 +137,7 @@
   {"name": "folder_move.resume", "replySecs": null},
   {"name": "folder_move.start", "replySecs": null},
   {"name": "folder_move.status", "replySecs": null},
+  {"name": "folders.activity", "replySecs": null},
   {"name": "folders.status", "replySecs": 125},
   {"name": "follow_up.create", "replySecs": null},
   {"name": "follow_up.dismiss", "replySecs": null},

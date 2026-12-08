@@ -32,6 +32,7 @@ import { openFolder } from './loadSubtree';
 import { adoptGraphFolderKeys, adoptGraphFolderKeysFromListing } from './adoptGraphFolderKeys';
 import { takeForcedMailboxRefetch } from './helpers/mailboxRefetch';
 import { refreshFolderStatus } from './folderStatus';
+import { refreshFolderActivity } from './folderActivity';
 import { _buildRestoreDescriptor, _resolveUnifiedContext, _selKey, _parseSelKey, readerClearOnNavigation, rebaseFlags, vaultKey, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
 import { serverVerifiedPatch, shortWindowPatch } from '../../stores/slices/syncSlice';
 import { serverUids, NO_SERVER_UIDS } from '../../stores/slices/serverUids';
@@ -46,6 +47,12 @@ import { t } from '../../i18n/index.js';
 
 // ── AbortController for activateAccount — cancels previous activation on rapid switch ──
 let _activeController = null;
+// Smart folder mode only: the newest message date per folder, asked after the STATUS sweep.
+function refreshActivityForSmart(accountId, mailboxes) {
+  if (useSettingsStore.getState().sidebarFolders !== 'smart') return;
+  refreshFolderActivity(accountId, mailboxes).catch(() => {});
+}
+
 export function abortActiveActivation() { _activeController?.abort('unified-switch'); }
 
 const MAILBOX_CACHE_FRESH_MS = 10 * 60 * 1000;
@@ -664,6 +671,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       const statusAccount = get().accounts.find(a => a.id === accountId) || account;
       refreshFolderStatus(statusAccount, get().mailboxes, restoredFolder)
         .catch(e => console.warn('[folderStatus] STATUS sweep failed:', e));
+      refreshActivityForSmart(accountId, get().mailboxes);
     }
     get().activateAccount(accountId, restored.mailbox || mailbox, { _backgroundRefresh: true }).catch(() => {});
     setTimeout(() => get().loadSentHeaders(accountId), 150);
@@ -1496,6 +1504,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
     // throttled inside, never allowed to break activation.
     refreshFolderStatus(detectAccount, get().mailboxes, get().activeMailbox)
       .catch(e => console.warn('[folderStatus] STATUS sweep failed:', e));
+    refreshActivityForSmart(accountId, get().mailboxes);
     // The addresses this account can send as, once per daemon run, well after
     // this first paint and sync. Fire-and-forget; the daemon reads at
     // background QoS.

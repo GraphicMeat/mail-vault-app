@@ -376,6 +376,14 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const sidebarFolders = ['separate', 'nested'].includes(folderSetting)
     ? (folderSetting === 'nested' && sidebarAccounts === 'switcher' ? 'separate' : folderSetting) : 'shared';
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
+  // Smart folder mode asks the daemon for each folder's newest message date: when the mode is
+  // chosen, and again whenever the folder list changes. Fire and forget; a missing answer hides nothing.
+  useEffect(() => {
+    if (folderSetting !== 'smart' || !activeAccountId || !mailboxes?.length) return;
+    import('../services/workflows/folderActivity')
+      .then(m => m.refreshFolderActivity(activeAccountId, mailboxes))
+      .catch(() => {});
+  }, [folderSetting, activeAccountId, mailboxes]);
   const accountOrder = useSettingsStore(s => s.accountOrder);
   const setAccountOrder = useSettingsStore(s => s.setAccountOrder);
   // Customize Sidebar (utils/sidebarCustomize.js). Read through the normalizer: a test or an old

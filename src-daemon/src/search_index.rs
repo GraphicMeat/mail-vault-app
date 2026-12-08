@@ -1122,6 +1122,29 @@ pub fn suggest_search(st: &SearchIndexState, accounts: &[String], mailboxes: &[S
     Vec::new()
 }
 
+/// `folders.activity`: the newest message date (ms) of each folder path, for the Smart folder mode.
+/// Paths without a row are left out; `None` when the index cannot answer (off, closed, busy for
+/// longer than a background caller should wait, failing). The caller treats that as "unknown".
+pub fn folder_activity(st: &SearchIndexState, account_id: &str, paths: &[String]) -> Option<std::collections::HashMap<String, i64>> {
+    if *g(&st.enabled) == Some(false) {
+        return None;
+    }
+    let dirs: Vec<String> = paths.iter().map(|p| core::text::vault_dir_name(p)).collect();
+    let ask = |conn: Option<&rusqlite::Connection>| -> Option<std::collections::HashMap<String, i64>> {
+        let newest: std::collections::HashMap<String, i64> = core::query::newest_for_mailboxes(conn?, account_id, &dirs).ok()?.into_iter().collect();
+        Some(paths.iter().filter_map(|p| newest.get(&core::text::vault_dir_name(p)).map(|ms| (p.clone(), *ms))).collect())
+    };
+    // A sweep batch may hold the index: wait a few seconds at most, then say unknown.
+    for _ in 0..100 {
+        match st.db.try_lock() {
+            Ok(guard) => return ask(guard.as_ref()),
+            Err(std::sync::TryLockError::Poisoned(p)) => return ask(p.into_inner().as_ref()),
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    None
+}
+
 /// The index's list rows for `uids` of one folder: `row_json` (headers,
 /// attachments list, no body) with `flags` and `isArchived` read off the
 /// CURRENT filename, so a flag rename since the last sweep is not stale here.

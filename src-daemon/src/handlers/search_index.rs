@@ -158,6 +158,20 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(10).min(20) as usize;
             done(id, blocking(move || serde_json::to_value(si::suggest_search(&st, &accounts, &mailboxes, &prefix, limit)).unwrap_or(Value::Array(Vec::new()))).await)
         }
+        // Smart folder mode: `{ activity: { [path]: newest message ms } | null }` for the folders
+        // named in `mailboxes: [{path}]`. Background refresh, not foreground. `null`: the index
+        // cannot say, which the app reads as every folder active; never an error to the UI.
+        "folders.activity" => {
+            let Some(account) = params.get("accountId").and_then(Value::as_str).map(str::to_owned) else {
+                return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing accountId"));
+            };
+            let paths: Vec<String> = params.get("mailboxes").and_then(Value::as_array).map(|rows| {
+                rows.iter().filter_map(|row| row.get("path").and_then(Value::as_str).map(str::to_owned)).collect()
+            }).unwrap_or_default();
+            done(id, blocking(move || {
+                serde_json::json!({ "activity": si::folder_activity(&st, &account, &paths) })
+            }).await)
+        }
         _ => return None,
     })
 }
@@ -488,5 +502,28 @@ mod tests {
         }
         let r = call(&s, "vault_search", json!({"request": {"accountId": "a", "query": "x"}})).await;
         assert_eq!(r.error.expect("a broken index must answer a JSON-RPC error, not a bare {available:false}").code, ipc::INTERNAL_ERROR);
+    }
+
+    /// Smart folder mode asks which folders hold recent mail. A folder with no
+    /// rows is left out (the app counts an unknown folder as active), and an
+    /// index that cannot answer is `null`, never an error.
+    #[tokio::test]
+    async fn folders_activity_maps_paths() {
+        let (t, s) = st();
+        let r = call(&s, "folders.activity", json!({"accountId": "a", "mailboxes": [{"path": "INBOX"}]})).await.result.unwrap();
+        assert_eq!(r, json!({"activity": null}), "no index open yet");
+        seed_suggestions(&t, &s);
+        let conn_guard = mailvault_core::search_index::lock(&s.search_index.db);
+        conn_guard.as_ref().unwrap().execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, row_json)
+             VALUES ('a', 'Work_Clients', 5, '5.eml', 1, 1, 5000, '{}')",
+            [],
+        )
+        .unwrap();
+        drop(conn_guard);
+        let params = json!({"accountId": "a", "mailboxes": [{"path": "INBOX"}, {"path": "Work/Clients"}, {"path": "Nothing"}]});
+        let r = call(&s, "folders.activity", params).await.result.unwrap();
+        assert_eq!(r, json!({"activity": {"INBOX": 1000, "Work/Clients": 5_000_000}}));
+        assert!(call(&s, "folders.activity", json!({"mailboxes": []})).await.error.is_some());
     }
 }

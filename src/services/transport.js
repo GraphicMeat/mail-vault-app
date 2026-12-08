@@ -355,6 +355,8 @@ export const DAEMON_OWNED = new Set([
   'cleanup.status', 'cleanup.run_now', 'cleanup.preview', 'cleanup.rules.get',
   // Native mailbox observation and closed-folder counts.
   'sync.probe', 'folders.status',
+  // Newest message date per folder, from the search index, for the Smart folder mode.
+  'folders.activity',
   // The folder list of an account: the daemon decides cache or server
   // (activateAccount's loadMailboxes is the caller).
   'mailboxes.load',

@@ -7,6 +7,8 @@ import { invalidateRestoreDescriptors } from '../cacheManager';
 import { invalidate as invalidateProbe } from '../syncProbe';
 import { forceMailboxRefetch } from './helpers/mailboxRefetch';
 import { invalidateFolderStatus, refreshFolderStatus } from './folderStatus';
+import { refreshFolderActivity } from './folderActivity';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { accountExpectedContext } from '../db/accounts';
 
 async function repaintCurrentView() {
@@ -39,6 +41,7 @@ async function folderMetadata(accountId, mailbox) {
       || JSON.stringify(accountExpectedContext(current, 'all')) !== original) return;
     useMailStore.setState({ mailboxes });
     void refreshFolderStatus(account, mailboxes, now.activeMailbox).catch(() => {});
+    if (useSettingsStore.getState().sidebarFolders === 'smart') void refreshFolderActivity(accountId, mailboxes).catch(() => {});
   } catch (error) { console.warn('[refresh] Folder listing remains unavailable:', error); }
 }
 

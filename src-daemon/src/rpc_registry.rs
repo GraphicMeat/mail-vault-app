@@ -437,6 +437,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("folder_move.resume", Domain::FolderMove, LEGACY),
     row("folder_move.start", Domain::FolderMove, LEGACY),
     row("folder_move.status", Domain::FolderMove, LEGACY),
+    row("folders.activity", Domain::SearchIndex, LEGACY),
     row("folders.status", Domain::Inline, secs(125)).strict(),
     row("follow_up.create", Domain::FollowUp, LEGACY),
     row("follow_up.dismiss", Domain::FollowUp, LEGACY),

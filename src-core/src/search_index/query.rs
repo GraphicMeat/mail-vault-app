@@ -997,6 +997,27 @@ pub fn suggest_search(
         .collect())
 }
 
+/// The newest message date of each requested folder, in milliseconds (`date_utc` is seconds).
+/// One index seek per folder on `messages_scope`, never a GROUP BY over the account: the index is
+/// exclusive to its sweep and a whole-account scan would hold it. A folder with no rows is left out.
+pub fn newest_for_mailboxes(
+    conn: &rusqlite::Connection,
+    account_id: &str,
+    vault_dirs: &[String],
+) -> Result<Vec<(String, i64)>, String> {
+    let mut stmt = conn
+        .prepare_cached("SELECT MAX(date_utc) FROM messages WHERE account_id = ?1 AND vault_dir = ?2")
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for dir in vault_dirs {
+        let newest: Option<i64> = stmt.query_row((account_id, dir.as_str()), |r| r.get(0)).map_err(|e| e.to_string())?;
+        if let Some(secs) = newest {
+            out.push((dir.clone(), secs.saturating_mul(1000)));
+        }
+    }
+    Ok(out)
+}
+
 /// Every occurrence of `prefix` in `text` (both already lowercase) that
 /// starts at a word boundary, extended to the end of the word the prefix ends
 /// in: "inv" in "invoice #12" yields "invoice"; "quarterly re" in "quarterly
@@ -2262,5 +2283,29 @@ mod tests {
         let (_tmp, conn) = coverage_fixture();
         note_row(&conn, "a", "INBOX", 1, None, "me@x.test", "me@x.test", "Note", 100);
         assert!(notes_to_self_candidates(&conn, &std::collections::HashSet::new()).unwrap().is_empty());
+    }
+
+    fn dated_row(conn: &rusqlite::Connection, account: &str, dir: &str, uid: u32, date_utc: i64) {
+        conn.execute(
+            "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, date_utc) VALUES (?1, ?2, ?3, ?4, 1, 1, ?5)",
+            rusqlite::params![account, dir, uid, format!("{uid}.eml"), date_utc],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn newest_per_mailbox_groups_by_mailbox() {
+        let tmp = tempfile::tempdir().unwrap();
+        let conn = db::open(tmp.path()).unwrap();
+        dated_row(&conn, "a", "INBOX", 1, 100);
+        dated_row(&conn, "a", "INBOX", 2, 300);
+        dated_row(&conn, "a", "Sent", 1, 200);
+        dated_row(&conn, "b", "INBOX", 1, 999);
+        let dirs = ["INBOX".to_string(), "Sent".to_string(), "Empty".to_string()];
+        let mut got = newest_for_mailboxes(&conn, "a", &dirs).unwrap();
+        got.sort();
+        // date_utc is seconds; the answer is milliseconds, and a folder with no rows is left out.
+        assert_eq!(got, vec![("INBOX".to_string(), 300_000), ("Sent".to_string(), 200_000)]);
+        assert!(newest_for_mailboxes(&conn, "a", &[]).unwrap().is_empty());
     }
 }
