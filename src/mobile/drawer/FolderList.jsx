@@ -3,15 +3,17 @@
 // opened (`noselect`) is a heading for its children. Holding a row (or the context menu where
 // there is one) asks to colour that folder (`onHold(folder)`); the tap that ends a hold opens
 // nothing. The account's Drafts folder (`draftsPath`) counts the phone's local drafts (`drafts`)
-// in place of its unread count and carries `data-mv-drafts`: it is the one Drafts.
+// in place of its unread count and carries `data-mv-drafts`: it is the one Drafts. A pinned folder
+// (`pinned`, the paths) wears the pin and carries `data-mv-pinned`.
 import React, { useRef } from 'react';
+import { Pin } from 'lucide-react';
 import { useT } from '../i18n.js';
 import { folderLabel } from '../folders.js';
 import { useLongPress } from '../gestures/useLongPress.js';
 import { haptic } from '../haptics.js';
 import FolderGlyph from './FolderGlyph.jsx';
 
-function FolderRow({ folder, accountId, active, isDrafts = false, drafts = 0, onSelect, onHold }) {
+function FolderRow({ folder, accountId, active, pinned = false, isDrafts = false, drafts = 0, onSelect, onHold }) {
   const t = useT();
   const ref = useRef(null);
   const held = useRef(false);
@@ -40,10 +42,12 @@ function FolderRow({ folder, accountId, active, isDrafts = false, drafts = 0, on
         style={style}
         aria-current={active ? 'true' : undefined}
         data-mv-drafts={isDrafts ? true : undefined}
+        data-mv-pinned={pinned ? true : undefined}
         onClick={() => onSelect(folder.path)}
       >
         <FolderGlyph folder={folder} accountId={accountId} />
         <span className="mv-folder__name" dir="auto">{folderLabel(folder)}</span>
+        {pinned && <Pin size={12} className="mv-folder__pin" aria-hidden="true" />}
         {isDrafts && drafts > 0 ? (
           <span className="mv-folder__count" aria-label={t('mobile.drafts.count', { count: drafts })}>{drafts}</span>
         ) : folder.unseen > 0 && (
@@ -54,7 +58,7 @@ function FolderRow({ folder, accountId, active, isDrafts = false, drafts = 0, on
   );
 }
 
-export default function FolderList({ folders, accountId, activeFolder = null, draftsPath = null, drafts = 0, onSelect, onHold }) {
+export default function FolderList({ folders, accountId, activeFolder = null, pinned = [], draftsPath = null, drafts = 0, onSelect, onHold }) {
   return (
     <ul className="mv-folders">
       {folders.map((f) => {
@@ -63,7 +67,7 @@ export default function FolderList({ folders, accountId, activeFolder = null, dr
           return <li key={f.path} className="mv-folder mv-folder--heading" style={style} dir="auto">{folderLabel(f)}</li>;
         }
         return (
-          <FolderRow key={f.path} folder={f} accountId={accountId} active={f.path === activeFolder} isDrafts={f.path === draftsPath} drafts={drafts} onSelect={onSelect} onHold={onHold} />
+          <FolderRow key={f.path} folder={f} accountId={accountId} active={f.path === activeFolder} pinned={pinned.includes(f.path)} isDrafts={f.path === draftsPath} drafts={drafts} onSelect={onSelect} onHold={onHold} />
         );
       })}
     </ul>

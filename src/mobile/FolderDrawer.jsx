@@ -6,7 +6,9 @@
 // translated name; a folder that cannot be opened (`noselect`) is shown as a heading for its
 // children. Names come from `folders.js`, glyphs and their colours from drawer/ (desktop's mailbox
 // icon in desktop's folder colour, over the phone's `folderIconStyle` and `folderIconColors`);
-// holding a folder offers the colour palette (drawer/FolderColorSheet.jsx).
+// holding a folder offers Pin / Unpin and the colour palette (drawer/FolderColorSheet.jsx). A chevron
+// beside the account folds its folders to the pinned ones and the open one; a closed All Inboxes
+// section does the same (drawer/folderState.js keeps both on the device).
 // While All Inboxes is open (`activeFolder` is ALL_INBOXES) the drawer lists All Inboxes, then one
 // collapsible section per shown account (`accounts`, drawer/AccountSection.jsx): avatar, address,
 // unread count and the account's own folder tree, read when the section opens, the open ones
@@ -25,12 +27,13 @@
 // > Views, the second on a new view), shown with no view as on desktop.
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
-import { Bell, File, Pencil, Plus, Settings } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
 import { draftsFolder, ALL_INBOXES } from './folders.js';
 import { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import { AllInboxesIcon, ChevronDownIcon } from './icons.jsx';
+import { foldedFolderPaths } from '../utils/folderModes.js';
 import { ViewIcon } from '../components/ViewIcon.jsx';
 import { viewLabel } from '../utils/viewLabel.js';
 import { Button } from '../components/ui/Button.jsx';
@@ -38,6 +41,7 @@ import AccountSection from './drawer/AccountSection.jsx';
 import FolderColorSheet from './drawer/FolderColorSheet.jsx';
 import FolderList from './drawer/FolderList.jsx';
 import { readExpanded, writeExpanded } from './drawer/expanded.js';
+import { readFolded, writeFolded, readPinned, writePinned, toggledFolded, toggledPin } from './drawer/folderState.js';
 
 function DrawerHead({ account, allInboxes, onSwitchAccount }) {
   const t = useT();
@@ -78,11 +82,43 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
     });
   }, []);
   const colour = useCallback((folder, accountId) => setColoring({ folder, accountId }), []);
+  // Folded accounts and pinned folders, kept on the device (drawer/folderState.js). A folded account
+  // draws its pinned folders and the open one only.
+  const [folded, setFolded] = useState(readFolded);
+  const [pinned, setPinned] = useState(readPinned);
+  const toggleFolded = useCallback((id) => setFolded((now) => {
+    const next = toggledFolded(now, id);
+    writeFolded(next);
+    return next;
+  }), []);
+  const togglePin = useCallback((id, path) => setPinned((now) => {
+    const next = toggledPin(now, id, path);
+    writePinned(next);
+    return next;
+  }), []);
+  const isFolded = !allInboxes && account?.id != null && folded[account.id] === true;
+  const pins = (account && pinned[account.id]) || [];
+  const keep = isFolded ? foldedFolderPaths({ mailboxes: folders, pinned: pins, activePath: activeFolder }) : null;
+  const shownFolders = keep ? folders.filter((f) => keep.has(f.path)) : folders;
+  const accountName = account?.displayName && account.displayName !== account.email ? account.displayName : account?.email;
   return (
     <>
       <Sheet kind="drawer" label={t('mobile.drawer.title')} onClose={onClose} still={still}>
         <div className="mv-drawer__head">
           <DrawerHead account={account} allInboxes={allInboxes} onSwitchAccount={onSwitchAccount} />
+          {!allInboxes && account && folders.length > 0 && (
+            <Button
+              variant="ghost"
+              size="touch"
+              icon
+              data-mv-drawer-fold
+              aria-expanded={!isFolded}
+              aria-label={t(isFolded ? 'sidebar.showFoldersOf' : 'sidebar.hideFoldersOf', { name: accountName })}
+              onClick={() => toggleFolded(account.id)}
+            >
+              {isFolded ? <ChevronRight size={16} className="mv-drawer__chevron" aria-hidden="true" /> : <ChevronDown size={16} className="mv-drawer__chevron" aria-hidden="true" />}
+            </Button>
+          )}
         </div>
         {allInboxes ? (
           <>
@@ -95,13 +131,13 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               </li>
             </ul>
             {accounts.map((a) => (
-              <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} />
+              <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
             ))}
           </>
         ) : folders.length === 0 ? (
           <p className="mv-drawer__empty">{t('mobile.drawer.empty')}</p>
         ) : (
-          <FolderList folders={folders} accountId={account?.id} activeFolder={activeFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
+          <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={activeFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
         )}
         {onView && (views.length > 0 || onEditViews || onNewView) && (
           <div className="mv-drawer__local mv-drawer__views" data-mv-views>
@@ -158,7 +194,7 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
           </div>
         )}
       </Sheet>
-      {coloring && <FolderColorSheet folder={coloring.folder} accountId={coloring.accountId} onClose={() => setColoring(null)} />}
+      {coloring && <FolderColorSheet folder={coloring.folder} accountId={coloring.accountId} pinned={(pinned[coloring.accountId] || []).includes(coloring.folder.path)} onTogglePin={() => togglePin(coloring.accountId, coloring.folder.path)} onClose={() => setColoring(null)} />}
     </>
   );
 }

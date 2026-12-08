@@ -675,7 +675,9 @@ body {
   padding: calc(var(--mv-safe-top) + 8px) 0 calc(var(--mv-safe-bottom) + 12px) var(--mv-safe-left);
   animation: mv-slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.mv-drawer__head { padding: 8px; border-bottom: 1px solid var(--mail-border); }
+.mv-drawer__head { display: flex; align-items: center; padding: 8px; border-bottom: 1px solid var(--mail-border); }
+.mv-drawer__head .mv-drawer__account { flex: 1; min-width: 0; }
+.mv-folder__pin { flex: none; color: var(--mail-text-muted); }
 /* The account in front, as the list header's account button (Button, ghost): it opens the switcher. */
 .mv-drawer__account { gap: 8px; max-width: 100%; min-width: 0; padding: 0 8px; font-size: 0.875rem; font-weight: 600; color: var(--mail-text); }
 .mv-drawer__empty { margin: 24px 16px; color: var(--mail-text-muted); }
