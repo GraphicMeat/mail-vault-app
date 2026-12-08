@@ -55,7 +55,9 @@ describe('DownloadModeControl', () => {
 
     fireEvent.click(radio(t('settings.storage.modeIndexOnly')));
     rerender(<DownloadModeControl />);
-    expect(windowPicker()).toBeTruthy();
+    // Index Only removes mail after indexing, so its window is not "kept".
+    expect(windowPicker()).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: t('settings.storage.indexWindow') })).toBeTruthy();
 
     fireEvent.click(radio(t('settings.storage.modeOnDemand')));
     rerender(<DownloadModeControl />);
@@ -119,6 +121,14 @@ describe('DownloadModeControl edge cases (fix round 1)', () => {
 
   it('Keep Recent copy says older copies may be removed, not that they are', () => {
     expect(t('settings.storage.modeHintKeepRecent')).toMatch(/may be removed/);
+  });
+
+  // A user read "Keep mail from the last 1 year" as how far back the backup goes.
+  it('the window reads as offline copies and says it does not limit Archive or backups', () => {
+    expect(t('settings.storage.keepWindow')).toMatch(/offline/i);
+    for (const key of ['settings.storage.modeHintKeepRecent', 'settings.storage.modeHintIndexOnly']) {
+      expect(t(key)).toMatch(/does not limit Archive or backups/);
+    }
   });
 });
 

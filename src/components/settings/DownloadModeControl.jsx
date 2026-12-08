@@ -57,6 +57,7 @@ export function DownloadModeControl({ accountId = null, onUpgrade, variant = 'se
 
   const value = accountId ? (override || 'default') : defaultMode;
   const mode = value === 'default' ? defaultMode : value;
+  const windowLabel = mode === 'indexOnly' ? 'settings.storage.indexWindow' : 'settings.storage.keepWindow';
 
   const choose = (next) => {
     if (next === value) return;
@@ -109,8 +110,9 @@ export function DownloadModeControl({ accountId = null, onUpgrade, variant = 'se
 
       {!accountId && (mode === 'keepRecent' || mode === 'indexOnly') && (
         <div>
-          <div className="text-sm font-medium text-mail-text">{t('settings.storage.keepWindow')}</div>
-          <SegmentedChoice label={t('settings.storage.keepWindow')} value={windowMonths}
+          {/* Index Only does not keep the window's mail, so it is not "kept". */}
+          <div className="text-sm font-medium text-mail-text">{t(windowLabel)}</div>
+          <SegmentedChoice label={t(windowLabel)} value={windowMonths}
             onChange={months => useSettingsStore.getState().setLocalCacheDurationMonths(months)}
             options={windowOptions.map(([months, key]) => ({ value: months, label: t(key) }))} />
         </div>

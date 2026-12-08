@@ -289,7 +289,7 @@ export const settingSearchGroups = [
   ] },
   { id: 'storage', settings: [
     ['settings.storage.downloadMode', 'download mode on demand keep recent index only hoarder offline cache duration local email caching how long keep'],
-    ['settings.storage.keepWindow', 'keep mail months year window cache duration how long'],
+    ['settings.storage.keepWindow', 'keep mail offline copies months year window cache duration how long'],
     ['settings.storage.advancedCustomStorageFolder', 'storage location folder custom move vault where files kept'],
     ['settings.storage.addCleanupRule', 'cleanup rule automatic delete archive old emails age folder schedule'],
     ['settings.storage.storageStatus', 'storage usage space used disk size'],
