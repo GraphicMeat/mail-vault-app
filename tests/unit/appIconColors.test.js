@@ -4,7 +4,7 @@ import { APP_ICON_NAMES } from '../../src/utils/appIconOptions';
 const read = path => readFileSync(path, 'utf8');
 describe('bundled icon colors', () => {
   it.each(APP_ICON_NAMES)('%s is selectable in frontend and native registries', name => {
-    expect(read('src/utils/appIcon.js')).toContain(name);
+    expect(read('src/utils/appIconImages.js')).toContain(name);
     expect(read('src-tauri/src/app_icon.rs')).toContain(`"${name}" => Ok(include_bytes!`);
     expect(read('src-tauri-mobile/native/src/lib.rs')).toContain(`"${name}"`);
     expect(read('src-tauri-mobile/native/android/src/main/java/MvNativePlugin.kt')).toContain(`"${name}" to`);

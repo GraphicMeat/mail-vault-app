@@ -1,4 +1,5 @@
-import { APP_ICONS, normalizeAppIcon } from '../../../utils/appIcon';
+import { APP_ICONS } from '../../../utils/appIconImages';
+import { normalizeAppIcon } from '../../../utils/appIconOptions';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import markUrl from '../../../assets/graphicmeat-watermark.webp';
 import { inkForBackground } from './socialBackgrounds';

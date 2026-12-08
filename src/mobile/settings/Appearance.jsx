@@ -19,7 +19,7 @@
 // - Language: the nine languages (`mobile.settings.set` `language`, loaded at once) and the
 //   translation issue report, opened in the system browser.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { APP_ICONS } from '../../utils/appIcon';
+import { APP_ICONS } from '../../utils/appIconImages';
 import { AppearanceView, validAppearanceSection } from '../../components/settings/views/AppearanceView';
 import { ColorSchemeView } from '../../components/settings/views/ColorSchemeView';
 import { AppIconView } from '../../components/settings/views/AppIconView';
