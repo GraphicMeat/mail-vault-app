@@ -96,6 +96,7 @@ import { useSelection } from './selection/selectionStore.js';
 import { visibleAccounts, markReadPlan, afterDeletePick } from './prefs.js';
 import { Button } from '../components/ui/Button.jsx';
 import { ChevronDownIcon, ComposeIcon, MenuIcon, SearchIcon } from './icons.jsx';
+import { useSplit } from './layout.js';
 
 function logLine(payload) {
   const line = `MV_MOBILE ${JSON.stringify(payload)}`;
@@ -223,6 +224,8 @@ function AccountButton({ account, allInboxes, shownAccounts, onOpen }) {
 
 function App() {
   const t = useT();
+  // A wide screen (the open iPhone Duo) splits as Mail does: list left, open message docked right.
+  const split = useSplit();
   const status = useMobileStore((s) => s.status);
   const accounts = useMobileStore((s) => s.accounts);
   const activeAccountId = useMobileStore((s) => s.activeAccountId);
@@ -590,7 +593,8 @@ function App() {
     })();
   }, [tap, status, show]);
   useBackLayer(Boolean(thread), closeThread, '.mv-thread');
-  useBackLayer(Boolean(open), onClose, '.mv-viewer');
+  // Only a full-screen viewer is what the edge swipe drags; a docked one stays, and the swipe opens the drawer.
+  useBackLayer(Boolean(open), onClose, () => document.querySelector('.mv-viewer:not([data-mv-docked])'));
   useBackLayer(Boolean(panel), closePanel);
 
   // A swipe runs the action its side is set to (`swipeLeftAction` / `swipeRightAction`), from the
@@ -985,10 +989,12 @@ function App() {
       ? t('mobile.confirmConversation.move', { count: askDelete.count })
       : t('mobile.confirmConversation.delete', { count: askDelete.count });
   }
-  // The compose button is on the screen while no message is open; the toasts rise above it then.
-  const fabShown = !open && !selecting;
+  // The compose button is on the screen while no message is open (always beside a docked one);
+  // the toasts rise above it then.
+  const fabShown = (split || !open) && !selecting;
+  const activeRow = split && open ? { accountId: open.accountId, uid: open.row.uid } : null;
   return (
-    <div className="mv-kb-layer mv-app">
+    <div className={split ? 'mv-kb-layer mv-app mv-app--split' : 'mv-kb-layer mv-app'}>
       {selecting ? <SelectionHeader /> : (
       <header className="mv-header">
         <Button variant="ghost" size="touch" icon aria-label={t('mobile.drawer.open')} onClick={openDrawer}>
@@ -1044,6 +1050,7 @@ function App() {
           refreshing={Boolean(pulled)}
           demoSwipe={DEMO_SWIPE}
           emptyNote={folderDrafts.length === 0}
+          active={activeRow}
         />
       )}
       {listState === 'loading' && <p className="mv-status">{t('explorer.loading')}</p>}
@@ -1131,7 +1138,13 @@ function App() {
           onCompose={onViewerCompose}
           onStep={stepOpen}
           initialPicking={DEMO_MOVE}
+          docked={split}
         />
+      )}
+      {split && !open && (
+        <div className="mv-reader-empty" data-mv-reader-empty>
+          <p>{t('viewer.selectEmailRead')}</p>
+        </div>
       )}
       <KeepDock onOpen={setTap} />
       {moving && (

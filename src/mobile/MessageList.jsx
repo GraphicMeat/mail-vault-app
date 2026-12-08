@@ -105,7 +105,7 @@ export const PullIndicator = memo(function PullIndicator({ scrollRef, onRefresh,
 });
 
 /** `accountOf(row)`: the row's account, in a list that spans accounts (All Inboxes); else null. */
-function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, demoSwipe = null, accountOf = null, emptyNote = true, wheel = null }) {
+function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, demoSwipe = null, accountOf = null, emptyNote = true, wheel = null, active = null }) {
   const t = useT();
   const { hold, wheelNode } = useRowHold(wheel);
   const selecting = useSelection((s) => s.active);
@@ -172,6 +172,7 @@ function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, de
                   onOpen={onOpen}
                   onSwipe={onSwipe}
                   onHold={hold}
+                  active={Boolean(active && row && row.uid === active.uid && (!row.accountId || row.accountId === active.accountId))}
                   initialSwipe={demoSwipe && demoSwipe.index === it.index ? demoSwipe.side : null}
                 />
               );

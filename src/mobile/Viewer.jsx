@@ -50,6 +50,7 @@ import { useStepSwipe } from './gestures/useStepSwipe.js';
 import { useStepSlide } from './gestures/useStepSlide.js';
 import { BackButton, EnvelopeIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon } from './icons.jsx';
 import { junkFolder, splitReader } from './quickActions.js';
+import { readerRoom, useWidth, widenBar } from './layout.js';
 import { openPaywall } from './premium.js';
 import { useInlineImages, withInlineImages } from './inlineImages.js';
 import { bareContentId, htmlReferencesCid } from '../utils/cidRefs.js';
@@ -187,7 +188,7 @@ function ActionIcon({ action, seen, flagged }) {
 }
 
 /** The bar: the actions of `quickActionsReader` (quickActions.js), then More for the rest. */
-function Toolbar({ bar, more, seen, flagged, onRun, onMore }) {
+function Toolbar({ bar, seen, flagged, onRun, onMore }) {
   const t = useT();
   const pref = useMobileStore((s) => s.prefs.actionButtonDisplay);
   const display = ['icon-label', 'text-only'].includes(pref) ? pref : 'icon-only';
@@ -206,11 +207,10 @@ function Toolbar({ bar, more, seen, flagged, onRun, onMore }) {
           <ActionIcon action={action} seen={seen} flagged={flagged} />
         </Tool>
       ))}
-      {more.length > 0 && (
-        <Tool name="more" display={display} label={t('mobile.viewer.more')} onClick={onMore}>
-          <MoreIcon />
-        </Tool>
-      )}
+      {/* Always there: More also holds Tags (and Summarize), even when every action fits the bar. */}
+      <Tool name="more" display={display} label={t('mobile.viewer.more')} onClick={onMore}>
+        <MoreIcon />
+      </Tool>
     </div>
   );
 }
@@ -341,7 +341,7 @@ function linkTexts(translate) {
   return Object.fromEntries(LINK_REASONS.map((k) => [`linkSafety.reason.${k}`, translate(`linkSafety.reason.${k}`)]));
 }
 
-export default function Viewer({ accountId, folder, row, onClose, folders = [], onAction = noop, onMove = noop, onDelete = noop, onCompose = noop, onStep = noop, initialPicking = false }) {
+export default function Viewer({ accountId, folder, row, onClose, folders = [], onAction = noop, onMove = noop, onDelete = noop, onCompose = noop, onStep = noop, initialPicking = false, docked = false }) {
   const t = useT();
   // A horizontal swipe on the header block steps to the next or previous message.
   const top = useRef(null);
@@ -367,7 +367,12 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   useBackLayer(tagging, closeTags);
   const prefs = useMobileStore((s) => s.prefs);
   const junk = junkFolder(folders);
-  const { bar, more: moreActions } = splitReader(prefs.quickActionsReader, (a) => a !== 'spam' || Boolean(junk && junk.path !== folder));
+  // The bar fills the room it has (layout.js): the docked reader is two thirds of the screen.
+  const width = useWidth();
+  const { bar, more: moreActions } = widenBar(
+    ...Object.values(splitReader(prefs.quickActionsReader, (a) => a !== 'spam' || Boolean(junk && junk.path !== folder))),
+    readerRoom(docked ? (width * 2) / 3 : width),
+  );
   const startCompose = (mode, starter) => {
     setMore(false);
     if (starter) onCompose(mode, starter);
@@ -504,12 +509,21 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   const pixelsKept = (body?.trackers || 0) > 0 && !body?.trackersStripped;
   const trackerCount = body?.trackers || 0;
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const toolbar = <Toolbar bar={bar} seen={seen} flagged={flagged} onRun={run} onMore={() => setMore(true)} />;
 
   return (
-    <section ref={root} className="mv-viewer" aria-modal="true" role="dialog" aria-label={displayText(row.subject, t('common.noSubject'))}>
+    <section
+      ref={root}
+      className={docked ? 'mv-viewer mv-viewer--docked' : 'mv-viewer'}
+      data-mv-docked={docked ? '' : undefined}
+      aria-modal={docked ? undefined : 'true'}
+      role={docked ? 'region' : 'dialog'}
+      aria-label={displayText(row.subject, t('common.noSubject'))}
+    >
       <div ref={top} className="mv-viewer__top">
         <header className="mv-viewer__bar">
-          <BackButton className="mv-viewer__back" data-mv-viewer-close onClick={onClose} />
+          {/* Docked beside the list (layout.js), the reader has no Back and its actions sit on this bar, as Mail's. */}
+          {docked ? toolbar : <BackButton className="mv-viewer__back" data-mv-viewer-close onClick={onClose} />}
           {trackerCount > 0 && <TrackerShield count={trackerCount} stripped={Boolean(body.trackersStripped)} onOpen={() => setTrackerList(true)} />}
           <KeepButton accountId={accountId} folder={folder} row={row} />
         </header>
@@ -585,7 +599,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
       {state.phase === 'ready' && hasContent && (
         <QuickReplies accountId={accountId} folder={folder} uid={row.uid} onReply={(text) => startCompose('reply', text)} />
       )}
-      <Toolbar bar={bar} more={moreActions} seen={seen} flagged={flagged} onRun={run} onMore={() => setMore(true)} />
+      {!docked && toolbar}
       {picking && <MovePicker accountId={accountId} folders={folders} current={folder} onPick={pick} onClose={closePicker} />}
       {trackerList && <TrackerSheet count={trackerCount} list={body?.trackerList || []} onClose={closeTrackers} />}
       {more && <MoreSheet actions={moreActions} seen={seen} flagged={flagged} onPick={run} onClose={closeMore} onSummarize={aiEnabled && hasContent ? summarize : null}

@@ -45,12 +45,18 @@ const sets = () => engine.calls.filter(([m]) => m === 'mobile.prefs.set').map(([
 const flush = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 const withBar = (quickActionsReader) => useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, quickActionsReader } });
 
+// A phone's width: a wider reader brings more actions onto its bar (layout.test.js).
+const jsdomWidth = window.innerWidth;
 beforeEach(() => {
+  window.innerWidth = 375;
   engine.calls = [];
   engine.prefs = { ...PREF_DEFAULTS };
   useMobileStore.setState({ prefs: PREF_DEFAULTS });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.innerWidth = jsdomWidth;
+});
 
 describe('quickActions.js', () => {
   it('keeps the phone actions only, once each, at most four', () => {

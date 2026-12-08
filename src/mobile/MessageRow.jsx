@@ -97,7 +97,7 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
 });
 
 /** `account`: set in All Inboxes, where the row starts with desktop's account badge: the account's initial on its colour. */
-function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, initialSwipe = null, account = null }) {
+function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, initialSwipe = null, account = null, active = false }) {
   const t = useT();
   const slot = useRef(null);
   // Selecting (src/mobile/selection/): a tap ticks the row, it does not swipe or hold, and a check
@@ -145,12 +145,15 @@ function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, ini
         return null;
     }
   };
+  // `active`: the row of the message open beside the list (split layout, layout.js).
   return (
     <div
       ref={slot}
       className={selecting ? 'mv-row-slot mv-row-slot--selecting' : 'mv-row-slot'}
       data-index={index}
       data-loaded="1"
+      data-mv-active={active ? '' : undefined}
+      aria-current={active ? 'true' : undefined}
       style={style}
       onClick={() => (selecting ? useSelection.getState().toggle({ row, place }) : onOpen(row, index))}
     >

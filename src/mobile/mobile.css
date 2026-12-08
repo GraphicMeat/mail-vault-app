@@ -1680,3 +1680,48 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
   position: fixed; inset-inline: 12px; bottom: calc(var(--mv-safe-bottom) + 12px); z-index: 12;
   display: flex; justify-content: center; pointer-events: none;
 }
+
+/* Split layout (layout.js): on a wide screen (the open iPhone Duo, an iPad) the app's own column
+   is the left third, the list as Mail's, and the open message is docked in the right two thirds
+   with its actions on its top bar. Full-screen layers (drawer, settings, compose, search, sheets)
+   still cover the whole screen: they are fixed to the screen, not to this column. The column never
+   reaches the right edge, so its own content takes no right safe area (the open Duo's status
+   cluster sits there); the docked reader takes it, and none on its left, beside the list. */
+.mv-app--split {
+  right: auto;
+  width: calc(100% / 3);
+  border-inline-end: 1px solid var(--mail-border);
+}
+.mv-app--split > :is(header, .mv-list-wrap, .mv-status, .mv-issue, .mv-outbox, .mv-outbox-row, .mv-drafts__list) { --mv-safe-right: 0px; }
+.mv-app--split > .mv-fab { right: calc(200% / 3 + 16px); }
+.mv-viewer--docked { left: calc(100% / 3); --mv-safe-left: 0px; }
+.mv-viewer--docked .mv-viewer__bar { gap: 4px; }
+.mv-viewer--docked .mv-viewer__bar > .mv-viewer__toolbar {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0;
+  border-top: 0;
+  background: none;
+}
+.mv-row-slot[data-mv-active] .mv-row { background: var(--mail-row-selected); }
+.mv-reader-empty {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: calc(100% / 3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--mv-safe-top) var(--mv-safe-right) var(--mv-safe-bottom) 0;
+  background: var(--mail-bg);
+  color: var(--mail-text-muted);
+  font-size: 0.9375rem;
+}
+.mv-reader-empty p { margin: 0; }
+[dir="rtl"] .mv-app--split { right: 0; left: auto; }
+[dir="rtl"] .mv-app--split > .mv-fab { right: auto; left: calc(200% / 3 + 16px); }
+[dir="rtl"] .mv-viewer--docked { left: 0; right: calc(100% / 3); --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-right: 0px; }
+[dir="rtl"] .mv-reader-empty { left: 0; right: calc(100% / 3); }
