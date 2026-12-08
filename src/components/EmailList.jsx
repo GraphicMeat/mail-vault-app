@@ -10,6 +10,7 @@ import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
+import { EmailListSkeleton } from './EmailListSkeleton';
 import { useViewStore, viewLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
@@ -692,19 +693,7 @@ function EmailListComponent({ stacked = false }) {
   });
 
   // Placeholders while a folder switch or a view is still loading.
-  const skeletonRows = (
-    <div data-testid="email-list-skeleton" className="flex flex-col">
-      {Array.from({ length: 12 }, (_, i) => (
-        <div key={i} style={{ height: ROW_HEIGHT }} className="flex items-center gap-3 px-4 border-b border-mail-border animate-pulse">
-          <div className="w-4 h-4 rounded bg-mail-border/50" />
-          <div className="w-4 h-4 rounded bg-mail-border/30" />
-          <div className="w-32 h-3.5 rounded bg-mail-border/40" />
-          <div className="flex-1 h-3.5 rounded bg-mail-border/30" />
-          <div className="w-16 h-3 rounded bg-mail-border/20" />
-        </div>
-      ))}
-    </div>
-  );
+  const skeletonRows = <EmailListSkeleton rowHeight={ROW_HEIGHT} />;
 
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
@@ -734,7 +723,6 @@ function EmailListComponent({ stacked = false }) {
         </div>
         <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
       </div>
-      {/* The Tabs folder mode puts the folders here; it draws nothing in any other mode, over search results or in a view. */}
       <FolderTabs />
       <div className="mail-list-toolbar" role="toolbar" aria-label={t('workspace.listControls')}>
         {/* Searching has already narrowed the list to the hits, so "select

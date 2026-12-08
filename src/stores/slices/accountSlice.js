@@ -6,6 +6,7 @@
 
 import { send } from '../../services/transport.js';
 import { unboundAction } from './unboundAction';
+import { useSettingsStore } from '../settingsStore';
 
 export const createAccountSlice = (set) => ({
   // Accounts
@@ -72,6 +73,13 @@ export const createAccountSlice = (set) => ({
   loadUnifiedInbox: unboundAction('loadUnifiedInbox'),
   saveEmailLocally: unboundAction('saveEmailLocally'),
   saveEmailsLocally: unboundAction('saveEmailsLocally'),
+
+  // A folder opened from outside the sidebar (a banner, a contact, the unsubscribe list) must be in
+  // view: a fold would hide it, so its account unfolds. The sidebar's own clicks do not come here.
+  unfoldAccount: (accountId) => {
+    const settings = useSettingsStore.getState();
+    if (settings.foldedAccounts?.[accountId]) settings.setAllFolded([accountId], false);
+  },
 
   cancelArchive: () => {
     if (window.__TAURI__?.core?.invoke) send('cancel_archive').catch(() => {});
