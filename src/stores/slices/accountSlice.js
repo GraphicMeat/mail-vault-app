@@ -27,6 +27,10 @@ export const createAccountSlice = (set) => ({
   // { [accountId]: { [path]: ms } | null }. null = the daemon cannot say; a folder without an entry
   // counts as active. Written only by services/workflows/folderActivity.js.
   folderActivity: {},
+  // The saved folder list of each account that is not on screen, for the account tree: { [accountId]: mailbox[] }.
+  // Read-only copies of what the cache holds; the account on screen always draws `mailboxes`.
+  // Written only by services/workflows/accountMailboxes.js.
+  accountMailboxes: {},
   activeMailbox: 'INBOX',
   // Set while the list shows a whole branch: { root, paths }. activeMailbox
   // stays the branch root — a real, SELECT-able path — so nothing that treats

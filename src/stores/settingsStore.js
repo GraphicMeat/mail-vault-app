@@ -658,7 +658,7 @@ export const useSettingsStore = create(
       sidebarAccountsRatio: 0.4, // Maximum account share of the navigation area (0.1 - 0.85)
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
       sidebarAccounts: 'list', // 'list' | 'switcher' — every account, or one picked from a menu
-      sidebarFolders: 'shared', // 'shared' | 'separate' | 'nested' | 'pinned' | 'smart' | 'tabs' — below the accounts, own scroll, under the account
+      sidebarFolders: 'shared', // 'shared' | 'separate' | 'nested' | 'pinned' | 'smart' | 'tabs' | 'tree' — below the accounts, own scroll, under the account
       sidebarDensity: 'comfortable', // 'comfortable' | 'compact' — independent of layout and folder style
       // Customize Sidebar (utils/sidebarCustomize.js): shortcuts hidden, above or below the
       // accounts, and the bottom bar. Defaults: the sidebar as it was.

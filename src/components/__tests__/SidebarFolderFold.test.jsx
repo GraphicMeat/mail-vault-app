@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Sidebar } from '../Sidebar';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -14,11 +14,13 @@ import '../../services/workflows/bindStoreActions';
 vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
 // The daemon answer for Smart mode is fed through the store in these tests.
 vi.mock('../../services/workflows/folderActivity', () => ({ refreshFolderActivity: vi.fn(() => Promise.resolve()) }));
+// The saved folder lists of accounts that are not on screen (what the account tree reads for them).
+const saved = vi.hoisted(() => ({ lists: {}, gate: null }));
 vi.mock('../../services/db', async importOriginal => ({
   ...await importOriginal(),
   readLocalEmailIndex: async () => [],
   getVaultUidSets: async () => ({ saved: new Set(), archived: new Set() }),
-  getCachedMailboxes: async () => null,
+  getCachedMailboxes: async id => { if (saved.gate) await saved.gate; return saved.lists[id] ?? null; },
 }));
 
 const accounts = [
@@ -36,6 +38,8 @@ const show = name => t('sidebar.showFoldersOf', { name });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  saved.lists = {};
+  saved.gate = null;
   useSettingsStore.setState({
     sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
     displayNames: { studio: 'Design studio' }, hiddenAccounts: {}, accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
@@ -46,7 +50,7 @@ beforeEach(() => {
     accounts, activeAccountId: 'studio', activeMailbox: 'INBOX', unifiedInbox: false, unifiedGroup: null, unifiedFolder: 'INBOX',
     mailboxes, localFolders: {}, emails: [], localEmails: [], connectionStatus: 'connected', connectionError: null,
     connectionErrorType: null, suspectEmptyServerData: null, loading: false, loadingMore: false, totalEmails: 0,
-    viewMode: 'all', folderStatus: { studio: { Clients: { unseen: 2 } } }, folderActivity: {},
+    viewMode: 'all', folderStatus: { studio: { Clients: { unseen: 2 } } }, folderActivity: {}, accountMailboxes: {},
     activateAccount: vi.fn(), setUnifiedInbox: vi.fn(),
   });
 });
@@ -211,5 +215,114 @@ describe('Sidebar pinned and smart modes', () => {
     const second = render(<Sidebar />);
     expect(second.container.querySelector('[data-sidebar-folders="tabs"]')).toBeTruthy();
     expect(screen.queryByTestId('folder-selector')).toBeNull();
+  });
+});
+
+describe('Sidebar account tree', () => {
+  const box = path => ({ name: path.split('/').pop(), path, delimiter: '/' });
+  const block = id => document.querySelector(`[data-testid="account-tree-folders"][data-account="${id}"]`);
+  const rowIn = (id, path) => block(id)?.querySelector(`[data-testid="folder-row"][data-path="${path}"]`);
+  beforeEach(() => {
+    saved.lists = { personal: ['INBOX', 'Receipts', 'Travel', 'Travel/Paris'].map(box) };
+    useSettingsStore.setState({ sidebarFolders: 'tree' });
+  });
+
+  it('tree mode chevron on right expands account folders', async () => {
+    useSettingsStore.setState({ foldedAccounts: { personal: true } });
+    render(<Sidebar />);
+    expect(block('personal')).toBeNull();
+    const chevron = screen.getByRole('button', { name: show('Personal') });
+    expect(chevron.getAttribute('aria-expanded')).toBe('false');
+    expect(chevron.dataset.side).toBe('right');
+    expect(chevron.parentElement.lastElementChild).toBe(chevron);
+    fireEvent.click(chevron);
+    expect(screen.getByRole('button', { name: hide('Personal') }).getAttribute('aria-expanded')).toBe('true');
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+  });
+
+  it('two accounts open at once', async () => {
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+    expect(rowIn('studio', 'Clients')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar-folder-list')).toBeNull();
+    expect(screen.queryByTestId('folder-selector')).toBeNull();
+  });
+
+  it('shows Loading folders until the list arrives', async () => {
+    let release;
+    saved.gate = new Promise(resolve => { release = resolve; });
+    render(<Sidebar />);
+    expect(within(block('personal')).getByText(t('sidebar.loadingFolders'))).toBeTruthy();
+    release();
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+    expect(within(block('personal')).queryByText(t('sidebar.loadingFolders'))).toBeNull();
+  });
+
+  it('clicking other account folder switches account and folder', async () => {
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+    expect(rowIn('studio', 'INBOX').getAttribute('aria-current')).toBe('true');
+    expect(rowIn('personal', 'INBOX').getAttribute('aria-current')).toBeNull();
+    fireEvent.click(rowIn('personal', 'Receipts'));
+    expect(openFolder).toHaveBeenCalledWith('personal', 'Receipts');
+  });
+
+  it('highlights the open folder only under its own account', async () => {
+    useMailStore.setState({ activeAccountId: 'personal', activeMailbox: 'Receipts', mailboxes: saved.lists.personal });
+    saved.lists = { studio: mailboxes };
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('studio', 'Clients')).toBeTruthy());
+    expect(rowIn('personal', 'Receipts').getAttribute('aria-current')).toBe('true');
+    expect(block('studio').querySelector('[aria-current="true"]')).toBeNull();
+  });
+
+  it('tree folded state persists via foldedAccounts', async () => {
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: hide('Personal') }));
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ personal: true });
+    expect(block('personal')).toBeNull();
+    expect(rowIn('studio', 'Clients')).toBeTruthy();
+  });
+
+  it('opens a subfolder of another account in that account, not the one on screen', async () => {
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('personal', 'Travel')).toBeTruthy());
+    expect(rowIn('personal', 'Travel/Paris')).toBeNull();
+    fireEvent.click(rowIn('personal', 'Travel').querySelector('[data-testid="folder-toggle"]'));
+    expect(useSettingsStore.getState().expandedFolders).toEqual({ personal: ['Travel'] });
+    expect(rowIn('personal', 'Travel/Paris')).toBeTruthy();
+  });
+
+  it('a folder menu of another account offers pin and colour, not the operations of the account on screen', async () => {
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+    fireEvent.contextMenu(rowIn('personal', 'Receipts'), { clientX: 10, clientY: 10 });
+    const menu = screen.getByTestId('folder-context-menu');
+    expect(within(menu).queryByRole('menuitem', { name: t('sidebar.renameFolder') })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: t('sidebar.deleteFolder') })).toBeNull();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: t('sidebar.pinFolder') }));
+    expect(useSettingsStore.getState().pinnedFolders).toEqual({ personal: ['Receipts'] });
+    expect(within(rowIn('personal', 'Receipts')).getByTestId('folder-pin')).toBeTruthy();
+  });
+
+  it('All Inboxes expands to the unified folders with the same right chevron', () => {
+    useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
+    render(<Sidebar />);
+    const unified = () => document.querySelector('[data-testid="account-tree-folders"][data-account="__unified"]');
+    expect(within(unified()).getByText(t('list.sent'))).toBeTruthy();
+    const chevron = screen.getByRole('button', { name: hide(t('sidebar.allInboxes')) });
+    expect(chevron.dataset.side).toBe('right');
+    fireEvent.click(chevron);
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ __unified: true });
+    expect(unified()).toBeNull();
+  });
+
+  it('draws the tree inside account groups too', async () => {
+    useSettingsStore.setState({ accountGroups: { studio: 'Work', personal: 'Work' } });
+    render(<Sidebar />);
+    const group = screen.getByRole('group', { name: 'Work' });
+    await waitFor(() => expect(within(group).getByText('Receipts')).toBeTruthy());
+    expect(within(group).getByText('Clients')).toBeTruthy();
   });
 });

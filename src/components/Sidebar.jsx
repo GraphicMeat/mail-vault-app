@@ -22,10 +22,11 @@ import { formatCount } from '../utils/formatCount';
 import { lastDaysSeries } from '../utils/transferSeries';
 import { t as tr, useT } from '../i18n/index.js';
 import { FolderTree } from './FolderTree';
-import { FolderSelector, NewFolderButton } from './sidebar/FolderSelector';
+import { FolderSelector, MailSourceFilter, NewFolderButton } from './sidebar/FolderSelector';
 import { AccountChooser } from './sidebar/AccountChooser';
 import { AccountSections } from './sidebar/AccountSections';
 import { UnifiedFolderList } from './sidebar/UnifiedFolderList';
+import { AccountFolders } from './sidebar/AccountFolders';
 import { useAccountGroupNav } from '../hooks/useAccountGroupNav';
 import { groupAccounts, groupUnread } from '../services/accountGroups';
 import { BackupStatusIcon, CollapsedAccountButton, ExpandedAccountRow, FoldChevron } from './sidebar/AccountRows';
@@ -384,6 +385,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const setAllFolded = useSettingsStore(s => s.setAllFolded);
   const togglePinnedFolder = useSettingsStore(s => s.togglePinnedFolder);
   const folderActivity = useAccountStore(s => s.folderActivity);
+  const tagCloud = useSettingsStore(s => s.sidebarStyle) === 'tagcloud';
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
   // Smart folder mode asks the daemon for each folder's newest message date: when the mode is
   // chosen, and again whenever the folder list changes. Fire and forget; a missing answer hides nothing.
@@ -393,6 +395,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       .then(m => m.refreshFolderActivity(activeAccountId, mailboxes))
       .catch(() => {});
   }, [folderSetting, activeAccountId, mailboxes]);
+  // Account tree: the folders of accounts that are not on screen come from the saved lists (read-only,
+  // no server call). Asked for when a tree opens, and again for the account just left, whose list may
+  // have changed while it was on screen.
+  const accountMailboxes = useAccountStore(s => s.accountMailboxes);
+  const localFoldersByAccount = useAccountStore(s => s.localFolders);
+  const previousActiveRef = useRef(activeAccountId);
   const accountOrder = useSettingsStore(s => s.accountOrder);
   const setAccountOrder = useSettingsStore(s => s.setAccountOrder);
   // Customize Sidebar (utils/sidebarCustomize.js). Read through the normalizer: a test or an old
@@ -575,6 +583,17 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     [accounts, hiddenAccounts, getOrderedAccounts, accountOrder]
   );
   const sections = useMemo(() => groupAccounts(orderedAccounts, accountGroups), [orderedAccounts, accountGroups]);
+  useEffect(() => {
+    if (sidebarFolders !== 'tree') return;
+    const previous = previousActiveRef.current;
+    previousActiveRef.current = activeAccountId;
+    const load = (id, opts) => import('../services/workflows/accountMailboxes')
+      .then(m => m.loadAccountMailboxes(id, opts)).catch(() => {});
+    if (previous && previous !== activeAccountId) load(previous, { force: true });
+    for (const account of orderedAccounts) {
+      if (account.id !== activeAccountId && !foldedAccounts?.[account.id] && !accountMailboxes?.[account.id]) load(account.id);
+    }
+  }, [sidebarFolders, orderedAccounts, activeAccountId, foldedAccounts, accountMailboxes]);
   const groupNav = useAccountGroupNav(sections, accounts, mailHidden, onOpenMail);
   const collapsed = sidebarCollapsed;
   const showUnifiedInbox = orderedAccounts.length >= 2 && !hidden.allInboxes;
@@ -595,12 +614,16 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     return set;
   }, [storedExpanded, activeAccountId, activeMailbox, folderTree]);
 
-  const toggleFolder = (path) => {
-    const next = new Set(expandedFolders);
+  // The subfolders an account has open: the saved ones, plus (for the account on screen) every parent
+  // of the folder being read. The account tree opens any account's subfolders, so the account is named.
+  const expandedOf = (accountId) => (accountId === activeAccountId ? expandedFolders : new Set(storedExpanded[accountId] || []));
+  const toggleFolderOf = (accountId, path) => {
+    const next = new Set(expandedOf(accountId));
     if (next.has(path)) next.delete(path);
     else next.add(path);
-    setStoredExpanded(activeAccountId, next);
+    setStoredExpanded(accountId, next);
   };
+  const toggleFolder = (path) => toggleFolderOf(activeAccountId, path);
 
   // A folder with folders under it lists the whole branch; a leaf is an
   // ordinary folder and takes the ordinary path. The decision itself lives in
@@ -1106,9 +1129,27 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         onOpenBackup={id => { if (chooser) closeChooser(); onOpenBackup?.(id); }}
         foldable={!chooser && !useSwitcher && sidebarFolders !== 'tabs'} folded={!!foldedAccounts?.[account.id]}
         onToggleFold={() => toggleAccountFolded(account.id)} foldSide={sidebarFolders === 'tree' ? 'right' : 'left'}
-        trailing={nestedFolders && !chooser && !unifiedInbox && account.id === activeAccountId ? <NewFolderButton onClick={openNewFolder} /> : null} />
+        trailing={(nestedFolders || (sidebarFolders === 'tree' && !activeViewId)) && !chooser && !unifiedInbox && account.id === activeAccountId ? <NewFolderButton onClick={openNewFolder} /> : null} />
     </div>
   );
+  // Account tree: one account's folders inline under its row. The account on screen draws its live list,
+  // the others the saved one (a "Loading folders" row until it arrives); the open folder is marked only
+  // under its own account, and everything here is a store write or an open of that account's folder.
+  const accountTreeOpen = id => sidebarFolders === 'tree' && !foldedAccounts?.[id];
+  const renderAccountTree = account => {
+    const id = account.id;
+    const live = id === activeAccountId;
+    const saved = accountMailboxes?.[id];
+    const list = live ? shownMailboxes : saved && withLocalFolders(saved, localFoldersByAccount?.[id]);
+    const here = live && !unifiedInbox && !activeViewId && !mailHidden;
+    return <div key={`tree-${id}`} className="sidebar-account-tree" data-testid="account-tree-folders" data-account={id}>
+      <AccountFolders accountId={id} mailboxes={list} loading={!list} tagCloud={tagCloud}
+        activeMailbox={here ? activeMailbox : null} expanded={expandedOf(id)} onToggle={path => toggleFolderOf(id, path)}
+        onSelect={path => openMailFolder(id, path)} counts={folderStatus?.[id]} pinned={pinnedFolders?.[id]}
+        onContextMenu={(node, at) => onFolderContextMenu(node, at, id)}
+        flash={live ? unreadFlash : undefined} onFlashEnd={live ? clearUnreadFlash : undefined} />
+    </div>;
+  };
   // Keyed by account: switching accounts must swap the notice, not collapse it.
   // Without the key React keeps the same AnimatePresence and the outgoing
   // account's card plays its exit animation while already showing the INCOMING
@@ -1266,12 +1307,16 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             </div>
             <div className="sidebar-account-list" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
+              {sidebarFolders === 'tree' && showUnifiedInbox && !foldedAccounts?.__unified && <div className="sidebar-account-tree" data-testid="account-tree-folders" data-account="__unified">
+                <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} />
+              </div>}
               {nestedFolders && showUnifiedInbox && unifiedInbox && !unifiedGroup && renderFolderSelector()}
               <AccountSections sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup}
                 renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox) : undefined}
                 renderAccount={account => <React.Fragment key={account.id}>
                 {renderAccount(account)}
                 {account.id === activeAccountId && renderAccountNotice(account)}
+                {accountTreeOpen(account.id) && renderAccountTree(account)}
                 {nestedFolders && !unifiedInbox && account.id === activeAccountId && renderFolderSelector()}
               </React.Fragment>} />
               {orderedAccounts.length === 0 && <Button variant="ghost" fullWidth className="justify-start" size="sm" onClick={onAddAccount} data-testid="add-account-btn"><Plus size={16} />{t('sidebar.addAccount')}</Button>}
@@ -1281,6 +1326,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </section>
 
         {!nested && sidebarFolders !== 'tabs' && sidebarFolders !== 'tree' && renderFolderSelector(true)}
+        {sidebarFolders === 'tree' && <div className="sidebar-tree-source"><MailSourceFilter onOpenMail={onOpenMail} /></div>}
         {shortcutsAt === 'bottom' && shortcutsBlock}
       </div>}
       {chooserPosition && useSwitcher && <AccountChooser position={chooserPosition} onClose={closeChooser}

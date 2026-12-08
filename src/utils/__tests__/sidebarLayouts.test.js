@@ -4,7 +4,7 @@ import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS, legacySidebarLayout, normalizeSideba
 describe('sidebar accounts and folders', () => {
   it('lists the choices in the order Settings shows them', () => {
     expect(SIDEBAR_ACCOUNTS).toEqual(['list', 'switcher']);
-    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'separate', 'nested', 'pinned', 'smart', 'tabs']);
+    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'separate', 'nested', 'pinned', 'smart', 'tabs', 'tree']);
   });
 
   // The old single choice maps to exactly the sidebar it drew: nobody's sidebar moves.
@@ -22,7 +22,7 @@ describe('sidebar accounts and folders', () => {
   it('keeps valid pairs and drops unknown values to the defaults', () => {
     expect(normalizeSidebarParts('switcher', 'shared')).toEqual({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
     expect(normalizeSidebarParts('list', 'nested')).toEqual({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
-    expect(normalizeSidebarParts('grid', 'tree')).toEqual({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
+    expect(normalizeSidebarParts('grid', 'bogus')).toEqual({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
   });
 
   it('gives folders their own section when there is no account list to sit under', () => {
@@ -34,6 +34,11 @@ describe('sidebar accounts and folders', () => {
       expect(normalizeSidebarParts('list', folders)).toEqual({ sidebarAccounts: 'list', sidebarFolders: folders });
       expect(normalizeSidebarParts('switcher', folders)).toEqual({ sidebarAccounts: 'switcher', sidebarFolders: folders });
     }
+  });
+
+  it('the account tree needs the account list, like nested', () => {
+    expect(normalizeSidebarParts('list', 'tree')).toEqual({ sidebarAccounts: 'list', sidebarFolders: 'tree' });
+    expect(normalizeSidebarParts('switcher', 'tree')).toEqual({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
   });
 
   it('switcher+nested still separate', () => {
