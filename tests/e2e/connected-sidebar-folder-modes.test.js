@@ -10,6 +10,9 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { appDataDir } from './mockImap.js';
 import {
   waitForApp, waitForEmails, reloadApp, switchToFolder, folderHeaderText,
   openSettings, closeSettings, clickSettingsNav,
@@ -94,6 +97,13 @@ async function folderMenu(path, itemText) {
   }, itemText), `The folder menu never offered "${itemText}"`);
 }
 
+// The settings file the app reads back on reload; a reload before the write lands proves nothing.
+function diskSettings() {
+  try {
+    return JSON.parse(readFileSync(join(appDataDir(browser.testDataDir), 'frontend-settings.json'), 'utf8'))['mailvault-settings']?.state;
+  } catch { return null; }
+}
+
 const hydrated = () => wait(() => browser.execute(() => !!window.__SETTINGS_STORE__?.persist?.hasHydrated?.()), 'Settings did not hydrate after reload');
 
 describe('Sidebar folder modes and groups', function () {
@@ -132,6 +142,7 @@ describe('Sidebar folder modes and groups', function () {
     assert.equal(await foldState(VADER), true);
     assert.ok((await folderPaths()).includes('Sent'), 'Vader\'s folders were folded with luke\'s');
 
+    await wait(() => diskSettings()?.foldedAccounts?.[accountId(LUKE)] === true, 'The fold was not written to disk');
     assert.equal(await reloadApp(), 'ready');
     await hydrated();
     assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true }, 'The fold did not survive a reload');
