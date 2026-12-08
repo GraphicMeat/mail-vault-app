@@ -416,6 +416,9 @@ mod tests {
     /// Registration guard: an unwired module answers "Unknown method".
     #[tokio::test]
     async fn the_routes_are_reachable_through_the_servers_dispatch() {
+        // `sealed()` is process-wide: a store another test installed would answer these calls
+        // (and `portable.lock` would lock it under that test).
+        let _env = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let s = st();
         for method in [
             "portable.status",
@@ -435,6 +438,9 @@ mod tests {
     /// The test binary is not beside a `MailVault Data` folder: an installed copy.
     #[tokio::test]
     async fn an_installed_copy_reports_not_portable_and_refuses_the_store_calls() {
+        // `sealed()` is process-wide: a store another test installed would answer these calls
+        // (and `portable.lock` would lock it under that test).
+        let _env = credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let s = st();
         let status = route(&s, "portable.status", &json!({}), json!(1)).await.unwrap();
         assert_eq!(status.result.unwrap()["portable"], json!(false));
