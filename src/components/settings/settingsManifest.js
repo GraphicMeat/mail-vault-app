@@ -249,9 +249,14 @@ export const settingSearchGroups = [
   { id: 'accounts', section: 'profile', sectionKey: 'settings.accounts.sectionProfile', settings: [
     ['settings.accounts.displayName', 'name sender from identity'],
     ['settings.accounts.group', 'personal work study sidebar section'],
-    ['settings.accounts.groupColor', 'group color colour sidebar icon badge'],
     ['settings.accounts.emailSignature', 'signature email sign off footer'],
     ['settings.accounts.enableSignature', 'signature enable toggle on off'],
+  ] },
+  { id: 'accounts', section: 'groups', sectionKey: 'settings.groups.tabGroups', settings: [
+    ['settings.groups.tabGroups', 'groups page sidebar sections rename delete members accounts assign'],
+    ['settings.groups.newGroup', 'new group create add section name'],
+    ['settings.groups.changeIcon', 'group icon emoji image picture symbol pick any emoji'],
+    ['settings.accounts.groupColor', 'group color colour hex code paste picker swatch sidebar badge'],
   ] },
   { id: 'accounts', section: 'aliases', sectionKey: 'settings.accounts.sectionAliases', settings: [
     ['settings.accounts.aliases.listTitle', 'aliases list send as alias address addresses identity from proxy look for find'],
@@ -500,7 +505,7 @@ const ENGINE_GAPS = {
   'engine: search history and popular filters (the phone search keeps no history)': ['settings.behavior.search', 'settings.behavior.searchHistoryLimit', 'settings.behavior.popularFiltersPeriod', 'settings.behavior.numberPopularFiltersShow'],
   'engine: notification decision log (the background run decides and records nothing)': ['notifyPolicy.log.title'],
   'engine: playing the new-mail sound on demand (no shell call plays it)': ['settings.notifications.previewSound'],
-  'engine: account groups (the phone keeps no group per account, and its switcher and drawer have no group sections)': ['settings.accounts.group', 'settings.accounts.groupColor', 'workspace.groupRows'],
+  'engine: account groups (the phone keeps no group per account, and its switcher and drawer have no group sections)': ['settings.accounts.group', 'settings.accounts.groupColor', 'settings.groups.tabGroups', 'settings.groups.newGroup', 'settings.groups.changeIcon', 'workspace.groupRows'],
   'engine: choosing the Google sign-in app (the phone keeps the client an account was signed in or imported with, and has no switch between them)': ['googleClient.settingsLabel'],
   'engine: switching a Microsoft account between Graph and IMAP (the phone keeps the transport it was added or imported with; a switch signs in again and re-files the mail)': ['account.msTransport'],
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],

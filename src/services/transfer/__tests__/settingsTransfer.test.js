@@ -254,3 +254,34 @@ describe('applySettings: an imported download mode obeys the Premium gate', () =
     expect(h.settings.fetchModes).toEqual({ X2: 'hoarder' });
   });
 });
+
+describe('group icons and the group list', () => {
+  it('carries the icons of the exported accounts\' groups only', async () => {
+    h.settings.accountGroupIcons = { personal: '🏡', work: '💼', gone: '🎓' };
+    expect(collectSettings(['A']).accountSettings.accountGroupIcons).toEqual({ personal: '🏡' });
+    h.settings.accountGroupIcons = { work: '💼' };
+    await applySettings({ accountSettings: { accountGroupIcons: { personal: '🏡', work: '🏢', bad: 'not an emoji', odd: 5 } } }, {});
+    expect(h.settings.accountGroupIcons).toEqual({ personal: '🏡', work: '🏢' });
+  });
+  it('exports empty groups and the exported accounts\' groups, not another account\'s group name', () => {
+    h.settings.accountGroupList = ['Personal', 'Work', 'Empty'];
+    expect(collectSettings(['A']).appSettings.accountGroupList).toEqual(['Personal', 'Empty']);
+    expect(collectSettings(['A', 'B']).appSettings.accountGroupList).toEqual(['Personal', 'Work', 'Empty']);
+  });
+  it('imports the list into this one, names matched whatever their case', async () => {
+    h.settings.accountGroupList = ['Study'];
+    await applySettings({ appSettings: { accountGroupList: ['study', 'Home', 7, ''] } }, {}, { applyGlobal: true });
+    expect(h.settings.accountGroupList).toEqual(['Study', 'Home']);
+  });
+  it('leaves the list alone without app settings, but registers the imported accounts\' groups', async () => {
+    h.settings.accountGroupList = ['Study'];
+    await applySettings({ accountSettings: { accountGroups: { A: 'Family' } }, appSettings: { accountGroupList: ['Home'] } }, { A: 'A2' });
+    expect(h.settings.accountGroups.A2).toBe('Family');
+    expect(h.settings.accountGroupList).toEqual(['Study', 'Family']);
+  });
+  it('an imported account takes the casing of a registered empty group', async () => {
+    h.settings.accountGroupList = ['Study'];
+    await applySettings({ accountSettings: { accountGroups: { A: 'study' } } }, { A: 'A2' });
+    expect(h.settings.accountGroups.A2).toBe('Study');
+  });
+});

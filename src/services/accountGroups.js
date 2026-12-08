@@ -1,3 +1,5 @@
+import { normalizeGroupIcon } from '../utils/groupIcon';
+
 export function normalizeGroupName(raw) {
   return String(raw ?? '').trim().replace(/\s+/g, ' ').slice(0, 40).trim() || null;
 }
@@ -74,16 +76,7 @@ export function normalizeGroupColors(raw) {
   return Object.fromEntries(Object.entries(out).slice(-100));
 }
 
-const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
-
-/** A group icon: exactly one grapheme, at most 16 UTF-16 units; null for anything else. */
-export function normalizeGroupIcon(raw) {
-  if (typeof raw !== 'string') return null;
-  const icon = raw.trim();
-  if (!icon || icon.length > 16) return null;
-  if (segmenter) return [...segmenter.segment(icon)].length === 1 ? icon : null;
-  return [...icon].length === 1 ? icon : null;
-}
+export { normalizeGroupIcon };
 
 /** `{ [lowercased group name]: emoji }`, anything else dropped; at most 100 groups. */
 export function normalizeGroupIcons(raw) {

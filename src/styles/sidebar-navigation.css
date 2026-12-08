@@ -197,10 +197,13 @@
 .sidebar-group-row[data-group-style="trailing"] .sidebar-group-open { padding-inline-start: 8px; }
 .sidebar-group-row[data-group-style="trailing"] .sidebar-group-toggle { width: 28px; margin-inline: 0 4px; }
 .sidebar-group-icon { flex: none; }
+.sidebar-group-icon.sidebar-group-emoji { width: 17px; font-size: 16px; line-height: 1; text-align: center; }
+.sidebar-group-avatar .sidebar-group-emoji { font-size: 14px; line-height: 1; }
 .sidebar-group-avatar { display: flex; align-items: center; justify-content: center; flex: none; width: var(--sidebar-avatar-size); height: var(--sidebar-avatar-size); border-radius: 50%; color: white; }
 .sidebar-group-open .sidebar-group-label { flex: 1; min-width: 0; margin: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: inherit; }
 .sidebar-collapsed-group { position: relative; display: grid; place-items: center; flex: none; width: 28px; min-height: 28px; margin: 4px auto; border-radius: 8px; color: white; font-size: 11px; font-weight: 700; }
 .sidebar-collapsed-group[aria-current="true"] { box-shadow: 0 0 0 2px var(--mail-surface), 0 0 0 4px var(--mail-accent); }
+.sidebar-collapsed-group .sidebar-group-emoji { font-size: 15px; line-height: 1; }
 .sidebar-collapsed-group-count { position: absolute; inset-block-start: -3px; inset-inline-end: -5px; padding: 1px 3px; border-radius: 8px; background: var(--mail-accent-tint); color: var(--mail-accent-text); font-size: 9px; }
 .sidebar-collapsed-divider { width: 24px; height: 1px; background: var(--mail-border); margin: 4px auto; flex: none; }
 

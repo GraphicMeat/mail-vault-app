@@ -139,7 +139,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     : activeTab === 'mail-preferences'
       ? { behavior: 'generalSettings.behavior', notifications: 'settings.notifications.notifications', shortcuts: 'shortcuts.keyboardShortcuts', fields: 'fields.section', language: 'settings.tab.language' }[generalSubTab]
       : activeTab === 'accounts'
-        ? { profile: 'settings.accounts.sectionProfile', aliases: 'settings.accounts.sectionAliases', connection: 'settings.accounts.sectionConnection', advanced: 'settings.accounts.sectionAdvanced' }[accountSection]
+        ? { profile: 'settings.accounts.sectionProfile', aliases: 'settings.accounts.sectionAliases', connection: 'settings.accounts.sectionConnection', advanced: 'settings.accounts.sectionAdvanced', groups: 'settings.groups.tabGroups', order: 'settings.groups.tabOrder' }[accountSection]
         : host && host.labelKey !== currentTab.labelKey ? currentTab.labelKey : null;
   const navigationLabel = subView === 'config'
     ? t('settingsPage.tabSettings', { tab: currentTab ? t(currentTab.labelKey) : '' })

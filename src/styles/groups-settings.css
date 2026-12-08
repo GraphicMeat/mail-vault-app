@@ -1,0 +1,28 @@
+/* Settings > Accounts > Groups (views/GroupsView.jsx, views/EmojiPicker.jsx). */
+.groups-settings { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
+.groups-intro, .groups-empty { margin: 0; color: var(--mail-text-muted); font-size: 13px; }
+.groups-row { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-surface); }
+.groups-row-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.groups-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid transparent; font-size: 22px; line-height: 1; color: var(--mail-text-muted); }
+.groups-icon:hover, .groups-icon[aria-expanded="true"] { border-color: var(--mail-accent); }
+.groups-title { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.groups-name { min-width: 0; }
+.groups-name-input { width: 100%; padding: 4px 6px; margin: 0 -6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--mail-text); font-size: 15px; font-weight: 600; }
+.groups-name-input:hover { border-color: var(--mail-border); }
+.groups-name-input:focus { border-color: var(--mail-accent); background: var(--mail-bg); outline: none; }
+.groups-name-input[aria-invalid="true"] { border-color: var(--mail-danger); }
+.groups-name-error { margin: 2px 0 0; color: var(--mail-danger); font-size: 12px; }
+.groups-meta { color: var(--mail-text-muted); font-size: 12px; }
+.groups-colors { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.groups-members { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups-member { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 10px 3px 4px; border: 1px solid var(--mail-border); border-radius: 999px; background: var(--mail-bg); color: var(--mail-text-muted); font-size: 13px; }
+.groups-member[aria-pressed="true"] { border-color: var(--mail-accent); background: var(--mail-accent-tint); color: var(--mail-accent-text); }
+.groups-member-avatar { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: white; font-size: 11px; font-weight: 700; }
+.groups-picker { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--mail-border); border-radius: 10px; background: var(--mail-bg); }
+.groups-picker-bar { display: flex; align-items: center; gap: 8px; }
+.groups-picker-bar input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); color: var(--mail-text); font-size: 13px; }
+.groups-picker-refused { margin: 0; color: var(--mail-danger); font-size: 12px; }
+.groups-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
+.groups-picker-grid button { display: grid; place-items: center; min-height: 40px; border-radius: 8px; font-size: 22px; line-height: 1; }
+.groups-picker-grid button:hover { background: var(--mail-surface-hover); }
+.groups-new { display: flex; }

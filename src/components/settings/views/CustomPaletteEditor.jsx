@@ -3,11 +3,12 @@
 // Three seeds derive every desk colour (utils/customPalette.js); "Start from…" copies a preset,
 // pasted hex codes set seeds or tokens, Advanced sets any one token. Warnings never block.
 // Custody and status colours are fixed, and the legend says so.
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { AlertTriangle, Check } from 'lucide-react';
 import { Button } from '../../ui/Button';
+import { ColorField } from './ColorField';
 import {
-  DESK_TOKENS, SEED_KEYS, applyPaste, customTokens, customWarnings, hexList, normalizeCustomPalette, normalizeHex,
+  DESK_TOKENS, SEED_KEYS, applyPaste, customTokens, customWarnings, hexList, normalizeCustomPalette,
 } from '../../../utils/customPalette';
 import { PALETTE_TOKENS } from '../../../utils/paletteTokens';
 import { useT } from './viewContext';
@@ -18,25 +19,6 @@ const LOCKED = [
   ['--mail-only-copy', 'settings.colors.lockedOnlyCopy'], ['--mail-success', 'settings.colors.lockedSuccess'],
   ['--mail-warning', 'settings.colors.lockedWarning'], ['--mail-danger', 'settings.colors.lockedDanger'],
 ];
-
-/**
- * A colour well and its hex field. The field commits a full six-digit code as it is typed, and a
- * three-digit one on leaving it; anything else goes back to the colour in use.
- */
-function ColorField({ label, value, onCommit, colorLabel, hexLabel }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = text => { const hex = normalizeHex(text); if (hex && hex !== value) onCommit(hex); };
-  return (
-    <div className="custom-palette-field">
-      <span className="custom-palette-field-label">{label}</span>
-      <input type="color" value={value} aria-label={colorLabel} onChange={event => onCommit(event.target.value.toLowerCase())} />
-      <input type="text" value={draft} aria-label={hexLabel} spellCheck={false} autoComplete="off" maxLength={7}
-        onChange={event => { setDraft(event.target.value); if (/^#?[0-9a-f]{6}$/i.test(event.target.value.trim())) commit(event.target.value); }}
-        onBlur={() => { commit(draft); setDraft(value); }} />
-    </div>
-  );
-}
 
 /**
  * `value`: the whole custom palette (both themes). `mode`: the theme being edited (the one on

@@ -15,7 +15,7 @@ const accounts = [
   { id: 'b', name: 'Bob', email: 'bob@example.test', password: 'x', imapHost: 'imap.example.test' },
 ];
 beforeEach(() => {
-  useSettingsStore.setState({ accountGroups: { a: 'Personal', b: 'Work' }, accountColors: {},
+  useSettingsStore.setState({ accountGroups: { a: 'Personal', b: 'Work' }, accountGroupList: [], accountGroupColors: {}, accountColors: {},
     displayNames: {}, signatures: {}, accountOrder: [], hiddenAccounts: {} });
   useMailStore.setState({ accounts, activeAccountId: 'a', activeMailbox: 'INBOX', mailboxes: [], connectionStatus: 'connected' });
 });
@@ -143,18 +143,15 @@ it('privacy mode masks chip, cloud, and suggestions', () => {
   fireEvent.change(input(), { target: { value: 'Wo' } });
   expect(screen.queryAllByRole('option')).toHaveLength(0);
 });
-it('picks a colour for the current group and resets it', () => {
-  useSettingsStore.setState({ accountGroupColors: {} });
-  render(<AccountGroupField accountId="b" />);
-  const colours = screen.getByRole('group', { name: 'Group color' });
-  fireEvent.click(within(colours).getByRole('button', { name: 'Group color: #14b8a6' }));
-  expect(useSettingsStore.getState().accountGroupColors).toEqual({ work: '#14b8a6' });
-  expect(within(colours).getByRole('button', { name: 'Group color: #14b8a6' }).getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(within(colours).getByRole('button', { name: 'Reset' }));
-  expect(useSettingsStore.getState().accountGroupColors).toEqual({});
-});
-it('offers no group colour while the account has no group', () => {
-  useSettingsStore.setState({ accountGroups: { b: 'Work' } });
+it('keeps no colour controls: they moved to Settings > Accounts > Groups', () => {
+  useSettingsStore.setState({ accountGroupColors: { personal: '#14b8a6' } });
   render(<AccountGroupField accountId="a" />);
+  expect(screen.queryByText('Group color')).toBeNull();
   expect(screen.queryByRole('group', { name: 'Group color' })).toBeNull();
+});
+it('offers a registered group that has no member yet', () => {
+  useSettingsStore.setState({ accountGroupList: ['Study'] });
+  render(<AccountGroupField accountId="a" />);
+  fireEvent.click(within(group()).getByRole('button', { name: 'Study 0' }));
+  expect(useSettingsStore.getState().accountGroups.a).toBe('Study');
 });

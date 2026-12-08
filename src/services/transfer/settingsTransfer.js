@@ -4,7 +4,7 @@ import { useSettingsStore, hasPremiumAccess, FETCH_MODES } from '../../stores/se
 import { useThemeStore } from '../../stores/themeStore';
 import { flushSafeStorage } from '../../stores/safeStorage';
 import { quickActionOverridesAsDiffs } from '../../utils/quickActions';
-import { normalizeGroupColors, resolveGroupName } from '../accountGroups';
+import { normalizeGroupColors, normalizeGroupIcons, normalizeGroupList, resolveGroupName } from '../accountGroups';
 import { groupColorKey } from '../../utils/accountAvatar';
 import { legacySidebarLayout, normalizeSidebarParts } from '../../utils/sidebarLayouts';
 
@@ -26,7 +26,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',
   'emailRowHighlight', 'dateFormat', 'customDateFormat', 'timeFormat', 'language',
   'signatureDisplay', 'actionButtonDisplay', 'emailViewerTheme', 'appFont', 'textScale', 'showMenuBar', 'sidebarStyle',
-  'sidebarAccounts', 'sidebarFolders', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarGroupStyle', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'sidebarProgressAt', 'searchHistoryLimit',
+  'sidebarAccounts', 'sidebarFolders', 'accountGroupList', 'sidebarDensity', 'sidebarBackupStatusLocation', 'sidebarGroupStyle', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'sidebarProgressAt', 'searchHistoryLimit',
   'emailTemplates', 'quickActions', 'keyboardShortcuts', 'keyboardShortcutsEnabled',
   'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',
@@ -53,9 +53,17 @@ export function collectSettings(accountIds) {
     .map(groupColorKey));
   accountSettings.accountGroupColors = Object.fromEntries(Object.entries(normalizeGroupColors(s.accountGroupColors))
     .filter(([key]) => exportedGroups.has(key)));
+  accountSettings.accountGroupIcons = Object.fromEntries(Object.entries(normalizeGroupIcons(s.accountGroupIcons))
+    .filter(([key]) => exportedGroups.has(key)));
 
   const appSettings = Object.fromEntries(
     GLOBAL_SETTINGS_ALLOWLIST.filter(key => s[key] !== undefined).map(key => [key, s[key]]));
+  // The registered groups are the exported accounts' own and the empty ones; another account's
+  // group name stays home with it.
+  const otherGroups = new Set(Object.entries(s.accountGroups || {})
+    .filter(([id, name]) => !accountIds.includes(id) && typeof name === 'string').map(([, name]) => groupColorKey(name)));
+  appSettings.accountGroupList = normalizeGroupList(s.accountGroupList)
+    .filter(name => exportedGroups.has(groupColorKey(name)) || !otherGroups.has(groupColorKey(name)));
   const { accounts: _perAccount, ...notificationGlobals } = s.notificationSettings || {};
   appSettings.notificationSettings = notificationGlobals;
 
@@ -92,16 +100,19 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
   const live = existingIds && new Set([...existingIds, ...Object.values(idMap)]);
   patch.accountGroups = Object.fromEntries(Object.entries(s.accountGroups || {})
     .filter(([id, name]) => typeof name === 'string' && (!live || live.has(id))));
-  const groupNames = Object.values(patch.accountGroups).filter(Boolean);
+  const groupNames = [...Object.values(patch.accountGroups).filter(Boolean), ...normalizeGroupList(s.accountGroupList)];
+  const joined = [];
   for (const [id, rawName] of Object.entries(remap(acct.accountGroups))) {
     if (typeof rawName !== 'string') continue;
     const name = resolveGroupName(rawName, groupNames);
     if (name) {
       patch.accountGroups[id] = name;
+      joined.push(name);
       groupNames.push(name);
     } else delete patch.accountGroups[id];
   }
   patch.accountGroupColors = { ...normalizeGroupColors(s.accountGroupColors), ...normalizeGroupColors(acct.accountGroupColors) };
+  patch.accountGroupIcons = { ...normalizeGroupIcons(s.accountGroupIcons), ...normalizeGroupIcons(acct.accountGroupIcons) };
   let notificationSettings = {
     ...s.notificationSettings,
     accounts: { ...s.notificationSettings?.accounts, ...remap(acct.notificationSettings?.accounts) },
@@ -137,6 +148,11 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
     notificationSettings = { ...notificationSettings, ...globals };
   }
   patch.notificationSettings = notificationSettings;
+  // Every group an imported account joined is registered, as the store's setAccountGroup does, and
+  // the file's empty groups come along with the app settings (after the loop above copied the
+  // file's list over this one).
+  patch.accountGroupList = normalizeGroupList([...normalizeGroupList(s.accountGroupList), ...joined,
+    ...normalizeGroupList(applyGlobal ? snapshot.appSettings?.accountGroupList : [])]);
 
   // A download mode from the file obeys the same gate as the setters: only a
   // known mode, and Hoarder only with Premium or where it is already chosen.

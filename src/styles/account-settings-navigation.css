@@ -155,3 +155,12 @@
   .account-settings-avatar { width: 28px; height: 28px; }
   .account-settings-status { margin-top: 8px; }
 }
+
+/* The Accounts page's own tabs (Accounts, Groups, Order). The accounts tab keeps the two-column
+   layout filling the pane; the other two scroll inside theirs, as the settings content around
+   Accounts does not scroll. */
+.account-settings-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.account-settings-page > .settings-tabbed-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.account-settings-page > .settings-tabbed-page > [role="tabpanel"] { flex: 1; min-height: 0; max-width: none; margin: 0; overflow-y: auto; }
+.account-settings-page[data-view="accounts"] > .settings-tabbed-page > [role="tabpanel"] { padding: 0; overflow: hidden; }
+.account-settings-page[data-view="accounts"] .account-settings-layout { height: 100%; }

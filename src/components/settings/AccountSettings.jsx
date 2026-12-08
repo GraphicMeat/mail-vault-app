@@ -18,6 +18,9 @@ import { isJmapAccount } from '../../services/providerKind';
 import { AliasesSection } from './AliasesSection';
 import { AccountTransfer } from './AccountTransfer';
 import { AccountGroupField } from './AccountGroupField';
+import { GroupsSettings } from './GroupsSettings';
+import { AccountOrderSettings } from './AccountOrderSettings';
+import { SettingsTabs } from '../ui/SettingsTabs';
 import { DownloadModeControl } from './DownloadModeControl';
 import { textToHtml, htmlToText } from '../RichTextEditor';
 import { signatureHasContent } from '../../utils/signatureImages';
@@ -33,6 +36,8 @@ import { OutlookImapHelp } from '../OutlookImapHelp';
 // The daemon's answer when Outlook.com will not serve the mailbox over IMAP.
 const IMAP_REFUSED = 'errors.transportSwitchImapRefused';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+
+const ACCOUNT_VIEWS = ['groups', 'order'];
 
 export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange }) {
   const t = useT();
@@ -63,6 +68,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
 
   const [selectedAccountId, setSelectedAccountId] = useState(initialAccountId || accounts[0]?.id || null);
   const [section, setSection] = useState(ACCOUNT_SECTIONS.includes(initialSection) ? initialSection : 'profile');
+  // The page's own tabs: the accounts (a list and each one's settings), the groups, their order.
+  const [view, setView] = useState(ACCOUNT_VIEWS.includes(initialSection) ? initialSection : 'accounts');
   const panelRef = useRef(null);
   const listRef = useRef(null);
   const [signatureHtml, setSignatureHtml] = useState('');
@@ -124,8 +131,14 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
     onSectionChange?.(value);
   };
 
+  const changeView = value => {
+    setView(value);
+    onSectionChange?.(value === 'accounts' ? section : value);
+  };
+
   useEffect(() => {
-    if (ACCOUNT_SECTIONS.includes(initialSection)) setSection(initialSection);
+    if (ACCOUNT_SECTIONS.includes(initialSection)) { setSection(initialSection); setView('accounts'); }
+    else if (ACCOUNT_VIEWS.includes(initialSection)) setView(initialSection);
   }, [initialSection]);
 
   // A Google account's sign-in app: read what the build offers once, and drop
@@ -690,8 +703,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       }} />
   );
 
-  return (
-    <DesktopViewEnv>
+  const accountsPage = (
     <div className="account-settings-layout">
       {/* Account List - Left Column */}
       <AccountListView
@@ -731,7 +743,18 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
         section={section} onSection={changeSection}>
         {selectedAccount && sectionContent}
       </AccountDetailView>
+    </div>
+  );
 
+  return (
+    <DesktopViewEnv>
+      <div className="account-settings-page" data-view={view}>
+        <SettingsTabs value={view} onChange={changeView} label={t('settings.tab.accounts')}
+          tabs={[{ id: 'accounts', label: t('settings.tab.accounts') }, { id: 'groups', label: t('settings.groups.tabGroups') }, { id: 'order', label: t('settings.groups.tabOrder') }]}>
+          {view === 'accounts' && accountsPage}
+          {view === 'groups' && <GroupsSettings accounts={accounts} />}
+          {view === 'order' && <AccountOrderSettings accounts={accounts} />}
+        </SettingsTabs>
       {billingWarning && (
         <Toast
           message={billingWarning}

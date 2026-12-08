@@ -28,7 +28,7 @@ beforeEach(() => {
   useSettingsStore.setState({ sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list',
     sidebarBackupStatusLocation: 'avatar', accountGroups: { a: 'Personal', b: 'Work', c: 'Work' },
     accountOrder: [], hiddenAccounts: {}, accountColors: {}, displayNames: {}, unreadPerAccount: {}, collapsedAccountGroups: {},
-    accountGroupColors: {}, sidebarGroupStyle: 'tinted', expandedFolders: {}, transferHoverEnabled: false, billingProfile: null });
+    accountGroupColors: {}, accountGroupIcons: {}, sidebarGroupStyle: 'tinted', expandedFolders: {}, transferHoverEnabled: false, billingProfile: null });
   useMailStore.setState({ accounts, activeAccountId: 'a', activeMailbox: 'INBOX', unifiedInbox: false, unifiedGroup: null,
     mailboxes: [], emails: [], localEmails: [], connectionStatus: 'connected', connectionError: null,
     connectionErrorType: null, suspectEmptyServerData: null, loading: false, loadingMore: false,
@@ -293,6 +293,29 @@ describe('sidebar account groups', () => {
     useSettingsStore.setState({ accountGroups: { a: 'toString', b: 'Work', c: 'Work' } });
     render(<Sidebar />);
     expect(rowOf('toString').querySelector('.sidebar-group-icon').style.color).toBe(rgb(hashColor('tostring')));
+  });
+  it('a group icon replaces the glyph in the tinted row and the bubble', () => {
+    useSettingsStore.setState({ accountGroupIcons: { work: '🏡' } });
+    const { unmount } = render(<Sidebar />);
+    expect(rowOf('Work').querySelector('.sidebar-group-icon').textContent).toBe('🏡');
+    expect(rowOf('Work').querySelector('svg.sidebar-group-icon')).toBeNull();
+    expect(rowOf('Personal').querySelector('svg.sidebar-group-icon')).toBeTruthy();
+    unmount();
+    useSettingsStore.setState({ sidebarGroupStyle: 'bubble' });
+    render(<Sidebar />);
+    expect(rowOf('Work').querySelector('.sidebar-group-avatar').textContent).toBe('🏡');
+  });
+  it('the group icon never leaks into privacy mode', () => {
+    useSettingsStore.setState({ accountGroupIcons: { work: '🏡' } });
+    usePrivacyStore.setState({ enabled: true });
+    render(<Sidebar />);
+    expect(document.body.textContent).not.toContain('🏡');
+  });
+  it('the rail chip wears the icon when the group has one', () => {
+    useSettingsStore.setState({ sidebarCollapsed: true, accountGroupIcons: { work: '🏡' } });
+    render(<Sidebar />);
+    const rail = document.querySelector('.sidebar-collapsed-accounts');
+    expect(within(rail).getByRole('button', { name: 'Work inbox' }).textContent).toContain('🏡');
   });
   it('the rail chip wears the group colour', () => {
     useSettingsStore.setState({ sidebarCollapsed: true, accountGroupColors: { work: '#14b8a6' } });

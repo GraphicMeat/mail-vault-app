@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GroupsSettings } from '../GroupsSettings';
+import { AccountSettings } from '../AccountSettings';
+import { useMailStore } from '../../../stores/mailStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
+import { usePrivacyStore } from '../../../stores/privacyStore';
+import { expectNoLeak } from '../../../test/privacyFixtures';
+import '../../../services/workflows/bindStoreActions';
+
+vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], saveAccount: async () => {} }));
+
+const accounts = [
+  { id: 'a', name: 'Alice', email: 'alice@example.test' },
+  { id: 'b', name: 'Bob', email: 'bob@example.test' },
+];
+beforeEach(() => {
+  useSettingsStore.setState({ accountGroups: { a: 'Job' }, accountGroupList: ['Job', 'Study'], accountGroupColors: {},
+    accountGroupIcons: {}, collapsedAccountGroups: {}, accountColors: {}, displayNames: {}, signatures: {},
+    accountOrder: [], hiddenAccounts: {}, unreadPerAccount: { a: 3, b: 4 } });
+  useMailStore.setState({ accounts, activeAccountId: 'a', activeMailbox: 'INBOX', mailboxes: [], connectionStatus: 'connected' });
+});
+afterEach(() => { cleanup(); usePrivacyStore.setState({ enabled: false }); vi.restoreAllMocks(); });
+
+const s = () => useSettingsStore.getState();
+const field = name => screen.getByRole('textbox', { name: `Group name: ${name}` });
+
+describe('GroupsSettings (desktop)', () => {
+  it('lists members and empty registered groups, with unread', () => {
+    render(<GroupsSettings accounts={accounts} />);
+    expect(field('Job').value).toBe('Job');
+    expect(field('Study').value).toBe('Study');
+    expect(screen.getByText('1 account · 3 unread')).toBeTruthy();
+    expect(screen.getByText('0 accounts · 0 unread')).toBeTruthy();
+  });
+  it('rename rewrites the store, a collision shows the error and changes nothing', () => {
+    render(<GroupsSettings accounts={accounts} />);
+    fireEvent.change(field('Study'), { target: { value: 'job' } });
+    fireEvent.keyDown(field('Study'), { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe('A group with this name exists');
+    expect(s().accountGroupList).toEqual(['Job', 'Study']);
+    fireEvent.change(field('Study'), { target: { value: 'School' } });
+    fireEvent.keyDown(field('Study'), { key: 'Enter' });
+    expect(s().accountGroupList).toEqual(['Job', 'School']);
+  });
+  it('emoji, hex and members write the store', () => {
+    render(<GroupsSettings accounts={accounts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change icon: Study' }));
+    fireEvent.click(screen.getByRole('button', { name: '🎓' }));
+    expect(s().accountGroupIcons).toEqual({ study: '🎓' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hex color: Study' }), { target: { value: '#e07a5f' } });
+    expect(s().accountGroupColors).toEqual({ study: '#e07a5f' });
+    const study = within(screen.getByRole('group', { name: 'Study' }));
+    fireEvent.click(study.getByRole('button', { name: 'Bob' }));
+    expect(s().accountGroups).toEqual({ a: 'Job', b: 'Study' });
+    fireEvent.click(study.getByRole('button', { name: 'Bob' }));
+    expect(s().accountGroups).toEqual({ a: 'Job' });
+  });
+  it('+ New group creates an empty group that persists', () => {
+    render(<GroupsSettings accounts={accounts} />);
+    fireEvent.click(screen.getByRole('button', { name: /New group/ }));
+    const draft = screen.getByRole('textbox', { name: 'Group name' });
+    fireEvent.change(draft, { target: { value: 'Home' } });
+    fireEvent.keyDown(draft, { key: 'Enter' });
+    expect(s().accountGroupList).toEqual(['Job', 'Study', 'Home']);
+    expect(field('Home')).toBeTruthy();
+  });
+  it('delete asks first, then unassigns its accounts', async () => {
+    render(<GroupsSettings accounts={accounts} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete group Job' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(s().accountGroups).toEqual({ a: 'Job' });
+    expect(dialog.textContent).toContain('Job');
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Cancel' })[0]);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(s().accountGroups).toEqual({ a: 'Job' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete group Job' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    expect(s().accountGroups).toEqual({});
+    expect(s().accountGroupList).toEqual(['Study']);
+  });
+  it('privacy mode masks group names, emoji and member accounts', () => {
+    useSettingsStore.setState({ accountGroups: { a: 'Joanna Kowalczyk' }, accountGroupList: ['Joanna Kowalczyk'],
+      accountGroupIcons: { 'joanna kowalczyk': '🏡' } });
+    useMailStore.setState({ accounts: [{ id: 'a', name: 'Owen Ashcombe', email: 'owen@own.example' }] });
+    usePrivacyStore.setState({ enabled: true });
+    render(<GroupsSettings accounts={useMailStore.getState().accounts} />);
+    expect(screen.getAllByRole('textbox').length).toBeGreaterThan(1);
+    expectNoLeak(document.body);
+    expect(document.body.textContent).not.toContain('🏡');
+  });
+});
+
+describe('Settings > Accounts sub-tabs', () => {
+  it('Accounts, Groups, Order', () => {
+    render(<AccountSettings accounts={accounts} />);
+    const tabs = within(screen.getByRole('tablist', { name: 'Accounts' }));
+    expect(tabs.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Accounts', 'Groups', 'Order']);
+  });
+  it('Groups tab shows the page, the deep link opens it', () => {
+    const { unmount } = render(<AccountSettings accounts={accounts} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Groups' }));
+    expect(field('Job')).toBeTruthy();
+    unmount();
+    render(<AccountSettings accounts={accounts} initialSection="groups" />);
+    expect(field('Study')).toBeTruthy();
+  });
+  it('Order tab lists the accounts to reorder', () => {
+    render(<AccountSettings accounts={accounts} initialSection="order" />);
+    expect(screen.getByRole('button', { name: 'Reorder alice@example.test' })).toBeTruthy();
+  });
+});

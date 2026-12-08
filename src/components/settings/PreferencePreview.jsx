@@ -7,6 +7,7 @@ import { SampleConversation } from '../ui/SampleConversation';
 import { useThemeStore } from '../../stores/themeStore';
 import { getAccountColor, useSettingsStore } from '../../stores/settingsStore';
 import { getEmailColors } from '../../utils/mailChrome';
+import { usePrivacyActive } from '../../hooks/usePrivacy';
 import { withDesktopEnv } from './DesktopViewEnv';
 import {
   PreviewFrame as PreviewFrameView, ColorOptionPreview as ColorOptionPreviewView, EmailThemePreviewView,
@@ -36,7 +37,10 @@ export const WorkspacePreview = withDesktopEnv(function WorkspacePreview(props) 
   const emailListStyle = useSettingsStore(s => s.emailListStyle);
   const listDensity = useSettingsStore(s => s.listDensity);
   const listPreviewLines = useSettingsStore(s => s.listPreviewLines);
-  return <WorkspacePreviewView listDensity={listDensity} listPreviewLines={listPreviewLines} {...props}
+  // The Group rows sample wears the first emoji the person gave a group, none while privacy mode is on.
+  const icons = useSettingsStore(s => s.accountGroupIcons);
+  const groupIcon = usePrivacyActive() ? null : Object.values(icons || {})[0] || null;
+  return <WorkspacePreviewView groupIcon={groupIcon} listDensity={listDensity} listPreviewLines={listPreviewLines} {...props}
     layoutMode={layoutMode} sidebarDensity={sidebarDensity} emailListStyle={emailListStyle}
     accounts={PREVIEW_ACCOUNTS} accountColor={account => getAccountColor({}, account)} chatSample={<SampleConversation compact />} />;
 });

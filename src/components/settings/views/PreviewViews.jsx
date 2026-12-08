@@ -95,12 +95,13 @@ const FOLDER_SAMPLE = [
 /**
  * The example beside a Layout choice. `layoutMode`, `sidebarDensity`, `emailListStyle`,
  * `listDensity`, `listPreviewLines`: the other settings it is drawn with; `accounts`: sample
- * accounts (`{ id, name, email }`) with `accountColor(account)`; `chatSample`: the chat view's
+ * accounts (`{ id, name, email }`) with `accountColor(account)`; `groupIcon`: the emoji the Group rows
+ * sample wears, if the person gave one to a group; `chatSample`: the chat view's
  * sample conversation; `listSample({ density, previewLines, singleLine })`: the app's own list
  * rows over sample messages (SampleRows without it).
  */
 export function WorkspacePreviewView({ setting, value, label, disabled, layoutMode, sidebarDensity, emailListStyle,
-  listDensity, listPreviewLines, accounts = [], accountColor, chatSample, listSample }) {
+  listDensity, listPreviewLines, accounts = [], accountColor, groupIcon = null, chatSample, listSample }) {
   const t = useT();
   let content;
   if (setting === 'viewStyle' || setting === 'layoutMode') {
@@ -142,7 +143,7 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
       <div className="sidebar-account-row sidebar-unified-row"><span className="sidebar-unified-icon"><Inbox size={17} /></span><span className="sidebar-account-name">{t('sidebar.allInboxes')}</span></div>
       <div className="sidebar-account-row sidebar-group-row" data-group-style={value}>
         {value !== 'trailing' && fold}
-        <span className="sidebar-group-open"><GroupMark style={value} color="#14b8a6" /><span className="sidebar-group-label">{t('workspace.groupRowsSample')}</span></span>
+        <span className="sidebar-group-open"><GroupMark style={value} color="#14b8a6" icon={groupIcon} /><span className="sidebar-group-label">{t('workspace.groupRowsSample')}</span></span>
         {value === 'trailing' && fold}
       </div>
       {accounts.slice(0, 2).map(account => <div key={account.id} className="sidebar-account-row">

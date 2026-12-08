@@ -46,7 +46,7 @@ it('keeps identity visible while revealing only the chosen category', () => {
 
 it('keeps aliases in their own section between Profile and Connection', async () => {
   render(<AccountSettings accounts={accounts} />);
-  expect(screen.getAllByRole('tab').map(el => el.textContent))
+  expect(within(screen.getByRole('tablist', { name: t('settings.accounts.preferences') })).getAllByRole('tab').map(el => el.textContent))
     .toEqual(['Profile', 'Aliases', 'Connection', 'Advanced'].map(key => t(`settings.accounts.section${key}`)));
   // Profile holds the name and signature only.
   expect(screen.queryByTestId('aliases-section')).toBeNull();
