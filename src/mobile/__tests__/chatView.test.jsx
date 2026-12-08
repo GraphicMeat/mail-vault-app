@@ -7,7 +7,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 
-const engine = vi.hoisted(() => ({ handlers: new Map(), calls: [], prefs: {} }));
+const engine = vi.hoisted(() => ({ handlers: new Map(), calls: [], prefs: {}, people: null }));
 
 const TOPIC = {
   uid: 3, dateMs: 3000, subject: 'Re: Plans', fromName: 'Ann', fromAddress: 'ann@example.test', snippet: '', seen: true, flagged: false,
@@ -37,6 +37,7 @@ vi.mock('../transport.js', () => ({
       case 'mobile.messages.page':
         return { rows: [TOPIC, SINGLE], nextCursor: null, total: 2, listGen: 1 };
       case 'mobile.chat.people':
+        if (engine.people) return { people: engine.people };
         return {
           people: [
             { email: 'ann@example.test', name: 'Ann Lee', count: 3, unread: 1, lastDateMs: 3000, lastSubject: 'Re: Plans' },
@@ -90,6 +91,7 @@ afterEach(() => {
   engine.calls.length = 0;
   engine.handlers.clear();
   engine.prefs = {};
+  engine.people = null;
 });
 
 describe('mail view chat', () => {
@@ -166,6 +168,15 @@ describe('mail view chat', () => {
     await waitFor(() => expect(person('ann@example.test')).toBeTruthy());
     const slot = document.querySelector('[data-mv-chat-person="ann@example.test"]');
     expect(slot.style.height).toBe(`${rowHeight({ ...PREF_DEFAULTS, listPreviewLines: 1 })}px`);
+  });
+
+  it('a folder with nobody in it says it is empty instead of crashing the app', async () => {
+    engine.prefs = { viewStyle: 'chat' };
+    engine.people = [];
+    const App = await fresh();
+    render(<App />);
+    await waitFor(() => expect(document.querySelector('[data-mv-chat="people"] .mv-list__empty')).toBeTruthy());
+    expect(document.querySelector('.mv-header')).toBeTruthy();
   });
 
   it('a person with nothing left goes back to the people', async () => {

@@ -30,7 +30,7 @@ function useListVersion(list) {
  * density, preview lines; MessageList.jsx), nothing measured. A person row always has its address
  * line, so it is never shorter than one preview line.
  */
-function People({ people, onPick }) {
+function People({ people, onPick, emptyNote }) {
   const t = useT();
   const dates = useMobileStore((s) => s.prefs);
   const height = useMobileStore((s) => rowHeight({ ...s.prefs, listPreviewLines: Math.max(1, s.prefs.listPreviewLines ?? 1) }));
@@ -145,7 +145,7 @@ export default function ChatView({ accountId, folder, list, onOpen, onSwipe, emp
   }
   return (
     <div className="mv-list-wrap" data-mv-chat="people">
-      {people && <People people={people} onPick={setPerson} />}
+      {people && <People people={people} onPick={setPerson} emptyNote={emptyNote} />}
     </div>
   );
 }
