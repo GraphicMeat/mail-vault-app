@@ -253,6 +253,8 @@
 .sidebar-fold-toggle:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
 .sidebar-account-fold-left > .sidebar-fold-toggle { margin-left: 2px; }
 .sidebar-account-fold-left > .sidebar-account-open { padding-left: 4px; }
+/* The avatar badge sits on the avatar edge: past the left fold chevron (2px + 24px) and the 4px padding it leaves. */
+.sidebar-account-fold-left > .sidebar-backup-status[data-location="avatar"] { inset-inline-start: calc(30px + var(--sidebar-avatar-size) - 16px); }
 .sidebar-account-fold-right > .sidebar-fold-toggle { margin-right: 4px; }
 .sidebar-unified-wrap { position: relative; }
 .sidebar-unified-wrap > .sidebar-fold-toggle { position: absolute; top: 50%; z-index: 1; transform: translateY(-50%); }
