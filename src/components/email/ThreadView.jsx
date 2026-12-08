@@ -36,6 +36,7 @@ import { SenderInsightsPanel } from '../SenderInsightsPanel';
 import { ViewBuilderPanel } from './ViewBuilderPanel';
 import { EmailSenderInfo } from './EmailSenderInfo';
 import { EmailActionBar } from './EmailActionBar';
+import { useKeepToggle } from './useKeepToggle';
 import { TagChips } from '../TagChips';
 import { useExportStore } from '../../stores/exportStore';
 import { useViewBuilderStore } from '../../stores/viewBuilderStore';
@@ -338,9 +339,11 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
 
 // ── Thread Email Item (one email in a thread conversation view) ──────────────
 
-function ThreadEmailItem({ email, threadEmails = [], bodiesMapRef, registerListener, archivedEmailIds, signatureDisplay, shouldShowSignature, onComposeReply, onDelete, onDeleteEverywhere, onArchive, onToggleRead, onToggleFlag, onActionStart, saving = false, expanded, onToggle, compact = false, isNewest = false, threadId, readOnly = false, emailThemeDark, viewBuilderOpen = false, onToggleViewBuilder }) {
+function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef, registerListener, archivedEmailIds, signatureDisplay, shouldShowSignature, onComposeReply, onDelete, onDeleteEverywhere, onArchive, onToggleRead, onToggleFlag, onActionStart, saving = false, expanded, onToggle, compact = false, isNewest = false, threadId, readOnly = false, emailThemeDark, viewBuilderOpen = false, onToggleViewBuilder }) {
   const t = useT();
   const pa = usePrivateAttr();
+  // Keeps the whole thread, anchored on this message (useKeepToggle.js).
+  const keep = useKeepToggle({ email, thread });
 
   const [, forceUpdate] = useState(0);
   const [headerExpanded, setHeaderExpanded] = useState(false);
@@ -505,6 +508,8 @@ function ThreadEmailItem({ email, threadEmails = [], bodiesMapRef, registerListe
           <EmailActionBar
             email={email}
             variant="thread"
+            onKeep={keep.available ? keep.toggle : undefined}
+            isKept={keep.kept}
             onReply={() => compose('reply')}
             onReplyAll={() => compose('replyAll')}
             onForward={() => compose('forward')}
@@ -961,7 +966,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
           </button>
         )}
 
-        <ReaderHeaderTools className="ml-2" keepEmail={newestEmail} />
+        <ReaderHeaderTools className="ml-2" keepThread={thread} />
         </>}
       </div>
 
@@ -1035,6 +1040,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
                     <span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date)}</span>
                   </button>
                 ) : <ThreadEmailItem
+                  thread={thread}
                   expanded={expandedMessages[emailKey(email)] ?? emailKey(email) === openKey}
                   onToggle={() => setExpandedMessages(previous => ({ ...previous, [emailKey(email)]: !(previous[emailKey(email)] ?? emailKey(email) === openKey) }))}
                   threadId={threadId}
@@ -1068,7 +1074,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
 
       {readerLayout === 'split' && selectedEmail && (
         <div className="min-w-0 min-h-0 overflow-auto border-mail-border thread-reader-detail">
-          <ThreadEmailItem key={emailKey(selectedEmail)} email={selectedEmail} threadEmails={sortedEmails} expanded={expandedMessages[emailKey(selectedEmail)] ?? true}
+          <ThreadEmailItem key={emailKey(selectedEmail)} email={selectedEmail} thread={thread} threadEmails={sortedEmails} expanded={expandedMessages[emailKey(selectedEmail)] ?? true}
             isNewest={emailKey(selectedEmail) === newestKey} threadId={threadId}
             onToggle={() => setExpandedMessages(previous => ({ ...previous, [emailKey(selectedEmail)]: !(previous[emailKey(selectedEmail)] ?? true) }))}
             bodiesMapRef={bodiesMapRef} registerListener={registerListener} archivedEmailIds={archivedEmailIds}

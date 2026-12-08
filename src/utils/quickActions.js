@@ -14,13 +14,18 @@ export const QUICK_ACTION_TYPES = [
   // inboxes row): opens it in its own account and folder. Appended to a saved
   // row list by settingsStore's v16 -> v17 migration.
   'goToMailbox',
+  // Reader only: Keep in bubble (a thread is kept whole, anchored on the
+  // message). Last in the reader defaults, appended to a saved reader list by
+  // settingsStore's v17 -> v18 migration, so a saved default list still reads
+  // as the default and keeps its grouped layout.
+  'keep',
 ];
 
 // The actions each surface can offer: a row has no reader tools, the reader
 // no New message, and the selection bar only what acts on many at once.
 export const QUICK_ACTION_SURFACE_ACTIONS = {
   // `open` is Open in new window on a row (opt-in, never a default).
-  row: QUICK_ACTION_TYPES.filter(action => !['source', 'theme'].includes(action)),
+  row: QUICK_ACTION_TYPES.filter(action => !['source', 'theme', 'keep'].includes(action)),
   selection: [
     'archive', 'unarchive', 'delete', 'deleteServer', 'deleteEverywhere', 'toggleRead', 'markRead',
     'markUnread', 'star', 'unstar', 'tag', 'move', 'spam', 'export', 'snooze',
@@ -35,7 +40,7 @@ export const RADIAL_LAYOUTS = ['flat', 'categories'];
 export const RADIAL_CATEGORIES = {
   send: ['reply', 'replyAll', 'forward', 'replyTemplate', 'newMessage'],
   mark: ['toggleRead', 'markRead', 'markUnread', 'star', 'unstar'],
-  organize: ['archive', 'unarchive', 'move', 'tag', 'snooze'],
+  organize: ['archive', 'unarchive', 'move', 'tag', 'snooze', 'keep'],
   delete: ['delete', 'deleteServer', 'deleteEverywhere', 'spam', 'unsubscribe'],
   more: ['open', 'source', 'theme', 'export', 'goToMailbox'],
 };
@@ -111,7 +116,7 @@ export const DEFAULT_QUICK_ACTIONS = {
     },
     reader: {
       mode: 'inline',
-      entries: ['reply', 'replyAll', 'forward', 'archive', 'delete', 'move', 'toggleRead', 'star', 'export', 'open', 'source', 'theme']
+      entries: ['reply', 'replyAll', 'forward', 'archive', 'delete', 'move', 'toggleRead', 'star', 'export', 'open', 'source', 'theme', 'keep']
         .map(action => entry(action)),
       favoriteId: 'reply', palette: 'semantic', radialPagination: false, radialLayout: 'flat',
     },

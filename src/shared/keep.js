@@ -69,6 +69,20 @@ export function withoutId(items, id) {
   return items.filter(item => keepId(item) !== id);
 }
 
+/** Items minus every listed message. */
+export function withoutIds(items, ids) {
+  const gone = new Set(ids);
+  return items.filter(item => !gone.has(keepId(item)));
+}
+
+/**
+ * Items with a thread kept: one item per thread, its anchor (the message the bubble reopens the
+ * thread on). Any message of the thread (`memberIds`) kept before gives way to `entry`, in front.
+ */
+export function withThreadKept(items, memberIds, entry, now) {
+  return [{ ...entry, keptAt: now }, ...withoutIds(items, [...memberIds, keepId(entry)])].slice(0, MAX_KEPT);
+}
+
 /** Items after the reader toggle: removed when kept, else added in front; oldest drops past the cap. */
 export function withToggled(items, entry, now) {
   const id = keepId(entry);
@@ -90,7 +104,10 @@ export function keepActions(set, now) {
   return {
     /** Keep the email, or un-keep it when already kept. */
     toggle: entry => set(s => ({ items: withToggled(s.items, entry, now()) })),
+    /** Keep a thread anchored on `entry`, in place of any of its messages kept before. */
+    keepThread: (entry, memberIds) => set(s => ({ items: withThreadKept(s.items, memberIds, entry, now()) })),
     remove: id => set(s => ({ items: withoutId(s.items, id) })),
+    removeAll: ids => set(s => ({ items: withoutIds(s.items, ids) })),
     removeSender: (key, liveAccountIds) => set(s => ({ items: withoutSender(s.items, key, liveAccountIds) })),
     // An invalid dock falls back to the default through the same validation as stored input.
     moveDock: dock => set({ dock: restoreKeep({ dock }).dock }),

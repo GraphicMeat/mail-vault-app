@@ -36,6 +36,7 @@ import { ViewBuilderPanel } from './email/ViewBuilderPanel';
 import { ThreadView } from './email/ThreadView';
 import { EmailSenderInfo } from './email/EmailSenderInfo';
 import { EmailActionBar } from './email/EmailActionBar';
+import { useKeepToggle } from './email/useKeepToggle';
 import { useExportStore } from '../stores/exportStore';
 import { useViewBuilderStore } from '../stores/viewBuilderStore';
 import { AttachmentItem, DownloadAllButton } from './email/AttachmentBar';
@@ -95,6 +96,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const navigationShortcuts = useSettingsStore(s => s.keyboardShortcuts);
   const shortcutsEnabled = useSettingsStore(s => s.keyboardShortcutsEnabled);
   const selectedEmail = useSelectionStore(s => s.selectedEmail);
+  const keep = useKeepToggle({ email: selectedEmail });
   const selectedEmailSource = useSelectionStore(s => s.selectedEmailSource);
   const selectedThread = useSelectionStore(s => s.selectedThread);
   const threadFocusKey = useSelectionStore(s => s.threadFocusKey);
@@ -738,7 +740,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           />
           <span className="min-w-0 break-words"><Private kind="text">{selectedEmail.subject}</Private></span>
         </h1>
-        <ReaderHeaderTools onOpenInWindow={showOpenInWindow ? openInWindow : undefined} onClose={onClose} keepEmail={selectedEmail} />
+        <ReaderHeaderTools onOpenInWindow={showOpenInWindow ? openInWindow : undefined} onClose={onClose} />
       </div>
 
       {/* Custody band — the reading pane opens under the claim about where this
@@ -803,6 +805,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
             onViewSource={toggleRawSource}
             onExport={(email) => useExportStore.getState().openExport({ messages: [email] })}
             onToggleEmailTheme={() => setEmailThemeOverride(emailDarkMode ? 'light' : 'dark')}
+            onKeep={keep.available ? keep.toggle : undefined}
+            isKept={keep.kept}
             emailThemeDark={emailDarkMode}
             isArchived={isArchived}
             isRead={isRead}

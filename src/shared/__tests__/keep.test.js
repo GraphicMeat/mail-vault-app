@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   MAX_KEPT, DEFAULT_DOCK, keepId, senderKey, restoreKeep, withToggled, withoutSender, withoutId, keepActions,
+  withThreadKept, withoutIds,
   keptStacks, bubbleLabel, snapDock, nudgeDock,
 } from '../keep.js';
 
@@ -74,6 +75,31 @@ describe('withToggled', () => {
     expect(items).toHaveLength(MAX_KEPT);
     expect(items.some(i => i.uid === 1)).toBe(false);
     expect(items[0].uid).toBe(MAX_KEPT + 1);
+  });
+});
+
+describe('withThreadKept', () => {
+  // A thread holds one kept item: its anchor, the message the bubble reopens it on.
+  const members = ['a1|INBOX|1', 'a1|INBOX|2', 'a1|Sent|3'];
+  it('replaces any kept message of the thread with the new anchor, newest first', () => {
+    const items = [kept(1, 10), kept(9, 20, 'lena@x')];
+    const next = withThreadKept(items, members, entry(2), 30);
+    expect(next.map(i => i.uid)).toEqual([2, 9]);
+    expect(next[0].keptAt).toBe(30);
+  });
+  it('drops the oldest past twenty', () => {
+    let items = [];
+    for (let uid = 100; uid < 100 + MAX_KEPT; uid++) items = withToggled(items, entry(uid), uid);
+    const next = withThreadKept(items, members, entry(2), 999);
+    expect(next).toHaveLength(MAX_KEPT);
+    expect(next[0].uid).toBe(2);
+    expect(next.some(i => i.uid === 100)).toBe(false);
+  });
+});
+
+describe('withoutIds', () => {
+  it('removes every listed message and nothing else', () => {
+    expect(withoutIds([kept(1, 1), kept(2, 2), kept(9, 3)], ['a1|INBOX|1', 'a1|INBOX|2']).map(i => i.uid)).toEqual([9]);
   });
 });
 
@@ -166,6 +192,10 @@ describe('keepActions', () => {
     actions.toggle(entry);
     expect(state.items).toEqual([{ ...entry, keptAt: 7 }]);
     actions.remove('a1|INBOX|1');
+    expect(state.items).toEqual([]);
+    actions.keepThread(entry, ['a1|INBOX|1', 'a1|INBOX|2']);
+    expect(state.items).toEqual([{ ...entry, keptAt: 7 }]);
+    actions.removeAll(['a1|INBOX|1']);
     expect(state.items).toEqual([]);
     actions.moveDock({ side: 'left', top: 0.2 });
     expect(state.dock).toEqual({ side: 'left', top: 0.2 });

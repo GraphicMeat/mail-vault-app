@@ -50,6 +50,7 @@ export const MESSAGE_ACTIONS = Object.freeze({
   open: { op: 'openInWindow', closesFirst: true },
   source: { op: 'viewSource' },
   theme: { op: 'toggleTheme' },
+  keep: { op: 'keep' },
 });
 
 /**

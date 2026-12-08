@@ -21,7 +21,7 @@ const EMPTY_ARRAY = Object.freeze([]);
 export const EmailActionBar = memo(function EmailActionBar({
   email, variant = 'single', onReply, onReplyAll, onForward, onArchive, onDelete,
   onDeleteEverywhere, onMove, onToggleRead, onToggleFlag, onSpam, onApplyLocalLabel,
-  onReplyTemplate, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme,
+  onReplyTemplate, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme, onKeep, isKept = false,
   emailThemeDark, isArchived, isRead, isLocalOnly, isSentEmail, singleRecipient,
   configOverride, onActionPreview, preview = false,
   disabled = {}, moveButtonRef, moveDropdownOpen = false, onMenuOpenChange, onActionStart,
@@ -39,7 +39,7 @@ export const EmailActionBar = memo(function EmailActionBar({
   // missing one hides its action.
   const facts = readerFacts(email, state, {
     onReply, onReplyAll, onForward, onArchive, onDelete, onDeleteEverywhere, onMove, onToggleRead, onToggleFlag,
-    onSpam, onApplyLocalLabel, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme,
+    onSpam, onApplyLocalLabel, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme, onKeep, isKept,
     isRead, isArchived, isLocalOnly, isSentEmail, singleRecipient, emailThemeDark, disabled,
   }, config.entries, { canTag: !!applyTag });
   const [location] = facts.locations;
@@ -74,6 +74,7 @@ export const EmailActionBar = memo(function EmailActionBar({
     export: call(onExport),
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribeTarget(email, accountId)),
     openInWindow: call(onOpenInWindow), viewSource: call(onViewSource), toggleTheme: call(onToggleEmailTheme),
+    keep: call(onKeep),
   };
 
   const descriptors = config.entries.map(entry => ({

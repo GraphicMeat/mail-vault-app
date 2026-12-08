@@ -37,6 +37,7 @@ export const DECISIONS = Object.freeze({
   theme: { decision: 'reader', why: 'The reader\'s light or dark toggle, never on a row.' },
   snooze: { decision: 'desktop', why: 'Snooze brings a message back later through the desktop\'s scheduler.' },
   unsubscribe: { decision: 'hidden', why: 'Shown on desktop only for a message with a List-Unsubscribe header; the phone\'s list rows do not carry one.' },
+  keep: { decision: 'reader', why: 'Keep in bubble is the phone viewer\'s own bookmark button, never on a row.' },
   goToMailbox: { decision: 'hidden', why: 'Shown on desktop only for a message seen out of place (a search hit); the phone\'s rows are always in their folder.' },
 });
 

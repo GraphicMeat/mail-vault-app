@@ -387,6 +387,11 @@ export function migrateSettings(persisted, version) {
   if (version < 17 && next.quickActions) {
     next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['row'], 'goToMailbox')) };
   }
+  // v17 -> v18: Keep in bubble joins the saved reader lists, once and last,
+  // so a list saved as the default still equals it (the grouped reader bar).
+  if (version < 18 && next.quickActions) {
+    next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['reader'], 'keep')) };
+  }
   return next;
 }
 
@@ -1941,7 +1946,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 17,
+      version: 18,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

@@ -192,6 +192,7 @@ export const READER_HANDLERS = {
   move: 'onMove', toggleRead: 'onToggleRead', markRead: 'onToggleRead', markUnread: 'onToggleRead',
   star: 'onToggleFlag', unstar: 'onToggleFlag', spam: 'onSpam', tag: 'onApplyLocalLabel',
   export: 'onExport', open: 'onOpenInWindow', source: 'onViewSource', theme: 'onToggleEmailTheme',
+  keep: 'onKeep',
 };
 
 /**
@@ -241,6 +242,8 @@ export function readerFacts(email, state, host, entries = [], { canTag = false }
     sent: !!host.isSentEmail,
     singleRecipient: !!host.singleRecipient,
     dark: !!host.emailThemeDark,
+    // Kept in the bubble: the reader's Keep shows its Remove side.
+    kept: !!host.isKept,
     explicit: {
       star: configured('star') && configured('unstar'),
       archive: configured('archive') && configured('unarchive'),

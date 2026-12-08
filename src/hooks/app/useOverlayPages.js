@@ -6,6 +6,7 @@ import { createInsightsReaderScope } from '../../services/insightsReaderScope';
 import { useMailStore } from '../../stores/mailStore';
 import * as selectionWorkflow from '../../services/workflows/selectEmail';
 import { openNotificationTarget } from '../../utils/notificationOpen';
+import { goToMessage } from '../../services/workflows/goToMessage';
 
 // Leaving Insights or Notes for the mail the user picked: never bring the
 // earlier selection back over it.
@@ -71,12 +72,19 @@ export function useOverlayPages() {
     if (contacts) { selectionWorkflow.cancelInsightsSelection?.(); useContactsViewStore.getState().close(); }
     void insightsReaderScope.current.exit(KEEP_NO_SELECTION);
   }, []);
-  // Leave the overlay page, then show one message: a banner click, a kept-email bubble.
+  // Leave the overlay page, then show one message: a banner click.
   const openMailTarget = useCallback(target => {
     openMailFromSidebar();
     return openNotificationTarget(target, useMailStore.getState);
   }, [openMailFromSidebar]);
+  // A kept-email bubble: its message in its own folder, and with threads on its whole thread,
+  // open on that message (goToMessage).
+  const openKeptMail = useCallback(({ accountId, mailbox, uid }) => {
+    openMailFromSidebar();
+    useMailStore.getState().unfoldAccount?.(accountId);
+    return goToMessage({ uid, _accountId: accountId, _mailbox: mailbox });
+  }, [openMailFromSidebar]);
   useEffect(() => () => { useInsightsStore.getState().resetSession(); useNotesStore.getState().close(); useContactsViewStore.getState().close(); }, []);
 
-  return { insightsOpen, notesOpen, contactsOpen, overlayOpen, openInsights, closeInsights, openNotes, closeNotes, openContacts, closeContacts, openMailFromSidebar, openMailTarget };
+  return { insightsOpen, notesOpen, contactsOpen, overlayOpen, openInsights, closeInsights, openNotes, closeNotes, openContacts, closeContacts, openMailFromSidebar, openMailTarget, openKeptMail };
 }

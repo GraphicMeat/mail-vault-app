@@ -187,7 +187,7 @@ function ResizeDivider({ orientation, onResize, onResizeEnd }) {
 
 function App() {
   const t = useT();
-  const { insightsOpen, notesOpen, contactsOpen, overlayOpen, openInsights, closeInsights, openNotes, closeNotes, openContacts, closeContacts, openMailFromSidebar, openMailTarget } = useOverlayPages();
+  const { insightsOpen, notesOpen, contactsOpen, overlayOpen, openInsights, closeInsights, openNotes, closeNotes, openContacts, closeContacts, openMailFromSidebar, openMailTarget, openKeptMail } = useOverlayPages();
   const init = useAccountStore(s => s.init);
   const accounts = useAccountStore(s => s.accounts);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -902,7 +902,7 @@ function App() {
         </div>
       )}
 
-      <KeepDock onOpen={openMailTarget} />
+      <KeepDock onOpen={openKeptMail} />
 
       {settingsLayer}
 

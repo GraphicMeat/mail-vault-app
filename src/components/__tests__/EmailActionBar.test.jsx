@@ -499,3 +499,22 @@ describe('EmailActionBar — a message in a folder kept on this computer', () =>
     for (const offered of ['Move', 'Move to Junk', 'Snooze', 'Unarchive', 'Delete everywhere', 'Star', 'Delete']) expect(shown).toContain(offered);
   });
 });
+
+describe('EmailActionBar — keep in bubble', () => {
+  it('offers "Keep in bubble" when the host wires it, and hands it the open message', () => {
+    const handlers = renderBar({ handlers: allHandlers({ onKeep: vi.fn() }) });
+    fireEvent.click(action('Keep in bubble'));
+    expect(handlers.onKeep).toHaveBeenCalledWith(EMAIL);
+  });
+
+  it('offers "Remove from bubble" once the message is kept', () => {
+    render(<EmailActionBar email={EMAIL} variant="single" isRead {...allHandlers({ onKeep: vi.fn() })} isKept />);
+    expect(action('Remove from bubble')).toBeTruthy();
+  });
+
+  it('is not offered without a handler', () => {
+    renderBar();
+    expect(labels()).not.toContain('Keep in bubble');
+  });
+});
+

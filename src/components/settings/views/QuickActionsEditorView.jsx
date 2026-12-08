@@ -63,6 +63,7 @@ const LABELS = {
   snooze: "snooze.action",
   unsubscribe: "unsubscribe.action",
   goToMailbox: "rowMenu.goToMailbox",
+  keep: "keep.add",
 };
 const EMPTY_ARRAY = Object.freeze([]);
 // Literal keys, so a build that renders this names them.

@@ -30,11 +30,14 @@ describe('ReaderHeaderTools', () => {
     expect(closeEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the keep toggle for the reader's email", () => {
-    const keepEmail = { uid: 7, subject: 'Plan', from: { name: 'Sam', address: 'sam@x' }, _accountId: 'a1', _mailbox: 'INBOX' };
+  it('keeps a thread as a whole when the reader shows one', () => {
+    useMailStore.setState({ activeAccountId: 'a1', activeMailbox: 'INBOX' });
+    const thread = { threadId: 't1', subject: 'Plan', emails: [
+      { uid: 7, subject: 'Re: Plan', date: '2026-12-02', from: { name: 'Sam', address: 'sam@x' }, _accountId: 'a1', _mailbox: 'INBOX' },
+    ] };
     const { rerender } = render(<ReaderHeaderTools />);
     expect(screen.queryByTestId('keep-toggle')).toBeNull();
-    rerender(<ReaderHeaderTools keepEmail={keepEmail} />);
+    rerender(<ReaderHeaderTools keepThread={thread} />);
     const order = [...screen.getByTestId('keep-toggle').parentElement.children].map(el => el.getAttribute('data-testid'));
     expect(order).toEqual(['keep-toggle', 'close-viewer']);
   });

@@ -30,11 +30,12 @@ const DIRECTION = {
   toggleRead: facts => (facts.has.markRead ? 'markRead' : 'markUnread'),
   star: facts => (facts.has.unstar ? 'unstar' : 'star'),
   archive: facts => (facts.has.unarchive ? 'unarchive' : 'archive'),
+  keep: facts => (facts.kept ? 'unkeep' : 'keep'),
 };
 export const QUICK_ACTION_TOGGLES = {
   row: ['toggleRead'],
   selection: ['toggleRead'],
-  reader: ['toggleRead', 'star', 'archive'],
+  reader: ['toggleRead', 'star', 'archive', 'keep'],
 };
 
 // A label is a catalog key, or `(facts, entry, ctx)` returning the text.
@@ -79,6 +80,7 @@ export const QUICK_ACTION_LABELS = {
     snooze: 'snooze.action', unsubscribe: 'unsubscribe.action',
     theme: facts => t(facts.dark ? 'emailActionBar.light' : 'emailActionBar.dark'),
     open: 'common.open', source: 'emailActionBar.source',
+    keep: 'keep.add', unkeep: 'keep.remove',
   },
 };
 // A tooltip that says more than the button: the bar acts on every ticked message.

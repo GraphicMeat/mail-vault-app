@@ -146,6 +146,7 @@ export const QUICK_ACTION_RULES = {
   open: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'] } },
   source: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'] } },
   theme: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'] } },
+  keep: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'] } },
   snooze: {
     row: { disable: ['snooze'] },
     selection: { disable: ['snooze'] },

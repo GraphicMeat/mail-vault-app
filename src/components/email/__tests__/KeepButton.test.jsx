@@ -54,4 +54,41 @@ describe('KeepButton', () => {
     render(<KeepButton email={email({ _mailbox: undefined })} />);
     expect(screen.getByTestId('keep-toggle').disabled).toBe(true);
   });
+
+  describe('in a thread', () => {
+    // A thread an INBOX list shows: two received messages and your own reply merged in from Sent.
+    const thread = () => ({
+      threadId: 't1', subject: 'Quarterly plan',
+      emails: [
+        email({ uid: 5, subject: 'Quarterly plan', date: '2026-12-01T10:00:00Z' }),
+        email({ uid: 7, subject: 'Re: Quarterly plan', date: '2026-12-02T10:00:00Z' }),
+        email({ uid: 90, subject: 'Re: Quarterly plan', date: '2026-12-03T10:00:00Z', _mailbox: 'Sent', _fromSentFolder: true,
+          from: { name: 'Me', address: 'me@x' } }),
+      ],
+    });
+
+    it("keeps the whole thread: its newest message in the folder, under the thread's subject, never the Sent copy", () => {
+      render(<KeepButton thread={thread()} />);
+      fireEvent.click(screen.getByTestId('keep-toggle'));
+      const { items } = useKeepStore.getState();
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        accountId: 'a1', mailbox: 'INBOX', uid: 7, subject: 'Quarterly plan',
+        sender: { name: 'Sam Rivera', address: 'sam@x' },
+      });
+    });
+
+    it('shows kept when any message of the thread is kept, and pressed then removes every one', () => {
+      useKeepStore.setState({ items: [
+        { accountId: 'a1', mailbox: 'INBOX', uid: 5, keptAt: 1, subject: 'Quarterly plan', sender: { name: 'Sam Rivera', address: 'sam@x' } },
+        { accountId: 'a1', mailbox: 'INBOX', uid: 99, keptAt: 2, subject: 'Other', sender: { name: 'Lena', address: 'lena@x' } },
+      ] });
+      render(<KeepButton thread={thread()} />);
+      const button = screen.getByTestId('keep-toggle');
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(button);
+      expect(useKeepStore.getState().items.map(i => i.uid)).toEqual([99]);
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+    });
+  });
 });
