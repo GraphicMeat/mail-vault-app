@@ -60,11 +60,10 @@ describe('phone KeepDock', () => {
     expect(screen.getByTestId('keep-bubble').getAttribute('aria-label')).toBe('Ada Lovelace, 1 kept email');
   });
 
-  it('the phone group bubble shows its count in the centre', () => {
+  it('the phone group pill shows its count', () => {
     render(<KeepDock onOpen={vi.fn()} />);
     const bubbles = screen.getAllByTestId('keep-bubble');
     expect(bubbles).toHaveLength(1);
-    expect(bubbles[0].children).toHaveLength(1);
     expect(within(bubbles[0]).getByTestId('keep-count').textContent).toBe('3');
   });
 
@@ -72,11 +71,10 @@ describe('phone KeepDock', () => {
     const { pushLayer } = await import('../backStack.js');
     const below = vi.fn();
     const release = pushLayer(below);
-    useKeepStore.setState({ items: [kept('a1', 1, 10)] });
     render(<KeepDock onOpen={vi.fn()} />);
     fireEvent.pointerDown(adaBubble(), { pointerType: 'touch' });
     fireEvent.click(adaBubble());
-    fireEvent.click(screen.getByTestId('keep-row-remove'));
+    fireEvent.click(screen.getByTestId('keep-panel-close'));
     expect(screen.queryByTestId('keep-dock')).toBeNull();
     await popstate();
     expect(below).toHaveBeenCalledTimes(1);

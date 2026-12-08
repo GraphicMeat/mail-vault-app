@@ -45,22 +45,35 @@ describe('KeepDockView', () => {
     expect(screen.queryByTestId('keep-dock')).toBeNull();
   });
 
-  it('a group is one bubble with its count in the centre, nothing behind it', () => {
-    const { container } = setup();
+  it('each stack is one pill like a minimized compose: bookmark icon, subject, sender', () => {
+    setup();
     const rendered = screen.getAllByTestId('keep-stack');
     expect(rendered).toHaveLength(2);
     for (const stack of rendered) {
       expect(within(stack).getAllByTestId('keep-bubble')).toHaveLength(1);
-      expect(stack.querySelectorAll('button.keep-bubble')).toHaveLength(1);
+      expect(within(stack).getByTestId('keep-bubble-icon').querySelector('svg')).toBeTruthy();
     }
-    expect(container.querySelector('.keep-badge')).toBeNull();
-    expect(samBubble().children).toHaveLength(1);
+    // One email: its subject over its sender, no count.
+    expect(within(lenaBubble()).getByTestId('keep-bubble-title').textContent).toBe('Design review notes');
+    expect(within(lenaBubble()).getByTestId('keep-bubble-detail').textContent).toBe('lena Ortiz');
+    expect(within(lenaBubble()).queryByTestId('keep-count')).toBeNull();
+    expect(lenaBubble().hasAttribute('data-group')).toBe(false);
+    // A group: the sender over the newest subject, the count on the icon.
+    expect(within(samBubble()).getByTestId('keep-bubble-title').textContent).toBe('Sam Rivera');
+    expect(within(samBubble()).getByTestId('keep-bubble-detail').textContent).toBe('Invoice 2291');
     expect(within(samBubble()).getByTestId('keep-count').textContent).toBe('3');
     expect(samBubble().hasAttribute('data-group')).toBe(true);
-    expect(lenaBubble().children).toHaveLength(1);
-    expect(within(lenaBubble()).getByTestId('keep-count').textContent).toBe('L');
-    expect(lenaBubble().hasAttribute('data-group')).toBe(false);
     expect(samBubble().getAttribute('aria-label')).toBe('Sam Rivera, 3 kept emails');
+  });
+
+  it("a pill's own close removes its stack without opening it", () => {
+    const { onCloseStack, onOpen, onExpand } = setup();
+    const close = within(screen.getAllByTestId('keep-stack')[1]).getByTestId('keep-bubble-close');
+    expect(close.getAttribute('aria-label')).toBe('Close bubble');
+    fireEvent.click(close);
+    expect(onCloseStack).toHaveBeenCalledWith('lena@x');
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onExpand).not.toHaveBeenCalledWith('lena@x');
   });
 
   it('only a bubble that expands says whether it is expanded', () => {
@@ -69,16 +82,15 @@ describe('KeepDockView', () => {
     expect(lenaBubble().hasAttribute('aria-expanded')).toBe(false);
   });
 
-  it("the count is the bubble's centred content", () => {
+  it('the pill lays out in a row like the compose bubble', () => {
     const style = document.createElement('style');
     style.textContent = readFileSync(resolve(process.cwd(), 'src/styles/keep.css'), 'utf8');
     document.head.append(style);
     setup();
-    const computed = getComputedStyle(samBubble());
-    expect(computed.display).toBe('grid');
-    expect(computed.placeItems.replace(/ center/, '') === 'center' || computed.alignItems === 'center').toBe(true);
-    expect(parseFloat(computed.paddingLeft || '0')).toBe(0);
-    expect(parseFloat(computed.paddingTop || '0')).toBe(0);
+    const computed = getComputedStyle(samBubble().parentElement);
+    expect(computed.display).toBe('flex');
+    expect(computed.alignItems).toBe('center');
+    expect(getComputedStyle(samBubble()).display).toBe('flex');
     style.remove();
   });
 
@@ -109,12 +121,12 @@ describe('KeepDockView', () => {
     expect(onCloseStack).not.toHaveBeenCalled();
   });
 
-  it('a touch tap expands a single bubble instead of opening it', () => {
+  it('a touch tap on a single pill opens its email too', () => {
     const { onOpen, onExpand } = setup();
     fireEvent.pointerDown(lenaBubble(), { pointerType: 'touch' });
     fireEvent.click(lenaBubble());
-    expect(onExpand).toHaveBeenCalledWith('lena@x');
-    expect(onOpen).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledWith(lenaItems[0]);
+    expect(onExpand).not.toHaveBeenCalledWith('lena@x');
   });
 
   it('tapping an expanded bubble folds it', () => {
@@ -132,11 +144,11 @@ describe('KeepDockView', () => {
     expect(screen.queryByTestId('keep-panel')).toBeNull();
   });
 
-  it('hover shows a single email its subject and its header close', () => {
+  it('a single pill already shows its subject, so hover and focus open no panel', () => {
     setup();
-    fireEvent.pointerEnter(lenaBubble(), { pointerType: 'mouse' });
-    expect(screen.getByTestId('keep-panel').textContent).toContain('Design review notes');
-    expect(screen.getByTestId('keep-panel-close')).toBeTruthy();
+    fireEvent.pointerEnter(lenaBubble().parentElement, { pointerType: 'mouse' });
+    fireEvent.focus(lenaBubble());
+    expect(screen.queryByTestId('keep-panel')).toBeNull();
   });
 
   it('focus shows the same panel', () => {
@@ -231,11 +243,11 @@ describe('KeepDockView', () => {
     expect(appEscape).toHaveBeenCalledTimes(1);
   });
 
-  it('the panel stays while the pointer crosses from the bubble onto it', () => {
+  it('the panel stays while the pointer crosses from the pill onto it', () => {
     setup();
-    fireEvent.pointerEnter(lenaBubble(), { pointerType: 'mouse' });
+    fireEvent.pointerEnter(samBubble(), { pointerType: 'mouse' });
     const panel = screen.getByTestId('keep-panel');
-    fireEvent.pointerLeave(lenaBubble(), { pointerType: 'mouse', relatedTarget: panel });
+    fireEvent.pointerLeave(samBubble(), { pointerType: 'mouse', relatedTarget: panel });
     fireEvent.pointerEnter(panel, { pointerType: 'mouse' });
     expect(screen.getByTestId('keep-panel')).toBeTruthy();
   });
@@ -270,7 +282,7 @@ describe('KeepDockView', () => {
       if (this.classList.contains('keep-stack')) return { top: 600, bottom: 644, height: 44, left: 0, right: 44, width: 44 };
       return { top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0 };
     });
-    setup({ expandedKey: 'lena@x' });
+    setup({ expandedKey: 'sam@x' });
     expect(screen.getByTestId('keep-panel').hasAttribute('data-flip')).toBe(true);
     rects.mockRestore();
   });
@@ -282,7 +294,7 @@ describe('KeepDockView', () => {
       if (this.classList.contains('keep-stack')) return { top: stackTop, bottom: stackTop + 44, height: 44, left: 0, right: 44, width: 44 };
       return { top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0 };
     });
-    const { rerender, props } = setup({ expandedKey: 'lena@x' });
+    const { rerender, props } = setup({ expandedKey: 'sam@x' });
     expect(screen.getByTestId('keep-panel').hasAttribute('data-flip')).toBe(false);
     stackTop = 600;
     rerender(<KeepDockView {...props} dock={{ side: 'right', top: 0.8 }} />);
@@ -372,10 +384,10 @@ describe('KeepDockView', () => {
     window.addEventListener('keydown', appEscape);
     const handlers = hostHandlers();
     const view = render(<Host {...handlers} />);
-    fireEvent.pointerEnter(lenaBubble(), { pointerType: 'mouse' });
-    fireEvent.click(screen.getByTestId('keep-row-remove'));
-    expect(handlers.onRemove).toHaveBeenCalledWith('a1|INBOX|4');
-    view.rerender(<Host {...handlers} stacks={[stacks[0]]} />);
+    fireEvent.pointerEnter(samBubble(), { pointerType: 'mouse' });
+    fireEvent.click(screen.getByTestId('keep-panel-close'));
+    expect(handlers.onCloseStack).toHaveBeenCalledWith('sam@x');
+    view.rerender(<Host {...handlers} stacks={[stacks[1]]} />);
     expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
     expect(appEscape).toHaveBeenCalledTimes(1);
     window.removeEventListener('keydown', appEscape);

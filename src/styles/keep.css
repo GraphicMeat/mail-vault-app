@@ -1,5 +1,6 @@
-/* The dock of kept emails (components/keep/KeepDockView.jsx), in both apps. One round bubble per
-   sender: the count (or the initial) is the bubble's only content, centred on both axes. */
+/* The dock of kept emails (components/keep/KeepDockView.jsx), in both apps. One pill per sender,
+   drawn like a minimized compose (App.jsx's compose bubble): a bookmark where compose has its
+   avatar, the subject over a muted second line, and its own X beside it. */
 .keep-dock {
   position: fixed;
   top: max(var(--keep-top), var(--keep-top-inset, 0px));
@@ -8,7 +9,9 @@
   flex-direction: column;
   flex-wrap: wrap;
   align-content: flex-start;
-  align-items: center;
+  /* Pills line up on the screen edge the dock sits on: wrap-reverse puts the right dock's cross start
+     on its right, so flex-start is that edge on both sides. */
+  align-items: flex-start;
   gap: 8px;
 }
 .keep-dock[data-side='right'] { right: 12px; flex-wrap: wrap-reverse; } /* extra columns grow toward the screen, not off it */
@@ -22,6 +25,7 @@
   border-radius: 7px;
   background: transparent;
   cursor: grab;
+  align-self: center;
   display: grid;
   place-items: center;
   touch-action: none;
@@ -35,35 +39,82 @@
   background-position: center;
 }
 
-.keep-stack { position: relative; }
+.keep-stack {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: min(280px, calc(100vw - 24px));
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: background-color 120ms ease;
+}
+.keep-stack:hover { background: var(--mail-surface-hover); }
 
 .keep-bubble {
-  width: 44px;
-  height: 44px;
-  padding: 0;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px 8px 12px;
   border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mail-text);
+  text-align: start;
+  cursor: pointer;
+}
+.keep-bubble:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: 1px; }
+/* The bookmark sits where compose has its avatar, so a kept email never reads as a draft. */
+.keep-bubble-icon {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  line-height: 1;
-  text-align: center;
-  font-weight: 700;
-  font-size: 18px;
-  cursor: pointer;
   color: var(--mail-accent-text);
   background: var(--mail-accent-tint);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
-.keep-bubble[data-group] { background: var(--mail-accent-fill); color: #fff; }
-.keep-count { font-variant-numeric: tabular-nums; }
+.keep-bubble[data-group] .keep-bubble-icon { color: #fff; background: var(--mail-accent-fill); }
+.keep-count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--mail-accent-fill);
+  background: var(--mail-surface);
+  box-shadow: 0 0 0 1px var(--mail-accent-fill);
+}
+.keep-bubble-text { min-width: 0; display: flex; flex-direction: column; }
+.keep-bubble-title, .keep-bubble-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-bubble-title { font-size: 12px; font-weight: 500; color: var(--mail-text); }
+.keep-bubble-detail { font-size: 10px; color: var(--mail-text-muted); }
+/* Its own X, apart from the pill, so opening never closes. Shown on hover like compose's; always
+   shown where there is no hover to reveal it. */
+.keep-bubble-close { width: 24px; height: 24px; margin-right: 4px; font-size: 15px; border-radius: 6px; opacity: 0; transition: opacity 120ms ease; }
+.keep-stack:hover .keep-bubble-close, .keep-bubble-close:focus-visible { opacity: 1; }
+@media (hover: none) { .keep-bubble-close { opacity: 1; } }
 
 .keep-panel {
   position: absolute;
-  top: 0;
+  top: calc(100% + 6px);
   width: max-content;
   min-width: 200px;
-  max-width: min(280px, calc(100vw - 88px));
-  z-index: 1; /* above the bubbles of a second dock column, which sit toward the panel */
+  max-width: min(280px, calc(100vw - 24px));
+  z-index: 1; /* above the pills of a second dock column, and the pills under it */
   padding: 6px;
   border: 1px solid var(--mail-border);
   border-radius: 12px;
@@ -71,14 +122,13 @@
   color: var(--mail-text);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
-/* The gap between a bubble and its panel counts as the panel, so a pointer crossing it keeps the hover. */
-.keep-panel::before { content: ''; position: absolute; top: 0; bottom: 0; width: 8px; }
-.keep-dock[data-side='right'] .keep-panel::before { right: -9px; }
-.keep-dock[data-side='left'] .keep-panel::before { left: -9px; }
-.keep-panel[data-flip] { top: auto; bottom: 0; }
-/* The panel opens toward the middle of the screen. */
-.keep-dock[data-side='right'] .keep-panel { right: calc(100% + 8px); }
-.keep-dock[data-side='left'] .keep-panel { left: calc(100% + 8px); }
+/* The gap between a pill and its panel counts as the panel, so a pointer crossing it keeps the hover. */
+.keep-panel::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+.keep-panel[data-flip] { top: auto; bottom: calc(100% + 6px); }
+.keep-panel[data-flip]::before { top: auto; bottom: -8px; }
+/* The panel lines up with its pill on the dock's screen edge. */
+.keep-dock[data-side='right'] .keep-panel { right: 0; }
+.keep-dock[data-side='left'] .keep-panel { left: 0; }
 
 .keep-panel-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; }
 .keep-panel-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -117,7 +167,8 @@
 .keep-x:hover, .keep-x:focus-visible { background: var(--mail-surface-hover, var(--mail-accent-tint)); color: var(--mail-text); }
 
 @media (pointer: coarse) {
-  .keep-bubble { width: 48px; height: 48px; font-size: 19px; }
+  .keep-bubble { min-height: 48px; }
+  .keep-bubble-close { width: 44px; height: 44px; margin-right: 0; }
   .keep-grip { width: 44px; height: 24px; }
   .keep-x { width: 44px; height: 44px; }
   .keep-row { min-height: 44px; }

@@ -3,7 +3,7 @@
 // window, and the toggle in the thread, Notes and Insights readers. Mock account 1 (INBOX seeded over
 // IMAP append, dated after the fixture's newest mail so the rows sit at the top of the list). Driven by .harness/capture.sh.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects } from './helpers.js';
@@ -88,29 +88,23 @@ async function clickRow(subject) {
 
 /** Whether a reader heading holds `subject` (the heading also carries alert icons). */
 const readerShows = subject => browser.execute(text => [...document.querySelectorAll('h1')].some(h => h.textContent.includes(text)), subject);
-const toggle = () => browser.execute(() => document.querySelector('[data-testid="keep-toggle"]')?.getAttribute('aria-pressed'));
+// The single reader keeps from its action list: Keep in bubble flips to Remove from bubble once kept.
+const KEEP_ACTION = '[data-quick-action="keep"]';
+const toggle = () => browser.execute(sel => {
+  const action = document.querySelector(sel);
+  return action ? String(action.getAttribute('aria-label') === 'Remove from bubble') : null;
+}, KEEP_ACTION);
 
 async function openAndKeep(subject) {
   await clickRow(subject);
   await wait(async () => (await readerShows(subject)) && (await toggle()) === 'false', `Reader did not open "${subject}"`);
-  await browser.execute(() => document.querySelector('[data-testid="keep-toggle"]').click());
+  await browser.execute(sel => document.querySelector(sel).click(), KEEP_ACTION);
   await wait(async () => (await toggle()) === 'true', `"${subject}" was not kept`);
 }
 
-/** The count's centre against its bubble's centre, in px. */
-const centreDelta = (label) => browser.execute(name => {
-  const bubble = [...document.querySelectorAll('[data-testid="keep-bubble"]')].find(b => b.getAttribute('aria-label').startsWith(name));
-  const count = bubble.querySelector('[data-testid="keep-count"]');
-  const a = bubble.getBoundingClientRect();
-  const b = count.getBoundingClientRect();
-  return { dx: b.left + b.width / 2 - (a.left + a.width / 2), dy: b.top + b.height / 2 - (a.top + a.height / 2) };
-}, label);
-
-async function assertCentred(label, width) {
-  const { dx, dy } = await centreDelta(label);
-  appendFileSync(resolve(out, 'keep-centre.log'), `${width}px ${label}: dx=${dx} dy=${dy}\n`);
-  assert.ok(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, `${label} count off centre at ${width}px: dx=${dx} dy=${dy}`);
-}
+/** A pill's title line, by its sender label. */
+const pillTitle = (label) => browser.execute(name => [...document.querySelectorAll('[data-testid="keep-bubble"]')]
+  .find(b => b.getAttribute('aria-label').startsWith(name))?.querySelector('[data-testid="keep-bubble-title"]')?.textContent.trim(), label);
 
 async function shoot(name, selector) {
   await wait(() => browser.execute(sel => {
@@ -202,11 +196,11 @@ describe('Keep in bubble capture', function () {
     assert.equal(await browser.execute(() => [...document.querySelectorAll('[data-testid="keep-stack"]')]
       .every(s => s.querySelectorAll('[data-testid="keep-bubble"]').length === 1)), true, 'one bubble element per stack');
     assert.equal(await browser.execute(sel => document.querySelector(sel).textContent.trim(), `${bubble('Sam Rivera')} [data-testid="keep-count"]`), '3');
-    await assertCentred('Sam Rivera', 1280);
-    await assertCentred('Lena Ortiz', 1280);
+    assert.equal(await pillTitle('Lena Ortiz'), LENA_SUBJECT, 'a single pill shows its subject');
+    assert.equal(await pillTitle('Sam Rivera'), 'Sam Rivera', 'a group pill shows its sender');
     await clickRow(SAM_SUBJECTS[0]);
     await wait(async () => (await readerShows(SAM_SUBJECTS[0])) && (await toggle()) === 'true', 'Kept reader did not show pressed');
-    await shoot('keep-reader-kept', '[data-testid="keep-toggle"][aria-pressed="true"]');
+    await shoot('keep-reader-kept', KEEP_ACTION);
 
     // Group: tap Sam, panel with close X and three rows.
     await clickReachable(bubble('Sam Rivera'));
@@ -217,10 +211,12 @@ describe('Keep in bubble capture', function () {
     await wait(() => browser.execute(() => !document.querySelector('[data-testid="keep-panel"]')), 'Escape did not fold the group');
     assert.equal(await browser.execute(() => document.querySelectorAll('[data-testid="keep-stack"]').length), 2, 'Escape removes nothing');
 
-    // Single bubble: hover shows the subject and its X.
+    // Single pill: hover shows its own X and no panel (the pill already names its subject).
     await pointerOver(bubble('Lena Ortiz'), true);
-    await wait(() => browser.execute(subject => document.querySelector('[data-testid="keep-panel"]')?.textContent.includes(subject), LENA_SUBJECT), 'Hover panel');
-    await shoot('keep-dock-single-hover', '[data-testid="keep-panel"]');
+    await wait(() => browser.execute(() => [...document.querySelectorAll('[data-testid="keep-bubble-close"]')]
+      .some(x => getComputedStyle(x).opacity === '1')), 'Hover close');
+    assert.equal(await browser.execute(() => !document.querySelector('[data-testid="keep-panel"]')), true, 'no panel for one email');
+    await shoot('keep-dock-single-hover', '[data-testid="keep-dock"]');
     await pointerOver(bubble('Lena Ortiz'), false);
 
     // Reopen from another folder: Sent is active, a Sam row brings back INBOX and that email.
@@ -231,18 +227,16 @@ describe('Keep in bubble capture', function () {
     await wait(async () => (await readerShows(SAM_SUBJECTS[1])) && (await toggle()) === 'true', 'Kept email did not reopen');
     assert.equal(await browser.execute(() => window.__MAIL_STORE__.getState().activeMailbox), 'INBOX');
     assert.equal(await browser.execute(() => !document.querySelector('[data-testid="keep-panel"]')), true, 'panel collapses');
-    await shoot('keep-dock-reopened', '[data-testid="keep-toggle"][aria-pressed="true"]');
+    await shoot('keep-dock-reopened', KEEP_ACTION);
 
     // Move the dock by its grip to the left half.
     await dragGrip(-700, 40);
     await wait(() => browser.execute(() => document.querySelector('[data-testid="keep-dock"]').dataset.side === 'left'), 'Dock did not snap left');
-    await assertCentred('Sam Rivera', 1280);
     await shoot('keep-dock-left', '[data-testid="keep-dock"][data-side="left"]');
 
-    // Narrow window: panel inside the viewport, count still centred.
+    // Narrow window: panel inside the viewport.
     await browser.setWindowRect(0, 0, 375, 800);
     assert.equal(await browser.execute(() => innerWidth), 375, 'Narrow capture must have a 375px webview');
-    await assertCentred('Sam Rivera', 375);
     await clickReachable(bubble('Sam Rivera'));
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="keep-panel-close"]')), 'Narrow panel');
     assert.equal(await panelInsideViewport(), true, 'panel fits the 375px window');
@@ -268,7 +262,7 @@ describe('Keep in bubble capture', function () {
       return false;
     }, 'Note card never appeared', 90_000);
     await browser.execute(subject => document.querySelector(`[data-testid="note-card"][aria-label="${subject}"]`).click(), NOTE_SUBJECT);
-    await wait(() => browser.execute(() => !!document.querySelector('[data-testid="keep-toggle"]') && !!document.querySelector('[data-testid="open-in-window"]')), 'Notes reader tools');
+    await wait(() => browser.execute(sel => !!document.querySelector(sel) && !!document.querySelector('[data-testid="open-in-window"]'), KEEP_ACTION), 'Notes reader tools');
     await shoot('keep-notes-reader', '[data-testid="open-in-window"]');
     await browser.execute(() => document.querySelector('[data-testid="open-notes"]')?.click());
 
@@ -284,7 +278,7 @@ describe('Keep in bubble capture', function () {
     await clickReachable('button[data-date="2028-01-10"]');
     await wait(() => browser.execute(() => document.querySelectorAll('[data-testid="insights-match"]').length >= 1), 'Insights matches', 30_000);
     await clickReachable('[data-testid="insights-match"]');
-    await wait(() => browser.execute(() => !!document.querySelector('[data-testid="insights-reader"] [data-testid="keep-toggle"]')), 'Insights reader toggle', 30_000);
-    await shoot('keep-insights-reader', '[data-testid="insights-reader"] [data-testid="keep-toggle"]');
+    await wait(() => browser.execute(sel => !!document.querySelector(`[data-testid="insights-reader"] ${sel}`), KEEP_ACTION), 'Insights reader keep', 30_000);
+    await shoot('keep-insights-reader', `[data-testid="insights-reader"] ${KEEP_ACTION}`);
   });
 });

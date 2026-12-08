@@ -2,11 +2,14 @@
 // store, no service, no Tauri (keep/__tests__/keepViewPurity.test.js). Desktop's container is
 // components/KeepDock.jsx; the phone's is mobile/KeepDock.jsx. The rules are shared/keep.js.
 //
-// - `stacks`: `keptStacks(...)`, one round bubble per sender: the count for a group, the initial for one.
-// - `expandedKey`: the stack whose panel the app holds open (a tap); `onExpand(key | null)` asks to change it.
-//   Mouse hover and keyboard focus peek the same panel without asking the app.
-// - `onOpen(item)`, `onRemove(id)` (one email), `onCloseStack(key)` (the whole bubble), `onMove(dock)`.
-// Nothing here removes by clicking a bubble: only the panel's X buttons remove.
+// - `stacks`: `keptStacks(...)`, one pill per sender drawn like a minimized compose, a bookmark where
+//   compose has its avatar: one email shows its subject over its sender, a group its sender over the
+//   newest subject with the count on the bookmark.
+// - `expandedKey`: the group whose panel the app holds open (a tap); `onExpand(key | null)` asks to
+//   change it. Mouse hover and keyboard focus peek a group's panel without asking the app. One email
+//   has no panel: its pill already says what it is, and a click or tap opens it.
+// - `onOpen(item)`, `onRemove(id)` (one email), `onCloseStack(key)` (the whole pill), `onMove(dock)`.
+// Nothing here removes by clicking a pill: only the X buttons beside it and in the panel remove.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useT, useViewEnv } from '../settings/views/viewContext';
 import { useExpandedStack } from './useExpandedStack';
@@ -14,6 +17,16 @@ import { BOTTOM_CLEARANCE, bubbleLabel, keepId, nudgeDock, snapDock } from '../.
 import '../../styles/keep.css';
 
 const isTouch = pointerType => pointerType === 'touch';
+// keep.css's space between a pill and the panel under (or over) it.
+const PANEL_GAP = 6;
+
+/** A bookmark ribbon (lucide's), inline so the phone bundle draws it too. */
+const BookmarkGlyph = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+  </svg>
+);
 
 /** Escape and a press outside the dock fold the open panel and any peek; nothing is removed. */
 function useDismissPanels(rootRef, active, dismiss) {
@@ -108,12 +121,12 @@ function Panel({ stack, onOpen, onRemove, onClose }) {
   const { Private } = useViewEnv();
   const panelRef = useRef(null);
   const [flip, setFlip] = useState(false);
-  // A panel that would run under the foot opens upward instead, when there is room above the bubble.
+  // The panel opens under its pill; one that would run under the foot opens above it instead, when there is room.
   useLayoutEffect(() => {
     // The panel's parent is its stack (a child's layout effect runs before the stack's ref is set).
     const stack = panelRef.current.parentElement.getBoundingClientRect();
     const { height } = panelRef.current.getBoundingClientRect();
-    setFlip(stack.top + height > window.innerHeight - BOTTOM_CLEARANCE && stack.bottom - height >= 0);
+    setFlip(stack.bottom + PANEL_GAP + height > window.innerHeight - BOTTOM_CLEARANCE && stack.top - PANEL_GAP - height >= 0);
   }); // every render: a moved dock or a changed list changes the room, and an unchanged flip bails out
   return (
     <div ref={panelRef} className="keep-panel" data-testid="keep-panel" data-flip={flip ? '' : undefined}>
@@ -133,13 +146,15 @@ function Panel({ stack, onOpen, onRemove, onClose }) {
 function Stack({ stack, expanded, peeking, hushed, onExpand, onPeek, onOpen, onRemove, onCloseStack }) {
   const t = useT();
   const { Private, privateAttr } = useViewEnv();
-  const pointerType = useRef('mouse');
   // A press focuses the bubble too; only keyboard focus peeks, or a tap that folds the panel would reopen it.
   const pressed = useRef(false);
   const count = stack.items.length;
+  const group = count > 1;
   // Another group held open keeps its panel alone: a hover over a neighbour does not stack a second one on it.
-  const showPanel = expanded || (peeking && !hushed);
+  const showPanel = group && (expanded || (peeking && !hushed));
   const name = stack.sender.name || stack.sender.address || '';
+  const newest = stack.items[0];
+  const subject = newest.subject || t('common.noSubject');
   const open = item => { onPeek(false); onExpand(null); onOpen(item); };
   const close = () => { onPeek(false); onCloseStack(stack.key); onExpand(null); };
   return (
@@ -159,22 +174,35 @@ function Stack({ stack, expanded, peeking, hushed, onExpand, onPeek, onOpen, onR
         type="button"
         className="keep-bubble"
         data-testid="keep-bubble"
-        data-group={count > 1 ? '' : undefined}
-        aria-expanded={count > 1 || expanded ? expanded : undefined}
+        data-group={group ? '' : undefined}
+        aria-expanded={group ? expanded : undefined}
         aria-label={t('keep.stack', { name: privateAttr(name, 'name'), count })}
-        onPointerDown={event => { pointerType.current = event.pointerType; pressed.current = true; }}
+        // The whole subject, past the pill's ellipsis.
+        title={group ? undefined : privateAttr(subject, 'text')}
+        onPointerDown={() => { pressed.current = true; }}
         onClick={() => {
-          if (count > 1 || isTouch(pointerType.current)) {
+          if (group) {
             // A click that folds the panel also drops the hover peek the resting pointer would keep it open with.
             if (expanded) onPeek(false);
             onExpand(expanded ? null : stack.key);
-          } else open(stack.items[0]);
+          } else open(newest);
         }}
       >
-        <span className="keep-count" data-testid="keep-count" aria-hidden="true">
-          {count > 1 ? bubbleLabel(stack) : <Private kind="name">{bubbleLabel(stack)}</Private>}
+        <span className="keep-bubble-icon" data-testid="keep-bubble-icon" aria-hidden="true">
+          <BookmarkGlyph />
+          {group && <span className="keep-count" data-testid="keep-count">{bubbleLabel(stack)}</span>}
+        </span>
+        <span className="keep-bubble-text" aria-hidden="true">
+          <span className="keep-bubble-title" data-testid="keep-bubble-title">
+            {group ? <Private kind="name">{name}</Private> : <Private kind="text">{subject}</Private>}
+          </span>
+          <span className="keep-bubble-detail" data-testid="keep-bubble-detail">
+            {group ? <Private kind="text">{subject}</Private> : <Private kind="name">{name}</Private>}
+          </span>
         </span>
       </button>
+      <button type="button" className="keep-x keep-bubble-close" data-testid="keep-bubble-close"
+        aria-label={t('keep.closeStack')} title={t('keep.closeStack')} onClick={close}>×</button>
       {showPanel && <Panel stack={stack} onOpen={open} onRemove={onRemove} onClose={close} />}
     </div>
   );
