@@ -1,7 +1,8 @@
 // `?ui=keep` (perf-gate builds only): stages the phone's kept-email dock for the store screenshot.
 // Keeps the first three messages of the first sender with two or more on the page, plus one other
 // message (kept first, so the group is the newest stack), then opens the viewer on the first kept
-// message and reports how far the group's count sits from the bubble's centre.
+// message and logs where the group's count badge sits against its pill's centre (diagnostic only:
+// the badge rides the pill's bookmark, off centre by design).
 import { useKeepStore } from './keep.js';
 import { keepId } from '../shared/keep';
 
