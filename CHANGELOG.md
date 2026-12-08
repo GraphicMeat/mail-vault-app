@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Added: on the phone, a wide screen (an open iPhone Duo, an iPad) shows your mail as Mail does there: the message list in the left third and the open message beside it in the right two thirds, its actions along its top bar, with the open message marked in the list and New Message always at hand. A phone, and the closed iPhone Duo, keep one column.
+- Changed: on the phone, the reader's bottom bar uses the room it has: a wider screen such as the closed iPhone Duo shows Reply (and more on wider screens) on the bar instead of only under More.
+- Changed: the phone's home screen icons, in every color, now sit on black instead of purple, so the icon stands out.
+- Fixed: on the phone, picking another app icon in Settings > Appearance said it could not change the icon although iOS had changed it, and the next launch then put the old icon back.
+- Fixed: on the phone, changing a setting no longer slides the page away from the setting you tapped (for example after picking a font).
+- Fixed: on the phone, choosing the Chat mail view on a folder with no people in it closed the app's screen instead of saying the folder is empty.
 - Added: account groups get a color, picked under the group in Settings > Accounts, so groups are easy to tell apart in the sidebar. Settings > Appearance > Layout > Account group rows picks how a group row looks: a colored inbox icon (the default), a color badge, or a color badge with the fold arrow at the end of the row.
 - Added: Customize Sidebar shows your accounts inside their account groups, and the arrows move an account within its group. It can also hide All Inboxes, the bottom bar's links (report a bug, refer a friend, Discord, X; they move to the More menu) and the download progress, and put the download progress at the top of the sidebar instead of the bottom. The same choices are in Settings > Appearance > Layout.
 - Fixed: a group's fold arrow now lines up with the All Inboxes icon and the account avatars in the sidebar.
