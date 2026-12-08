@@ -74,6 +74,24 @@ describe('app icon', () => {
   });
 });
 
+// iOS answers the switch only after its own notice is dismissed: the tick moves to the tapped icon
+// at once, and back only if the switch fails.
+it('ticks the tapped icon while iOS is still switching, and untick it on a failure', async () => {
+  const { setAppIcon } = await import('../transport.js');
+  const { default: Appearance } = await import('../settings/Appearance.jsx');
+  const { t } = await import('../i18n.js');
+  const icon = (name) => within(screen.getByRole('group', { name: t('settings.icons.title') })).getByRole('button', { name: t(`settings.icons.${name}`) });
+  let finish;
+  setAppIcon.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = { resolve, reject }; }));
+  render(<Appearance />);
+  await act(async () => { fireEvent.click(icon('red')); });
+  expect(icon('red').getAttribute('aria-pressed')).toBe('true');
+  expect(icon('purple').getAttribute('aria-pressed')).toBe('false');
+  await act(async () => { finish.reject(Object.assign(new Error('no'), { code: 'INTERNAL' })); });
+  await waitFor(() => expect(icon('purple').getAttribute('aria-pressed')).toBe('true'));
+  expect(icon('red').getAttribute('aria-pressed')).toBe('false');
+});
+
 it('offers and saves all seven additional icon colors', async () => {
   const { default: Appearance } = await import('../settings/Appearance.jsx');
   const { t } = await import('../i18n.js');

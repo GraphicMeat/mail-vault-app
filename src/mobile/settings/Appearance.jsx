@@ -100,14 +100,19 @@ function ColorScheme({ save }) {
   );
 }
 
-/** The home screen icon: the shell switches it first, then `appIcon` is stored. */
+/**
+ * The home screen icon: the shell switches it first, then `appIcon` is stored. iOS answers only
+ * after its own notice is dismissed, so the tapped icon is ticked from the tap on (`chosen`), and
+ * the stored one again if the switch fails.
+ */
 function AppIcon() {
-  const selected = useMobileStore((s) => normalizeAppIcon(s.prefs.appIcon));
-  const [pending, setPending] = useState(false);
+  const stored = useMobileStore((s) => normalizeAppIcon(s.prefs.appIcon));
+  const [chosen, setChosen] = useState(null);
   const [error, setError] = useState(false);
+  const selected = chosen ?? stored;
   const choose = async (icon) => {
-    if (pending || icon === selected) return;
-    setPending(true);
+    if (chosen !== null || icon === selected) return;
+    setChosen(icon);
     setError(false);
     try {
       await setAppIcon(icon);
@@ -115,10 +120,10 @@ function AppIcon() {
     } catch {
       setError(true);
     } finally {
-      setPending(false);
+      setChosen(null);
     }
   };
-  return <AppIconView icons={ICONS} selected={selected} pending={pending} error={error} onChoose={choose} />;
+  return <AppIconView icons={ICONS} selected={selected} pending={chosen !== null} error={error} onChoose={choose} />;
 }
 
 function Text({ save }) {
