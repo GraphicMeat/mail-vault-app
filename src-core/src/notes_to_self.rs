@@ -10,7 +10,8 @@ use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-const GMAIL_DOMAINS: [&str; 2] = ["gmail.com", "googlemail.com"];
+/// Gmail's address domains, where local dots and plus tags do not matter.
+pub(crate) const GMAIL_DOMAINS: [&str; 2] = ["gmail.com", "googlemail.com"];
 
 /// Existing note/search callers retain their Rust whitespace boundary.
 /// Compose supplies its ECMAScript boundary to the same folding primitive.

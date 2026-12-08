@@ -242,7 +242,7 @@ async fn fetch_send_as_at(url: &str, access_token: &str, account_email: &str) ->
 /// Whether `addr` is a gmail.com or googlemail.com address.
 pub fn is_gmail_family(addr: &str) -> bool {
     addr.trim().rsplit_once('@').is_some_and(|(local, domain)| {
-        !local.is_empty() && matches!(domain.to_ascii_lowercase().as_str(), "gmail.com" | "googlemail.com")
+        !local.is_empty() && crate::notes_to_self::GMAIL_DOMAINS.contains(&domain.to_ascii_lowercase().as_str())
     })
 }
 
