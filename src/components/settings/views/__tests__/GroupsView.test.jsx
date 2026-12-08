@@ -17,7 +17,7 @@ const job = { name: 'Job', count: 1, unread: 3, members: ['a'], color: '#8b5cf6'
 function setup(groups = [study], over = {}) {
   const props = {
     groups, accounts, colors: AVATAR_COLORS,
-    onRename: vi.fn(() => 'ok'), onCreate: vi.fn(() => true), onDelete: vi.fn(),
+    onRename: vi.fn(() => 'ok'), onCreate: vi.fn(() => 'ok'), onDelete: vi.fn(),
     onIcon: vi.fn(), onColor: vi.fn(), onResetColor: vi.fn(), onToggleMember: vi.fn(), ...over,
   };
   render(<GroupsView {...props} />);
@@ -202,12 +202,21 @@ describe('GroupsView', () => {
     expect(screen.queryByRole('textbox', { name: 'Group name' })).toBeNull();
   });
   it('a refused draft name keeps the draft and shows the error', () => {
-    setup([study], { onCreate: vi.fn(() => false) });
+    setup([study], { onCreate: vi.fn(() => 'exists') });
     fireEvent.click(screen.getByRole('button', { name: /New group/ }));
     const draft = screen.getByRole('textbox', { name: 'Group name' });
     fireEvent.change(draft, { target: { value: 'study' } });
     fireEvent.keyDown(draft, { key: 'Enter' });
     expect(screen.getByRole('alert').textContent).toBe('A group with this name exists');
+    expect(screen.getByRole('textbox', { name: 'Group name' })).toBeTruthy();
+  });
+  it('a draft past the group limit says so and stays', () => {
+    setup([study], { onCreate: vi.fn(() => 'limit') });
+    fireEvent.click(screen.getByRole('button', { name: /New group/ }));
+    const draft = screen.getByRole('textbox', { name: 'Group name' });
+    fireEvent.change(draft, { target: { value: 'Team' } });
+    fireEvent.keyDown(draft, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe('You can have up to 100 groups');
     expect(screen.getByRole('textbox', { name: 'Group name' })).toBeTruthy();
   });
   it('rows keep their own scope', () => {

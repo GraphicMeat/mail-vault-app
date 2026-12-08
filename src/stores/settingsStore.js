@@ -1191,13 +1191,15 @@ export const useSettingsStore = create(
         if (!name || (state.accountGroupList || []).some(known => known.toLocaleLowerCase() === name.toLocaleLowerCase())) return { accountGroups };
         return { accountGroups, accountGroupList: normalizeGroupList([...(state.accountGroupList || []), name]) };
       }),
+      // 'ok', 'exists' (the name is taken, whatever its case), 'limit' (100 groups) or 'invalid'.
       createAccountGroup: (rawName) => {
         const name = normalizeGroupName(rawName);
         const state = get();
-        if (!name || allGroups(state.accountGroups, state.accountGroupList).some(group => group.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return false;
-        if ((state.accountGroupList || []).length >= 100) return false;
+        if (!name) return 'invalid';
+        if (allGroups(state.accountGroups, state.accountGroupList).some(group => group.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return 'exists';
+        if ((state.accountGroupList || []).length >= 100) return 'limit';
         set({ accountGroupList: [...(state.accountGroupList || []), name] });
-        return true;
+        return 'ok';
       },
       deleteAccountGroup: (rawName) => set(state => {
         const key = groupColorKey(normalizeGroupName(rawName));

@@ -85,11 +85,17 @@ describe('merge', () => {
 
 describe('group list', () => {
   it('createAccountGroup persists empty group', () => {
-    expect(get().createAccountGroup('  Work  ')).toBe(true);
+    expect(get().createAccountGroup('  Work  ')).toBe('ok');
     expect(get().accountGroupList).toEqual(['Work']);
-    expect(get().createAccountGroup('work')).toBe(false);
-    expect(get().createAccountGroup('   ')).toBe(false);
+    expect(get().createAccountGroup('work')).toBe('exists');
+    expect(get().createAccountGroup('   ')).toBe('invalid');
     expect(get().accountGroupList).toEqual(['Work']);
+  });
+
+  it('createAccountGroup says when the hundred groups are all taken', () => {
+    useSettingsStore.setState({ accountGroupList: Array.from({ length: 100 }, (_, i) => `G${i}`) });
+    expect(get().createAccountGroup('One more')).toBe('limit');
+    expect(get().accountGroupList).toHaveLength(100);
   });
 
   it('setAccountGroup registers the group', () => {

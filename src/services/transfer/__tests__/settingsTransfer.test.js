@@ -284,4 +284,12 @@ describe('group icons and the group list', () => {
     await applySettings({ accountSettings: { accountGroups: { A: 'study' } } }, { A: 'A2' });
     expect(h.settings.accountGroups.A2).toBe('Study');
   });
+  it('carries the colours and icons of exported empty groups', () => {
+    h.settings.accountGroupList = ['Personal', 'Work', 'Empty'];
+    h.settings.accountGroupIcons = { personal: '🏡', work: '💼', empty: '📦' };
+    h.settings.accountGroupColors = { personal: '#112233', work: '#445566', empty: '#778899' };
+    const { accountSettings } = collectSettings(['A']);
+    expect(accountSettings.accountGroupIcons).toEqual({ personal: '🏡', empty: '📦' });
+    expect(accountSettings.accountGroupColors).toEqual({ personal: '#112233', empty: '#778899' });
+  });
 });

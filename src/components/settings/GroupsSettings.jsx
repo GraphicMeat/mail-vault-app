@@ -1,5 +1,7 @@
 // Settings > Accounts > Groups on the desktop: the shared GroupsView (views/GroupsView.jsx) over
 // the settings store. Deleting a group asks first; its accounts become ungrouped, no mail moves.
+// Rename and delete go through services/workflows/accountGroupEdits.js, which keeps an open group
+// inbox in step.
 import React, { useMemo, useState } from 'react';
 import { useSettingsStore, getAccountColor, getAccountInitial, AVATAR_COLORS } from '../../stores/settingsStore';
 import { allGroups } from '../../services/accountGroups';
@@ -10,6 +12,7 @@ import { usePrivacyActive, usePrivateAttr } from '../../hooks/usePrivacy';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { GroupsView } from './views/GroupsView';
+import { deleteGroup, renameGroup } from '../../services/workflows/accountGroupEdits';
 import '../../styles/groups-settings.css';
 
 function GroupsPage({ accounts }) {
@@ -42,13 +45,13 @@ function GroupsPage({ accounts }) {
 
   return <>
     <GroupsView groups={rows} accounts={people} colors={AVATAR_COLORS} maskIcons={maskIcons}
-      onRename={store.renameAccountGroup} onCreate={store.createAccountGroup} onDelete={setDeleting}
+      onRename={renameGroup} onCreate={store.createAccountGroup} onDelete={setDeleting}
       onIcon={store.setAccountGroupIcon} onColor={store.setAccountGroupColor} onResetColor={store.clearAccountGroupColor}
       onToggleMember={(name, accountId, member) => store.setAccountGroup(accountId, member ? name : '', liveIds)} />
     <ConfirmDialog isOpen={deleting !== null} onClose={() => setDeleting(null)} destructive
       title={t('settings.groups.deleteTitle')} description={t('settings.groups.deleteBody', { name: pa(deleting || '', 'name') })}
       confirmLabel={t('common.delete')} cancelLabel={t('common.cancel')}
-      onConfirm={() => { store.deleteAccountGroup(deleting); setDeleting(null); }} />
+      onConfirm={() => { deleteGroup(deleting); setDeleting(null); }} />
   </>;
 }
 

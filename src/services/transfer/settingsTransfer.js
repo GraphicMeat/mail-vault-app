@@ -48,22 +48,25 @@ export function collectSettings(accountIds) {
   const s = useSettingsStore.getState();
   const accountSettings = Object.fromEntries(PER_ACCOUNT_MAPS.map(key => [key, pickIds(s[key], accountIds)]));
   accountSettings.notificationSettings = { accounts: pickIds(s.notificationSettings?.accounts, accountIds) };
-  // Group colours are keyed by name: only those of the exported accounts' groups go along.
+  // Group colours and icons are keyed by name: only those of the exported groups go along.
   const exportedGroups = new Set(accountIds.map(id => s.accountGroups?.[id]).filter(name => typeof name === 'string')
     .map(groupColorKey));
-  accountSettings.accountGroupColors = Object.fromEntries(Object.entries(normalizeGroupColors(s.accountGroupColors))
-    .filter(([key]) => exportedGroups.has(key)));
-  accountSettings.accountGroupIcons = Object.fromEntries(Object.entries(normalizeGroupIcons(s.accountGroupIcons))
-    .filter(([key]) => exportedGroups.has(key)));
-
-  const appSettings = Object.fromEntries(
-    GLOBAL_SETTINGS_ALLOWLIST.filter(key => s[key] !== undefined).map(key => [key, s[key]]));
   // The registered groups are the exported accounts' own and the empty ones; another account's
   // group name stays home with it.
   const otherGroups = new Set(Object.entries(s.accountGroups || {})
     .filter(([id, name]) => !accountIds.includes(id) && typeof name === 'string').map(([, name]) => groupColorKey(name)));
-  appSettings.accountGroupList = normalizeGroupList(s.accountGroupList)
+  const groupList = normalizeGroupList(s.accountGroupList)
     .filter(name => exportedGroups.has(groupColorKey(name)) || !otherGroups.has(groupColorKey(name)));
+  // Colours and icons go with every exported group, an empty one included.
+  const carried = new Set([...exportedGroups, ...groupList.map(groupColorKey)]);
+  accountSettings.accountGroupColors = Object.fromEntries(Object.entries(normalizeGroupColors(s.accountGroupColors))
+    .filter(([key]) => carried.has(key)));
+  accountSettings.accountGroupIcons = Object.fromEntries(Object.entries(normalizeGroupIcons(s.accountGroupIcons))
+    .filter(([key]) => carried.has(key)));
+
+  const appSettings = Object.fromEntries(
+    GLOBAL_SETTINGS_ALLOWLIST.filter(key => s[key] !== undefined).map(key => [key, s[key]]));
+  appSettings.accountGroupList = groupList;
   const { accounts: _perAccount, ...notificationGlobals } = s.notificationSettings || {};
   appSettings.notificationSettings = notificationGlobals;
 

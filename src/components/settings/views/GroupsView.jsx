@@ -6,7 +6,7 @@
 // `groups`: `[{ name, count, unread, members: [accountId], color, customColor, icon }]`;
 // `accounts`: `[{ id, name, initial, color }]`; `colors`: the preset swatches.
 // `onRename(old, new)` answers 'ok', 'exists' (the name is taken) or 'invalid'; `onCreate(name)`
-// answers whether the group was made; `onDelete(name)` is asked for by the app (it confirms first);
+// answers 'ok', 'exists', 'limit' (no room for another group) or 'invalid'; `onDelete(name)` is asked for by the app (it confirms first);
 // `onIcon(name, emoji | null)`, `onColor(name, hex)`, `onResetColor(name)` and
 // `onToggleMember(name, accountId, member)` change one group. `maskIcons` hides every emoji
 // (privacy mode).
@@ -103,8 +103,9 @@ export function GroupsView({ groups, accounts, colors, maskIcons = false, onRena
   const commitDraft = () => {
     const name = (draft || '').trim();
     if (!name) { closeDraft(); return; }
-    if (onCreate(name)) closeDraft();
-    else setDraftError(t('settings.groups.nameExists'));
+    const result = onCreate(name);
+    if (result === 'ok') closeDraft();
+    else setDraftError(t(result === 'limit' ? 'settings.groups.limit' : 'settings.groups.nameExists'));
   };
   return (
     <div className="groups-settings">
