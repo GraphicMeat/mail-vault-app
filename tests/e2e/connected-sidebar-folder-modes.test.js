@@ -1,0 +1,257 @@
+/**
+ * E2E: folding and pinning folders, the Tabs folder mode, and Settings > Accounts > Groups with an
+ * emoji icon, over the seeded mock-IMAP accounts (luke and vader; see wdio.conf.js).
+ *
+ * Everything runs through the real controls: the chevron on an account row, the folder context
+ * menu, the Sidebar tab's folder cards, the chip row above the list, and the Groups tab. The
+ * settings store is read (and reset between cases) through the e2e seam, never used to do the
+ * thing under test. The spec leaves the profile as it found it: folders unfolded and unpinned,
+ * the shared layout, no group.
+ */
+
+import assert from 'node:assert/strict';
+import {
+  waitForApp, waitForEmails, reloadApp, switchToFolder, folderHeaderText,
+  openSettings, closeSettings, clickSettingsNav,
+} from './helpers.js';
+
+const LUKE = 'luke@mock.test';
+const VADER = 'vader@mock.test';
+const GROUP = 'E2E Folks';
+const EMOJI = '💼';
+
+const wait = (predicate, message, timeout = 15_000) => browser.waitUntil(predicate, { timeout, interval: 150, timeoutMsg: message });
+const accountId = email => browser.mockAccounts.find(account => account.email === email).id;
+const settings = (read, ...args) => browser.execute(`return (${read.toString()})(window.__SETTINGS_STORE__.getState(), ...arguments)`, ...args);
+
+/** The folder paths the sidebar draws right now (visible rows only). */
+const folderPaths = () => browser.execute(() => [...document.querySelectorAll('[data-testid="sidebar"] [data-testid="folder-row"][data-path]')]
+  .filter(row => row.offsetHeight > 0).map(row => row.dataset.path));
+
+/** The fold chevron on `email`'s account row: its aria-expanded, or null when the row has none. */
+const foldState = email => browser.execute(address => {
+  for (const row of document.querySelectorAll('[data-testid="sidebar"] .sidebar-account-row')) {
+    const open = row.querySelector('.sidebar-account-open');
+    if (!open || !(`${open.getAttribute('aria-label')} ${open.title}`).includes(address)) continue;
+    const toggle = row.querySelector('[data-testid="fold-toggle"]');
+    return toggle ? toggle.getAttribute('aria-expanded') === 'true' : null;
+  }
+  return null;
+}, email);
+
+async function clickFold(email) {
+  const clicked = await browser.execute(address => {
+    for (const row of document.querySelectorAll('[data-testid="sidebar"] .sidebar-account-row')) {
+      const open = row.querySelector('.sidebar-account-open');
+      if (!open || !(`${open.getAttribute('aria-label')} ${open.title}`).includes(address)) continue;
+      const toggle = row.querySelector('[data-testid="fold-toggle"]');
+      if (!toggle) return false;
+      toggle.click();
+      return true;
+    }
+    return false;
+  }, email);
+  assert.equal(clicked, true, `No fold chevron on the ${email} row`);
+}
+
+async function clickButton(label, root = '[data-testid="settings-page"]') {
+  await wait(() => browser.execute((scope, wanted) => [...document.querySelectorAll(`${scope} button`)].some(button =>
+    (button.getAttribute('aria-label') || button.textContent.trim()) === wanted && button.offsetHeight > 0 && !button.disabled), root, label),
+  `No enabled button "${label}" in ${root}`);
+  await browser.execute((scope, wanted) => {
+    const button = [...document.querySelectorAll(`${scope} button`)].find(item =>
+      (item.getAttribute('aria-label') || item.textContent.trim()) === wanted && item.offsetHeight > 0 && !item.disabled);
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    button.click();
+  }, root, label);
+}
+
+async function pickSidebarFolders(label) {
+  await openSettings();
+  assert.equal(await clickSettingsNav('Appearance'), true);
+  assert.equal(await clickSettingsNav('Sidebar'), true);
+  await clickButton(label);
+  await wait(() => browser.execute(wanted => [...document.querySelectorAll('[data-testid="settings-page"] button[aria-pressed="true"]')]
+    .some(button => button.getAttribute('aria-label') === wanted), label), `${label} was not selected`);
+  await closeSettings();
+}
+
+async function folderMenu(path, itemText) {
+  const opened = await browser.execute(wanted => {
+    const row = [...document.querySelectorAll(`[data-testid="sidebar"] [data-testid="folder-row"][data-path="${CSS.escape(wanted)}"]`)].find(item => item.offsetHeight > 0);
+    if (!row) return false;
+    const box = row.getBoundingClientRect();
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 8, clientY: box.top + 8 }));
+    return true;
+  }, path);
+  assert.equal(opened, true, `No sidebar row for folder ${path}`);
+  await wait(() => browser.execute(text => {
+    const item = [...document.querySelectorAll('[data-testid="folder-context-menu"] [role="menuitem"]')]
+      .find(button => (button.textContent || '').trim() === text);
+    if (!item || item.disabled) return false;
+    item.click();
+    return true;
+  }, itemText), `The folder menu never offered "${itemText}"`);
+}
+
+const hydrated = () => wait(() => browser.execute(() => !!window.__SETTINGS_STORE__?.persist?.hasHydrated?.()), 'Settings did not hydrate after reload');
+
+describe('Sidebar folder modes and groups', function () {
+  this.timeout(180_000);
+
+  before(async function () {
+    assert.equal(await waitForApp(), 'ready');
+    await waitForEmails();
+    assert.ok(browser.mockAccounts.length >= 2, 'Two mock accounts are required');
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({
+      sidebarAccounts: 'list', sidebarFolders: 'shared', foldedAccounts: {}, pinnedFolders: {},
+      accountGroups: {}, accountGroupList: [], accountGroupIcons: {}, accountGroupColors: {}, hiddenAccounts: {},
+    }));
+    await switchToFolder(LUKE, 'INBOX');
+  });
+
+  after(async function () {
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({
+      sidebarFolders: 'shared', foldedAccounts: {}, pinnedFolders: {},
+    }));
+    await browser.execute(name => window.__SETTINGS_STORE__.getState().deleteAccountGroup(name), GROUP);
+  });
+
+  it('folds one account and leaves the other alone, and keeps it folded after a reload', async function () {
+    assert.equal(await foldState(LUKE), true, 'The luke row has no open fold chevron');
+    assert.ok((await folderPaths()).includes('Sent'), 'Luke\'s Sent folder is not drawn before folding');
+
+    await clickFold(LUKE);
+    await wait(async () => (await foldState(LUKE)) === false, 'The chevron did not flip to folded');
+    await wait(async () => !(await folderPaths()).includes('Sent'), 'Folding luke left his folders drawn');
+    assert.ok((await folderPaths()).includes('INBOX'), 'Folding hid the open folder');
+    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true });
+
+    // Vader was never folded: his folders draw as before.
+    await switchToFolder(VADER, 'INBOX');
+    assert.equal(await foldState(VADER), true);
+    assert.ok((await folderPaths()).includes('Sent'), 'Vader\'s folders were folded with luke\'s');
+
+    assert.equal(await reloadApp(), 'ready');
+    await hydrated();
+    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true }, 'The fold did not survive a reload');
+    await switchToFolder(LUKE, 'INBOX');
+    assert.equal(await foldState(LUKE), false);
+    assert.ok(!(await folderPaths()).includes('Sent'), 'Luke came back unfolded');
+
+    await clickFold(LUKE);
+    await wait(async () => (await foldState(LUKE)) === true && (await folderPaths()).includes('Sent'), 'Unfolding did not bring the folders back');
+    assert.deepEqual(await settings(state => state.foldedAccounts), {});
+  });
+
+  it('pins a folder from its menu, and a folded account keeps drawing it', async function () {
+    await folderMenu('Sent', 'Pin folder');
+    await wait(async () => Object.hasOwn(await settings(state => state.pinnedFolders), accountId(LUKE)), 'Pin folder did not reach the settings store');
+    assert.deepEqual(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)), ['Sent']);
+    assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="sidebar"] [data-testid="folder-row"][data-path="Sent"] [data-testid="folder-pin"]')), true, 'The pinned folder shows no pin');
+
+    await clickFold(LUKE);
+    await wait(async () => (await foldState(LUKE)) === false, 'The chevron did not flip to folded');
+    await wait(async () => {
+      const paths = await folderPaths();
+      return paths.includes('Sent') && paths.includes('INBOX') && paths.length === 2;
+    }, `A folded account must draw only its pinned and open folders, saw ${JSON.stringify(await folderPaths())}`);
+
+    await clickFold(LUKE);
+    await wait(async () => (await folderPaths()).length > 2, 'Unfolding did not bring the other folders back');
+    await folderMenu('Sent', 'Unpin folder');
+    await wait(async () => !(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)))?.length, 'Unpin folder did not clear the pin');
+  });
+
+  it('Tabs mode draws the folders as chips above the list, and a chip opens its folder', async function () {
+    await folderMenu('Sent', 'Pin folder');
+    await pickSidebarFolders('Tabs');
+    await wait(() => browser.execute(() => !!document.querySelector('[data-testid="folder-tabs"]')), 'The chip row did not appear');
+    assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="sidebar"] [data-testid="folder-row"]')), false,
+      'Tabs mode still lists the folders in the sidebar');
+
+    const chips = await browser.execute(() => [...document.querySelectorAll('[data-testid="folder-tabs"] .folder-tab')].map(chip => chip.textContent.trim()));
+    assert.ok(chips.length >= 2, `Expected Inbox and Sent chips, saw ${JSON.stringify(chips)}`);
+    assert.ok(/^inbox/i.test(chips[0]), `Inbox is not the first chip: ${JSON.stringify(chips)}`);
+    assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="folder-tabs"] [data-testid="folder-pin"]')), true, 'The pinned chip shows no pin');
+
+    const clicked = await browser.execute(() => {
+      const chip = [...document.querySelectorAll('[data-testid="folder-tabs"] .folder-tab')].find(item => /^sent/i.test(item.textContent.trim()));
+      if (!chip) return false;
+      chip.click();
+      return true;
+    });
+    assert.equal(clicked, true, 'No Sent chip');
+    await wait(async () => (await folderHeaderText()).toLowerCase() === 'sent', 'Clicking the Sent chip did not open Sent');
+    assert.equal(await browser.execute(() => window.__MAIL_STORE__.getState().activeMailbox), 'Sent');
+    assert.equal(await browser.execute(() => document.querySelector('[data-testid="folder-tabs"] .folder-tab[aria-current="true"]')?.textContent.trim().toLowerCase().startsWith('sent')), true);
+
+    // The ⋯ button opens every folder and closes again.
+    await clickButton('All folders', '[data-testid="folder-tabs"]');
+    await wait(() => browser.execute(() => !!document.querySelector('.folder-tabs-panel [data-testid="folder-row"]')), 'The ⋯ panel did not list the folders');
+    await clickButton('Close folder list', '.folder-tabs-panel');
+    await wait(() => browser.execute(() => !document.querySelector('.folder-tabs-panel [data-testid="folder-row"]')), 'The ⋯ panel did not close');
+
+    await pickSidebarFolders('With accounts');
+    await wait(() => browser.execute(() => !document.querySelector('[data-testid="folder-tabs"]')), 'The chip row stayed in another mode');
+    await switchToFolder(LUKE, 'INBOX');
+    await folderMenu('Sent', 'Unpin folder');
+    await wait(async () => !(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)))?.length, 'Unpin folder did not clear the pin');
+  });
+
+  it('creates a group with an emoji icon, puts both accounts in it, and the sidebar header wears the emoji', async function () {
+    await openSettings();
+    assert.equal(await clickSettingsNav('Accounts'), true);
+    await wait(() => browser.execute(() => [...document.querySelectorAll('[data-testid="settings-page"] [role="tab"]')]
+      .some(tab => tab.textContent.trim() === 'Groups' && tab.offsetHeight > 0)), 'Accounts has no Groups tab');
+    assert.equal(await clickSettingsNav('Groups'), true);
+
+    await clickButton('New group');
+    await browser.execute(name => {
+      const input = [...document.querySelectorAll('[data-testid="settings-page"] input[aria-label="Group name"]')].find(item => item.offsetHeight > 0);
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, name);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    }, GROUP);
+    await wait(() => browser.execute(name => !!document.querySelector(`[data-testid="settings-page"] [role="group"][aria-label="${name}"]`), GROUP), 'The new group row did not appear');
+    assert.ok((await settings(state => state.accountGroupList)).includes(GROUP), 'The group was not registered while empty');
+
+    await clickButton(`Change icon: ${GROUP}`);
+    await clickButton(EMOJI);
+    await wait(async () => (await settings(state => Object.values(state.accountGroupIcons))).includes(EMOJI), 'The emoji did not reach the settings store');
+    await wait(() => browser.execute(() => !document.querySelector('.groups-picker')), 'Picking an emoji left the picker open');
+
+    for (const email of [LUKE, VADER]) {
+      const toggled = await browser.execute((name, address) => {
+        const members = document.querySelector(`[data-testid="settings-page"] [role="group"][aria-label="Accounts in this group: ${name}"]`);
+        const word = address.split('@')[0];
+        const button = [...(members?.querySelectorAll('button') || [])].find(item => item.textContent.toLowerCase().includes(word));
+        if (!button) return false;
+        if (button.getAttribute('aria-pressed') !== 'true') button.click();
+        return true;
+      }, GROUP, email);
+      assert.equal(toggled, true, `No member button for ${email}`);
+    }
+    await wait(async () => {
+      const groups = await settings(state => state.accountGroups);
+      return groups[accountId(LUKE)] === GROUP && groups[accountId(VADER)] === GROUP;
+    }, 'Both accounts did not join the group');
+    await closeSettings();
+
+    await wait(() => browser.execute((name, emoji) => {
+      const group = document.querySelector(`.sidebar-account-list [role="group"][aria-label="${name}"]`);
+      return !!group && (group.querySelector('.sidebar-group-row')?.textContent || '').includes(emoji);
+    }, GROUP, EMOJI), 'The sidebar group header does not show the emoji');
+
+    // Clean up through the real control: delete the group, accounts become ungrouped.
+    await openSettings();
+    assert.equal(await clickSettingsNav('Accounts'), true);
+    assert.equal(await clickSettingsNav('Groups'), true);
+    await clickButton(`Delete group ${GROUP}`);
+    await clickButton('Delete', '[role="alertdialog"]');
+    await wait(async () => !(await settings(state => state.accountGroupList)).includes(GROUP), 'Delete did not remove the group');
+    assert.deepEqual(await settings(state => state.accountGroups), {});
+    await closeSettings();
+  });
+});

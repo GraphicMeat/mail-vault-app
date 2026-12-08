@@ -32,7 +32,7 @@ export async function waitForPageHeight(accept, what) {
 export async function openLayoutSettings() {
   await openSettings();
   await clickSettingsNav('Appearance');
-  await clickSettingsNav('Layout');
+  await clickSettingsNav('Window');
   await browser.pause(300);
 }
 

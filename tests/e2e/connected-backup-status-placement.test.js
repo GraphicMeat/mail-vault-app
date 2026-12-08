@@ -33,7 +33,7 @@ async function choose(label) {
 async function layoutSettings() {
   await openSettings();
   assert.equal(await clickSettingsNav('Appearance'), true);
-  assert.equal(await clickSettingsNav('Layout'), true);
+  assert.equal(await clickSettingsNav('Sidebar'), true);
 }
 
 function rowGeometry() {

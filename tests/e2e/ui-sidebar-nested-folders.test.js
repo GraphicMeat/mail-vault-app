@@ -14,7 +14,7 @@ import { clickReachable } from './insightsHelpers.js';
 async function pickLayout(label) {
   await openSettings();
   assert.equal(await clickSettingsNav('Appearance'), true);
-  await clickReachable('[data-testid="settings-page"] [role="tab"][id$="-layout"]');
+  await clickReachable('[data-testid="settings-page"] [role="tab"][id$="-sidebar"]');
   await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
   await closeSettings();
 }

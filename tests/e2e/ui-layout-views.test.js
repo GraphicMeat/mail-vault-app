@@ -1,7 +1,8 @@
 /**
  * E2E Test: Reading Pane, Mail View and Message Rows (UI-only)
  *
- * Verifies switching the workspace segments in Settings > Appearance > Layout
+ * Verifies switching the workspace segments in Settings > Appearance > Window
+ * (reading pane, mail view) and > Message list (message rows)
  * and the effect each one has on the app:
  * - Reading pane: Beside the list / Below the list
  * - Mail view: Email / Chat
@@ -10,11 +11,11 @@
 
 import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 
-/** Open Settings on Appearance > Layout, where the workspace segments live. */
-async function openLayoutSettings() {
+/** Open Settings on an Appearance tab where the workspace segments live: Window or Message list. */
+async function openLayoutSettings(tab = 'Window') {
   await openSettings();
   await clickSettingsNav('Appearance');
-  await clickSettingsNav('Layout');
+  await clickSettingsNav(tab);
   await browser.pause(300);
 }
 
@@ -131,7 +132,7 @@ describe('Reading Pane, Mail View & Message Rows', function () {
     });
 
     it('should switch to two-line rows', async function () {
-      await openLayoutSettings();
+      await openLayoutSettings('Message list');
 
       const clicked = await clickSegment('Two lines');
       expect(clicked).toBe(true);
@@ -141,7 +142,7 @@ describe('Reading Pane, Mail View & Message Rows', function () {
     });
 
     it('should switch back to single-line rows', async function () {
-      await openLayoutSettings();
+      await openLayoutSettings('Message list');
 
       const clicked = await clickSegment('Single line');
       expect(clicked).toBe(true);

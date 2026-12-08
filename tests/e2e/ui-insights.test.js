@@ -38,7 +38,7 @@ describe('Insights native workspace and responsive states', function () {
   it('enters and returns from each sidebar layout through the visible control', async () => {
     for (const [layout, labels] of [['list/shared', ['Account list', 'With accounts']], ['list/separate', ['Account list', 'Own section']],
       ['switcher/separate', ['Account switcher', 'Own section']]]) {
-      await appearanceSection('layout');
+      await appearanceSection('sidebar');
       for (const label of labels) await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
       await closeSettings();
       const before = await browser.execute(() => ({ mailbox: window.__MAIL_STORE__?.getState().activeMailbox,
@@ -175,7 +175,7 @@ describe('Insights native workspace and responsive states', function () {
   });
 
   it('returns to the ordinary mail workspace when an account is selected from Insights', async () => {
-    await appearanceSection('layout');
+    await appearanceSection('sidebar');
     for (const label of ['Account list', 'With accounts']) await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
     await closeSettings();
     await openInsights();

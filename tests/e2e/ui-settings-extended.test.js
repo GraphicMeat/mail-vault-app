@@ -122,14 +122,14 @@ describe('Settings Page — Extended', function () {
   });
 
   // -----------------------------------------------------------------------
-  // Appearance - Layout
+  // Appearance - Window and Message list (the old Layout tab, split in three)
   // -----------------------------------------------------------------------
-  describe('Appearance - Layout', function () {
+  describe('Appearance - Window and Message list', function () {
     before(async function () {
       if (appState !== 'ready') this.skip();
       await openSettings();
       await clickSettingsNav('Appearance');
-      await clickSettingsNav('Layout');
+      await clickSettingsNav('Window');
       await browser.pause(300);
     });
 
@@ -150,6 +150,8 @@ describe('Settings Page — Extended', function () {
     });
 
     it('should have message row options (two lines and single line)', async function () {
+      await clickSettingsNav('Message list');
+      await browser.pause(300);
       const labels = await segmentLabels();
       expect(labels).toContain('Two lines');
       expect(labels).toContain('Single line');

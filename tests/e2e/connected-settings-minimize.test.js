@@ -141,13 +141,13 @@ async function typeField(selector, input) {
   await wait(async () => await value(selector) === input, `Text did not reach ${selector}`);
 }
 
-function scrollSnapshot() {
-  return browser.execute(contentSelector => {
+function scrollSnapshot(groupName = 'Backup status location') {
+  return browser.execute((contentSelector, wanted) => {
     const root = document.querySelector(contentSelector);
     const group = [...root.querySelectorAll('[role="group"]')].find(el => {
       const ids = (el.getAttribute('aria-labelledby') || '').split(/\s+/);
       const label = el.getAttribute('aria-label') || ids.map(id => document.getElementById(id)?.textContent || '').join(' ');
-      return label.trim() === 'Message rows';
+      return label.trim() === wanted;
     });
     if (!group) return { found: false };
     group.scrollIntoView({ block: 'center', behavior: 'auto' });
@@ -160,7 +160,7 @@ function scrollSnapshot() {
     }
     window.__settingsMinimizeSnapshot = { root, group, scrollers };
     return { found: true, scrollPositions: scrollers.map(item => item.top) };
-  }, CONTENT);
+  }, CONTENT, groupName);
 }
 
 function restoredScrollState() {
@@ -200,18 +200,18 @@ describe('Connected Settings minimize lifecycle', function () {
     await browser.execute(() => { delete window.__settingsMinimizeSnapshot; });
   });
 
-  it('restores Appearance Layout at Message rows with the same controls and real scroll positions', async function () {
-    await navigate('Appearance', 'Layout');
+  it('restores Appearance Sidebar at Backup status location with the same controls and real scroll positions', async function () {
+    await navigate('Appearance', 'Sidebar');
     const scrolled = await scrollSnapshot();
-    assert.equal(scrolled.found, true, 'Message rows preference was absent from Layout');
+    assert.equal(scrolled.found, true, 'Backup status location preference was absent from Sidebar');
     assert.ok(scrolled.scrollPositions.some(top => top > 50), 'The case never scrolled Settings, so it cannot prove scroll retention');
     await minimize();
-    assert.match(await text(BUBBLE), /Appearance.*Layout/s);
+    assert.match(await text(BUBBLE), /Appearance.*Sidebar/s);
     await restoreBubble();
     const restored = await restoredScrollState();
     assert.equal(restored.sameContent, true, 'Restore remounted the content scroller');
     assert.equal(restored.sameControl, true, 'Restore rebuilt the preference controls');
-    assert.equal(restored.selectedTab, 'Layout');
+    assert.equal(restored.selectedTab, 'Sidebar');
     assert.ok(restored.deltas.every(delta => delta <= 1), `Restore moved a scroller: ${JSON.stringify(restored.deltas)}`);
   });
 
@@ -258,7 +258,7 @@ describe('Connected Settings minimize lifecycle', function () {
   });
 
   it('shares the corner stack with Compose and restores each working surface independently', async function () {
-    await navigate('Appearance', 'Layout');
+    await navigate('Appearance', 'Window');
     await minimize();
     await browser.keys('c');
     await wait(() => exists(COMPOSE), 'Mail Compose shortcut did not work with minimized Settings');
@@ -276,7 +276,7 @@ describe('Connected Settings minimize lifecycle', function () {
     assert.deepEqual(stack, { sameStack: true, separated: true, onScreen: true });
     await restoreBubble();
     assert.equal(await exists(COMPOSE_BUBBLE), true, 'Restoring Settings dismissed the compose draft');
-    assert.equal(await browser.execute(sel => document.querySelector(`${sel} [role="tab"][aria-selected="true"]`)?.textContent.trim(), CONTENT), 'Layout');
+    assert.equal(await browser.execute(sel => document.querySelector(`${sel} [role="tab"][aria-selected="true"]`)?.textContent.trim(), CONTENT), 'Window');
     await minimize();
     await click(COMPOSE_BUBBLE);
     await wait(() => exists(COMPOSE), 'Compose bubble did not restore its draft');
