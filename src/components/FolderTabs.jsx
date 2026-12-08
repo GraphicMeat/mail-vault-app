@@ -1,0 +1,134 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { MoreHorizontal, Pin, X } from 'lucide-react';
+import '../styles/folder-tabs.css';
+import { useAccountStore } from '../stores/accountStore';
+import { useSettingsStore } from '../stores/settingsStore';
+import { useSearchStore } from '../stores/searchStore';
+import { useViewStore } from '../stores/viewStore';
+import { useT } from '../i18n/index.js';
+import { Popover } from './ui/Popover';
+import { FolderTree } from './FolderTree';
+import { FolderContextMenu } from './FolderContextMenu';
+import { MailSourceFilter } from './sidebar/FolderSelector';
+import { UNIFIED_FOLDERS, useUnifiedInboxUnread } from './sidebar/UnifiedFolderList';
+import { mailboxAncestors, buildMailboxTree, withLocalFolders } from '../services/workflows/mailboxTree';
+import { openFolder } from '../services/workflows/loadSubtree';
+import { mailboxLabel } from '../utils/imapUtf7';
+import { normalizeSidebarParts } from '../utils/sidebarLayouts';
+import { tabFolders } from '../utils/folderModes';
+
+const NO_PINS = [];
+const PANEL_WIDTH = 300;
+
+/**
+ * The Tabs folder mode: the folders as a chip row above the message list (Inbox, the pinned folders,
+ * the system folders that exist, and the folder being read), with a `⋯` button that opens every folder
+ * in a panel. Draws only in that mode and only over the plain mail list, not over search results or
+ * an open view. Every click is a store write or the same folder open the sidebar makes.
+ */
+export function FolderTabs(props) {
+  const tabs = useSettingsStore(s => normalizeSidebarParts(s.sidebarAccounts, s.sidebarFolders).sidebarFolders === 'tabs');
+  const searching = useSearchStore(s => !!s.searchActive);
+  const viewOpen = useViewStore(s => !!s.activeViewId);
+  if (!tabs || searching || viewOpen) return null;
+  return <FolderTabsRow {...props} />;
+}
+
+function Chip({ label, active, count, pinned, onClick, onContextMenu }) {
+  const t = useT();
+  return (
+    <button type="button" className="folder-tab" aria-current={active ? 'true' : undefined} onClick={onClick} onContextMenu={onContextMenu}>
+      {label}
+      {pinned && <Pin size={10} role="img" aria-label={t('sidebar.pinnedFolder')} data-testid="folder-pin" className="folder-tab-pin" />}
+      {count > 0 && !active && <>{' '}<span className="folder-tab-count">{count > 99 ? '99+' : count}</span></>}
+    </button>
+  );
+}
+
+function FolderTabsRow({ onOpenMail }) {
+  const t = useT();
+  const accountId = useAccountStore(s => s.activeAccountId);
+  const server = useAccountStore(s => s.mailboxes);
+  const localFolders = useAccountStore(s => s.localFolders?.[s.activeAccountId]);
+  const activeMailbox = useAccountStore(s => s.activeMailbox);
+  const unified = useAccountStore(s => !!s.unifiedInbox);
+  const unifiedFolder = useAccountStore(s => s.unifiedFolder);
+  const counts = useAccountStore(s => s.folderStatus?.[s.activeAccountId]);
+  const switchUnifiedFolder = useAccountStore(s => s.switchUnifiedFolder);
+  const pinned = useSettingsStore(s => s.pinnedFolders?.[accountId]) || NO_PINS;
+  const stored = useSettingsStore(s => s.expandedFolders?.[accountId]);
+  const inboxUnread = useUnifiedInboxUnread();
+  const [panel, setPanel] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const moreRef = useRef(null);
+
+  const all = useMemo(() => withLocalFolders(server, localFolders) || [], [server, localFolders]);
+  const chips = useMemo(() => {
+    const base = tabFolders({ mailboxes: server || [], pinned });
+    const open = activeMailbox && !base.some(box => box.path === activeMailbox) ? all.find(box => box.path === activeMailbox) : null;
+    return open ? [...base, open] : base;
+  }, [server, pinned, all, activeMailbox]);
+  const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
+  const tree = useMemo(() => buildMailboxTree(all), [all]);
+  const expanded = useMemo(() => {
+    const set = new Set(stored || []);
+    for (const path of mailboxAncestors(activeMailbox, tree)) set.add(path);
+    return set;
+  }, [stored, activeMailbox, tree]);
+  const toggle = path => {
+    const next = new Set(expanded);
+    if (next.has(path)) next.delete(path); else next.add(path);
+    useSettingsStore.getState().setExpandedFolders(accountId, next);
+  };
+
+  const select = path => { onOpenMail?.(); return openFolder(accountId, path); };
+  const openPanel = () => {
+    const rect = moreRef.current.getBoundingClientRect();
+    setPanel({ top: rect.bottom + 6, left: Math.max(8, Math.min(rect.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - 8)) });
+  };
+  const closePanel = () => setPanel(null);
+  const unseen = path => counts?.[path]?.unseen || 0;
+  const chipMenu = box => (box.local ? undefined : event => {
+    event.preventDefault();
+    setMenu({ node: box, x: event.clientX, y: event.clientY });
+  });
+
+  return (
+    <nav className="folder-tabs" aria-label={t('sidebar.folderTabs')} data-testid="folder-tabs">
+      <div className="folder-tabs-scroll">
+        {unified
+          ? UNIFIED_FOLDERS().map(folder => (
+            <Chip key={folder.id} label={folder.name} active={unifiedFolder === folder.id} count={folder.id === 'INBOX' ? inboxUnread : 0}
+              onClick={() => { onOpenMail?.(); switchUnifiedFolder(folder.id); }} />
+          ))
+          : chips.map(box => (
+            <Chip key={box.path} label={mailboxLabel(box.name)} active={!box.noselect && activeMailbox === box.path}
+              count={unseen(box.path)} pinned={pinnedSet.has(box.path)} onClick={() => select(box.path)} onContextMenu={chipMenu(box)} />
+          ))}
+      </div>
+      {!unified && (
+        <button type="button" ref={moreRef} className="folder-tabs-more" aria-label={t('sidebar.allFolders')} title={t('sidebar.allFolders')}
+          aria-haspopup="dialog" aria-expanded={!!panel} onClick={panel ? closePanel : openPanel}>
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </button>
+      )}
+      <Popover open={!!panel} onClose={closePanel} variant="panel" role="dialog" aria-label={t('sidebar.allFolders')}
+        className="folder-tabs-panel" style={panel ? { top: panel.top, left: panel.left, width: PANEL_WIDTH } : undefined}>
+        <div className="folder-tabs-panel-head">
+          <MailSourceFilter onOpenMail={onOpenMail} />
+          <button type="button" className="folder-tabs-close" aria-label={t('sidebar.closeFolderList')} title={t('sidebar.closeFolderList')} onClick={closePanel}>
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="folder-tabs-tree">
+          <FolderTree accountId={accountId} mailboxes={all} activeMailbox={activeMailbox} expanded={expanded} onToggle={toggle}
+            onSelect={path => { closePanel(); select(path); }} counts={counts} pinned={pinnedSet.size ? pinnedSet : null}
+            onContextMenu={(node, at) => { if (!node.local) setMenu({ node, ...at }); }} />
+        </div>
+      </Popover>
+      <FolderContextMenu menu={menu} mailboxes={server} onClose={() => setMenu(null)} foreign
+        pinned={!!menu && pinnedSet.has(menu.node.path)} onTogglePin={node => useSettingsStore.getState().togglePinnedFolder(accountId, node.path)}
+        onSetColor={(node, color) => useSettingsStore.getState().setFolderIconColor(accountId, node.path, color)} />
+    </nav>
+  );
+}

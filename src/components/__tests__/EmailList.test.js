@@ -344,6 +344,28 @@ vi.mock('../email/MessageStateIcon', async (importOriginal) => {
 afterEach(cleanup);
 
 describe('EmailList virtualization', () => {
+  it('draws the folder tabs above the list in Tabs mode only', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const previous = { mailboxes: mail.mailboxes, folderStatus: mail.folderStatus, localFolders: mail.localFolders };
+    try {
+      Object.assign(mail, { mailboxes: [{ name: 'INBOX', path: 'INBOX' }, { name: 'Sent', path: 'Sent', specialUse: '\\Sent' }], folderStatus: {}, localFolders: {} });
+      useSettingsStore.setState({ sidebarFolders: 'shared', sidebarAccounts: 'list' });
+      const first = render(React.createElement(EmailList));
+      expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
+      first.unmount();
+      useSettingsStore.setState({ sidebarFolders: 'tabs' });
+      render(React.createElement(EmailList));
+      const nav = screen.getByRole('navigation', { name: 'Folders' });
+      const header = screen.getByTestId('email-list-header');
+      expect(header.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } finally {
+      useSettingsStore.setState({ sidebarFolders: 'shared' });
+      Object.assign(mail, previous);
+    }
+  });
   it('shows the open group name as the list title', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     const { EmailList } = await import('../EmailList.jsx');

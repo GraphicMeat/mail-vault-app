@@ -9,6 +9,7 @@ import { selectionKey, emailScopeKey, resolveEmailLocation, viewOwnAddresses } f
 import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
+import { FolderTabs } from './FolderTabs';
 import { useViewStore, viewLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
@@ -733,6 +734,8 @@ function EmailListComponent({ stacked = false }) {
         </div>
         <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
       </div>
+      {/* The Tabs folder mode puts the folders here; it draws nothing in any other mode, over search results or in a view. */}
+      <FolderTabs />
       <div className="mail-list-toolbar" role="toolbar" aria-label={t('workspace.listControls')}>
         {/* Searching has already narrowed the list to the hits, so "select
             messages" means those hits — the bulk modal asks a different

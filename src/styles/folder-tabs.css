@@ -1,0 +1,16 @@
+/* The Tabs folder mode: a chip row above the message list that scrolls sideways, with the full folder list one button away. */
+.folder-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 8px; border-bottom: 1px solid var(--mail-border); }
+.folder-tabs-scroll { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.folder-tabs-scroll::-webkit-scrollbar { display: none; }
+.folder-tab { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 28px; padding: 0 11px; border: 1px solid var(--mail-border); border-radius: 999px; background: transparent; color: var(--mail-text); font-size: 12px; white-space: nowrap; }
+.folder-tab:hover { background: var(--mail-surface-hover); }
+.folder-tab[aria-current="true"] { border-color: transparent; background: var(--mail-accent-tint); color: var(--mail-accent-text); font-weight: 600; }
+.folder-tab:focus-visible, .folder-tabs-more:focus-visible, .folder-tabs-close:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: 1px; }
+.folder-tab-count { color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
+.folder-tab-pin { color: var(--mail-accent-text); }
+.folder-tabs-more, .folder-tabs-close { display: inline-grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--mail-text-muted); }
+.folder-tabs-more:hover, .folder-tabs-close:hover, .folder-tabs-more[aria-expanded="true"] { background: var(--mail-surface-hover); color: var(--mail-text); }
+.folder-tabs-panel { display: flex; flex-direction: column; max-height: min(70vh, 520px); padding: 8px; }
+.folder-tabs-panel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.folder-tabs-panel-head > .sidebar-source-filter { flex: 1; min-width: 0; }
+.folder-tabs-tree { min-height: 0; overflow-y: auto; }

@@ -7,7 +7,7 @@ import { folderIconColor } from '../../utils/folderIconColor';
 import { groupUnread } from '../../services/accountGroups';
 import { t as tr } from '../../i18n/index.js';
 
-const UNIFIED_FOLDERS = () => ([
+export const UNIFIED_FOLDERS = () => ([
   { id: 'INBOX', name: tr('sidebar.inbox'), icon: Inbox, path: 'INBOX' },
   { id: tr('list.sent'), name: tr('list.sent'), icon: Send, specialUse: '\\Sent' },
   { id: tr('sidebar.drafts'), name: tr('sidebar.drafts'), icon: File, specialUse: '\\Drafts' },
@@ -22,6 +22,19 @@ function UnifiedIcon({ folder, ...props }) {
   return <Icon {...props} style={{ color: folderIconColor(folder, { style }) }} />;
 }
 
+/**
+ * Inbox's unread count across the shown accounts (a group's own when one is open), as an account's
+ * tree shows its Inbox's; callers show it on every unified folder row but the open one.
+ */
+export function useUnifiedInboxUnread() {
+  const accounts = useAccountStore(s => s.accounts);
+  const group = useAccountStore(s => s.unifiedGroup);
+  const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
+  const accountGroups = useSettingsStore(s => s.accountGroups);
+  const unreadPerAccount = useSettingsStore(s => s.unreadPerAccount);
+  return groupUnread(accounts, group || null, { hiddenAccounts, accountGroups, unreadPerAccount });
+}
+
 export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false }) {
   // A full page or an open view over the mail list leaves no folder looking selected.
   const current = useAccountStore(s => s.unifiedFolder);
@@ -34,14 +47,7 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
     onOpenMail?.();
     return activateUnifiedFolder(folder);
   };
-  // Inbox's unread count across the shown accounts (a group's own when one is
-  // open), as an account's tree shows its Inbox's; not on the open folder.
-  const accounts = useAccountStore(s => s.accounts);
-  const group = useAccountStore(s => s.unifiedGroup);
-  const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
-  const accountGroups = useSettingsStore(s => s.accountGroups);
-  const unreadPerAccount = useSettingsStore(s => s.unreadPerAccount);
-  const inboxUnread = groupUnread(accounts, group || null, { hiddenAccounts, accountGroups, unreadPerAccount });
+  const inboxUnread = useUnifiedInboxUnread();
   const query = searchQuery.trim().toLocaleLowerCase();
   // Folded: only the folder being read stays (a search, meaning the list is unfolded in practice, lists all).
   const folders = UNIFIED_FOLDERS().filter(folder => (!query || folder.name.toLocaleLowerCase().includes(query))

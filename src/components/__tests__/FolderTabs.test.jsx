@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { FolderTabs } from '../FolderTabs';
+import { useMailStore } from '../../stores/mailStore';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { useSearchStore } from '../../stores/searchStore';
+import { useViewStore } from '../../stores/viewStore';
+import { openFolder } from '../../services/workflows/loadSubtree';
+import { t } from '../../i18n';
+import '../../services/workflows/bindStoreActions';
+
+vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
+
+const mailboxes = [
+  { name: 'INBOX', path: 'INBOX', delimiter: '/' },
+  { name: 'Clients', path: 'Clients', delimiter: '/' },
+  { name: 'Sent', path: 'Sent', delimiter: '/', specialUse: '\\Sent' },
+  { name: 'Drafts', path: 'Drafts', delimiter: '/', specialUse: '\\Drafts' },
+  { name: 'Invoices', path: 'Invoices', delimiter: '/' },
+  { name: 'Archive', path: 'Archive', delimiter: '/', specialUse: '\\Archive' },
+];
+const accounts = [{ id: 'studio', name: 'Studio', email: 'studio@example.com' }];
+const chips = () => within(screen.getByRole('navigation', { name: t('sidebar.folderTabs') })).getAllByRole('button')
+  .filter(button => button.getAttribute('aria-label') !== t('sidebar.allFolders'));
+const chipNames = () => chips().map(button => button.textContent.replace(/\s+/g, ' ').trim());
+const overflow = () => screen.getByRole('button', { name: t('sidebar.allFolders') });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useSettingsStore.setState({
+    sidebarAccounts: 'list', sidebarFolders: 'tabs', pinnedFolders: { studio: ['Clients'] }, expandedFolders: {},
+    hiddenAccounts: {}, unreadPerAccount: {}, accountGroups: {}, folderIconStyle: 'colored',
+  });
+  useSearchStore.setState({ searchActive: false });
+  useViewStore.setState({ activeViewId: null });
+  useMailStore.setState({
+    accounts, activeAccountId: 'studio', activeMailbox: 'Invoices', mailboxes, localFolders: {}, unifiedInbox: false,
+    unifiedGroup: null, unifiedFolder: 'INBOX', viewMode: 'all',
+    folderStatus: { studio: { INBOX: { unseen: 9 }, Clients: { unseen: 3 }, Invoices: { unseen: 5 } } },
+    switchUnifiedFolder: vi.fn(),
+  });
+});
+afterEach(() => cleanup());
+
+describe('FolderTabs', () => {
+  it('renders inbox, pins, system folders with counts', () => {
+    render(<FolderTabs />);
+    expect(chipNames()).toEqual(['INBOX 9', 'Clients 3', 'Sent', 'Drafts', 'Archive', 'Invoices']);
+    expect(within(chips()[1]).getByTestId('folder-pin')).toBeTruthy();
+  });
+
+  it('keeps the open folder as a marked chip even when no rule picks it', () => {
+    render(<FolderTabs />);
+    const open = chips().find(button => button.textContent.includes('Invoices'));
+    expect(open.getAttribute('aria-current')).toBe('true');
+    expect(chips().filter(button => button.getAttribute('aria-current') === 'true')).toHaveLength(1);
+  });
+
+  it('click switches folder', () => {
+    render(<FolderTabs />);
+    fireEvent.click(chips()[1]);
+    expect(openFolder).toHaveBeenCalledWith('studio', 'Clients');
+  });
+
+  it('overflow menu opens full tree and closes', async () => {
+    render(<FolderTabs />);
+    expect(overflow().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(overflow());
+    const panel = screen.getByRole('dialog', { name: t('sidebar.allFolders') });
+    expect(overflow().getAttribute('aria-expanded')).toBe('true');
+    for (const path of ['INBOX', 'Clients', 'Sent', 'Drafts', 'Invoices', 'Archive']) {
+      expect(panel.querySelector(`[data-testid="folder-row"][data-path="${path}"]`), path).toBeTruthy();
+    }
+    expect(within(panel).getByRole('group', { name: t('sidebar.mailSource') })).toBeTruthy();
+    const gone = () => waitFor(() => expect(screen.queryByRole('dialog', { name: t('sidebar.allFolders') })).toBeNull());
+    fireEvent.click(within(panel).getByRole('button', { name: t('sidebar.closeFolderList') }));
+    await gone();
+    expect(overflow().getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(overflow());
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await gone();
+
+    fireEvent.click(overflow());
+    const row = screen.getByRole('dialog', { name: t('sidebar.allFolders') }).querySelector('[data-path="Drafts"]');
+    fireEvent.click(row);
+    expect(openFolder).toHaveBeenCalledWith('studio', 'Drafts');
+    await gone();
+  });
+
+  it('pins and unpins from a chip menu, and the row follows the pins', () => {
+    render(<FolderTabs />);
+    fireEvent.contextMenu(chips()[2], { clientX: 5, clientY: 5 });
+    fireEvent.click(within(screen.getByTestId('folder-context-menu')).getByRole('menuitem', { name: t('sidebar.pinFolder') }));
+    expect(useSettingsStore.getState().pinnedFolders).toEqual({ studio: ['Clients', 'Sent'] });
+    expect(chipNames().slice(0, 3)).toEqual(['INBOX 9', 'Clients 3', 'Sent']);
+    expect(within(chips()[2]).getByTestId('folder-pin')).toBeTruthy();
+  });
+
+  it('not rendered in other modes', () => {
+    for (const sidebarFolders of ['shared', 'separate', 'nested', 'pinned', 'smart', 'tree']) {
+      useSettingsStore.setState({ sidebarFolders });
+      const view = render(<FolderTabs />);
+      expect(view.container.firstChild, sidebarFolders).toBeNull();
+      expect(screen.queryByRole('navigation', { name: t('sidebar.folderTabs') }), sidebarFolders).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('draws with the account switcher too', () => {
+    useSettingsStore.setState({ sidebarAccounts: 'switcher' });
+    render(<FolderTabs />);
+    expect(chips().length).toBeGreaterThan(0);
+  });
+
+  it('stands down over search results and an open view', () => {
+    useSearchStore.setState({ searchActive: true });
+    const view = render(<FolderTabs />);
+    expect(view.container.firstChild).toBeNull();
+    view.unmount();
+    useSearchStore.setState({ searchActive: false });
+    useViewStore.setState({ activeViewId: 'v1' });
+    expect(render(<FolderTabs />).container.firstChild).toBeNull();
+  });
+
+  it('shows the unified folders in All Inboxes and switches them', () => {
+    useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX', accounts: [...accounts, { id: 'b', name: 'B', email: 'b@example.com' }] });
+    render(<FolderTabs />);
+    expect(chipNames()).toEqual([t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), t('settings.storage.trash'), t('common.archive')]);
+    expect(chips()[0].getAttribute('aria-current')).toBe('true');
+    expect(screen.queryByRole('button', { name: t('sidebar.allFolders') })).toBeNull();
+    fireEvent.click(chips()[1]);
+    expect(useMailStore.getState().switchUnifiedFolder).toHaveBeenCalledWith(t('list.sent'));
+    expect(openFolder).not.toHaveBeenCalled();
+  });
+});
