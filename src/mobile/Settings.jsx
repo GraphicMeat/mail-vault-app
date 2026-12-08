@@ -58,6 +58,7 @@ import AiProviders from './settings/AiProviders.jsx';
 import Accounts from './settings/Accounts.jsx';
 import Views from './settings/Views.jsx';
 import AutoTags from './settings/AutoTags.jsx';
+import { keepInPlace } from './settings/keepInPlace.js';
 
 const APP_VERSION = import.meta.env?.MV_APP_VERSION || '';
 
@@ -129,6 +130,10 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, version 
   const [pendingNewView, setPendingNewView] = useState(newView);
 
   const reauthState = useMobileStore((s) => s.reauthState);
+  // A change keeps the control that made it under the finger (keepInPlace.js); the body is a new
+  // element on every page (its key), so it is held again on each.
+  const onKey = place.sub || place.nav;
+  useEffect(() => (contentRef.current ? keepInPlace(contentRef.current) : undefined), [onKey]);
   // A search result lands on its setting once its page is open, as desktop's does.
   useEffect(() => {
     if (!searchNavigation) return undefined;
@@ -227,7 +232,6 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, version 
     body = <Help onReplayTour={onReplayTour} version={version} />;
   }
 
-  const onKey = place.sub || nav;
   return (
     <KeyboardLayer as="section" className="mv-settings mv-shared-ui" scroll=".mv-settings__body" role="dialog" aria-modal="true" aria-label={t('mobile.settings.title')}>
       <SettingsViewProvider t={t} locale={getMobileLocale()}>
