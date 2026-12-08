@@ -11,8 +11,11 @@ resample = Image.Resampling.LANCZOS
 def resized(size):
     return master.resize((size, size), resample)
 
-def opaque(size):
-    canvas = Image.new('RGBA', (size, size), '#4f46e5')
+# Home screen launchers sit on black: on the brand purple the dark-edged artwork was hard to see.
+LAUNCHER_BG = '#000000'
+
+def opaque(size, background=LAUNCHER_BG):
+    canvas = Image.new('RGBA', (size, size), background)
     canvas.alpha_composite(resized(size))
     return canvas.convert('RGB')
 
@@ -40,7 +43,7 @@ for directory, scale in [('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3)
     outputs[folder / 'ic_launcher_foreground.png'] = foreground
 outputs[ROOT / 'src/assets/mailvault-icon.png'] = resized(256)
 for name, size in [('icon-128.png', 128), ('icon-128.webp', 128), ('favicon-32x32.png', 32), ('apple-touch-icon.png', 180)]:
-    outputs[ROOT / 'website' / name] = opaque(size) if name == 'apple-touch-icon.png' else resized(size)
+    outputs[ROOT / 'website' / name] = opaque(size, '#4f46e5') if name == 'apple-touch-icon.png' else resized(size)
 # Crop transparent padding for the small Windows/Linux tray image.
 outputs[ICONS / 'tray-icon-color.png'] = master.crop(master.getchannel('A').getbbox()).resize((64, 64), resample)
 # macOS template image: a simple envelope pocket and dial, drawn at 4x.
@@ -75,8 +78,17 @@ def save_ico(path, sizes):
 
 save_ico(ICONS / 'icon.ico', (32, 16, 24, 48, 64, 128, 256))
 resized(64).save(ROOT / 'website/favicon.ico', format='ICO', sizes=[(n, n) for n in (16, 32, 48, 64)])
-(ICONS / 'android/values/ic_launcher_background.xml').write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">#4f46e5</color>\n</resources>\n')
+(ICONS / 'android/values/ic_launcher_background.xml').write_text(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">{LAUNCHER_BG}</color>\n</resources>\n')
 print(f'Generated {len(outputs) + 3} icon files from {SOURCE.name}')
+
+# The mobile shell's own copies of the primary launcher: the iOS app icon set and Android mipmaps.
+import shutil
+MOBILE_RES = ROOT / 'src-tauri-mobile/gen/android/app/src/main/res'
+for path in (ICONS / 'ios').glob('*.png'):
+    shutil.copyfile(path, ROOT / 'src-tauri-mobile/gen/apple/Assets.xcassets/AppIcon.appiconset' / path.name)
+for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
+    for name in ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']:
+        shutil.copyfile(ICONS / 'android' / f'mipmap-{density}' / name, MOBILE_RES / f'mipmap-{density}' / name)
 
 # Preserve the original teal design for the runtime icon picker.
 alternates = ICONS / 'alternates'
@@ -97,12 +109,12 @@ for name in ['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
 
 # The mobile shell registers each additional choice as an iOS alternate / Android alias.
 import json
-for name in ['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
-    image = Image.open(ROOT / f'src/assets/icon-masters/{name}.png').convert('RGBA')
+for name in ['teal', 'red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
+    image = teal if name == 'teal' else Image.open(ROOT / f'src/assets/icon-masters/{name}.png').convert('RGBA')
     apple = ROOT / f'src-tauri-mobile/gen/apple/Assets.xcassets/AppIcon-{name.title()}.appiconset'
     apple.mkdir(parents=True, exist_ok=True)
     filename = f'AppIcon-{name.title()}-1024.png'
-    canvas = Image.new('RGBA', image.size, image.getpixel((image.width // 3, image.height * 3 // 4)))
+    canvas = Image.new('RGBA', image.size, LAUNCHER_BG)
     canvas.alpha_composite(image)
     canvas.convert('RGB').resize((1024, 1024), resample).save(apple / filename)
     (apple / 'Contents.json').write_text(json.dumps({'images': [{'filename': filename, 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2) + '\n')
