@@ -4,7 +4,7 @@ use std::path::Path;
 
 pub const DB_DIR: &str = "search_index";
 pub const DB_FILE: &str = "index.db";
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE messages (
@@ -282,6 +282,16 @@ fn migrate(conn: &Connection) -> Result<(), Fail> {
         ))
         .map_err(schema_sql)?;
     }
+    if version < 8 {
+        // Preview lines stored before a text part holding HTML source was read
+        // as text (`<html> <head> <style …`): dropped, so the next sweep reads
+        // the body once more and stores its text (`snippet IS NULL`).
+        conn.execute_batch(
+            "BEGIN; UPDATE messages SET snippet = NULL WHERE snippet LIKE '<%'; \
+             INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '8'); COMMIT;",
+        )
+        .map_err(schema_sql)?;
+    }
     Ok(())
 }
 
@@ -517,7 +527,7 @@ mod tests {
             let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1", [table], |r| r.get(0)).unwrap();
             assert_eq!(n, 1, "{table}");
         }
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("8"));
         assert!(tmp.path().join("search_index/index.db").exists());
         assert!(!tmp.path().join("search_index/index.db-shm").exists(), "exclusive mode must not create a shared-memory file");
     }
@@ -544,7 +554,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("8"));
         let flags = |uid: u32| -> String {
             conn.query_row("SELECT flags FROM messages WHERE uid = ?1", [uid], |r| r.get(0)).unwrap()
         };
@@ -615,7 +625,7 @@ mod tests {
     fn v2_migration_adds_attachments_table_and_bumps_version() {
         let tmp = tempfile::tempdir().unwrap();
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("8"));
         let n: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'attachments'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
     }
@@ -641,7 +651,7 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("8"));
         let rows: i64 = conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 1, "v1 rows survive the migration to v2");
         conn.execute(
@@ -730,12 +740,43 @@ mod tests {
             .unwrap();
         }
         let conn = open(tmp.path()).unwrap();
-        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("7"));
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some("8"));
         assert_eq!(meta_get(&conn, ROW_IDENTITY_CURSOR).as_deref(), Some("0"));
         assert_eq!(meta_get(&conn, FIRST_PASS_DONE).as_deref(), Some("1"), "no rebuild");
         let (json, mtime): (String, i64) = conn.query_row("SELECT row_json, mtime_ns FROM messages WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(json, "{\"subject\":\"s\"}");
         assert_eq!(mtime, 5);
+    }
+
+    /// A preview line stored before HTML source in a text part was read as
+    /// text (`<html> <head> <style …`) is dropped, so the next sweep computes
+    /// it again; every other row keeps its line.
+    #[test]
+    fn a_v7_index_drops_preview_lines_that_are_html_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(DB_DIR)).unwrap();
+        {
+            let raw = rusqlite::Connection::open(tmp.path().join(DB_DIR).join(DB_FILE)).unwrap();
+            raw.execute_batch(&format!(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} {SCHEMA_V6}
+                 INSERT INTO meta VALUES ('schema_version', '7');
+                 INSERT INTO meta VALUES ('{FIRST_PASS_DONE}', '1');
+                 INSERT INTO meta VALUES ('{ROW_IDENTITY_CURSOR}', '0');"
+            ))
+            .unwrap();
+            for (id, snippet) in [(1, "<html> <head> <style type=\"text/css\"> html, body {"), (2, "Hello there")] {
+                raw.execute(
+                    "INSERT INTO messages (id, account_id, vault_dir, uid, filename, size, mtime_ns, date_utc, body_state, snippet) VALUES (?1, 'a', 'INBOX', ?1, 'f', 0, 5, 0, 1, ?2)",
+                    rusqlite::params![id, snippet],
+                )
+                .unwrap();
+            }
+        }
+        let conn = open(tmp.path()).unwrap();
+        assert_eq!(meta_get(&conn, "schema_version").as_deref(), Some(SCHEMA_VERSION.to_string().as_str()));
+        let snippets: Vec<Option<String>> = conn.prepare("SELECT snippet FROM messages ORDER BY id").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(snippets, vec![None, Some("Hello there".to_string())]);
     }
 
     #[test]

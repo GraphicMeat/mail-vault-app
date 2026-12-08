@@ -59,6 +59,18 @@ pub fn cjk_units(s: &str) -> String {
 /// Tags dropped, `<style>`/`<script>`/`<head>` contents dropped, block tags
 /// become line breaks, common entities decoded. A char state machine: no regex
 /// dependency, no byte slicing of mail data.
+/// The text of a text/plain part. Some senders put the HTML source there
+/// (`<html><head><style>…`): read as text it fills the list's preview line with
+/// markup, so a part that opens as a document is read as HTML.
+pub fn text_part_text(text: &str) -> String {
+    let lead = text.trim_start().chars().take(9).collect::<String>().to_ascii_lowercase();
+    if ["<html", "<!doctype", "<head"].iter().any(|p| lead.starts_with(p)) {
+        html_to_text(text).trim().to_string()
+    } else {
+        text.to_string()
+    }
+}
+
 pub fn html_to_text(html: &str) -> String {
     const BLOCK: [&str; 14] = ["br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "ul", "ol"];
     let chars: Vec<char> = html.chars().collect();
@@ -173,6 +185,18 @@ pub fn snippet(text: &str, needles: &[String], max_chars: usize) -> Option<Strin
 
 #[cfg(test)]
 mod tests {
+    /// Some senders put the HTML source in the text/plain part; the list must
+    /// show its text, not `<html> <head> <style …`.
+    #[test]
+    fn a_text_part_holding_html_source_reads_as_its_text() {
+        let src = "  <html>\r\n<head><style type=\"text/css\">html, body { background-color: #fbfbfb; }</style></head>\r\n<body><p>Priminimas</p></body></html>";
+        assert_eq!(text_part_text(src), "Priminimas");
+        assert_eq!(text_part_text("<!DOCTYPE html><body>Hi</body>"), "Hi");
+        assert_eq!(text_part_text("<HEAD><title>t</title></HEAD>Hi"), "Hi");
+        assert_eq!(text_part_text("Hi <b>there</b>"), "Hi <b>there</b>", "only a part that opens as a document is markup");
+        assert_eq!(text_part_text(""), "");
+    }
+
     use super::*;
 
     #[test]

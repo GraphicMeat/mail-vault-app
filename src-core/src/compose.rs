@@ -28,7 +28,7 @@ pub struct RowHints {
 
 /// The first 200 characters, as the row's preview.
 pub fn snippet_of(text: &str) -> String {
-    text.chars().take(200).collect()
+    crate::search_index::text::text_part_text(text).chars().take(200).collect()
 }
 
 /// `<id>` for an id with or without its brackets, or `None` for a blank one.
@@ -120,6 +120,11 @@ pub fn own_addresses_with_from(given: &[String], from: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_snippet_of_html_source_is_its_text() {
+        assert_eq!(super::snippet_of("<html><head><style>p{}</style></head><body><p>Hi</p></body></html>"), "Hi");
+    }
+
     use super::*;
 
     fn account() -> ImapConfig {

@@ -172,7 +172,8 @@ fn has_attachment(leaves: &[&ParsedMail]) -> bool {
     })
 }
 
-/// `preview`: the first text/plain part (else the first text/html part,
+/// `preview`: the first text/plain part (read as HTML when it holds HTML
+/// source, `text_part_text`; else the first text/html part,
 /// tags stripped) that is not an attachment, whitespace collapsed to single
 /// spaces, cut at 256 chars.
 fn preview(leaves: &[&ParsedMail]) -> String {
@@ -183,6 +184,7 @@ fn preview(leaves: &[&ParsedMail]) -> String {
             .and_then(|p| crate::mime::body_text(p).ok())
     };
     let text = body("text/plain")
+        .map(|t| crate::search_index::text::text_part_text(&t))
         .or_else(|| body("text/html").map(|html| crate::search_index::text::html_to_text(&html)))
         .unwrap_or_default();
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PREVIEW_CHARS).collect()
@@ -608,6 +610,13 @@ JVBERi0xLjQK\r\n\
         let rec = build(1, "INBOX", junk, &[], None, None).unwrap();
         assert_eq!(rec.email["receivedAt"], Value::Null);
         assert_eq!(rec.email["sentAt"], Value::Null);
+    }
+
+    #[test]
+    fn preview_of_a_text_part_holding_html_source_is_its_text() {
+        let raw = "From: EMSI <a@x.test>\r\nSubject: Priminimas nuo\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n<html>\r\n<head>\r\n<style type=\"text/css\">\r\nhtml, body { background-color: #fbfbfb; }\r\n.bg-white { background: #fff; }\r\n</style>\r\n</head>\r\n<body><p>Primename apie mokejima</p></body>\r\n</html>\r\n";
+        let rec = build(1, "INBOX", raw.as_bytes(), &[], None, None).unwrap();
+        assert_eq!(rec.email["preview"], json!("Primename apie mokejima"));
     }
 
     #[test]

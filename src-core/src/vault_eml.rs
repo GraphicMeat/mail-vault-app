@@ -286,7 +286,7 @@ pub fn parse_eml_bytes_light(raw: &[u8], uid: u32, flags: Vec<String>) -> Result
 /// The list preview of a body: its first 150 chars, line breaks flattened.
 /// Shared by the archive runner's reply and the vault registry's light rows.
 pub fn preview_snippet(text: Option<&str>) -> String {
-    text.unwrap_or("").chars().take(150).collect::<String>().replace('\n', " ").replace('\r', "")
+    crate::search_index::text::text_part_text(text.unwrap_or("")).chars().take(150).collect::<String>().replace('\n', " ").replace('\r', "")
 }
 
 /// The vault registry's stored row for one message: `LightEmail` without
@@ -482,6 +482,13 @@ pub fn parse_eml_bytes(raw: &[u8], uid: u32, flags: Vec<String>) -> Result<Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_part_holding_html_source_previews_as_its_text() {
+        let raw = "From: EMSI <a@x.test>\r\nSubject: Priminimas nuo\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n<html>\r\n<head>\r\n<style type=\"text/css\">\r\nhtml, body { background-color: #fbfbfb; }\r\n.bg-white { background: #fff; }\r\n</style>\r\n</head>\r\n<body><p>Primename apie mokejima</p></body>\r\n</html>\r\n";
+        let row: serde_json::Value = serde_json::from_str(&light_row_json(raw.as_bytes(), 1).unwrap()).unwrap();
+        assert_eq!(row["snippet"], "Primename apie mokejima");
+    }
 
     #[test]
     fn a_light_row_has_no_body_or_flags_and_carries_the_snippet() {

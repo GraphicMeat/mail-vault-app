@@ -185,13 +185,7 @@ pub(crate) fn g<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// email in your browser") with the whole message only in the HTML.
 fn body_of(row: &serde_json::Value) -> String {
     let text = row.get("text").and_then(|v| v.as_str()).unwrap_or("");
-    // Some senders put the HTML source in the text/plain part.
-    let lead = text.trim_start().get(..9).unwrap_or("").to_ascii_lowercase();
-    let text = if lead.starts_with("<html") || lead.starts_with("<!doctype") || lead.starts_with("<head") {
-        core::text::html_to_text(text)
-    } else {
-        text.to_string()
-    };
+    let text = core::text::text_part_text(text);
     let text = text.as_str();
     let html = row.get("html").and_then(|v| v.as_str()).map(core::text::html_to_text).unwrap_or_default();
     // Trimmed, so a whitespace-only text part never beats real HTML text.

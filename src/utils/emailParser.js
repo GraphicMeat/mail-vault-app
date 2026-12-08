@@ -12,6 +12,7 @@ import { formatTime, formatDateOnly, formatDateLong, formatWeekdayShort } from '
 // boundary turned into "Something went wrong. Please restart the app."
 import { t as tr } from '../i18n/index.js';
 import { ownAddressSet, isOwnAddress } from './ownAddresses.js';
+import { textPartText } from './previewText.js';
 
 /**
  * Normalize the caller's identity argument to a Set of identities.
@@ -222,7 +223,7 @@ export function reconcileThreads(prev, next) {
  * Get a preview snippet from an email
  */
 export function getPreview(email, maxLength = 50) {
-  const text = email.text || email.textBody || email.snippet || '';
+  const text = textPartText(email.text || email.textBody || email.snippet || '');
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (cleaned.length <= maxLength) return cleaned;
   return cleaned.substring(0, maxLength) + '...';

@@ -27,3 +27,16 @@ export function cleanPreviewText(value) {
   if (text.length >= MIN_CUT_LENGTH) text = text.replace(HALF_ENTITY, '');
   return decodeEntities(text).replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
 }
+
+// Some senders put the HTML source in the text/plain part: read as text it
+// fills a preview with `<html> <head> <style …`. A part that opens as a
+// document is read as HTML (the daemon's `text_part_text`); the DOMParser
+// document is inert, so nothing in the mail loads or runs.
+const HTML_SOURCE = /^\s*<(html|!doctype|head)\b/i;
+
+export function textPartText(text) {
+  if (!text || !HTML_SOURCE.test(text)) return text || '';
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  doc.querySelectorAll('head, style, script').forEach((node) => node.remove());
+  return doc.body?.textContent || '';
+}
