@@ -22,6 +22,9 @@ use tokio::time::Instant;
 
 const OVERALL: Duration = Duration::from_secs(180);
 const DRAIN: Duration = Duration::from_secs(2);
+// A busy admission or claim is asked again this often, for up to DRAIN: background units (a
+// download-ahead body store, a sync publish) hold the account for milliseconds at a time.
+const ADMIT_RETRY: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage { Pre, Expired, Receipt, Document, Credentials, Local, Bookkeeping }
@@ -766,31 +769,43 @@ async fn remove_owned(state: Arc<DaemonState>, id: String, deadline: Instant,
         }
     }
     pool_context.reserve_aliases(&mut scope);
-    let lease = match state.account_admission.try_reserve(scope) {
-        Ok(lease) => lease,
-        Err(_) => {
-            tracing::info!("S24_REMOVE_BUSY stage=admission");
-            return Ok(busy(&id));
-        }
-    };
-    let reread = Arc::clone(&doc);
-    let fresh = tokio::task::spawn_blocking(move || accounts_doc::list(&reread)).await;
-    if !matches!(fresh, Ok(Ok(ref current)) if current == &listed && current.recovered.is_none()) {
-        tracing::info!("S24_REMOVE_BUSY stage=fresh_proof");
-        return Ok(busy(&id));
-    }
-    let mut claim = match state.account_lifecycle.try_close(lease.clone(), &id) {
-        Ok(claim) => claim,
-        Err(LifecycleError::Unknown) => match state.account_lifecycle.try_close_absent(lease.clone(), &id, &listed) {
-            Ok(claim) => claim,
+    // Admission and the lifecycle claim are refused while anything else holds the account. A
+    // background unit holds it only briefly, so both are asked again until DRAIN runs out; only
+    // what stays (a send, a save) makes the removal busy. A refused claim releases the lease first.
+    let admit_until = std::cmp::min(Instant::now() + DRAIN, deadline);
+    let (lease, mut claim) = loop {
+        let lease = match state.account_admission.try_reserve(scope.clone()) {
+            Ok(lease) => lease,
+            Err(_) if Instant::now() + ADMIT_RETRY < admit_until => {
+                tokio::time::sleep(ADMIT_RETRY).await;
+                continue;
+            }
             Err(_) => {
-                tracing::info!("S24_REMOVE_BUSY stage=absent_claim");
+                tracing::info!("S24_REMOVE_BUSY stage=admission");
                 return Ok(busy(&id));
             }
-        },
-        Err(_) => {
-            tracing::info!("S24_REMOVE_BUSY stage=lifecycle_claim");
+        };
+        let reread = Arc::clone(&doc);
+        let fresh = tokio::task::spawn_blocking(move || accounts_doc::list(&reread)).await;
+        if !matches!(fresh, Ok(Ok(ref current)) if current == &listed && current.recovered.is_none()) {
+            tracing::info!("S24_REMOVE_BUSY stage=fresh_proof");
             return Ok(busy(&id));
+        }
+        let claimed = match state.account_lifecycle.try_close(lease.clone(), &id) {
+            Err(LifecycleError::Unknown) => state.account_lifecycle.try_close_absent(lease.clone(), &id, &listed)
+                .map_err(|_| "absent_claim"),
+            other => other.map_err(|_| "lifecycle_claim"),
+        };
+        match claimed {
+            Ok(claim) => break (lease, claim),
+            Err(_) if Instant::now() + ADMIT_RETRY < admit_until => {
+                drop(lease);
+                tokio::time::sleep(ADMIT_RETRY).await;
+            }
+            Err(stage) => {
+                tracing::info!("S24_REMOVE_BUSY stage={stage}");
+                return Ok(busy(&id));
+            }
         }
     };
     let drained = match claim.wait_local_until(std::cmp::min(Instant::now() + DRAIN, deadline)).await {
@@ -2416,6 +2431,39 @@ mod tests {
             && rig.rows().as_array().unwrap().iter().any(|row| row["id"] == "a")
             && rig.state.account_lifecycle.capture("b").is_ok());
         drop(operation);
+    }
+
+    /// A download-ahead unit storing a body holds the account's short source lease (and an operation
+    /// permit) for a few milliseconds at a time. A removal that lands inside one waits it out: it is
+    /// refused as busy only by something that stays, like a send.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn s24_short_same_account_lease_is_waited_out_not_busy() {
+        let rig = Rig::new(&["a", "b"]);
+        let unit = rig.state.account_admission.try_reserve(AccountWriteScope {
+            ids: ["a".to_owned()].into(), ..Default::default()
+        }).unwrap();
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            drop(unit);
+        });
+        let result = rig.remove("a").await;
+        release.await.unwrap();
+        assert_eq!(result, json!({"outcome":"complete","accountId":"a"}), "S24_SHORT_LEASE: {result}");
+        assert!(rig.state.account_lifecycle.capture("b").is_ok());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn s24_short_operation_permit_is_waited_out_not_busy() {
+        let rig = Rig::new(&["a", "b"]);
+        let stamp = rig.state.account_lifecycle.capture("a").unwrap();
+        let operation = rig.state.account_lifecycle.try_operation(&[stamp]).unwrap();
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            drop(operation);
+        });
+        let result = rig.remove("a").await;
+        release.await.unwrap();
+        assert_eq!(result, json!({"outcome":"complete","accountId":"a"}), "S24_SHORT_OPERATION: {result}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
