@@ -35,16 +35,27 @@ export function useUnifiedInboxUnread() {
   return groupUnread(accounts, group || null, { hiddenAccounts, accountGroups, unreadPerAccount });
 }
 
-export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false }) {
+/**
+ * `active`: All Inboxes is what the list shows. The account tree draws this list while an account or
+ * a group inbox is on screen too (`active` false): then no folder looks selected, and a click opens
+ * All Inboxes first and then the folder.
+ */
+export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false, active = true }) {
   // A full page or an open view over the mail list leaves no folder looking selected.
   const current = useAccountStore(s => s.unifiedFolder);
   const viewOpen = useViewStore(s => !!s.activeViewId);
-  const unifiedFolder = mailHidden || viewOpen ? null : current;
+  const unifiedFolder = mailHidden || viewOpen || !active ? null : current;
   const activateUnifiedFolder = useAccountStore(s => s.switchUnifiedFolder);
+  const setUnifiedInbox = useAccountStore(s => s.setUnifiedInbox);
   // Opening a folder leaves the view: the list shows one or the other.
-  const switchUnifiedFolder = folder => {
+  const switchUnifiedFolder = async folder => {
     if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
     onOpenMail?.();
+    if (!active) {
+      await setUnifiedInbox(true);
+      // All Inboxes opens on its Inbox.
+      if (folder === 'INBOX') return undefined;
+    }
     return activateUnifiedFolder(folder);
   };
   const inboxUnread = useUnifiedInboxUnread();

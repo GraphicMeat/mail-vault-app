@@ -34,9 +34,8 @@ import { SidebarViews } from './SidebarViews';
 import { useViewStore } from '../stores/viewStore';
 import { useScheduledStore, scheduledPendingCount } from '../stores/scheduledStore';
 import { ScheduledFolderModal } from './scheduled/ScheduledFolderModal';
-import { FolderContextMenu } from './FolderContextMenu';
-import { FolderNameDialog } from './FolderNameDialog';
-import { MoveFolderDialog } from './MoveFolderDialog';
+import { FolderOps } from './sidebar/FolderOps';
+import { useFolderOpsStore } from '../stores/folderOpsStore';
 import { FocusTimerButton } from './FocusTimerButton';
 import { PrivacyModeButton } from './privacy/PrivacyModeButton';
 import { buildMailboxTree, mailboxAncestors, withLocalFolders } from '../services/workflows/mailboxTree';
@@ -44,7 +43,6 @@ import { openFolder } from '../services/workflows/loadSubtree';
 import { useKeychainGateStore } from '../stores/keychainGateStore';
 import { usePortableStore } from '../stores/portableStore';
 import { PortableBadge } from './PortableIndicators';
-import { mailboxLabel } from '../utils/imapUtf7';
 import { connectionFailureStatus } from '../utils/connectionError';
 import { isJmapAccount } from '../services/providerKind';
 import { Private } from './privacy/Private';
@@ -308,8 +306,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   // after its server folders. Merged here only: `mailboxes` stays the server's.
   const localFolders = useAccountStore(s => s.localFolders?.[s.activeAccountId]);
   const shownMailboxes = useMemo(() => withLocalFolders(mailboxes, localFolders), [mailboxes, localFolders]);
-  // An import in progress may be filling one of them (see FolderContextMenu).
-  const importRunning = useAccountStore(s => !!s.exportProgress?.active && s.exportProgress.mode === 'import');
   const activeMailbox = useAccountStore(s => s.activeMailbox);
   // STATUS counts for the folders that are not open. Keyed by account, and
   // `mailboxes` is the ACTIVE account's list, so that is the key to read.
@@ -383,18 +379,21 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const pinnedFolders = useSettingsStore(s => s.pinnedFolders);
   const toggleAccountFolded = useSettingsStore(s => s.toggleAccountFolded);
   const setAllFolded = useSettingsStore(s => s.setAllFolded);
-  const togglePinnedFolder = useSettingsStore(s => s.togglePinnedFolder);
   const folderActivity = useAccountStore(s => s.folderActivity);
   const tagCloud = useSettingsStore(s => s.sidebarStyle) === 'tagcloud';
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
-  // Smart folder mode asks the daemon for each folder's newest message date: when the mode is
-  // chosen, and again whenever the folder list changes. Fire and forget; a missing answer hides nothing.
+  // Smart folder mode asks the daemon for each folder's newest message date when the mode is chosen
+  // or another account comes on screen. A new folder list is asked about where it is fetched
+  // (activateAccount, refreshAccounts), not on every store write of the list; the workflow also drops
+  // a repeat of the same question. Fire and forget; a missing answer hides nothing.
   useEffect(() => {
-    if (folderSetting !== 'smart' || !activeAccountId || !mailboxes?.length) return;
+    const current = useMailStore.getState().mailboxes;
+    if (folderSetting !== 'smart' || !activeAccountId || !current?.length) return;
     import('../services/workflows/folderActivity')
-      .then(m => m.refreshFolderActivity(activeAccountId, mailboxes))
+      .then(m => m.refreshFolderActivity(activeAccountId, current))
       .catch(() => {});
-  }, [folderSetting, activeAccountId, mailboxes]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderSetting, activeAccountId]);
   // Account tree: the folders of accounts that are not on screen come from the saved lists (read-only,
   // no server call). Asked for when a tree opens, and again for the account just left, whose list may
   // have changed while it was on screen.
@@ -590,10 +589,13 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     const load = (id, opts) => import('../services/workflows/accountMailboxes')
       .then(m => m.loadAccountMailboxes(id, opts)).catch(() => {});
     if (previous && previous !== activeAccountId) load(previous, { force: true });
+    // Folded accounts are read too when they have pins, which a fold keeps drawing. `undefined` is
+    // "never read"; `null` is "nothing saved yet", which the workflow asks again on its own timer.
     for (const account of orderedAccounts) {
-      if (account.id !== activeAccountId && !foldedAccounts?.[account.id] && !accountMailboxes?.[account.id]) load(account.id);
+      const wanted = !foldedAccounts?.[account.id] || pinnedFolders?.[account.id]?.length > 0;
+      if (account.id !== activeAccountId && wanted && accountMailboxes?.[account.id] === undefined) load(account.id);
     }
-  }, [sidebarFolders, orderedAccounts, activeAccountId, foldedAccounts, accountMailboxes]);
+  }, [sidebarFolders, orderedAccounts, activeAccountId, foldedAccounts, pinnedFolders, accountMailboxes]);
   const groupNav = useAccountGroupNav(sections, accounts, mailHidden, onOpenMail);
   const collapsed = sidebarCollapsed;
   const showUnifiedInbox = orderedAccounts.length >= 2 && !hidden.allInboxes;
@@ -637,114 +639,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const selectFolder = (path) => openMailFolder(activeAccountId, path);
 
   // ── Folder operations ──
-  // `folderMenu` = { node, x, y }; `nameDialog` = { mode, node }; `confirmDelete`
-  // = the node whose permanent delete still needs a yes; `moveDialog` = the
-  // node Move folder… was picked on, of the account on screen.
-  const [folderMenu, setFolderMenu] = useState(null);
-  const setFolderIconColor = useSettingsStore(s => s.setFolderIconColor);
-  const [nameDialog, setNameDialog] = useState(null);
-  const [confirmDelete, setConfirmDelete] = useState(null);
-  const [moveDialog, setMoveDialog] = useState(null);
-
-  /** Every folder op reports through the app's one error toast. */
-  const runFolderOp = async (op, notice) => {
-    try {
-      await op();
-      if (notice) useMailStore.setState({ error: notice, errorType: 'success', errorTypeFor: notice });
-    } catch (e) {
-      useMailStore.setState({ error: e?.message || String(e) });
-    }
-  };
-
-  const submitFolderName = (name) => {
-    const dialog = nameDialog;
-    setNameDialog(null);
-    if (!dialog) return;
-    runFolderOp(() => (dialog.mode === 'rename'
-      ? useMailStore.getState().renameFolder(dialog.node.path, name)
-      : useMailStore.getState().createFolder(dialog.node?.path || null, name)));
-  };
-
-  const deleteFolder = (node, { permanent } = {}) => {
-    // A move into Trash is reversible from Trash; a real DELETE is not, so only
-    // that one stops for a confirmation.
-    if (permanent) { setConfirmDelete(node); return; }
-    runFolderOp(
-      () => useMailStore.getState().deleteFolder(node.path),
-      t('sidebar.folderMovedToTrash', { name: mailboxLabel(node.name) }),
-    );
-  };
-
-  // The account the open folder menu belongs to: the one on screen, or (account tree) another one.
-  const folderMenuAccount = folderMenu?.accountId || activeAccountId;
-  const folderOpsUi = (
-    <>
-      <FolderContextMenu
-        menu={folderMenu}
-        mailboxes={mailboxes}
-        onClose={() => setFolderMenu(null)}
-        onNewSubfolder={(node) => setNameDialog({ mode: 'create', node })}
-        onRename={(node) => setNameDialog({ mode: 'rename', node })}
-        onMove={(node) => setMoveDialog(node)}
-        onDelete={deleteFolder}
-        onSetColor={(node, color) => setFolderIconColor(folderMenuAccount, node.path, color)}
-        onTogglePin={node => togglePinnedFolder(folderMenuAccount, node.path)}
-        pinned={!!folderMenu && (pinnedFolders?.[folderMenuAccount] || []).includes(folderMenu.node.path)}
-        foreign={folderMenuAccount !== activeAccountId}
-        importRunning={importRunning}
-      />
-      <FolderNameDialog
-        open={!!nameDialog}
-        title={t(nameDialog?.mode === 'rename' ? 'sidebar.folderRenameTitle' : 'sidebar.folderCreateTitle')}
-        initial={nameDialog?.mode === 'rename' ? mailboxLabel(nameDialog.node.name) : ''}
-        confirmLabel={t(nameDialog?.mode === 'rename' ? 'common.rename' : 'common.create')}
-        onSubmit={submitFolderName}
-        onClose={() => setNameDialog(null)}
-      />
-      {moveDialog && (
-        <MoveFolderDialog
-          node={moveDialog}
-          accountId={activeAccountId}
-          mailboxes={mailboxes}
-          onClose={() => setMoveDialog(null)}
-          onUpgrade={() => onOpenSettings?.('billing')}
-        />
-      )}
-      <Dialog
-        open={!!confirmDelete}
-        onClose={() => setConfirmDelete(null)}
-        role="alertdialog"
-        size="sm"
-        title={t(confirmDelete?.local ? 'sidebar.deleteLocalFolderTitle' : 'sidebar.deleteFolderForever')}
-        description={confirmDelete
-          ? t(confirmDelete.local ? 'sidebar.deleteLocalFolderConfirm' : 'sidebar.deleteFolderConfirm', { name: mailboxLabel(confirmDelete.name) })
-          : null}
-        footer={
-          <>
-            <Button variant="secondary" fullWidth onClick={() => setConfirmDelete(null)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant="danger"
-              fullWidth
-              data-testid="confirm-delete-folder"
-              onClick={() => {
-                const node = confirmDelete;
-                setConfirmDelete(null);
-                runFolderOp(() => (node.local
-                  ? useMailStore.getState().deleteLocalFolder(node.path)
-                  : useMailStore.getState().deleteFolder(node.path)));
-              }}
-            >
-              {t('common.delete')}
-            </Button>
-          </>
-        }
-      />
-    </>
-  );
-
-  const onFolderContextMenu = (node, at, accountId = activeAccountId) => setFolderMenu({ node, ...at, accountId });
+  // The menu and dialogs are FolderOps (sidebar/FolderOps.jsx), opened through folderOpsStore so the
+  // Tabs folder mode's chips open the same ones.
+  const onFolderContextMenu = (node, at, accountId = activeAccountId) => useFolderOpsStore.getState().openFolderMenu({ node, ...at, accountId });
+  const folderOpsUi = <FolderOps onOpenSettings={onOpenSettings} />;
 
   // Shared hover bubble (rendered in both collapsed and expanded views)
   const hoverBubble = hoverAccountId && hoverPos && (
@@ -1067,7 +965,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   // An open view closes the folders under the selected row; picking an inbox
   // again reopens them, in the mail source (All mail / Server / Vault) kept in the store.
   const nestedFolders = nested && !activeViewId;
-  const openNewFolder = () => setNameDialog({ mode: 'create', node: null });
+  const openNewFolder = () => useFolderOpsStore.getState().openNewFolder(null);
   // The group that holds the selector under its header: a group inbox that is
   // open, or the active account's group while it is collapsed (its rows, and
   // the selector under them, are not drawn then).
@@ -1133,23 +1031,31 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     </div>
   );
   // Account tree: one account's folders inline under its row. The account on screen draws its live list,
-  // the others the saved one (a "Loading folders" row until it arrives); the open folder is marked only
-  // under its own account, and everything here is a store write or an open of that account's folder.
-  const accountTreeOpen = id => sidebarFolders === 'tree' && !foldedAccounts?.[id];
-  const renderAccountTree = account => {
+  // the others the saved one ("Loading folders" until it arrives, "No folders yet" with a way to its
+  // Inbox when nothing is saved); the open folder is marked only under its own account, and everything
+  // here is a store write or an open of that account's folder. A folded account (or every account of a
+  // collapsed group) still draws its pinned folders and the open one, and nothing at all without them.
+  const renderAccountTree = (account, { folded = !!foldedAccounts?.[account.id] } = {}) => {
     const id = account.id;
     const live = id === activeAccountId;
     const saved = accountMailboxes?.[id];
-    const list = live ? shownMailboxes : saved && withLocalFolders(saved, localFoldersByAccount?.[id]);
+    const list = live ? shownMailboxes : saved ? withLocalFolders(saved, localFoldersByAccount?.[id]) : null;
     const here = live && !unifiedInbox && !activeViewId && !mailHidden;
+    if (folded && (!list?.length || (!pinnedFolders?.[id]?.length && !(here && activeMailbox)))) return null;
     return <div key={`tree-${id}`} className="sidebar-account-tree" data-testid="account-tree-folders" data-account={id}>
-      <AccountFolders accountId={id} mailboxes={list} loading={!list} tagCloud={tagCloud}
+      <AccountFolders accountId={id} mailboxes={list} loading={!list} tagCloud={tagCloud} folded={folded}
+        onOpenInbox={!live && saved === null ? () => openMailFolder(id, 'INBOX') : null}
         activeMailbox={here ? activeMailbox : null} expanded={expandedOf(id)} onToggle={path => toggleFolderOf(id, path)}
         onSelect={path => openMailFolder(id, path)} counts={folderStatus?.[id]} pinned={pinnedFolders?.[id]}
         onContextMenu={(node, at) => onFolderContextMenu(node, at, id)}
         flash={live ? unreadFlash : undefined} onFlashEnd={live ? clearUnreadFlash : undefined} />
     </div>;
   };
+  // A collapsed group draws no account rows; in the account tree its accounts' pinned and open folders
+  // stay under its header, as the nested folders stay there for the account on screen.
+  const isCollapsedGroup = name => !!(groupNav.collapsed && Object.hasOwn(groupNav.collapsed, name) && groupNav.collapsed[name]);
+  const renderCollapsedGroupTree = name => isCollapsedGroup(name)
+    && sections.find(section => section.name === name)?.accounts.map(account => renderAccountTree(account, { folded: true }));
   // Keyed by account: switching accounts must swap the notice, not collapse it.
   // Without the key React keeps the same AnimatePresence and the outgoing
   // account's card plays its exit animation while already showing the INCOMING
@@ -1308,15 +1214,16 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             <div className="sidebar-account-list" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
               {sidebarFolders === 'tree' && showUnifiedInbox && !foldedAccounts?.__unified && <div className="sidebar-account-tree" data-testid="account-tree-folders" data-account="__unified">
-                <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} />
+                <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} active={unifiedInbox && !unifiedGroup} />
               </div>}
               {nestedFolders && showUnifiedInbox && unifiedInbox && !unifiedGroup && renderFolderSelector()}
               <AccountSections sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup}
-                renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox) : undefined}
+                renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox)
+                  : sidebarFolders === 'tree' ? renderCollapsedGroupTree : undefined}
                 renderAccount={account => <React.Fragment key={account.id}>
                 {renderAccount(account)}
                 {account.id === activeAccountId && renderAccountNotice(account)}
-                {accountTreeOpen(account.id) && renderAccountTree(account)}
+                {sidebarFolders === 'tree' && renderAccountTree(account)}
                 {nestedFolders && !unifiedInbox && account.id === activeAccountId && renderFolderSelector()}
               </React.Fragment>} />
               {orderedAccounts.length === 0 && <Button variant="ghost" fullWidth className="justify-start" size="sm" onClick={onAddAccount} data-testid="add-account-btn"><Plus size={16} />{t('sidebar.addAccount')}</Button>}

@@ -19,6 +19,7 @@ const KEYS = [
   'workspace.sidebarFoldersTree', 'workspace.sidebarFoldersTreeHint',
   'workspace.sidebarStructure', 'workspace.sidebarLook',
   'settings.appearance.section.window', 'settings.appearance.section.sidebar', 'settings.appearance.section.messageList',
+  'sidebar.noFoldersYet',
 ];
 const catalogs = { en, es, fr, it: itIT, de, 'pt-BR': ptBR, ja, ko, 'zh-Hans': zhHans };
 

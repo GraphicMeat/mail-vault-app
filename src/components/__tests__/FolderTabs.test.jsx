@@ -3,6 +3,8 @@ import React from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FolderTabs } from '../FolderTabs';
+import { FolderOps } from '../sidebar/FolderOps';
+import { useFolderOpsStore } from '../../stores/folderOpsStore';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useSearchStore } from '../../stores/searchStore';
@@ -34,6 +36,7 @@ beforeEach(() => {
     hiddenAccounts: {}, unreadPerAccount: {}, accountGroups: {}, folderIconStyle: 'colored',
   });
   useSearchStore.setState({ searchActive: false });
+  useFolderOpsStore.setState({ menu: null, nameDialog: null, moveDialog: null, confirmDelete: null });
   useViewStore.setState({ activeViewId: null });
   useMailStore.setState({
     accounts, activeAccountId: 'studio', activeMailbox: 'Invoices', mailboxes, localFolders: {}, unifiedInbox: false,
@@ -47,7 +50,7 @@ afterEach(() => cleanup());
 describe('FolderTabs', () => {
   it('renders inbox, pins, system folders with counts', () => {
     render(<FolderTabs />);
-    expect(chipNames()).toEqual(['INBOX 9', 'Clients 3', 'Sent', 'Drafts', 'Archive', 'Invoices']);
+    expect(chipNames()).toEqual([`${t('sidebar.inbox')} 9`, 'Clients 3', 'Sent', 'Drafts', 'Archive', 'Invoices']);
     expect(within(chips()[1]).getByTestId('folder-pin')).toBeTruthy();
   });
 
@@ -91,11 +94,11 @@ describe('FolderTabs', () => {
   });
 
   it('pins and unpins from a chip menu, and the row follows the pins', () => {
-    render(<FolderTabs />);
+    render(<><FolderTabs /><FolderOps /></>);
     fireEvent.contextMenu(chips()[2], { clientX: 5, clientY: 5 });
     fireEvent.click(within(screen.getByTestId('folder-context-menu')).getByRole('menuitem', { name: t('sidebar.pinFolder') }));
     expect(useSettingsStore.getState().pinnedFolders).toEqual({ studio: ['Clients', 'Sent'] });
-    expect(chipNames().slice(0, 3)).toEqual(['INBOX 9', 'Clients 3', 'Sent']);
+    expect(chipNames().slice(0, 3)).toEqual([`${t('sidebar.inbox')} 9`, 'Clients 3', 'Sent']);
     expect(within(chips()[2]).getByTestId('folder-pin')).toBeTruthy();
   });
 
@@ -134,5 +137,38 @@ describe('FolderTabs', () => {
     fireEvent.click(chips()[1]);
     expect(useMailStore.getState().switchUnifiedFolder).toHaveBeenCalledWith(t('list.sent'));
     expect(openFolder).not.toHaveBeenCalled();
+  });
+
+  it('a chip opens the full folder menu of the account on screen', () => {
+    render(<><FolderTabs /><FolderOps /></>);
+    fireEvent.contextMenu(chips()[1], { clientX: 5, clientY: 5 });
+    const menu = screen.getByTestId('folder-context-menu');
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.unpinFolder') })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.newSubfolder') })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.renameFolder') })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.deleteFolder') })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: t('sidebar.renameFolder') }));
+    expect(useFolderOpsStore.getState().nameDialog).toEqual({ mode: 'rename', node: expect.objectContaining({ path: 'Clients' }) });
+    expect(screen.getByRole('dialog', { name: t('sidebar.folderRenameTitle') })).toBeTruthy();
+  });
+
+  it('a folder in the all folders panel opens the full folder menu', () => {
+    render(<><FolderTabs /><FolderOps /></>);
+    fireEvent.click(overflow());
+    const row = screen.getByRole('dialog', { name: t('sidebar.allFolders') }).querySelector('[data-testid="folder-row"][data-path="Invoices"]');
+    fireEvent.contextMenu(row, { clientX: 5, clientY: 5 });
+    expect(useFolderOpsStore.getState().menu).toEqual(expect.objectContaining({ node: expect.objectContaining({ path: 'Invoices' }), accountId: 'studio' }));
+    const menu = screen.getByTestId('folder-context-menu');
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.renameFolder') })).toBeTruthy();
+  });
+
+  it('the all folders panel has a New folder button', async () => {
+    render(<><FolderTabs /><FolderOps /></>);
+    fireEvent.click(overflow());
+    const panel = screen.getByRole('dialog', { name: t('sidebar.allFolders') });
+    fireEvent.click(within(panel).getByRole('button', { name: t('sidebar.newFolder') }));
+    expect(useFolderOpsStore.getState().nameDialog).toEqual({ mode: 'create', node: null });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: t('sidebar.allFolders') })).toBeNull());
+    expect(screen.getByRole('dialog', { name: t('sidebar.folderCreateTitle') })).toBeTruthy();
   });
 });

@@ -3,6 +3,10 @@ import React from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Sidebar } from '../Sidebar';
+import { FolderTabs } from '../FolderTabs';
+import { useFolderOpsStore } from '../../stores/folderOpsStore';
+import { refreshFolderActivity } from '../../services/workflows/folderActivity';
+import { _resetAccountMailboxes } from '../../services/workflows/accountMailboxes';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useViewStore } from '../../stores/viewStore';
@@ -51,8 +55,10 @@ beforeEach(() => {
     mailboxes, localFolders: {}, emails: [], localEmails: [], connectionStatus: 'connected', connectionError: null,
     connectionErrorType: null, suspectEmptyServerData: null, loading: false, loadingMore: false, totalEmails: 0,
     viewMode: 'all', folderStatus: { studio: { Clients: { unseen: 2 } } }, folderActivity: {}, accountMailboxes: {},
-    activateAccount: vi.fn(), setUnifiedInbox: vi.fn(),
+    activateAccount: vi.fn(), setUnifiedInbox: vi.fn(() => Promise.resolve()), switchUnifiedFolder: vi.fn(),
   });
+  useFolderOpsStore.setState({ menu: null, nameDialog: null, moveDialog: null, confirmDelete: null });
+  _resetAccountMailboxes();
 });
 afterEach(() => { cleanup(); useViewStore.setState({ activeViewId: null }); });
 
@@ -205,6 +211,27 @@ describe('Sidebar pinned and smart modes', () => {
     expect(screen.queryByRole('button', { name: /Quiet folders/ })).toBeNull();
   });
 
+  it('smart mode asks for folder activity once, not again when the same list is stored anew', async () => {
+    useSettingsStore.setState({ sidebarFolders: 'smart' });
+    render(<Sidebar />);
+    await waitFor(() => expect(refreshFolderActivity).toHaveBeenCalledTimes(1));
+    useMailStore.setState({ mailboxes: names.map(path => ({ name: path, path, delimiter: '/' })) });
+    useMailStore.setState({ mailboxes: names.map(path => ({ name: path, path, delimiter: '/' })) });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(refreshFolderActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('tabs mode: a chip offers the full folder menu, rename included', () => {
+    useSettingsStore.setState({ sidebarFolders: 'tabs', pinnedFolders: { studio: ['Clients'] } });
+    render(<><Sidebar /><FolderTabs /></>);
+    const nav = screen.getByRole('navigation', { name: t('sidebar.folderTabs') });
+    const chip = within(nav).getAllByRole('button').find(button => button.textContent.startsWith('Clients'));
+    fireEvent.contextMenu(chip, { clientX: 5, clientY: 5 });
+    const menu = screen.getByTestId('folder-context-menu');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: t('sidebar.renameFolder') }));
+    expect(screen.getByRole('dialog', { name: t('sidebar.folderRenameTitle') })).toBeTruthy();
+  });
+
   it('keeps the placement of shared for pinned and smart, and draws no folder block for tabs', () => {
     useSettingsStore.setState({ sidebarFolders: 'pinned' });
     const first = render(<Sidebar />);
@@ -324,5 +351,87 @@ describe('Sidebar account tree', () => {
     const group = screen.getByRole('group', { name: 'Work' });
     await waitFor(() => expect(within(group).getByText('Receipts')).toBeTruthy());
     expect(within(group).getByText('Clients')).toBeTruthy();
+  });
+
+  const unifiedBlock = () => block('__unified');
+  const unifiedRow = name => within(unifiedBlock()).getByText(name).closest('[role="button"]');
+
+  it('All Inboxes list highlights nothing while an account is on screen, and a click opens All Inboxes first', async () => {
+    const order = [];
+    useMailStore.setState({
+      setUnifiedInbox: vi.fn(async () => { order.push('unified'); }),
+      switchUnifiedFolder: vi.fn(async folder => { order.push(folder); }),
+    });
+    render(<Sidebar />);
+    expect(unifiedBlock().querySelector('[aria-current="true"]')).toBeNull();
+    fireEvent.click(unifiedRow(t('list.sent')));
+    await waitFor(() => expect(order).toEqual(['unified', t('list.sent')]));
+    expect(useMailStore.getState().setUnifiedInbox).toHaveBeenCalledWith(true);
+  });
+
+  it('All Inboxes list: Inbox while an account is on screen opens All Inboxes only', async () => {
+    render(<Sidebar />);
+    fireEvent.click(unifiedRow(t('sidebar.inbox')));
+    await waitFor(() => expect(useMailStore.getState().setUnifiedInbox).toHaveBeenCalledWith(true));
+    expect(useMailStore.getState().switchUnifiedFolder).not.toHaveBeenCalled();
+  });
+
+  it('All Inboxes list highlights nothing while a group inbox is open', () => {
+    useSettingsStore.setState({ accountGroups: { studio: 'Work', personal: 'Work' } });
+    useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' });
+    render(<Sidebar />);
+    expect(unifiedBlock().querySelector('[aria-current="true"]')).toBeNull();
+  });
+
+  it('All Inboxes list switches folders directly while All Inboxes is open', async () => {
+    useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
+    render(<Sidebar />);
+    expect(unifiedRow(t('sidebar.inbox')).getAttribute('aria-current')).toBe('true');
+    fireEvent.click(unifiedRow(t('list.sent')));
+    await waitFor(() => expect(useMailStore.getState().switchUnifiedFolder).toHaveBeenCalledWith(t('list.sent')));
+    expect(useMailStore.getState().setUnifiedInbox).not.toHaveBeenCalled();
+  });
+
+  it('an account with no saved folder list says so, and the button opens its Inbox', async () => {
+    saved.lists = {};
+    render(<Sidebar />);
+    const button = await waitFor(() => within(block('personal')).getByRole('button', { name: t('sidebar.noFoldersYet') }));
+    expect(within(block('personal')).queryByText(t('sidebar.loadingFolders'))).toBeNull();
+    expect(useMailStore.getState().accountMailboxes).toHaveProperty('personal', null);
+    fireEvent.click(button);
+    expect(openFolder).toHaveBeenCalledWith('personal', 'INBOX');
+  });
+
+  it('a folded account on screen still draws its pinned folders and the open folder', () => {
+    useSettingsStore.setState({ foldedAccounts: { studio: true }, pinnedFolders: { studio: ['Clients'] } });
+    useMailStore.setState({ activeMailbox: 'Invoices' });
+    render(<Sidebar />);
+    expect(rowIn('studio', 'Clients')).toBeTruthy();
+    expect(rowIn('studio', 'Invoices').getAttribute('aria-current')).toBe('true');
+    expect(rowIn('studio', 'Sent')).toBeFalsy();
+    expect(rowIn('studio', 'INBOX')).toBeFalsy();
+  });
+
+  it('a folded account that is not on screen draws its pinned folders', async () => {
+    useSettingsStore.setState({ foldedAccounts: { personal: true }, pinnedFolders: { personal: ['Receipts'] } });
+    render(<Sidebar />);
+    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
+    expect(rowIn('personal', 'Travel')).toBeFalsy();
+    expect(rowIn('personal', 'INBOX')).toBeFalsy();
+  });
+
+  it('a collapsed group still draws the pinned folders and the open folder of its accounts', async () => {
+    useSettingsStore.setState({
+      accountGroups: { studio: 'Work', personal: 'Work' }, collapsedAccountGroups: { Work: true },
+      pinnedFolders: { studio: ['Clients'], personal: ['Receipts'] },
+    });
+    useMailStore.setState({ activeMailbox: 'Invoices' });
+    render(<Sidebar />);
+    const group = screen.getByRole('group', { name: 'Work' });
+    await waitFor(() => expect(group.querySelector('[data-testid="folder-row"][data-path="Receipts"]')).toBeTruthy());
+    expect(group.querySelector('[data-testid="folder-row"][data-path="Clients"]')).toBeTruthy();
+    expect(group.querySelector('[data-testid="folder-row"][data-path="Invoices"]').getAttribute('aria-current')).toBe('true');
+    expect(group.querySelector('[data-testid="folder-row"][data-path="Sent"]')).toBeNull();
+    expect(group.querySelector('[data-testid="folder-row"][data-path="Travel"]')).toBeNull();
   });
 });

@@ -8,8 +8,8 @@ import { useViewStore } from '../stores/viewStore';
 import { useT } from '../i18n/index.js';
 import { Popover } from './ui/Popover';
 import { FolderTree } from './FolderTree';
-import { FolderContextMenu } from './FolderContextMenu';
-import { MailSourceFilter } from './sidebar/FolderSelector';
+import { MailSourceFilter, NewFolderButton } from './sidebar/FolderSelector';
+import { useFolderOpsStore } from '../stores/folderOpsStore';
 import { UNIFIED_FOLDERS, useUnifiedInboxUnread } from './sidebar/UnifiedFolderList';
 import { mailboxAncestors, buildMailboxTree, withLocalFolders } from '../services/workflows/mailboxTree';
 import { openFolder } from '../services/workflows/loadSubtree';
@@ -24,7 +24,9 @@ const PANEL_WIDTH = 300;
  * The Tabs folder mode: the folders as a chip row above the message list (Inbox, the pinned folders,
  * the system folders that exist, and the folder being read), with a `⋯` button that opens every folder
  * in a panel. Draws only in that mode and only over the plain mail list, not over search results or
- * an open view. Every click is a store write or the same folder open the sidebar makes.
+ * an open view; EmailList mounts it between its header and its toolbar in every mode. Every click is
+ * a store write or the same folder open the sidebar makes, and a right click opens the sidebar's own
+ * folder menu (sidebar/FolderOps.jsx): the chips are the account on screen's folders.
  */
 export function FolderTabs(props) {
   const tabs = useSettingsStore(s => normalizeSidebarParts(s.sidebarAccounts, s.sidebarFolders).sidebarFolders === 'tabs');
@@ -45,6 +47,9 @@ function Chip({ label, active, count, pinned, onClick, onContextMenu }) {
   );
 }
 
+/** A chip's name: Inbox in the reader's language, as the list header names it; any other folder as its tree row does. */
+const chipLabel = (box, inboxName) => (String(box.path).toUpperCase() === 'INBOX' ? inboxName : mailboxLabel(box.name));
+
 function FolderTabsRow({ onOpenMail }) {
   const t = useT();
   const accountId = useAccountStore(s => s.activeAccountId);
@@ -59,7 +64,6 @@ function FolderTabsRow({ onOpenMail }) {
   const stored = useSettingsStore(s => s.expandedFolders?.[accountId]);
   const inboxUnread = useUnifiedInboxUnread();
   const [panel, setPanel] = useState(null);
-  const [menu, setMenu] = useState(null);
   const moreRef = useRef(null);
 
   const all = useMemo(() => withLocalFolders(server, localFolders) || [], [server, localFolders]);
@@ -88,10 +92,12 @@ function FolderTabsRow({ onOpenMail }) {
   };
   const closePanel = () => setPanel(null);
   const unseen = path => counts?.[path]?.unseen || 0;
-  const chipMenu = box => (box.local ? undefined : event => {
+  const openMenu = (node, at) => useFolderOpsStore.getState().openFolderMenu({ node, ...at, accountId });
+  const chipMenu = box => event => {
     event.preventDefault();
-    setMenu({ node: box, x: event.clientX, y: event.clientY });
-  });
+    openMenu(box, { x: event.clientX, y: event.clientY });
+  };
+  const newFolder = () => { closePanel(); useFolderOpsStore.getState().openNewFolder(null); };
 
   return (
     <nav className="folder-tabs" aria-label={t('sidebar.folderTabs')} data-testid="folder-tabs">
@@ -102,7 +108,7 @@ function FolderTabsRow({ onOpenMail }) {
               onClick={() => { onOpenMail?.(); switchUnifiedFolder(folder.id); }} />
           ))
           : chips.map(box => (
-            <Chip key={box.path} label={mailboxLabel(box.name)} active={!box.noselect && activeMailbox === box.path}
+            <Chip key={box.path} label={chipLabel(box, t('sidebar.inbox'))} active={!box.noselect && activeMailbox === box.path}
               count={unseen(box.path)} pinned={pinnedSet.has(box.path)} onClick={() => select(box.path)} onContextMenu={chipMenu(box)} />
           ))}
       </div>
@@ -116,6 +122,7 @@ function FolderTabsRow({ onOpenMail }) {
         className="folder-tabs-panel" style={panel ? { top: panel.top, left: panel.left, width: PANEL_WIDTH } : undefined}>
         <div className="folder-tabs-panel-head">
           <MailSourceFilter onOpenMail={onOpenMail} />
+          <NewFolderButton onClick={newFolder} />
           <button type="button" className="folder-tabs-close" aria-label={t('sidebar.closeFolderList')} title={t('sidebar.closeFolderList')} onClick={closePanel}>
             <X size={15} aria-hidden="true" />
           </button>
@@ -123,12 +130,9 @@ function FolderTabsRow({ onOpenMail }) {
         <div className="folder-tabs-tree">
           <FolderTree accountId={accountId} mailboxes={all} activeMailbox={activeMailbox} expanded={expanded} onToggle={toggle}
             onSelect={path => { closePanel(); select(path); }} counts={counts} pinned={pinnedSet.size ? pinnedSet : null}
-            onContextMenu={(node, at) => { if (!node.local) setMenu({ node, ...at }); }} />
+            onContextMenu={openMenu} />
         </div>
       </Popover>
-      <FolderContextMenu menu={menu} mailboxes={server} onClose={() => setMenu(null)} foreign
-        pinned={!!menu && pinnedSet.has(menu.node.path)} onTogglePin={node => useSettingsStore.getState().togglePinnedFolder(accountId, node.path)}
-        onSetColor={(node, color) => useSettingsStore.getState().setFolderIconColor(accountId, node.path, color)} />
     </nav>
   );
 }
