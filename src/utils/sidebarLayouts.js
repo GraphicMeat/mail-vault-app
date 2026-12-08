@@ -3,7 +3,7 @@
 // accounts in one scroll, in their own scrolling section, or under the account itself). Pure, so
 // the settings views shared with the phone can import it without a store.
 export const SIDEBAR_ACCOUNTS = ['list', 'switcher'];
-export const SIDEBAR_FOLDERS = ['shared', 'separate', 'nested'];
+export const SIDEBAR_FOLDERS = ['shared', 'separate', 'nested', 'pinned', 'smart', 'tabs'];
 
 // The single layout choice these replaced, read as the pair that draws the same sidebar.
 const LEGACY = {

@@ -15,7 +15,8 @@ import {
 import { applyQuickActionPreset } from '../utils/quickActionPresets';
 import { clampComposeSize } from '../utils/composeSize';
 import { ownAddresses } from '../utils/ownAddresses';
-import { resolveGroupName, normalizeGroupColors, normalizeGroupStyle, isGroupColor } from '../services/accountGroups';
+import { resolveGroupName, normalizeGroupName, normalizeGroupColors, normalizeGroupStyle, normalizeGroupIcon, normalizeGroupIcons, normalizeGroupList, allGroups, isGroupColor } from '../services/accountGroups';
+import { normalizeFoldedAccounts, normalizePinnedFolders } from '../utils/folderModes';
 import { groupColorKey } from '../utils/accountAvatar';
 import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
@@ -185,6 +186,10 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   ...(persisted || {}),
   collapsedAccountGroups: normalizeCollapsedGroups(persisted?.collapsedAccountGroups),
   accountGroupColors: normalizeGroupColors(persisted?.accountGroupColors),
+  accountGroupIcons: normalizeGroupIcons(persisted?.accountGroupIcons),
+  accountGroupList: normalizeGroupList(persisted?.accountGroupList),
+  foldedAccounts: normalizeFoldedAccounts(persisted?.foldedAccounts),
+  pinnedFolders: normalizePinnedFolders(persisted?.pinnedFolders),
   sidebarGroupStyle: normalizeGroupStyle(persisted?.sidebarGroupStyle ?? current.sidebarGroupStyle),
   appIcon: normalizeAppIcon(persisted?.appIcon),
   notificationSettings: {
@@ -495,6 +500,10 @@ export const useSettingsStore = create(
       accountGroups: {},
       collapsedAccountGroups: {},
       accountGroupColors: {}, // { [lowercased group name]: '#rrggbb' } — sidebar group colour
+      accountGroupIcons: {}, // { [lowercased group name]: one emoji } — shown in the group's sidebar badge
+      accountGroupList: [], // registered group names, so a group with no member yet (or any more) stays
+      foldedAccounts: {}, // { [accountId | '__unified']: true } — folder block folded in the sidebar
+      pinnedFolders: {}, // { [accountId]: string[] } — server paths kept visible when folded or filtered
       sidebarGroupStyle: 'tinted', // 'tinted' | 'bubble' | 'trailing' — sidebar group row look
       accountColors: {}, // { [accountId]: string (hex color) } — user overrides for avatar color
       
@@ -649,7 +658,7 @@ export const useSettingsStore = create(
       sidebarAccountsRatio: 0.4, // Maximum account share of the navigation area (0.1 - 0.85)
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
       sidebarAccounts: 'list', // 'list' | 'switcher' — every account, or one picked from a menu
-      sidebarFolders: 'shared', // 'shared' | 'separate' | 'nested' — below the accounts, own scroll, under the account
+      sidebarFolders: 'shared', // 'shared' | 'separate' | 'nested' | 'pinned' | 'smart' | 'tabs' — below the accounts, own scroll, under the account
       sidebarDensity: 'comfortable', // 'comfortable' | 'compact' — independent of layout and folder style
       // Customize Sidebar (utils/sidebarCustomize.js): shortcuts hidden, above or below the
       // accounts, and the bottom bar. Defaults: the sidebar as it was.
@@ -1176,10 +1185,100 @@ export const useSettingsStore = create(
       setAccountGroup: (accountId, rawName, liveAccountIds) => set(state => {
         const accountGroups = Object.fromEntries(Object.entries(state.accountGroups)
           .filter(([id]) => !liveAccountIds || liveAccountIds.includes(id)));
-        const name = resolveGroupName(rawName, Object.values(accountGroups).filter(Boolean));
+        const name = resolveGroupName(rawName, [...Object.values(accountGroups).filter(Boolean), ...(state.accountGroupList || [])]);
         if (name) accountGroups[accountId] = name;
         else delete accountGroups[accountId];
-        return { accountGroups };
+        if (!name || (state.accountGroupList || []).some(known => known.toLocaleLowerCase() === name.toLocaleLowerCase())) return { accountGroups };
+        return { accountGroups, accountGroupList: normalizeGroupList([...(state.accountGroupList || []), name]) };
+      }),
+      createAccountGroup: (rawName) => {
+        const name = normalizeGroupName(rawName);
+        const state = get();
+        if (!name || allGroups(state.accountGroups, state.accountGroupList).some(group => group.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return false;
+        if ((state.accountGroupList || []).length >= 100) return false;
+        set({ accountGroupList: [...(state.accountGroupList || []), name] });
+        return true;
+      },
+      deleteAccountGroup: (rawName) => set(state => {
+        const key = groupColorKey(normalizeGroupName(rawName));
+        if (!key) return {};
+        const isIt = value => typeof value === 'string' && value.toLocaleLowerCase() === key;
+        const withoutKey = map => Object.fromEntries(Object.entries(map || {}).filter(([name]) => name.toLocaleLowerCase() !== key));
+        return {
+          accountGroups: Object.fromEntries(Object.entries(state.accountGroups).filter(([, value]) => !isIt(value))),
+          accountGroupList: (state.accountGroupList || []).filter(name => !isIt(name)),
+          accountGroupColors: withoutKey(state.accountGroupColors),
+          accountGroupIcons: withoutKey(state.accountGroupIcons),
+          collapsedAccountGroups: withoutKey(state.collapsedAccountGroups),
+        };
+      }),
+      // One `set`, so a reader never sees a half-renamed group.
+      renameAccountGroup: (rawOld, rawNew) => {
+        const state = get();
+        const oldName = normalizeGroupName(rawOld);
+        const newName = normalizeGroupName(rawNew);
+        if (!oldName || !newName) return 'invalid';
+        const oldKey = oldName.toLocaleLowerCase();
+        const newKey = newName.toLocaleLowerCase();
+        const groups = allGroups(state.accountGroups, state.accountGroupList);
+        if (!groups.some(group => group.name.toLocaleLowerCase() === oldKey)) return 'invalid';
+        if (newKey !== oldKey && groups.some(group => group.name.toLocaleLowerCase() === newKey)) return 'exists';
+        const moveKey = (map, to) => {
+          const out = {};
+          for (const [name, value] of Object.entries(map || {})) out[name.toLocaleLowerCase() === oldKey ? to : name] = value;
+          return out;
+        };
+        const list = (state.accountGroupList || []).map(name => name.toLocaleLowerCase() === oldKey ? newName : name);
+        set({
+          accountGroups: Object.fromEntries(Object.entries(state.accountGroups)
+            .map(([id, value]) => [id, typeof value === 'string' && value.toLocaleLowerCase() === oldKey ? newName : value])),
+          accountGroupList: list.some(name => name === newName) ? list : normalizeGroupList([...list, newName]),
+          accountGroupColors: moveKey(state.accountGroupColors, newKey),
+          accountGroupIcons: moveKey(state.accountGroupIcons, newKey),
+          collapsedAccountGroups: moveKey(state.collapsedAccountGroups, newName),
+        });
+        return 'ok';
+      },
+      setAccountGroupIcon: (name, icon) => set(state => {
+        const key = groupColorKey(normalizeGroupName(name));
+        if (!key) return {};
+        if (icon === null || icon === undefined || icon === '') {
+          if (!Object.hasOwn(state.accountGroupIcons || {}, key)) return {};
+          const { [key]: _, ...rest } = state.accountGroupIcons;
+          return { accountGroupIcons: rest };
+        }
+        const clean = normalizeGroupIcon(icon);
+        return clean ? { accountGroupIcons: { ...state.accountGroupIcons, [key]: clean } } : {};
+      }),
+      toggleAccountFolded: (id) => set(state => {
+        if (typeof id !== 'string' || !id) return {};
+        const { [id]: was, ...rest } = state.foldedAccounts || {};
+        return { foldedAccounts: normalizeFoldedAccounts(was ? rest : { ...rest, [id]: true }) };
+      }),
+      setAllFolded: (ids, folded) => set(state => {
+        const next = { ...(state.foldedAccounts || {}) };
+        for (const id of Array.isArray(ids) ? ids : []) {
+          if (folded) next[id] = true;
+          else delete next[id];
+        }
+        return { foldedAccounts: normalizeFoldedAccounts(next) };
+      }),
+      togglePinnedFolder: (accountId, path) => set(state => {
+        if (typeof accountId !== 'string' || !accountId || typeof path !== 'string' || !path) return {};
+        const current = state.pinnedFolders?.[accountId] || [];
+        const next = current.includes(path) ? current.filter(item => item !== path) : [...current, path];
+        const { [accountId]: _, ...rest } = state.pinnedFolders || {};
+        return { pinnedFolders: normalizePinnedFolders(next.length ? { ...rest, [accountId]: next } : rest) };
+      }),
+      // A renamed or deleted folder leaves its pin behind; the mailbox list load drops it.
+      prunePinnedFolders: (accountId, existingPaths) => set(state => {
+        const current = state.pinnedFolders?.[accountId];
+        if (!current?.length || !Array.isArray(existingPaths)) return {};
+        const live = new Set(existingPaths);
+        const next = current.filter(path => live.has(path));
+        if (next.length === current.length) return {};
+        const { [accountId]: _, ...rest } = state.pinnedFolders;
+        return { pinnedFolders: next.length ? { ...rest, [accountId]: next } : rest };
       }),
       toggleAccountGroupCollapsed: (name) => set(state => {
         if (typeof name !== 'string' || !name || name.length > 40) return {};
@@ -1708,6 +1807,10 @@ export const useSettingsStore = create(
           accountGroups: {},
           collapsedAccountGroups: {},
           accountGroupColors: {},
+          accountGroupIcons: {},
+          accountGroupList: [],
+          foldedAccounts: {},
+          pinnedFolders: {},
           sidebarGroupStyle: 'tinted',
           accountColors: {},
           defaultSignatureEnabled: true,

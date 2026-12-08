@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeGroupName, resolveGroupName, groupAccounts, accountsInScope, groupUnread, groupNames, matchGroups } from '../accountGroups';
+import { normalizeGroupName, resolveGroupName, groupAccounts, accountsInScope, groupUnread, groupNames, matchGroups, allGroups } from '../accountGroups';
 import { readFileSync } from 'node:fs';
 
 const accounts = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
@@ -53,5 +53,13 @@ describe('account groups', () => {
     expect(matchGroups(groups, 'work').canCreate).toBe(false);
     expect(matchGroups(groups, '  ').canCreate).toBe(false);
     expect(matchGroups(groups, 'Study').canCreate).toBe(true);
+  });
+  it('allGroups lists registered empty groups with count 0', () => {
+    expect(allGroups({ a: 'Work', b: 'work', c: 'Home' }, ['Work', 'Later', 'later', 'HOME'])).toEqual([
+      { name: 'Work', count: 2 },
+      { name: 'Home', count: 1 },
+      { name: 'Later', count: 0 },
+    ]);
+    expect(allGroups({}, undefined)).toEqual([]);
   });
 });

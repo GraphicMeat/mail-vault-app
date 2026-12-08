@@ -4,7 +4,7 @@ import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS, legacySidebarLayout, normalizeSideba
 describe('sidebar accounts and folders', () => {
   it('lists the choices in the order Settings shows them', () => {
     expect(SIDEBAR_ACCOUNTS).toEqual(['list', 'switcher']);
-    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'separate', 'nested']);
+    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'separate', 'nested', 'pinned', 'smart', 'tabs']);
   });
 
   // The old single choice maps to exactly the sidebar it drew: nobody's sidebar moves.
@@ -26,6 +26,17 @@ describe('sidebar accounts and folders', () => {
   });
 
   it('gives folders their own section when there is no account list to sit under', () => {
+    expect(normalizeSidebarParts('switcher', 'nested')).toEqual({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+  });
+
+  it('accepts new modes with list and switcher', () => {
+    for (const folders of ['pinned', 'smart', 'tabs']) {
+      expect(normalizeSidebarParts('list', folders)).toEqual({ sidebarAccounts: 'list', sidebarFolders: folders });
+      expect(normalizeSidebarParts('switcher', folders)).toEqual({ sidebarAccounts: 'switcher', sidebarFolders: folders });
+    }
+  });
+
+  it('switcher+nested still separate', () => {
     expect(normalizeSidebarParts('switcher', 'nested')).toEqual({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
   });
 });
