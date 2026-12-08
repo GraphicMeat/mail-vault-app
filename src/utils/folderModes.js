@@ -18,11 +18,12 @@ const isParentOf = (parent, child) => child.length > parent.length && child.star
 
 /**
  * The folder paths a mode draws and how many it leaves behind its "more folders" row.
- * `pinned` and `smart` filter; every other mode draws all. A folder the user stands in and the
- * parents of every drawn folder always draw. Smart never hides on missing data: no activity map,
- * or no entry for a folder, counts as active.
+ * `pinned` and `smart` filter; every other mode draws all. A folder the user stands in always draws.
+ * Smart never hides on missing data: no activity map, or no entry for a folder, counts as active.
+ * `parents` adds every listed parent by path, for a flat list (the phone's drawer); a tree passes
+ * `parents: false` and lets pruneFolderTree find the parents where it drew them.
  */
-export function visibleFolderPaths({ mode, mailboxes, pinned, counts, activity, activePath, now } = {}) {
+export function visibleFolderPaths({ mode, mailboxes, pinned, counts, activity, activePath, now, parents = true } = {}) {
   const list = Array.isArray(mailboxes) ? mailboxes.filter(box => box && typeof box.path === 'string') : [];
   const all = new Set(list.map(box => box.path));
   if (mode !== 'pinned' && mode !== 'smart') return { shown: all, hiddenCount: 0 };
@@ -41,20 +42,24 @@ export function visibleFolderPaths({ mode, mailboxes, pinned, counts, activity, 
     }
     if (keep) shown.add(path);
   }
-  for (const path of [...shown]) {
-    for (const other of all) if (isParentOf(other, path)) shown.add(other);
+  if (parents) {
+    for (const path of [...shown]) {
+      for (const other of all) if (isParentOf(other, path)) shown.add(other);
+    }
   }
   return { shown, hiddenCount: all.size - shown.size };
 }
 
 /**
- * What a folded account still draws: its pinned folders, the folder being read and their parents.
+ * What a folded account still draws: its pinned folders, the folder being read and (`parents`, for a
+ * flat list) their listed parents.
  * Not Pinned only: Inbox earns no place here unless it is pinned or open. Unknown pins draw nothing.
  */
-export function foldedFolderPaths({ mailboxes, pinned, activePath } = {}) {
+export function foldedFolderPaths({ mailboxes, pinned, activePath, parents = true } = {}) {
   const list = Array.isArray(mailboxes) ? mailboxes.filter(box => box && typeof box.path === 'string') : [];
   const pins = new Set(Array.isArray(pinned) ? pinned : []);
   const shown = new Set(list.map(box => box.path).filter(path => pins.has(path) || path === activePath));
+  if (!parents) return shown;
   for (const path of [...shown]) {
     for (const box of list) if (isParentOf(box.path, path)) shown.add(box.path);
   }
@@ -93,4 +98,33 @@ export function normalizePinnedFolders(raw) {
     if (clean.length) out[id] = clean;
   }
   return Object.fromEntries(Object.entries(out).slice(-500));
+}
+
+/**
+ * The drawn folder tree (buildMailboxTree's nodes: `path`, `children`, `noselect`) without what `keep`
+ * leaves out. A node stays when its own path is kept or anything under it stays, so a parent comes
+ * from where the tree drew the kept folder (a stand-in parent the server never listed, a Dovecot
+ * namespace lifted away, a Gmail folder hoisted out of `[Gmail]`), never from a path prefix. A
+ * heading that cannot be opened (`noselect`) and is left with nothing under it goes, even when kept.
+ */
+export function pruneFolderTree(nodes, keep) {
+  const out = [];
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    const children = node.children?.length ? pruneFolderTree(node.children, keep) : [];
+    if (children.length || (keep?.has(node.path) && !node.noselect)) {
+      out.push(children.length === (node.children?.length || 0) && children.every((child, i) => child === node.children[i])
+        ? node : { ...node, children });
+    }
+  }
+  return out;
+}
+
+/** How many folders a drawn tree holds that can be opened (headings and stand-in parents not counted). */
+export function countFolders(nodes) {
+  let count = 0;
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    if (!node.noselect) count += 1;
+    if (node.children?.length) count += countFolders(node.children);
+  }
+  return count;
 }

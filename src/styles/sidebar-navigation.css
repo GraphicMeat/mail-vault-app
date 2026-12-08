@@ -265,6 +265,8 @@
 .sidebar-more-folders:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
 .sidebar-more-folders:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
 .sidebar-folders-loading { padding: 6px 10px; color: var(--mail-text-muted); font-size: 12px; }
+.sidebar-folders-none { display: block; width: 100%; text-align: start; border-radius: 6px; }
+.sidebar-folders-none:hover { color: var(--mail-text); background: var(--mail-surface-hover); }
 .sidebar-section-heading > .sidebar-fold-toggle + h2 { flex: 1; }
 
 /* Account tree: an account's folders under its row, indented to sit inside it; the mail source switch closes the section. */

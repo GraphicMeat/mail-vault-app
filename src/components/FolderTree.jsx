@@ -2,6 +2,7 @@ import React, { useMemo, createContext, useContext } from 'react';
 import { ChevronDown, ChevronRight, Pin } from 'lucide-react';
 import { getMailboxIcon } from '../utils/mailboxIcon.js';
 import { buildMailboxTree } from '../services/workflows/mailboxTree';
+import { pruneFolderTree } from '../utils/folderModes';
 import { mailboxLabel } from '../utils/imapUtf7';
 import { useT } from '../i18n/index.js';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -17,9 +18,6 @@ const AccountScope = createContext(null);
 // The account's pinned paths (a Set), so a row can draw its pin without every level passing it down.
 const PinnedScope = createContext(null);
 
-/** The tree without the folders `keep` leaves out; a folder with nothing left under it is a leaf. */
-const pruneTree = (nodes, keep) => nodes.filter(node => keep.has(node.path))
-  .map(node => (node.children.length ? { ...node, children: pruneTree(node.children, keep) } : node));
 
 /** The pin after a pinned folder's name: it says why the folder stays when others fold away. */
 function PinGlyph({ path, size = 11 }) {
@@ -248,13 +246,14 @@ export function FolderTree({ accountId = null, pinned = null, ...props }) {
 }
 
 /**
- * `visiblePaths` (a Set) draws only those folders, `reveal` opens the parents that hold a pinned or
- * open one; search still looks through every folder, so no mode makes one unreachable.
+ * `visiblePaths` (a Set) draws only those folders and the parents the tree files them under
+ * (utils/folderModes.js pruneFolderTree), `reveal` opens the parents that hold a pinned or open one;
+ * search still looks through every folder, so no mode makes one unreachable.
  */
 function useShownTree(mailboxes, visiblePaths, reveal, expanded) {
   const all = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
   const allLocal = useMemo(() => localNodes(mailboxes), [mailboxes]);
-  const tree = useMemo(() => (visiblePaths ? pruneTree(all, visiblePaths) : all), [all, visiblePaths]);
+  const tree = useMemo(() => (visiblePaths ? pruneFolderTree(all, visiblePaths) : all), [all, visiblePaths]);
   const local = useMemo(() => (visiblePaths ? allLocal.filter(node => visiblePaths.has(node.path)) : allLocal), [allLocal, visiblePaths]);
   const open = useMemo(() => (reveal?.size ? new Set([...expanded, ...reveal]) : expanded), [expanded, reveal]);
   return { all, allLocal, tree, local, open };

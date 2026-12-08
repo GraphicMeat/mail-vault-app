@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SMART_WINDOW_MS, foldedFolderPaths, isAlwaysShown, tabFolders, visibleFolderPaths } from '../folderModes';
+import { SMART_WINDOW_MS, foldedFolderPaths, isAlwaysShown, pruneFolderTree, tabFolders, visibleFolderPaths } from '../folderModes';
+import { buildMailboxTree } from '../../services/workflows/mailboxTree';
 
 const DAY = 24 * 3600 * 1000;
 const boxes = paths => paths.map(path => ({ path }));
@@ -102,3 +103,24 @@ describe('folder modes', () => {
     expect(foldedFolderPaths({}).size).toBe(0);
   });
 });
+
+describe('pruneFolderTree', () => {
+  const box = (path, extra = {}) => ({ name: path.split('/').pop(), path, delimiter: '/', ...extra });
+  const paths = nodes => nodes.flatMap(node => [node.path, ...paths(node.children)]);
+
+  it('keeps a node that is kept or holds a kept one, stand-in parents included', () => {
+    const tree = buildMailboxTree([box('INBOX'), box('Work/Clients'), box('Work/Other'), box('Sent')]);
+    expect(paths(pruneFolderTree(tree, new Set(['INBOX', 'Work/Clients'])))).toEqual(['INBOX', 'Work', 'Work/Clients']);
+  });
+
+  it('drops a \\Noselect heading left with nothing under it, even when asked to keep it', () => {
+    const tree = buildMailboxTree([box('INBOX'), box('[Gmail]', { noselect: true }), box('[Gmail]/Sent Mail', { specialUse: '\\Sent' }), box('[Gmail]/Spam')]);
+    expect(paths(pruneFolderTree(tree, new Set(['[Gmail]', '[Gmail]/Sent Mail'])))).toEqual(['[Gmail]/Sent Mail']);
+  });
+
+  it('with only parent prefixes kept, draws no folder whose own path is not kept', () => {
+    const { shown } = visibleFolderPaths({ mode: 'pinned', mailboxes: boxes(['INBOX', 'A', 'A/B']), pinned: [], now: 0 });
+    expect(paths(pruneFolderTree(buildMailboxTree(boxes(['INBOX', 'A', 'A/B'])), shown))).toEqual(['INBOX']);
+  });
+});
+
