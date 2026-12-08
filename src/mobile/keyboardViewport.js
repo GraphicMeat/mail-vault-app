@@ -36,6 +36,21 @@ export function revealDelta(view, target, margin = 8) {
   return 0;
 }
 
+const NO_TYPING = new Set(['button', 'checkbox', 'radio', 'range', 'color', 'file', 'submit', 'reset', 'image', 'hidden']);
+
+/**
+ * Whether `el` is a field the keyboard (or a select's picker) comes up for. Anything else can
+ * hold focus too: WKWebView gives a tapped button's focus to its nearest focusable box (a tab
+ * panel), and revealing that box scrolled the page away from the tap.
+ */
+export function takesTyping(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') return !NO_TYPING.has((el.getAttribute('type') || 'text').toLowerCase());
+  return el.isContentEditable === true || el.getAttribute?.('contenteditable') === 'true';
+}
+
 /**
  * Keeps the `layer` element on the visible part of the screen while the keyboard is up, and the
  * focused field inside `scroller` in view. Only `scroller` scrolls: never the document.
@@ -48,7 +63,7 @@ export function useKeyboardViewport(layer, scroller) {
     const reveal = () => {
       const box = scroller.current;
       const focused = document.activeElement;
-      if (!box || !focused || focused === box || !box.contains(focused)) return;
+      if (!box || !takesTyping(focused) || !box.contains(focused)) return;
       const delta = revealDelta(box.getBoundingClientRect(), focused.getBoundingClientRect());
       if (delta) box.scrollTop += delta;
     };

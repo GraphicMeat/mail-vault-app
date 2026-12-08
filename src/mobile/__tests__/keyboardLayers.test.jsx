@@ -149,6 +149,22 @@ describe('Settings over the iOS keyboard', () => {
     await act(async () => {});
     expectFollowsKeyboard(screen.getByRole('dialog', { name: t('mobile.settings.title') }));
   });
+
+  // WKWebView gives a tapped button's focus to its nearest focusable box: the first tap inside
+  // Appearance focused its tab panel (tabIndex 0), taller than the screen and scrolled past, and
+  // the page jumped to the panel's top instead of choosing what was tapped.
+  it('a focused box that takes no typing leaves the page where it is', async () => {
+    render(<Settings onClose={() => {}} page="appearance" />);
+    await act(async () => {});
+    const panel = screen.getByRole('tabpanel');
+    const body = panel.closest('.mv-settings__body');
+    const scrolled = fakeLayout(body, panel);
+    body.scrollTop = 900;
+    panel.getBoundingClientRect = () => ({ top: -820, bottom: 2400, left: 0, right: 375, height: 3220, width: 375 });
+    act(() => { panel.focus(); });
+    expect(document.activeElement).toBe(panel);
+    expect(scrolled()).toBe(900);
+  });
 });
 
 describe('Premium web sign-in over the iOS keyboard', () => {
