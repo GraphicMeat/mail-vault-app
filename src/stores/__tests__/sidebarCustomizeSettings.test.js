@@ -14,7 +14,7 @@ vi.mock('../safeStorage', () => {
 const { useSettingsStore, _mergePersistedSettings } = await import('../settingsStore');
 const { GLOBAL_SETTINGS_ALLOWLIST } = await import('../../services/transfer/settingsTransfer');
 
-const NONE_HIDDEN = { scheduled: false, insights: false, views: false, notes: false, contacts: false };
+const NONE_HIDDEN = { scheduled: false, insights: false, views: false, notes: false, contacts: false, allInboxes: false, links: false, progress: false };
 const state = () => useSettingsStore.getState();
 
 describe('sidebar customization settings', () => {
@@ -22,6 +22,22 @@ describe('sidebar customization settings', () => {
     expect(state().sidebarHidden).toEqual(NONE_HIDDEN);
     expect(state().sidebarShortcutsAt).toBe('top');
     expect(state().sidebarFooter).toBe(true);
+    expect(state().sidebarProgressAt).toBe('bottom');
+  });
+
+  it('hides All Inboxes, the links and the download progress, and moves the progress to the top', () => {
+    for (const key of ['allInboxes', 'links', 'progress']) {
+      state().setSidebarHidden(key, true);
+      expect(state().sidebarHidden[key], key).toBe(true);
+      state().setSidebarHidden(key, false);
+    }
+    state().setSidebarProgressAt('top');
+    expect(state().sidebarProgressAt).toBe('top');
+    state().setSidebarProgressAt('left');
+    expect(state().sidebarProgressAt).toBe('bottom');
+    expect(_mergePersistedSettings({ sidebarProgressAt: 'top', sidebarHidden: { links: true } }, state()))
+      .toMatchObject({ sidebarProgressAt: 'top', sidebarHidden: { ...NONE_HIDDEN, links: true } });
+    expect(_mergePersistedSettings({ sidebarProgressAt: 'x' }, state()).sidebarProgressAt).toBe('bottom');
   });
 
   it('hides and shows one shortcut at a time and ignores unknown ones', () => {
@@ -60,10 +76,12 @@ describe('sidebar customization settings', () => {
     state().setSidebarHidden('views', true);
     state().setSidebarShortcutsAt('bottom');
     state().setSidebarFooter(false);
+    state().setSidebarProgressAt('top');
     state().resetSettings();
+    expect(state().sidebarProgressAt).toBe('bottom');
     expect(state().sidebarHidden).toEqual(NONE_HIDDEN);
     expect(state().sidebarShortcutsAt).toBe('top');
     expect(state().sidebarFooter).toBe(true);
-    for (const key of ['sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter']) expect(GLOBAL_SETTINGS_ALLOWLIST).toContain(key);
+    for (const key of ['sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'sidebarProgressAt']) expect(GLOBAL_SETTINGS_ALLOWLIST).toContain(key);
   });
 });

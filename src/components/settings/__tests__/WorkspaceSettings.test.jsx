@@ -33,6 +33,19 @@ describe('workspace choices', () => {
     expect(below.disabled).toBe(false);
   });
 
+  it('hides All Inboxes, the links and the download progress, and moves the progress', () => {
+    useSettingsStore.setState({ sidebarHidden: {}, sidebarProgressAt: 'bottom' });
+    render(<WorkspaceSettings windowIsNarrow={false} />);
+    for (const key of ['allInboxes', 'links', 'progress']) {
+      fireEvent.click(screen.getByTestId(`sidebar-item-${key}`));
+      expect(useSettingsStore.getState().sidebarHidden[key], key).toBe(true);
+      fireEvent.click(screen.getByTestId(`sidebar-item-${key}`));
+    }
+    const at = screen.getByRole('group', { name: 'Progress position' });
+    fireEvent.click(within(at).getByRole('button', { name: 'Top' }));
+    expect(useSettingsStore.getState().sidebarProgressAt).toBe('top');
+  });
+
   it('picks the account group row style, tinted icon by default, with a sample row', () => {
     useSettingsStore.setState({ sidebarGroupStyle: 'tinted' });
     render(<WorkspaceSettings windowIsNarrow={false} />);

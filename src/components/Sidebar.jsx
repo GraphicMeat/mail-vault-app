@@ -384,6 +384,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const hidden = useMemo(() => normalizeSidebarHidden(sidebarHiddenRaw), [sidebarHiddenRaw]);
   const shortcutsAt = useSettingsStore(s => s.sidebarShortcutsAt) === 'bottom' ? 'bottom' : 'top';
   const footerShown = useSettingsStore(s => s.sidebarFooter) !== false;
+  // The bottom bar's links, and the download progress: in the bar, under the header, or nowhere.
+  const linksShown = footerShown && !hidden.links;
+  const progressAt = useSettingsStore(s => s.sidebarProgressAt) === 'top' ? 'top' : 'bottom';
+  const progressInBar = !hidden.progress && progressAt === 'bottom';
   const privacyOn = usePrivacyStore(s => s.enabled);
   const focusRunning = useFocusStore(s => !!s.endsAt);
   const portable = usePortableStore(s => !!s.status?.portable);
@@ -556,7 +560,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const sections = useMemo(() => groupAccounts(orderedAccounts, accountGroups), [orderedAccounts, accountGroups]);
   const groupNav = useAccountGroupNav(sections, accounts, mailHidden, onOpenMail);
   const collapsed = sidebarCollapsed;
-  const showUnifiedInbox = orderedAccounts.length >= 2;
+  const showUnifiedInbox = orderedAccounts.length >= 2 && !hidden.allInboxes;
   // All Inboxes counts every shown account; a group inbox only its own.
   const unifiedUnread = groupUnread(orderedAccounts, unifiedInbox ? unifiedGroup || null : null, { accountGroups, unreadPerAccount });
   const allUnread = groupUnread(orderedAccounts, null, { unreadPerAccount });
@@ -757,7 +761,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   // Moves write the whole saved order (hidden accounts too), with the shown ones re-slotted.
   const fullOrder = () => getOrderedAccounts(accounts).map(a => a.id);
   const shownIds = orderedAccounts.map(a => a.id);
-  const moveAccount = (id, delta) => setAccountOrder(moveVisibleAccount(fullOrder(), shownIds, id, delta));
+  // Within its group: `ids` are the shown accounts of the account's own section.
+  const moveAccount = (id, delta, ids = shownIds) => setAccountOrder(moveVisibleAccount(fullOrder(), ids, id, delta));
   const reorderAccounts = ids => setAccountOrder(reorderVisibleAccounts(fullOrder(), ids));
   const openMoreMenu = event => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -767,7 +772,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const startCustomizing = () => { if (collapsed) toggleSidebarCollapsed(); setEditing(true); };
   const stopCustomizing = useCallback(() => setEditing(false), []);
   const togglePrivacy = () => { if (usePrivacyStore.getState().setEnabled(!privacyOn) === 'premium') onOpenSettings?.('billing'); };
-  const moreMenuUi = <SidebarMoreMenu position={moreMenu} onClose={() => setMoreMenu(null)} footerShown={footerShown}
+  const moreMenuUi = <SidebarMoreMenu position={moreMenu} onClose={() => setMoreMenu(null)} footerShown={footerShown} linksShown={linksShown}
     onCustomize={startCustomizing} onStartFocus={() => setFocusSignal(n => n + 1)} privacyOn={privacyOn} onTogglePrivacy={togglePrivacy}
     theme={theme} onToggleTheme={toggleTheme} onReportBug={onReportBug} onReferFriend={onReferFriend}
     onDiscord={() => openInBrowser(DISCORD_INVITE).catch(() => {})} onX={() => openInBrowser(X_PROFILE).catch(() => {})} />;
@@ -943,7 +948,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             <Timer size={15} className="text-mail-accent-text" aria-label={t('sidebar.customize.focusRunning')} />
           </span>}
           {(footerShown || privacyOn) && <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />}
-          {footerShown && <>
+          {linksShown && <>
           <Button variant="ghost" icon size="sm"
             onClick={onReportBug}
             title={t('sidebar.reportABug')}
@@ -969,7 +974,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             <span className="text-mail-text-muted"><XLogo size={13} /></span>
           </Button>
           </>}
-          {totalEmails > 0 && (footerShown || loading || cacheFilling) && (
+          {totalEmails > 0 && !hidden.progress && (footerShown || loading || cacheFilling) && (
             <div
               className="p-2"
               title={cacheFilling
@@ -1136,16 +1141,17 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </div>
       </div>
 
-      {/* Edit mode hides the bottom bar too, so live state stays on screen then as well. */}
-      {(!footerShown || editing) && <SidebarStatusChips items={[
-        focusRunning && <span key="focus" className="sidebar-status-chip" data-testid="sidebar-chip-focus">
+      {/* Edit mode hides the bottom bar too, so live state stays on screen then as well. The download
+          progress sits here when moved to the top. */}
+      {(!footerShown || editing || progressAt === 'top') && <SidebarStatusChips items={[
+        (!footerShown || editing) && focusRunning && <span key="focus" className="sidebar-status-chip" data-testid="sidebar-chip-focus">
           <Timer size={12} aria-hidden="true" />{t('sidebar.customize.focusRunning')}
         </span>,
-        privacyOn && <span key="privacy" className="sidebar-status-chip sidebar-status-chip-button">
+        (!footerShown || editing) && privacyOn && <span key="privacy" className="sidebar-status-chip sidebar-status-chip-button">
           <PrivacyModeButton onUpgrade={() => onOpenSettings?.('billing')} />{t('privacy.title')}
         </span>,
-        portable && <PortableBadge key="portable" onClick={() => onOpenSettings?.('portable')} />,
-        totalEmails > 0 && cacheFilling && <div key="fill" className="sidebar-status-fill">
+        (!footerShown || editing) && portable && <PortableBadge key="portable" onClick={() => onOpenSettings?.('portable')} />,
+        !hidden.progress && totalEmails > 0 && cacheFilling && <div key="fill" className="sidebar-status-fill">
           <div className="sidebar-mail-count">
             <HardDrive size={12} />
             <span className="sidebar-mail-count-label">{t('sidebar.emailsDownloaded', { cachedCount: formatCount(cachedCount), totalEmails: formatCount(totalEmails) })}</span>
@@ -1171,13 +1177,14 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       </div>}
 
       {editing ? <div className="sidebar-navigation-scroll sidebar-edit-scroll">
-        <SidebarEditPanel accounts={orderedAccounts.map(account => ({
+        <SidebarEditPanel sections={sections.map(section => ({ name: section.name, accounts: section.accounts.map(account => ({
           id: account.id, email: account.email, label: displayNames[account.id] || account.name || account.email,
           color: getAccountColor(accountColors, account), initial: getAccountInitial(account, displayNames[account.id]),
-        }))} onMove={moveAccount} onReorder={reorderAccounts}
+        })) }))} onMove={moveAccount} onReorder={reorderAccounts} allInboxes={orderedAccounts.length >= 2}
           hidden={hidden} onToggleHidden={useSettingsStore.getState().setSidebarHidden}
           shortcutsAt={shortcutsAt} onShortcutsAt={useSettingsStore.getState().setSidebarShortcutsAt}
-          footer={footerShown} onToggleFooter={useSettingsStore.getState().setSidebarFooter} />
+          footer={footerShown} onToggleFooter={useSettingsStore.getState().setSidebarFooter}
+          progressAt={progressAt} onProgressAt={useSettingsStore.getState().setSidebarProgressAt} />
       </div> : <div ref={navScrollRef} className="sidebar-navigation-scroll" data-sidebar-accounts={sidebarAccounts} data-sidebar-folders={sidebarFolders} onContextMenu={onNavContextMenu}>
         {shortcutsAt === 'top' && shortcutsBlock}
         <section className={`sidebar-account-section ${useSwitcher ? 'sidebar-switcher-section' : ''}`} aria-label={t('workspace.accounts')}>
@@ -1216,7 +1223,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             </div>
             <div className="sidebar-account-list" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
-              {nestedFolders && unifiedInbox && !unifiedGroup && renderFolderSelector()}
+              {nestedFolders && showUnifiedInbox && unifiedInbox && !unifiedGroup && renderFolderSelector()}
               <AccountSections sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup}
                 renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox) : undefined}
                 renderAccount={account => <React.Fragment key={account.id}>
@@ -1241,10 +1248,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         <FocusTimerButton onUpgrade={() => onOpenSettings('billing')} />
         <div className="sidebar-footer-actions">
           <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />
-          <Button variant="ghost" icon size="sm" onClick={onReportBug} title={t('sidebar.reportABug')} aria-label={t('sidebar.reportABug')}><Bug size={15} /></Button>
-          <Button variant="ghost" icon size="sm" onClick={onReferFriend} title={t('sidebar.referAFriend')} aria-label={t('sidebar.referAFriend')}><Gift size={15} /></Button>
-          <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(DISCORD_INVITE).catch(() => {})} title={t('bugReport.joinDiscord')} aria-label={t('bugReport.joinDiscord')}><DiscordLogo size={15} /></Button>
-          <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(X_PROFILE).catch(() => {})} title={t('bugReport.followX')} aria-label={t('bugReport.followX')}><XLogo size={13} /></Button>
+          {linksShown && <>
+            <Button variant="ghost" icon size="sm" onClick={onReportBug} title={t('sidebar.reportABug')} aria-label={t('sidebar.reportABug')}><Bug size={15} /></Button>
+            <Button variant="ghost" icon size="sm" onClick={onReferFriend} title={t('sidebar.referAFriend')} aria-label={t('sidebar.referAFriend')}><Gift size={15} /></Button>
+            <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(DISCORD_INVITE).catch(() => {})} title={t('bugReport.joinDiscord')} aria-label={t('bugReport.joinDiscord')}><DiscordLogo size={15} /></Button>
+            <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(X_PROFILE).catch(() => {})} title={t('bugReport.followX')} aria-label={t('bugReport.followX')}><XLogo size={13} /></Button>
+          </>}
           <Button variant="ghost" icon size="sm" onClick={toggleTheme}
             title={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}
             aria-label={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}>
@@ -1252,14 +1261,14 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           </Button>
         </div>
         <div className="sidebar-status">
-          {totalEmails > 0 && <div className="sidebar-mail-count">
+          {totalEmails > 0 && progressInBar && <div className="sidebar-mail-count">
             <HardDrive size={12} />
             <span className="sidebar-mail-count-label">{cacheFilling
               ? t('sidebar.emailsDownloaded', { cachedCount: formatCount(cachedCount), totalEmails: formatCount(totalEmails) })
               : t('sidebar.emails', { totalEmails: formatCount(totalEmails) })}</span>
             {(loading || cacheFilling) && <RefreshCw size={10} className="sidebar-mail-count-spin animate-spin text-mail-accent-text" />}
           </div>}
-          {totalEmails > 0 && cacheFilling && <div className="sidebar-fill-track" role="progressbar" aria-valuemin={0}
+          {totalEmails > 0 && progressInBar && cacheFilling && <div className="sidebar-fill-track" role="progressbar" aria-valuemin={0}
             aria-valuemax={totalEmails} aria-valuenow={Math.min(cachedCount, totalEmails)}>
             <div className="sidebar-fill-bar" style={{ width: `${Math.min(100, (cachedCount / totalEmails) * 100)}%` }} />
           </div>}

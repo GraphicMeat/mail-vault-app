@@ -28,7 +28,7 @@ const accounts = [
   { id: 'hidden', name: 'Hidden', email: 'hidden@example.com' },
 ];
 const mailboxes = [{ name: 'INBOX', path: 'INBOX' }, { name: 'Archive', path: 'Archive' }];
-const NONE_HIDDEN = { scheduled: false, insights: false, views: false, notes: false, contacts: false };
+const NONE_HIDDEN = { scheduled: false, insights: false, views: false, notes: false, contacts: false, allInboxes: false, links: false, progress: false };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -38,7 +38,7 @@ beforeEach(() => {
     accountOrder: [], accountColors: {}, unreadPerAccount: {},
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
     lastMailboxPerAccount: {}, accountGroups: {}, collapsedAccountGroups: {},
-    sidebarHidden: { ...NONE_HIDDEN }, sidebarShortcutsAt: 'top', sidebarFooter: true,
+    sidebarHidden: { ...NONE_HIDDEN }, sidebarShortcutsAt: 'top', sidebarFooter: true, sidebarProgressAt: 'bottom',
   });
   useMailStore.setState({
     accounts, activeAccountId: 'studio', activeMailbox: 'INBOX', unifiedInbox: false, unifiedGroup: null,
@@ -47,6 +47,7 @@ beforeEach(() => {
     loading: false, loadingMore: false, totalEmails: 0, viewMode: 'all', folderStatus: {},
     activateAccount: vi.fn(), setUnifiedInbox: vi.fn(),
   });
+  useMailStore.setState({ totalEmails: 0, cachedCount: 0 });
   useFocusStore.setState({ endsAt: null });
   usePrivacyStore.setState({ enabled: false });
 });
@@ -192,5 +193,94 @@ describe('Sidebar customization', () => {
     render(<Sidebar />);
     startEditing();
     expect(useSettingsStore.getState().sidebarCollapsed).toBe(false);
+  });
+});
+
+describe('Sidebar customization: All Inboxes, links, progress, groups', () => {
+  const filling = () => {
+    useMailStore.setState({ totalEmails: 100, cachedCount: 40 });
+  };
+  const footer = () => document.querySelector('.sidebar-footer');
+
+  it('hides All Inboxes in the wide sidebar and on the collapsed rail', () => {
+    hide('allInboxes');
+    const { unmount } = render(<Sidebar />);
+    expect(screen.queryByTestId('all-inboxes-btn')).toBeNull();
+    unmount();
+    useSettingsStore.setState({ sidebarCollapsed: true });
+    render(<Sidebar />);
+    expect(screen.queryByTestId('all-inboxes-btn')).toBeNull();
+  });
+
+  it('hides the links but keeps the rest of the bottom bar, and lists them in the more menu', () => {
+    hide('links');
+    render(<Sidebar />);
+    expect(screen.getByTestId('focus-button')).toBeTruthy();
+    for (const label of [t('sidebar.reportABug'), t('sidebar.referAFriend'), t('bugReport.joinDiscord'), t('bugReport.followX')]) {
+      expect(screen.queryByRole('button', { name: label }), label).toBeNull();
+      expect(within(openMenu()).getByRole('menuitem', { name: label }), label).toBeTruthy();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+    }
+  });
+
+  it('hides the links on the collapsed rail', () => {
+    hide('links');
+    useSettingsStore.setState({ sidebarCollapsed: true });
+    render(<Sidebar />);
+    expect(screen.queryByTitle(t('sidebar.reportABug'))).toBeNull();
+  });
+
+  it('shows the download progress in the bottom bar by default', () => {
+    filling();
+    render(<Sidebar />);
+    expect(within(footer()).getByRole('progressbar')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar-status-chips')).toBeNull();
+  });
+
+  it('hides the download progress everywhere', () => {
+    filling();
+    hide('progress');
+    render(<Sidebar />);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(footer().querySelector('.sidebar-mail-count')).toBeNull();
+  });
+
+  it('moves the download progress to the top', () => {
+    filling();
+    useSettingsStore.setState({ sidebarProgressAt: 'top' });
+    render(<Sidebar />);
+    expect(within(footer()).queryByRole('progressbar')).toBeNull();
+    expect(within(screen.getByTestId('sidebar-status-chips')).getByRole('progressbar')).toBeTruthy();
+  });
+
+  it('edit mode hides All Inboxes, the links and the progress, and moves the progress', () => {
+    render(<Sidebar />);
+    startEditing();
+    fireEvent.click(screen.getByRole('radio', { name: t('sidebar.customize.progressTop') }));
+    expect(useSettingsStore.getState().sidebarProgressAt).toBe('top');
+    for (const [key, name] of [['allInboxes', t('sidebar.allInboxes')], ['links', t('sidebar.customize.links')], ['progress', t('sidebar.customize.progress')]]) {
+      fireEvent.click(screen.getByRole('button', { name: t('sidebar.customize.hide', { name }) }));
+      expect(useSettingsStore.getState().sidebarHidden[key], key).toBe(true);
+    }
+    // Nowhere to place a hidden progress bar.
+    expect(screen.queryByRole('radio', { name: t('sidebar.customize.progressTop') })).toBeNull();
+  });
+
+  it('edit mode lists accounts inside their groups, and moves them within the group', () => {
+    const four = [...accounts.slice(0, 2), { id: 'work', name: 'Work', email: 'work@example.com' }, { id: 'side', name: 'Side', email: 'side@example.com' }];
+    useMailStore.setState({ accounts: four });
+    useSettingsStore.setState({ hiddenAccounts: {}, accountGroups: { studio: 'Clients', work: 'Clients' }, collapsedAccountGroups: { Clients: true } });
+    render(<Sidebar />);
+    startEditing();
+    const panel = screen.getByTestId('sidebar-edit-panel');
+    const group = within(panel).getByRole('group', { name: 'Clients' });
+    expect(within(group).getByText('Design studio')).toBeTruthy();
+    expect(within(group).getByText('Work')).toBeTruthy();
+    expect(within(group).queryByText('Personal')).toBeNull();
+    // Last in its group: nowhere further down inside it, though another account follows in the sidebar.
+    expect(within(group).getByRole('button', { name: t('sidebar.customize.moveDown', { name: 'Work' }) }).disabled).toBe(true);
+    fireEvent.click(within(group).getByRole('button', { name: t('sidebar.customize.moveUp', { name: 'Work' }) }));
+    const order = useSettingsStore.getState().accountOrder;
+    expect(order.indexOf('work')).toBeLessThan(order.indexOf('studio'));
   });
 });

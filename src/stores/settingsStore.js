@@ -1,7 +1,7 @@
 import { APP_ICON_NAMES, normalizeAppIcon } from '../utils/appIconOptions';
 import { create } from 'zustand';
 import { legacySidebarLayout, normalizeSidebarParts } from '../utils/sidebarLayouts';
-import { SIDEBAR_SHORTCUTS, normalizeSidebarHidden, normalizeShortcutsAt } from '../utils/sidebarCustomize';
+import { SIDEBAR_SHORTCUTS, SIDEBAR_ITEMS, normalizeSidebarHidden, normalizeShortcutsAt, normalizeProgressAt } from '../utils/sidebarCustomize';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
 import { daemonCall } from '../services/daemonClient';
@@ -205,6 +205,7 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   sidebarHidden: normalizeSidebarHidden(persisted?.sidebarHidden ?? current.sidebarHidden),
   sidebarShortcutsAt: normalizeShortcutsAt(persisted?.sidebarShortcutsAt ?? current.sidebarShortcutsAt),
   sidebarFooter: (persisted?.sidebarFooter ?? current.sidebarFooter) !== false,
+  sidebarProgressAt: normalizeProgressAt(persisted?.sidebarProgressAt ?? current.sidebarProgressAt),
   listDensity: normalizeListDensity(persisted?.listDensity ?? current.listDensity),
   sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(persisted?.sidebarBackupStatusLocation ?? current.sidebarBackupStatusLocation),
   emailListView: normalizeEmailListView(persisted?.emailListView ?? current.emailListView),
@@ -655,6 +656,7 @@ export const useSettingsStore = create(
       sidebarHidden: normalizeSidebarHidden(null),
       sidebarShortcutsAt: 'top', // 'top' | 'bottom'
       sidebarFooter: true,
+      sidebarProgressAt: 'bottom', // 'bottom' | 'top' — the download progress in the bottom bar or under the header
       folderIconStyle: 'colorful', // 'colorful' | 'theme' — a colour per folder role, or the one theme accent
       folderIconColors: {}, // `${accountId}|${path}` -> '#rrggbb', a colour picked for one folder
       sidebarBackupStatusLocation: 'avatar', // 'avatar' | 'row' | 'hidden' — display only; backups keep running
@@ -1477,11 +1479,12 @@ export const useSettingsStore = create(
       // One shortcut (`key`, `hidden`), or the whole map (Settings > Appearance > Layout).
       setSidebarHidden: (key, hidden) => {
         if (key && typeof key === 'object') { set({ sidebarHidden: normalizeSidebarHidden(key) }); return; }
-        if (!SIDEBAR_SHORTCUTS.includes(key)) return;
+        if (!SIDEBAR_SHORTCUTS.includes(key) && !SIDEBAR_ITEMS.includes(key)) return;
         set({ sidebarHidden: { ...normalizeSidebarHidden(get().sidebarHidden), [key]: hidden === true } });
       },
       setSidebarShortcutsAt: (at) => set({ sidebarShortcutsAt: normalizeShortcutsAt(at) }),
       setSidebarFooter: (shown) => set({ sidebarFooter: shown !== false }),
+      setSidebarProgressAt: (at) => set({ sidebarProgressAt: normalizeProgressAt(at) }),
       setSidebarDensity: (density) => set({ sidebarDensity: normalizeSidebarDensity(density) }),
       setFolderIconStyle: (style) => set({ folderIconStyle: normalizeFolderIconStyle(style) }),
       // null clears the pick; an invalid colour is ignored, not stored.
@@ -1781,6 +1784,7 @@ export const useSettingsStore = create(
           sidebarHidden: normalizeSidebarHidden(null),
           sidebarShortcutsAt: 'top',
           sidebarFooter: true,
+          sidebarProgressAt: 'bottom',
           folderIconStyle: 'colorful',
           folderIconColors: {},
           sidebarBackupStatusLocation: 'avatar',

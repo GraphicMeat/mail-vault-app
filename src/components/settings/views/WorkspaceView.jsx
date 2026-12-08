@@ -48,13 +48,14 @@ export const WORKSPACE_ROWS = [...GROUPS.map(group => group.key), 'showMenuBar']
 
 /**
  * Settings' side of Customize Sidebar: a switch per shortcut (on: shown), above or below the
- * accounts, and the bottom bar. `values.sidebarHidden` etc. are the settings store's.
+ * accounts, All Inboxes, the bottom bar, its links, and the download progress with where it sits. `values.sidebarHidden` etc. are the settings store's.
  */
 function SidebarItemsRow({ values, onChange }) {
   const t = useT();
   const hidden = normalizeSidebarHidden(values.sidebarHidden);
   const at = values.sidebarShortcutsAt === 'bottom' ? 'bottom' : 'top';
   const footer = values.sidebarFooter !== false;
+  const progressAt = values.sidebarProgressAt === 'top' ? 'top' : 'bottom';
   const item = (name, shown, toggle, testId) => <div key={testId} className="sidebar-items-choice">
     <span>{name}</span>
     <ToggleSwitch active={shown} label={t(shown ? 'sidebar.customize.hide' : 'sidebar.customize.show', { name })} testId={testId} onClick={toggle} />
@@ -69,7 +70,15 @@ function SidebarItemsRow({ values, onChange }) {
           <button type="button" key={value} aria-pressed={at === value} onClick={() => onChange('sidebarShortcutsAt', value)}>{t(label)}</button>
         ))}
       </div>
+      {item(t('sidebar.allInboxes'), !hidden.allInboxes, () => onChange('sidebarHidden', { ...hidden, allInboxes: !hidden.allInboxes }), 'sidebar-item-allInboxes')}
       {item(t('sidebar.customize.bottomBar'), footer, () => onChange('sidebarFooter', !footer), 'sidebar-item-footer')}
+      {item(t('sidebar.customize.links'), !hidden.links, () => onChange('sidebarHidden', { ...hidden, links: !hidden.links }), 'sidebar-item-links')}
+      {item(t('sidebar.customize.progress'), !hidden.progress, () => onChange('sidebarHidden', { ...hidden, progress: !hidden.progress }), 'sidebar-item-progress')}
+      {!hidden.progress && <div role="group" className="settings-segments" aria-label={t('sidebar.customize.progressPosition')}>
+        {[['top', 'sidebar.customize.progressTop'], ['bottom', 'sidebar.customize.progressBottom']].map(([value, label]) => (
+          <button type="button" key={value} aria-pressed={progressAt === value} onClick={() => onChange('sidebarProgressAt', value)}>{t(label)}</button>
+        ))}
+      </div>}
     </div>
   </SettingRow>;
 }
