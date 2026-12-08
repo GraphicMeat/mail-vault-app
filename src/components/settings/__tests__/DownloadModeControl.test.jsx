@@ -124,9 +124,18 @@ describe('DownloadModeControl edge cases (fix round 1)', () => {
   });
 
   // A user read "Keep mail from the last 1 year" as how far back the backup goes.
-  it('the window reads as offline copies and says it does not limit Archive or backups', () => {
+  it('the window reads as offline copies and explains older mail, Archive and backups under the picker', () => {
     expect(t('settings.storage.keepWindow')).toMatch(/offline/i);
-    for (const key of ['settings.storage.modeHintKeepRecent', 'settings.storage.modeHintIndexOnly']) {
+    const { rerender } = render(<DownloadModeControl />);
+    const hint = screen.getByTestId('download-mode-window-hint');
+    expect(hint.textContent).toBe(t('settings.storage.keepWindowHint'));
+
+    fireEvent.click(radio(t('settings.storage.modeIndexOnly')));
+    rerender(<DownloadModeControl />);
+    expect(screen.getByTestId('download-mode-window-hint').textContent).toBe(t('settings.storage.indexWindowHint'));
+
+    for (const key of ['settings.storage.keepWindowHint', 'settings.storage.indexWindowHint']) {
+      expect(t(key)).toMatch(/server/);
       expect(t(key)).toMatch(/does not limit Archive or backups/);
     }
   });

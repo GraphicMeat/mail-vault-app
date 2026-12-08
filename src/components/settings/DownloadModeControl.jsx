@@ -115,6 +115,10 @@ export function DownloadModeControl({ accountId = null, onUpgrade, variant = 'se
           <SegmentedChoice label={t(windowLabel)} value={windowMonths}
             onChange={months => useSettingsStore.getState().setLocalCacheDurationMonths(months)}
             options={windowOptions.map(([months, key]) => ({ value: months, label: t(key) }))} />
+          {/* A user read the window as how far back backups go: say what it does and does not limit. */}
+          <p data-testid="download-mode-window-hint" className="text-xs text-mail-text-muted mt-2">
+            {t(mode === 'indexOnly' ? 'settings.storage.indexWindowHint' : 'settings.storage.keepWindowHint')}
+          </p>
         </div>
       )}
 
