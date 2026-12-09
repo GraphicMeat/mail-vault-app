@@ -138,7 +138,7 @@ describe('Sidebar folder modes and groups', function () {
     await wait(async () => (await foldState(LUKE)) === false, 'An untouched account in the account tree did not start folded');
     assert.equal(await foldState(VADER), false, 'Vader did not start folded');
     assert.deepEqual(await settings(state => state.foldedAccounts), {}, 'Starting folded must store nothing');
-    await wait(async () => (await folderPaths(LUKE)).join() === 'INBOX', `A folded active account must draw only its open folder, saw ${JSON.stringify(await folderPaths(LUKE))}`);
+    await wait(async () => (await folderPaths(LUKE)).length === 0, `A folded active account must draw no folders, saw ${JSON.stringify(await folderPaths(LUKE))}`);
     assert.deepEqual(await folderPaths(VADER), [], 'A folded account draws no folders');
 
     await clickFold(LUKE);
@@ -156,12 +156,11 @@ describe('Sidebar folder modes and groups', function () {
     assert.equal(await foldState(VADER), false, 'Vader came back unfolded after a reload');
 
     await clickFold(LUKE);
-    await wait(async () => (await foldState(LUKE)) === false && !(await folderPaths(LUKE)).includes('Sent'), 'Folding did not hide the folders');
-    assert.ok((await folderPaths(LUKE)).includes('INBOX'), 'Folding hid the open folder');
+    await wait(async () => (await foldState(LUKE)) === false && (await folderPaths(LUKE)).length === 0, 'Folding did not hide every folder, the open one included');
     assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true });
   });
 
-  it('account tree: a pinned folder is kept while the account is folded', async function () {
+  it('account tree: a folded account hides its pinned folder too', async function () {
     // luke is folded (previous case); unfold, pin from the menu, fold again.
     await clickFold(LUKE);
     await wait(async () => (await folderPaths(LUKE)).includes('Sent'), 'Unfolding did not bring the folders back');
@@ -172,10 +171,7 @@ describe('Sidebar folder modes and groups', function () {
 
     await clickFold(LUKE);
     await wait(async () => (await foldState(LUKE)) === false, 'The chevron did not flip to folded');
-    await wait(async () => {
-      const paths = await folderPaths(LUKE);
-      return paths.includes('Sent') && paths.includes('INBOX') && paths.length === 2;
-    }, `A folded account must draw only its pinned and open folders, saw ${JSON.stringify(await folderPaths(LUKE))}`);
+    await wait(async () => (await folderPaths(LUKE)).length === 0, `A folded account must draw no folders, saw ${JSON.stringify(await folderPaths(LUKE))}`);
 
     await clickFold(LUKE);
     await wait(async () => (await folderPaths(LUKE)).length > 2, 'Unfolding did not bring the other folders back');
@@ -183,14 +179,14 @@ describe('Sidebar folder modes and groups', function () {
     await wait(async () => !(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)))?.length, 'Unpin folder did not clear the pin');
   });
 
-  it('outside the account tree the account rows carry no fold chevron; the folder block folds from its heading', async function () {
+  it('outside the account tree the account rows carry no fold chevron; the folder block folds from below its source switch', async function () {
     await browser.execute(() => window.__SETTINGS_STORE__.setState({ sidebarFolders: 'shared', foldedAccounts: {} }));
     await switchToFolder(LUKE, 'INBOX');
     await wait(async () => (await folderPaths()).includes('Sent'), 'Shared mode did not draw the folders');
     assert.equal(await foldState(LUKE), null, 'A shared-mode account row grew a fold chevron');
     assert.equal(await foldState(VADER), null, 'A shared-mode account row grew a fold chevron');
 
-    // The block's own fold: the chevron on the Folders heading, not one on an account or All Inboxes row.
+    // The block's own fold: the chevron below the mail source switch, not one on an account or All Inboxes row.
     const headingToggle = 'return [...document.querySelectorAll(\'[data-testid="sidebar"] [data-testid="fold-toggle"]\')].find(item => !item.closest(\'.sidebar-account-row, .sidebar-unified-wrap\'))';
     const heading = () => browser.execute(`const toggle = (() => { ${headingToggle} })(); return toggle ? toggle.getAttribute('aria-expanded') : null;`);
     const clickHeading = () => browser.execute(`(() => { ${headingToggle} })().click()`);

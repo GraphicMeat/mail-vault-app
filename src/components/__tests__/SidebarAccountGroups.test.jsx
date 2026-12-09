@@ -325,7 +325,6 @@ describe('sidebar account groups', () => {
   });
   it('lines the group chevron up with the account fold chevrons in both densities', () => {
     const css = readFileSync('src/styles/sidebar-navigation.css', 'utf8');
-    expect(css).toMatch(/\.sidebar-account-fold-left > \.sidebar-fold-toggle \{ margin-left: 2px; \}/);
     expect(css).toMatch(/\.sidebar-group-row\[data-fold-side="left"\] > \.sidebar-fold-toggle \{ margin-left: 2px; \}/);
     expect(css).toMatch(/\.sidebar-account-fold-right > \.sidebar-fold-toggle \{ margin-right: 4px; \}/);
     expect(css).toMatch(/\.sidebar-group-row\[data-fold-side="right"\] > \.sidebar-fold-toggle \{ margin-right: 4px; \}/);

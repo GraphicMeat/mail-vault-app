@@ -2,6 +2,10 @@ import { APP_ICON_NAMES, normalizeAppIcon } from '../utils/appIconOptions';
 import { create } from 'zustand';
 import { legacySidebarLayout, normalizeSidebarParts } from '../utils/sidebarLayouts';
 import { SIDEBAR_SHORTCUTS, SIDEBAR_ITEMS, normalizeSidebarHidden, normalizeShortcutsAt, normalizeProgressAt } from '../utils/sidebarCustomize';
+
+// The own-section folders' height: a whole number of px from a usable floor up, or null (CSS default).
+const MIN_FOLDER_HEIGHT = 96;
+const normalizeFolderHeight = px => (Number.isFinite(px) ? Math.min(4000, Math.max(MIN_FOLDER_HEIGHT, Math.round(px))) : null);
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
 import { daemonCall } from '../services/daemonClient';
@@ -211,6 +215,7 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   sidebarShortcutsAt: normalizeShortcutsAt(persisted?.sidebarShortcutsAt ?? current.sidebarShortcutsAt),
   sidebarFooter: (persisted?.sidebarFooter ?? current.sidebarFooter) !== false,
   sidebarProgressAt: normalizeProgressAt(persisted?.sidebarProgressAt ?? current.sidebarProgressAt),
+  sidebarFolderHeight: normalizeFolderHeight(persisted?.sidebarFolderHeight ?? current.sidebarFolderHeight),
   listDensity: normalizeListDensity(persisted?.listDensity ?? current.listDensity),
   sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(persisted?.sidebarBackupStatusLocation ?? current.sidebarBackupStatusLocation),
   emailListView: normalizeEmailListView(persisted?.emailListView ?? current.emailListView),
@@ -671,6 +676,7 @@ export const useSettingsStore = create(
       sidebarShortcutsAt: 'top', // 'top' | 'bottom'
       sidebarFooter: true,
       sidebarProgressAt: 'bottom', // 'bottom' | 'top' — the download progress in the bottom bar or under the header
+      sidebarFolderHeight: null, // px of the own-section folders at the sidebar's bottom; null = the CSS default
       folderIconStyle: 'colorful', // 'colorful' | 'theme' — a colour per folder role, or the one theme accent
       folderIconColors: {}, // `${accountId}|${path}` -> '#rrggbb', a colour picked for one folder
       sidebarBackupStatusLocation: 'avatar', // 'avatar' | 'row' | 'hidden' — display only; backups keep running
@@ -1588,6 +1594,7 @@ export const useSettingsStore = create(
       setSidebarShortcutsAt: (at) => set({ sidebarShortcutsAt: normalizeShortcutsAt(at) }),
       setSidebarFooter: (shown) => set({ sidebarFooter: shown !== false }),
       setSidebarProgressAt: (at) => set({ sidebarProgressAt: normalizeProgressAt(at) }),
+      setSidebarFolderHeight: (px) => set({ sidebarFolderHeight: normalizeFolderHeight(px) ?? MIN_FOLDER_HEIGHT }),
       setSidebarDensity: (density) => set({ sidebarDensity: normalizeSidebarDensity(density) }),
       setFolderIconStyle: (style) => set({ folderIconStyle: normalizeFolderIconStyle(style) }),
       // null clears the pick; an invalid colour is ignored, not stored.
@@ -1892,6 +1899,7 @@ export const useSettingsStore = create(
           sidebarShortcutsAt: 'top',
           sidebarFooter: true,
           sidebarProgressAt: 'bottom',
+          sidebarFolderHeight: null,
           folderIconStyle: 'colorful',
           folderIconColors: {},
           sidebarBackupStatusLocation: 'avatar',

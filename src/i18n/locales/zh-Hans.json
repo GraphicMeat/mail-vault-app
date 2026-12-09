@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "文件夹名称",
   "sidebar.folderRenameTitle": "重命名文件夹",
   "sidebar.folders": "文件夹",
+  "sidebar.resizeFolders": "调整文件夹大小",
   "sidebar.inbox": "收件箱",
   "sidebar.lastNDays": "最近 {{n}} 天",
   "sidebar.learnMoreFaq": "在常见问题中了解更多",

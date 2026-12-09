@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "フォルダ名",
   "sidebar.folderRenameTitle": "フォルダ名を変更",
   "sidebar.folders": "フォルダ",
+  "sidebar.resizeFolders": "フォルダのサイズを変更",
   "sidebar.inbox": "受信トレイ",
   "sidebar.lastNDays": "過去{{n}}日間",
   "sidebar.learnMoreFaq": "FAQ で詳しく見る",

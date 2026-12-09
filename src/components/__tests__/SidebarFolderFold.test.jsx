@@ -403,36 +403,28 @@ describe('Sidebar account tree', () => {
     expect(openFolder).toHaveBeenCalledWith('personal', 'INBOX');
   });
 
-  it('a folded account on screen still draws its pinned folders and the open folder', () => {
+  it('a folded account on screen draws no folders, not its pinned or open one', () => {
     useSettingsStore.setState({ foldedAccounts: { studio: true }, pinnedFolders: { studio: ['Clients'] } });
     useMailStore.setState({ activeMailbox: 'Invoices' });
     render(<Sidebar />);
-    expect(rowIn('studio', 'Clients')).toBeTruthy();
-    expect(rowIn('studio', 'Invoices').getAttribute('aria-current')).toBe('true');
-    expect(rowIn('studio', 'Sent')).toBeFalsy();
-    expect(rowIn('studio', 'INBOX')).toBeFalsy();
+    for (const path of ['Clients', 'Invoices', 'Sent', 'INBOX']) expect(rowIn('studio', path)).toBeFalsy();
   });
 
-  it('a folded account that is not on screen draws its pinned folders', async () => {
+  it('a folded account that is not on screen draws no folders, not its pinned one', async () => {
     useSettingsStore.setState({ foldedAccounts: { personal: true }, pinnedFolders: { personal: ['Receipts'] } });
     render(<Sidebar />);
-    await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
-    expect(rowIn('personal', 'Travel')).toBeFalsy();
-    expect(rowIn('personal', 'INBOX')).toBeFalsy();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(rowIn('personal', 'Receipts')).toBeFalsy();
   });
 
-  it('a collapsed group still draws the pinned folders and the open folder of its accounts', async () => {
+  it('a collapsed group draws no folders of its accounts', async () => {
     useSettingsStore.setState({
       accountGroups: { studio: 'Work', personal: 'Work' }, collapsedAccountGroups: { Work: true },
       pinnedFolders: { studio: ['Clients'], personal: ['Receipts'] },
     });
     useMailStore.setState({ activeMailbox: 'Invoices' });
     render(<Sidebar />);
-    const group = screen.getByRole('group', { name: 'Work' });
-    await waitFor(() => expect(group.querySelector('[data-testid="folder-row"][data-path="Receipts"]')).toBeTruthy());
-    expect(group.querySelector('[data-testid="folder-row"][data-path="Clients"]')).toBeTruthy();
-    expect(group.querySelector('[data-testid="folder-row"][data-path="Invoices"]').getAttribute('aria-current')).toBe('true');
-    expect(group.querySelector('[data-testid="folder-row"][data-path="Sent"]')).toBeNull();
-    expect(group.querySelector('[data-testid="folder-row"][data-path="Travel"]')).toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getByRole('group', { name: 'Work' }).querySelector('[data-testid="folder-row"]')).toBeNull();
   });
 });

@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "폴더 이름",
   "sidebar.folderRenameTitle": "폴더 이름 변경",
   "sidebar.folders": "폴더",
+  "sidebar.resizeFolders": "폴더 크기 조정",
   "sidebar.inbox": "받은편지함",
   "sidebar.lastNDays": "최근 {{n}}일",
   "sidebar.learnMoreFaq": "FAQ에서 자세히 보기",

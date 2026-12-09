@@ -124,21 +124,23 @@ export function FoldChevron({ name, folded, onToggle, side = 'left', label: give
 export const ExpandedAccountRow = memo(function ExpandedAccountRow({
   account, label, isActive, color, initial, unifiedInbox, connectionStatus,
   unreadCount, onActivate, onActivateInbox, onOpenBackup, insightsOpen = false, trailing = null,
-  foldable = false, folded = false, onToggleFold, foldSide = 'left',
+  foldable = false, folded = false, onToggleFold, foldSide = 'left', quiet = false,
 }) {
   const t = useT();
   const pa = usePrivateAttr();
   const selected = isActive && !unifiedInbox && !insightsOpen;
+  // `quiet`: the open folder is drawn under this row and is what is marked (an unfolded account tree row).
+  const marked = selected && !quiet;
   const showAddress = label !== account.email;
   const foldName = showAddress ? pa(label, 'name') : pa(account.email, 'email');
   // A list row in a spanning view is pointing at this account.
   const pointed = useAccountHoverStore(s => s.accountId === account.id);
   return (
-    <div className={`sidebar-account-row ${selected ? 'sidebar-account-selected' : ''}${pointed ? ' sidebar-account-pointed' : ''}${foldable ? ` sidebar-account-foldable sidebar-account-fold-${foldSide}` : ''}`}>
+    <div className={`sidebar-account-row ${marked ? 'sidebar-account-selected' : ''}${pointed ? ' sidebar-account-pointed' : ''}${foldable ? ` sidebar-account-foldable sidebar-account-fold-${foldSide}` : ''}`}>
       {foldable && foldSide === 'left' && <FoldChevron name={foldName} folded={folded} onToggle={onToggleFold} side="left" />}
       <button type="button" className="sidebar-account-open"
         aria-label={showAddress ? `${pa(label, 'name')}, ${pa(account.email, 'email')}` : pa(account.email, 'email')}
-        aria-current={selected ? 'true' : undefined}
+        aria-current={marked ? 'true' : undefined}
         title={showAddress ? `${pa(label, 'name')} - ${pa(account.email, 'email')}` : pa(account.email, 'email')}
         onClick={onActivate} onDoubleClick={onActivateInbox}>
         <span className="sidebar-account-avatar" style={{ backgroundColor: color }} aria-hidden="true">{initial}</span>

@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "Ordnername",
   "sidebar.folderRenameTitle": "Ordner umbenennen",
   "sidebar.folders": "Ordner",
+  "sidebar.resizeFolders": "Ordnergröße ändern",
   "sidebar.inbox": "Posteingang",
   "sidebar.lastNDays": "Letzte {{n}} Tage",
   "sidebar.learnMoreFaq": "Mehr dazu in unseren FAQ",

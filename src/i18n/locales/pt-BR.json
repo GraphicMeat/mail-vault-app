@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "Nome da pasta",
   "sidebar.folderRenameTitle": "Renomear pasta",
   "sidebar.folders": "Pastas",
+  "sidebar.resizeFolders": "Redimensionar pastas",
   "sidebar.inbox": "Caixa de entrada",
   "sidebar.lastNDays": "Últimos {{n}} dias",
   "sidebar.learnMoreFaq": "Saiba mais em nosso FAQ",

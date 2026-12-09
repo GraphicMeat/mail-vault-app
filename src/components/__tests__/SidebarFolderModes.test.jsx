@@ -110,26 +110,26 @@ describe('account tree folds by default', () => {
 
 describe('fold chevron only where it folds something under the row', () => {
   const chevrons = () => [...accountList().querySelectorAll('[data-testid="fold-toggle"]')];
-  it.each(['shared', 'pinned', 'smart', 'separate'])('%s draws none on account rows, one on the Folders heading', mode => {
+  const blockFold = () => within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle');
+  it.each(['shared', 'pinned', 'smart', 'separate'])('%s draws none on account rows, one in the folder block', mode => {
     useSettingsStore.setState({ sidebarFolders: mode });
     render(<Sidebar />);
     expect(chevrons()).toHaveLength(0);
-    const heading = screen.getByRole('heading', { name: t('sidebar.folders') }).parentElement;
-    expect(heading.querySelector('[data-testid="fold-toggle"]')).toBeTruthy();
+    expect(blockFold()).toBeTruthy();
   });
 
-  it('nested draws it only on the row whose folders sit under it', () => {
+  it('nested draws none on the rows; the block under the account folds it', () => {
     useSettingsStore.setState({ sidebarFolders: 'nested' });
     render(<Sidebar />);
-    expect(chevrons()).toHaveLength(1);
-    expect(chevrons()[0].getAttribute('aria-label')).toBe(hide('Design studio'));
+    expect(chevrons().filter(c => c.closest('.sidebar-account-row, .sidebar-unified-wrap'))).toHaveLength(0);
+    expect(blockFold().getAttribute('aria-label')).toBe(hide('Design studio'));
   });
 
-  it('nested with All Inboxes open: only All Inboxes', () => {
+  it('nested with All Inboxes open: the block folds All Inboxes', () => {
     useSettingsStore.setState({ sidebarFolders: 'nested' });
     useMailStore.setState({ unifiedInbox: true });
     render(<Sidebar />);
-    expect(chevrons().map(c => c.getAttribute('aria-label'))).toEqual([hide(t('sidebar.allInboxes'))]);
+    expect(blockFold().getAttribute('aria-label')).toBe(hide(t('sidebar.allInboxes')));
   });
 
   it('tabs draws none', () => {
@@ -186,11 +186,10 @@ describe('All Inboxes and groups list the generic folders', () => {
     const text = screen.getByTestId('sidebar-folder-list').textContent;
     for (const label of labels()) expect(text).toContain(label);
   });
-  it('a group has no fold of its own on the Folders heading', () => {
+  it('a group has no fold of its own on the folder block', () => {
     groupSetup();
     render(<Sidebar />);
-    const heading = screen.getByRole('heading', { name: t('sidebar.folders') }).parentElement;
-    expect(heading.querySelector('[data-testid="fold-toggle"]')).toBeNull();
+    expect(within(screen.getByTestId('folder-selector')).queryByTestId('fold-toggle')).toBeNull();
   });
   it('tree: an open group lists them under its header, folded All Inboxes or not', () => {
     groupSetup();

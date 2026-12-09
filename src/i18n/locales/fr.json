@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "Nom du dossier",
   "sidebar.folderRenameTitle": "Renommer le dossier",
   "sidebar.folders": "Dossiers",
+  "sidebar.resizeFolders": "Redimensionner les dossiers",
   "sidebar.inbox": "Boîte de réception",
   "sidebar.lastNDays": "{{n}} derniers jours",
   "sidebar.learnMoreFaq": "En savoir plus dans notre FAQ",

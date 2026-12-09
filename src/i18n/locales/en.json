@@ -3379,6 +3379,7 @@
   "sidebar.folderName": "Folder name",
   "sidebar.folderRenameTitle": "Rename folder",
   "sidebar.folders": "Folders",
+  "sidebar.resizeFolders": "Resize folders",
   "sidebar.inbox": "Inbox",
   "sidebar.lastNDays": "Last {{n}} days",
   "sidebar.learnMoreFaq": "Learn more in our FAQ",

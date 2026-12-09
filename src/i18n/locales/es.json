@@ -3375,6 +3375,7 @@
   "sidebar.folderName": "Nombre de la carpeta",
   "sidebar.folderRenameTitle": "Cambiar nombre de la carpeta",
   "sidebar.folders": "Carpetas",
+  "sidebar.resizeFolders": "Cambiar tamaño de carpetas",
   "sidebar.inbox": "Bandeja de entrada",
   "sidebar.lastNDays": "Últimos {{n}} días",
   "sidebar.learnMoreFaq": "Más información en nuestras preguntas frecuentes",
