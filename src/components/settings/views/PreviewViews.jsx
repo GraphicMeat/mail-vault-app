@@ -14,6 +14,7 @@ import { useViewEnv, useT } from './viewContext';
 import { GroupMark } from './GroupMark';
 import '../../../styles/sidebar-layout-previews.css';
 import '../../../styles/sidebar-navigation.css';
+import '../../../styles/quick-actions.css';
 
 export const SAMPLE_DATE = new Date(2026, 1, 25, 14, 30);
 export const FIRST_REPLY = new Date(2026, 1, 25, 9, 15);
@@ -122,6 +123,25 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
         {[[Inbox, 'sidebar.inbox'], [Archive, 'common.archive'], [Send, 'list.sent']].map(([Icon, key]) =>
           <span key={key} className="sidebar-folder-row flex items-center gap-2 px-2 py-1.5 mb-1"><Icon size={16} /><span className="text-sm truncate">{t(key)}</span></span>)}
       </div>
+    </div>;
+  } else if (setting === 'viewCountMode') {
+    // Two sample views, one with unread mail, badged as the sidebar badges them.
+    const badge = (unread, total) => value === 'total' || (value === 'both' && !unread)
+      ? <span className="sidebar-view-count">{total}</span>
+      : unread ? <span className="sidebar-unread-count">{value === 'both' ? `${unread}/${total}` : unread}</span> : null;
+    content = <div className="sidebar-views-preview" aria-hidden="true">
+      {[[Users, 'workspace.groupRowsSample', 3, 45], [Reply, 'views.builtin.needs-reply', 0, 7]].map(([Icon, key, unread, total]) =>
+        <span key={key} className="sidebar-view-row"><Icon size={14} /><span className="sidebar-view-name">{t(key)}</span>{badge(unread, total)}</span>)}
+    </div>;
+  } else if (setting === 'viewFolderMode') {
+    // An open view and the folders under it: the Inbox, the rest when all are shown, the chevron when it folds.
+    const folders = value === 'all' ? [[Inbox, 'sidebar.inbox'], [Send, 'list.sent'], [Archive, 'common.archive']] : [[Inbox, 'sidebar.inbox']];
+    content = <div className="sidebar-views-preview" aria-hidden="true">
+      <span className="sidebar-view-line">
+        <span className="sidebar-view-row is-active"><Users size={14} /><span className="sidebar-view-name">{t('workspace.groupRowsSample')}</span></span>
+        {value === 'fold' && <span className="sidebar-fold-toggle"><ChevronRight size={14} /></span>}
+      </span>
+      {folders.map(([Icon, key]) => <span key={key} className="sidebar-view-row sidebar-view-folder-row"><Icon size={14} /><span className="sidebar-view-name">{t(key)}</span></span>)}
     </div>;
   } else if (setting === 'sidebarBackupStatusLocation') {
     content = <div className="sidebar-backup-preview" data-sidebar-density={sidebarDensity} aria-hidden="true">

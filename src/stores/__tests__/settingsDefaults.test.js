@@ -125,4 +125,24 @@ describe('settings defaults', () => {
     expect(state()).toMatchObject({ appFont: 'instrument-sans', textScale: 1 });
     expect(GLOBAL_SETTINGS_ALLOWLIST).toEqual(expect.arrayContaining(['appFont', 'textScale']));
   });
+
+  it('views count unread and fold their folders to the Inbox by default; bad values fall back', async () => {
+    const { useSettingsStore, _mergePersistedSettings } = await loadOn('MacIntel');
+    const current = useSettingsStore.getState();
+    expect(current.viewCountMode).toBe('unread');
+    expect(current.viewFolderMode).toBe('fold');
+    expect(current.viewFoldersOpen).toEqual({});
+    const merged = _mergePersistedSettings({ viewCountMode: 'nonsense', viewFolderMode: 42, viewFoldersOpen: 'x' }, current);
+    expect(merged.viewCountMode).toBe('unread');
+    expect(merged.viewFolderMode).toBe('fold');
+    expect(merged.viewFoldersOpen).toEqual({});
+    const kept = _mergePersistedSettings({ viewCountMode: 'both', viewFolderMode: 'inbox', viewFoldersOpen: { v1: true } }, current);
+    expect([kept.viewCountMode, kept.viewFolderMode, kept.viewFoldersOpen]).toEqual(['both', 'inbox', { v1: true }]);
+    useSettingsStore.getState().toggleViewFoldersOpen('v1');
+    expect(useSettingsStore.getState().viewFoldersOpen).toEqual({ v1: true });
+    useSettingsStore.getState().toggleViewFoldersOpen('v1');
+    expect(useSettingsStore.getState().viewFoldersOpen).toEqual({});
+    useSettingsStore.getState().setViewCountMode('total');
+    expect(useSettingsStore.getState().viewCountMode).toBe('total');
+  });
 });

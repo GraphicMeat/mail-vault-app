@@ -100,7 +100,7 @@ async function proveRecount({ cold }) {
   expect(countCalls()).toEqual([]);
   await vi.advanceTimersByTimeAsync(1);
   expect(countCalls()).toEqual([
-    ['views.counts', { accounts: [{ accountId: 'acct-1', address: 'me@mock.test', knownMailboxes: ['INBOX'], specialUse: {} }] }],
+    ['views.counts', { accounts: [{ accountId: 'acct-1', address: 'me@mock.test', knownMailboxes: ['INBOX'], specialUse: {} }], unread: true }],
   ]);
   expect(views.useViewStore.getState().counts).toEqual({ unread: 2 });
 

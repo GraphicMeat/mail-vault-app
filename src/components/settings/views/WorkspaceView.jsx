@@ -26,6 +26,11 @@ const GROUPS = [
   { key: 'sidebarFolders', titleKey: 'workspace.sidebarFolders' },
   // Customize Sidebar's choices, reachable without its menu: each shortcut, where they sit, the bottom bar.
   { key: 'sidebarItems', titleKey: 'workspace.sidebarItems' },
+  // A saved view's folders and badge in the sidebar (SidebarViews).
+  { key: 'viewFolderMode', titleKey: 'workspace.viewFolders',
+    options: [['fold', 'viewFoldersFold', 'viewFoldersFoldHint'], ['inbox', 'viewFoldersInbox', 'viewFoldersInboxHint'], ['all', 'viewFoldersAll', 'viewFoldersAllHint']] },
+  { key: 'viewCountMode', titleKey: 'workspace.viewCounts',
+    options: [['unread', 'viewCountsUnread', 'viewCountsUnreadHint'], ['total', 'viewCountsTotal', 'viewCountsTotalHint'], ['both', 'viewCountsBoth', 'viewCountsBothHint']] },
   { key: 'sidebarDensity', titleKey: 'workspace.sidebarDensity',
     options: [['comfortable', 'sidebarDensityComfortable', 'sidebarDensityComfortableHint'], ['compact', 'sidebarDensityCompact', 'sidebarDensityCompactHint']] },
   // The message list's rows, the same two choices beside the sidebar's, then their preview lines.
@@ -47,8 +52,8 @@ const GROUPS = [
 // Appearance's three layout tabs, each a list of these rows in the order it shows them. The
 // sidebar's Structure (what is in it, where folders sit) comes before its Look (how it is drawn).
 export const WINDOW_ROWS = ['viewStyle', 'layoutMode', 'sidebarStyle', 'showMenuBar'];
-export const SIDEBAR_STRUCTURE_ROWS = ['sidebarAccounts', 'sidebarFolders', 'sidebarItems'];
-export const SIDEBAR_LOOK_ROWS = ['sidebarDensity', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation'];
+export const SIDEBAR_STRUCTURE_ROWS = ['sidebarAccounts', 'sidebarFolders', 'sidebarItems', 'viewFolderMode'];
+export const SIDEBAR_LOOK_ROWS = ['sidebarDensity', 'viewCountMode', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation'];
 export const SIDEBAR_ROWS = [...SIDEBAR_STRUCTURE_ROWS, ...SIDEBAR_LOOK_ROWS];
 export const LIST_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle'];
 export const WORKSPACE_ROWS = [...WINDOW_ROWS, ...SIDEBAR_ROWS, ...LIST_ROWS];

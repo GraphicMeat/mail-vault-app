@@ -102,6 +102,8 @@ describe('Folders under an open view', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // Every folder under the view, as this spec reads them, not the default Inbox + chevron.
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({ viewFolderMode: 'all' }));
     // Two-digit Luke messages: the pick connected-view-hide makes is never
     // archived, and the same rule keeps the two specs apart here.
     picked.lukeInbox = await archiveOne(LUKE, 'INBOX', /Luke message \d\d(?!\d)/);

@@ -65,6 +65,7 @@ describe('the Views section', () => {
   });
 
   it('shows the count the daemon gave, and nothing where there is none', () => {
+    useSettingsStoreMock.setState({ viewCountMode: 'total' });
     render(<SidebarViews />);
     expect(screen.getByTestId('view-count-builtin-starred').textContent).toBe('4');
     expect(screen.queryByTestId('view-count-v1')).toBeNull();
@@ -228,6 +229,7 @@ describe('the folders under the open view', () => {
   ];
   beforeEach(() => {
     useViewStoreMock.setState({ viewFolders: FOLDERS, activeFolderKey: null, openViewFolder: vi.fn(async () => true) });
+    useSettingsStoreMock.setState({ viewCountMode: 'total', viewFolderMode: 'all' });
   });
 
   it('lists the folders below the open view only, and none it finds nothing in', () => {
@@ -308,3 +310,114 @@ describe('the folders under the open view', () => {
   });
 });
 
+
+describe('view counts: unread, total or both', () => {
+  beforeEach(() => {
+    useViewStoreMock.setState({ counts: { 'builtin-starred': 45, v1: 7 }, unreadCounts: { 'builtin-starred': 3, v1: 0 } });
+  });
+
+  it('shows unread by default, in the accounts badge, and nothing at zero unread', () => {
+    render(<SidebarViews />);
+    const badge = screen.getByTestId('view-count-builtin-starred');
+    expect(badge.textContent).toBe('3');
+    expect(badge.className).toContain('sidebar-unread-count');
+    expect(screen.queryByTestId('view-count-v1')).toBeNull();
+  });
+
+  it('caps the unread badge at 99+ like an account', () => {
+    useViewStoreMock.setState({ unreadCounts: { 'builtin-starred': 120 } });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-count-builtin-starred').textContent).toBe('99+');
+  });
+
+  it('shows the total when set to total', () => {
+    useSettingsStoreMock.setState({ viewCountMode: 'total' });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-count-builtin-starred').textContent).toBe('45');
+    expect(screen.getByTestId('view-count-v1').textContent).toBe('7');
+  });
+
+  it('shows unread/total when set to both, and the total alone with nothing unread', () => {
+    useSettingsStoreMock.setState({ viewCountMode: 'both' });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-count-builtin-starred').textContent).toBe('3/45');
+    expect(screen.getByTestId('view-count-builtin-starred').className).toContain('sidebar-unread-count');
+    expect(screen.getByTestId('view-count-v1').textContent).toBe('7');
+    expect(screen.getByTestId('view-count-v1').className).not.toContain('sidebar-unread-count');
+  });
+
+  it('counts the folders under the open view the same way', () => {
+    useViewStoreMock.setState({ activeViewId: 'v1', viewFolders: [
+      { key: 'inbox', role: 'inbox', name: 'INBOX', count: 45, unread: 3, targets: {} },
+      { key: 'box:Projects', name: 'Projects', count: 2, unread: 0, targets: {} },
+    ] });
+    useSettingsStoreMock.setState({ viewFolderMode: 'all' });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-folder-inbox').textContent).toContain('3');
+    expect(screen.getByTestId('view-folder-inbox').textContent).not.toContain('45');
+    expect(screen.getByTestId('view-folder-inbox').querySelector('.sidebar-unread-count')).toBeTruthy();
+    expect(screen.getByTestId('view-folder-box:Projects').querySelector('.sidebar-unread-count')).toBeNull();
+  });
+});
+
+describe('folding the folders under the open view', () => {
+  const FOLDERS = [
+    { key: 'inbox', role: 'inbox', name: 'INBOX', count: 5, unread: 1, targets: {} },
+    { key: 'sent', role: 'sent', name: 'Sent Items', count: 3, unread: 0, targets: {} },
+    { key: 'box:Projects', name: 'Projects', count: 2, unread: 0, targets: {} },
+  ];
+  beforeEach(() => {
+    useViewStoreMock.setState({ activeViewId: 'v1', viewFolders: FOLDERS, activeFolderKey: null, openViewFolder: vi.fn(async () => true) });
+    useSettingsStoreMock.setState({
+      viewFoldersOpen: {},
+      toggleViewFoldersOpen: id => useSettingsStoreMock.setState(state => ({ viewFoldersOpen: { ...state.viewFoldersOpen, [id]: !state.viewFoldersOpen[id] } })),
+    });
+  });
+
+  it('shows only the Inbox and a chevron by default, and every folder once unfolded', () => {
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-folder-inbox')).toBeTruthy();
+    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
+    expect(screen.queryByTestId('view-folder-box:Projects')).toBeNull();
+    const chevron = screen.getByTestId('view-folders-fold-v1');
+    expect(chevron.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(chevron);
+    expect(useSettingsStoreMock.getState().viewFoldersOpen.v1).toBe(true);
+    expect(screen.getByTestId('view-folder-sent')).toBeTruthy();
+    expect(screen.getByTestId('view-folder-box:Projects')).toBeTruthy();
+    expect(screen.getByTestId('view-folders-fold-v1').getAttribute('aria-expanded')).toBe('true');
+    // The chevron folds; it does not open or close the view.
+    expect(useViewStoreMock.getState().closeView).not.toHaveBeenCalled();
+    expect(useViewStoreMock.getState().openView).not.toHaveBeenCalled();
+  });
+
+  it('never folds away the folder on screen', () => {
+    useViewStoreMock.setState({ activeFolderKey: 'box:Projects' });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-folder-box:Projects')).toBeTruthy();
+    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
+  });
+
+  it('Inbox only: no chevron, nothing else, whatever was unfolded', () => {
+    useSettingsStoreMock.setState({ viewFolderMode: 'inbox', viewFoldersOpen: { v1: true } });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-folder-inbox')).toBeTruthy();
+    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
+    expect(screen.queryByTestId('view-folders-fold-v1')).toBeNull();
+  });
+
+  it('All folders: every folder, no chevron', () => {
+    useSettingsStoreMock.setState({ viewFolderMode: 'all' });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-folder-sent')).toBeTruthy();
+    expect(screen.getByTestId('view-folder-box:Projects')).toBeTruthy();
+    expect(screen.queryByTestId('view-folders-fold-v1')).toBeNull();
+  });
+
+  it('a view with no Inbox keeps its chevron so its folders stay reachable', () => {
+    useViewStoreMock.setState({ viewFolders: FOLDERS.slice(1) });
+    render(<SidebarViews />);
+    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
+    expect(screen.getByTestId('view-folders-fold-v1')).toBeTruthy();
+  });
+});

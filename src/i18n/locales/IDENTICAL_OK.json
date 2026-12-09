@@ -257,5 +257,6 @@
   "workspace.conversations",
   "workspace.emailView",
   "workspace.messages",
-  "workspace.threads"
+  "workspace.threads",
+  "workspace.viewCountsTotal"
 ]

@@ -539,13 +539,33 @@ pub(crate) fn sender_counts(
     with_index(st, request, |conn| core::query::sender_counts(conn, request, limit))
 }
 
-/// Messages a request finds per `(account_id, vault_dir)`; the inner `Err`
-/// says why the index cannot answer, as for `search_page`.
+/// Messages a request finds per `(account_id, vault_dir)`, and with
+/// `with_unread` how many of them are unread by the header cache's read state;
+/// the inner `Err` says why the index cannot answer, as for `search_page`.
 pub(crate) fn folder_counts(
     st: &SearchIndexState,
     request: &core::query::SearchRequest,
-) -> Result<Result<Vec<(String, String, u64)>, &'static str>, String> {
-    with_index(st, request, |conn| core::query::folder_counts(conn, request))
+    with_unread: bool,
+) -> Result<Result<Vec<(String, String, u64, u64)>, &'static str>, String> {
+    with_index_seen(st, request, with_unread, None, |conn| core::query::folder_counts(conn, request, with_unread))
+}
+
+/// The header cache's read state for every message of `account_ids`: read once
+/// and handed to each `count_with_unread` of one refresh, rather than read
+/// again from custody for every view.
+pub(crate) fn read_state_for(st: &SearchIndexState, account_ids: &[String]) -> Vec<core::query::HeaderSeen> {
+    header_seen_for(st, &core::query::SearchRequest { account_ids: account_ids.to_vec(), ..Default::default() })
+}
+
+/// How many messages a request finds and how many are unread, by `seen`
+/// (`read_state_for`) where it has a row and the file name elsewhere; the inner
+/// `Err` says why the index cannot answer, as for `search_page`.
+pub(crate) fn count_with_unread(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+    seen: &[core::query::HeaderSeen],
+) -> Result<Result<(u64, u64), &'static str>, String> {
+    with_index_seen(st, request, true, Some(seen), |conn| core::query::count_with_unread(conn, request))
 }
 
 /// Every `(account_id, vault_dir, uid)` a request matches, uncapped and
@@ -565,9 +585,23 @@ fn with_index<T>(
     request: &core::query::SearchRequest,
     query: impl FnOnce(&rusqlite::Connection) -> Result<T, String>,
 ) -> Result<Result<T, &'static str>, String> {
+    with_index_seen(st, request, false, None, query)
+}
+
+/// `with_index`, with the header cache's read state installed when the
+/// request filters on it or `count_unread` asks to count by it: `given` when
+/// the caller already read it, else read here.
+fn with_index_seen<T>(
+    st: &SearchIndexState,
+    request: &core::query::SearchRequest,
+    count_unread: bool,
+    given: Option<&[core::query::HeaderSeen]>,
+    query: impl FnOnce(&rusqlite::Connection) -> Result<T, String>,
+) -> Result<Result<T, &'static str>, String> {
+    let unread = request.unread.is_some() || count_unread;
     // Read before the index lock is taken: custody has its own lock.
-    let header_seen = header_seen_for(st, request);
-    let unread = request.unread.is_some();
+    let read = if unread && given.is_none() { header_seen_for(st, request) } else { Vec::new() };
+    let header_seen = given.unwrap_or(&read);
     with_ready_index(st, |conn| {
         #[cfg(test)]
         g(&st.search_scopes).push(request.mailboxes.clone());
@@ -575,7 +609,7 @@ fn with_index<T>(
             // A failed overlay (a full temp store) must not read as a broken
             // index, which this closure's `Err` would start recovering: the
             // file names decide instead.
-            if let Err(error) = core::query::install_header_seen(conn, &header_seen) {
+            if let Err(error) = core::query::install_header_seen(conn, header_seen) {
                 warn!("search read state: overlay not installed, file names stand: {error}");
                 let _ = core::query::install_header_seen(conn, &[]);
             }
@@ -605,14 +639,14 @@ fn index_answers(st: &SearchIndexState) -> bool {
 /// The header cache's read state for the messages an `unread` filter will
 /// judge: every cached header of the request's accounts (and mailboxes, when it
 /// names some). Read state lives there, kept by sync; a vault file's name keeps
-/// the state it was stored with. Empty when the request has no such filter, the
-/// index will not answer, or custody does not: the filter then reads the file
+/// the state it was stored with. Asked for only when the request filters or
+/// counts by read state. Empty when the index will not answer, or custody does not: the filter then reads the file
 /// names, as before. A custody hold reads one unit of rows
 /// (`cache::READ_STATE_UNIT`), so a mark-read or a sync write waits for 900
 /// rows at most, however large the folder.
 fn header_seen_for(st: &SearchIndexState, request: &core::query::SearchRequest) -> Vec<core::query::HeaderSeen> {
     use mailvault_core::custody::{cache, lock as custody_lock};
-    if request.unread.is_none() || !index_answers(st) {
+    if !index_answers(st) {
         return Vec::new();
     }
     let accounts: Vec<&String> = if request.account_ids.is_empty() { vec![&request.account_id] } else { request.account_ids.iter().collect() };

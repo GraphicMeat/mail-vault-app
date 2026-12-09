@@ -231,6 +231,34 @@ describe('saved views', () => {
     expect(useViewStore.getState().counts).toEqual({ 'builtin-starred': 4, v1: 0 });
   });
 
+  it('asks for unread beside the total and keeps both', async () => {
+    useSettingsStore.setState({ viewCountMode: 'unread' });
+    harness.daemonCall.mockResolvedValueOnce({ 'builtin-starred': { total: 45, unread: 3 }, v1: { total: 7, unread: 0 } });
+    await useViewStore.getState().refreshCounts();
+    expect(harness.daemonCall.mock.calls[0]).toEqual(['views.counts', expect.objectContaining({ unread: true })]);
+    expect(useViewStore.getState().counts).toEqual({ 'builtin-starred': 45, v1: 7 });
+    expect(useViewStore.getState().unreadCounts).toEqual({ 'builtin-starred': 3, v1: 0 });
+  });
+
+  it('does not ask for unread when the sidebar shows totals only', async () => {
+    useSettingsStore.setState({ viewCountMode: 'total' });
+    harness.daemonCall.mockResolvedValueOnce({ v1: 7 });
+    await useViewStore.getState().refreshCounts();
+    expect(harness.daemonCall.mock.calls[0][1].unread).toBeUndefined();
+    expect(useViewStore.getState().counts).toEqual({ v1: 7 });
+    useSettingsStore.setState({ viewCountMode: 'unread' });
+  });
+
+  it('asks the open view folders for their unread too', async () => {
+    useSettingsStore.setState({ viewCountMode: 'both' });
+    useViewStore.setState({ activeViewId: 'v1' });
+    harness.daemonCall.mockResolvedValueOnce({ available: true, folders: [{ key: 'inbox', name: 'INBOX', count: 4, unread: 2, targets: {} }] });
+    await useViewStore.getState().refreshFolders();
+    expect(harness.daemonCall.mock.calls[0]).toEqual(['views.folders', expect.objectContaining({ viewId: 'v1', unread: true })]);
+    expect(useViewStore.getState().viewFolders[0].unread).toBe(2);
+    useSettingsStore.setState({ viewCountMode: 'unread' });
+  });
+
   it('saving a view reloads the list so the sidebar is never stale', async () => {
     harness.daemonCall.mockResolvedValueOnce(MINE).mockResolvedValueOnce([STARRED, MINE]);
     await useViewStore.getState().saveView(MINE);

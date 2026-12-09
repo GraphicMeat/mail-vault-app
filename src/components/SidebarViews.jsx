@@ -5,6 +5,19 @@ import { useViewStore, viewLabel } from '../stores/viewStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useT } from '../i18n/index.js';
 import { ViewIcon } from './ViewIcon';
+import { FoldChevron } from './sidebar/AccountRows';
+
+/// A view's or a view folder's badge, per `viewCountMode`: unread in the
+/// accounts' own badge (none at zero), the total in muted digits, or
+/// `unread/total` in the badge (the total alone when nothing is unread).
+function ViewCount({ mode = 'unread', total, unread, testId }) {
+  const cap = n => n > 99 ? '99+' : n;
+  if (mode === 'total' || (mode === 'both' && !unread)) {
+    return total ? <span className="sidebar-view-count" data-testid={testId}>{total}</span> : null;
+  }
+  if (!unread) return null;
+  return <span className="sidebar-unread-count" data-testid={testId}>{mode === 'both' ? `${cap(unread)}/${cap(total)}` : cap(unread)}</span>;
+}
 
 /// Saved views, pinned above the accounts: a view carries its account scope as
 /// a property, so it belongs to no one account's folder tree.
@@ -43,6 +56,7 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   const t = useT();
   const views = useViewStore(state => state.views);
   const counts = useViewStore(state => state.counts);
+  const unreadCounts = useViewStore(state => state.unreadCounts);
   const activeViewId = useViewStore(state => state.activeViewId);
   const unavailableReason = useViewStore(state => state.unavailableReason);
   const openView = useViewStore(state => state.openView);
@@ -52,6 +66,11 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   const openViewFolder = useViewStore(state => state.openViewFolder);
   const folded = useSettingsStore(state => state.viewsSectionCollapsed);
   const toggleFold = useSettingsStore(state => state.toggleViewsSection);
+  const countMode = useSettingsStore(state => state.viewCountMode);
+  /// 'fold': the Inbox and a chevron for the rest; 'inbox': the Inbox alone; 'all': every folder.
+  const folderMode = useSettingsStore(state => state.viewFolderMode) || 'fold';
+  const foldersOpen = useSettingsStore(state => state.viewFoldersOpen);
+  const toggleFoldersOpen = useSettingsStore(state => state.toggleViewFoldersOpen);
 
   const openSettingsPage = () => onOpenSettings?.('views');
   /// The + makes a view, the way the accounts + adds an account. Settings is
@@ -61,8 +80,12 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
 
   /// The open view's folders, right below its row. Only the wide sidebar
   /// shows them, and never a folder the view finds nothing in.
+  const found = (viewFolders || []).filter(folder => folder.count > 0);
+  const foldable = folderMode === 'fold' && found.some(folder => folder.role !== 'inbox');
+  const unfolded = view => folderMode === 'all' || (folderMode === 'fold' && !!foldersOpen?.[view.id]);
   const folderList = (view) => {
-    const shown = (viewFolders || []).filter(folder => folder.count > 0);
+    // Folded, the Inbox stays, and so does the folder on screen.
+    const shown = unfolded(view) ? found : found.filter(folder => folder.role === 'inbox' || folder.key === activeFolderKey);
     if (!shown.length) return null;
     return <div className="sidebar-view-folders" role="group" aria-label={viewLabel(view, t)} data-testid={`view-folders-${view.id}`}>
       {shown.map(folder => {
@@ -76,7 +99,7 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
           onClick={() => { onOpenMail?.(); return openViewFolder?.(folder.key); }}>
           <FolderIcon node={node} accountId={accountId} size={14} aria-hidden="true" />
           <span className="sidebar-view-name">{name}</span>
-          <span className="sidebar-view-count">{folder.count}</span>
+          <ViewCount mode={countMode} total={folder.count} unread={folder.unread} />
         </button>;
       })}
     </div>;
@@ -99,11 +122,20 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
       <ViewIcon icon={view.icon} size={collapsed ? 18 : 14} />
       {!collapsed && <>
         <span className="sidebar-view-name">{label}</span>
-        {count ? <span className="sidebar-view-count" data-testid={`view-count-${view.id}`}>{count}</span> : null}
+        <ViewCount mode={countMode} total={count} unread={unreadCounts?.[view.id]} testId={`view-count-${view.id}`} />
       </>}
     </button>;
     if (collapsed || !open) return button;
-    return <React.Fragment key={view.id}>{button}{folderList(view)}</React.Fragment>;
+    if (!foldable) return <React.Fragment key={view.id}>{button}{folderList(view)}</React.Fragment>;
+    // The chevron sits beside the row, not in it: a button cannot hold one.
+    return <React.Fragment key={view.id}>
+      <div className="sidebar-view-line">
+        {button}
+        <FoldChevron name={label} folded={!unfolded(view)} side="right" testId={`view-folders-fold-${view.id}`}
+          onToggle={() => toggleFoldersOpen?.(view.id)} />
+      </div>
+      {folderList(view)}
+    </React.Fragment>;
   };
 
   const notesEntry = <button type="button" data-testid="open-notes"

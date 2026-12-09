@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: saved views in the sidebar show how many unread emails they hold, in the same badge as an account, instead of every email. Settings > Appearance > Sidebar > View counts switches to the total or to both (unread/total). Under an open view only the Inbox shows; the arrow beside the view unfolds its other folders and remembers it per view. Folders under a view can also be set to Inbox only (no arrow) or All folders.
 - Fixed: in a reply or a new message, selecting text and saving a link in the link box sent the email instead of linking the text. Save now only adds the link, and Enter in the link's address field saves it too.
 
 ## [2.27.0] - 2026-12-09

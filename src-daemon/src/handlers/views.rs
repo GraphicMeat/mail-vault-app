@@ -168,7 +168,8 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
                 let def = definition(conn, params)?;
                 Ok((def.clone(), filter_keys(conn, &def, &accounts)?))
             })?;
-            folders(state, &def, &accounts, &keys)
+            let unread = params.get("unread").and_then(Value::as_bool) == Some(true);
+            folders(state, &def, &accounts, &keys, unread)
         }
         // Who sends what the view's words find, for the builder's "keep these
         // out" suggestions: `{ available, senders: [{ address, name, count,
@@ -194,10 +195,27 @@ fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, 
                 }
                 Ok((all, keys))
             })?;
+            // `unread`: each view answers `{ total, unread }`, counted in one
+            // statement per batch, rather than its total alone.
+            let with_unread = params.get("unread").and_then(Value::as_bool) == Some(true);
+            // Custody read once for the whole refresh, not once per view.
+            let seen = if with_unread {
+                let ids: Vec<String> = accounts.iter().map(|account| account.account_id.clone()).collect();
+                crate::search_index::read_state_for(&state.search_index, &ids)
+            } else {
+                Vec::new()
+            };
             let mut counts = serde_json::Map::new();
             for view in &all {
                 let empty = HashMap::new();
                 let per_view = keys.get(&view.id).unwrap_or(&empty);
+                if with_unread {
+                    let Ok((total, unread)) = count_with_unread(state, &view.def, &accounts, per_view, &seen)? else {
+                        return Ok(Value::Object(serde_json::Map::new()));
+                    };
+                    counts.insert(view.id.clone(), serde_json::json!({ "total": total, "unread": unread }));
+                    continue;
+                }
                 let reply = evaluate(state, &view.def, &accounts, per_view, 0, None)?;
                 // Zero is a claim about the mail. An index that cannot answer
                 // has not made it, so the whole reply is empty rather than a
@@ -1042,21 +1060,46 @@ fn role_of(path: &str, account: &Account) -> Option<&'static str> {
 
 /// `views.folders`: what the view finds per folder, grouped across accounts
 /// by role (Sent is Sent whatever each account calls it), else by path.
+/// A view's total and unread over every account, one statement per batch;
+/// `Err` is why the index cannot answer.
+fn count_with_unread(
+    state: &DaemonState,
+    def: &ViewDef,
+    accounts: &[Account],
+    keys: &HashMap<String, Vec<String>>,
+    seen: &[mailvault_core::search_index::query::HeaderSeen],
+) -> Result<Result<(u64, u64), &'static str>, String> {
+    let now = mailvault_core::clock::now_secs();
+    let (mut total, mut unread) = (0, 0);
+    for (request, _) in view_batches(def, accounts, keys, now, None) {
+        match crate::search_index::count_with_unread(&state.search_index, &request, seen)? {
+            Err(reason) => return Ok(Err(reason)),
+            Ok((t, u)) => {
+                total += t;
+                unread += u;
+            }
+        }
+    }
+    Ok(Ok((total, unread)))
+}
+
 fn folders(
     state: &DaemonState,
     def: &ViewDef,
     accounts: &[Account],
     keys: &HashMap<String, Vec<String>>,
+    with_unread: bool,
 ) -> Result<Value, String> {
     let now = mailvault_core::clock::now_secs();
     // key -> (role, (first account's position, its path), count, targets)
     let mut groups: HashMap<String, (Option<&'static str>, (usize, String), u64, Folder)> = HashMap::new();
+    let mut unread_of: HashMap<String, u64> = HashMap::new();
     for (request, _) in mailvault_core::view_eval::batches(def, accounts, keys, now) {
-        let counted = match crate::search_index::folder_counts(&state.search_index, &request)? {
+        let counted = match crate::search_index::folder_counts(&state.search_index, &request, with_unread)? {
             Err(reason) => return Ok(serde_json::json!({ "available": false, "reason": reason, "folders": [] })),
             Ok(counted) => counted,
         };
-        for (account_id, vault_dir, count) in counted {
+        for (account_id, vault_dir, count, unread) in counted {
             let Some((position, account)) = accounts.iter().enumerate().find(|(_, a)| a.account_id == account_id) else { continue };
             let (mailbox, local_only, ambiguous) =
                 crate::handlers::mail_search::mailbox_for_vault_dir(&vault_dir, &account.known_mailboxes);
@@ -1064,6 +1107,7 @@ fn folders(
             // A local folder or a name two folders share is never guessed a role.
             let role = if local_only || ambiguous { None } else { role_of(&path, account) };
             let key = role.map_or_else(|| format!("box:{path}"), str::to_owned);
+            *unread_of.entry(key.clone()).or_default() += unread;
             let entry = groups.entry(key).or_insert_with(|| (role, (position, path.clone()), 0, Folder::new()));
             if position < entry.1 .0 {
                 entry.1 = (position, path.clone());
@@ -1080,6 +1124,9 @@ fn folders(
         .into_iter()
         .map(|(key, (role, (_, name), count, targets))| {
             let mut folder = serde_json::json!({ "key": key, "name": name, "count": count, "targets": targets });
+            if with_unread {
+                folder["unread"] = unread_of.get(&key).copied().unwrap_or(0).into();
+            }
             if let Some(role) = role {
                 folder["role"] = role.into();
             }
@@ -1802,6 +1849,35 @@ mod tests {
         let starred_id = call(&s, "views.list", json!({})).await.as_array().unwrap().iter()
             .find(|v| v["builtin"] == "starred").unwrap()["id"].as_str().unwrap().to_string();
         assert_eq!(counts[starred_id], 1);
+    }
+
+    /// Asked for unread, each view answers its total and the unread part of
+    /// it, by the header cache's read state where it has one.
+    #[tokio::test]
+    async fn counts_with_unread_answer_total_and_unread_per_view() {
+        let s = st();
+        index(&s);
+        call(&s, "views.save", json!({ "view": {
+            "id": "all", "name": "All", "icon": "tag", "position": 9, "builtin": null, "def": {}
+        } })).await;
+        let counts = call(&s, "views.counts", json!({ "accounts": accounts(), "unread": true })).await;
+        assert_eq!(counts["all"], json!({ "total": 3, "unread": 1 }), "{counts}");
+        let starred_id = call(&s, "views.list", json!({})).await.as_array().unwrap().iter()
+            .find(|v| v["builtin"] == "starred").unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(counts[&starred_id], json!({ "total": 1, "unread": 0 }), "{counts}");
+
+        // The server read uid 3: the cache says so, the file name does not.
+        crate::custody::with_conn(&s, |conn| {
+            let header = |uid: u32, flags: Value| json!({ "uid": uid, "flags": flags, "date": "Mon, 07 Sep 2026 10:00:00 +0000" });
+            mailvault_core::custody::cache::save_headers(conn, "a", "INBOX", &json!({ "emails": [header(3, json!(["\\Seen"]))] }).to_string())
+        })
+        .unwrap();
+        let counts = call(&s, "views.counts", json!({ "accounts": accounts(), "unread": true })).await;
+        assert_eq!(counts["all"], json!({ "total": 3, "unread": 0 }), "{counts}");
+
+        // Not asked for unread: the plain totals, as before.
+        let plain = call(&s, "views.counts", json!({ "accounts": accounts() })).await;
+        assert_eq!(plain["all"], 3, "{plain}");
     }
 
     /// A count of zero is a claim about the mail. While the index cannot
@@ -2689,6 +2765,27 @@ mod tests {
         let received = call(&s, "views.folders", json!({ "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts })).await;
         let keys: Vec<&str> = received["folders"].as_array().unwrap().iter().map(|f| f["key"].as_str().unwrap()).collect();
         assert_eq!(keys, vec!["inbox", "box:Projects"], "{received}");
+    }
+
+    /// Asked for unread, each folder under a view says how much of it is
+    /// unread, by the header cache's read state where it has one.
+    #[tokio::test]
+    async fn a_views_folders_carry_their_unread_when_asked() {
+        let s = st();
+        let accounts = index_two_accounts(&s);
+        // Every file is read; the server says b's INBOX uid 3 is not.
+        crate::custody::with_conn(&s, |conn| {
+            let header = json!({ "uid": 3, "flags": [], "date": "Mon, 07 Sep 2026 10:00:00 +0000" });
+            mailvault_core::custody::cache::save_headers(conn, "b", "INBOX", &json!({ "emails": [header] }).to_string())
+        })
+        .unwrap();
+        let out = call(&s, "views.folders", json!({ "def": {}, "accounts": accounts, "unread": true })).await;
+        let unread: Vec<(String, u64, u64)> = out["folders"].as_array().unwrap().iter()
+            .map(|f| (f["key"].as_str().unwrap().to_string(), f["count"].as_u64().unwrap(), f["unread"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(unread, vec![("inbox".into(), 2, 1), ("sent".into(), 2, 0), ("box:Projects".into(), 1, 0)], "{out}");
+        let plain = call(&s, "views.folders", json!({ "def": {}, "accounts": accounts })).await;
+        assert!(plain["folders"][0].get("unread").is_none(), "{plain}");
     }
 
     /// A folder picked under a view narrows the view to it, on each account

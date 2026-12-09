@@ -329,6 +329,8 @@ describe('Delete everywhere from a view on a Gmail account', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // The badge this spec compares with the daemon's total shows totals, not the default unread.
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({ viewCountMode: 'total' }));
     expect((browser.mockAccounts || []).some((a) => a.id === GMAIL_ACCOUNT_ID)).toBe(true);
 
     // Watch every toast for the whole run (the bottom and top docks, and any alert/status).

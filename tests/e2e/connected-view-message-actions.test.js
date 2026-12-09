@@ -269,6 +269,8 @@ describe('Single-message and remaining bulk actions on a saved view', function (
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // The badge this spec compares with the daemon's total shows totals, not the default unread.
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({ viewCountMode: 'total' }));
     lukeId = (browser.mockAccounts || []).find((a) => a.email === LUKE)?.id;
     expect(lukeId).toBeTruthy();
 

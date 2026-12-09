@@ -579,12 +579,7 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
         // The header cache's read state where it has a row (`install_header_seen`),
         // the file name's where it has none.
         conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
-        clauses.push(format!(
-            "COALESCE((SELECT hs.seen FROM temp.header_seen hs WHERE hs.account_id = m.account_id AND hs.vault_dir = m.vault_dir AND hs.uid = m.uid \
-             AND (hs.message_id IS NULL OR NULLIF(trim(m.message_id, '<> '), '') IS NULL OR hs.message_id = trim(m.message_id, '<> '))), \
-             instr(m.flags, 'S') > 0) = {}",
-            if unread { 0 } else { 1 }
-        ));
+        clauses.push(format!("{SEEN_SQL} = {}", if unread { 0 } else { 1 }));
     }
     if !req.to_any.is_empty() {
         let mut branches = Vec::new();
@@ -653,6 +648,28 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
     Ok((clauses.join(" AND "), args, plan))
 }
 
+/// Whether a message `m` is read: the header cache's state where it has a row
+/// (`install_header_seen`), the file name's where it has none. Needs
+/// `HEADER_SEEN_TABLE`.
+const SEEN_SQL: &str = "COALESCE((SELECT hs.seen FROM temp.header_seen hs WHERE hs.account_id = m.account_id AND hs.vault_dir = m.vault_dir AND hs.uid = m.uid \
+     AND (hs.message_id IS NULL OR NULLIF(trim(m.message_id, '<> '), '') IS NULL OR hs.message_id = trim(m.message_id, '<> '))), \
+     instr(m.flags, 'S') > 0)";
+
+/// How many messages a request finds and how many of those are unread, in one
+/// statement: a view's sidebar badge. Same filters as `search`, no page.
+pub fn count_with_unread(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(u64, u64), String> {
+    conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
+    let (where_sql, args, _) = where_clause(conn, req)?;
+    let (total, unread): (i64, i64) = conn
+        .query_row(
+            &format!("SELECT count(*), COALESCE(SUM({SEEN_SQL} = 0), 0) FROM messages m WHERE {where_sql}"),
+            rusqlite::params_from_iter(args.iter()),
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok((u64::try_from(total).unwrap_or(0), u64::try_from(unread).unwrap_or(0)))
+}
+
 pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<SearchPage, String> {
     let (where_sql, args, plan) = where_clause(conn, req)?;
     let total: i64 = conn
@@ -718,17 +735,22 @@ pub fn member_keys(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<V
 }
 
 /// How many messages a request finds in each `(account_id, vault_dir)`: the
-/// folders a view's mail sits in. Same filters as `search`, no page cap.
-pub fn folder_counts(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Vec<(String, String, u64)>, String> {
+/// folders a view's mail sits in, and with `with_unread` how many of those are
+/// unread (else 0). Same filters as `search`, no page cap.
+pub fn folder_counts(conn: &rusqlite::Connection, req: &SearchRequest, with_unread: bool) -> Result<Vec<(String, String, u64, u64)>, String> {
+    if with_unread {
+        conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
+    }
     let (where_sql, args, _) = where_clause(conn, req)?;
+    let unread_sql = if with_unread { format!("COALESCE(SUM({SEEN_SQL} = 0), 0)") } else { "0".to_string() };
     let mut st = conn
         .prepare(&format!(
-            "SELECT m.account_id, m.vault_dir, COUNT(*) FROM messages m WHERE {where_sql} GROUP BY m.account_id, m.vault_dir"
+            "SELECT m.account_id, m.vault_dir, COUNT(*), {unread_sql} FROM messages m WHERE {where_sql} GROUP BY m.account_id, m.vault_dir"
         ))
         .map_err(|e| e.to_string())?;
     let rows = st
         .query_map(rusqlite::params_from_iter(args.iter()), |r| {
-            Ok((r.get(0)?, r.get(1)?, u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0)))
+            Ok((r.get(0)?, r.get(1)?, u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0), u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0)))
         })
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -1244,6 +1266,39 @@ mod tests {
         install(&[]);
         let read = uids(&db, SearchRequest { unread: Some(false), ..req("luke", "") });
         assert_eq!(read, vec![("INBOX".to_string(), 2)], "installing nothing puts the file flags back in charge");
+    }
+
+    /// A view's badge: how much it finds and how much of that is unread, in
+    /// one statement, under the same read state the `unread` filter takes.
+    #[test]
+    fn count_with_unread_counts_the_total_and_its_unread_part_together() {
+        let (tmp, db) = fixture();
+        star(&tmp, &db, "luke", "INBOX", 2, "S");
+        let count = |req: SearchRequest| {
+            let g = crate::search_index::lock(&db);
+            count_with_unread(g.as_ref().unwrap(), &req).unwrap()
+        };
+        assert_eq!(count(req("luke", "")), (4, 3), "uid 2 is read, the other three are not");
+        {
+            let g = crate::search_index::lock(&db);
+            install_header_seen(g.as_ref().unwrap(), &[HeaderSeen {
+                account_id: "luke".into(), vault_dir: "INBOX".into(), uid: 1, seen: true, message_id: None,
+            }])
+            .unwrap();
+        }
+        assert_eq!(count(req("luke", "")), (4, 2), "the installed read state wins over the file's");
+        let mut folders = {
+            let g = crate::search_index::lock(&db);
+            folder_counts(g.as_ref().unwrap(), &req("luke", ""), true).unwrap()
+        };
+        folders.sort();
+        assert_eq!(folders, vec![
+            ("luke".to_string(), "INBOX".to_string(), 3, 1),
+            ("luke".to_string(), "Projects_2026".to_string(), 1, 1),
+        ]);
+        let g = crate::search_index::lock(&db);
+        let plain = folder_counts(g.as_ref().unwrap(), &req("luke", ""), false).unwrap();
+        assert!(plain.iter().all(|(_, _, _, unread)| *unread == 0), "not asked, not counted");
     }
 
     #[test]

@@ -53,14 +53,14 @@ describe('Appearance sections', () => {
     const heads = screen.getAllByRole('heading', { level: 5 }).map(head => head.textContent);
     expect(heads).toEqual(['Structure', 'Look']);
     const labels = rowLabels();
-    expect(labels.slice(0, 4)).toEqual(['Sidebar accounts', 'Sidebar folders', 'Sidebar items', 'Sidebar density']);
+    expect(labels.slice(0, 6)).toEqual(['Sidebar accounts', 'Sidebar folders', 'Sidebar items', 'Folders under a view', 'Sidebar density', 'View counts']);
     expect(labels).toContain('Folder icons');
     expect(labels).not.toContain('Message list density');
     expect(labels).not.toContain('Mail view');
     // Structure comes before Look in the document.
     const [structure, look] = screen.getAllByRole('heading', { level: 5 });
     expect(structure.compareDocumentPosition(look) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(SIDEBAR_ROWS).toEqual(['sidebarAccounts', 'sidebarFolders', 'sidebarItems', 'sidebarDensity', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation']);
+    expect(SIDEBAR_ROWS).toEqual(['sidebarAccounts', 'sidebarFolders', 'sidebarItems', 'viewFolderMode', 'sidebarDensity', 'viewCountMode', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation']);
   });
 
   it('message list tab holds density, preview lines and message rows', () => {

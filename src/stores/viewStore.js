@@ -122,6 +122,10 @@ let runGeneration = 0;
 /// The editor's preview runs its own generation: a keystroke in Settings must
 /// not cancel the view somebody has open on the mail screen.
 let previewGeneration = 0;
+/// `{ unread: true }` while the sidebar shows unread: the daemon then counts
+/// it beside each total, in the same statement.
+const unreadParam = () => useSettingsStore.getState().viewCountMode === 'total' ? {} : { unread: true };
+
 /// The count on its way, and the one queued behind it (`refreshCounts`).
 let countsInFlight = null;
 let countsNext = null;
@@ -138,6 +142,9 @@ export const useViewStore = create((set, get) => ({
   /// View id → how many messages it holds, straight from the daemon. Never
   /// counted from the rows on screen: those are one page of one view.
   counts: {},
+  /// The unread part of each view's count, `{ viewId: n }`: asked for only
+  /// while the sidebar shows unread (`viewCountMode`).
+  unreadCounts: {},
   /// The hide picker's last known numbers (`loadPickerMembers`), or null.
   pickerMembers: null,
   activeViewId: null,
@@ -164,7 +171,7 @@ export const useViewStore = create((set, get) => ({
     const mine = foldersGeneration;
     let reply;
     try {
-      reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload() });
+      reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload(), ...unreadParam() });
     } catch {
       return;
     }
@@ -230,10 +237,19 @@ export const useViewStore = create((set, get) => ({
     void get().refreshFolders();
     countsInFlight = (async () => {
       try {
-        const counts = await daemonCall('views.counts', { accounts: accountsPayload() });
-        const next = counts && typeof counts === 'object' ? counts : {};
+        const reply = await daemonCall('views.counts', { accounts: accountsPayload(), ...unreadParam() });
+        const next = reply && typeof reply === 'object' ? reply : {};
         if (keepOnEmpty && !Object.keys(next).length) return;
-        set({ counts: next });
+        // Asked for unread, each view answers `{ total, unread }`; else its total.
+        const counts = {};
+        const unreadCounts = {};
+        for (const [id, value] of Object.entries(next)) {
+          if (value && typeof value === 'object') {
+            counts[id] = value.total;
+            unreadCounts[id] = value.unread;
+          } else counts[id] = value;
+        }
+        set({ counts, unreadCounts });
         // `{}` is the index not answering; anything else is it answering.
         if (Object.keys(next).length) get().rerunUnanswered();
         // Whatever changed what a view counts changed what it holds. Not on
@@ -732,6 +748,12 @@ function watchHideViewMail() {
   }) || null;
 }
 watchHideViewMail();
+
+/// Badges switched from totals to unread: totals alone were asked for, so
+/// count again. Unread to totals needs nothing: the totals came with them.
+useSettingsStore.subscribe?.((state, previous) => {
+  if (previous?.viewCountMode === 'total' && state.viewCountMode !== 'total') scheduleViewCountsRefresh();
+});
 
 export function __resetViewCountsForTests() {
   clearTimeout(countsTimer);

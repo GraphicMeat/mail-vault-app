@@ -77,6 +77,14 @@ export const DEFAULT_SHORTCUTS = {
 // Exported (test-only name) so a spec can exercise the shortcut-merge
 // behaviour directly, without standing up zustand/persist's storage plumbing.
 const normalizeSidebarDensity = density => density === 'compact' ? 'compact' : 'comfortable';
+// A saved view's sidebar badge: its unread, its total, or both as unread/total.
+const normalizeViewCountMode = mode => ['total', 'both'].includes(mode) ? mode : 'unread';
+// The folders under an open view: Inbox with a chevron for the rest, Inbox only, or all of them.
+const normalizeViewFolderMode = mode => ['inbox', 'all'].includes(mode) ? mode : 'fold';
+// The views whose folders were unfolded with the chevron: `{ viewId: true }`.
+const normalizeViewFoldersOpen = value => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).filter(([id, open]) => id && open === true))
+  : {};
 // The message list's rows, the same two choices apart from the sidebar's.
 const normalizeListDensity = density => density === 'compact' ? 'compact' : 'comfortable';
 const normalizeSidebarBackupStatusLocation = location => ['row', 'hidden'].includes(location) ? location : 'avatar';
@@ -211,6 +219,9 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
       persisted?.sidebarFolders ?? legacy.sidebarFolders ?? current.sidebarFolders);
   })(),
   sidebarDensity: normalizeSidebarDensity(persisted?.sidebarDensity ?? current.sidebarDensity),
+  viewCountMode: normalizeViewCountMode(persisted?.viewCountMode ?? current.viewCountMode),
+  viewFolderMode: normalizeViewFolderMode(persisted?.viewFolderMode ?? current.viewFolderMode),
+  viewFoldersOpen: normalizeViewFoldersOpen(persisted?.viewFoldersOpen ?? current.viewFoldersOpen),
   sidebarHidden: normalizeSidebarHidden(persisted?.sidebarHidden ?? current.sidebarHidden),
   sidebarShortcutsAt: normalizeShortcutsAt(persisted?.sidebarShortcutsAt ?? current.sidebarShortcutsAt),
   sidebarFooter: (persisted?.sidebarFooter ?? current.sidebarFooter) !== false,
@@ -664,6 +675,9 @@ export const useSettingsStore = create(
       textScale: 1, // one of TEXT_SCALES — native webview zoom of the whole UI
       sidebarCollapsed: false, // Whether sidebar is in compact/collapsed mode
       viewsSectionCollapsed: false, // Whether the sidebar's Views section is folded away
+      viewCountMode: 'unread', // 'unread' | 'total' | 'both' — a saved view's sidebar badge
+      viewFolderMode: 'fold', // 'fold' | 'inbox' | 'all' — the folders under an open view
+      viewFoldersOpen: {}, // { viewId: true } — views whose folders the chevron unfolded
       recentSearchesCollapsed: false, // Whether the search box's recent searches are folded away
       sidebarAccountsRatio: 0.4, // Maximum account share of the navigation area (0.1 - 0.85)
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
@@ -1571,6 +1585,13 @@ export const useSettingsStore = create(
       setCustomDateFormat: (value) => set({ customDateFormat: value }),
       setTimeFormat: (value) => set({ timeFormat: value }),
       toggleViewsSection: () => set(state => ({ viewsSectionCollapsed: !state.viewsSectionCollapsed })),
+      setViewCountMode: (mode) => set({ viewCountMode: normalizeViewCountMode(mode) }),
+      setViewFolderMode: (mode) => set({ viewFolderMode: normalizeViewFolderMode(mode) }),
+      toggleViewFoldersOpen: (id) => set(state => {
+        if (typeof id !== 'string' || !id) return {};
+        const { [id]: open, ...rest } = state.viewFoldersOpen || {};
+        return { viewFoldersOpen: open ? rest : { ...rest, [id]: true } };
+      }),
       toggleRecentSearches: () => set(state => ({ recentSearchesCollapsed: !state.recentSearchesCollapsed })),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
       toggleSidebarCollapsed: () => set(state => ({ sidebarCollapsed: !state.sidebarCollapsed })),
@@ -1890,6 +1911,9 @@ export const useSettingsStore = create(
           textScale: 1,
           sidebarCollapsed: false,
           viewsSectionCollapsed: false,
+          viewCountMode: 'unread',
+          viewFolderMode: 'fold',
+          viewFoldersOpen: {},
           recentSearchesCollapsed: false,
           sidebarStyle: 'list',
           sidebarAccounts: 'list',
