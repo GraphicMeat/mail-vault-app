@@ -19,7 +19,6 @@ import { AliasesSection } from './AliasesSection';
 import { AccountTransfer } from './AccountTransfer';
 import { AccountGroupField } from './AccountGroupField';
 import { GroupsSettings } from './GroupsSettings';
-import { AccountOrderSettings } from './AccountOrderSettings';
 import { SettingsTabs } from '../ui/SettingsTabs';
 import { DownloadModeControl } from './DownloadModeControl';
 import { textToHtml, htmlToText } from '../RichTextEditor';
@@ -37,7 +36,7 @@ import { OutlookImapHelp } from '../OutlookImapHelp';
 const IMAP_REFUSED = 'errors.transportSwitchImapRefused';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 
-const ACCOUNT_VIEWS = ['groups', 'order'];
+const ACCOUNT_VIEWS = ['groups', 'devices'];
 
 export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange }) {
   const t = useT();
@@ -714,8 +713,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
           oauth: account.authType === 'oauth2', group: accountGroups[account.id] || null,
         }))}
         selectedId={selectedAccountId} onSelect={setSelectedAccountId} onReorder={setAccountOrder} onAdd={onAddAccount}
-        listRef={listRef} style={{ '--account-list-width': `${accountListWidth}px` }}
-        footer={<AccountTransfer accounts={accounts} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />} />
+        listRef={listRef} style={{ '--account-list-width': `${accountListWidth}px` }} />
       <AccountListResizer listRef={listRef} width={accountListWidth} onWidth={setAccountListWidth} />
 
       {/* Account Settings - Right Column */}
@@ -750,10 +748,10 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
     <DesktopViewEnv>
       <div className="account-settings-page" data-view={view}>
         <SettingsTabs value={view} onChange={changeView} label={t('settings.tab.accounts')}
-          tabs={[{ id: 'accounts', label: t('settings.tab.accounts') }, { id: 'groups', label: t('settings.groups.tabGroups') }, { id: 'order', label: t('settings.groups.tabOrder') }]}>
+          tabs={[{ id: 'accounts', label: t('settings.tab.accounts') }, { id: 'groups', label: t('settings.groups.tabGroups') }, { id: 'devices', label: t('settings.accounts.tabDevices') }]}>
           {view === 'accounts' && accountsPage}
           {view === 'groups' && <GroupsSettings accounts={accounts} />}
-          {view === 'order' && <AccountOrderSettings accounts={accounts} />}
+          {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}
         </SettingsTabs>
       {billingWarning && (
         <Toast

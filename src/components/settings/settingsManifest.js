@@ -276,7 +276,8 @@ export const settingSearchGroups = [
     ['settings.accounts.accountVisible', 'account visible visibility hidden hide'],
     ['settings.accounts.removeAccount', 'account remove delete disconnect'],
   ] },
-  { id: 'accounts', settings: [
+  { id: 'accounts', section: 'devices', sectionKey: 'settings.accounts.tabDevices', settings: [
+    ['settings.phoneSetup.title', 'mobile app phone iphone android set up qr code devices pair'],
     ['settings.transfer.title', 'export import transfer move migrate another computer new mac accounts passwords encrypted file'],
   ] },
   { id: 'views', settings: [
@@ -470,6 +471,7 @@ const NOT_ON_PHONE = {
   'reading pane position: a phone shows the list and the message one at a time': ['workspace.readingPane'],
   'sidebar layout: the phone has a drawer, not a sidebar': ['workspace.sidebarAccounts', 'workspace.sidebarItems', 'sidebar.customize.position', 'sidebar.customize.progressPosition', 'workspace.navigation'],
   'menu bar (Linux desktop window)': ['workspace.menuBar'],
+  'setting up the mobile app: the phone is the mobile app, it brings accounts in by QR code': ['settings.phoneSetup.title'],
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],
   'daemon always on: the phone has no background daemon to keep running': ['settings.daemon.alwaysOn.label'],

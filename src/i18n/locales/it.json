@@ -5014,7 +5014,7 @@
   "settings.appearance.section.sidebar": "Barra laterale",
   "settings.appearance.section.messageList": "Elenco dei messaggi",
   "settings.groups.tabGroups": "Gruppi",
-  "settings.groups.tabOrder": "Ordine",
+  "settings.accounts.tabDevices": "Dispositivi",
   "settings.groups.intro": "I gruppi sono sezioni della barra laterale. Dai a ciascuno un'icona e un colore e scegli quali account ne fanno parte.",
   "settings.groups.empty": "Nessun gruppo per ora. Creane uno e scegli i suoi account.",
   "settings.groups.newGroup": "Nuovo gruppo",

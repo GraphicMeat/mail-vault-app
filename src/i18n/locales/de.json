@@ -5014,7 +5014,7 @@
   "settings.appearance.section.sidebar": "Seitenleiste",
   "settings.appearance.section.messageList": "Nachrichtenliste",
   "settings.groups.tabGroups": "Gruppen",
-  "settings.groups.tabOrder": "Reihenfolge",
+  "settings.accounts.tabDevices": "Geräte",
   "settings.groups.intro": "Gruppen sind Abschnitte der Seitenleiste. Gib jeder ein Symbol und eine Farbe und wähle, welche Konten dazugehören.",
   "settings.groups.empty": "Noch keine Gruppen. Lege eine an und wähle ihre Konten.",
   "settings.groups.newGroup": "Neue Gruppe",

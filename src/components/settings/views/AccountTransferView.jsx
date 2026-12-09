@@ -1,17 +1,36 @@
 import React from 'react';
 import { Button } from '../../ui/Button';
+import { SettingsCard } from '../../ui/SettingsForm';
 import { useT } from './viewContext';
 
 /**
- * "Set up the mobile app" and "Move to another computer" in Settings >
- * Accounts, under the account list; each button shows only with its handler.
+ * "Set up the mobile app" and "Move to another computer": on desktop the
+ * Devices tab of Settings > Accounts (`page`, one card each), on the phone
+ * under its account list; each button shows only with its handler.
  * On desktop every action opens its modal in the MAIN window (App.jsx,
  * components/transfer/): a detached Settings window cannot write settings to
  * disk, and its keychain cache is not the one that must see the result. The
  * phone has Export only (its transfer page); it brings accounts in by QR code.
  */
-export function AccountTransferView({ accounts, onSetupPhone, onExportAccounts, onImportAccounts }) {
+export function AccountTransferView({ accounts, onSetupPhone, onExportAccounts, onImportAccounts, page = false }) {
   const t = useT();
+  if (page) return (
+    <>
+      {onSetupPhone && (
+        <SettingsCard title={t('settings.phoneSetup.title')}>
+          <p className="text-sm text-mail-text-muted mt-2 mb-4">{t('settings.phoneSetup.description')}</p>
+          <Button size="sm" onClick={onSetupPhone} disabled={!accounts.length}>{t('settings.phoneSetup.show')}</Button>
+        </SettingsCard>
+      )}
+      <SettingsCard title={t('settings.transfer.title')}>
+        <p className="text-sm text-mail-text-muted mt-2 mb-4">{t('settings.transfer.description')}</p>
+        <div className="flex flex-wrap gap-2">
+          {onExportAccounts && <Button size="sm" onClick={onExportAccounts} disabled={!accounts.length}>{t('settings.transfer.export')}</Button>}
+          {onImportAccounts && <Button size="sm" onClick={onImportAccounts}>{t('settings.transfer.import')}</Button>}
+        </div>
+      </SettingsCard>
+    </>
+  );
   return (
     <>
       {onSetupPhone && (

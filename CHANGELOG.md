@@ -4,6 +4,8 @@
 
 - Changed: saved views in the sidebar show how many unread emails they hold, in the same badge as an account, instead of every email. Settings > Appearance > Sidebar > View counts switches to the total or to both (unread/total). Under an open view only the Inbox shows; the arrow beside the view unfolds its other folders and remembers it per view. Folders under a view can also be set to Inbox only (no arrow) or All folders.
 - Fixed: in a reply or a new message, selecting text and saving a link in the link box sent the email instead of linking the text. Save now only adds the link, and Enter in the link's address field saves it too.
+- Changed: Settings > Accounts has a Devices tab for setting up the mobile app and moving to another computer, instead of both sitting under the account list. The Order tab is gone: drag accounts in the Accounts tab's list to reorder them.
+- Fixed: in Settings > Accounts, an account's Profile, Aliases, Connection and Advanced tabs had no padding, so their content ran against the pane's left edge.
 
 ## [2.27.0] - 2026-12-09
 

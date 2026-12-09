@@ -5014,7 +5014,7 @@
   "settings.appearance.section.sidebar": "사이드바",
   "settings.appearance.section.messageList": "메시지 목록",
   "settings.groups.tabGroups": "그룹",
-  "settings.groups.tabOrder": "순서",
+  "settings.accounts.tabDevices": "기기",
   "settings.groups.intro": "그룹은 사이드바의 구역입니다. 각 그룹에 아이콘과 색상을 지정하고 속할 계정을 고르세요.",
   "settings.groups.empty": "아직 그룹이 없습니다. 하나 만든 뒤 계정을 고르세요.",
   "settings.groups.newGroup": "새 그룹",

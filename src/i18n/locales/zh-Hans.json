@@ -5014,7 +5014,7 @@
   "settings.appearance.section.sidebar": "侧边栏",
   "settings.appearance.section.messageList": "邮件列表",
   "settings.groups.tabGroups": "分组",
-  "settings.groups.tabOrder": "顺序",
+  "settings.accounts.tabDevices": "设备",
   "settings.groups.intro": "分组是侧边栏中的区块。为每个分组设置图标和颜色，并选择属于它的账户。",
   "settings.groups.empty": "还没有分组。先创建一个，再选择其账户。",
   "settings.groups.newGroup": "新建分组",

@@ -5014,7 +5014,7 @@
   "settings.appearance.section.sidebar": "Sidebar",
   "settings.appearance.section.messageList": "Message list",
   "settings.groups.tabGroups": "Groups",
-  "settings.groups.tabOrder": "Order",
+  "settings.accounts.tabDevices": "Devices",
   "settings.groups.intro": "Groups are sections in the sidebar. Give each an icon and a color, and choose which accounts belong to it.",
   "settings.groups.empty": "No groups yet. Create one, then choose its accounts.",
   "settings.groups.newGroup": "New group",

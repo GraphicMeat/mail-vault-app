@@ -5014,7 +5014,7 @@
   "settings.appearance.section.sidebar": "サイドバー",
   "settings.appearance.section.messageList": "メッセージ一覧",
   "settings.groups.tabGroups": "グループ",
-  "settings.groups.tabOrder": "並び順",
+  "settings.accounts.tabDevices": "デバイス",
   "settings.groups.intro": "グループはサイドバーの区画です。それぞれにアイコンと色を付け、所属するアカウントを選べます。",
   "settings.groups.empty": "グループはまだありません。作成してからアカウントを選んでください。",
   "settings.groups.newGroup": "新しいグループ",

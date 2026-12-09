@@ -12,7 +12,7 @@ import identicalOk from '../locales/IDENTICAL_OK.json';
 
 // The Groups page: a missing key shows on screen as its raw name.
 const KEYS = [
-  'settings.groups.tabGroups', 'settings.groups.tabOrder', 'settings.groups.intro', 'settings.groups.empty',
+  'settings.groups.tabGroups', 'settings.accounts.tabDevices', 'settings.groups.intro', 'settings.groups.empty',
   'settings.groups.newGroup', 'settings.groups.name', 'settings.groups.namePlaceholder', 'settings.groups.nameExists',
   'settings.groups.summary_one', 'settings.groups.summary_other', 'settings.groups.members',
   'settings.groups.changeIcon', 'settings.groups.emojiPlaceholder', 'settings.groups.emojiNot', 'settings.groups.noIcon',
