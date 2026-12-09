@@ -19,6 +19,7 @@ import { useBackupStore } from '../stores/backupStore';
 import * as api from '../services/api';
 import { formatBytes } from '../utils/formatBytes';
 import { formatCount } from '../utils/formatCount';
+import { DownloadProgress } from './sidebar/DownloadProgress';
 import { lastDaysSeries } from '../utils/transferSeries';
 import { t as tr, useT } from '../i18n/index.js';
 import { FolderTree } from './FolderTree';
@@ -52,7 +53,7 @@ import { usePrivacyStore } from '../stores/privacyStore';
 import { useFocusStore } from '../stores/focusStore';
 import { SidebarMoreMenu, SidebarEditBar, SidebarEditPanel, SidebarStatusChips } from './sidebar/SidebarCustomize';
 import { normalizeSidebarParts } from '../utils/sidebarLayouts';
-import { isFoldedAccount } from '../utils/folderModes';
+import { isFoldedAccount, visibleFolderPaths } from '../utils/folderModes';
 import { OverlayScrollArea } from './ui/OverlayScrollArea';
 import { FolderSectionResizer } from './sidebar/FolderSectionResizer';
 import { moveVisibleAccount, normalizeSidebarHidden, reorderVisibleAccounts } from '../utils/sidebarCustomize';
@@ -416,11 +417,19 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const linksShown = footerShown && !hidden.links;
   const progressAt = useSettingsStore(s => s.sidebarProgressAt) === 'top' ? 'top' : 'bottom';
   const progressInBar = !hidden.progress && progressAt === 'bottom';
+  // Once the progress has shown it keeps its height until its place changes: an account switch that
+  // lands on one with nothing to download (or a count of 0 mid-switch) must not move the sidebar.
+  const progressPlace = `${progressAt}|${!!hidden.progress}`;
+  const [progressSeenAt, setProgressSeenAt] = useState(null);
+  if (cacheFilling && !hidden.progress && progressSeenAt !== progressPlace) setProgressSeenAt(progressPlace);
+  const progressReserved = !hidden.progress && progressSeenAt === progressPlace;
   const privacyOn = usePrivacyStore(s => s.enabled);
   const focusRunning = useFocusStore(s => !!s.endsAt);
   const portable = usePortableStore(s => !!s.status?.portable);
   // Edit mode, the More menu's position, and a counter the menu raises to open the focus dialog.
   const [editing, setEditing] = useState(false);
+  // "Bottom" with no bottom bar drawn (customizing, or the bar turned off) still means the bottom.
+  const progressStrip = progressInBar && (!footerShown || editing);
   const [moreMenu, setMoreMenu] = useState(null);
   const [focusSignal, setFocusSignal] = useState(0);
   // Hiding Views while one is open would leave nothing marked in the sidebar: leave the view.
@@ -610,6 +619,19 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const activeAccount = orderedAccounts.find(a => a.id === activeAccountId);
 
   const folderTree = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
+  // The collapsed rail has no "More folders" row: Pinned only and Smart draw there what their rule
+  // keeps (Inbox, pins, the open folder, active ones), local folders always; the wide sidebar lists the rest.
+  const railVisible = useMemo(() => {
+    if (!collapsed || (folderMode !== 'pinned' && folderMode !== 'smart')) return null;
+    const list = shownMailboxes || [];
+    const { shown } = visibleFolderPaths({
+      mode: folderMode, mailboxes: list.filter(box => !box.local), pinned: pinnedFolders?.[activeAccountId],
+      counts: folderStatus?.[activeAccountId], activity: folderActivity?.[activeAccountId],
+      activePath: activeMailbox, now: Date.now(), parents: false,
+    });
+    for (const box of list) if (box.local) shown.add(box.path);
+    return shown;
+  }, [collapsed, folderMode, shownMailboxes, pinnedFolders, activeAccountId, folderStatus, folderActivity, activeMailbox]);
 
   // Whatever was open last time, plus every folder that has to be open for the
   // one being read to be on screen — a hit opened from search can be five
@@ -852,10 +874,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </div>
 
         {/* Folder icons with expandable children — hidden in unified inbox mode */}
-        {unifiedInbox && <UnifiedFolderList compact onOpenMail={onOpenMail} mailHidden={mailHidden} />}
-        {!unifiedInbox && <div className="sidebar-collapsed-folders flex-1 min-h-0 overflow-y-auto w-full py-2 text-sm">
+        {/* Tabs mode keeps the folders in the chip row above the list; the rail draws none. */}
+        {sidebarFolders !== 'tabs' && unifiedInbox && <UnifiedFolderList compact onOpenMail={onOpenMail} mailHidden={mailHidden} />}
+        {sidebarFolders !== 'tabs' && !unifiedInbox && <div className="sidebar-collapsed-folders flex-1 min-h-0 overflow-y-auto w-full py-2 text-sm">
           <FolderTree
             compact
+            visiblePaths={railVisible}
             accountId={activeAccountId}
             mailboxes={shownMailboxes}
             activeMailbox={activeViewId || mailHidden ? null : activeMailbox}
@@ -1163,15 +1187,9 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           <PrivacyModeButton onUpgrade={() => onOpenSettings?.('billing')} />{t('privacy.title')}
         </span>,
         (!footerShown || editing) && portable && <PortableBadge key="portable" onClick={() => onOpenSettings?.('portable')} />,
-        !hidden.progress && totalEmails > 0 && cacheFilling && <div key="fill" className="sidebar-status-fill">
-          <div className="sidebar-mail-count">
-            <HardDrive size={12} />
-            <span className="sidebar-mail-count-label">{t('sidebar.emailsDownloaded', { cachedCount: formatCount(cachedCount), totalEmails: formatCount(totalEmails) })}</span>
-            <RefreshCw size={10} className="sidebar-mail-count-spin animate-spin text-mail-accent-text" />
-          </div>
-          <div className="sidebar-fill-track" role="progressbar" aria-valuemin={0} aria-valuemax={totalEmails} aria-valuenow={Math.min(cachedCount, totalEmails)}>
-            <div className="sidebar-fill-bar" style={{ width: `${Math.min(100, (cachedCount / totalEmails) * 100)}%` }} />
-          </div>
+        progressAt === 'top' && !hidden.progress && (cacheFilling || progressReserved) && <div key="fill" className="sidebar-status-fill"
+          style={cacheFilling ? undefined : { visibility: 'hidden' }} aria-hidden={cacheFilling ? undefined : 'true'}>
+          <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling} reserved={progressReserved} />
         </div>,
       ]} />}
 
@@ -1283,23 +1301,18 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           </Button>
         </div>
         <div className="sidebar-status">
-          {totalEmails > 0 && progressInBar && <div className="sidebar-mail-count">
-            <HardDrive size={12} />
-            <span className="sidebar-mail-count-label">{cacheFilling
-              ? t('sidebar.emailsDownloaded', { cachedCount: formatCount(cachedCount), totalEmails: formatCount(totalEmails) })
-              : t('sidebar.emails', { totalEmails: formatCount(totalEmails) })}</span>
-            {(loading || cacheFilling) && <RefreshCw size={10} className="sidebar-mail-count-spin animate-spin text-mail-accent-text" />}
-          </div>}
-          {totalEmails > 0 && progressInBar && cacheFilling && <div className="sidebar-fill-track" role="progressbar" aria-valuemin={0}
-            aria-valuemax={totalEmails} aria-valuenow={Math.min(cachedCount, totalEmails)}>
-            <div className="sidebar-fill-bar" style={{ width: `${Math.min(100, (cachedCount / totalEmails) * 100)}%` }} />
-          </div>}
+          {progressInBar && <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling}
+            spinning={loading || cacheFilling} reserved={progressReserved} idleLabel />}
           <div className="sidebar-version" title={t('sidebar.mailvaultVersion', { version })}>
             {t('sidebar.mailvaultVersion', { version: versionBase })}
             {versionBuild && <span className="sidebar-version-build">{versionBuild}</span>}
           </div>
           <PortableBadge onClick={() => onOpenSettings?.('portable')} />
         </div>
+      </div>}
+
+      {progressStrip && (cacheFilling || progressReserved) && <div className="sidebar-progress-bottom" data-testid="sidebar-progress-bottom">
+        <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling} reserved={progressReserved} />
       </div>}
 
       {errorModal}

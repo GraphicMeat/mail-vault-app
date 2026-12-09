@@ -80,7 +80,10 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
               aria-current={unifiedFolder === folder.id ? 'true' : undefined}
               onClick={() => switchUnifiedFolder(folder.id)}
               className={`flex items-center justify-center w-10 h-8 mx-auto mb-1 rounded-lg transition-colors ${unifiedFolder === folder.id ? 'bg-mail-accent-tint text-mail-accent-text' : 'text-mail-text-muted hover:bg-mail-surface-hover'}`}>
-              <UnifiedIcon folder={folder} size={16} />
+              <span className="relative inline-flex" data-testid="folder-rail-icon">
+                <UnifiedIcon folder={folder} size={16} />
+                {folder.id === 'INBOX' && inboxUnread > 0 && <span data-testid="folder-unseen" className="sidebar-rail-count sidebar-rail-count-accent" aria-hidden="true">{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
+              </span>
             </button>
           );
         })}

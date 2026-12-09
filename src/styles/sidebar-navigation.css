@@ -296,3 +296,9 @@
 .sidebar-find-folded { display: flex; align-items: center; min-height: 34px; margin: 0 0 6px; padding: 0 4px; color: var(--mail-text-muted); font-size: 12px; font-weight: 600; }
 [data-sidebar-density="compact"] .sidebar-find-row > .sidebar-fold-toggle { margin-top: 2px; }
 [data-sidebar-density="compact"] .sidebar-find-folded { min-height: 28px; margin-bottom: 4px; }
+
+/* Collapsed rail: a folder's unread count sits on its icon's corner, like an account's on its avatar. */
+.sidebar-rail-count { position: absolute; top: -7px; right: -9px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 999px; background: var(--mail-danger-fill); color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.sidebar-rail-count-accent { background: var(--mail-accent-fill); }
+/* The download progress at the bottom when no bottom bar is drawn (customizing, or the bar turned off). */
+.sidebar-progress-bottom { flex-shrink: 0; padding: 8px 16px 10px; border-top: 1px solid var(--mail-border); color: var(--mail-text-muted); font-size: 11px; line-height: 1.5; }

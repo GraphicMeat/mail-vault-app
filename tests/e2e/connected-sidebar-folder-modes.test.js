@@ -133,8 +133,9 @@ describe('Sidebar folder modes and groups', function () {
   });
 
   it('account tree: an untouched account starts folded, unfolds and persists as false, the other stays folded', async function () {
-    await browser.execute(() => window.__SETTINGS_STORE__.setState({ sidebarFolders: 'tree', foldedAccounts: {}, pinnedFolders: {} }));
+    // Open luke's Inbox first: a folded account in the tree lists no folder to find it by.
     await switchToFolder(LUKE, 'INBOX');
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({ sidebarFolders: 'tree', foldedAccounts: {}, pinnedFolders: {} }));
     await wait(async () => (await foldState(LUKE)) === false, 'An untouched account in the account tree did not start folded');
     assert.equal(await foldState(VADER), false, 'Vader did not start folded');
     assert.deepEqual(await settings(state => state.foldedAccounts), {}, 'Starting folded must store nothing');

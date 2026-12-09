@@ -132,7 +132,7 @@ function FolderRow({ node, activeMailbox, expanded, onToggle, onSelect, compact,
         data-depth={node.depth}
         aria-current={isActive ? 'true' : undefined}
         title={label}
-        style={{ paddingLeft: compact ? (hasChildren ? 2 : 20) : 8 + node.depth * INDENT }}
+        style={{ paddingLeft: compact ? (hasChildren ? 2 : 28) : 8 + node.depth * INDENT }}
         className={`sidebar-folder-row relative flex items-center gap-2 pr-2 py-1.5 mb-1 rounded-lg transition-colors
                    ${node.noselect && !hasChildren ? 'cursor-default' : 'cursor-pointer'}
                    ${isActive
@@ -146,22 +146,17 @@ function FolderRow({ node, activeMailbox, expanded, onToggle, onSelect, compact,
         ) : (
           !compact && <div className="w-5 shrink-0" />
         )}
-        <FolderIcon node={node} size={compact ? 14 : 16} className="shrink-0" />
+        {compact ? <span className="relative inline-flex shrink-0" data-testid="folder-rail-icon">
+          <FolderIcon node={node} size={14} className="shrink-0" />
+          {showCount && <span data-testid="folder-unseen" className="sidebar-rail-count">{unseen > 99 ? '99+' : unseen}</span>}
+        </span> : <FolderIcon node={node} size={16} className="shrink-0" />}
         {!compact && <span className="text-sm flex-1 truncate">{label}</span>}
         {!compact && <PinGlyph path={node.path} />}
         {isActive && flash?.path === node.path && (
           <span key={flash.n} data-testid="folder-flash" className="folder-flash" aria-hidden="true" onAnimationEnd={onFlashEnd} />
         )}
-        {showCount && (
-          <span
-            data-testid="folder-unseen"
-            className={compact
-              // `right-0`, not `-right-0.5`: the compact strip already sits
-              // 1 px into its own overflow, and a badge hanging 2 px further
-              // clipped against the edge.
-              ? 'absolute -top-0.5 right-0 min-w-[14px] h-3.5 px-0.5 rounded-full bg-mail-danger-fill text-[11px] font-bold text-white leading-none flex items-center justify-center'
-              : 'ml-auto text-xs tabular-nums text-mail-text-muted'}
-          >
+        {showCount && !compact && (
+          <span data-testid="folder-unseen" className="ml-auto text-xs tabular-nums text-mail-text-muted">
             {unseen > 99 ? '99+' : unseen}
           </span>
         )}
