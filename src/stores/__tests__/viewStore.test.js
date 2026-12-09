@@ -59,6 +59,46 @@ beforeEach(() => {
 });
 
 describe('saved views', () => {
+  const INBOX = { key: 'inbox', role: 'inbox', name: 'INBOX', count: 2, unread: 1, targets: { 'acct-1': 'INBOX' } };
+  const SENT = { key: 'sent', role: 'sent', name: 'Sent', count: 1, unread: 0, targets: { 'acct-1': 'Sent' } };
+
+  it('opens a view at its Inbox: folders first, then the Inbox alone', async () => {
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.folders') return { available: true, folders: [INBOX, SENT] };
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    expect(await useViewStore.getState().openView(MINE, { inbox: true })).toBe(true);
+    const methods = harness.daemonCall.mock.calls.map(([method]) => method);
+    expect(methods.indexOf('views.folders')).toBeLessThan(methods.indexOf('views.evaluate'));
+    const evaluate = harness.daemonCall.mock.calls.find(([method]) => method === 'views.evaluate');
+    expect(evaluate[1]).toEqual(expect.objectContaining({ viewId: 'v1', folder: { 'acct-1': 'INBOX' } }));
+    expect(useViewStore.getState().activeFolderKey).toBe('inbox');
+    expect(useViewStore.getState().viewFolders.map(folder => folder.key)).toEqual(['inbox', 'sent']);
+  });
+
+  it('opens the whole view when it finds no Inbox mail', async () => {
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.folders') return { available: true, folders: [SENT] };
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    expect(await useViewStore.getState().openView(MINE, { inbox: true })).toBe(true);
+    const evaluate = harness.daemonCall.mock.calls.find(([method]) => method === 'views.evaluate');
+    expect(evaluate[1].folder).toBeUndefined();
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+  });
+
+  it('opens the whole view when its folders cannot be read', async () => {
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.folders') throw new Error('daemon gone');
+      if (method === 'views.evaluate') return { available: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    expect(await useViewStore.getState().openView(MINE, { inbox: true })).toBe(true);
+    expect(harness.daemonCall.mock.calls.find(([method]) => method === 'views.evaluate')[1].folder).toBeUndefined();
+  });
+
   // Deleted in the Unified Inbox, then the view opened: the vault still held
   // the copy the index answers from, so the deleted mail came straight back.
   // The tombstone is written the way the delete writes it

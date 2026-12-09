@@ -5,13 +5,16 @@
  * Sent, one in yoda's INBOX. One view finds all three; a second finds the same
  * minus anything in Sent.
  *
- *   - The first view, opened, shows Inbox (both accounts, 2) and Sent (1)
- *     below its row. Clicking Sent narrows the list to the Sent message;
- *     clicking Inbox to the two inbox ones, across both accounts; the view's
- *     own row brings all three back.
- *   - The second view shows Inbox and no Sent: luke HAS archived Sent mail,
- *     the view just finds none of it, and a folder it finds nothing in is
- *     not listed.
+ *   - Clicking a view opens it at its Inbox (both accounts' inbox mail) with
+ *     the Inbox marked and the other folders folded behind a chevron beside
+ *     the view's row. The chevron unfolds them; Sent narrows the list to the
+ *     Sent message, and stays listed when folded again while it is open.
+ *   - The view's own row then brings the whole view back, and a second click
+ *     closes it.
+ *   - The second view finds no Sent mail: Inbox alone, and no chevron.
+ *   - The badge shows the view's unread by default, its total or both
+ *     (unread/total) as set; "Inbox only" drops the chevron, "All folders"
+ *     lists every folder with none.
  *
  * The messages are archived first: a view finds what the search index holds,
  * and the index is built from the vault (see connected-view-hide).
@@ -27,6 +30,24 @@ const RECEIVED_ID = 'e2e-view-folders-received';
 describe('Folders under an open view', function () {
   this.timeout(420_000);
   const picked = {};
+  let lukeId = null;
+  let yodaId = null;
+
+  const setSettings = (values) => browser.execute((v) => window.__SETTINGS_STORE__.setState(v), values);
+  const chevron = (viewId) => browser.execute((id) =>
+    document.querySelector(`[data-testid="view-folders-fold-${id}"]`)?.getAttribute('aria-expanded') ?? null, viewId);
+  const rowCurrent = (viewId) => browser.execute((id) =>
+    document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') ?? null, viewId);
+  const waitFolders = async (viewId, keys, why) => {
+    let folders = null;
+    await browser.waitUntil(async () => {
+      folders = await folderRows(viewId);
+      return JSON.stringify((folders || []).map((f) => f.key).sort()) === JSON.stringify([...keys].sort());
+    }, { timeout: 30_000, interval: 300 }).catch(() => {
+      throw new Error(`${why}: ${JSON.stringify(folders)}`);
+    });
+    return folders;
+  };
 
   const rpc = (method, params) => browser.executeAsync((m, p, done) => {
     window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: m, params: p })
@@ -102,8 +123,8 @@ describe('Folders under an open view', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
-    // Every folder under the view, as this spec reads them, not the default Inbox + chevron.
-    await browser.execute(() => window.__SETTINGS_STORE__.setState({ viewFolderMode: 'all' }));
+    // The defaults this spec is about, whatever an earlier spec left set.
+    await setSettings({ viewFolderMode: 'fold', viewCountMode: 'unread', viewFoldersOpen: {} });
     // Two-digit Luke messages: the pick connected-view-hide makes is never
     // archived, and the same rule keeps the two specs apart here.
     picked.lukeInbox = await archiveOne(LUKE, 'INBOX', /Luke message \d\d(?!\d)/);
@@ -115,7 +136,7 @@ describe('Folders under an open view', function () {
       return emails.map((email) => accounts.find((a) => a.email === email)?.id || null);
     }, [LUKE, YODA]);
     expect(ids.every(Boolean)).toBe(true);
-    const [lukeId, yodaId] = ids;
+    [lukeId, yodaId] = ids;
     const query = `${picked.lukeInbox} || ${picked.lukeSent} || ${picked.yodaInbox}`;
 
     const listedViews = await rpc('views.list', {});
@@ -157,6 +178,7 @@ describe('Folders under an open view', function () {
   });
 
   after(async function () {
+    await setSettings({ viewFolderMode: 'fold', viewCountMode: 'unread', viewFoldersOpen: {} }).catch(() => {});
     await browser.execute(() => document.querySelector('[data-testid^="view-row-"][aria-current="true"]')?.click()).catch(() => {});
     await rpc('views.delete', { id: ALL_ID }).catch(() => {});
     await rpc('views.delete', { id: RECEIVED_ID }).catch(() => {});
@@ -167,55 +189,85 @@ describe('Folders under an open view', function () {
     expect(await folderRows(RECEIVED_ID)).toBe(null);
   });
 
-  it('shows Inbox and Sent below the open view, and narrows the list to the one clicked', async function () {
+  it('opens a view at its Inbox, the other folders folded behind a chevron', async function () {
     expect(await click(`view-row-${ALL_ID}`)).toBe(true);
-    await waitShown(Object.values(picked), [], 'the view never listed all three messages');
+    await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the view did not open at its Inbox');
+    const folders = await waitFolders(ALL_ID, ['inbox'], 'the open view did not list its Inbox alone');
+    expect(folders[0].current).toBe(true);
+    expect(folders[0].text).toMatch(/^Inbox/);
+    expect(await chevron(ALL_ID)).toBe('false');
+    // The Inbox is the selection, not the view.
+    expect(await rowCurrent(ALL_ID)).toBe(null);
+  });
 
-    let folders = null;
-    await browser.waitUntil(async () => {
-      folders = await folderRows(ALL_ID);
-      return !!folders?.some((f) => f.key === 'inbox') && folders.some((f) => f.key === 'sent');
-    }, { timeout: 30_000, interval: 300 }).catch(() => {
-      throw new Error(`the open view never listed Inbox and Sent: ${JSON.stringify(folders)}`);
-    });
-    // Right below the view's own row, Inbox first.
-    expect(await browser.execute((id) =>
-      document.querySelector(`[data-testid="view-row-${id}"]`)?.nextElementSibling?.dataset.testid, ALL_ID)).toBe(`view-folders-${ALL_ID}`);
-    expect(folders[0].key).toBe('inbox');
-    expect(folders[0].text).toMatch(/^Inbox\s*\d+$/);
-    expect(folders.find((f) => f.key === 'sent').text).toMatch(/^Sent\s*\d+$/);
-    // The view finds only inbox and sent mail: nothing else is listed.
-    expect(folders.map((f) => f.key).sort()).toEqual(['inbox', 'sent']);
+  it('unfolds every folder with the chevron, and keeps the open one listed when folded again', async function () {
+    expect(await click(`view-folders-fold-${ALL_ID}`)).toBe(true);
+    await waitFolders(ALL_ID, ['inbox', 'sent'], 'the chevron did not unfold Sent');
+    expect(await chevron(ALL_ID)).toBe('true');
+    // Unfolding is not opening: the list still shows the Inbox.
+    await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the chevron changed what the view shows');
 
     expect(await click('view-folder-sent')).toBe(true);
     await waitShown([picked.lukeSent], [picked.lukeInbox, picked.yodaInbox], 'Sent did not narrow the view to the sent message');
     expect((await folderRows(ALL_ID)).find((f) => f.key === 'sent').current).toBe(true);
-    expect(await browser.execute((id) =>
-      document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current'), ALL_ID)).toBe(null);
 
-    // Inbox is one folder across both accounts.
-    expect(await click('view-folder-inbox')).toBe(true);
-    await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'Inbox did not narrow the view to both accounts\' inbox mail');
+    expect(await click(`view-folders-fold-${ALL_ID}`)).toBe(true);
+    await browser.waitUntil(async () => (await chevron(ALL_ID)) === 'false', { timeout: 10_000, interval: 200, timeoutMsg: 'the chevron did not fold' });
+    await waitFolders(ALL_ID, ['inbox', 'sent'], 'folding hid the folder on screen');
+  });
 
-    // The view's own row: all of it again, and the folders stay.
+  it('the view row opens the whole view from a folder, and closes it from there', async function () {
     expect(await click(`view-row-${ALL_ID}`)).toBe(true);
     await waitShown(Object.values(picked), [], 'the view row did not bring the whole view back');
     expect((await folderRows(ALL_ID)).some((f) => f.current)).toBe(false);
+    expect(await rowCurrent(ALL_ID)).toBe('true');
+
+    expect(await click(`view-row-${ALL_ID}`)).toBe(true);
+    await browser.waitUntil(async () => (await folderRows(ALL_ID)) === null && (await rowCurrent(ALL_ID)) === null,
+      { timeout: 10_000, interval: 200, timeoutMsg: 'a second click did not close the view' });
   });
 
-  it('lists no Sent under a view that finds no sent mail', async function () {
+  it('shows Inbox alone and no chevron under a view that finds no sent mail', async function () {
     expect(await click(`view-row-${RECEIVED_ID}`)).toBe(true);
     await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the received view never listed its two messages');
-    let folders = null;
-    await browser.waitUntil(async () => {
-      folders = await folderRows(RECEIVED_ID);
-      return !!folders?.some((f) => f.key === 'inbox');
-    }, { timeout: 30_000, interval: 300 }).catch(() => {
-      throw new Error(`the received view never listed Inbox: ${JSON.stringify(folders)}`);
-    });
-    expect(folders.map((f) => f.key)).toEqual(['inbox']);
-    expect(await browser.execute(() => !!document.querySelector('[data-testid="view-folder-sent"]'))).toBe(false);
-    // The other view, no longer open, shows none of its folders.
+    const folders = await waitFolders(RECEIVED_ID, ['inbox'], 'the received view never listed Inbox');
+    expect(folders[0].current).toBe(true);
+    expect(await chevron(RECEIVED_ID)).toBe(null);
+    // The other view, not open, shows none of its folders.
     expect(await folderRows(ALL_ID)).toBe(null);
+  });
+
+  it('badges a view with its unread by default, its total or both as set', async function () {
+    const accounts = [{ accountId: lukeId, address: LUKE }, { accountId: yodaId, address: YODA }];
+    const counted = await rpc('views.counts', { accounts, unread: true });
+    expect(counted.ok).toBe(true);
+    const { total, unread } = counted.value?.[ALL_ID] || {};
+    expect(total).toBe(3);
+    const badge = () => browser.execute((id) => {
+      const el = document.querySelector(`[data-testid="view-count-${id}"]`);
+      return el ? { text: (el.textContent || '').trim(), unreadStyle: el.classList.contains('sidebar-unread-count') } : null;
+    }, ALL_ID);
+    const waitBadge = (want, why) => browser.waitUntil(async () => JSON.stringify(await badge()) === JSON.stringify(want),
+      { timeout: 30_000, interval: 300 }).catch(async () => { throw new Error(`${why}: ${JSON.stringify(await badge())}`); });
+
+    await waitBadge(unread ? { text: String(unread), unreadStyle: true } : null, `unread badge (unread ${unread})`);
+    await setSettings({ viewCountMode: 'total' });
+    await waitBadge({ text: '3', unreadStyle: false }, 'total badge');
+    await setSettings({ viewCountMode: 'both' });
+    await waitBadge(unread ? { text: `${unread}/3`, unreadStyle: true } : { text: '3', unreadStyle: false }, 'unread/total badge');
+    await setSettings({ viewCountMode: 'unread' });
+  });
+
+  it('Inbox only lists the Inbox with no chevron; All folders lists every one with none', async function () {
+    await setSettings({ viewFolderMode: 'inbox' });
+    expect(await click(`view-row-${ALL_ID}`)).toBe(true);
+    await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the view did not open at its Inbox');
+    await waitFolders(ALL_ID, ['inbox'], 'Inbox only listed more than the Inbox');
+    expect(await chevron(ALL_ID)).toBe(null);
+
+    await setSettings({ viewFolderMode: 'all' });
+    await waitFolders(ALL_ID, ['inbox', 'sent'], 'All folders did not list Sent');
+    expect(await chevron(ALL_ID)).toBe(null);
+    await setSettings({ viewFolderMode: 'fold' });
   });
 });

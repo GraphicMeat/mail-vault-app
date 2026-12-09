@@ -116,9 +116,9 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
       className={`sidebar-view-row${active ? ' is-active' : ''}`}
       aria-current={active ? 'true' : undefined}
       title={label}
-      // From a folder the title goes back to the whole view; from the whole
-      // view it closes it.
-      onClick={() => { onOpenMail?.(); return active ? closeView() : open ? openView(view, { folder: null }) : openView(view); }}>
+      // Closed, the title opens the view at its Inbox; from a folder it goes
+      // back to the whole view; from the whole view it closes it.
+      onClick={() => { onOpenMail?.(); return active ? closeView() : open ? openView(view, { folder: null }) : openView(view, { inbox: true }); }}>
       <ViewIcon icon={view.icon} size={collapsed ? 18 : 14} />
       {!collapsed && <>
         <span className="sidebar-view-name">{label}</span>

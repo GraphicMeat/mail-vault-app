@@ -277,7 +277,10 @@ export const useViewStore = create((set, get) => ({
   /// `folder`: a key of `viewFolders`, to show only that folder of the view,
   /// or null for all of it. Left out, a re-run of the view on screen (an
   /// edit saved, the index done building) keeps the folder it was narrowed to.
-  openView: async (view, { folder } = {}) => {
+  /// `inbox`: a view newly opened from the sidebar opens at its Inbox when it
+  /// finds Inbox mail, its folders asked first; else (or with its folders not
+  /// answering) the whole view.
+  openView: async (view, { folder, inbox = false } = {}) => {
     const id = typeof view === 'string' ? view : view?.id;
     if (!id) return false;
     const mine = ++runGeneration;
@@ -286,12 +289,24 @@ export const useViewStore = create((set, get) => ({
     useSearchStore.getState().clearSearch();
     const sameView = get().activeViewId === id;
     if (!sameView) foldersGeneration += 1;
-    const folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
+    let folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
+    if (inbox && !sameView) {
+      set({ activeViewId: id, loading: true, unavailableReason: null, activeFolderKey: null, viewFolders: [] });
+      try {
+        const reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload(), ...unreadParam() });
+        if (mine !== runGeneration) return false;
+        const folders = reply?.available ? (reply.folders || []).filter(entry => entry?.key && entry.count > 0) : [];
+        set({ viewFolders: folders });
+        if (folders.some(entry => entry.key === 'inbox')) folderKey = 'inbox';
+      } catch {
+        if (mine !== runGeneration) return false;
+      }
+    }
     const targets = folderKey ? get().viewFolders.find(folder => folder.key === folderKey)?.targets : null;
     set({
       activeViewId: id, loading: true, unavailableReason: null,
       activeFolderKey: targets ? folderKey : null,
-      ...(sameView ? {} : { viewFolders: [] }),
+      ...(sameView || inbox ? {} : { viewFolders: [] }),
     });
     let reply;
     try {

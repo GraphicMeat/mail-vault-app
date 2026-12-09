@@ -71,10 +71,10 @@ describe('the Views section', () => {
     expect(screen.queryByTestId('view-count-v1')).toBeNull();
   });
 
-  it('opens the view that was clicked', () => {
+  it('opens the view that was clicked at its Inbox', () => {
     render(<SidebarViews />);
     fireEvent.click(screen.getByTestId('view-row-v1'));
-    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith(MINE);
+    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith(MINE, { inbox: true });
   });
 
   it('marks the open view', () => {
@@ -206,7 +206,8 @@ describe('the Notes to Self entry', () => {
     render(<SidebarViews notesOpen onOpenMail={onOpenMail} />);
     fireEvent.click(screen.getByTestId('view-row-v1'));
     expect(onOpenMail).toHaveBeenCalledOnce();
-    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith(MINE);
+    // The store keeps the folder of a view already open behind the board.
+    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith(MINE, { inbox: true });
     expect(useViewStoreMock.getState().closeView).not.toHaveBeenCalled();
   });
 

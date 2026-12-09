@@ -84,7 +84,7 @@ describe('Sidebar navigation', () => {
     // A view click is a way out of the board like any mail entry.
     fireEvent.click(screen.getByTestId('view-row-v1'));
     expect(onOpenMail).toHaveBeenCalledOnce();
-    expect(openView).toHaveBeenCalledWith(VIEW);
+    expect(openView).toHaveBeenCalledWith(VIEW, { inbox: true });
   });
   it('leaves no All Inboxes folder selected under Notes to Self', () => {
     useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
