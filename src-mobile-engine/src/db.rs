@@ -938,9 +938,9 @@ impl Engine {
         self.shared.secrets.as_ref()
     }
 
-    /// A stored secret, read with an audit line (`Shared::read_secret`).
-    pub(crate) fn read_secret(&self, entry: &str, item: &str, purpose: &str) -> Result<Option<String>, String> {
-        self.shared.read_secret(entry, item, purpose)
+    /// A stored secret (`Shared::read_secret`).
+    pub(crate) fn read_secret(&self, entry: &str) -> Result<Option<String>, String> {
+        self.shared.read_secret(entry)
     }
 
     /// Installs the sink for the engine's log lines. The first sink wins; returns false if one was
@@ -1128,18 +1128,9 @@ impl Shared {
         self.secrets.as_ref()
     }
 
-    /// Every read of a stored secret goes through here: one audit line naming the item, why it
-    /// was read and the outcome (found, empty, or refused by the store), worded as the daemon's
-    /// `audit_secret_read`. Never a value, never an entry's key.
-    pub(crate) fn read_secret(&self, entry: &str, item: &str, purpose: &str) -> Result<Option<String>, String> {
-        let read = self.secrets.get(entry);
-        let outcome = match &read {
-            Ok(Some(_)) => "found",
-            Ok(None) => "empty",
-            Err(_) => "refused",
-        };
-        self.log(&format!("[keychain] audit: {item} read by the phone engine for {purpose}, {outcome}"));
-        read
+    /// A stored secret, `None` when nothing is stored under `entry`.
+    pub(crate) fn read_secret(&self, entry: &str) -> Result<Option<String>, String> {
+        self.secrets.get(entry)
     }
 
     /// The engine was dropped; background work should stop.

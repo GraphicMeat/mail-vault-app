@@ -37,7 +37,7 @@ use mailvault_core::{import_rehome, maildir, message_store, vault_files};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 #[cfg(test)]
 static P2_GATES: crate::test_gates::Gates<(std::path::PathBuf, &'static str)> = crate::test_gates::Gates::new();
 #[cfg(test)]
@@ -369,14 +369,14 @@ pub(crate) fn repair_generation_for(state: &Arc<DaemonState>, stamp: &AccountSta
         return Ok(maildir::GenerationRepair { generation: uid_validity, ..Default::default() });
     }
     let Some(headers) = daemon_custody::read_headers_unchanged(state, account_id, mailbox).unwrap_or_default() else {
-        info!("maildir_repair_generation: {}/{}: the folder changed while it was read, waiting", account_id, mailbox);
+        debug!("maildir_repair_generation: {}/{}: the folder changed while it was read, waiting", account_id, mailbox);
         return Ok(maildir::GenerationRepair::default());
     };
     let (id_to_uid, cached) = cache::message_id_map_of(&headers);
     #[cfg(test)] p2_pause(&state.app_dir, "repair_generation_read");
     let total = cached_total.unwrap_or(0);
     if total == 0 || cached < total {
-        info!(
+        debug!(
             "maildir_repair_generation: {}/{}: cache covers {}/{}, waiting for a fuller sync",
             account_id, mailbox, cached, total,
         );

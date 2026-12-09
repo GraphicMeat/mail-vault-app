@@ -47,7 +47,7 @@ fn internal(e: impl ToString) -> RpcError {
 /// The imported keys. `Err` when the store cannot be read, or holds something that does not
 /// parse (never overwritten then: an import would lose the keys already there).
 fn read_keys(shared: &Shared) -> Result<Vec<StoredKey>, String> {
-    match shared.read_secret(ENTRY, "the OpenPGP keys", "OpenPGP")? {
+    match shared.read_secret(ENTRY)? {
         None => Ok(Vec::new()),
         Some(json) => serde_json::from_str(&json).map_err(|_| "the stored OpenPGP keys could not be read".to_string()),
     }

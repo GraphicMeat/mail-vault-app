@@ -59,18 +59,11 @@ pub(crate) fn write_credentials_blob(json: &str) -> Result<(), String> {
     struct Keyring;
     impl SecretStore for Keyring {
         fn get(&mut self, name: &str) -> Result<Option<String>, String> {
-            let read = match keyring_entry(name)?.get_password() {
+            match keyring_entry(name)?.get_password() {
                 Ok(v) => Ok(Some(v)),
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(e.to_string()),
-            };
-            let outcome = match &read {
-                Ok(Some(_)) => "found",
-                Ok(None) => "empty",
-                Err(_) => "refused",
-            };
-            audit_credentials_read(name, "replacing the stored credentials", outcome);
-            read
+            }
         }
         fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
             keyring_entry(name)?
@@ -108,14 +101,6 @@ pub(crate) fn write_credentials_blob(json: &str) -> Result<(), String> {
         );
     }
     Ok(())
-}
-
-/// Access audit for the app shell's reads of the stored credentials
-/// (passwords and OAuth tokens), the daemon's `[keychain] audit:` line's
-/// counterpart: one line per real read, naming the item, why it was read and
-/// the outcome. Never an entry's key or value.
-pub(crate) fn audit_credentials_read(item: &str, purpose: &str, outcome: &str) {
-    info!("[keychain] audit: {item} read by the app for {purpose}, {outcome}");
 }
 
 /// A stored primary resolved to the blob it stands for (see `join_secret`).
@@ -174,7 +159,6 @@ pub(crate) async fn get_credentials(app_handle: tauri::AppHandle) -> Result<serd
             Err(_) => std::collections::HashMap::new(),
         };
         let status = if credentials.is_empty() { "empty" } else { "granted" };
-        audit_credentials_read(CREDENTIALS_KEY, "the account list (test file)", status);
         info!("=== GET CREDENTIALS END (test file, status: {}) ===", status);
         return Ok(serde_json::json!({ "status": status, "credentials": credentials }));
     }
@@ -182,7 +166,7 @@ pub(crate) async fn get_credentials(app_handle: tauri::AppHandle) -> Result<serd
     let keychain_future = tokio::task::spawn_blocking(move || -> Result<(String, std::collections::HashMap<String, String>), String> {
         let entry = keyring_entry(CREDENTIALS_KEY)?;
 
-        let read = match quiet_get_password(&entry) {
+        match quiet_get_password(&entry) {
             Ok(json) => {
                 let json = join_credentials_blob(&json).map_err(|e| format!("unavailable:{}", e))?;
                 let credentials: std::collections::HashMap<String, String> = serde_json::from_str(&json)
@@ -214,13 +198,7 @@ pub(crate) async fn get_credentials(app_handle: tauri::AppHandle) -> Result<serd
 
                 Err(format!("{}:{}", status, with_snap_keyring_hint(err_str)))
             }
-        };
-        let outcome = match &read {
-            Ok((status, _)) => status.as_str(),
-            Err(e) => e.split_once(':').map_or("unavailable", |(status, _)| status),
-        };
-        audit_credentials_read(CREDENTIALS_KEY, "the account list", outcome);
-        read
+        }
     });
 
     // Timeout after 5 seconds — prevents slow keychain (D-Bus/Keychain) from blocking app startup
@@ -243,23 +221,14 @@ pub(crate) async fn get_credentials(app_handle: tauri::AppHandle) -> Result<serd
         Err(_) => {
             warn!("get_credentials: keychain timeout after 5s — retrying with 10s timeout");
             let retry_future = tokio::task::spawn_blocking(move || {
-                let read = (|| {
-                    let entry = keyring_entry(CREDENTIALS_KEY)?;
-                    let json = quiet_get_password(&entry)
-                        .map_err(|e| format!("Failed to retrieve credentials: {}", e))?;
-                    let json = join_credentials_blob(&json)?;
-                    let credentials: std::collections::HashMap<String, String> = serde_json::from_str(&json)
-                        .map_err(|e| format!("Failed to parse credentials: {}", e))?;
-                    info!("get_credentials: retry succeeded with {} account(s)", credentials.len());
-                    Ok::<_, String>(credentials)
-                })();
-                let outcome = match &read {
-                    Ok(credentials) if credentials.is_empty() => "empty",
-                    Ok(_) => "granted",
-                    Err(_) => "unavailable",
-                };
-                audit_credentials_read(CREDENTIALS_KEY, "the account list (retry)", outcome);
-                read
+                let entry = keyring_entry(CREDENTIALS_KEY)?;
+                let json = quiet_get_password(&entry)
+                    .map_err(|e| format!("Failed to retrieve credentials: {}", e))?;
+                let json = join_credentials_blob(&json)?;
+                let credentials: std::collections::HashMap<String, String> = serde_json::from_str(&json)
+                    .map_err(|e| format!("Failed to parse credentials: {}", e))?;
+                info!("get_credentials: retry succeeded with {} account(s)", credentials.len());
+                Ok::<_, String>(credentials)
             });
             match tokio::time::timeout(std::time::Duration::from_secs(10), retry_future).await {
                 Ok(join_result) => {
