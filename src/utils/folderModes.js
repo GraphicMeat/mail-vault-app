@@ -80,12 +80,28 @@ export function tabFolders({ mailboxes, pinned } = {}) {
   return out;
 }
 
-/** `{ [accountId | '__unified']: true }`, anything else dropped; at most 500 entries. */
+/**
+ * `{ [accountId | '__unified']: boolean }`, anything else dropped; at most 500 entries. `true` is a
+ * fold, `false` an explicit unfold (what an account tree needs, where an untouched account is folded).
+ */
 export function normalizeFoldedAccounts(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   return Object.fromEntries(Object.entries(raw)
-    .filter(([id, folded]) => id.length > 0 && id.length <= 200 && folded === true)
+    .filter(([id, folded]) => id.length > 0 && id.length <= 200 && typeof folded === 'boolean')
     .slice(-500));
+}
+
+/** Where an account nobody touched starts: folded in the account tree, never All Inboxes (`__unified`). */
+export const foldDefault = (id, mode) => mode === 'tree' && id !== '__unified';
+
+/** The fold on screen: the saved choice, else the mode's default. */
+export const isFoldedAccount = (map, id, mode) => (typeof map?.[id] === 'boolean' ? map[id] : foldDefault(id, mode));
+
+/** `map` with `id` set to `folded`; a choice equal to the plain default (unfolded) is not stored. */
+export function withFolded(map, id, folded, mode) {
+  const { [id]: _was, ...rest } = map || {};
+  if (folded) return normalizeFoldedAccounts({ ...rest, [id]: true });
+  return normalizeFoldedAccounts(foldDefault(id, mode) ? { ...rest, [id]: false } : rest);
 }
 
 /** `{ [accountId]: string[] }` of distinct non-empty paths; empty lists dropped. */

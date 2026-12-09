@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown } from 'lucide-react';
+import { FoldChevron } from './AccountRows';
 import { Private } from '../privacy/Private';
 import { usePrivacyActive, usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n/index.js';
@@ -17,24 +17,26 @@ function useGroupIcon(name) {
 
 // The fold arrow sits in the avatar column, under the All Inboxes icon and the account avatars,
 // except in 'trailing', where the group badge takes that column and the arrow ends the row.
-export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, onToggle }) {
+export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, onToggle, foldSide = 'left' }) {
   const t = useT();
   const pa = usePrivateAttr();
   const style = normalizeGroupStyle(useSettingsStore(s => s.sidebarGroupStyle));
   const color = getGroupColor(useSettingsStore(s => s.accountGroupColors), name);
   const icon = useGroupIcon(name);
-  const toggle = <button type="button" className="sidebar-group-toggle" aria-expanded={!collapsed}
-    aria-label={pa(t(collapsed ? 'sidebar.groupExpand' : 'sidebar.groupCollapse', { name }), 'name')}
-    onClick={() => onToggle(name)}><ChevronDown size={14} aria-hidden="true" /></button>;
-  return <div className={`sidebar-account-row sidebar-group-row${selected ? ' sidebar-account-selected' : ''}`} data-group-style={style}>
-    {style !== 'trailing' && toggle}
+  // The same small button as an account's fold chevron: at the end of the row in 'trailing' and
+  // wherever the account rows keep theirs on the right (account tree), else in the avatar column.
+  const right = style === 'trailing' || foldSide === 'right';
+  const toggle = <FoldChevron name={name} folded={collapsed} side={right ? 'right' : 'left'} testId="group-toggle"
+    label={pa(t(collapsed ? 'sidebar.groupExpand' : 'sidebar.groupCollapse', { name }), 'name')} onToggle={() => onToggle(name)} />;
+  return <div className={`sidebar-account-row sidebar-group-row${selected ? ' sidebar-account-selected' : ''}`} data-group-style={style} data-fold-side={right ? 'right' : 'left'}>
+    {!right && toggle}
     <button type="button" data-account-choice className="sidebar-group-open" aria-current={selected ? 'true' : undefined}
       aria-label={pa(t('sidebar.groupInbox', { name }), 'name')} onClick={() => onOpen(name)}>
       <GroupMark style={style} color={color} icon={icon} />
       <span className="sidebar-group-label"><Private kind="name">{name}</Private></span>
       {collapsed && unread > 0 && <span className="sidebar-unread-count">{unread > 99 ? '99+' : unread}</span>}
     </button>
-    {style === 'trailing' && toggle}
+    {right && toggle}
   </div>;
 }
 

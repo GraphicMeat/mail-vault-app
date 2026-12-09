@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Moon, Sun, Volume2 } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { SIDEBAR_ACCOUNTS } from '../../utils/sidebarLayouts';
+import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS } from '../../utils/sidebarLayouts';
 
-// A first-run quick pick stays short: the three layouts everyone knows and the account tree
-// (Apple Mail's). Pinned only, Smart and Tabs need pins and habits; they live in Settings > Sidebar.
-const ONBOARDING_FOLDERS = ['shared', 'separate', 'nested', 'tree'];
+// A first-run quick pick stays short: the three layouts everyone knows, the account tree (Apple
+// Mail's) and tabs. Pinned only and Smart need pins and habits; they live in Settings > Sidebar.
+// Taken from Settings' own list, so a new mode there is a deliberate choice here.
+const ONBOARDING_FOLDERS = SIDEBAR_FOLDERS.filter(mode => !['pinned', 'smart'].includes(mode));
 import { useThemeStore, PALETTES } from '../../stores/themeStore';
 
 // Custom needs its editor (Settings > Appearance > Colors), so the first run offers the presets.

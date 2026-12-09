@@ -6,6 +6,7 @@
 .folder-tab:hover { background: var(--mail-surface-hover); }
 .folder-tab[aria-current="true"] { border-color: transparent; background: var(--mail-accent-tint); color: var(--mail-accent-text); font-weight: 600; }
 .folder-tab:focus-visible, .folder-tabs-more:focus-visible, .folder-tabs-close:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: 1px; }
+.folder-tab-icon { flex-shrink: 0; }
 .folder-tab-count { color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
 .folder-tab-pin { color: var(--mail-accent-text); }
 .folder-tabs-more, .folder-tabs-close { display: inline-grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--mail-text-muted); }

@@ -16,7 +16,7 @@ import { applyQuickActionPreset } from '../utils/quickActionPresets';
 import { clampComposeSize } from '../utils/composeSize';
 import { ownAddresses } from '../utils/ownAddresses';
 import { resolveGroupName, normalizeGroupName, normalizeGroupColors, normalizeGroupStyle, normalizeGroupIcon, normalizeGroupIcons, normalizeGroupList, allGroups, isGroupColor } from '../services/accountGroups';
-import { normalizeFoldedAccounts, normalizePinnedFolders } from '../utils/folderModes';
+import { normalizeFoldedAccounts, normalizePinnedFolders, isFoldedAccount, withFolded } from '../utils/folderModes';
 import { groupColorKey } from '../utils/accountAvatar';
 import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
@@ -507,7 +507,7 @@ export const useSettingsStore = create(
       accountGroupColors: {}, // { [lowercased group name]: '#rrggbb' } — sidebar group colour
       accountGroupIcons: {}, // { [lowercased group name]: one emoji } — shown in the group's sidebar badge
       accountGroupList: [], // registered group names, so a group with no member yet (or any more) stays
-      foldedAccounts: {}, // { [accountId | '__unified']: true } — folder block folded in the sidebar
+      foldedAccounts: {}, // { [accountId | '__unified']: boolean } — true folds the folder block, false unfolds it (the account tree folds untouched accounts)
       pinnedFolders: {}, // { [accountId]: string[] } — server paths kept visible when folded or filtered
       sidebarGroupStyle: 'tinted', // 'tinted' | 'bubble' | 'trailing' — sidebar group row look
       accountColors: {}, // { [accountId]: string (hex color) } — user overrides for avatar color
@@ -1259,16 +1259,13 @@ export const useSettingsStore = create(
       }),
       toggleAccountFolded: (id) => set(state => {
         if (typeof id !== 'string' || !id) return {};
-        const { [id]: was, ...rest } = state.foldedAccounts || {};
-        return { foldedAccounts: normalizeFoldedAccounts(was ? rest : { ...rest, [id]: true }) };
+        const mode = state.sidebarFolders;
+        return { foldedAccounts: withFolded(state.foldedAccounts, id, !isFoldedAccount(state.foldedAccounts, id, mode), mode) };
       }),
       setAllFolded: (ids, folded) => set(state => {
-        const next = { ...(state.foldedAccounts || {}) };
-        for (const id of Array.isArray(ids) ? ids : []) {
-          if (folded) next[id] = true;
-          else delete next[id];
-        }
-        return { foldedAccounts: normalizeFoldedAccounts(next) };
+        let next = state.foldedAccounts || {};
+        for (const id of Array.isArray(ids) ? ids : []) next = withFolded(next, id, !!folded, state.sidebarFolders);
+        return { foldedAccounts: next };
       }),
       togglePinnedFolder: (accountId, path) => set(state => {
         if (typeof accountId !== 'string' || !accountId || typeof path !== 'string' || !path) return {};

@@ -47,6 +47,41 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
+describe('FolderTabs chip icons', () => {
+  const icon = chip => chip.querySelector('svg:not([data-testid="folder-pin"])');
+
+  it('draws a hidden folder icon on every account chip', () => {
+    render(<FolderTabs />);
+    for (const chip of chips()) {
+      expect(icon(chip), chip.textContent).toBeTruthy();
+      expect(icon(chip).getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('colours a chip with the folder colour picked in settings', () => {
+    useSettingsStore.setState({ folderIconStyle: 'colorful', folderIconColors: { 'studio|Clients': '#ec4899' } });
+    render(<FolderTabs />);
+    const clients = chips().find(b => b.textContent.includes('Clients'));
+    expect(icon(clients).style.color).toBe('rgb(236, 72, 153)');
+  });
+
+  it('uses the accent colour for every chip in the theme style', () => {
+    useSettingsStore.setState({ folderIconStyle: 'theme', folderIconColors: {} });
+    render(<FolderTabs />);
+    for (const chip of chips()) expect(icon(chip).style.color).toBe('var(--mail-accent-text)');
+  });
+
+  it('draws the unified icon with the role colour on All Inboxes chips', () => {
+    useSettingsStore.setState({ folderIconStyle: 'colorful' });
+    useMailStore.setState({ unifiedInbox: true });
+    render(<FolderTabs />);
+    const all = chips();
+    expect(all.length).toBeGreaterThan(0);
+    for (const chip of all) expect(icon(chip)).toBeTruthy();
+    expect(icon(all[0]).style.color).toBe('rgb(59, 130, 246)');
+  });
+});
+
 describe('FolderTabs', () => {
   it('renders inbox, pins, system folders with counts', () => {
     render(<FolderTabs />);
@@ -131,7 +166,7 @@ describe('FolderTabs', () => {
   it('shows the unified folders in All Inboxes and switches them', () => {
     useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX', accounts: [...accounts, { id: 'b', name: 'B', email: 'b@example.com' }] });
     render(<FolderTabs />);
-    expect(chipNames()).toEqual([t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), t('settings.storage.trash'), t('common.archive')]);
+    expect(chipNames()).toEqual([t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), t('mobile.folder.junk'), t('settings.storage.trash'), t('common.archive')]);
     expect(chips()[0].getAttribute('aria-current')).toBe('true');
     expect(screen.queryByRole('button', { name: t('sidebar.allFolders') })).toBeNull();
     fireEvent.click(chips()[1]);

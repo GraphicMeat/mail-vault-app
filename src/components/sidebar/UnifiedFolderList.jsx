@@ -1,5 +1,5 @@
 import React from 'react';
-import { Inbox, Send, File, Trash2, Archive } from 'lucide-react';
+import { Inbox, Send, File, Trash2, Archive, ShieldAlert } from 'lucide-react';
 import { useAccountStore } from '../../stores/accountStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useViewStore } from '../../stores/viewStore';
@@ -11,12 +11,14 @@ export const UNIFIED_FOLDERS = () => ([
   { id: 'INBOX', name: tr('sidebar.inbox'), icon: Inbox, path: 'INBOX' },
   { id: tr('list.sent'), name: tr('list.sent'), icon: Send, specialUse: '\\Sent' },
   { id: tr('sidebar.drafts'), name: tr('sidebar.drafts'), icon: File, specialUse: '\\Drafts' },
+  // The canonical id: unifiedHelpers' SPECIAL_USE_MAP resolves it to each account's \\Junk folder.
+  { id: 'Junk', name: tr('mobile.folder.junk'), icon: ShieldAlert, specialUse: '\\Junk' },
   { id: tr('settings.storage.trash'), name: tr('settings.storage.trash'), icon: Trash2, specialUse: '\\Trash' },
   { id: tr('common.archive'), name: tr('common.archive'), icon: Archive, specialUse: '\\Archive' },
 ]);
 
 /** Same role colours as an account's tree; per-account picks don't apply across accounts. */
-function UnifiedIcon({ folder, ...props }) {
+export function UnifiedIcon({ folder, ...props }) {
   const style = useSettingsStore(s => s.folderIconStyle);
   const Icon = folder.icon;
   return <Icon {...props} style={{ color: folderIconColor(folder, { style }) }} />;
@@ -26,9 +28,12 @@ function UnifiedIcon({ folder, ...props }) {
  * Inbox's unread count across the shown accounts (a group's own when one is open), as an account's
  * tree shows its Inbox's; callers show it on every unified folder row but the open one.
  */
-export function useUnifiedInboxUnread() {
+export function useUnifiedInboxUnread(scope) {
   const accounts = useAccountStore(s => s.accounts);
-  const group = useAccountStore(s => s.unifiedGroup);
+  const open = useAccountStore(s => s.unifiedGroup);
+  // `scope`: a list that is not about the open group (the account tree draws All Inboxes' and the
+  // group's side by side) names its own: a group name, or null for every account.
+  const group = scope === undefined ? open : scope;
   const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
   const accountGroups = useSettingsStore(s => s.accountGroups);
   const unreadPerAccount = useSettingsStore(s => s.unreadPerAccount);
@@ -40,7 +45,7 @@ export function useUnifiedInboxUnread() {
  * a group inbox is on screen too (`active` false): then no folder looks selected, and a click opens
  * All Inboxes first and then the folder.
  */
-export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false, active = true }) {
+export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false, active = true, group }) {
   // A full page or an open view over the mail list leaves no folder looking selected.
   const current = useAccountStore(s => s.unifiedFolder);
   const viewOpen = useViewStore(s => !!s.activeViewId);
@@ -58,7 +63,7 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
     }
     return activateUnifiedFolder(folder);
   };
-  const inboxUnread = useUnifiedInboxUnread();
+  const inboxUnread = useUnifiedInboxUnread(group);
   const query = searchQuery.trim().toLocaleLowerCase();
   // Folded: only the folder being read stays (a search, meaning the list is unfolded in practice, lists all).
   const folders = UNIFIED_FOLDERS().filter(folder => (!query || folder.name.toLocaleLowerCase().includes(query))

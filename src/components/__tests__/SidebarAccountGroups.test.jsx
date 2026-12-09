@@ -265,7 +265,7 @@ describe('sidebar account groups', () => {
     render(<Sidebar />);
     const row = rowOf('Work');
     expect(row.dataset.groupStyle).toBe('tinted');
-    expect(row.firstElementChild.classList.contains('sidebar-group-toggle')).toBe(true);
+    expect(row.firstElementChild.classList.contains('sidebar-fold-toggle')).toBe(true);
     const glyph = row.querySelector('.sidebar-group-open .sidebar-group-icon');
     expect(glyph.style.color).toBe(rgb('#14b8a6'));
     expect(row.querySelector('.sidebar-group-avatar')).toBeNull();
@@ -275,7 +275,7 @@ describe('sidebar account groups', () => {
     useSettingsStore.setState({ sidebarGroupStyle: 'bubble', accountGroupColors: { work: '#14b8a6' } });
     render(<Sidebar />);
     const row = rowOf('Work');
-    expect(row.firstElementChild.classList.contains('sidebar-group-toggle')).toBe(true);
+    expect(row.firstElementChild.classList.contains('sidebar-fold-toggle')).toBe(true);
     expect(row.querySelector('.sidebar-group-open .sidebar-group-avatar').style.backgroundColor).toBe(rgb('#14b8a6'));
   });
   it('trailing: bubble leads the row, fold at its end after the folded count', () => {
@@ -285,7 +285,7 @@ describe('sidebar account groups', () => {
     const row = rowOf('Work');
     expect(row.dataset.groupStyle).toBe('trailing');
     expect(row.firstElementChild.classList.contains('sidebar-group-open')).toBe(true);
-    expect(row.lastElementChild.classList.contains('sidebar-group-toggle')).toBe(true);
+    expect(row.lastElementChild.classList.contains('sidebar-fold-toggle')).toBe(true);
     expect(row.querySelector('.sidebar-group-open').firstElementChild.classList.contains('sidebar-group-avatar')).toBe(true);
     expect(row.querySelector('.sidebar-group-open .sidebar-unread-count')?.textContent).toBe('7');
   });
@@ -323,9 +323,12 @@ describe('sidebar account groups', () => {
     const rail = document.querySelector('.sidebar-collapsed-accounts');
     expect(within(rail).getByRole('button', { name: 'Work inbox' }).style.backgroundColor).toBe(rgb('#14b8a6'));
   });
-  it('lines the fold column up with the All Inboxes icon and avatars in both densities', () => {
+  it('lines the group chevron up with the account fold chevrons in both densities', () => {
     const css = readFileSync('src/styles/sidebar-navigation.css', 'utf8');
-    expect(css).toMatch(/\.sidebar-group-toggle\s*\{[^}]*width:\s*var\(--sidebar-avatar-size\)/);
+    expect(css).toMatch(/\.sidebar-account-fold-left > \.sidebar-fold-toggle \{ margin-left: 2px; \}/);
+    expect(css).toMatch(/\.sidebar-group-row\[data-fold-side="left"\] > \.sidebar-fold-toggle \{ margin-left: 2px; \}/);
+    expect(css).toMatch(/\.sidebar-account-fold-right > \.sidebar-fold-toggle \{ margin-right: 4px; \}/);
+    expect(css).toMatch(/\.sidebar-group-row\[data-fold-side="right"\] > \.sidebar-fold-toggle \{ margin-right: 4px; \}/);
     expect(css).toMatch(/\.sidebar-unified-icon\s*\{[^}]*width:\s*var\(--sidebar-avatar-size[,)]/);
   });
 });

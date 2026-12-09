@@ -7,10 +7,10 @@ import { useSearchStore } from '../stores/searchStore';
 import { useViewStore } from '../stores/viewStore';
 import { useT } from '../i18n/index.js';
 import { Popover } from './ui/Popover';
-import { FolderTree } from './FolderTree';
+import { FolderTree, FolderIcon } from './FolderTree';
 import { MailSourceFilter, NewFolderButton } from './sidebar/FolderSelector';
 import { useFolderOpsStore } from '../stores/folderOpsStore';
-import { UNIFIED_FOLDERS, useUnifiedInboxUnread } from './sidebar/UnifiedFolderList';
+import { UNIFIED_FOLDERS, UnifiedIcon, useUnifiedInboxUnread } from './sidebar/UnifiedFolderList';
 import { mailboxAncestors, buildMailboxTree, withLocalFolders } from '../services/workflows/mailboxTree';
 import { openFolder } from '../services/workflows/loadSubtree';
 import { mailboxLabel } from '../utils/imapUtf7';
@@ -36,10 +36,11 @@ export function FolderTabs(props) {
   return <FolderTabsRow {...props} />;
 }
 
-function Chip({ label, active, count, pinned, onClick, onContextMenu }) {
+function Chip({ icon, label, active, count, pinned, onClick, onContextMenu }) {
   const t = useT();
   return (
     <button type="button" className="folder-tab" aria-current={active ? 'true' : undefined} onClick={onClick} onContextMenu={onContextMenu}>
+      {icon}
       {label}
       {pinned && <Pin size={10} role="img" aria-label={t('sidebar.pinnedFolder')} data-testid="folder-pin" className="folder-tab-pin" />}
       {count > 0 && !active && <>{' '}<span className="folder-tab-count">{count > 99 ? '99+' : count}</span></>}
@@ -104,11 +105,11 @@ function FolderTabsRow({ onOpenMail }) {
       <div className="folder-tabs-scroll">
         {unified
           ? UNIFIED_FOLDERS().map(folder => (
-            <Chip key={folder.id} label={folder.name} active={unifiedFolder === folder.id} count={folder.id === 'INBOX' ? inboxUnread : 0}
+            <Chip key={folder.id} icon={<UnifiedIcon folder={folder} size={14} aria-hidden="true" className="folder-tab-icon" />} label={folder.name} active={unifiedFolder === folder.id} count={folder.id === 'INBOX' ? inboxUnread : 0}
               onClick={() => { onOpenMail?.(); switchUnifiedFolder(folder.id); }} />
           ))
           : chips.map(box => (
-            <Chip key={box.path} label={chipLabel(box, t('sidebar.inbox'))} active={!box.noselect && activeMailbox === box.path}
+            <Chip key={box.path} icon={<FolderIcon node={box} accountId={accountId} size={14} aria-hidden="true" className="folder-tab-icon" />} label={chipLabel(box, t('sidebar.inbox'))} active={!box.noselect && activeMailbox === box.path}
               count={unseen(box.path)} pinned={pinnedSet.has(box.path)} onClick={() => select(box.path)} onContextMenu={chipMenu(box)} />
           ))}
       </div>

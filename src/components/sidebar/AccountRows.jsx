@@ -107,12 +107,12 @@ export const CollapsedAccountButton = memo(function CollapsedAccountButton({
  * The fold control of an account's folders: a real button (never hover-only) whose label names what it
  * will do. `side` is where it sits on the row: left of the avatar, or on the right edge (account tree).
  */
-export function FoldChevron({ name, folded, onToggle, side = 'left' }) {
+export function FoldChevron({ name, folded, onToggle, side = 'left', label: given, testId = 'fold-toggle' }) {
   const t = useT();
-  const label = t(folded ? 'sidebar.showFoldersOf' : 'sidebar.hideFoldersOf', { name });
+  const label = given || t(folded ? 'sidebar.showFoldersOf' : 'sidebar.hideFoldersOf', { name });
   const Icon = folded ? ChevronRight : ChevronDown;
   return (
-    <button type="button" className="sidebar-fold-toggle" data-side={side} data-testid="fold-toggle"
+    <button type="button" className="sidebar-fold-toggle" data-side={side} data-testid={testId}
       aria-expanded={!folded} aria-label={label} title={label}
       onClick={event => { event.stopPropagation(); onToggle(); }} onDoubleClick={event => event.stopPropagation()}>
       <Icon size={14} aria-hidden="true" />

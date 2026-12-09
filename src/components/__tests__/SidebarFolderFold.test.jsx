@@ -251,7 +251,8 @@ describe('Sidebar account tree', () => {
   const rowIn = (id, path) => block(id)?.querySelector(`[data-testid="folder-row"][data-path="${path}"]`);
   beforeEach(() => {
     saved.lists = { personal: ['INBOX', 'Receipts', 'Travel', 'Travel/Paris'].map(box) };
-    useSettingsStore.setState({ sidebarFolders: 'tree' });
+    // The tree folds an untouched account (SidebarFolderModes.test.jsx); these tests start unfolded.
+    useSettingsStore.setState({ sidebarFolders: 'tree', foldedAccounts: { studio: false, personal: false } });
   });
 
   it('tree mode chevron on right expands account folders', async () => {
@@ -307,7 +308,7 @@ describe('Sidebar account tree', () => {
     render(<Sidebar />);
     await waitFor(() => expect(rowIn('personal', 'Receipts')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: hide('Personal') }));
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({ personal: true });
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ studio: false, personal: true });
     expect(block('personal')).toBeNull();
     expect(rowIn('studio', 'Clients')).toBeTruthy();
   });
@@ -341,7 +342,7 @@ describe('Sidebar account tree', () => {
     const chevron = screen.getByRole('button', { name: hide(t('sidebar.allInboxes')) });
     expect(chevron.dataset.side).toBe('right');
     fireEvent.click(chevron);
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({ __unified: true });
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ studio: false, personal: false, __unified: true });
     expect(unified()).toBeNull();
   });
 

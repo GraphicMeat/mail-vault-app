@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Changed: in the sidebar's account tree, accounts start folded and stay open once you unfold them. The fold arrow now shows only on rows that have folders under them, and the group arrows are the same small buttons, aligned with the account arrows.
+- Fixed: the All mail / Server / Vault switch shows in every sidebar layout, All Inboxes and every open group list Inbox, Sent, Drafts, Junk, Trash and Archive, and sidebar row highlights are inset equally on both sides.
+- Added: Tabs folder chips show each folder's icon in its folder colour, and onboarding's layout step offers the Tabs folder mode with a preview.
 - Changed: on desktop, Keep in bubble keeps a whole conversation. In a thread, the bookmark in the header keeps the thread under its subject and the person you are writing with, instead of its newest message, which was often your own reply from Sent. Each message's action list now has Keep in bubble too: it keeps the thread on that message, and the bubble reopens the thread at it. A single email is kept from its action list.
 - Changed: kept emails, on desktop and phone, look like a minimized draft, with a bookmark where a draft has its avatar. One email shows its subject and sender; a group shows the sender, the newest subject and the count, and lists its emails underneath when clicked. Each bubble has its own close button beside it.
 - Added: on the phone, a wide screen (an open iPhone Duo, an iPad) shows your mail as Mail does there: the message list in the left third and the open message beside it in the right two thirds, its actions along its top bar, with the open message marked in the list and New Message always at hand. A phone, and the closed iPhone Duo, keep one column.

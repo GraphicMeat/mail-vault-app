@@ -138,10 +138,11 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
   } else if (setting === 'sidebarGroupStyle') {
     // All Inboxes, a group in the chosen look, two of its accounts: the arrow or badge in line
     // with the All Inboxes icon and the avatars.
-    const fold = <span className="sidebar-group-toggle"><ChevronDown size={14} /></span>;
+    // The sidebar's own small fold button look: on the left, or ending the row in 'trailing'.
+    const fold = <span className="sidebar-fold-toggle"><ChevronDown size={14} /></span>;
     content = <div className="sidebar-group-preview" data-sidebar-density={sidebarDensity} aria-hidden="true">
       <div className="sidebar-account-row sidebar-unified-row"><span className="sidebar-unified-icon"><Inbox size={17} /></span><span className="sidebar-account-name">{t('sidebar.allInboxes')}</span></div>
-      <div className="sidebar-account-row sidebar-group-row" data-group-style={value}>
+      <div className="sidebar-account-row sidebar-group-row" data-group-style={value} data-fold-side={value === 'trailing' ? 'right' : 'left'}>
         {value !== 'trailing' && fold}
         <span className="sidebar-group-open"><GroupMark style={value} color="#14b8a6" icon={groupIcon} /><span className="sidebar-group-label">{t('workspace.groupRowsSample')}</span></span>
         {value === 'trailing' && fold}

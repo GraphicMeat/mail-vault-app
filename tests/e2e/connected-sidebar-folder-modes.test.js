@@ -2,7 +2,7 @@
  * E2E: folding and pinning folders, the Tabs folder mode, and Settings > Accounts > Groups with an
  * emoji icon, over the seeded mock-IMAP accounts (luke and vader; see wdio.conf.js).
  *
- * Everything runs through the real controls: the chevron on an account row, the folder context
+ * Everything runs through the real controls: the chevron on an account row (account tree), the folder context
  * menu, the Sidebar tab's folder cards, the chip row above the list, and the Groups tab. The
  * settings store is read (and reset between cases) through the e2e seam, never used to do the
  * thing under test. The spec leaves the profile as it found it: folders unfolded and unpinned,
@@ -27,11 +27,16 @@ const wait = (predicate, message, timeout = 15_000) => browser.waitUntil(predica
 const accountId = email => browser.mockAccounts.find(account => account.email === email).id;
 const settings = (read, ...args) => browser.execute(`return (${read.toString()})(window.__SETTINGS_STORE__.getState(), ...arguments)`, ...args);
 
-/** The folder paths the sidebar draws right now (visible rows only). */
-const folderPaths = () => browser.execute(() => [...document.querySelectorAll('[data-testid="sidebar"] [data-testid="folder-row"][data-path]')]
-  .filter(row => row.offsetHeight > 0).map(row => row.dataset.path));
+/**
+ * The folder paths the sidebar draws right now (visible rows only). With an email, only the rows of
+ * that account's tree block (the account tree draws one block per account, all with an INBOX).
+ */
+const folderPaths = email => browser.execute(id => [...document.querySelectorAll(id
+  ? `[data-testid="sidebar"] [data-testid="account-tree-folders"][data-account="${id}"] [data-testid="folder-row"][data-path]`
+  : '[data-testid="sidebar"] [data-testid="folder-row"][data-path]')]
+  .filter(row => row.offsetHeight > 0).map(row => row.dataset.path), email ? accountId(email) : null);
 
-/** The fold chevron on `email`'s account row: its aria-expanded, or null when the row has none. */
+/** The fold chevron on `email`'s account row: true when open, false when folded, null when the row has none. */
 const foldState = email => browser.execute(address => {
   for (const row of document.querySelectorAll('[data-testid="sidebar"] .sidebar-account-row')) {
     const open = row.querySelector('.sidebar-account-open');
@@ -127,35 +132,39 @@ describe('Sidebar folder modes and groups', function () {
     await browser.execute(name => window.__SETTINGS_STORE__.getState().deleteAccountGroup(name), GROUP);
   });
 
-  it('folds one account and leaves the other alone, and keeps it folded after a reload', async function () {
-    assert.equal(await foldState(LUKE), true, 'The luke row has no open fold chevron');
-    assert.ok((await folderPaths()).includes('Sent'), 'Luke\'s Sent folder is not drawn before folding');
+  it('account tree: an untouched account starts folded, unfolds and persists as false, the other stays folded', async function () {
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({ sidebarFolders: 'tree', foldedAccounts: {}, pinnedFolders: {} }));
+    await switchToFolder(LUKE, 'INBOX');
+    await wait(async () => (await foldState(LUKE)) === false, 'An untouched account in the account tree did not start folded');
+    assert.equal(await foldState(VADER), false, 'Vader did not start folded');
+    assert.deepEqual(await settings(state => state.foldedAccounts), {}, 'Starting folded must store nothing');
+    await wait(async () => (await folderPaths(LUKE)).join() === 'INBOX', `A folded active account must draw only its open folder, saw ${JSON.stringify(await folderPaths(LUKE))}`);
+    assert.deepEqual(await folderPaths(VADER), [], 'A folded account draws no folders');
 
     await clickFold(LUKE);
-    await wait(async () => (await foldState(LUKE)) === false, 'The chevron did not flip to folded');
-    await wait(async () => !(await folderPaths()).includes('Sent'), 'Folding luke left his folders drawn');
-    assert.ok((await folderPaths()).includes('INBOX'), 'Folding hid the open folder');
-    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true });
+    await wait(async () => (await foldState(LUKE)) === true, 'The chevron did not flip to open');
+    await wait(async () => (await folderPaths(LUKE)).includes('Sent'), 'Unfolding luke did not draw his folders');
+    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: false });
+    assert.equal(await foldState(VADER), false, 'Unfolding luke unfolded vader');
+    assert.deepEqual(await folderPaths(VADER), [], 'Vader drew folders after luke unfolded');
 
-    // Vader was never folded: his folders draw as before.
-    await switchToFolder(VADER, 'INBOX');
-    assert.equal(await foldState(VADER), true);
-    assert.ok((await folderPaths()).includes('Sent'), 'Vader\'s folders were folded with luke\'s');
-
-    await wait(() => diskSettings()?.foldedAccounts?.[accountId(LUKE)] === true, 'The fold was not written to disk');
+    await wait(() => diskSettings()?.foldedAccounts?.[accountId(LUKE)] === false, 'The unfold was not written to disk');
     assert.equal(await reloadApp(), 'ready');
     await hydrated();
-    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true }, 'The fold did not survive a reload');
-    await switchToFolder(LUKE, 'INBOX');
-    assert.equal(await foldState(LUKE), false);
-    assert.ok(!(await folderPaths()).includes('Sent'), 'Luke came back unfolded');
+    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: false }, 'The unfold did not survive a reload');
+    await wait(async () => (await foldState(LUKE)) === true && (await folderPaths(LUKE)).includes('Sent'), 'Luke came back folded after a reload');
+    assert.equal(await foldState(VADER), false, 'Vader came back unfolded after a reload');
 
     await clickFold(LUKE);
-    await wait(async () => (await foldState(LUKE)) === true && (await folderPaths()).includes('Sent'), 'Unfolding did not bring the folders back');
-    assert.deepEqual(await settings(state => state.foldedAccounts), {});
+    await wait(async () => (await foldState(LUKE)) === false && !(await folderPaths(LUKE)).includes('Sent'), 'Folding did not hide the folders');
+    assert.ok((await folderPaths(LUKE)).includes('INBOX'), 'Folding hid the open folder');
+    assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: true });
   });
 
-  it('pins a folder from its menu, and a folded account keeps drawing it', async function () {
+  it('account tree: a pinned folder is kept while the account is folded', async function () {
+    // luke is folded (previous case); unfold, pin from the menu, fold again.
+    await clickFold(LUKE);
+    await wait(async () => (await folderPaths(LUKE)).includes('Sent'), 'Unfolding did not bring the folders back');
     await folderMenu('Sent', 'Pin folder');
     await wait(async () => Object.hasOwn(await settings(state => state.pinnedFolders), accountId(LUKE)), 'Pin folder did not reach the settings store');
     assert.deepEqual(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)), ['Sent']);
@@ -164,14 +173,34 @@ describe('Sidebar folder modes and groups', function () {
     await clickFold(LUKE);
     await wait(async () => (await foldState(LUKE)) === false, 'The chevron did not flip to folded');
     await wait(async () => {
-      const paths = await folderPaths();
+      const paths = await folderPaths(LUKE);
       return paths.includes('Sent') && paths.includes('INBOX') && paths.length === 2;
-    }, `A folded account must draw only its pinned and open folders, saw ${JSON.stringify(await folderPaths())}`);
+    }, `A folded account must draw only its pinned and open folders, saw ${JSON.stringify(await folderPaths(LUKE))}`);
 
     await clickFold(LUKE);
-    await wait(async () => (await folderPaths()).length > 2, 'Unfolding did not bring the other folders back');
+    await wait(async () => (await folderPaths(LUKE)).length > 2, 'Unfolding did not bring the other folders back');
     await folderMenu('Sent', 'Unpin folder');
     await wait(async () => !(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)))?.length, 'Unpin folder did not clear the pin');
+  });
+
+  it('outside the account tree the account rows carry no fold chevron; the folder block folds from its heading', async function () {
+    await browser.execute(() => window.__SETTINGS_STORE__.setState({ sidebarFolders: 'shared', foldedAccounts: {} }));
+    await switchToFolder(LUKE, 'INBOX');
+    await wait(async () => (await folderPaths()).includes('Sent'), 'Shared mode did not draw the folders');
+    assert.equal(await foldState(LUKE), null, 'A shared-mode account row grew a fold chevron');
+    assert.equal(await foldState(VADER), null, 'A shared-mode account row grew a fold chevron');
+
+    // The block's own fold: the chevron on the Folders heading, not one on an account or All Inboxes row.
+    const headingToggle = 'return [...document.querySelectorAll(\'[data-testid="sidebar"] [data-testid="fold-toggle"]\')].find(item => !item.closest(\'.sidebar-account-row, .sidebar-unified-wrap\'))';
+    const heading = () => browser.execute(`const toggle = (() => { ${headingToggle} })(); return toggle ? toggle.getAttribute('aria-expanded') : null;`);
+    const clickHeading = () => browser.execute(`(() => { ${headingToggle} })().click()`);
+    assert.equal(await heading(), 'true', 'The Folders heading has no open fold chevron');
+    await clickHeading();
+    await wait(async () => (await heading()) === 'false' && !(await folderPaths()).includes('Sent'), 'The Folders heading did not fold the block');
+    // An unfold outside the tree stores nothing.
+    await clickHeading();
+    await wait(async () => (await folderPaths()).includes('Sent'), 'The Folders heading did not unfold the block');
+    assert.deepEqual(await settings(state => state.foldedAccounts), {}, 'An unfold outside the account tree must store nothing');
   });
 
   it('Tabs mode draws the folders as chips above the list, and a chip opens its folder', async function () {

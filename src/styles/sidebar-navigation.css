@@ -1,7 +1,8 @@
 .sidebar-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 10px 12px; flex-shrink: 0; }
 .sidebar-brand { min-width: 0; font-size: 18px; line-height: 1.2; color: var(--mail-text); }
 .sidebar-header-tools { display: flex; align-items: center; gap: 0; flex-shrink: 0; }
-.sidebar-navigation-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 12px 16px; scrollbar-gutter: stable; }
+/* A classic scrollbar's gutter comes out of the right padding (--sidebar-scrollbar, measured by the Sidebar), so rows sit as far from both edges. */
+.sidebar-navigation-scroll { --sidebar-pad: 12px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px max(0px, calc(var(--sidebar-pad) - var(--sidebar-scrollbar, 0px))) 16px var(--sidebar-pad); scrollbar-gutter: stable; }
 .sidebar-section-heading { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 0 0 4px; padding-left: 8px; }
 .sidebar-section-heading h2 { font-size: 12px; line-height: 1.5; font-weight: 600; color: var(--mail-text-muted); }
 .sidebar-folder-section { margin-top: 20px; }
@@ -65,11 +66,11 @@
 .sidebar-version-build { display: block; overflow: hidden; text-overflow: ellipsis; font-family: var(--mail-font-mono, 'JetBrains Mono', ui-monospace, monospace); font-size: 10px; opacity: 0.8; }
 
 /* Folders in their own section scroll on their own; an account list above them scrolls too. */
-.sidebar-navigation-scroll[data-sidebar-folders="separate"] { display: flex; flex-direction: column; overflow: hidden; gap: 16px; scrollbar-gutter: auto; }
+.sidebar-navigation-scroll[data-sidebar-folders="separate"] { display: flex; flex-direction: column; overflow: hidden; gap: 16px; padding-right: var(--sidebar-pad); scrollbar-gutter: auto; }
 .sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 76px; max-height: 35%; }
-.sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-list { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-list { min-height: 0; overflow-y: auto; overflow-x: hidden; margin-right: calc(-1 * min(var(--sidebar-pad), var(--sidebar-scrollbar, 0px))); scrollbar-gutter: stable; overscroll-behavior: contain; }
 .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0; }
-.sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-right: calc(-1 * min(var(--sidebar-pad), var(--sidebar-scrollbar, 0px))); scrollbar-gutter: stable; overscroll-behavior: contain; }
 .sidebar-navigation-scroll .sidebar-section-heading, .sidebar-navigation-scroll .sidebar-source-filter, .sidebar-navigation-scroll .sidebar-find-field { flex-shrink: 0; }
 .sidebar-switcher-section { flex-shrink: 0; }
 .sidebar-account-switcher { display: flex; flex: 1; align-items: center; min-width: 0; width: 100%; min-height: 48px; gap: 8px; padding: 8px; border: 1px solid var(--mail-border); border-radius: 8px; color: var(--mail-text); text-align: left; }
@@ -120,10 +121,10 @@
 
 /* In exceptionally short browser windows, keep every folder reachable. */
 @media (max-height: 520px) {
-  .sidebar-navigation-scroll[data-sidebar-folders="separate"] { display: block; overflow-y: auto; }
+  .sidebar-navigation-scroll[data-sidebar-folders="separate"] { display: block; overflow-y: auto; padding-right: max(0px, calc(var(--sidebar-pad) - var(--sidebar-scrollbar, 0px))); scrollbar-gutter: stable; }
   .sidebar-navigation-scroll[data-sidebar-accounts="list"][data-sidebar-folders="separate"] .sidebar-account-section { max-height: 160px; }
   .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { margin-top: 16px; }
-  .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { flex: none; overflow: visible; }
+  .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { flex: none; overflow: visible; margin-right: 0; }
 }
 
 /* Density changes spacing without changing the account/folder arrangement.
@@ -132,7 +133,9 @@
 [data-sidebar-density="compact"] .sidebar-compose { padding-top: 4px; padding-bottom: 4px; }
 [data-sidebar-density="compact"] .sidebar-compose > button { min-height: 32px; padding: 5px 12px; font-size: 13px; line-height: 22px; }
 [data-sidebar-density="compact"] .sidebar-compose > button > svg { width: 16px; height: 16px; }
-[data-sidebar-density="compact"] .sidebar-navigation-scroll { padding: 4px 8px 8px; gap: 8px; }
+[data-sidebar-density="compact"] .sidebar-navigation-scroll { --sidebar-pad: 8px; padding: 4px max(0px, calc(var(--sidebar-pad) - var(--sidebar-scrollbar, 0px))) 8px var(--sidebar-pad); gap: 8px; }
+/* Separate: the scroll area itself does not scroll, the inner lists do and pull into this padding, so it stays whole. */
+[data-sidebar-density="compact"] .sidebar-navigation-scroll[data-sidebar-folders="separate"] { padding-right: var(--sidebar-pad); }
 [data-sidebar-density="compact"] .sidebar-section-heading { min-height: 24px; margin-bottom: 2px; }
 [data-sidebar-density="compact"] .sidebar-folder-section > .sidebar-section-heading { min-height: 28px; }
 [data-sidebar-density="compact"] .sidebar-folder-section { margin-top: 8px; }
@@ -191,11 +194,12 @@
 [data-sidebar-density="compact"] .sidebar-group-row { --sidebar-group-gap: 8px; }
 /* The fold arrow takes the avatar column, centred under the All Inboxes icon and the avatars;
    'trailing' gives that column to the group badge and ends the row with the arrow. */
-.sidebar-group-toggle { display: grid; place-items: center; flex: none; align-self: stretch; width: var(--sidebar-avatar-size); margin-inline-start: 8px; color: var(--mail-text-muted); cursor: pointer; }
-.sidebar-group-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .sidebar-group-open { display: flex; align-items: center; gap: var(--sidebar-group-gap); flex: 1; align-self: stretch; min-width: 0; padding: 7px 8px 7px var(--sidebar-group-gap); color: inherit; text-align: left; }
-.sidebar-group-row[data-group-style="trailing"] .sidebar-group-open { padding-inline-start: 8px; }
-.sidebar-group-row[data-group-style="trailing"] .sidebar-group-toggle { width: 28px; margin-inline: 0 4px; }
+/* The group chevron is the account rows' small fold button (.sidebar-fold-toggle), in the same column: avatar column on the left, 4px from the edge on the right. */
+.sidebar-group-row[data-fold-side="left"] > .sidebar-fold-toggle { margin-left: 2px; }
+.sidebar-group-row[data-fold-side="left"] .sidebar-group-open { padding-inline-start: 4px; }
+.sidebar-group-row[data-fold-side="right"] .sidebar-group-open { padding-inline-start: 8px; }
+.sidebar-group-row[data-fold-side="right"] > .sidebar-fold-toggle { margin-right: 4px; }
 .sidebar-group-icon { flex: none; }
 .sidebar-group-icon.sidebar-group-emoji { width: 17px; font-size: 16px; line-height: 1; text-align: center; }
 .sidebar-group-avatar .sidebar-group-emoji { font-size: 14px; line-height: 1; }
@@ -249,7 +253,8 @@
 
 /* Folding an account's folders: a real button on the row (left of the avatar, or on the right edge in the account tree). */
 .sidebar-fold-toggle { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--mail-text-muted); }
-.sidebar-fold-toggle:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
+/* Its hover must show on a row that is already hovered (the row's own hover is --mail-surface-hover), so it is a step darker/lighter than that. */
+.sidebar-fold-toggle:hover { background: color-mix(in srgb, var(--mail-text) 12%, var(--mail-surface-hover)); color: var(--mail-text); }
 .sidebar-fold-toggle:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
 .sidebar-account-fold-left > .sidebar-fold-toggle { margin-left: 2px; }
 .sidebar-account-fold-left > .sidebar-account-open { padding-left: 4px; }
@@ -262,7 +267,8 @@
 .sidebar-unified-fold-left > .sidebar-unified-row { padding-left: 30px; }
 .sidebar-unified-fold-right > .sidebar-fold-toggle { right: 4px; }
 .sidebar-unified-fold-right > .sidebar-unified-row { padding-right: 32px; }
-.sidebar-section-heading > .sidebar-fold-toggle { margin-right: 2px; }
+/* The heading's own padding (8px) puts its chevron 6px right of the account and group rows' column; pull it back into it. */
+.sidebar-section-heading > .sidebar-fold-toggle { margin: 0 2px 0 -6px; }
 .sidebar-more-folders { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 8px 4px 28px; border-radius: 8px; color: var(--mail-text-muted); font-size: 12px; text-align: left; }
 .sidebar-more-folders:hover { background: var(--mail-surface-hover); color: var(--mail-text); }
 .sidebar-more-folders:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }

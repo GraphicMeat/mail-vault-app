@@ -48,7 +48,7 @@ export function FolderSelector({
   useEffect(() => { setQuery(''); }, [accountId, unifiedInbox]);
 
   const body = <>
-    {!folded && <MailSourceFilter onOpenMail={onOpenMail} />}
+    <MailSourceFilter onOpenMail={onOpenMail} />
     {!folded && <div className="sidebar-find-row">
       <label className="sidebar-find-field">
         <Search size={14} aria-hidden="true" />

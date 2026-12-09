@@ -78,17 +78,17 @@ describe('Group inbox capture', function () {
       return state.unifiedGroup === null && state.activeMailbox === 'UNIFIED' && state.emails.length >= 6
         && document.querySelector('[data-testid="mailbox-title"]')?.textContent.trim() === 'All Inboxes';
     }), 'All Inboxes did not open');
-    await browser.$('.sidebar-account-list [role="group"][aria-label="Work"] .sidebar-group-toggle').click();
+    await browser.$('.sidebar-account-list [role="group"][aria-label="Work"] [data-testid="group-toggle"]').click();
     await wait(() => browser.execute(() => {
       const work = document.querySelector('.sidebar-account-list [role="group"][aria-label="Work"]');
       const personal = document.querySelector('.sidebar-account-list [role="group"][aria-label="Personal"]');
-      return work?.querySelector('.sidebar-group-toggle')?.getAttribute('aria-expanded') === 'false'
+      return work?.querySelector('[data-testid="group-toggle"]')?.getAttribute('aria-expanded') === 'false'
         && !work.querySelector('.sidebar-account-open')
         && Number.parseInt(work.querySelector('.sidebar-unread-count')?.textContent || '0', 10) > 0
         && !!personal?.querySelector('.sidebar-account-open')
         && !!document.querySelector('[data-testid="all-inboxes-btn"][aria-current="true"]');
     }), 'group-folded did not reach its folded sidebar');
-    writeFileSync(resolve(out, 'group-folded.reached'), '[role="group"][aria-label="Work"] .sidebar-group-toggle[aria-expanded="false"]\n');
+    writeFileSync(resolve(out, 'group-folded.reached'), '[role="group"][aria-label="Work"] [data-testid="group-toggle"][aria-expanded="false"]\n');
     for (const theme of ['light', 'dark']) {
       await setMode(theme);
       await browser.pause(300);

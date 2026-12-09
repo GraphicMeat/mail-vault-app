@@ -523,3 +523,5 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--mail-accent-fi
 /* The chat sample is the tallest of the four: tighter here so it fits its card in every language. */
 .onboarding-free .sample-chat-heading { padding-top: 6px; padding-bottom: 6px; }
 .onboarding-free .sample-chat-messages { padding: 8px 12px; gap: 6px; }
+.onboarding-sample-folder-tabs { display: flex; gap: 4px; padding: 6px 8px 0; border-bottom: 1px solid var(--mail-border); }
+.onboarding-sample-folder-tabs .onboarding-sample-nav-item { padding: 3px 8px; border-radius: 9999px; font-size: 11px; }

@@ -152,5 +152,21 @@ describe('sample row gutter', () => {
       expect(folders).toBe(first + 1);
       expect(second).toBeGreaterThan(folders);
     });
+
+    it('tabs: accounts in the sidebar, folder chips with icons above the message list', () => {
+      render(<AppearancePreview {...base} sidebarAccounts="list" sidebarFolders="tabs" />);
+      expect(sidebar().dataset.folders).toBe('tabs');
+      expect(shown(t('sidebar.inbox'))).toBeNull();
+      expect(shown(t('sidebar.folders'))).toBeNull();
+      expect(shown(PREVIEW_ACCOUNTS[1].name)).toBeTruthy();
+      const chips = within(screen.getByTestId('preview-list')).getByTestId('preview-folder-tabs');
+      expect(within(chips).getByText(t('sidebar.inbox'))).toBeTruthy();
+      expect(chips.querySelectorAll('svg').length).toBeGreaterThanOrEqual(3);
+    });
+
+    it('tabs: no chips for the other folder modes', () => {
+      render(<AppearancePreview {...base} sidebarFolders="shared" />);
+      expect(screen.queryByTestId('preview-folder-tabs')).toBeNull();
+    });
   });
 });

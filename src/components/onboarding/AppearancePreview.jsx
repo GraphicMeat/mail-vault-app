@@ -45,12 +45,30 @@ function SampleToolbar({ display, dark }) {
 // scrolling list, two sections, an account menu, or folders under the account.
 // Accounts as a list or a switcher; folders below them, in their own section, or under the
 // selected account (which needs the list).
+const PREVIEW_FOLDERS = [[Inbox, 'sidebar.inbox'], [Archive, 'common.archive'], [Send, 'list.sent']];
+
+// The chips of Tabs mode above the message list: the same folders, each with its icon.
+function SampleFolderTabs() {
+  const t = useT();
+  return <div data-testid="preview-folder-tabs" className="onboarding-sample-folder-tabs">
+    {PREVIEW_FOLDERS.map(([Icon, key], index) => <span key={key} className={`onboarding-sample-nav-item ${index === 0 ? 'onboarding-sample-nav-active' : ''}`}>
+      <Icon size={12} aria-hidden="true" /><span>{t(key)}</span></span>)}
+  </div>;
+}
+
 function SampleSidebarNav({ accounts: accountsShown, folders: foldersAt }) {
   const t = useT();
   const item = (key, active, children) => <span key={key} className={`onboarding-sample-nav-item ${active ? 'onboarding-sample-nav-active' : ''}`}>{children}</span>;
   const account = (account, index) => item(account.id, index === 0, <><i aria-hidden="true">{account.name[0]}</i><span>{account.name}</span></>);
-  const folders = [[Inbox, 'sidebar.inbox'], [Archive, 'common.archive'], [Send, 'list.sent']]
+  const folders = PREVIEW_FOLDERS
     .map(([Icon, key], index) => item(key, index === 0, <><Icon size={13} aria-hidden="true" /><span>{t(key)}</span></>));
+  const accounts = accountsShown === 'switcher'
+    ? <span data-testid="preview-account-switcher" className="onboarding-sample-nav-item onboarding-sample-switcher">
+      <i aria-hidden="true">{PREVIEW_ACCOUNTS[0].name[0]}</i><span>{PREVIEW_ACCOUNTS[0].name}</span><ChevronDown size={12} aria-hidden="true" />
+    </span>
+    : <div className="onboarding-sample-nav">{PREVIEW_ACCOUNTS.map(account)}</div>;
+  // Tabs: the folders leave the sidebar for chips above the list (FolderTabs), icons included.
+  if (foldersAt === 'tabs') return accounts;
   const folderNav = <div className="onboarding-sample-nav onboarding-sample-folder-nav">{folders}</div>;
   // The account tree: every account has an arrow on its right, the first one open on its folders.
   if (foldersAt === 'tree') return <div className="onboarding-sample-nav">
@@ -67,11 +85,6 @@ function SampleSidebarNav({ accounts: accountsShown, folders: foldersAt }) {
     <div className="onboarding-sample-nav onboarding-sample-folder-nav onboarding-sample-nested-folders">{folders}</div>
     {PREVIEW_ACCOUNTS.slice(1).map((a, i) => account(a, i + 1))}
   </div>;
-  const accounts = accountsShown === 'switcher'
-    ? <span data-testid="preview-account-switcher" className="onboarding-sample-nav-item onboarding-sample-switcher">
-      <i aria-hidden="true">{PREVIEW_ACCOUNTS[0].name[0]}</i><span>{PREVIEW_ACCOUNTS[0].name}</span><ChevronDown size={12} aria-hidden="true" />
-    </span>
-    : <div className="onboarding-sample-nav">{PREVIEW_ACCOUNTS.map(account)}</div>;
   const heading = <span className="onboarding-sample-nav-heading">{t('sidebar.folders')}</span>;
   if (foldersAt === 'separate') return <>
     <div className="onboarding-sample-sidebar-section">{accounts}</div>
@@ -147,6 +160,7 @@ export function AppearancePreview({ layoutMode, sidebarStyle, viewStyle, emailLi
           <strong className="onboarding-sample-list-heading">{t('sidebar.inbox')}</strong>{listSlot}
         </div> : chat ? <div data-testid="preview-chat" className="onboarding-sample-chat"><SampleConversation /></div> : <>
           <div data-testid="preview-list" data-view="list" data-density={emailListStyle} data-threads={threadMode} className="onboarding-sample-list">
+            {sidebarFoldersShown === 'tabs' && !scene && <SampleFolderTabs />}
             <strong className="onboarding-sample-list-heading">{t('sidebar.inbox')}</strong>
             {sceneRows ?? <>
             <SampleRow row={rows[0]} selected highlight={highlight} singleLine={singleLine} threadSlot={threadSlot} />
