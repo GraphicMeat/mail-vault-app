@@ -25,7 +25,9 @@ export const GMAIL_TARGETS = {
   // Finding 1: delete everywhere of the INBOX copy must take the All Mail twin out of the view too.
   twin: { subject: `${VIEW_TOKEN} twin`, inboxUid: 1, allMailUid: 11, gm: 1001 },
   // Finding 2: delete everywhere of the All Mail copy, whose row was never cached.
-  allMail: { subject: `${VIEW_TOKEN} all mail`, inboxUid: 2, allMailUid: 12, gm: 1002 },
+  // Archived on Gmail: All Mail only. An INBOX copy would be listed, and the
+  // view would draw the message as that row (one row per Gmail message).
+  allMail: { subject: `${VIEW_TOKEN} all mail`, inboxUid: null, allMailUid: 12, gm: 1002 },
   // Finding 3: the server copy goes to Trash behind the app's back; the vault INBOX copy stays.
   trashed: { subject: `${VIEW_TOKEN} trashed`, inboxUid: 3, allMailUid: 13, gm: 1003 },
 };
@@ -78,7 +80,7 @@ export function gmailScenario() {
   // The targets: oldest of all, so the newest-first page never reaches them.
   for (const [i, t] of Object.values(GMAIL_TARGETS).entries()) {
     const message = { subject: t.subject, messageId: `komunaliniai-${i + 1}@utility.test`, minutes: i, gm: t.gm };
-    inbox.push(copy(t.inboxUid, message));
+    if (t.inboxUid != null) inbox.push(copy(t.inboxUid, message));
     allMail.push(copy(t.allMailUid, message));
   }
   // Archived mail: All Mail only, newer than the targets.

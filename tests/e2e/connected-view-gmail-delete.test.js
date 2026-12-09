@@ -45,7 +45,13 @@ const COPIES = {
   allMailAll: { subject: T.allMail.subject, mailbox: GMAIL_ALL_MAIL, uid: T.allMail.allMailUid },
   trashedInbox: { subject: T.trashed.subject, mailbox: 'INBOX', uid: T.trashed.inboxUid },
 };
-const ALL_COPIES = Object.values(COPIES);
+// The copies the header cache lists but the vault never stored: a view holds
+// server-only mail too (header-only index rows, 0a9fede32), so All Mail's
+// `trashed`, listed when All Mail was opened, is in it.
+const LISTED_ONLY = {
+  trashedAll: { subject: T.trashed.subject, mailbox: GMAIL_ALL_MAIL, uid: T.trashed.allMailUid },
+};
+const ALL_COPIES = [...Object.values(COPIES), ...Object.values(LISTED_ONLY)];
 const LISTED = [COPIES.twinInbox, COPIES.allMailAll, COPIES.trashedInbox];
 
 describe('Delete everywhere from a view on a Gmail account', function () {
@@ -245,7 +251,11 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     return status.value;
   };
 
-  /** Open the view (again): a click on the open view's row can toggle it, so click until it is the open one. */
+  /**
+   * Open the whole view (again): a click on a closed view opens its Inbox, the
+   * next one the whole view, and one more closes it, so click until the view's
+   * own row is the selection.
+   */
   const openView = async () => {
     const isOpen = () => browser.execute((id) =>
       document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') === 'true', VIEW_ID);
@@ -415,11 +425,14 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       if (view.id !== VIEW_ID) expect((await rpc('views.delete', { id: view.id })).ok).toBe(true);
     }
     let evaluated = null;
+    const key = (c) => `${c.subject}|${c.mailbox}|${Number(c.uid)}`;
+    const wanted = ALL_COPIES.map(key).sort();
     await browser.waitUntil(async () => {
       evaluated = await evaluate();
-      return evaluated.ok && evaluated.value?.available === true && evaluated.value.total === ALL_COPIES.length;
+      const held = (evaluated.value?.rows || []).map((r) => key({ subject: r.subject, mailbox: r._mailbox, uid: r.uid })).sort();
+      return evaluated.ok && evaluated.value?.available === true && JSON.stringify(held) === JSON.stringify(wanted);
     }, { timeout: 180_000, interval: 2000 }).catch(() => {
-      throw new Error(`the view never held exactly the ${ALL_COPIES.length} copies: ${JSON.stringify(evaluated?.value?.rows?.map((r) => [r.subject, r._mailbox, r.uid]) ?? evaluated)}`);
+      throw new Error(`the view never held exactly the ${ALL_COPIES.length} copies (vault and listed): ${JSON.stringify(evaluated?.value?.rows?.map((r) => [r.subject, r._mailbox, r.uid]) ?? evaluated)}`);
     });
 
     await reloadApp();
