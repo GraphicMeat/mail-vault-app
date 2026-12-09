@@ -529,9 +529,10 @@ fn removal_revokes_an_own_client_grant_by_default_and_a_failed_revoke_still_remo
     }
 }
 
-/// Asking about and removing an account never writes its stored tokens to the log.
+/// The first read of each kind (item, purpose, outcome) leaves an audit line worded as the
+/// daemon's; never a value.
 #[test]
-fn removing_an_account_never_logs_its_secret() {
+fn every_secret_read_leaves_an_audit_line_without_the_value() {
     let tmp = tempfile::tempdir().unwrap();
     let (e, secrets) = engine(tmp.path());
     let lines = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -543,6 +544,15 @@ fn removing_an_account_never_logs_its_secret() {
     e.rpc("mobile.accounts.remove", json!({ "accountId": "tb" })).unwrap();
     e.rpc("mobile.accounts.revocable", json!({ "accountId": "tb" })).unwrap();
     let lines = lines.lock().unwrap().clone();
+    let audits: Vec<&String> = lines.iter().filter(|l| l.contains("[keychain] audit: the account's")).collect();
+    assert_eq!(
+        audits.iter().map(|l| l.as_str()).collect::<Vec<_>>(),
+        [
+            "[keychain] audit: the account's credentials read by the phone engine for the remove question (Google sign-out), found",
+            "[keychain] audit: the account's credentials read by the phone engine for an account removal (Google sign-out), found",
+            "[keychain] audit: the account's credentials read by the phone engine for the remove question (Google sign-out), empty",
+        ]
+    );
     assert!(lines.iter().all(|l| !l.contains("synthetic-r") && !l.contains("synthetic-a")), "{lines:?}");
 }
 

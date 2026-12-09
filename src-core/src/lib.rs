@@ -54,6 +54,7 @@ pub mod disk_listing;
 pub mod vault_ops;
 pub mod vault_registry;
 pub mod op_journal;
+pub mod credential_audit;
 pub mod bulk;
 pub mod bulk_worker;
 pub mod bulk_types;

@@ -364,7 +364,7 @@ impl Fail {
 /// server's body could quote the request. The request is a Network Activity row ("AI model", as
 /// desktop's), shown as `account`'s (an id) when it carries that one account's mail.
 pub(crate) fn generate(shared: &Shared, cfg: &Config, prompt: &str, system: Option<&str>, max_tokens: usize, timeout: Duration, account: Option<&str>) -> Result<String, Fail> {
-    let key = shared.read_secret(KEY_ID).ok().flatten().filter(|k| !k.is_empty());
+    let key = shared.read_secret(KEY_ID, "the AI key", "an AI request").ok().flatten().filter(|k| !k.is_empty());
     let body = serde_json::to_vec(&chat_request_body(&cfg.model, prompt, system, max_tokens)).map_err(|_| Fail::BadReply)?;
     let endpoint = format!("{}/chat/completions", cfg.url.trim_end_matches('/'));
     let email = account.and_then(|id| load_account(shared, id).ok().flatten()).map(|a| a.email);
@@ -413,7 +413,7 @@ pub(crate) fn set_key(engine: &Engine, params: Value) -> Result<Value, RpcError>
 /// reviewed (quick replies may use it, and `aiSkipPreview` applies).
 pub(crate) fn status(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
     let cfg = Config::read(engine)?;
-    let has_key = engine.read_secret(KEY_ID).ok().flatten().is_some_and(|k| !k.is_empty());
+    let has_key = engine.read_secret(KEY_ID, "the AI key", "the AI status").ok().flatten().is_some_and(|k| !k.is_empty());
     Ok(json!({ "hasKey": has_key, "reviewed": cfg.consented() }))
 }
 

@@ -769,6 +769,7 @@ async fn daemon_main() {
         );
 
         mailvault_core::transfer_stats::global().flush(&data_dir_cleanup, "daemon");
+        credentials::flush_audit();
         cleanup_pid_file(&data_dir_cleanup);
         // Unix only: the socket file outlives the process and has to be
         // unlinked. A named pipe disappears with its last handle.

@@ -73,6 +73,10 @@ impl Logs {
         self.set_verbose(verbose);
     }
 
+    pub(crate) fn is_verbose(&self) -> bool {
+        self.verbose.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn set_verbose(&self, on: bool) {
         self.verbose.store(on, Ordering::SeqCst);
     }

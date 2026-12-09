@@ -443,7 +443,7 @@ pub(crate) fn update(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     }
     let mut params = params;
     params["email"] = json!(row.email);
-    let old_secret = engine.read_secret(&account_id).map_err(internal)?;
+    let old_secret = engine.read_secret(&account_id, "the account's credentials", "an account edit").map_err(internal)?;
     if params.get("password").and_then(Value::as_str).is_some_and(str::is_empty) {
         // Blank: the stored password, if the secret store still has one.
         match old_secret.as_deref().map(Credential::parse).and_then(|c| c.password).filter(|p| !p.is_empty()) {
@@ -623,7 +623,7 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     // call (which still reaches this line) removes it.
     // Read before the delete: a grant of our own Google client is revoked after it; a
     // Thunderbird-client grant never is (its secret is still deleted).
-    let revoke = engine.read_secret(&p.account_id).ok().flatten().and_then(|raw| revocation_token(&raw));
+    let revoke = engine.read_secret(&p.account_id, "the account's credentials", "an account removal (Google sign-out)").ok().flatten().and_then(|raw| revocation_token(&raw));
     engine.secrets().delete(&p.account_id).map_err(internal)?;
     if let Some(token) = revoke {
         spawn_google_revoke(engine, token);
@@ -751,7 +751,7 @@ struct RevocableParams {
 /// and never revoked). Settings asks so the remove question can say so.
 pub(crate) fn revocable(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: RevocableParams = parse(params)?;
-    let raw = engine.read_secret(&p.account_id).map_err(internal)?;
+    let raw = engine.read_secret(&p.account_id, "the account's credentials", "the remove question (Google sign-out)").map_err(internal)?;
     Ok(json!({ "revocable": raw.as_deref().and_then(revocation_token).is_some() }))
 }
 

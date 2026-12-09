@@ -342,7 +342,7 @@ impl<'a> GraphBackend<'a> {
 
     fn set_token(&mut self, token: String) {
         self.client = client(&token, &self.email);
-        let mut secrets: Vec<String> = match self.shared.read_secret(&self.account) {
+        let mut secrets: Vec<String> = match self.shared.read_secret(&self.account, "the account's credentials", "scrubbing Graph errors") {
             Ok(Some(s)) => Credential::parse(&s).secrets().into_iter().map(String::from).collect(),
             _ => Vec::new(),
         };

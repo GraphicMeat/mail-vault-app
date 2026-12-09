@@ -262,7 +262,7 @@ fn secret_err(shared: &Shared, what: &str, e: String) -> RpcError {
 }
 
 fn secret_get(shared: &Shared, key: &str) -> Result<Option<String>, RpcError> {
-    let v = shared.read_secret(key).map_err(|e| secret_err(shared, key, e))?;
+    let v = shared.read_secret(key, "a Premium secret", "Premium").map_err(|e| secret_err(shared, key, e))?;
     if let Some(v) = &v {
         shared.premium.remember(v);
     }

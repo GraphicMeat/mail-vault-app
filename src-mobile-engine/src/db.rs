@@ -621,6 +621,8 @@ pub(crate) struct Shared {
     /// The log file Settings > Logs reads (`logs.rs`), shared by every live engine of this data
     /// dir so they write one file at one detail.
     pub(crate) logs: Arc<crate::logs::Logs>,
+    /// Counts reads of stored secrets for the audit lines (`read_secret`).
+    audit: mailvault_core::credential_audit::Tally,
     /// The accounts whose live listener has connected since the engine opened: the first connect
     /// is the launch, whose INBOX catch-up `refreshOnLaunch` off skips (`live.rs`).
     pub(crate) launched: Mutex<std::collections::HashSet<String>>,
@@ -826,6 +828,7 @@ impl Engine {
                 readers: Mutex::new(db.readers),
                 ckpt,
                 secrets,
+                audit: mailvault_core::credential_audit::Tally::new(),
                 log_sink: OnceLock::new(),
                 event_sink: OnceLock::new(),
                 list_gens: Mutex::new(HashMap::new()),
@@ -938,9 +941,9 @@ impl Engine {
         self.shared.secrets.as_ref()
     }
 
-    /// A stored secret (`Shared::read_secret`).
-    pub(crate) fn read_secret(&self, entry: &str) -> Result<Option<String>, String> {
-        self.shared.read_secret(entry)
+    /// A stored secret, read with an audit line (`Shared::read_secret`).
+    pub(crate) fn read_secret(&self, entry: &str, item: &str, purpose: &str) -> Result<Option<String>, String> {
+        self.shared.read_secret(entry, item, purpose)
     }
 
     /// Installs the sink for the engine's log lines. The first sink wins; returns false if one was
@@ -1128,9 +1131,18 @@ impl Shared {
         self.secrets.as_ref()
     }
 
-    /// A stored secret, `None` when nothing is stored under `entry`.
-    pub(crate) fn read_secret(&self, entry: &str) -> Result<Option<String>, String> {
-        self.secrets.get(entry)
+    /// Every read of a stored secret goes through here and is counted: each kind (item, why it
+    /// was read, outcome) is written once per window with a count of its repeats
+    /// (`mailvault_core::credential_audit`), worded as the daemon's `audit_secret_read`. Never a
+    /// value, never an entry's key.
+    pub(crate) fn read_secret(&self, entry: &str, item: &str, purpose: &str) -> Result<Option<String>, String> {
+        let read = self.secrets.get(entry);
+        let outcome = mailvault_core::credential_audit::outcome(&read);
+        let what = format!("{item} read by the phone engine for {purpose}, {outcome}");
+        for line in mailvault_core::credential_audit::lines(&self.audit, &what, self.logs.is_verbose()) {
+            self.log(&line);
+        }
+        read
     }
 
     /// The engine was dropped; background work should stop.

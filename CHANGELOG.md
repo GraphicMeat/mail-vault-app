@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Changed: the background service's log is about seven times smaller. It no longer writes a line for every read of the stored passwords and sign-in tokens (hundreds of thousands a day), and a folder that is waiting for a fuller sync before it can repair its mail files no longer says so on every pass.
+- Changed: the background service's log is about seven times smaller. Reads of the stored passwords and sign-in tokens (hundreds of thousands a day) are still all logged, but each kind is written once per 15 minutes with a count of its repeats; Settings > Diagnostics > Logs > Verbose writes every read again. A folder that is waiting for a fuller sync before it can repair its mail files no longer says so on every pass.
 - Changed: saved views in the sidebar show how many unread emails they hold, in the same badge as an account, instead of every email. Settings > Appearance > Sidebar > View counts switches to the total or to both (unread/total). Clicking a view opens its Inbox mail, with only the Inbox listed under it; the arrow beside the view unfolds its other folders to pick from and remembers it per view, and clicking the view again shows all of its mail. Folders under a view can also be set to Inbox only (no arrow) or All folders.
 - Fixed: in a reply or a new message, selecting text and saving a link in the link box sent the email instead of linking the text. Save now only adds the link, and Enter in the link's address field saves it too.
 - Changed: Settings > Accounts has a Devices tab for setting up the mobile app and moving to another computer, instead of both sitting under the account list. The Order tab is gone: drag accounts in the Accounts tab's list to reorder them.

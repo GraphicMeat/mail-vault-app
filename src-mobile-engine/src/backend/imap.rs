@@ -55,7 +55,7 @@ fn session_config(shared: &Shared, account: &str, refused: Option<&str>) -> Resu
     let Some(acct) = load_account(shared, account)? else {
         return Err(Fail::Gone);
     };
-    let mut cred = match shared.read_secret(account) {
+    let mut cred = match shared.read_secret(account, "the account's credentials", "an IMAP connection") {
         Ok(Some(s)) => Credential::parse(&s),
         Ok(None) => return Err(Fail::Code(Code::AuthFailed, "no secret stored for the account".into())),
         Err(e) => return Err(Fail::Code(Code::Invalid, format!("secret store: {e}"))),

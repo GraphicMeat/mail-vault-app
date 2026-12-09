@@ -245,7 +245,7 @@ fn token(shared: &Shared, account: &str, refused: Option<&str>) -> Result<String
     if needs_auth != 0 {
         return Err(Fail::auth());
     }
-    let cred = match shared.read_secret(account) {
+    let cred = match shared.read_secret(account, "the account's credentials", "an OAuth sign-in") {
         Ok(Some(s)) => Credential::parse(&s),
         Ok(None) => return Err(Fail::Code(Code::AuthFailed, "no secret stored for the account".into())),
         Err(e) => return Err(Fail::Code(Code::Invalid, format!("secret store: {e}"))),
@@ -309,7 +309,7 @@ fn token(shared: &Shared, account: &str, refused: Option<&str>) -> Result<String
 /// held, the lock `reauth` writes under. A secret with no token left is deleted outright: an
 /// envelope holding nothing would read back as a bare password.
 fn forget_ended_grant(shared: &Shared, account: &str, refused: &str) {
-    let stored = match shared.read_secret(account) {
+    let stored = match shared.read_secret(account, "the account's credentials", "deleting an ended grant") {
         Ok(Some(raw)) => Credential::parse(&raw),
         Ok(None) => return,
         Err(e) => {
@@ -637,7 +637,7 @@ fn complete(engine: &Engine, flow: &Flow, tokens: &TokenResponse) -> Result<Valu
             }
             if cred.refresh.is_none() {
                 // A provider may skip the refresh token on a repeat consent: the old one stays.
-                let old = shared.read_secret(id).ok().flatten().map(|s| Credential::parse(&s));
+                let old = shared.read_secret(id, "the account's credentials", "a new sign-in").ok().flatten().map(|s| Credential::parse(&s));
                 cred.refresh = old.and_then(|c| c.refresh);
             }
             if cred.refresh.is_none() {
