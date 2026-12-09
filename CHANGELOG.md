@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.27.0] - 2026-12-09
+
 - Fixed: the sidebar's download progress stays where you put it. With Bottom chosen it no longer jumps to the top while you customize the sidebar or when the bottom bar is turned off, and once it has shown it keeps its space when the next account has nothing to download, so switching accounts no longer moves the sidebar up and down.
 - Fixed: in the collapsed sidebar, a folder's unread count sits on the corner of its icon instead of out at the edge, folder icons line up in one column, and All Inboxes shows its unread count. Tabs mode no longer lists the folders in the collapsed sidebar (the chips above the list hold them), and Pinned only and Smart show the same folders there as in the wide sidebar.
 - Changed: the sidebar's folder fold arrow now sits below the All mail / Server / Vault switch in every layout (in Account tree the switch heads the account list). In Own section the folders sit at the bottom of the sidebar; drag the line above them to change their height. In Account tree a folded account shows no folders at all, picking it opens its Inbox, and while unfolded only the open folder is highlighted, not the account. Sidebar rows now line up with the Compose button on both sides, with a see-through scrollbar that floats over them, and hovering a fold arrow highlights only the arrow.
