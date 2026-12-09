@@ -46,6 +46,8 @@
 .settings-form { width: 100%; max-width: 920px; margin: 0 auto; padding: 28px; }
 /* A page folded under a host nav entry already sits in the host's padded tabpanel. */
 .settings-form .settings-form { max-width: none; padding: 0; }
+/* Settings > Accounts nests the account's tabs in the page's: the detail panel keeps its padding. */
+.account-settings-detail > .settings-tabbed-page > [role="tabpanel"] { padding: 28px; }
 /* Logs fills the pane under the Diagnostics tab row, its log scrolling inside. */
 .settings-content[data-page="logs"] > .settings-tabbed-page { display: flex; flex-direction: column; height: 100%; }
 .settings-content[data-page="logs"] > .settings-tabbed-page > [role="tabpanel"] { flex: 1; min-height: 0; }
@@ -240,6 +242,7 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 .account-settings-group[data-group-drop-end]::after { bottom: -7px; }
 @container (max-width: 520px) {
   .settings-form { padding: 20px 16px; }
+  .account-settings-detail > .settings-tabbed-page > [role="tabpanel"] { padding: 20px 16px; }
   .settings-section { padding: 16px; }
   .settings-tabs { gap: 16px; padding: 0 16px; }
   .settings-section .grid-cols-3 { grid-template-columns: 1fr; }
