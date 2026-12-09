@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: Delete everywhere on Gmail left behind the copies of a deleted email that your vault only lists and holds no file for (for example some in All Mail in a saved view), so a few emails stayed in the view after a select-all delete. They now go with the deleted email.
 - Changed: in the sidebar's account tree, accounts start folded and stay open once you unfold them. The fold arrow now shows only on rows that have folders under them, and the group arrows are the same small buttons, aligned with the account arrows.
 - Fixed: the All mail / Server / Vault switch shows in every sidebar layout, All Inboxes and every open group list Inbox, Sent, Drafts, Junk, Trash and Archive, and sidebar row highlights are inset equally on both sides.
 - Added: Tabs folder chips show each folder's icon in its folder colour, and onboarding's layout step offers the Tabs folder mode with a preview.

@@ -1041,10 +1041,13 @@ impl MailPorts {
     /// label twin, and a twin the run targets itself is left to its own purge.
     /// Best effort: a twin that cannot be looked up or proved stays.
     async fn purge_twins(&self,t:&PurgeTarget) {
-        let Some(PurgeProof::Server{stored:Some(stored),..})=&t.proof else { return };
+        let Some(PurgeProof::Server{stored,..})=&t.proof else { return };
         if t.server!=PurgeEffect::Complete { return; }
-        let (state,target,sha,targets)=(self.state.clone(),t.clone(),stored.sha256.clone(),self.reads.targets.clone());
-        let _=self.blocking(move||purge_local_twins(&state,&target,&sha,&targets)).await;
+        // A target held only as a header row has no bytes to prove: its twins
+        // that hold bytes stay, its header-only twins (below) still go.
+        let sha=stored.as_ref().map(|stored|stored.sha256.clone());
+        let (state,target,targets)=(self.state.clone(),t.clone(),self.reads.targets.clone());
+        let _=self.blocking(move||purge_local_twins(&state,&target,sha.as_deref(),&targets)).await;
     }
     async fn purge_local_copy(&mut self,t:&PurgeTarget)->Result<PurgeEffect,String> {
         if let Some(PurgeProof::Server{origin,email,..})=&t.proof {
@@ -1332,7 +1335,7 @@ fn forget_local_uid(state:&Arc<DaemonState>,c:&rusqlite::Connection,account_id:&
     Ok(())
 }
 /// `MailPorts::purge_twins`' blocking half. Returns how many twin copies went.
-fn purge_local_twins(state:&Arc<DaemonState>,t:&PurgeTarget,sha256:&str,targets:&HashSet<(String,String,u32)>)->usize {
+fn purge_local_twins(state:&Arc<DaemonState>,t:&PurgeTarget,sha256:Option<&str>,targets:&HashSet<(String,String,u32)>)->usize {
     use mailvault_core::search_index::text::{mailboxes_from_vault_dirs,vault_dir_name};
     if !crate::handlers::vault_flags::shares_flags_across_folders(state,&t.account_id) { return 0; }
     let mid=match crate::search_index::known_message_ids(&state.search_index,&t.account_id,&t.mailbox,&[t.uid]) {
@@ -1377,12 +1380,21 @@ fn trash_folders(state:&Arc<DaemonState>,account_id:&str)->Vec<String> {
     mailvault_core::imap::find_role_mailbox(&entries,"trash",mailvault_core::imap::TRASH_CANDIDATES).into_iter().collect()
 }
 /// Remove `uid` of `mailbox` when every artifact it has is exactly the bytes
-/// hashed `sha256`. `Ok(false)`: nothing there, or other bytes; left alone.
-fn remove_proved_twin(state:&Arc<DaemonState>,account_id:&str,mailbox:&str,uid:u32,sha256:&str)->Result<bool,String> {
+/// hashed `sha256`; a row with no artifact at all (header-only) goes with its
+/// header state. `Ok(false)`: other bytes, or none to prove against; left alone.
+fn remove_proved_twin(state:&Arc<DaemonState>,account_id:&str,mailbox:&str,uid:u32,sha256:Option<&str>)->Result<bool,String> {
     common::with_mailbox_write(state,account_id,mailbox,|root| crate::custody::with_conn(state,|c| {
         let wanted:HashSet<u32>=[uid].into_iter().collect();
         let found=mailvault_core::message_store::inventory_uid_artifacts(root,account_id,mailbox,&wanted,&AtomicBool::new(false)).map_err(|e|e.to_string())?;
-        let Some(candidates)=found.get(&uid).filter(|c|!c.is_empty()) else { return Ok(false) };
+        let Some(candidates)=found.get(&uid).filter(|c|!c.is_empty()) else {
+            // A header-only row (the header cache lists mail the vault holds
+            // no file for): no bytes to compare, and no bytes to lose. Its
+            // Message-ID matched the purged message, whose server copy took
+            // every label with it, so only the row is left to drop.
+            forget_local_uid(state,c,account_id,mailbox,uid)?;
+            return Ok(true);
+        };
+        let Some(sha256)=sha256 else { return Ok(false) };
         let artifacts=mailvault_core::message_store::read_uid_candidates(root,account_id,mailbox,uid,candidates).map_err(|e|e.to_string())?;
         if artifacts.is_empty() || artifacts.iter().any(|(_,raw)|bulk_worker::bytes_hash(raw)!=sha256) { return Ok(false); }
         let outcome=mailvault_core::vault_files::delete_uid_candidates(&state.vault_registry,root,account_id,mailbox,uid,candidates)?;
@@ -3554,6 +3566,39 @@ mod tests {
         assert!(!indexed("INBOX",1) && !indexed("INBOX",2),"views read the index: the purged copies leave it");
         assert!(!indexed(GMAIL_ALL,1),"the removed twin leaves the index although All Mail is only partly cached");
         assert!(indexed(GMAIL_ALL,2) && indexed(GMAIL_BIN,5),"copies that stay keep their rows");
+    }
+    /// The field report: a view of Gmail mail with five All Mail rows that
+    /// hold no file (header cache and index rows only). Delete everywhere kept
+    /// them: the twin pass proves a twin by its bytes, and a row without a
+    /// file has none, so it was "kept". Its server copy went with the purged
+    /// message (one Message-ID, every label), so the row goes too; a header-only
+    /// row of another message stays.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_on_gmail_removes_a_header_only_twin_of_the_purged_message() {
+        use mailvault_core::search_index::{db as index_db, lock};
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+        seed_gmail_account(&state);
+        seed_vault_copy(&state,"INBOX",1,&numbered(1),"m1@test");
+        crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc",GMAIL_ALL,&json!({"emails":[{"uid":7,"messageId":"<m1@test>"},{"uid":8,"messageId":"<m9@test>"}],"syncTotalEmails":500,"syncUidNext":501}).to_string())).unwrap();
+        let conn=index_db::open(&state.data_dir).unwrap();
+        for (mailbox,uid,id) in [("INBOX",1u32,"<m1@test>"),(GMAIL_ALL,7,"<m1@test>"),(GMAIL_ALL,8,"<m9@test>")] {
+            conn.execute("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,?2,?3,0,0,?4,0)",
+                rusqlite::params![mailvault_core::search_index::text::vault_dir_name(mailbox),uid,format!("{uid}:2,.eml"),id]).unwrap();
+        }
+        *lock(&state.search_index.db)=Some(conn);
+        let provider=MockImap::start(Scenario::gmail().gmail_message(mock_imap::state::GmailMsg::new(numbered(1)).labels(&["\\Inbox"])));
+        let cfg=purge_credentials(&state,&provider);
+        let pending=run_purge_rpc(&state,"gmail-header-twin",folder_scope(&cfg,"INBOX",&[1],false)).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert_eq!((&pending["result"]["deleted"],&pending["result"]["failed"]),(&json!(1),&json!(0)),"{pending}");
+        let row=|mailbox:&str,uid:u32|!crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::load_by_uids(c,"acc",mailbox,&[uid])).unwrap().is_empty();
+        let indexed=|mailbox:&str,uid:u32|lock(&state.search_index.db).as_ref().unwrap().query_row(
+            "SELECT count(*) FROM messages WHERE account_id='acc' AND vault_dir=?1 AND uid=?2",
+            rusqlite::params![mailvault_core::search_index::text::vault_dir_name(mailbox),uid],|r|r.get::<_,i64>(0)).unwrap()>0;
+        assert!(!row(GMAIL_ALL,7),"the header-only twin's header row goes");
+        assert!(!indexed(GMAIL_ALL,7),"and its index row, so the view stops listing it");
+        assert!(row(GMAIL_ALL,8) && indexed(GMAIL_ALL,8),"a header-only row of another message stays");
     }
     #[tokio::test(flavor="multi_thread")]
     async fn bulk_purge_local_replacement_after_actual_server_success_is_preserved() {
