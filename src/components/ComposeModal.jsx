@@ -1088,8 +1088,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         {/* Form */}
         <form inert={terminalState ? '' : undefined}
           data-preparation-ready={preparationReady}
-          onSubmit={handleSend}
+          // React bubbles events from portaled panels (the editor's link form)
+          // through this form; only its own DOM may submit or steer Enter.
+          onSubmit={(e) => { if (e.currentTarget.contains(e.target)) handleSend(e); }}
           onKeyDown={(e) => {
+            if (!e.currentTarget.contains(e.target)) return;
             if (detaching) {
               e.preventDefault();
               e.stopPropagation();

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: in a reply or a new message, selecting text and saving a link in the link box sent the email instead of linking the text. Save now only adds the link, and Enter in the link's address field saves it too.
+
 ## [2.27.0] - 2026-12-09
 
 - Fixed: the sidebar's download progress stays where you put it. With Bottom chosen it no longer jumps to the top while you customize the sidebar or when the bottom bar is turned off, and once it has shown it keeps its space when the next account has nothing to download, so switching accounts no longer moves the sidebar up and down.

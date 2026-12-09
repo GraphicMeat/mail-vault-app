@@ -198,3 +198,27 @@ describe('compose person fields under privacy mode', () => {
     for (const field of fields()) expect(field.className).not.toContain('mv-private-input');
   });
 });
+
+// The link panel is a portaled <form>, yet React bubbles its keydown and submit
+// through Compose's <form>: Enter in the address field was swallowed there, and
+// Save sent the message instead of linking the selected text.
+describe('the link panel inside compose', () => {
+  it('leaves Enter in the address field to the panel and Save links without sending', async () => {
+    const { fireEvent, act } = await import('@testing-library/react');
+    render(<ComposeModal mode="reply" replyTo={parent} {...baseProps} />);
+    await waitFor(() => expect(latestEditorRef?.current).toBeTruthy());
+    const editor = latestEditorRef.current;
+    act(() => { editor.commands.insertContentAt(1, 'hello '); editor.commands.setTextSelection({ from: 1, to: 6 }); });
+
+    fireEvent.mouseDown(screen.getByTitle('Insert Link'));
+    const url = await screen.findByTestId('link-editor-url');
+    fireEvent.change(url, { target: { value: 'https://example.com' } });
+    expect(fireEvent.keyDown(url, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(url, { key: 'Enter', shiftKey: true })).toBe(true);
+
+    fireEvent.click(screen.getByTestId('link-editor-save'));
+    await waitFor(() => expect(editor.getHTML()).toContain('href="https://example.com"'));
+    expect(screen.getByTestId('compose-body')).toBeTruthy();
+    expect(mail.queueSend).not.toHaveBeenCalled();
+  });
+});

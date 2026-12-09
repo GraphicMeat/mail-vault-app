@@ -185,7 +185,9 @@ function LinkPanel({ link, onSave, onRemove, onCancel }) {
     >
       <form
         className="flex flex-col gap-2"
-        onSubmit={(e) => { e.preventDefault(); if (!onSave(text, href)) setInvalid(true); }}
+        // Portaled, but React bubbles submit up the component tree: unstopped, it
+        // reaches Compose's <form onSubmit={handleSend}> and sends the message.
+        onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (!onSave(text, href)) setInvalid(true); }}
       >
         <label className="text-xs text-mail-text-muted">
           {t('editor.link.text')}
