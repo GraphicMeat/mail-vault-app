@@ -291,7 +291,9 @@ export const useViewStore = create((set, get) => ({
     if (!sameView) foldersGeneration += 1;
     let folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
     if (inbox && !sameView) {
-      set({ activeViewId: id, loading: true, unavailableReason: null, activeFolderKey: null, viewFolders: [] });
+      // The Inbox is the selection until the folders say otherwise: the view's
+      // row read as selected meanwhile, and a second click on it closed the view.
+      set({ activeViewId: id, loading: true, unavailableReason: null, activeFolderKey: 'inbox', viewFolders: [] });
       try {
         const reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload(), ...unreadParam() });
         if (mine !== runGeneration) return false;

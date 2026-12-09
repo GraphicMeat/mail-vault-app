@@ -77,6 +77,19 @@ describe('saved views', () => {
     expect(useViewStore.getState().viewFolders.map(folder => folder.key)).toEqual(['inbox', 'sent']);
   });
 
+  it('marks the Inbox while it is being found, so the view row does not read as the whole view', async () => {
+    let answer;
+    harness.daemonCall.mockImplementation((method) => method === 'views.folders'
+      ? new Promise(resolve => { answer = resolve; })
+      : Promise.resolve(method === 'views.evaluate' ? { available: true, rows: [row(1)], total: 1 } : {}));
+    const opening = useViewStore.getState().openView(MINE, { inbox: true });
+    expect(useViewStore.getState().activeViewId).toBe('v1');
+    expect(useViewStore.getState().activeFolderKey).toBe('inbox');
+    answer({ available: true, folders: [SENT] });
+    await opening;
+    expect(useViewStore.getState().activeFolderKey).toBeNull();
+  });
+
   it('opens the whole view when it finds no Inbox mail', async () => {
     harness.daemonCall.mockImplementation(async (method) => {
       if (method === 'views.folders') return { available: true, folders: [SENT] };
