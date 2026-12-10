@@ -36,6 +36,7 @@ import {
   Activity,
   Network,
   Gauge,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 
@@ -323,6 +324,11 @@ export const settingSearchGroups = [
     ['settings.billing.devices', 'billing devices premium license manage remove'],
     ['lifecycle.setting.label', 'billing premium messages reminders trial inbox notes from mailvault turn off'],
   ] },
+  // The "Show advanced settings" switch under the menu (Regular and Advanced). Its own glyph; a
+  // result focuses the switch rather than open a page (Help is its home: every Help key is Regular).
+  { id: 'help', icon: SlidersHorizontal, settings: [
+    ['settings.mode.showAdvanced', 'advanced settings show all every more full expert regular simple mode options menu hidden'],
+  ] },
   { id: 'templates', settings: [
     ['settings.templates.templateName', 'email template name create new'],
     ['settings.templates.templateBody', 'email template body content text canned response'],
@@ -554,6 +560,7 @@ const ON_PHONE = [
   'settings.tracking.blockTrackingPixels',
   'netActivity.protocol', 'netActivity.purpose', 'netActivity.account', 'netActivity.retention', 'netActivity.range',
   'netActivity.map.label', 'netActivity.map.countries',
+  'settings.mode.showAdvanced',
 ];
 
 /** Each searchable setting (`labelKey`): on the phone (`true`), or why not. */

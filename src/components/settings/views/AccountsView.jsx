@@ -228,7 +228,8 @@ export function AccountListView({ accounts, selectedId, onSelect, onReorder, onA
  * line (`{ label, tone: 'error' | 'connected' | 'hidden' | 'idle', action: { label, disabled,
  * onClick } }`), and the four sections as tabs (`section`, `onSection`) holding `children`.
  */
-export function AccountDetailView({ panelRef, identity, saved, status, section, onSection, children }) {
+/** `sections`: the section tabs shown (Regular leaves Aliases out); every one by default. */
+export function AccountDetailView({ panelRef, identity, saved, status, section, onSection, sections = ACCOUNT_SECTIONS, children }) {
   const t = useT();
   const { Private } = useViewEnv();
   return (
@@ -264,7 +265,7 @@ export function AccountDetailView({ panelRef, identity, saved, status, section, 
               { id: 'aliases', label: t('settings.accounts.sectionAliases') },
               { id: 'connection', label: t('settings.accounts.sectionConnection') },
               { id: 'advanced', label: t('settings.accounts.sectionAdvanced') },
-            ]}>
+            ].filter(tab => sections.includes(tab.id))}>
             <p className="account-settings-section-intro">{t(`settings.accounts.${section}Intro`)}</p>
             {children}
           </SettingsTabs>

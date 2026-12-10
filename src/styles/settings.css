@@ -321,3 +321,40 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 .custom-palette-locked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0; font-size: 11px; color: var(--mail-text-muted); }
 .custom-palette-locked > span { display: inline-flex; align-items: center; gap: 4px; }
 .custom-palette-locked i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+
+/* Regular and Advanced (settings/views/RegularViews.jsx). The switch sits under the menu's
+   footer; Advanced-only pages and results wear a quiet outline tag; the peek banner sits over the
+   page on the accent tint; each Regular page ends with a link into Advanced. */
+.settings-mode-toggle {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+  padding: 12px 24px 14px; border-top: 1px solid var(--mail-border);
+}
+.settings-mode-toggle-copy { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 13px; color: var(--mail-text); }
+.settings-mode-toggle-copy > small { font-size: 12px; line-height: 1.35; color: var(--mail-text-muted); }
+.settings-mode-toggle.settings-search-target { border-radius: 0; }
+.settings-adv-tag {
+  margin-left: auto; flex-shrink: 0; align-self: center; padding: 0 6px; border: 1px solid var(--mail-border);
+  border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px; color: var(--mail-text-muted);
+}
+.settings-peek-banner {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin: 16px 28px 0; padding: 10px 14px;
+  border-radius: 10px; background: var(--mail-accent-tint); color: var(--mail-text-on-tint, var(--mail-text)); font-size: 13px;
+}
+.settings-peek-banner > svg { flex-shrink: 0; color: var(--mail-accent-text); }
+.settings-peek-banner-text { flex: 1; min-width: 0; }
+.settings-peek-banner > button {
+  flex-shrink: 0; padding: 4px 8px; border-radius: 6px; font-weight: 600; color: var(--mail-accent-text);
+}
+.settings-peek-banner > button:hover { background: var(--mail-surface-hover); }
+.settings-more-advanced {
+  display: inline-flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 4px 2px;
+  border-radius: 6px; text-align: left; font-size: 13px; line-height: 1.45; color: var(--mail-accent-text);
+}
+.settings-more-advanced > svg { flex-shrink: 0; margin-top: 3px; }
+.settings-more-advanced:hover { text-decoration: underline; }
+.regular-palette-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.regular-palette-swatches > button { display: inline-flex; padding: 2px; border: 2px solid transparent; border-radius: 999px; }
+.regular-palette-swatches > button[aria-pressed="true"] { border-color: var(--mail-accent); }
+.regular-palette-swatch { display: block; width: 18px; height: 18px; border-radius: 999px; background: var(--mail-accent); }
+.account-settings-page > .account-settings-layout { flex: 1; min-height: 0; }
+.account-settings-footer { flex-shrink: 0; padding: 10px 28px 14px; border-top: 1px solid var(--mail-border); }

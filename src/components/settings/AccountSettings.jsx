@@ -38,7 +38,11 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 
 const ACCOUNT_VIEWS = ['groups', 'devices'];
 
-export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange }) {
+/**
+ * `sections`: the account sections shown (Regular: profile, connection, advanced); given, the page
+ * is the accounts alone, without its Groups and Devices tabs, and `footer` sits under them.
+ */
+export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
   const t = useT();
   const pa = usePrivateAttr();
   const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount } = useAccountStore();
@@ -66,7 +70,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   } = useSettingsStore();
 
   const [selectedAccountId, setSelectedAccountId] = useState(initialAccountId || accounts[0]?.id || null);
-  const [section, setSection] = useState(ACCOUNT_SECTIONS.includes(initialSection) ? initialSection : 'profile');
+  const shownSections = sections || ACCOUNT_SECTIONS;
+  const [section, setSection] = useState(shownSections.includes(initialSection) ? initialSection : 'profile');
   // The page's own tabs: the accounts (a list and each one's settings), the groups, their order.
   const [view, setView] = useState(ACCOUNT_VIEWS.includes(initialSection) ? initialSection : 'accounts');
   const panelRef = useRef(null);
@@ -136,7 +141,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   };
 
   useEffect(() => {
-    if (ACCOUNT_SECTIONS.includes(initialSection)) { setSection(initialSection); setView('accounts'); }
+    if (shownSections.includes(initialSection)) { setSection(initialSection); setView('accounts'); }
     else if (ACCOUNT_VIEWS.includes(initialSection)) setView(initialSection);
   }, [initialSection]);
 
@@ -738,7 +743,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
               : needsSignIn ? t('settings.accounts.reconnect') : t('common.retry'),
           } : null,
         }}
-        section={section} onSection={changeSection}>
+        section={section} onSection={changeSection} sections={shownSections}>
         {selectedAccount && sectionContent}
       </AccountDetailView>
     </div>
@@ -746,13 +751,15 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
 
   return (
     <DesktopViewEnv>
-      <div className="account-settings-page" data-view={view}>
+      <div className="account-settings-page" data-view={sections ? 'accounts' : view}>
+        {sections ? <>{accountsPage}{footer && <div className="account-settings-footer">{footer}</div>}</> : (
         <SettingsTabs value={view} onChange={changeView} label={t('settings.tab.accounts')}
           tabs={[{ id: 'accounts', label: t('settings.tab.accounts') }, { id: 'groups', label: t('settings.groups.tabGroups') }, { id: 'devices', label: t('settings.accounts.tabDevices') }]}>
           {view === 'accounts' && accountsPage}
           {view === 'groups' && <GroupsSettings accounts={accounts} />}
           {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}
         </SettingsTabs>
+        )}
       {billingWarning && (
         <Toast
           message={billingWarning}

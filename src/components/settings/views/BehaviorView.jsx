@@ -32,7 +32,13 @@ const AFTER_DELETE_HINTS = {
 };
 export const AFTER_DELETE_MODES = ['none', 'next', 'previous', 'nextUnread', 'previousUnread'];
 /** The send delays offered, in seconds. */
-const SEND_DELAYS = [0, 15, 30, 60, 120, 180, 240, 300];
+/** The send delays offered, in seconds, with their labels (Regular Mail draws them too). */
+export const SEND_DELAY_OPTIONS = [
+  [0, 'settings.behavior.offSendImmediately'], [15, 'settings.behavior.seconds15'], [30, 'settings.behavior.seconds30'],
+  [60, 'settings.behavior.minute1'], [120, 'settings.behavior.minutes2'], [180, 'settings.behavior.minutes3'],
+  [240, 'settings.behavior.minutes4'], [300, 'settings.behavior.minutes5'],
+];
+const SEND_DELAYS = SEND_DELAY_OPTIONS.map(([value]) => value);
 export const BEHAVIOR_ROWS = ['closeToTray', 'refreshInterval', 'search'];
 
 export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActions, afterDeleteModes = AFTER_DELETE_MODES,
@@ -204,14 +210,7 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
               className="w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
                         text-mail-text focus:border-mail-accent transition-all cursor-pointer"
             >
-              <option value={0}>{t('settings.behavior.offSendImmediately')}</option>
-              <option value={15}>{t('settings.behavior.seconds15')}</option>
-              <option value={30}>{t('settings.behavior.seconds30')}</option>
-              <option value={60}>{t('settings.behavior.minute1')}</option>
-              <option value={120}>{t('settings.behavior.minutes2')}</option>
-              <option value={180}>{t('settings.behavior.minutes3')}</option>
-              <option value={240}>{t('settings.behavior.minutes4')}</option>
-              <option value={300}>{t('settings.behavior.minutes5')}</option>
+              {SEND_DELAY_OPTIONS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
               {/* A delay stored elsewhere (an older phone choice) stays listed. */}
               {!SEND_DELAYS.includes(sendDelay ?? 0) && <option value={sendDelay}>{t('common.secondCount', { count: sendDelay })}</option>}
             </select>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { useAccountStore } from '../stores/accountStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { SettingsNavIcon } from './ui/SettingsNavIcon';
@@ -7,7 +8,11 @@ import { X, Minus, Settings, ChevronLeft, Search, Maximize2 } from 'lucide-react
 import {
   allTabs, settingsHosts, settingSearchGroups, settingsSections, footerTabs, tabsById, hostOf,
   searchPages, searchSettings, settingText, landOnSetting,
+  regularSections, regularFooterTabs, isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS,
 } from './settings/settingsManifest';
+import { AdvancedPeekBanner, AdvancedTag, AdvancedToggle, MoreInAdvanced } from './settings/views/RegularViews';
+import { RegularAppearance, RegularBackup, RegularMail } from './settings/regular/RegularSettings';
+import { DesktopViewEnv } from './settings/DesktopViewEnv';
 import { GeneralSettings } from './settings/GeneralSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
 import { validAppearanceSection } from './settings/views/AppearanceView';
@@ -69,12 +74,22 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const [windowed] = useState(() => document.body.dataset.auxiliaryWindow === 'settings');
   const titlebar = windowed ? { 'data-tauri-drag-region': true } : {};
 
+  // Regular (the default for a new install) or Advanced (every page): `settingsAdvanced`. A
+  // destination Regular cannot show (a page only Advanced has, a section the Regular page leaves
+  // out, an Advanced search result) opens as a peek: the full page under a banner, Advanced still
+  // off, until another page is picked or Settings closes.
+  const settingsAdvanced = useSettingsStore(s => s.settingsAdvanced);
+  const setSettingsAdvanced = useSettingsStore(s => s.setSettingsAdvanced);
+
   // Preserve existing menu links while making Appearance a direct destination.
   const resolvedInitialTab = normalizeTab(initialTab);
-  // Appearance's old `language` section is Mail preferences' Language tab.
+  // Appearance's old `language` section is Mail preferences' Language tab; Regular has Language on
+  // its Appearance page.
   const languageWanted = initialTab === 'language' || (initialTab === 'appearance' && initialSection === 'language');
-  const [activeTab, setActiveTab] = useState(languageWanted ? 'mail-preferences'
-    : allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance');
+  const knownInitialTab = allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance';
+  const [peek, setPeek] = useState(() => !settingsAdvanced && !languageWanted && needsAdvanced(knownInitialTab, initialSection || null));
+  const advanced = settingsAdvanced || peek;
+  const [activeTab, setActiveTab] = useState(languageWanted ? (settingsAdvanced ? 'mail-preferences' : 'appearance') : knownInitialTab);
   const [query, setQuery] = useState('');
   const [appearanceSection, setAppearanceSection] = useState(resolvedInitialTab === 'appearance' && !languageWanted ? validAppearanceSection(initialSection) : 'colors');
   const [generalSubTab, setGeneralSubTab] = useState(languageWanted ? 'language' : resolvedInitialTab === 'mail-preferences' ? initialSection || 'behavior' : 'behavior');
@@ -82,7 +97,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const [subView, setSubView] = useState(null); // null = feature view, 'config' = settings sub-view
   const [selectedFeatureAccountId, setSelectedFeatureAccountId] = useState(initialAccountId || activeAccountId || accounts[0]?.id);
   const [featureDetailActive, setFeatureDetailActive] = useState(false);
-  const [backupSubTab, setBackupSubTab] = useState(null);
+  const [backupSubTab, setBackupSubTab] = useState(resolvedInitialTab === 'backup' ? initialSection || null : null);
   const contentRef = useRef(null);
   const [searchNavigation, setSearchNavigation] = useState(0);
   // Unsubscribe's senders are kept while this session lives (another page, a
@@ -107,19 +122,41 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchNavigation]);
 
-  // Reset subView when switching tabs
-  const switchTab = (tabId) => {
+  // Reset subView when switching tabs. `nextPeek`: the page opens as a peek (see `peek`).
+  const switchTab = (tabId, nextPeek = false) => {
+    setPeek(nextPeek);
+    setSubView(null);
+    setFeatureDetailActive(false);
+    // Regular has Language on its Appearance page.
+    if (tabId === 'language' && !settingsAdvanced && !nextPeek) { setActiveTab('appearance'); return; }
     // Language became Appearance's last section; its old page id still leads there.
     if (tabId === 'language') setGeneralSubTab('language');
     setActiveTab(normalizeTab(tabId));
-    setSubView(null);
-    setFeatureDetailActive(false);
   };
   /// Every way off a page, or out of Settings, asks first when an editor on it
   /// holds unsaved changes.
   const leave = action => useUnsavedStore.getState().leave(action);
   const handleTabChange = tabId => leave(() => switchTab(tabId));
   const requestClose = () => leave(() => onClose?.());
+  // On from a page's "more in Advanced" line or the peek's Keep: the page stays, now in full.
+  const enableAdvanced = () => { setSettingsAdvanced(true); setPeek(false); };
+  // Off on a page only Advanced has: the first Regular page, never an empty pane.
+  const changeAdvanced = on => (on ? enableAdvanced() : leave(() => {
+    setSettingsAdvanced(false);
+    if (isAdvancedPage(activeTab)) switchTab('appearance');
+    else setPeek(false);
+  }));
+  // The switch is a search result too: choosing it puts focus on the switch, briefly highlighted.
+  const navRef = useRef(null);
+  const [toggleFound, setToggleFound] = useState(0);
+  useEffect(() => {
+    if (!toggleFound) return undefined;
+    const row = navRef.current?.querySelector('.settings-mode-toggle');
+    row?.querySelector('[role="switch"]')?.focus({ preventScroll: true });
+    row?.classList.add('settings-search-target');
+    const timer = setTimeout(() => row?.classList.remove('settings-search-target'), 1600);
+    return () => clearTimeout(timer);
+  }, [toggleFound]);
 
   // A working Settings session owns its selected account, including while
   // minimized and the user switches mailboxes behind it. Only replace one
@@ -141,17 +178,27 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       : activeTab === 'accounts'
         ? { profile: 'settings.accounts.sectionProfile', aliases: 'settings.accounts.sectionAliases', connection: 'settings.accounts.sectionConnection', advanced: 'settings.accounts.sectionAdvanced', groups: 'settings.groups.tabGroups', devices: 'settings.accounts.tabDevices' }[accountSection]
         : host && host.labelKey !== currentTab.labelKey ? currentTab.labelKey : null;
+  // Regular names Mail preferences "Mail", and its curated pages have no sections to name.
+  const pageLabelKey = !advanced && activeTab === 'mail-preferences' ? 'settings.mode.mail' : pageTab?.labelKey;
   const navigationLabel = subView === 'config'
     ? t('settingsPage.tabSettings', { tab: currentTab ? t(currentTab.labelKey) : '' })
-    : [pageTab && t(pageTab.labelKey), sectionKey && t(sectionKey)].filter(Boolean).join(' · ');
+    : [pageLabelKey && t(pageLabelKey), advanced && sectionKey && t(sectionKey)].filter(Boolean).join(' · ');
   useEffect(() => { onNavigationLabelChange?.(navigationLabel); }, [navigationLabel, onNavigationLabelChange]);
   const results = query.trim() ? searchSettings(t, query, searchPages) : [];
-  const openResult = page => leave(() => {
+  const openResult = page => {
+    if (page.labelKey === 'settings.mode.showAdvanced') {
+      setQuery('');
+      setToggleFound(value => value + 1);
+      return;
+    }
+    openPage(page, !settingsAdvanced && isAdvancedResult(page));
+  };
+  const openPage = (page, nextPeek) => leave(() => {
     if (page.id === 'appearance' && page.section) setAppearanceSection(page.section);
     if (page.id === 'mail-preferences' && page.section) setGeneralSubTab(page.section);
     if (page.id === 'accounts' && page.section) setAccountSection(page.section);
     if (page.id === 'backup' && page.section) setBackupSubTab(page.section);
-    switchTab(page.id);
+    switchTab(page.id, nextPeek);
     // Cleanup and Time Capsule keep their settings behind the page's own
     // "Settings" sub-view (see subView above) — handleTabChange just reset it.
     if (accountPillTabIds.has(page.id) && page.section === 'config') setSubView('config');
@@ -179,6 +226,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
           <span className="settings-search-result-copy"><span>{t(page.labelKey)}</span>
             {page.section && <small>{t(tabsById[page.id].labelKey)}{page.sectionKey && ` · ${t(page.sectionKey)}`}</small>}
           </span>
+          {!settingsAdvanced && isAdvancedResult(page) && <AdvancedTag />}
         </button>
       ))}
       {results.length === 0 && <p className="px-3 py-2 text-sm text-mail-text-muted">{t('settings.navigation.searchHint')}</p>}
@@ -194,9 +242,12 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     >
       <SettingsNavIcon id={tab.id} icon={tab.icon} />
       <span className="text-sm font-medium">{t(tab.labelKey)}</span>
+      {settingsAdvanced && isAdvancedPage(tab.id) && <AdvancedTag />}
     </button>
   );
   const renderOption = tab => <option key={tab.id} value={tab.id}>{t(tab.labelKey)}</option>;
+  const navSections = settingsAdvanced ? sections : regularSections;
+  const navFooter = settingsAdvanced ? footerTabs : regularFooterTabs;
 
   const pageContent = (
     <>
@@ -301,6 +352,17 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     </>
   );
 
+  // Regular's curated pages; Billing and Help are the same in both tiers.
+  const regularContent = advanced ? null
+    : activeTab === 'appearance' ? <RegularAppearance onEnableAdvanced={enableAdvanced} />
+    : activeTab === 'mail-preferences' ? <RegularMail onEnableAdvanced={enableAdvanced} />
+    : activeTab === 'backup' ? <RegularBackup onEnableAdvanced={enableAdvanced} onUpgrade={() => handleTabChange('billing')} />
+    : activeTab === 'accounts' ? (
+      <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={onAddAccount} initialAccountId={initialAccountId}
+        initialSection={accountSection} onSectionChange={setAccountSection} sections={REGULAR_SECTIONS.accounts}
+        footer={<MoreInAdvanced pageId="accounts" onEnable={enableAdvanced} />} />
+    ) : null;
+
   return (
     <Dialog
       open={!minimized}
@@ -312,22 +374,24 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       className="p-4"
       panelClassName="settings-window"
     >
+      <DesktopViewEnv>
         {/* Sidebar */}
         <div className="settings-sidebar">
           <div {...titlebar} data-window-titlebar={windowed || undefined} className="settings-sidebar-heading">
             <h2 id={titleId} className="text-lg font-semibold text-mail-text">{t('settingsPage.settings')}</h2>
           </div>
-          <nav className="settings-navigation" aria-label={t('settingsPage.settings')}>
+          <nav ref={navRef} className="settings-navigation" aria-label={t('settingsPage.settings')}>
             {renderSearchField()}
             <div className="settings-nav-pages">
-            {query.trim() ? renderResults() : sections.map((section) => (
+            {query.trim() ? renderResults() : navSections.map((section) => (
               <React.Fragment key={section.labelKey}>
                 <p className="settings-nav-heading">{t(section.labelKey)}</p>
                 {section.tabs.map(renderNavItem)}
               </React.Fragment>
             ))}
             </div>
-            <div className="settings-nav-footer">{footerTabs.map(renderNavItem)}</div>
+            <div className="settings-nav-footer">{navFooter.map(renderNavItem)}</div>
+            <AdvancedToggle on={settingsAdvanced} onChange={changeAdvanced} hint={!settingsAdvanced} />
           </nav>
         </div>
 
@@ -347,17 +411,17 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
               <div className="settings-header-title min-w-0"><h3 className="text-lg font-semibold text-mail-text truncate">
                 {hasConfigSubView && subView === 'config'
                   ? t('settingsPage.tabSettings', { tab: currentTab ? t(currentTab.labelKey) : '' })
-                  : (pageTab ? t(pageTab.labelKey) : '')}
+                  : (pageLabelKey ? t(pageLabelKey) : '')}
               </h3>
-              {currentTab?.descriptionKey && <p className="settings-page-description">{t(currentTab.descriptionKey)}</p>}
+              {advanced && currentTab?.descriptionKey && <p className="settings-page-description">{t(currentTab.descriptionKey)}</p>}
               </div>
               <div className="settings-mobile-navigation">
                 <label className="sr-only" htmlFor={`${titleId}-page`}>{t('settingsPage.settings')}</label>
                 <select id={`${titleId}-page`} value={host?.id || activeTab} onChange={event => handleTabChange(event.target.value)}>
-                  {sections.map(section => <optgroup key={section.labelKey} label={t(section.labelKey)}>
+                  {navSections.map(section => <optgroup key={section.labelKey} label={t(section.labelKey)}>
                     {section.tabs.map(renderOption)}
                   </optgroup>)}
-                  {footerTabs.map(renderOption)}
+                  {navFooter.map(renderOption)}
                 </select>
               </div>
             </div>
@@ -415,15 +479,18 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
             </div>
           )}
 
+          {peek && <AdvancedPeekBanner onKeep={enableAdvanced} />}
+
           {/* Content Area */}
-          <div key={`${host?.id || activeTab}-${subView || 'main'}`} ref={contentRef} tabIndex={-1} data-testid="settings-content" data-page={activeTab} className={`settings-content flex-1 min-h-0 min-w-0 ${activeTab === 'accounts' || (hasAccountPills && subView !== 'config') ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-            {host ? (
+          <div key={`${host?.id || activeTab}-${subView || 'main'}-${advanced ? 'full' : 'regular'}`} ref={contentRef} tabIndex={-1} data-testid="settings-content" data-page={activeTab} className={`settings-content flex-1 min-h-0 min-w-0 ${activeTab === 'accounts' || (hasAccountPills && subView !== 'config') ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+            {regularContent || (host ? (
               <SettingsTabs tabs={host.pages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}
-                onChange={handleTabChange} label={t(host.labelKey)}>{pageContent}</SettingsTabs>
-            ) : pageContent}
+                onChange={id => leave(() => switchTab(id, peek))} label={t(host.labelKey)}>{pageContent}</SettingsTabs>
+            ) : pageContent)}
           </div>
         </div>
         <UnsavedChangesDialog />
+      </DesktopViewEnv>
     </Dialog>
   );
 }
