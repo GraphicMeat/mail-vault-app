@@ -5040,5 +5040,8 @@
   "mobile.sender.frequency": "頻度",
   "mobile.sender.perMonth": "月に約{{n}}件",
   "mobile.sender.lessThanMonthly": "月に1件未満",
-  "mobile.sender.seenIn": "表示されたアカウント"
+  "mobile.sender.seenIn": "表示されたアカウント",
+  "mobile.compose.bold": "太字",
+  "mobile.compose.italic": "斜体",
+  "mobile.compose.formatting": "書式"
 }

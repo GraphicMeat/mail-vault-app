@@ -82,7 +82,10 @@ describe('desktop feature parity', () => {
 
 // One expected failure per feature still to build: the phone does not render its label yet.
 describe('desktop features still to bring to the phone', () => {
-  for (const [id, f] of featuresBy('todo')) {
+  const todo = featuresBy('todo');
+  // An empty backlog is a suite with no tests, which Vitest counts as a failure.
+  if (!todo.length) it('has nothing left to bring', () => expect(todo).toEqual([]));
+  for (const [id, f] of todo) {
     it.fails(`${id}: ${f.title} (renders ${f.label})`, async () => {
       const { source } = await phone();
       expect(names(source, f.label)).toBe(true);

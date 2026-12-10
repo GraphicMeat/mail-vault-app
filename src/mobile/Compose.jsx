@@ -68,7 +68,7 @@ import { useKeyboardViewport } from './keyboardViewport.js';
 import { displayText } from '../utils/bidiText.js';
 import { daemonCall, pickFiles } from './transport.js';
 import { ensureAttachmentEvents, watchJob } from './attachmentJobs.js';
-import { defaultFrom, fieldsOf, identitiesOf, initialText, insertTemplate, isEmpty, isValidEntry, sendError, splitList } from './compose.js';
+import { applyMark, defaultFrom, fieldsOf, identitiesOf, initialText, insertTemplate, isEmpty, isValidEntry, sendError, splitList } from './compose.js';
 import { missingAttachment } from '../utils/missingAttachment.js';
 import { signatureFor, withSignature } from './prefs.js';
 import RecipientField, { commitText } from './RecipientField.jsx';
@@ -88,6 +88,7 @@ import { haptic } from './haptics.js';
 import { useT } from './i18n.js';
 import { useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { Bold, Italic, Link2, List, ListOrdered } from 'lucide-react';
 import { AiIcon, BackButton, BellIcon, ClockIcon, CloseIcon, PaperclipIcon, TemplateIcon } from './icons.jsx';
 
 /** Quiet time after the last edit before the draft is saved. */
@@ -147,6 +148,29 @@ function fetchPart(accountId, folder, uid, section, cancels) {
   );
 }
 
+/** Desktop's rich text toolbar (RichTextEditor.jsx) as marks on the plain body: bold, italic, lists, link. */
+function FormatBar({ disabled, onMark }) {
+  const t = useT();
+  const items = [
+    ['bold', 'mobile.compose.bold', Bold],
+    ['italic', 'mobile.compose.italic', Italic],
+    ['bullets', 'editor.bulletList', List],
+    ['numbers', 'editor.numberedList', ListOrdered],
+    ['link', 'editor.insertLink', Link2],
+  ];
+  return (
+    <div className="mv-compose__format" role="group" aria-label={t('mobile.compose.formatting')}>
+      {items.map(([kind, key, Icon]) => (
+        // Pointer down keeps the body's selection (a tap would blur it first).
+        <button key={kind} type="button" className="mv-compose__format-btn" data-mv-format={kind} aria-label={t(key)} disabled={disabled}
+          onPointerDown={(e) => e.preventDefault()} onClick={() => onMark(kind)}>
+          <Icon size={18} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function Compose({ accountId, fromEmail, mode = 'new', original = null, draftId: openDraft = null, starter = '', prefill = null, onClose }) {
   const t = useT();
   // `prefill` ({ to, subject, text }): a new message someone else wrote the start of (Help's bug report).
@@ -156,6 +180,11 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
   const [showCc, setShowCc] = useState(false);
   const [subject, setSubject] = useState(prefill?.subject || '');
   const [text, setText] = useState(prefill?.text || '');
+  // The format bar was used: the message goes out with an HTML part from its marks (compose.js applyMark).
+  const [formatted, setFormatted] = useState(false);
+  const bodyRef = useRef(null);
+  const [linking, setLinking] = useState(null); // { start, end } while the link sheet is open
+  const [linkUrl, setLinkUrl] = useState('');
   const [attachments, setAttachments] = useState([]); // [{ handle, name, size, mime, forwarded? }]
   const [fetching, setFetching] = useState([]); // forwarded parts: [{ section, filename, size, failed? }]
   const [notes, setNotes] = useState([]); // translated one-liners: a left-out forward, an unreadable pick
@@ -228,11 +257,12 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
     subject: latest.current.subject,
     text: latest.current.text,
     attachments: latest.current.attachments,
+    ...(latest.current.formatted ? { formatted: true } : {}),
     ...(latest.current.identities.length > 1 && latest.current.from ? { from: latest.current.from } : {}),
     ...threading.current,
   });
   const latest = useRef(null);
-  latest.current = { to, cc, bcc, subject, text, attachments, from, identities };
+  latest.current = { to, cc, bcc, subject, text, attachments, from, identities, formatted };
 
   const locked = useRef(Boolean(openDraft));
   const edit = (name) => {
@@ -331,6 +361,7 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
       if (splitList(d.cc).length || splitList(d.bcc).length) setShowCc(true);
       setSubject(d.subject || '');
       setText(d.text || '');
+      setFormatted(d.formatted === true);
       setAttachments((Array.isArray(d.attachments) ? d.attachments : []).map((a) => ({ handle: a.handle, name: a.name, size: a.size, mime: a.mime })));
       if (d.from) setFrom(d.from);
       if (Object.hasOwn(TITLE_KEYS, d.mode)) setShownMode(d.mode);
@@ -701,12 +732,31 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
   const closeReminding = useCallback(() => setReminding(null), []);
   const closeFrom = useCallback(() => setFromOpen(false), []);
   const closeFollow = useCallback(() => setFollowOpen(false), []);
+  // The format bar (FormatBar): a mark on the body's selection; a link asks for its address first.
+  const mark = (kind, url) => {
+    const el = bodyRef.current;
+    if (!el || locked.current) return;
+    const sel = kind === 'link' && url !== undefined && linking ? linking : { start: el.selectionStart ?? text.length, end: el.selectionEnd ?? text.length };
+    if (kind === 'link' && url === undefined) {
+      setLinkUrl('https://');
+      setLinking(sel);
+      return;
+    }
+    const r = applyMark(text, sel.start, sel.end, kind, url);
+    setText(r.text);
+    setFormatted(true);
+    edit('text');
+    caret.current = r.end;
+    requestAnimationFrame?.(() => { try { el.focus(); el.setSelectionRange(r.start, r.end); } catch { /* gone */ } });
+  };
+  const closeLink = useCallback(() => setLinking(null), []);
   // The contacts picker (ContactsSheet.jsx): which recipient line it adds to, or null.
   const [contactsFor, setContactsFor] = useState(null);
   const closeContacts = useCallback(() => setContactsFor(null), []);
 
-  useBackLayer(!confirming && !attaching && !later && !picking && !reminding && !aiPicking && !fromOpen && !followOpen && !contactsFor, requestLeave, '.mv-compose');
+  useBackLayer(!confirming && !attaching && !later && !picking && !reminding && !aiPicking && !fromOpen && !followOpen && !contactsFor && !linking, requestLeave, '.mv-compose');
   useBackLayer(Boolean(contactsFor), closeContacts);
+  useBackLayer(Boolean(linking), closeLink);
   useBackLayer(fromOpen, closeFrom);
   useBackLayer(followOpen, closeFollow);
   useBackLayer(picking, closePicking);
@@ -811,7 +861,9 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
           // eslint-disable-next-line react/no-array-index-key -- notes only grow
           <p key={i} className="mv-compose__note" role="status">{note}</p>
         ))}
+        <FormatBar disabled={loading || locked.current} onMark={mark} />
         <textarea
+          ref={bodyRef}
           className="mv-compose__body"
           aria-label={t('mobile.compose.body')}
           dir="auto"
@@ -837,6 +889,20 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
         )}
       </div>
       {fromOpen && <FromSheet accounts={accountsList} current={{ accountId: acct, address: from || login }} loadSettings={settingsFor} onPick={pickFrom} onClose={closeFrom} />}
+      {linking && (
+        <Sheet kind="sheet" label={t('editor.insertLink')} onClose={closeLink}>
+          <form className="mv-folderop" onSubmit={(e) => { e.preventDefault(); const u = linkUrl.trim(); if (/^(https?:\/\/\S+|mailto:\S+)$/i.test(u)) { mark('link', u); setLinking(null); } }}>
+            <div className="mv-sheet__grip" aria-hidden="true" />
+            <h2 className="mv-sheet__title">{t('editor.insertLink')}</h2>
+            <input className="mv-folderop__input" type="url" inputMode="url" autoCapitalize="off" autoCorrect="off" aria-label={t('editor.link.url')}
+              value={linkUrl} autoFocus onChange={(e) => setLinkUrl(e.target.value)} />
+            <div className="mv-acct__actions">
+              <Button variant="secondary" size="touch" onClick={closeLink}>{t('common.cancel')}</Button>
+              <Button variant="primary" size="touch" type="submit" disabled={!/^(https?:\/\/\S+|mailto:\S+)$/i.test(linkUrl.trim())}>{t('common.done')}</Button>
+            </div>
+          </form>
+        </Sheet>
+      )}
       {contactsFor && (() => {
         const lines = { to: [to, setTo, t('common.to')], cc: [cc, setCc, t('mobile.compose.cc')], bcc: [bcc, setBcc, t('mobile.compose.bcc')] };
         const [value, set, label] = lines[contactsFor];

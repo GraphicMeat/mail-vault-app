@@ -193,6 +193,34 @@ describe('Compose', () => {
     expect(document.querySelector('[data-mv-contact="cy@example.test"]')).toBeNull();
   });
 
+  it('the format bar writes marks and the message goes out formatted', async () => {
+    renderCompose();
+    await flush();
+    typeInto(toInput(), 'ada@example.test ');
+    const area = body();
+    typeInto(area, 'one\ntwo');
+    area.setSelectionRange(0, 7);
+    fireEvent.click(screen.getByRole('button', { name: t('editor.bulletList') }));
+    expect(body().value).toBe('- one\n- two');
+    body().setSelectionRange(2, 5);
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.compose.bold') }));
+    expect(body().value).toBe('- **one**\n- two');
+    fireEvent.click(sendButton());
+    await flush();
+    expect(callsOf('mobile.compose.send')[0]).toMatchObject({ text: '- **one**\n- two', formatted: true });
+  });
+
+  it('a link takes its address from a sheet', async () => {
+    renderCompose();
+    await flush();
+    typeInto(body(), 'see site');
+    body().setSelectionRange(4, 8);
+    fireEvent.click(screen.getByRole('button', { name: t('editor.insertLink') }));
+    fireEvent.change(screen.getByLabelText(t('editor.link.url')), { target: { value: 'https://ex.test' } });
+    fireEvent.click(screen.getByRole('button', { name: t('common.done') }));
+    expect(body().value).toBe('see [site](https://ex.test)');
+  });
+
   it('commits recipients as chips and blocks send on an invalid address', async () => {
     renderCompose();
     await flush();

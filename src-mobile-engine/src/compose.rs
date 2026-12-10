@@ -121,6 +121,10 @@ pub(crate) struct Fields {
     /// (`account_settings::identity`). A draft keeps it as typed.
     #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub(crate) from: String,
+    /// The body carries the compose toolbar's marks (bold, italic, lists, links): the message
+    /// goes out with an HTML part built from them (core `compose_markup`), the text part as typed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) formatted: bool,
 }
 
 impl Fields {
@@ -144,7 +148,7 @@ impl Fields {
             to: self.to.clone(),
             subject: self.subject.clone(),
             text: Some(self.text.clone()),
-            html: None,
+            html: self.formatted.then(|| mailvault_core::compose_markup::to_html(&self.text)),
             cc: opt(&self.cc),
             bcc: opt(&self.bcc),
             in_reply_to: opt(&self.in_reply_to),
@@ -655,6 +659,17 @@ pub(crate) fn drafts_delete(engine: &Engine, params: Value) -> Result<Value, Rpc
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_formatted_body_goes_out_with_an_html_part() {
+        let plain = Fields { to: "a@x.test".into(), text: "**hi**".into(), ..Fields::default() };
+        assert_eq!(plain.outgoing(None, vec![]).html, None);
+        let rich = Fields { formatted: true, ..plain };
+        assert_eq!(rich.outgoing(None, vec![]).html.as_deref(), Some("<div><strong>hi</strong></div>"));
+        assert_eq!(rich.outgoing(None, vec![]).text.as_deref(), Some("**hi**"));
+        let back: Fields = serde_json::from_value(serde_json::to_value(&rich).unwrap()).unwrap();
+        assert!(back.formatted, "a draft keeps it");
+    }
+
     use super::*;
 
     #[test]

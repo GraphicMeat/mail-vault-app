@@ -5040,5 +5040,8 @@
   "mobile.sender.frequency": "Frequency",
   "mobile.sender.perMonth": "About {{n}} a month",
   "mobile.sender.lessThanMonthly": "Less than once a month",
-  "mobile.sender.seenIn": "Seen in"
+  "mobile.sender.seenIn": "Seen in",
+  "mobile.compose.bold": "Bold",
+  "mobile.compose.italic": "Italic",
+  "mobile.compose.formatting": "Formatting"
 }

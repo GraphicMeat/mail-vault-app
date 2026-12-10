@@ -77,6 +77,7 @@ pub mod snap_keyring;
 pub mod oauth2;
 pub mod dns;
 pub mod bimi;
+pub mod compose_markup;
 pub mod dkim;
 pub mod sender_check;
 pub mod sync_policy;

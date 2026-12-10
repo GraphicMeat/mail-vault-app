@@ -5040,5 +5040,8 @@
   "mobile.sender.frequency": "频率",
   "mobile.sender.perMonth": "每月约 {{n}} 封",
   "mobile.sender.lessThanMonthly": "每月不到一封",
-  "mobile.sender.seenIn": "出现在"
+  "mobile.sender.seenIn": "出现在",
+  "mobile.compose.bold": "粗体",
+  "mobile.compose.italic": "斜体",
+  "mobile.compose.formatting": "格式"
 }

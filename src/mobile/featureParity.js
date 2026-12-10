@@ -227,10 +227,11 @@ export const FEATURES = Object.freeze({
     why: 'Long press a folder in the drawer. IMAP folder ops through the engine.',
   },
   richText: {
-    status: 'todo', title: 'Rich text formatting and slash menu in compose',
+    status: 'on', title: 'Rich text formatting and slash menu in compose',
     desktop: C('RichTextEditor.jsx', 'SlashMenu.jsx'),
+    phone: ['src/mobile/Compose.jsx', 'src/mobile/compose.js'],
     label: 'editor.bulletList',
-    why: 'Bold, lists, links from a keyboard toolbar. Phone compose is plain text today.',
+    why: 'Bold, italic, lists and links from a format bar, as marks the engine sends as HTML. No slash menu.',
   },
   contactsPicker: {
     status: 'on', title: 'Pick recipients from contacts',

@@ -71,8 +71,10 @@ export function joinList(entries) {
 }
 
 /** The message fields a draft save or a send carries (without the account or draft id). */
-export function fieldsOf({ to, cc, bcc, subject, text, inReplyTo, references, attachments, from }) {
+export function fieldsOf({ to, cc, bcc, subject, text, inReplyTo, references, attachments, from, formatted }) {
   return {
+    // The body carries the toolbar's marks: the engine adds an HTML part (core compose_markup.rs).
+    ...(formatted ? { formatted: true } : {}),
     // The From picked in compose, only when the account has more than one (else its default).
     ...(from ? { from } : {}),
     to: joinList(to),
@@ -128,4 +130,34 @@ export function isEmpty({ to, cc, bcc, subject, text, attachments }) {
 /** The body a reply or forward starts with: room to write, then the quote. */
 export function initialText(quoteText) {
   return quoteText ? `\n\n${quoteText}` : '';
+}
+
+/**
+ * The compose toolbar's marks (desktop's rich text toolbar, RichTextEditor.jsx, as light marks the
+ * engine turns into the HTML part): `bold` and `italic` wrap the selection `start..end` in `**` or
+ * `_`; `bullets` and `numbers` turn the lines the selection touches into `- ` or `1. ` items, or
+ * back when they all are already; `link` makes `[selection](url)` (the address itself with nothing
+ * selected). Answers the new text and the selection to put back.
+ */
+export function applyMark(text, start, end, kind, url = '') {
+  const s = Math.min(start, end);
+  const e = Math.max(start, end);
+  const picked = text.slice(s, e);
+  if (kind === 'bold' || kind === 'italic') {
+    const m = kind === 'bold' ? '**' : '_';
+    return { text: `${text.slice(0, s)}${m}${picked}${m}${text.slice(e)}`, start: s + m.length, end: e + m.length };
+  }
+  if (kind === 'link') {
+    const label = picked || url;
+    const link = `[${label}](${url})`;
+    return { text: `${text.slice(0, s)}${link}${text.slice(e)}`, start: s + link.length, end: s + link.length };
+  }
+  const from = text.lastIndexOf('\n', s - 1) + 1;
+  const nl = text.indexOf('\n', Math.max(e - 1, from));
+  const to = e > s && text[e - 1] === '\n' ? e - 1 : (nl === -1 ? text.length : nl);
+  const lines = text.slice(from, to).split('\n');
+  const marker = kind === 'bullets' ? /^- / : /^\d+\. /;
+  const off = lines.every((l) => marker.test(l));
+  const next = lines.map((l, i) => (off ? l.replace(marker, '') : `${kind === 'bullets' ? '- ' : `${i + 1}. `}${l}`)).join('\n');
+  return { text: `${text.slice(0, from)}${next}${text.slice(to)}`, start: from, end: from + next.length };
 }

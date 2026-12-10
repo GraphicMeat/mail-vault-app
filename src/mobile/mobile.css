@@ -1954,3 +1954,7 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-folderop__targets { display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; border: 1px solid var(--mail-border); border-radius: 12px; }
 .mv-folderop__target { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--mail-text); font: inherit; text-align: start; }
 .mv-folderop__target[aria-checked="true"] { background: var(--mail-surface-hover, rgba(127, 127, 127, 0.15)); color: var(--mail-accent); }
+/* Compose's format bar (Compose.jsx FormatBar): marks on the plain body. */
+.mv-compose__format { display: flex; gap: 4px; padding: 4px calc(var(--mv-safe-right) + 12px) 0 calc(var(--mv-safe-left) + 12px); }
+.mv-compose__format-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 36px; border: 0; border-radius: 8px; background: none; color: var(--mail-text-muted); }
+.mv-compose__format-btn:active { background: var(--mail-surface-hover, rgba(127, 127, 127, 0.15)); }
