@@ -109,6 +109,20 @@
       ]
     },
     {
+      "version": "2.27.0",
+      "captureCommit": "def9825673196920bc8873b0a71e1a8222c5bc39",
+      "evidence": "Captured on the Mac mini on 2026-12-10 from this commit (plus the uncommitted scripts/screenshots/shots.js shot additions) with the English mock demo mailbox, light and dark; package.json is 2.27.0 and the sidebar in the captures reads MailVault v2.27.0.",
+      "assets": [
+        "/screenshots/rocket-archive-delete-confirm-detail",
+        "/screenshots/rocket-archive-delete-vault",
+        "/screenshots/rocket-backup-now-done-detail",
+        "/screenshots/rocket-link-safety-modal-detail",
+        "/screenshots/rocket-safety-reply-to-modal-detail",
+        "/screenshots/rocket-sender-verified",
+        "/screenshots/rocket-sidebar-views"
+      ]
+    },
+    {
       "version": "2.16.0",
       "captureCommit": "0ddfa4a24e3e54470c4f79261ea2ae8cfb1a7a7c",
       "evidence": "Corrected undo toast capture in the same 2.16.0 screenshot session.",

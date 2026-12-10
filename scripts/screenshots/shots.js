@@ -17,7 +17,7 @@
 import { join } from 'node:path';
 import { waitForApp, waitForEmails, openSettings, closeSettings, pressKey } from '../../tests/e2e/helpers.js';
 import { setField, typeInBody, pressInBody, clickButtonText } from '../../tests/e2e/composeHelpers.js';
-import { capture, pngSize, detailCropBox, cropDetail, OUT_DIR, THEME_SUFFIX } from './capture.js';
+import { capture, pngSize, detailCropBox, cropDetail, OUT_DIR, THEME_SUFFIX, activateAppWindow } from './capture.js';
 import { raiseWindow } from './window.js';
 import { demoScenarios } from './demoData.js';
 import { makeLabels } from './labels.js';
@@ -127,6 +127,12 @@ const DETAILS = {
   'settings-views': { selector: '[data-testid="views-list"]', pad: 16 },
   'tags': { selector: '.local-mail-labels', pad: 12 },
   'custom-fields': { selector: '.field-strip', pad: 16 },
+  'sender-verified': { selector: '[data-testid="sender-auth-popover"]', pad: 16 },
+  'backup-now-progress': { selector: '[data-testid="backup-account-card"]', pad: 16 },
+  'backup-now-done': { selector: '[data-testid="backup-account-card"]', pad: 16 },
+  'sidebar-views': { selector: '.sidebar-views-section', pad: 12 },
+  'archive-delete-choose': { selector: '.mail-dialog', pad: 16 },
+  'archive-delete-confirm': { selector: '.mail-dialog', pad: 16 },
 };
 
 // SHOTS_ONLY=email-list-view,thread-view narrows a run while iterating.
@@ -329,6 +335,12 @@ const hasText = (needle) => (s) => s.text.includes(needle);
 // ── Shot plumbing ───────────────────────────────────────────────────────────
 
 async function shot(name, settle = SETTLE) {
+  // SHOTS_RAISE_EACH=1: a neighbouring job on the runner (a Simulator) can
+  // push the window off screen mid-run; raise it again before every capture.
+  if (process.env.SHOTS_RAISE_EACH === '1') {
+    try { activateAppWindow(); } catch (e) { console.error(`[shots] activate failed: ${e.message}`); }
+    await raiseWindow();
+  }
   await browser.pause(settle);
   const state = await probe();
   console.log(`[state] ${name}`, JSON.stringify({ ...state, text: state.text.slice(0, 120) }));
@@ -566,7 +578,7 @@ async function openWorkInbox() {
 }
 
 describe('MailVault marketing screenshots', function () {
-  this.timeout(600000);
+  this.timeout(Number(process.env.SHOTS_TIMEOUT_MS) || 600000);
 
   before(async function () {
     await waitForApp();
@@ -585,6 +597,18 @@ describe('MailVault marketing screenshots', function () {
   });
 
   it('captures the set', async function () {
+    // SHOTS_PARK_MIGRATION=1: no seeded "Migrating INBOX" toast in any frame
+    // (article shots, where it reads as a second operation in flight).
+    if (process.env.SHOTS_PARK_MIGRATION === '1') {
+      await browser.execute(() => window.__SETTINGS_STORE__?.getState().clearActiveMigration?.());
+      await browser.pause(400);
+      // The first scheduled backup starts right after launch, and its sidebar
+      // chip reads "Backing up undefined +2" for a while. Let it finish first.
+      const idle = await browser.waitUntil(() => browser.execute(() =>
+        !/Backing up/.test(document.body.innerText)),
+      { timeout: 120000, interval: 1000 }).then(() => true, () => false);
+      console.log(`[shots] startup backup ${idle ? 'finished' : 'still running after 120s'}`);
+    }
     // ── Reading ───────────────────────────────────────────────────────────
     await step('email-list-view', async () => {
       await clickRow(MARKERS.newsletter);
@@ -598,6 +622,28 @@ describe('MailVault marketing screenshots', function () {
       await clickRow('Ana Brandt');
       await expectState((s) => s.threadHeaders >= 2, 'thread did not open');
     });
+
+    // The green shield opened: SPF / DKIM / DMARC all pass on Ana's message.
+    // Only a `verified` badge is clicked, so an amber one can never ship here.
+    // The popover has no testid of its own; it is tagged in-page for the crop.
+    await step('sender-verified', async () => {
+      await resetToInbox();
+      await clickRow('Ana Brandt');
+      await expectState((s) => !s.viewerEmpty, 'Ana Brandt message did not open');
+      await browser.waitUntil(() => browser.execute(() =>
+        !!document.querySelector('[data-testid="sender-verification"][data-status="verified"]')),
+      { timeout: 15000, interval: 300, timeoutMsg: 'no verified (green) sender badge on screen' });
+      await browser.execute(() => {
+        document.querySelector('[data-testid="sender-verification"][data-status="verified"]').click();
+      });
+      await expectState(hasText(L('email.header.authentication')), 'sender auth popover did not open');
+      await browser.execute((title) => {
+        const pop = [...document.querySelectorAll('[data-capture-overlay]')]
+          .find((el) => el.offsetHeight > 0 && (el.innerText || '').includes(title));
+        pop?.setAttribute('data-testid', 'sender-auth-popover');
+      }, L('email.header.authentication'));
+    });
+    await browser.execute(() => document.body.click());
 
     // ── Row highlighting: the two Appearance options ──────────────────────
     // Threading goes flat first: the marking mode's lighter grey lands on the
@@ -1604,6 +1650,195 @@ describe('MailVault marketing screenshots', function () {
     });
     await browser.execute(() => { document.querySelector('[data-testid="undo-send-btn"]')?.click(); });
     await browser.pause(400);
+
+    // ── Article set: manual backup, saved views, Archive & delete ─────────
+    //
+    // Late on purpose: Archive & delete really deletes from the mock server,
+    // so it runs after every shot that needs the full mailbox.
+
+    /** Width % of the first account card's backup bar, or -1 with no bar. */
+    const backupBarWidth = () => browser.execute(() => {
+      const card = document.querySelector('[data-testid="backup-account-card"]');
+      const bar = card?.querySelector('[data-testid="backup-card-bar"]');
+      if (!bar || bar.offsetHeight === 0) return -1;
+      return parseFloat(bar.style.width) || 0;
+    });
+
+    /** Settings > Backup > Backup Schedule, then "Back up now" on the first account card. */
+    const startManualBackup = async () => {
+      await resetToInbox();
+      await openSettings();
+      await browser.pause(500);
+      if (!(await clickByText(L('settings.tab.backup')))) throw new Error('backup tab not found');
+      await browser.pause(400);
+      if (!(await clickByText(L('settings.backup.backupSchedule')))) throw new Error('backup schedule sub-tab not found');
+      await browser.pause(800);
+      // A scheduled run can hold the button disabled for a moment.
+      await browser.waitUntil(() => browser.execute(() => {
+        const btn = [...document.querySelectorAll('[data-testid="backup-account-card"] [data-testid="backup-now-button"]')]
+          .find((b) => b.offsetHeight > 0 && !b.disabled && !b.closest('[aria-hidden="true"]'));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      }), { timeout: 60000, interval: 300, timeoutMsg: 'Back up now button not found or stayed disabled' });
+    };
+
+    await step('backup-now-progress', async () => {
+      await resetToInbox();
+      await openSettings();
+      await browser.pause(500);
+      if (!(await clickByText(L('settings.tab.backup')))) throw new Error('backup tab not found');
+      await browser.pause(400);
+      if (!(await clickByText(L('settings.backup.backupSchedule')))) throw new Error('backup schedule sub-tab not found');
+      await browser.pause(800);
+      const clicked = await browser.execute(() => {
+        const btn = [...document.querySelectorAll('[data-testid="backup-account-card"] [data-testid="backup-now-button"]')]
+          .find((b) => b.offsetHeight > 0 && !b.disabled && !b.closest('[aria-hidden="true"]'));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      });
+      if (!clicked) throw new Error('Back up now button not found or disabled');
+      // An in-flight frame, as far along as the run allows: past 60%, or
+      // whatever it reads after 4s of progress.
+      const started = Date.now();
+      let firstSeen = 0;
+      let last = '';
+      for (;;) {
+        const width = await backupBarWidth();
+        last = await browser.execute(() => {
+          const card = document.querySelector('[data-testid="backup-account-card"]');
+          const btn = card?.querySelector('[data-testid="backup-now-button"]');
+          return `button="${(btn?.textContent || '').trim()}" disabled=${!!btn?.disabled} card="${(card?.innerText || '').replace(/\s+/g, ' ').slice(-300)}"`;
+        });
+        if (width >= 0) {
+          firstSeen = firstSeen || Date.now();
+          if (width >= 60 || Date.now() - firstSeen > 4000) break;
+        } else if (firstSeen) {
+          throw new Error(`backup finished before an in-flight frame; ${last}`);
+        }
+        if (Date.now() - started > 30000) throw new Error(`backup progress never appeared in 30s; ${last}`);
+        await browser.pause(100);
+      }
+      console.log(`[shots] backup bar at ${await backupBarWidth()}%; ${last}`);
+    }, 0);
+
+    await step('backup-now-done', async () => {
+      // "Done!" stays for two seconds after a success (BackupAccountCard);
+      // after that the card still says the last backup was just now.
+      // Standalone unless backup-now-progress already started the run.
+      if (ONLY.length && !ONLY.includes('backup-now-progress')) await startManualBackup();
+      let last = '';
+      await browser.waitUntil(async () => {
+        const r = await browser.execute((done, justNow) => {
+          const card = document.querySelector('[data-testid="backup-account-card"]');
+          const btn = card?.querySelector('[data-testid="backup-now-button"]');
+          const text = (btn?.textContent || '').trim();
+          const idle = !!btn && !btn.disabled && !card.querySelector('[data-testid="backup-card-progress"]');
+          return { ok: text.includes(done) || (idle && (card.innerText || '').includes(justNow)),
+            text, card: (card?.innerText || '').replace(/\s+/g, ' ').slice(-300) };
+        }, L('settings.backup.account.done'), L('settings.billing.justNow'));
+        last = `button="${r.text}" card="${r.card}"`;
+        return r.ok;
+      }, { timeout: 120000, interval: 150 }).catch(() => { throw new Error(`manual backup never reported Done; ${last}`); });
+      console.log(`[shots] backup done: ${last}`);
+    }, 0);
+
+    await step('sidebar-views', async () => {
+      const VIEW = 'Unread from people';
+      await resetToInbox();
+      await openSettings();
+      await browser.pause(500);
+      if (!(await clickByText(L('views.section'), '[data-testid="settings-page"] button'))) throw new Error('views tab not found');
+      await expectState((s) => s.settings && s.settingsPage === 'views', 'views tab did not open');
+      // The three starters (Needs reply, Starred, Attachments) ship with every
+      // profile; one view of our own sits beside them.
+      if (!(await browser.execute((name) => document.body.innerText.includes(name), VIEW))) {
+        if (!(await clickTestId('views-new'))) throw new Error('new view button not found');
+        await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[data-testid="view-editor-form"]')),
+          { timeout: 8000, interval: 300, timeoutMsg: 'view editor did not open' });
+        await setField('view-name', VIEW);
+        if (!(await clickTestId('view-icon-inbox'))) throw new Error('view icon not found');
+        if (!(await clickTestId('view-unread-yes'))) throw new Error('unread filter not found');
+        if (!(await clickTestId('view-notFromMe'))) throw new Error('not-from-me filter not found');
+        if (!(await browser.execute(() => {
+          const btn = document.querySelector('[data-testid="view-editor-form"] button[type="submit"]');
+          if (!btn || btn.offsetHeight === 0) return false;
+          btn.click();
+          return true;
+        }))) throw new Error('view save button not found');
+        await expectState((s) => s.settingsPage === 'views' && s.text.includes(VIEW), 'view was not saved');
+      }
+      await closeSettings();
+      await browser.pause(600);
+      await openWorkInbox();
+      await browser.execute(() => {
+        const fold = document.querySelector('[data-testid="views-fold"]');
+        if (fold && fold.getAttribute('aria-expanded') === 'false') fold.click();
+      });
+      await browser.pause(400);
+      if (!(await clickTestId('view-row-builtin-needs-reply'))) throw new Error('Needs reply view row not found');
+      await browser.waitUntil(() => browser.execute(() =>
+        !!document.querySelector('[data-testid="view-row-builtin-needs-reply"].is-active, [data-testid="view-folders-builtin-needs-reply"]')
+        && !document.querySelector('[data-testid="views-unavailable"]')
+        && document.querySelectorAll('[data-testid="email-row"]').length > 0),
+      { timeout: 60000, interval: 500, timeoutMsg: 'Needs reply view did not list any mail (or says unavailable)' });
+      await browser.pause(800);
+      await browser.execute(() => document.querySelector('[data-testid="email-row"]')?.click());
+      await expectState((s) => !s.viewerEmpty, 'no message open in the Needs reply view');
+    });
+
+    await step('archive-delete-choose', async () => {
+      await resetToInbox();
+      await openWorkInbox();
+      await browser.pause(600);
+      if (!(await openBulkModal(L('workspace.selectMessages')))) throw new Error('bulk modal did not open');
+      await expectState(hasText(L('bulk.ops.bulkEmailOperations')), 'bulk modal step 1 not on screen');
+      await clickByText(L('bulk.ops.last90Days'));
+      await expectState(hasText(SELECTED_COUNT), 'range selection produced no count');
+      await browser.pause(600);
+      await clickByText(L('common.next'));
+      await browser.pause(800);
+      if (!(await clickTestId('bulk-action-archive_and_delete'))) throw new Error('archive & delete action not offered');
+      await expectState((s) => s.bulkConfirm, 'archive & delete step not on screen');
+    });
+
+    await step('archive-delete-confirm', async () => {
+      if (!(await clickTestId('bulk-step2-confirm'))) throw new Error('confirm not clickable');
+      await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[data-testid="bulk-delete-confirm"]')),
+        { timeout: 8000, interval: 200, timeoutMsg: 'archive & delete confirmation did not open' });
+    });
+
+    await step('archive-delete-progress', async () => {
+      if (!(await clickTestId('bulk-delete-confirm'))) throw new Error('final confirm not clickable');
+      await expectState((s) => IN_FLIGHT.some((phase) => s.text.includes(phase))
+        && !s.text.includes(L('bulk.progress.operationComplete')), 'no in-flight progress UI', 30000);
+    }, 150);
+
+    await step('archive-delete-success', async () => {
+      await expectState((s) => s.text.includes(L('bulk.progress.operationComplete')), 'archive & delete never completed', 240000);
+    });
+
+    await step('archive-delete-vault', async () => {
+      // The finished bubble's own X; left up it covers the vault list.
+      await browser.execute((done) => {
+        for (const el of document.querySelectorAll('*')) {
+          if (el.children.length === 0 && (el.textContent || '').trim() === done) {
+            let box = el.parentElement;
+            for (let i = 0; i < 4 && box; i++, box = box.parentElement) {
+              const x = [...box.querySelectorAll('button')].find((b) => b.offsetHeight > 0);
+              if (x) { x.click(); return; }
+            }
+          }
+        }
+      }, L('bulk.progress.operationComplete'));
+      await resetToInbox();
+      await browser.pause(600);
+      if (!(await clickByTitle(L('workspace.sourceHint.local')))) throw new Error('vault view mode not found');
+      await expectState((s) => s.rows > 0, 'vault view has no rows after archive & delete');
+      await expectState((s) => !s.text.includes(L('bulk.progress.operationComplete')), 'the finished bubble is still over the vault list');
+      await browser.pause(1500);
+    });
 
     await step('final-inbox', async () => {
       await pressKey('Escape');

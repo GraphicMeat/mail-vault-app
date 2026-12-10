@@ -90,6 +90,7 @@
 - [How to Protect Your Parents From Email Scams](https://mailvaultapp.com/blog/protect-parents-from-email-scams.html): a one-visit setup covering money, account security and MailVault warnings
 - [Email Scams Aimed at Freelancers and Job Seekers](https://mailvaultapp.com/blog/freelancer-email-scams.html): checking unknown clients and recruiters, and what SPF and DKIM do and do not prove
 - [Email Scams in Clubs and Charities](https://mailvaultapp.com/blog/email-scams-clubs-charities.html): the fake chair email, a payment rule for volunteers, and shared mailbox handovers
+- [Email Is Stuck in 1982](https://mailvaultapp.com/blog/email-stuck-in-the-past.html): link and sender warnings for scams, inbox zero with saved views, and emptying a full mailbox by archiving, backing up and deleting from the server; free and Premium parts marked
 - [Searching 50,000 emails in milliseconds](https://mailvaultapp.com/blog/search-50000-emails-in-milliseconds.html): measured search performance, SQLite FTS5, trigram indexing, and local search diagrams
 
 ## Optional
