@@ -272,17 +272,31 @@ fn add_sender_alerts(shared: &Shared, reply: &mut Value, on: bool, params: &Valu
 }
 
 /// `cc` (`[{name, address}]`) and `listId` (the List-Id, or null) from the stored headers, for the
-/// sender details sheet (SenderDetails.jsx).
+/// sender details sheet (SenderDetails.jsx); `code`, a one-time code the mail carries (core's
+/// `find_verification_code`, desktop's code bubble), or null.
 fn add_header_extras(shared: &Shared, reply: &mut Value, params: &Value) {
     let key = (params["accountId"].as_str().unwrap_or(""), params["folder"].as_str().unwrap_or(""), params["uid"].as_i64().unwrap_or(-1));
-    let thread = shared
-        .read(|c| c.query_row("SELECT thread_json FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3", key, |r| r.get::<_, String>(0)).optional())
+    let row = shared
+        .read(|c| {
+            c.query_row("SELECT thread_json, subject FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3", key, |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()
+        })
         .ok()
-        .flatten()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .unwrap_or(Value::Null);
+        .flatten();
+    let (thread, subject) = match row {
+        Some((t, s)) => (serde_json::from_str::<Value>(&t).unwrap_or(Value::Null), s),
+        None => (Value::Null, String::new()),
+    };
     reply["cc"] = thread.get("cc").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([]));
     reply["listId"] = thread.get("listId").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+    let text = match reply.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
+        Some(t) => t.to_string(),
+        None => reply.get("html").and_then(Value::as_str).map(mailvault_core::search_index::text::html_to_text).unwrap_or_default(),
+    };
+    let code = if reply.get("gone") == Some(&Value::Bool(true)) { None } else { mailvault_core::verification_code::find_verification_code(&subject, &text) };
+    reply["code"] = code.map_or(Value::Null, Value::String);
 }
 
 /// Adds the link scan to a body reply (see [`message_body`]).
@@ -1005,6 +1019,39 @@ mod tests {
         let off = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
         assert_eq!(off["senderAlert"], Value::Null, "{off}");
         assert_eq!(off["replyToMismatch"], Value::Null, "{off}");
+    }
+
+    /// A one-time code in the mail (core's `find_verification_code`, desktop's code bubble) comes
+    /// with the body for the viewer's Copy chip; mail with no code has none.
+    #[test]
+    fn body_carries_a_one_time_code() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let now = now_ms();
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(
+            Message::new(1, "From: Shop <no-reply@shop.test>\r\nSubject: Your sign-in code\r\nMessage-ID: <c1@x>\r\nContent-Type: text/plain\r\n\r\nYour verification code is 482913. It expires in 10 minutes.\r\n".to_string())
+                .with_internal_ms(now - 2000),
+        );
+        mb.add(
+            Message::new(2, "From: Ada <ada@example.test>\r\nSubject: Lunch\r\nMessage-ID: <c2@x>\r\nContent-Type: text/plain\r\n\r\nSee you at 12, table 482913.\r\n".to_string())
+                .with_internal_ms(now - 1000),
+        );
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let account = added["account"]["id"].as_str().unwrap().to_string();
+        crate::sync::sync_now_for_test(e.shared(), &account, None);
+        let code = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
+        assert_eq!(code["code"], "482913", "{code}");
+        let plain = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 2 })).unwrap();
+        assert_eq!(plain["code"], Value::Null, "{plain}");
     }
 
     fn setup_six(kb: usize) -> (mock_imap::MockImap, tempfile::TempDir, Engine, String) {

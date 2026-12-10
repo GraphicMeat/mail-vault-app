@@ -59,6 +59,7 @@ import { viewerTheme } from './prefs.js';
 import QuickReplies from './QuickReplies.jsx';
 import SenderAlerts from './SenderAlerts.jsx';
 import SenderDetails from './SenderDetails.jsx';
+import CodeChip from './CodeChip.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
@@ -583,6 +584,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
         </div>
       )}
       <SenderAlerts body={body} row={row} />
+      <CodeChip code={body?.code} />
       {/* OpenPGP (`pgp` from the engine): a body no imported key opens shows the notice instead
           of its ciphertext, as desktop's reader does; a decrypted one says so above the mail. */}
       {locked && (

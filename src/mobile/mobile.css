@@ -1906,3 +1906,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-search__save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 calc(var(--mv-safe-right) + 16px) 4px calc(var(--mv-safe-left) + 16px); }
 .mv-search__save-name { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); color: var(--mail-text); font-size: 1rem; }
 .mv-search__save .mv-search__note { flex-basis: 100%; margin: 0; }
+
+/* One-time code (CodeChip.jsx): the code large enough to read off, Copy beside it. */
+.mv-code { gap: 8px; color: var(--mail-text); }
+.mv-code > svg { flex: none; color: var(--mail-accent, currentColor); }
+.mv-code .mv-code__value { flex: 1; min-width: 0; padding: 6px 0; font-size: 1.125rem; letter-spacing: 0.08em; color: var(--mail-text); }

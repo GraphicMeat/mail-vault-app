@@ -64,6 +64,11 @@ export const FEATURES = Object.freeze({
     desktop: C('SenderAlertIcon.jsx', 'ReplyToAlertIcon.jsx', 'LinkAlertIcon.jsx', 'TrackerAlertIcon.jsx', 'SafetyAlertLegend.jsx'),
     phone: ['src/mobile/SenderAlerts.jsx', 'src/mobile/MessageRow.jsx'],
   },
+  codeBubble: {
+    status: 'on', title: 'One-time code from mail, one tap copy',
+    desktop: C('CodeBubble.jsx'),
+    phone: ['src/mobile/CodeChip.jsx'],
+  },
   quickReplies: {
     status: 'on', title: 'Quick reply chips',
     desktop: C('email/QuickReplyChips.jsx'),
@@ -229,12 +234,6 @@ export const FEATURES = Object.freeze({
     desktop: C('ContactsPicker.jsx'),
     label: 'compose.pickFromContacts',
     why: 'A picker sheet in compose over the people the engine ranks.',
-  },
-  codeBubble: {
-    status: 'todo', title: 'One-time code from mail, one tap copy',
-    desktop: C('CodeBubble.jsx'),
-    label: 'codeBubble.copied',
-    why: 'Sign-in codes are read on the phone more than anywhere.',
   },
   bugReport: {
     status: 'todo', title: 'Report a bug or suggest a feature',
