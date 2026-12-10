@@ -956,12 +956,15 @@ body {
 .mv-duo .mv-add__bar { justify-content: flex-end; }
 .mv-duo:not(.mv-duo-open) .mv-tour__bar > [data-mv-back] { grid-column: 3; grid-row: 1; justify-self: end; }
 .mv-duo:not(.mv-duo-open) .mv-tour__bar > .mv-tour__skip { grid-column: 1; grid-row: 1; justify-self: start; }
-.mv-duo-open [data-mv-back] {
+/* :root outranks the shared rule for icon buttons (settings.css, `.mv-shared-ui button:has(> svg:only-child)`),
+   so the chevron pill is 56pt like the text one. */
+:root.mv-duo-open [data-mv-back] {
   position: fixed;
   z-index: 60;
   top: calc(var(--mv-safe-top) + 120px);
   right: max(8px, calc((var(--mv-safe-right) - 56px) / 2));
   box-sizing: border-box;
+  width: auto;
   min-width: 56px;
   height: 44px;
   margin: 0;
@@ -969,6 +972,23 @@ body {
   border: 1px solid var(--mail-border);
   border-radius: 999px;
   background: var(--mail-surface);
+}
+/* Settings and Help: each row's button (or toggle, or group of them) sits at the right end of its
+   row, as the Back pill does; a select or a text field keeps the row's width. The drawer's Settings
+   row too. */
+.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea))) { justify-self: end; }
+.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex { justify-content: flex-end; }
+.mv-duo [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
+.mv-duo .mv-drawer__footer .mv-folder { justify-content: flex-end; }
+.mv-duo .mv-drawer__footer .mv-folder__name { flex: 0 1 auto; }
+/* Open, compose is a pill low in the right rail, where Mail keeps it, over the docked reader and
+   never over the list. */
+:root.mv-duo-open .mv-app--split > .mv-fab {
+  right: max(8px, calc((var(--mv-safe-right) - 56px) / 2));
+  left: auto;
+  bottom: calc(var(--mv-safe-bottom) + 16px);
+  z-index: 11;
+  border-radius: 999px;
 }
 .mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
 .mv-duo-open .mv-add > * { width: 100%; max-width: 420px; margin-inline: auto; }

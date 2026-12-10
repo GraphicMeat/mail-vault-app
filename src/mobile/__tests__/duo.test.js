@@ -103,7 +103,11 @@ describe('Duo styles', () => {
   });
 
   it("open: the back is a pill in the right rail under the status cluster, as Mail's actions", () => {
-    const pill = rule('.mv-duo-open [data-mv-back]');
+    // :root lifts it over the shared settings rule for icon buttons
+    // (`.mv-shared-ui button:has(> svg:only-child)`, 0-2-2), which held Settings' chevron at 46pt.
+    const pill = rule(':root.mv-duo-open [data-mv-back]');
+    expect(pill).toMatch(/width: auto/);
+    expect(pill).toMatch(/min-width: 56px/);
     expect(pill).toMatch(/position: fixed/);
     expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ \d+px\)/);
     expect(pill).toMatch(/right: max\(8px, calc\(\(var\(--mv-safe-right\) - 56px\) \/ 2\)\)/);
@@ -120,6 +124,29 @@ describe('Duo styles', () => {
     expect(rule('.mv-duo-open .mv-add > *')).toMatch(/margin-inline: auto/);
     expect(rule('.mv-duo-open .mv-tour__body, .mv-duo-open .mv-tour__actions')).toMatch(/margin-inline: 50% 0/);
     expect(rule('.mv-duo-open .mv-import-scan')).toMatch(/left: 50%/);
+  });
+
+  it("Settings and Help: each row's button sits at the right end of its row, on the Duo only", () => {
+    // A stacked settings row (one column on a phone) whose control is a button, a toggle or a group
+    // of them: the control goes to the row's end. A select or a text field keeps the full width.
+    expect(rule('.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea)))')).toMatch(/justify-self: end/);
+    expect(rule('.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex')).toMatch(/justify-content: flex-end/);
+    expect(rule('.mv-duo [data-mv-help] [data-testid] > :last-child')).toMatch(/margin-inline-start: auto/);
+    // The drawer's Settings row.
+    expect(rule('.mv-duo .mv-drawer__footer .mv-folder')).toMatch(/justify-content: flex-end/);
+    // Nothing of it reaches another phone or an iPad.
+    for (const sel of ['.setting-row-control', '.settings-editor-field-control', '[data-mv-help]', '.mv-drawer__footer']) {
+      const lines = css.split('\n').filter((l) => l.includes(sel) && /justify|margin-inline-start: auto/.test(l));
+      for (const l of lines) expect(l).toMatch(/\.mv-duo/);
+    }
+  });
+
+  it("open: compose is a pill low in the right rail, as Mail's, above the docked reader", () => {
+    const fab = rule(':root.mv-duo-open .mv-app--split > .mv-fab');
+    expect(fab).toMatch(/right: max\(8px, calc\(\(var\(--mv-safe-right\) - 56px\) \/ 2\)\)/);
+    expect(fab).toMatch(/bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
+    expect(fab).toMatch(/border-radius: 999px/);
+    expect(fab).toMatch(/z-index: 11/);
   });
 
   it('main.jsx watches for the Duo before the first paint', () => {

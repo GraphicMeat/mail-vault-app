@@ -121,7 +121,6 @@ describe('split layout (open Duo)', () => {
     const viewer = document.querySelector('.mv-viewer');
     expect(viewer.hasAttribute('data-mv-docked')).toBe(true);
     expect(viewer.getAttribute('aria-modal')).toBeNull();
-    expect(document.querySelector('[data-mv-viewer-close]')).toBeNull();
     expect(document.querySelector('[data-mv-reader-empty]')).toBeNull();
     expect(document.querySelector('[data-mv-compose]')).toBeTruthy();
     expect(row(0).hasAttribute('data-mv-active')).toBe(true);
@@ -136,6 +135,26 @@ describe('split layout (open Duo)', () => {
     await waitFor(() => expect(row(1).hasAttribute('data-mv-active')).toBe(true));
     expect(row(0).hasAttribute('data-mv-active')).toBe(false);
     expect(document.querySelectorAll('.mv-viewer')).toHaveLength(1);
+  });
+
+  it('closes the docked message with an X at the end of its bar, back to the empty pane', async () => {
+    await openApp();
+    // Nothing open: no close anywhere.
+    expect(document.querySelector('[data-mv-viewer-close]')).toBeNull();
+    await act(async () => { fireEvent.click(row(0)); });
+    await waitFor(() => expect(document.querySelector('.mv-viewer')).toBeTruthy());
+    const bar = document.querySelector('.mv-viewer__bar');
+    const close = bar.querySelector('[data-mv-viewer-close]');
+    expect(close).toBeTruthy();
+    expect(bar.lastElementChild).toBe(close);
+    expect(close.getAttribute('aria-label')).toBe('Close');
+    // An X, not the full-screen layer's Back chevron.
+    expect(close.classList).not.toContain('mv-back');
+    expect(close.hasAttribute('data-mv-back')).toBe(false);
+    await act(async () => { fireEvent.click(close); });
+    await waitFor(() => expect(document.querySelector('.mv-viewer')).toBeNull());
+    expect(document.querySelector('[data-mv-reader-empty]')).toBeTruthy();
+    expect(row(0).hasAttribute('data-mv-active')).toBe(false);
   });
 });
 

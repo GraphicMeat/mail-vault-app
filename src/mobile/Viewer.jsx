@@ -48,7 +48,7 @@ import AttachmentChip from './AttachmentChip.jsx';
 import { useBackLayer } from './backStack.js';
 import { useStepSwipe } from './gestures/useStepSwipe.js';
 import { useStepSlide } from './gestures/useStepSlide.js';
-import { BackButton, EnvelopeIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon } from './icons.jsx';
+import { BackButton, CloseIcon, EnvelopeIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon } from './icons.jsx';
 import { junkFolder, splitReader } from './quickActions.js';
 import { readerRoom, useWidth, widenBar } from './layout.js';
 import { openPaywall } from './premium.js';
@@ -523,10 +523,16 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
     >
       <div ref={top} className="mv-viewer__top">
         <header className="mv-viewer__bar">
-          {/* Docked beside the list (layout.js), the reader has no Back and its actions sit on this bar, as Mail's. */}
+          {/* Docked beside the list (layout.js), the reader has no Back (an X closes it) and its actions sit on this bar, as Mail's. */}
           {docked ? toolbar : <BackButton className="mv-viewer__back" data-mv-viewer-close onClick={onClose} />}
           {trackerCount > 0 && <TrackerShield count={trackerCount} stripped={Boolean(body.trackersStripped)} onOpen={() => setTrackerList(true)} />}
           <KeepButton accountId={accountId} folder={folder} row={row} />
+          {/* Docked, the open message closes with an X at the bar's end, back to the empty pane. */}
+          {docked && (
+            <Button variant="ghost" size="touch" icon className="mv-viewer__close" data-mv-viewer-close aria-label={t('common.close')} onClick={onClose}>
+              <CloseIcon size={22} />
+            </Button>
+          )}
         </header>
         <Header row={row} />
         <TagChips accountId={accountId} folder={folder} uid={row.uid} removable className="mv-viewer__tags" />

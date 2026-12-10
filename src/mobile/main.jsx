@@ -11,7 +11,7 @@ import { startMobileLocale } from './i18n.js';
 import { daemonCall } from './transport.js';
 import { applyLook, watchSystemTheme } from './prefs.js';
 import { useMobileStore } from './store.js';
-import { watchSwitchHaptics } from './haptics.js';
+import { watchTapHaptics } from './haptics.js';
 import { watchDuo } from './duo.js';
 
 // The shared tokens need an explicit theme before the first paint (the defaults: the system's
@@ -20,8 +20,8 @@ applyLook(useMobileStore.getState().prefs);
 watchSystemTheme(() => useMobileStore.getState().prefs);
 // The iPhone Duo's own layout (duo.js), before the first paint and through every fold.
 watchDuo(window, document.documentElement);
-// Every settings switch ticks (the desktop's own control, untouched).
-watchSwitchHaptics();
+// Every tap on a control ticks once (haptics.js), the desktop's own controls included.
+watchTapHaptics();
 
 // The language is picked before the first paint, so no string changes under the user at launch.
 startMobileLocale(() => daemonCall('mobile.settings.get')).finally(() => {

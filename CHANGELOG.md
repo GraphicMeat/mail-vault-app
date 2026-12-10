@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, every tap on a button, link, tab, switch or menu item gives a light haptic tick, once per tap; controls with their own feedback (Undo, a send) keep theirs instead.
+- Changed: on the iPhone Duo, the buttons in Settings and Help sit at the right end of their rows. Open, compose sits low in the right edge under the clock cluster, where Mail keeps it, and the Back pill is the same size on every screen.
+- Fixed: on the open iPhone Duo (or an iPad), an email opened beside the list could not be closed. An X at the end of its top bar now closes it, back to the empty reading pane.
 - Changed: Set up the mobile app now copies the computer 1:1 every time you scan it, not only the first time. Account groups come along (their order, members, colour, emoji and folded state), every saved view comes in the computer's order (a view naming an account the phone can't add keeps the others), the Custom palette brings its colours, and an account already on the phone takes the computer's name, visibility and settings too.
 - Changed: on the iPhone Duo, the back button sits on the right side of every screen and keeps clear of the rounded corners; other iPhones and iPads keep it top left. Open, it is a pill in the right edge under the clock, where Mail keeps its buttons, and the first-run tour, Add account and Import from computer sit centered in the right half of the screen, the camera frame too.
 - Fixed: on the phone, Import from computer's camera on an open iPhone Duo (or any wide or resized screen) showed the picture turned sideways and only in the left half of the screen. The camera now fills the screen and turns with the phone.
