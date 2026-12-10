@@ -52,6 +52,8 @@ describe('Regular settings', () => {
     for (const label of ['Theme', 'Color palette', 'Text size', 'Language']) expect(content.getAllByText(label).length).toBeGreaterThan(0);
     expect(content.queryByText(t('settings.appearance.emailViewerTheme'))).toBeNull();
     const more = content.getByRole('button', { name: /more in Advanced settings/ });
+    // The sections it names read as a list, not run together.
+    expect(more.textContent).toMatch(/Sidebar, Message list/);
     fireEvent.click(more);
     expect(useSettingsStore.getState().settingsAdvanced).toBe(true);
     const views = nav().getByRole('button', { name: /Views/ });

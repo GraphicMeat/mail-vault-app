@@ -51,7 +51,7 @@ export function MoreInAdvanced({ pageId, onEnable, phone = false }) {
   if (!count) return null;
   const names = phone ? [] : advancedSections(pageId).map(({ sectionKey }) => t(sectionKey));
   const text = names.length
-    ? t('settings.mode.moreInAdvancedIn', { count, sections: new Intl.ListFormat(locale, { type: 'unit', style: 'narrow' }).format(names) })
+    ? t('settings.mode.moreInAdvancedIn', { count, sections: new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(names) })
     : t('settings.mode.moreInAdvanced', { count });
   return (
     <button type="button" className="settings-more-advanced" onClick={onEnable}>

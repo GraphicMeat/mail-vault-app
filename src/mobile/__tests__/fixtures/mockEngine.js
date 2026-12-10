@@ -57,7 +57,7 @@ export function installMockEngine(SHOT = { theme: 'light', palette: 'indigo' }) 
   ];
   let prefs = { theme: SHOT.theme, palette: SHOT.palette, templates: [{ name: 'Thanks', body: 'Thank you, I will get back to you tomorrow.' }, { name: 'Out of office', body: 'I am away until Monday.' }], aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', aiEndpointModel: 'local-model',
     // Today's full settings (Advanced), as an existing install keeps them; Regular's tests set it off.
-    settingsAdvanced: true };
+    settingsAdvanced: SHOT.settingsAdvanced ?? true };
   let settings = { notifications: 'on', notificationPreview: true, backgroundDownload: true };
   const acctSettings = {};
   // The long account has an alias too, so compose shows its From picker at its widest.
