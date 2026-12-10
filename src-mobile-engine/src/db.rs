@@ -885,6 +885,8 @@ impl Engine {
         crate::bin::start(&engine.shared);
         // The auto-tag rules' worker (`auto_tags.rs`).
         crate::auto_tags::start(&engine.shared);
+        // Snooze's wake worker (`snooze.rs`).
+        crate::snooze::start(&engine.shared);
         Ok(engine)
     }
 

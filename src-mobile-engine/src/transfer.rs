@@ -587,6 +587,7 @@ pub(crate) fn phone_reader_actions(desktop: &[String]) -> Vec<&'static str> {
             "move" => "move",
             "delete" | "deleteServer" | "deleteEverywhere" => "delete",
             "spam" => "spam",
+            "snooze" => "snooze",
             "reply" => "reply",
             "replyAll" => "replyAll",
             "forward" => "forward",

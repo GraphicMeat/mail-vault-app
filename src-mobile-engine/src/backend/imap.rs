@@ -621,6 +621,10 @@ impl Backend for ImapBackend {
         })
     }
 
+    fn ensure_snoozed(&mut self) -> Result<String, Fail> {
+        self.step(async |session| Ok(imap::ensure_snoozed_mailbox(session).await?))
+    }
+
     fn create_folder(&mut self, path: &str) -> Result<(), Fail> {
         self.step(async |session| Ok(imap::create_mailbox(session, path).await?))
     }

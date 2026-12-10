@@ -86,7 +86,7 @@ describe('quickActions.js', () => {
 
   it('puts every other action under More and leaves out what the message cannot take', () => {
     expect(qa.splitReader(['reply', 'spam'], (a) => a !== 'spam')).toEqual({
-      bar: ['reply'], more: ['toggleRead', 'flag', 'move', 'delete', 'replyAll', 'forward'],
+      bar: ['reply'], more: ['toggleRead', 'flag', 'move', 'delete', 'snooze', 'replyAll', 'forward'],
     });
   });
 });

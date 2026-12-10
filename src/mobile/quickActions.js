@@ -6,7 +6,7 @@
 import { QUICK_ACTION_PRESETS } from '../utils/quickActionPresets.js';
 
 /** What the phone can do on an open message, in the order More lists them. */
-export const READER_ACTIONS = Object.freeze(['toggleRead', 'flag', 'move', 'delete', 'spam', 'reply', 'replyAll', 'forward']);
+export const READER_ACTIONS = Object.freeze(['toggleRead', 'flag', 'move', 'delete', 'spam', 'snooze', 'reply', 'replyAll', 'forward']);
 /** The bar's buttons besides More: five 68pt buttons fit a 375pt screen. */
 export const BAR_LIMIT = 4;
 /** The bar as it was before the setting (prefs.js and settings.rs default). */
@@ -18,6 +18,7 @@ const DESKTOP_TO_PHONE = {
   move: 'move',
   delete: 'delete', deleteServer: 'delete', deleteEverywhere: 'delete',
   spam: 'spam',
+  snooze: 'snooze',
   reply: 'reply', replyAll: 'replyAll', forward: 'forward',
 };
 

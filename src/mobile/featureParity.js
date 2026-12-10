@@ -213,8 +213,9 @@ export const FEATURES = Object.freeze({
     why: 'Cheap trust signal on rows and in the viewer.',
   },
   snooze: {
-    status: 'todo', title: 'Snooze',
+    status: 'on', title: 'Snooze',
     desktop: C('SnoozePicker.jsx'),
+    phone: ['src/mobile/SnoozeSheet.jsx', 'src/mobile/Viewer.jsx'],
     label: 'snooze.title',
     why: 'Common phone gesture. Needs the engine to bring mail back (desktop uses its scheduler).',
   },

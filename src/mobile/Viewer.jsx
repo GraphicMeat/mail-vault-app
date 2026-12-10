@@ -48,7 +48,7 @@ import AttachmentChip from './AttachmentChip.jsx';
 import { useBackLayer } from './backStack.js';
 import { useStepSwipe } from './gestures/useStepSwipe.js';
 import { useStepSlide } from './gestures/useStepSlide.js';
-import { BackButton, CloseIcon, EnvelopeIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon } from './icons.jsx';
+import { BackButton, CloseIcon, EnvelopeIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon, SnoozeIcon } from './icons.jsx';
 import { junkFolder, splitReader } from './quickActions.js';
 import { readerRoom, useWidth, widenBar } from './layout.js';
 import { openPaywall } from './premium.js';
@@ -60,6 +60,7 @@ import QuickReplies from './QuickReplies.jsx';
 import SenderAlerts from './SenderAlerts.jsx';
 import SenderDetails from './SenderDetails.jsx';
 import BimiLogo from './BimiLogo.jsx';
+import SnoozeSheet, { snoozable } from './SnoozeSheet.jsx';
 import CodeChip from './CodeChip.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
@@ -182,6 +183,7 @@ function actionLabelKey(action, seen, flagged) {
     case 'move': return 'mobile.actions.move';
     case 'delete': return 'common.delete';
     case 'spam': return 'quickActions.action.spam';
+    case 'snooze': return 'snooze.action';
     case 'reply': return 'emailActionBar.reply';
     case 'replyAll': return 'emailActionBar.replyAll';
     default: return 'emailActionBar.forward';
@@ -195,6 +197,7 @@ function ActionIcon({ action, seen, flagged }) {
     case 'move': return <MoveIcon />;
     case 'delete': return <TrashIcon />;
     case 'spam': return <SpamIcon />;
+    case 'snooze': return <SnoozeIcon />;
     case 'reply': return <ReplyIcon />;
     case 'replyAll': return <ReplyAllIcon />;
     default: return <ForwardIcon />;
@@ -370,6 +373,11 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   const [picking, setPicking] = useState(initialPicking);
   const closePicker = useCallback(() => setPicking(false), []);
   useBackLayer(picking, closePicker);
+  // Snooze (SnoozeSheet.jsx): IMAP accounts only; a snoozed message leaves the folder, so the viewer closes.
+  const [snoozing, setSnoozing] = useState(false);
+  const closeSnooze = useCallback(() => setSnoozing(false), []);
+  useBackLayer(snoozing, closeSnooze);
+  const canSnooze = useMobileStore((s) => snoozable(s.accounts.find((a) => a.id === accountId)));
   const [trackerList, setTrackerList] = useState(false);
   const closeTrackers = useCallback(() => setTrackerList(false), []);
   useBackLayer(trackerList, closeTrackers);
@@ -385,7 +393,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   // of its width below the list.
   const width = useWidth();
   const { bar, more: moreActions } = widenBar(
-    ...Object.values(splitReader(prefs.quickActionsReader, (a) => a !== 'spam' || Boolean(junk && junk.path !== folder))),
+    ...Object.values(splitReader(prefs.quickActionsReader, (a) => (a !== 'spam' || Boolean(junk && junk.path !== folder)) && (a !== 'snooze' || canSnooze))),
     readerRoom(docked && !below ? (width * 2) / 3 : width),
   );
   const startCompose = (mode, starter) => {
@@ -433,6 +441,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
     else if (action === 'move') setPicking(true);
     else if (action === 'delete') onDelete();
     else if (action === 'spam' && junk) onMove(junk.path);
+    else if (action === 'snooze') setSnoozing(true);
   };
   const theme = useAppTheme();
   const [state, setState] = useState({ phase: 'loading' }); // loading | ready | gone | failed
@@ -626,6 +635,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
         <QuickReplies accountId={accountId} folder={folder} uid={row.uid} onReply={(text) => startCompose('reply', text)} />
       )}
       {!docked && toolbar}
+      {snoozing && <SnoozeSheet accountId={accountId} folder={folder} row={row} onClose={closeSnooze} onDone={() => { setSnoozing(false); onClose(); }} />}
       {picking && <MovePicker accountId={accountId} folders={folders} current={folder} onPick={pick} onClose={closePicker} />}
       {trackerList && <TrackerSheet count={trackerCount} list={body?.trackerList || []} onClose={closeTrackers} />}
       {more && <MoreSheet actions={moreActions} seen={seen} flagged={flagged} onPick={run} onClose={closeMore} onSummarize={aiEnabled && hasContent ? summarize : null}

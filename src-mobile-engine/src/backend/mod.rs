@@ -398,6 +398,10 @@ pub(crate) trait Backend: Send {
     fn found_header(&mut self, _folder: &str, _handle: &str) -> Result<Option<Header>, Fail> {
         Err(Fail::unsupported("a found message's headers"))
     }
+    /// The account's Snoozed folder, made when missing (core `ensure_snoozed_mailbox`): its path.
+    fn ensure_snoozed(&mut self) -> Result<String, Fail> {
+        Err(Fail::unsupported("Snooze"))
+    }
     /// Creates the folder `path` (a full path, the account's delimiter between levels).
     fn create_folder(&mut self, _path: &str) -> Result<(), Fail> {
         Err(Fail::unsupported("creating a folder"))

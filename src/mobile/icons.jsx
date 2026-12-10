@@ -4,6 +4,7 @@
 // otherwise. `BackButton` is the back control every full-screen layer starts with.
 import React from 'react';
 import {
+  AlarmClock,
   Bell, BookTemplate, BookmarkCheck, BookmarkPlus, Check, ChevronDown, ChevronLeft, Clock, Eye, EyeOff,
   FileText, FolderInput, Forward, Inbox, Mail, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
   Plus, RefreshCw, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Trash2, Users, X,
@@ -43,6 +44,7 @@ export function ShieldIcon({ state = 'blocked', size = 22 }) {
 
 export const MoveIcon = glyph(FolderInput);
 export const ContactsIcon = glyph(Users);
+export const SnoozeIcon = glyph(AlarmClock);
 export const TrashIcon = glyph(Trash2);
 export const ReplyIcon = glyph(Reply);
 export const ReplyAllIcon = glyph(ReplyAll);
