@@ -19,7 +19,7 @@ useViewStore.getState = () => useViewStoreMock.getState();
 useViewStore.setState = (...args) => useViewStoreMock.setState(...args);
 vi.mock('../../stores/viewStore', async () => {
   const actual = await vi.importActual('../../stores/viewStore');
-  return { useViewStore, viewLabel: actual.viewLabel };
+  return { useViewStore, viewLabel: actual.viewLabel, viewFolderLabel: actual.viewFolderLabel };
 });
 let useSettingsStoreMock;
 vi.mock('../../stores/settingsStore', () => ({
@@ -375,28 +375,56 @@ describe('folding the folders under the open view', () => {
     });
   });
 
-  it('shows only the Inbox and a chevron by default, and every folder once unfolded', () => {
+  it('folded by default: no folders, the view itself marked, and every folder once unfolded', () => {
+    useViewStoreMock.setState({ activeFolderKey: 'inbox' });
     render(<SidebarViews />);
-    expect(screen.getByTestId('view-folder-inbox')).toBeTruthy();
-    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
-    expect(screen.queryByTestId('view-folder-box:Projects')).toBeNull();
+    expect(screen.queryByTestId('view-folders-v1')).toBeNull();
+    expect(screen.queryByTestId('view-folder-inbox')).toBeNull();
+    expect(screen.getByTestId('view-row-v1').getAttribute('aria-current')).toBe('true');
     const chevron = screen.getByTestId('view-folders-fold-v1');
     expect(chevron.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(chevron);
     expect(useSettingsStoreMock.getState().viewFoldersOpen.v1).toBe(true);
+    expect(screen.getByTestId('view-folder-inbox').getAttribute('aria-current')).toBe('true');
     expect(screen.getByTestId('view-folder-sent')).toBeTruthy();
     expect(screen.getByTestId('view-folder-box:Projects')).toBeTruthy();
+    expect(screen.getByTestId('view-row-v1').getAttribute('aria-current')).toBeNull();
     expect(screen.getByTestId('view-folders-fold-v1').getAttribute('aria-expanded')).toBe('true');
     // The chevron folds; it does not open or close the view.
     expect(useViewStoreMock.getState().closeView).not.toHaveBeenCalled();
     expect(useViewStoreMock.getState().openView).not.toHaveBeenCalled();
   });
 
-  it('never folds away the folder on screen', () => {
+  it('folded: the row marked from the Inbox goes to the whole view, and closes it from there', () => {
+    useViewStoreMock.setState({ activeFolderKey: 'inbox' });
+    const { rerender } = render(<SidebarViews />);
+    fireEvent.click(screen.getByTestId('view-row-v1'));
+    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith(MINE, { folder: null });
+    expect(useViewStoreMock.getState().closeView).not.toHaveBeenCalled();
+    useViewStoreMock.setState({ activeFolderKey: null });
+    rerender(<SidebarViews />);
+    fireEvent.click(screen.getByTestId('view-row-v1'));
+    expect(useViewStoreMock.getState().closeView).toHaveBeenCalledOnce();
+  });
+
+  it('marks the view while its folders are still being asked for', () => {
+    useViewStoreMock.setState({ activeFolderKey: 'inbox', viewFolders: [] });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-row-v1').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('folded on another folder: still no folder rows, the view marked', () => {
     useViewStoreMock.setState({ activeFolderKey: 'box:Projects' });
     render(<SidebarViews />);
-    expect(screen.getByTestId('view-folder-box:Projects')).toBeTruthy();
-    expect(screen.queryByTestId('view-folder-sent')).toBeNull();
+    expect(screen.queryByTestId('view-folder-box:Projects')).toBeNull();
+    expect(screen.getByTestId('view-row-v1').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('a view finding Inbox mail only still folds it away behind a chevron', () => {
+    useViewStoreMock.setState({ viewFolders: FOLDERS.slice(0, 1), activeFolderKey: 'inbox' });
+    render(<SidebarViews />);
+    expect(screen.queryByTestId('view-folder-inbox')).toBeNull();
+    expect(screen.getByTestId('view-folders-fold-v1')).toBeTruthy();
   });
 
   it('Inbox only: no chevron, nothing else, whatever was unfolded', () => {

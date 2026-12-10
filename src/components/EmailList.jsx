@@ -11,7 +11,7 @@ import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
 import { EmailListSkeleton } from './EmailListSkeleton';
-import { useViewStore, viewLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
+import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
 import { useSettingsStore, getAccountInitial, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
@@ -221,6 +221,7 @@ function EmailListComponent({ stacked = false }) {
   // the point, and with no views there is nothing for it to hide.
   const viewCount = useViewStore(s => s.views.length);
   const activeViewId = useViewStore(s => s.activeViewId);
+  const activeViewFolder = useViewStore(s => (s.activeFolderKey && s.viewFolders?.find(folder => folder.key === s.activeFolderKey)) || null);
   const hideToggleOffered = !activeViewId && viewCount > 0;
   const hideViewMail = useSettingsStore(s => s.hideViewMail);
   const searchResults = useSearchStore(s => s.searchResults);
@@ -672,8 +673,7 @@ function EmailListComponent({ stacked = false }) {
 
   const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
 
-
-  const mailboxTitle = activeView ? viewLabel(activeView, t)
+  const mailboxTitle = activeView ? (activeViewFolder ? `${viewLabel(activeView, t)} - ${viewFolderLabel(activeViewFolder, t)}` : viewLabel(activeView, t))
     : searchActive ? t('list.searchResults')
     : activeMailbox === 'UNIFIED' ? (unifiedGroup || t('sidebar.allInboxes'))
       : activeMailbox === 'INBOX' ? t('sidebar.inbox')

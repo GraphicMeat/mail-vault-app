@@ -14,7 +14,7 @@ import { appendTerms, parseGroups, serializeGroups } from '../utils/queryGroups'
 import { runAttachmentExport, startExportJob, viewExportKey } from '../services/attachmentExport';
 
 // What a view is called (a starter by its builtin id): shared with the phone.
-export { viewLabel } from '../utils/viewLabel.js';
+export { viewLabel, viewFolderLabel } from '../utils/viewLabel.js';
 
 /// The part of a view's saved definition its layout comes from. A layout
 /// change made against a different one is stale: an edit in Settings must not

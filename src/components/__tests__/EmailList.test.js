@@ -2158,6 +2158,32 @@ describe('a saved view drives the grouping', () => {
     useFieldStore.setState({ fields: {}, byRow: {} });
   });
 
+  // A view narrowed to one of its folders says which: folded away in the
+  // sidebar, the title is the only place that shows it.
+  it('titles a view narrowed to a folder "view - folder", and the whole view by its name', async () => {
+    const { useViewStore } = await import('../../stores/viewStore');
+    useViewStore.setState({
+      viewFolders: [
+        { key: 'inbox', role: 'inbox', name: 'INBOX', count: 2, targets: {} },
+        { key: 'sent', role: 'sent', name: 'Sent Items', count: 1, targets: {} },
+        { key: 'box:Projects', name: 'Projects', count: 1, targets: {} },
+      ],
+      activeFolderKey: 'inbox',
+    });
+    try {
+      await mount({ def: {} });
+      expect(screen.getByTestId('mailbox-title').textContent).toBe('Saved - Inbox');
+      act(() => useViewStore.setState({ activeFolderKey: 'sent' }));
+      expect(screen.getByTestId('mailbox-title').textContent).toBe('Saved - Sent');
+      act(() => useViewStore.setState({ activeFolderKey: 'box:Projects' }));
+      expect(screen.getByTestId('mailbox-title').textContent).toBe('Saved - Projects');
+      act(() => useViewStore.setState({ activeFolderKey: null }));
+      expect(screen.getByTestId('mailbox-title').textContent).toBe('Saved');
+    } finally {
+      useViewStore.setState({ viewFolders: [], activeFolderKey: null });
+    }
+  });
+
   // The open thread is re-read only from a folder's own threads. Inside a
   // saved view (its rows not yet shown, or shown as search results) the
   // folder's threads say nothing about it, and re-reading from them could add

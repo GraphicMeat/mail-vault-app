@@ -1,7 +1,7 @@
 import React from 'react';
 import { Plus, Pencil, ChevronRight, ChevronDown, StickyNote, Users } from 'lucide-react';
 import { FolderIcon } from './FolderTree';
-import { useViewStore, viewLabel } from '../stores/viewStore';
+import { useViewStore, viewLabel, viewFolderLabel } from '../stores/viewStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useT } from '../i18n/index.js';
 import { ViewIcon } from './ViewIcon';
@@ -36,18 +36,13 @@ function ViewCount({ mode = 'unread', total, unread, testId }) {
 /// the folder's path.
 /// The icon is the sidebar tree's: same glyph, same colour look, and the colour
 /// picked for the folder when the view finds it in one account only.
-const FOLDER_ROLES = {
-  inbox: { label: 'sidebar.inbox', specialUse: '\\Inbox' },
-  sent: { label: 'list.sent', specialUse: '\\Sent' },
-  drafts: { label: 'sidebar.drafts', specialUse: '\\Drafts' },
-  archive: { label: 'common.archive', specialUse: '\\Archive' },
-  junk: { label: 'mobile.folder.junk', specialUse: '\\Junk' },
-  trash: { label: 'settings.storage.trash', specialUse: '\\Trash' },
+const FOLDER_SPECIAL_USE = {
+  inbox: '\\Inbox', sent: '\\Sent', drafts: '\\Drafts', archive: '\\Archive', junk: '\\Junk', trash: '\\Trash',
 };
 const folderNode = (folder) => {
   const [only, ...more] = Object.entries(folder.targets || {});
   const [accountId, path] = only && !more.length ? only : [undefined, folder.name];
-  return { accountId, node: { path, specialUse: FOLDER_ROLES[folder.role]?.specialUse ?? null } };
+  return { accountId, node: { path, specialUse: FOLDER_SPECIAL_USE[folder.role] ?? null } };
 };
 
 /// `hidden`: the rows Customize Sidebar put away (`{ views, notes, contacts }`, settingsStore
@@ -81,17 +76,21 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   /// The open view's folders, right below its row. Only the wide sidebar
   /// shows them, and never a folder the view finds nothing in.
   const found = (viewFolders || []).filter(folder => folder.count > 0);
-  const foldable = folderMode === 'fold' && found.some(folder => folder.role !== 'inbox');
+  const foldable = folderMode === 'fold' && found.length > 0;
   const unfolded = view => folderMode === 'all' || (folderMode === 'fold' && !!foldersOpen?.[view.id]);
+  // Folded, no folder shows: the view's row is the selection, and the list
+  // title names the folder on screen. Not waiting on the folders, or nothing
+  // would be marked while they are asked for.
+  const isFolded = view => folderMode === 'fold' && !unfolded(view);
   const folderList = (view) => {
-    // Folded, the Inbox stays, and so does the folder on screen.
+    if (isFolded(view)) return null;
+    // Inbox only: the Inbox, and the folder on screen.
     const shown = unfolded(view) ? found : found.filter(folder => folder.role === 'inbox' || folder.key === activeFolderKey);
     if (!shown.length) return null;
     return <div className="sidebar-view-folders" role="group" aria-label={viewLabel(view, t)} data-testid={`view-folders-${view.id}`}>
       {shown.map(folder => {
-        const role = FOLDER_ROLES[folder.role];
         const { node, accountId } = folderNode(folder);
-        const name = role ? t(role.label) : folder.name;
+        const name = viewFolderLabel(folder, t);
         const active = activeFolderKey === folder.key;
         return <button key={folder.key} type="button" data-testid={`view-folder-${folder.key}`}
           className={`sidebar-view-row sidebar-view-folder-row${active ? ' is-active' : ''}`}
@@ -110,15 +109,16 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
     const count = counts?.[view.id];
     const open = activeViewId === view.id && !mailHidden;
     // A folder of the view is the selection then, not the view itself; the
-    // rail shows no folders, so there the view stays marked.
-    const active = open && (collapsed || !activeFolderKey);
+    // rail and a folded view show no folders, so there the view stays marked.
+    const whole = open && (collapsed || !activeFolderKey);
+    const active = whole || (open && isFolded(view));
     const button = <button key={view.id} type="button" data-testid={`view-row-${view.id}`}
       className={`sidebar-view-row${active ? ' is-active' : ''}`}
       aria-current={active ? 'true' : undefined}
       title={label}
       // Closed, the title opens the view at its Inbox; from a folder it goes
       // back to the whole view; from the whole view it closes it.
-      onClick={() => { onOpenMail?.(); return active ? closeView() : open ? openView(view, { folder: null }) : openView(view, { inbox: true }); }}>
+      onClick={() => { onOpenMail?.(); return whole ? closeView() : open ? openView(view, { folder: null }) : openView(view, { inbox: true }); }}>
       <ViewIcon icon={view.icon} size={collapsed ? 18 : 14} />
       {!collapsed && <>
         <span className="sidebar-view-name">{label}</span>

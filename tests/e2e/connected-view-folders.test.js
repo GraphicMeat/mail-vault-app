@@ -5,13 +5,14 @@
  * Sent, one in yoda's INBOX. One view finds all three; a second finds the same
  * minus anything in Sent.
  *
- *   - Clicking a view opens it at its Inbox (both accounts' inbox mail) with
- *     the Inbox marked and the other folders folded behind a chevron beside
- *     the view's row. The chevron unfolds them; Sent narrows the list to the
- *     Sent message, and stays listed when folded again while it is open.
- *   - The view's own row then brings the whole view back, and a second click
- *     closes it.
- *   - The second view finds no Sent mail: Inbox alone, and no chevron.
+ *   - Clicking a view opens it at its Inbox (both accounts' inbox mail),
+ *     folded: no folder listed, the view's row marked, a chevron beside it,
+ *     and the list titled "<view> - Inbox". The chevron unfolds every folder,
+ *     the Inbox marked; Sent narrows the list to the Sent message and the
+ *     title to "<view> - Sent", and folding again lists none, the view marked.
+ *   - Unfolded, the view's own row brings the whole view back, and a second
+ *     click closes it.
+ *   - The second view finds no Sent mail: folded too, its Inbox behind the chevron.
  *   - The badge shows the view's unread by default, its total or both
  *     (unread/total) as set; "Inbox only" drops the chevron, "All folders"
  *     lists every folder with none.
@@ -36,6 +37,9 @@ describe('Folders under an open view', function () {
   const setSettings = (values) => browser.execute((v) => window.__SETTINGS_STORE__.setState(v), values);
   const chevron = (viewId) => browser.execute((id) =>
     document.querySelector(`[data-testid="view-folders-fold-${id}"]`)?.getAttribute('aria-expanded') ?? null, viewId);
+  const title = () => browser.execute(() => document.querySelector('[data-testid="mailbox-title"]')?.textContent ?? null);
+  const waitTitle = (want, why) => browser.waitUntil(async () => (await title()) === want, { timeout: 10_000, interval: 200 })
+    .catch(async () => { throw new Error(`${why}: ${JSON.stringify(await title())}`); });
   const rowCurrent = (viewId) => browser.execute((id) =>
     document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') ?? null, viewId);
   const waitFolders = async (viewId, keys, why) => {
@@ -189,31 +193,39 @@ describe('Folders under an open view', function () {
     expect(await folderRows(RECEIVED_ID)).toBe(null);
   });
 
-  it('opens a view at its Inbox, the other folders folded behind a chevron', async function () {
+  it('opens a view at its Inbox, folded: the view marked and titled "<view> - Inbox"', async function () {
     expect(await click(`view-row-${ALL_ID}`)).toBe(true);
     await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the view did not open at its Inbox');
-    const folders = await waitFolders(ALL_ID, ['inbox'], 'the open view did not list its Inbox alone');
-    expect(folders[0].current).toBe(true);
-    expect(folders[0].text).toMatch(/^Inbox/);
-    expect(await chevron(ALL_ID)).toBe('false');
-    // The Inbox is the selection, not the view.
-    expect(await rowCurrent(ALL_ID)).toBe(null);
+    await browser.waitUntil(async () => (await chevron(ALL_ID)) === 'false', { timeout: 30_000, interval: 300, timeoutMsg: 'no folded chevron beside the open view' });
+    expect(await folderRows(ALL_ID)).toBe(null);
+    // Folded, the view is the selection; the title names the folder.
+    expect(await rowCurrent(ALL_ID)).toBe('true');
+    await waitTitle('E2E folders all - Inbox', 'the title did not name the Inbox');
   });
 
-  it('unfolds every folder with the chevron, and keeps the open one listed when folded again', async function () {
+  it('unfolds every folder with the chevron, and lists none when folded again', async function () {
     expect(await click(`view-folders-fold-${ALL_ID}`)).toBe(true);
-    await waitFolders(ALL_ID, ['inbox', 'sent'], 'the chevron did not unfold Sent');
+    const folders = await waitFolders(ALL_ID, ['inbox', 'sent'], 'the chevron did not unfold every folder');
+    expect(folders.find((f) => f.key === 'inbox').current).toBe(true);
     expect(await chevron(ALL_ID)).toBe('true');
+    expect(await rowCurrent(ALL_ID)).toBe(null);
     // Unfolding is not opening: the list still shows the Inbox.
     await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the chevron changed what the view shows');
 
     expect(await click('view-folder-sent')).toBe(true);
     await waitShown([picked.lukeSent], [picked.lukeInbox, picked.yodaInbox], 'Sent did not narrow the view to the sent message');
     expect((await folderRows(ALL_ID)).find((f) => f.key === 'sent').current).toBe(true);
+    await waitTitle('E2E folders all - Sent', 'the title did not name Sent');
 
     expect(await click(`view-folders-fold-${ALL_ID}`)).toBe(true);
     await browser.waitUntil(async () => (await chevron(ALL_ID)) === 'false', { timeout: 10_000, interval: 200, timeoutMsg: 'the chevron did not fold' });
-    await waitFolders(ALL_ID, ['inbox', 'sent'], 'folding hid the folder on screen');
+    expect(await folderRows(ALL_ID)).toBe(null);
+    expect(await rowCurrent(ALL_ID)).toBe('true');
+    await waitTitle('E2E folders all - Sent', 'folding changed the title');
+
+    // Unfolded again for the next case: the row goes back to the whole view from a folder.
+    expect(await click(`view-folders-fold-${ALL_ID}`)).toBe(true);
+    await waitFolders(ALL_ID, ['inbox', 'sent'], 'the chevron did not unfold again');
   });
 
   it('the view row opens the whole view from a folder, and closes it from there', async function () {
@@ -221,18 +233,20 @@ describe('Folders under an open view', function () {
     await waitShown(Object.values(picked), [], 'the view row did not bring the whole view back');
     expect((await folderRows(ALL_ID)).some((f) => f.current)).toBe(false);
     expect(await rowCurrent(ALL_ID)).toBe('true');
+    await waitTitle('E2E folders all', 'the whole view is not titled by its name alone');
 
     expect(await click(`view-row-${ALL_ID}`)).toBe(true);
     await browser.waitUntil(async () => (await folderRows(ALL_ID)) === null && (await rowCurrent(ALL_ID)) === null,
       { timeout: 10_000, interval: 200, timeoutMsg: 'a second click did not close the view' });
   });
 
-  it('shows Inbox alone and no chevron under a view that finds no sent mail', async function () {
+  it('folds a view that finds Inbox mail only behind its chevron too', async function () {
     expect(await click(`view-row-${RECEIVED_ID}`)).toBe(true);
     await waitShown([picked.lukeInbox, picked.yodaInbox], [picked.lukeSent], 'the received view never listed its two messages');
-    const folders = await waitFolders(RECEIVED_ID, ['inbox'], 'the received view never listed Inbox');
-    expect(folders[0].current).toBe(true);
-    expect(await chevron(RECEIVED_ID)).toBe(null);
+    await browser.waitUntil(async () => (await chevron(RECEIVED_ID)) === 'false', { timeout: 30_000, interval: 300, timeoutMsg: 'the received view has no folded chevron' });
+    expect(await folderRows(RECEIVED_ID)).toBe(null);
+    expect(await rowCurrent(RECEIVED_ID)).toBe('true');
+    await waitTitle('E2E folders received - Inbox', 'the received view title did not name the Inbox');
     // The other view, not open, shows none of its folders.
     expect(await folderRows(ALL_ID)).toBe(null);
   });

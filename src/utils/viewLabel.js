@@ -13,3 +13,20 @@ export function viewLabel(view, translate) {
   if (view?.builtin) return translate(`views.builtin.${view.builtin}`);
   return '';
 }
+
+/// The catalog key naming each folder role a view's folders can carry, the
+/// same on every account.
+export const VIEW_FOLDER_ROLE_LABELS = {
+  inbox: 'sidebar.inbox',
+  sent: 'list.sent',
+  drafts: 'sidebar.drafts',
+  archive: 'common.archive',
+  junk: 'mobile.folder.junk',
+  trash: 'settings.storage.trash',
+};
+
+/// What a folder under a view is called: its role's own name, else its path.
+export function viewFolderLabel(folder, translate) {
+  const key = VIEW_FOLDER_ROLE_LABELS[folder?.role];
+  return key ? translate(key) : (folder?.name || '');
+}

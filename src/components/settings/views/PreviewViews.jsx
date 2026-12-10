@@ -134,8 +134,8 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
         <span key={key} className="sidebar-view-row"><Icon size={14} /><span className="sidebar-view-name">{t(key)}</span>{badge(unread, total)}</span>)}
     </div>;
   } else if (setting === 'viewFolderMode') {
-    // An open view and the folders under it: the Inbox, the rest when all are shown, the chevron when it folds.
-    const folders = value === 'all' ? [[Inbox, 'sidebar.inbox'], [Send, 'list.sent'], [Archive, 'common.archive']] : [[Inbox, 'sidebar.inbox']];
+    // An open view and the folders under it: none when folded behind the chevron, the Inbox alone, or all of them.
+    const folders = value === 'all' ? [[Inbox, 'sidebar.inbox'], [Send, 'list.sent'], [Archive, 'common.archive']] : value === 'inbox' ? [[Inbox, 'sidebar.inbox']] : [];
     content = <div className="sidebar-views-preview" aria-hidden="true">
       <span className="sidebar-view-line">
         <span className="sidebar-view-row is-active"><Users size={14} /><span className="sidebar-view-name">{t('workspace.groupRowsSample')}</span></span>
