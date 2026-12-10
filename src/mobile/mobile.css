@@ -1928,3 +1928,20 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-bug__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mv-bug__text span { font-size: 0.75rem; color: var(--mail-text-muted); }
 .mv-bug__social { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+/* A recipient line's people button and the contacts picker sheet (ContactsSheet.jsx). */
+.mv-compose__pick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--mail-text-muted); }
+.mv-contacts { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; max-height: 80vh; }
+.mv-contacts__accounts { display: flex; gap: 6px; overflow-x: auto; }
+.mv-contacts__chip { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--mail-text); font: inherit; }
+.mv-contacts__chip[aria-pressed="true"] { background: var(--mail-surface-hover, rgba(127, 127, 127, 0.15)); }
+.mv-contacts__tabs { display: flex; border-bottom: 1px solid var(--mail-border); }
+.mv-contacts__tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 0; background: none; color: var(--mail-text-muted); font: inherit; }
+.mv-contacts__tab[aria-selected="true"] { color: var(--mail-accent); box-shadow: inset 0 -2px 0 var(--mail-accent); }
+.mv-contacts__empty { margin: 0; padding: 24px 0; text-align: center; color: var(--mail-text-muted); }
+.mv-contacts__list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.mv-contacts__row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; border: 0; background: none; color: var(--mail-text); font: inherit; text-align: start; }
+.mv-contacts__initial { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--mail-accent) 20%, transparent); font-weight: 600; }
+.mv-contacts__who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mv-contacts__who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-contacts__who span { font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-contacts__count { flex: none; font-size: 0.75rem; color: var(--mail-text-muted); }

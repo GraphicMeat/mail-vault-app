@@ -230,8 +230,9 @@ export const FEATURES = Object.freeze({
     why: 'Bold, lists, links from a keyboard toolbar. Phone compose is plain text today.',
   },
   contactsPicker: {
-    status: 'todo', title: 'Pick recipients from contacts',
+    status: 'on', title: 'Pick recipients from contacts',
     desktop: C('ContactsPicker.jsx'),
+    phone: ['src/mobile/ContactsSheet.jsx', 'src/mobile/RecipientField.jsx'],
     label: 'compose.pickFromContacts',
     why: 'A picker sheet in compose over the people the engine ranks.',
   },

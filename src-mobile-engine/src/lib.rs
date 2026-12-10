@@ -36,6 +36,7 @@ mod rpc;
 mod search;
 mod search_attach;
 mod sender;
+mod contacts;
 pub mod secrets;
 mod settings;
 mod storage;

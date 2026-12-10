@@ -73,6 +73,7 @@ import { missingAttachment } from '../utils/missingAttachment.js';
 import { signatureFor, withSignature } from './prefs.js';
 import RecipientField, { commitText } from './RecipientField.jsx';
 import Sheet from './Sheet.jsx';
+import ContactsSheet from './ContactsSheet.jsx';
 import SendLater from './SendLater.jsx';
 import { openPaywall, usePremium } from './premium.js';
 import FromChip from './compose/FromChip.jsx';
@@ -700,8 +701,12 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
   const closeReminding = useCallback(() => setReminding(null), []);
   const closeFrom = useCallback(() => setFromOpen(false), []);
   const closeFollow = useCallback(() => setFollowOpen(false), []);
+  // The contacts picker (ContactsSheet.jsx): which recipient line it adds to, or null.
+  const [contactsFor, setContactsFor] = useState(null);
+  const closeContacts = useCallback(() => setContactsFor(null), []);
 
-  useBackLayer(!confirming && !attaching && !later && !picking && !reminding && !aiPicking && !fromOpen && !followOpen, requestLeave, '.mv-compose');
+  useBackLayer(!confirming && !attaching && !later && !picking && !reminding && !aiPicking && !fromOpen && !followOpen && !contactsFor, requestLeave, '.mv-compose');
+  useBackLayer(Boolean(contactsFor), closeContacts);
   useBackLayer(fromOpen, closeFrom);
   useBackLayer(followOpen, closeFollow);
   useBackLayer(picking, closePicking);
@@ -754,14 +759,15 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
           text={to.text}
           readOnly={loading || locked.current}
           onChange={(v) => { if (!locked.current) { setTo(v); edit('to'); } }}
+          onPick={() => setContactsFor('to')}
           trailing={showCc ? null : (
             <Button variant="link" size="touch" className="mv-compose__cc-toggle" onClick={() => setShowCc(true)}>{t('mobile.compose.showCc')}</Button>
           )}
         />
         {showCc && (
           <>
-            <RecipientField label={t('mobile.compose.cc')} entries={cc.entries} text={cc.text} readOnly={loading || locked.current} onChange={(v) => { if (!locked.current) { setCc(v); edit('cc'); } }} />
-            <RecipientField label={t('mobile.compose.bcc')} entries={bcc.entries} text={bcc.text} readOnly={loading || locked.current} onChange={(v) => { if (!locked.current) { setBcc(v); edit('bcc'); } }} />
+            <RecipientField label={t('mobile.compose.cc')} entries={cc.entries} text={cc.text} readOnly={loading || locked.current} onChange={(v) => { if (!locked.current) { setCc(v); edit('cc'); } }} onPick={() => setContactsFor('cc')} />
+            <RecipientField label={t('mobile.compose.bcc')} entries={bcc.entries} text={bcc.text} readOnly={loading || locked.current} onChange={(v) => { if (!locked.current) { setBcc(v); edit('bcc'); } }} onPick={() => setContactsFor('bcc')} />
           </>
         )}
         {hint && <p className="mv-compose__hint">{hint}</p>}
@@ -831,6 +837,14 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
         )}
       </div>
       {fromOpen && <FromSheet accounts={accountsList} current={{ accountId: acct, address: from || login }} loadSettings={settingsFor} onPick={pickFrom} onClose={closeFrom} />}
+      {contactsFor && (() => {
+        const lines = { to: [to, setTo, t('common.to')], cc: [cc, setCc, t('mobile.compose.cc')], bcc: [bcc, setBcc, t('mobile.compose.bcc')] };
+        const [value, set, label] = lines[contactsFor];
+        return (
+          <ContactsSheet field={label} accountId={acct} exclude={value.entries} onClose={closeContacts}
+            onPick={(entry) => { if (!locked.current) { set((v) => ({ ...v, entries: [...v.entries, entry] })); edit(contactsFor); } }} />
+        );
+      })()}
       {followOpen && <FollowUpSheet value={remind} premium={premium} onPick={pickFollowUp} onClose={closeFollow} />}
       {confirming && (
         <Sheet kind="sheet" label={t('mobile.compose.leaveTitle')} onClose={keepEditing}>

@@ -6,7 +6,7 @@ import React from 'react';
 import {
   Bell, BookTemplate, BookmarkCheck, BookmarkPlus, Check, ChevronDown, ChevronLeft, Clock, Eye, EyeOff,
   FileText, FolderInput, Forward, Inbox, Mail, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
-  Plus, RefreshCw, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Trash2, X,
+  Plus, RefreshCw, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Trash2, Users, X,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { useT } from './i18n.js';
@@ -42,6 +42,7 @@ export function ShieldIcon({ state = 'blocked', size = 22 }) {
 }
 
 export const MoveIcon = glyph(FolderInput);
+export const ContactsIcon = glyph(Users);
 export const TrashIcon = glyph(Trash2);
 export const ReplyIcon = glyph(Reply);
 export const ReplyAllIcon = glyph(ReplyAll);

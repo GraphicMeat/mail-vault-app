@@ -37,6 +37,8 @@ vi.mock('../transport.js', () => ({
         };
       case 'mobile.accountSettings.get':
         return engine.accountSettings || { accountId: params.accountId, signature: null };
+      case 'mobile.contacts.top':
+        return { latest: [{ address: 'cy@example.test', name: 'Cy', count: 1, lastSeen: 1, accountIds: ['a1'] }], popular: [] };
       case 'mobile.compose.prepare':
         return typeof engine.prepare === 'function' ? engine.prepare(params) : engine.prepare;
       case 'mobile.compose.send':
@@ -179,6 +181,16 @@ describe('Compose', () => {
     fireEvent.click(sendButton());
     await flush();
     expect(callsOf('mobile.compose.send')[0]).toMatchObject({ to: 'dev@example.test', subject: '[Bug Report] MailVault v1', text: 'System info' });
+  });
+
+  it('the To line picks recipients from contacts', async () => {
+    renderCompose();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: t('compose.pickFromContacts', { field: t('common.to') }) }));
+    await flush();
+    fireEvent.click(document.querySelector('[data-mv-contact="cy@example.test"]'));
+    expect(screen.getByText('Cy')).toBeTruthy();
+    expect(document.querySelector('[data-mv-contact="cy@example.test"]')).toBeNull();
   });
 
   it('commits recipients as chips and blocks send on an invalid address', async () => {

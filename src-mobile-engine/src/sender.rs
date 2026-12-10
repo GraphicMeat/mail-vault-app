@@ -22,7 +22,7 @@ struct Params {
 
 const MONTH_MS: f64 = 1000.0 * 60.0 * 60.0 * 24.0 * 30.44;
 
-fn sent_folders(c: &Connection) -> rusqlite::Result<HashSet<(String, String)>> {
+pub(crate) fn sent_folders(c: &Connection) -> rusqlite::Result<HashSet<(String, String)>> {
     let mut out = HashSet::new();
     let mut st = c.prepare_cached("SELECT account_id, path, special_use FROM folders")?;
     for f in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))? {

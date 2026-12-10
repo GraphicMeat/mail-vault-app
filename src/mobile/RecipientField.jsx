@@ -3,12 +3,13 @@
 // in an empty input takes the last chip back into it. A chip whose address does not read is marked
 // (and the screen keeps Send off until it is fixed); its × removes it. The typed text is the
 // parent's (`text`), so a send can commit what is still in the input. `trailing` goes at the end of
-// the line (the To line's Cc/Bcc toggle).
+// the line (the To line's Cc/Bcc toggle). `onPick` adds the people button before it: desktop's
+// contacts picker (ContactsSheet.jsx), opened by the parent.
 import React, { useId } from 'react';
 import { displayText } from '../utils/bidiText.js';
 import { addressOf, isValidEntry, nameOf, splitTyped } from './compose.js';
 import { useT } from './i18n.js';
-import { CloseIcon } from './icons.jsx';
+import { CloseIcon, ContactsIcon } from './icons.jsx';
 
 /**
  * `text` committed onto `entries`: the new list, and what stays in the input. Without `all`, only
@@ -38,7 +39,7 @@ export function commitText(entries, text, { all = false } = {}) {
   return { entries: done.length ? [...entries, ...done] : entries, text: raw.slice(cut).replace(/^[,;\s]+/, '') };
 }
 
-export default function RecipientField({ label, entries, text, onChange, onFocus, readOnly = false, trailing = null }) {
+export default function RecipientField({ label, entries, text, onChange, onFocus, onPick = null, readOnly = false, trailing = null }) {
   const t = useT();
   const id = useId();
 
@@ -100,6 +101,12 @@ export default function RecipientField({ label, entries, text, onChange, onFocus
           />
         </li>
       </ul>
+      {onPick && (
+        <button type="button" className="mv-compose__pick" disabled={readOnly} onClick={onPick}
+          aria-label={t('compose.pickFromContacts', { field: String(label).replace(/[:：]\s*$/, '') })}>
+          <ContactsIcon />
+        </button>
+      )}
       {trailing}
     </div>
   );
