@@ -104,6 +104,11 @@ export const FEATURES = Object.freeze({
     desktop: C('SearchBar.jsx', 'SearchTagInput.jsx'),
     phone: ['src/mobile/Search.jsx'],
   },
+  saveSearchAsView: {
+    status: 'on', title: 'Save a search as a view',
+    desktop: C('SaveSearchAsView.jsx'),
+    phone: ['src/mobile/SaveSearchView.jsx'],
+  },
   tags: {
     status: 'on', title: 'Tags',
     desktop: C('TagChips.jsx', 'tags/TagViews.jsx'),
@@ -224,12 +229,6 @@ export const FEATURES = Object.freeze({
     desktop: C('ContactsPicker.jsx'),
     label: 'compose.pickFromContacts',
     why: 'A picker sheet in compose over the people the engine ranks.',
-  },
-  saveSearchAsView: {
-    status: 'todo', title: 'Save a search as a view',
-    desktop: C('SaveSearchAsView.jsx'),
-    label: 'views.saveSearch',
-    why: 'Views exist on the phone; saving one from search is one button.',
   },
   codeBubble: {
     status: 'todo', title: 'One-time code from mail, one tap copy',

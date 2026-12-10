@@ -1901,3 +1901,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-sender__stat { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 0.8125rem; }
 .mv-sender__stat dt { flex: none; color: var(--mail-text-muted); }
 .mv-sender__stat dd { margin: 0; min-width: 0; text-align: end; overflow-wrap: anywhere; }
+
+/* Save this search as a view (SaveSearchView.jsx). */
+.mv-search__save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 calc(var(--mv-safe-right) + 16px) 4px calc(var(--mv-safe-left) + 16px); }
+.mv-search__save-name { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); color: var(--mail-text); font-size: 1rem; }
+.mv-search__save .mv-search__note { flex-basis: 100%; margin: 0; }

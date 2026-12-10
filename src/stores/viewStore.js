@@ -8,7 +8,6 @@ import { useViewHideStore } from './viewHideStore';
 import { ownAddresses } from '../utils/ownAddresses';
 import { getAccountCacheMailboxes } from '../services/cacheManager';
 import { flattenMailboxes, resolveEmailLocation, rowIdentity, selectionKey, emailKey } from './slices/unifiedHelpers.js';
-import { parseSearchQuery } from '../utils/searchQuery';
 import { normalizeSender } from '../utils/senderRules';
 import { appendTerms, parseGroups, serializeGroups } from '../utils/queryGroups';
 import { runAttachmentExport, startExportJob, viewExportKey } from '../services/attachmentExport';
@@ -60,6 +59,7 @@ export function currentListView() {
 // How many views a free account may keep, and whether there is room for one more: shared with
 // the phone (utils/viewLimit.js).
 import { viewLimitReached } from '../utils/viewLimit.js';
+import { viewDefFromSearch } from '../utils/viewDefFromSearch.js';
 export { MAX_FREE_VIEWS, viewLimitReached } from '../utils/viewLimit.js';
 
 /// Does the view search for no words at all? Adding words to such a view
@@ -628,26 +628,7 @@ export const useViewStore = create((set, get) => ({
   /// is renamed.
   defFromSearch: (tags = []) => {
     const { searchQuery, searchFilters } = useSearchStore.getState();
-    const parsed = parseSearchQuery(searchQuery || '');
-    const named = parsed.tags.map(name => tags
-      .find(tag => tag.name?.toLocaleLowerCase() === name.toLocaleLowerCase())?.id)
-      .filter(Boolean);
-    // Typed operators win, as they do for the search itself. A view has no
-    // home for `to:`, `in:` or `-word`; they are left out rather than
-    // searched for as text.
-    const dateFrom = parsed.dateFrom || searchFilters?.dateFrom;
-    const dateTo = parsed.dateTo || searchFilters?.dateTo;
-    return {
-      query: parsed.text,
-      tags: named,
-      sender: parsed.sender || searchFilters?.sender || null,
-      hasAttachments: parsed.hasAttachments || !!searchFilters?.hasAttachments,
-      ...(parsed.unread ? { unread: true } : {}),
-      dateFrom: dateFrom ? Math.floor(new Date(dateFrom).getTime() / 1000) : null,
-      // The search's end day is inclusive (`toEpochSeconds`), so the view
-      // keeps that whole day too, not just its first second.
-      dateTo: dateTo ? Math.floor(new Date(dateTo).getTime() / 1000) + 86_399 : null,
-    };
+    return viewDefFromSearch(searchQuery, tags, searchFilters);
   },
 }));
 

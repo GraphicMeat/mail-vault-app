@@ -25,6 +25,7 @@ import { errorKey } from './errors.js';
 import { useT } from './i18n.js';
 import { useKeyboardViewport } from './keyboardViewport.js';
 import { parseSearchQuery } from '../utils/searchQuery.js';
+import SaveSearchView from './SaveSearchView.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { SearchIcon } from './icons.jsx';
 
@@ -253,6 +254,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
           <span className="mv-search__chip-face">{t('mobile.search.allAccounts')}</span>
         </button>
       </div>
+      {text && <SaveSearchView key={text} query={text} />}
       <div ref={scroller} className="mv-search__results" data-mv-search-results onScroll={onScroll}>
         {!text && (
           recent.length > 0 && (
