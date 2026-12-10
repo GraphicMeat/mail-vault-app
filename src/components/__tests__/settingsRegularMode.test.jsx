@@ -189,4 +189,16 @@ describe('Regular settings', () => {
     expect(tag.getAttribute('aria-hidden')).toBe('true');
     expect(views.querySelector('.settings-nav-label').textContent).toBe('Views');
   });
+
+  it('describes each Advanced result by a tag of its own, in the sidebar and the narrow window alike', () => {
+    render(<SettingsPage onClose={() => {}} />);
+    search('swipe');
+    const ids = [...document.querySelectorAll('.settings-adv-tag')].map(tag => tag.id);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const result of document.querySelectorAll('.settings-search-result')) {
+      const id = result.getAttribute('aria-describedby');
+      if (id) expect(result.contains(document.getElementById(id))).toBe(true);
+    }
+  });
 });

@@ -221,18 +221,19 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
         aria-label={t('common.clear')}><X size={14} /></Button>}
     </div>
   );
-  const renderResults = () => (
+  // Drawn twice (the sidebar, and the narrow window's search): `scope` keeps each tag's id its own.
+  const renderResults = scope => (
     <>
       <p className="settings-nav-heading" role="status">{t('settings.navigation.results', { count: results.length })}</p>
       {results.map(page => (
         <button key={`${page.id}-${page.section || ''}-${page.labelKey}`} type="button" className="settings-nav-item settings-search-result"
-          aria-describedby={!settingsAdvanced && isAdvancedResult(page) ? `${titleId}-adv-${page.id}-${page.section || ''}-${page.labelKey}` : undefined}
+          aria-describedby={!settingsAdvanced && isAdvancedResult(page) ? `${titleId}-${scope}-adv-${page.id}-${page.section || ''}-${page.labelKey}` : undefined}
           onClick={() => openResult(page)}>
           <SettingsNavIcon id={page.id} icon={page.icon} />
           <span className="settings-search-result-copy"><span>{t(page.labelKey)}</span>
             {page.section && <small>{t(tabsById[page.id].labelKey)}{page.sectionKey && ` · ${t(page.sectionKey)}`}</small>}
           </span>
-          {!settingsAdvanced && isAdvancedResult(page) && <AdvancedTag id={`${titleId}-adv-${page.id}-${page.section || ''}-${page.labelKey}`} />}
+          {!settingsAdvanced && isAdvancedResult(page) && <AdvancedTag id={`${titleId}-${scope}-adv-${page.id}-${page.section || ''}-${page.labelKey}`} />}
         </button>
       ))}
       {results.length === 0 && <p className="px-3 py-2 text-sm text-mail-text-muted">{t('settings.navigation.searchHint')}</p>}
@@ -396,7 +397,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
           <nav ref={navRef} className="settings-navigation" aria-label={t('settingsPage.settings')}>
             {renderSearchField()}
             <div className="settings-nav-pages">
-            {query.trim() ? renderResults() : navSections.map((section) => (
+            {query.trim() ? renderResults('nav') : navSections.map((section) => (
               <React.Fragment key={section.labelKey}>
                 <p className="settings-nav-heading">{t(section.labelKey)}</p>
                 {section.tabs.map(renderNavItem)}
@@ -473,7 +474,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
 
           <div className="settings-mobile-search">
             {renderSearchField()}
-            {query.trim() && <div className="settings-mobile-search-results">{renderResults()}</div>}
+            {query.trim() && <div className="settings-mobile-search-results">{renderResults('narrow')}</div>}
           </div>
 
           {/* Account pills for feature tabs */}
