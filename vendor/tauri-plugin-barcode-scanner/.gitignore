@@ -1,0 +1,2 @@
+# tauri-plugin build copies the Tauri Swift API here for ios/Package.swift
+/.tauri/

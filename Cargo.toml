@@ -30,6 +30,8 @@ default-members = [
 # the connection (async-imap closes the stream on any decoder error).
 [patch.crates-io]
 imap-proto = { path = "vendor/imap-proto" }
+# iOS camera preview fills the window and follows rotation (see the vendored README).
+tauri-plugin-barcode-scanner = { path = "vendor/tauri-plugin-barcode-scanner" }
 blitz-dom = { path = "src-render/vendor/blitz-dom" } # blitz-render
 string_cache = { path = "src-render/vendor/string_cache" } # blitz-render
 anyrender_vello_cpu = { path = "src-render/vendor/anyrender_vello_cpu" } # blitz-render
