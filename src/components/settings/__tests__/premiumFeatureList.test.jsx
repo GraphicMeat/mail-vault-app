@@ -24,7 +24,7 @@ describe('PremiumFeatureList', () => {
     const row = screen.getByTestId('premium-feature-fast-multi-folder-search');
     expect(row).toBeTruthy();
     fireEvent.click(row.querySelector('button'));
-    expect(onNavigate).toHaveBeenCalledWith('storage');
+    expect(onNavigate).toHaveBeenCalledWith('storage', undefined);
   });
 
   it('lists every premium feature, tracker removal included', () => {
@@ -41,7 +41,7 @@ describe('PremiumFeatureList', () => {
     render(<PremiumFeatureList isPremium onNavigate={onNavigate} />);
     const row = screen.getByTestId('premium-feature-tracker-blocking');
     fireEvent.click(row.querySelector('button'));
-    expect(onNavigate).toHaveBeenCalledWith('tracking');
+    expect(onNavigate).toHaveBeenCalledWith('tracking', undefined);
   });
 
   it('offers no button for a feature with no settings surface', () => {
