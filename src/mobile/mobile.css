@@ -1889,3 +1889,15 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-group__icon { flex: none; display: inline-flex; }
 .mv-group__bubble { flex: none; width: 10px; height: 10px; border-radius: 999px; }
 .mv-group__chevron { flex: none; }
+
+/* Sender details (SenderDetails.jsx): the viewer's sender is a button that opens it. */
+.mv-viewer__sender { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.mv-sender__who { display: flex; flex-direction: column; gap: 2px; margin: 0 16px 8px; overflow-wrap: anywhere; }
+.mv-sender__who span { color: var(--mail-text-muted); font-size: 0.875rem; }
+.mv-sender__lines { margin: 0 16px 8px; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-sender__lines p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.mv-sender__list { font-style: italic; }
+.mv-sender__insights { margin: 0 16px 12px; padding: 8px 12px; border: 1px solid var(--mail-border); border-radius: 12px; }
+.mv-sender__stat { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 0.8125rem; }
+.mv-sender__stat dt { flex: none; color: var(--mail-text-muted); }
+.mv-sender__stat dd { margin: 0; min-width: 0; text-align: end; overflow-wrap: anywhere; }

@@ -5035,5 +5035,10 @@
   "settings.groups.hexColor": "16진수 색상",
   "settings.groups.deleteGroup": "그룹 삭제",
   "settings.groups.deleteTitle": "이 그룹을 삭제할까요?",
-  "settings.groups.deleteBody": "{{name}} 그룹이 삭제됩니다. 속한 계정은 그룹 없음이 되며 메일은 그대로입니다."
+  "settings.groups.deleteBody": "{{name}} 그룹이 삭제됩니다. 속한 계정은 그룹 없음이 되며 메일은 그대로입니다.",
+  "mobile.sender.firstContact": "첫 연락",
+  "mobile.sender.frequency": "빈도",
+  "mobile.sender.perMonth": "한 달에 약 {{n}}건",
+  "mobile.sender.lessThanMonthly": "한 달에 1건 미만",
+  "mobile.sender.seenIn": "확인된 계정"
 }

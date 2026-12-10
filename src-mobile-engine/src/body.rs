@@ -246,6 +246,7 @@ pub(crate) fn message_body(engine: &Engine, params: Value) -> Result<Value, RpcE
     let on = engine.shared().read(|c| crate::settings::link_safety_on(c)).unwrap_or(true);
     scan_reply_links(&mut reply, on, texts.as_ref());
     add_sender_alerts(engine.shared(), &mut reply, on, &key);
+    add_header_extras(engine.shared(), &mut reply, &key);
     Ok(reply)
 }
 
@@ -268,6 +269,20 @@ fn add_sender_alerts(shared: &Shared, reply: &mut Value, on: bool, params: &Valu
     }
     reply["senderAlert"] = sender;
     reply["replyToMismatch"] = reply_to;
+}
+
+/// `cc` (`[{name, address}]`) and `listId` (the List-Id, or null) from the stored headers, for the
+/// sender details sheet (SenderDetails.jsx).
+fn add_header_extras(shared: &Shared, reply: &mut Value, params: &Value) {
+    let key = (params["accountId"].as_str().unwrap_or(""), params["folder"].as_str().unwrap_or(""), params["uid"].as_i64().unwrap_or(-1));
+    let thread = shared
+        .read(|c| c.query_row("SELECT thread_json FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3", key, |r| r.get::<_, String>(0)).optional())
+        .ok()
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .unwrap_or(Value::Null);
+    reply["cc"] = thread.get("cc").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([]));
+    reply["listId"] = thread.get("listId").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
 }
 
 /// Adds the link scan to a body reply (see [`message_body`]).
@@ -960,7 +975,7 @@ mod tests {
         mb.add(
             Message::new(
                 1,
-                "From: \"support@paypal.com\" <scam@evil.example>\r\nReply-To: refunds@other.example\r\nSubject: s\r\nMessage-ID: <sa1@x>\r\nContent-Type: text/plain\r\n\r\nhi\r\n".to_string(),
+                "From: \"support@paypal.com\" <scam@evil.example>\r\nReply-To: refunds@other.example\r\nCc: cy@example.test\r\nList-Id: <news.example.test>\r\nSubject: s\r\nMessage-ID: <sa1@x>\r\nContent-Type: text/plain\r\n\r\nhi\r\n".to_string(),
             )
             .with_internal_ms(now - 1000),
         );
@@ -982,6 +997,9 @@ mod tests {
         let v = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
         assert_eq!(v["senderAlert"], "red", "{v}");
         assert_eq!(v["replyToMismatch"]["replyToDomain"], "other.example", "{v}");
+        // The sender details sheet reads To from the row, CC and the list from here.
+        assert_eq!(v["cc"][0]["address"], "cy@example.test", "{v}");
+        assert_eq!(v["listId"], "<news.example.test>", "{v}");
 
         e.write(|c| crate::settings::put_in(c, "linkSafetyEnabled", "false")).unwrap();
         let off = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();

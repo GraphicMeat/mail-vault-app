@@ -5035,5 +5035,10 @@
   "settings.groups.hexColor": "Hex-Farbe",
   "settings.groups.deleteGroup": "Gruppe löschen",
   "settings.groups.deleteTitle": "Diese Gruppe löschen?",
-  "settings.groups.deleteBody": "{{name}} verschwindet. Die Konten der Gruppe werden gruppenlos; es wird keine Mail angetastet."
+  "settings.groups.deleteBody": "{{name}} verschwindet. Die Konten der Gruppe werden gruppenlos; es wird keine Mail angetastet.",
+  "mobile.sender.firstContact": "Erster Kontakt",
+  "mobile.sender.frequency": "Häufigkeit",
+  "mobile.sender.perMonth": "Etwa {{n}} pro Monat",
+  "mobile.sender.lessThanMonthly": "Seltener als einmal im Monat",
+  "mobile.sender.seenIn": "Gesehen in"
 }

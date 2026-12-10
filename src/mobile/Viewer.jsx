@@ -58,6 +58,7 @@ import { useMobileStore } from './store.js';
 import { viewerTheme } from './prefs.js';
 import QuickReplies from './QuickReplies.jsx';
 import SenderAlerts from './SenderAlerts.jsx';
+import SenderDetails from './SenderDetails.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
@@ -94,7 +95,7 @@ function recipientsOf(row) {
   return to.map((a) => displayText(a?.name, '') || displayText(a?.address, '')).filter(Boolean).join(', ');
 }
 
-function Header({ row }) {
+function Header({ row, onSender }) {
   const t = useT();
   const name = displayText(row.fromName, '');
   const address = displayText(row.fromAddress, '');
@@ -108,8 +109,16 @@ function Header({ row }) {
         <div className="mv-viewer__line">
           <dt>{t('common.from')}</dt>
           <dd dir="auto">
-            <span className="mv-viewer__name">{name || address || t('explorer.unknownSender')}</span>
-            {name && address && <span className="mv-viewer__address">{address}</span>}
+            {/* Tap: sender details and insights (SenderDetails.jsx). */}
+            <button
+              type="button"
+              className="mv-viewer__sender"
+              aria-label={`${t('email.senderPopover.senderDetails')}: ${name || address || t('explorer.unknownSender')}`}
+              onClick={onSender}
+            >
+              <span className="mv-viewer__name">{name || address || t('explorer.unknownSender')}</span>
+              {name && address && <span className="mv-viewer__address">{address}</span>}
+            </button>
           </dd>
         </div>
         {to && (
@@ -447,6 +456,9 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   }, [accountId, folder, row.uid, attempt, t]);
 
   const body = state.phase === 'ready' ? state.body : null;
+  const [senderOpen, setSenderOpen] = useState(false);
+  const closeSender = useCallback(() => setSenderOpen(false), []);
+  useBackLayer(senderOpen, closeSender);
   const locked = body?.pgp === 'locked';
   const hasContent = Boolean(body && !locked && ((body.html && body.html.trim()) || (body.text && body.text.trim())));
   const trackerLabel = t('mobile.viewer.trackerBlocked');
@@ -535,7 +547,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
             </Button>
           )}
         </header>
-        <Header row={row} />
+        <Header row={row} onSender={() => setSenderOpen(true)} />
         <TagChips accountId={accountId} folder={folder} uid={row.uid} removable className="mv-viewer__tags" />
         <FieldStrip accountId={accountId} folder={folder} uid={row.uid} className="mv-viewer__fields" />
         <Attachments accountId={accountId} folder={folder} uid={row.uid} items={attachments} />
@@ -614,6 +626,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
       {more && <MoreSheet actions={moreActions} seen={seen} flagged={flagged} onPick={run} onClose={closeMore} onSummarize={aiEnabled && hasContent ? summarize : null}
         onTags={() => { setMore(false); setTagging(true); }} />}
       {tagging && <TagSheet accountId={accountId} folder={folder} uid={row.uid} onClose={closeTags} />}
+      {senderOpen && <SenderDetails row={row} body={body} onClose={closeSender} onReply={() => { closeSender(); startCompose('reply'); }} />}
       {ai.sheet}
       {summary != null && (
         <AiResult title={t('ai.actions.summarize')} text={summary} onClose={closeSummary} onUse={() => { setSummary(null); startCompose('reply', summary); }} />

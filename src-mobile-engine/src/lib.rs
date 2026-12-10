@@ -35,6 +35,7 @@ mod remote_ids;
 mod rpc;
 mod search;
 mod search_attach;
+mod sender;
 pub mod secrets;
 mod settings;
 mod storage;

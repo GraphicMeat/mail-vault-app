@@ -54,6 +54,11 @@ export const FEATURES = Object.freeze({
     desktop: C('LinkSafetyModal.jsx'),
     phone: ['src/mobile/Viewer.jsx'],
   },
+  senderDetails: {
+    status: 'on', title: 'Sender details and insights',
+    desktop: C('email/SenderInfoPopover.jsx', 'SenderInsightsPanel.jsx'),
+    phone: ['src/mobile/SenderDetails.jsx'],
+  },
   safetyAlerts: {
     status: 'on', title: 'Sender impersonation, reply-to mismatch, link and tracker alerts',
     desktop: C('SenderAlertIcon.jsx', 'ReplyToAlertIcon.jsx', 'LinkAlertIcon.jsx', 'TrackerAlertIcon.jsx', 'SafetyAlertLegend.jsx'),
@@ -190,12 +195,6 @@ export const FEATURES = Object.freeze({
   },
 
   // ---- should come to the phone ----
-  senderDetails: {
-    status: 'todo', title: 'Sender details and insights',
-    desktop: C('email/SenderInfoPopover.jsx', 'SenderInsightsPanel.jsx'),
-    label: 'email.senderPopover.senderDetails',
-    why: 'Tap the sender in the viewer to see who it is, auth results and history. A sheet on the phone.',
-  },
   bimi: {
     status: 'todo', title: 'Brand logos (BIMI) as sender avatars',
     desktop: C('email/BimiLogo.jsx'),

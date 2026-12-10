@@ -5035,5 +5035,10 @@
   "settings.groups.hexColor": "Color hexadecimal",
   "settings.groups.deleteGroup": "Eliminar grupo",
   "settings.groups.deleteTitle": "¿Eliminar este grupo?",
-  "settings.groups.deleteBody": "{{name}} desaparece. Sus cuentas quedan sin grupo; no se toca ningún correo."
+  "settings.groups.deleteBody": "{{name}} desaparece. Sus cuentas quedan sin grupo; no se toca ningún correo.",
+  "mobile.sender.firstContact": "Primer contacto",
+  "mobile.sender.frequency": "Frecuencia",
+  "mobile.sender.perMonth": "Unos {{n}} al mes",
+  "mobile.sender.lessThanMonthly": "Menos de una vez al mes",
+  "mobile.sender.seenIn": "Visto en"
 }

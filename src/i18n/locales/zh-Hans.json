@@ -5035,5 +5035,10 @@
   "settings.groups.hexColor": "十六进制颜色",
   "settings.groups.deleteGroup": "删除分组",
   "settings.groups.deleteTitle": "删除此分组？",
-  "settings.groups.deleteBody": "{{name}} 将被删除。其账户将变为未分组，邮件不受影响。"
+  "settings.groups.deleteBody": "{{name}} 将被删除。其账户将变为未分组，邮件不受影响。",
+  "mobile.sender.firstContact": "首次联系",
+  "mobile.sender.frequency": "频率",
+  "mobile.sender.perMonth": "每月约 {{n}} 封",
+  "mobile.sender.lessThanMonthly": "每月不到一封",
+  "mobile.sender.seenIn": "出现在"
 }

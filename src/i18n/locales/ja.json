@@ -5035,5 +5035,10 @@
   "settings.groups.hexColor": "16進数カラー",
   "settings.groups.deleteGroup": "グループを削除",
   "settings.groups.deleteTitle": "このグループを削除しますか？",
-  "settings.groups.deleteBody": "{{name}} を削除します。所属アカウントはグループなしになり、メールには触れません。"
+  "settings.groups.deleteBody": "{{name}} を削除します。所属アカウントはグループなしになり、メールには触れません。",
+  "mobile.sender.firstContact": "最初の連絡",
+  "mobile.sender.frequency": "頻度",
+  "mobile.sender.perMonth": "月に約{{n}}件",
+  "mobile.sender.lessThanMonthly": "月に1件未満",
+  "mobile.sender.seenIn": "表示されたアカウント"
 }

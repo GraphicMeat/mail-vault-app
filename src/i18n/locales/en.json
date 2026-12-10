@@ -5035,5 +5035,10 @@
   "settings.groups.hexColor": "Hex color",
   "settings.groups.deleteGroup": "Delete group",
   "settings.groups.deleteTitle": "Delete this group?",
-  "settings.groups.deleteBody": "{{name}} goes away. Its accounts become ungrouped; no mail is touched."
+  "settings.groups.deleteBody": "{{name}} goes away. Its accounts become ungrouped; no mail is touched.",
+  "mobile.sender.firstContact": "First contact",
+  "mobile.sender.frequency": "Frequency",
+  "mobile.sender.perMonth": "About {{n}} a month",
+  "mobile.sender.lessThanMonthly": "Less than once a month",
+  "mobile.sender.seenIn": "Seen in"
 }
