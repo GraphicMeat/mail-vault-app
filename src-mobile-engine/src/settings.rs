@@ -228,7 +228,8 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
 pub(crate) const SETTINGS_ADVANCED: &str = "settingsAdvanced";
 
 /// Writes `settingsAdvanced` once, when the store has none: off in a new store (`fresh`), on in
-/// one from before the setting, so an update keeps the full settings it had. Run on every open.
+/// one from before the setting or one rebuilt over a corrupt file, so an update keeps the full
+/// settings it had. Run on every open (db.rs `try_open`).
 pub(crate) fn seed_settings_advanced(c: &Connection, fresh: bool) -> rusqlite::Result<()> {
     c.execute(
         "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",

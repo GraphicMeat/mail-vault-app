@@ -387,7 +387,10 @@ fn a_v1_file_is_still_dropped_and_rebuilt() {
     assert_eq!(ver, 10);
     assert_eq!(e.rpc("mobile.messages.page", json!({ "accountId": "a", "folder": "INBOX", "cursor": null, "limit": 10 })).unwrap()["total"], 0);
     for t in V3_TABLES {
-        let n: i64 = c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap();
+        // Every open writes `settingsAdvanced` once (settings.rs `seed_settings_advanced`): not a row
+        // the old file left.
+        let skip = if t == "settings" { " WHERE key <> 'settingsAdvanced'" } else { "" };
+        let n: i64 = c.query_row(&format!("SELECT count(*) FROM {t}{skip}"), [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0, "{t}");
     }
 }

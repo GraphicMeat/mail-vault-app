@@ -141,3 +141,13 @@ fn settings_advanced_is_off_for_a_new_store_and_on_for_an_existing_one() {
     drop(e);
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], false, "the choice survives a reopen");
 }
+
+/// A store rebuilt because the old one was corrupt belonged to someone who used the app: Settings
+/// stays on its full (Advanced) tier rather than dropping to a new install's Regular.
+#[test]
+fn a_store_rebuilt_after_corruption_keeps_the_advanced_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("mobile.db"), b"this is not a sqlite database, just garbage bytes").unwrap();
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], true, "a rebuilt store");
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], true, "and on a reopen");
+}

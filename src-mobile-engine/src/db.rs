@@ -692,7 +692,9 @@ struct Db {
     readers: Vec<Connection>,
 }
 
-fn try_open(path: &Path) -> Result<Db, OpenFail> {
+/// `rebuilt`: the file was just removed because it was corrupt, so the store being created belongs
+/// to an existing install, not a new one (see `seed_settings_advanced`).
+fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
     let w = Connection::open(path)?;
     w.busy_timeout(WRITER_BUSY)?;
     // Version first, before any pragma that rewrites the header (journal_mode=WAL does): a newer
@@ -750,14 +752,17 @@ fn try_open(path: &Path) -> Result<Db, OpenFail> {
         if found < 10 {
             tx.execute_batch(V9_TO_V10)?;
         }
+        // In the same transaction, so a crash cannot leave a new store without it (a later open
+        // would take it for one from before the setting). A new file (version 0) is a new install,
+        // unless it replaces a corrupt one: Settings opens in Regular only on a new install.
+        crate::settings::seed_settings_advanced(&tx, found == 0 && !rebuilt)?;
         tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         tx.commit()?;
     } else {
         repair_early_v3(&w)?;
+        // A current store from before the setting keeps the full settings it had.
+        crate::settings::seed_settings_advanced(&w, false)?;
     }
-    // A new file (version 0) is a new install: Settings opens in Regular there, and stays as it was
-    // in a store from before the setting.
-    crate::settings::seed_settings_advanced(&w, found == 0)?;
     // A header can be fine while a page is not: touch the table and the index.
     let _: i64 = w.query_row("SELECT count(*) FROM messages", [], |r| r.get(0))?;
     let _: i64 = w.query_row(
@@ -802,12 +807,12 @@ impl Engine {
         std::fs::create_dir_all(data_dir).map_err(|e| EngineError::Io(e.to_string()))?;
         std::fs::create_dir_all(cache_dir).map_err(|e| EngineError::Io(e.to_string()))?;
         let path = data_dir.join(DB_FILE);
-        let db = match try_open(&path) {
+        let db = match try_open(&path, false) {
             Ok(db) => db,
             Err(OpenFail::Fatal(e)) => return Err(e),
             Err(OpenFail::Corrupt) => {
                 remove_db_files(&path)?;
-                match try_open(&path) {
+                match try_open(&path, true) {
                     Ok(db) => db,
                     Err(OpenFail::Fatal(e)) => return Err(e),
                     Err(OpenFail::Corrupt) => return Err(EngineError::Db("mobile.db is corrupt after a rebuild".into())),
