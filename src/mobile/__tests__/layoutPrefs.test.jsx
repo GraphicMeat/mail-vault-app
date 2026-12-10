@@ -93,3 +93,19 @@ describe('layout preferences', () => {
     expect(document.querySelector('.mv-drawer-density-compact')).toBeTruthy();
   });
 });
+
+describe('the reading pane on a split screen', () => {
+  it('beside the list by default, below it as desktop\'s two-column; none on one column', async () => {
+    const { splitMode } = await import('../layout.js');
+    expect(PREF_DEFAULTS.layoutMode).toBe('three-column');
+    expect(splitMode(true, PREF_DEFAULTS)).toBe('beside');
+    expect(splitMode(true, { ...PREF_DEFAULTS, layoutMode: 'two-column' })).toBe('below');
+    expect(splitMode(false, { ...PREF_DEFAULTS, layoutMode: 'two-column' })).toBe(null);
+  });
+
+  it('the window tab sets it', async () => {
+    render(<Appearance section="window" />);
+    await press(new RegExp(t('workspace.belowList')));
+    expect(sets()).toEqual([{ layoutMode: 'two-column' }]);
+  });
+});

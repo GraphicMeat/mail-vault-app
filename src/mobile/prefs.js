@@ -72,6 +72,9 @@ export const PREF_DEFAULTS = Object.freeze({
   // (`compact`) or one (`default`, MessageRow.jsx); the drawer's row spacing (FolderDrawer.jsx); a
   // view's drawer badge (`viewBadge`).
   emailListStyle: 'compact',
+  // Where the open message docks on a split screen (layout.js `splitMode`): beside the list
+  // (desktop's three-column) or below it (two-column).
+  layoutMode: 'three-column',
   sidebarDensity: 'comfortable',
   viewCountMode: 'unread',
   // The viewer's bar, in order (quickActions.js; Settings > Appearance > Quick actions).

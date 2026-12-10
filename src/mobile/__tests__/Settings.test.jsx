@@ -422,11 +422,11 @@ describe('Settings pages, as desktop lays them out', () => {
     expect(screen.getByRole('group', { name: t('settings.icons.title') })).toBeTruthy();
   });
 
-  it('the Appearance tabs hold the phone\'s rows: mail view; drawer density, view badges, folder icons; list density, preview lines, message rows', () => {
+  it('the Appearance tabs hold the phone\'s rows: mail view, reading pane; drawer density, view badges, folder icons; list density, preview lines, message rows', () => {
     render(<Settings onClose={() => {}} page="appearance" />);
     const labels = () => [...document.querySelectorAll('.setting-row-copy > :first-child')].map((el) => el.textContent);
     fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.window') }));
-    expect(labels()).toEqual([t('workspace.mailExperience')]);
+    expect(labels()).toEqual([t('workspace.mailExperience'), t('workspace.readingPane')]);
     fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.sidebar') }));
     expect(labels()).toEqual([t('workspace.sidebarDensity'), t('workspace.viewCounts'), t('workspace.folderIcons')]);
     fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.messageList') }));

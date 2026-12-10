@@ -111,6 +111,7 @@ fn the_desktop_layout_choices_are_prefs() {
     let got = e.rpc("mobile.prefs.get", json!({})).unwrap();
     for (key, default, other) in [
         ("emailListStyle", "compact", "default"),
+        ("layoutMode", "three-column", "two-column"),
         ("sidebarDensity", "comfortable", "compact"),
         ("viewCountMode", "unread", "both"),
     ] {

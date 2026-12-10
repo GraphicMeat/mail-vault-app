@@ -341,7 +341,7 @@ function linkTexts(translate) {
   return Object.fromEntries(LINK_REASONS.map((k) => [`linkSafety.reason.${k}`, translate(`linkSafety.reason.${k}`)]));
 }
 
-export default function Viewer({ accountId, folder, row, onClose, folders = [], onAction = noop, onMove = noop, onDelete = noop, onCompose = noop, onStep = noop, initialPicking = false, docked = false }) {
+export default function Viewer({ accountId, folder, row, onClose, folders = [], onAction = noop, onMove = noop, onDelete = noop, onCompose = noop, onStep = noop, initialPicking = false, docked = false, below = false }) {
   const t = useT();
   // A horizontal swipe on the header block steps to the next or previous message.
   const top = useRef(null);
@@ -367,11 +367,12 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   useBackLayer(tagging, closeTags);
   const prefs = useMobileStore((s) => s.prefs);
   const junk = junkFolder(folders);
-  // The bar fills the room it has (layout.js): the docked reader is two thirds of the screen.
+  // The bar fills the room it has (layout.js): the docked reader is two thirds of the screen, or all
+  // of its width below the list.
   const width = useWidth();
   const { bar, more: moreActions } = widenBar(
     ...Object.values(splitReader(prefs.quickActionsReader, (a) => a !== 'spam' || Boolean(junk && junk.path !== folder))),
-    readerRoom(docked ? (width * 2) / 3 : width),
+    readerRoom(docked && !below ? (width * 2) / 3 : width),
   );
   const startCompose = (mode, starter) => {
     setMore(false);
@@ -514,7 +515,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   return (
     <section
       ref={root}
-      className={docked ? 'mv-viewer mv-viewer--docked' : 'mv-viewer'}
+      className={docked ? `mv-viewer mv-viewer--docked${below ? ' mv-viewer--below' : ''}` : 'mv-viewer'}
       data-mv-docked={docked ? '' : undefined}
       aria-modal={docked ? undefined : 'true'}
       role={docked ? 'region' : 'dialog'}

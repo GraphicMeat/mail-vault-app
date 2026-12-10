@@ -1765,6 +1765,19 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
   font-size: 0.9375rem;
 }
 .mv-reader-empty p { margin: 0; }
+/* The reading pane below the list (prefs.js `layoutMode` two-column): the list in the top two
+   fifths across the screen, the message docked under it. */
+.mv-app--split.mv-app--below {
+  right: 0;
+  width: auto;
+  bottom: 60%;
+  border-inline-end: 0;
+  border-bottom: 1px solid var(--mail-border);
+}
+.mv-app--split.mv-app--below > :is(header, .mv-list-wrap, .mv-status, .mv-issue, .mv-outbox, .mv-outbox-row, .mv-drafts__list) { --mv-safe-right: inherit; }
+.mv-app--split.mv-app--below > .mv-fab { right: calc(var(--mv-safe-right) + 16px); bottom: calc(60% + 16px); }
+.mv-viewer--docked.mv-viewer--below { left: 0; top: 40%; --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-top: 0px; }
+.mv-reader-empty.mv-reader-empty--below { left: 0; top: 40%; padding-top: 0; padding-left: var(--mv-safe-left); }
 [dir="rtl"] .mv-app--split { right: 0; left: auto; }
 [dir="rtl"] .mv-app--split > .mv-fab { right: auto; left: calc(200% / 3 + 16px); }
 [dir="rtl"] .mv-viewer--docked { left: 0; right: calc(100% / 3); --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-right: 0px; }

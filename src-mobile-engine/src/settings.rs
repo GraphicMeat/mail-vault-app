@@ -169,6 +169,8 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Desktop's layout choices the phone draws: message rows two lines or one (MessageRow.jsx),
     // the drawer's row spacing, a view's drawer badge (unread, total or both).
     ("emailListStyle", Kind::OneOf(&["compact", "default"]), "\"compact\""),
+    // A split screen's reading pane (the open Duo, an iPad): beside the list or below it.
+    ("layoutMode", Kind::OneOf(&["three-column", "two-column"]), "\"three-column\""),
     ("sidebarDensity", Kind::OneOf(&["comfortable", "compact"]), "\"comfortable\""),
     ("viewCountMode", Kind::OneOf(&["unread", "total", "both"]), "\"unread\""),
     // The phone showed every signature.

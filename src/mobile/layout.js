@@ -21,6 +21,15 @@ const EXTRA_ORDER = ['reply', 'replyAll', 'forward', 'toggleRead', 'flag', 'move
 
 const matcher = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(SPLIT_QUERY) : null);
 
+/**
+ * How a split screen docks the open message, by desktop's `layoutMode`: `beside` the list
+ * (three-column, the default), `below` it (two-column), or null on one column.
+ */
+export function splitMode(split, prefs) {
+  if (!split) return null;
+  return prefs?.layoutMode === 'two-column' ? 'below' : 'beside';
+}
+
 /** Whether the screen is split now; re-renders when it changes (a fold, a rotation). */
 export function useSplit() {
   const [split, setSplit] = useState(() => Boolean(matcher()?.matches));

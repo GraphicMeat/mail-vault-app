@@ -96,7 +96,7 @@ import { useSelection } from './selection/selectionStore.js';
 import { visibleAccounts, markReadPlan, afterDeletePick } from './prefs.js';
 import { Button } from '../components/ui/Button.jsx';
 import { ChevronDownIcon, ComposeIcon, MenuIcon, SearchIcon } from './icons.jsx';
-import { useSplit } from './layout.js';
+import { splitMode, useSplit } from './layout.js';
 
 function logLine(payload) {
   const line = `MV_MOBILE ${JSON.stringify(payload)}`;
@@ -224,8 +224,10 @@ function AccountButton({ account, allInboxes, shownAccounts, onOpen }) {
 
 function App() {
   const t = useT();
-  // A wide screen (the open iPhone Duo) splits as Mail does: list left, open message docked right.
+  // A wide screen (the open iPhone Duo) splits as Mail does: list left, open message docked right,
+  // or the list above and the message below (desktop's reading pane below the list, `layoutMode`).
   const split = useSplit();
+  const pane = splitMode(split, useMobileStore((s) => s.prefs));
   const status = useMobileStore((s) => s.status);
   const accounts = useMobileStore((s) => s.accounts);
   const activeAccountId = useMobileStore((s) => s.activeAccountId);
@@ -995,7 +997,7 @@ function App() {
   const fabShown = (split || !open) && !selecting;
   const activeRow = split && open ? { accountId: open.accountId, uid: open.row.uid } : null;
   return (
-    <div className={split ? 'mv-kb-layer mv-app mv-app--split' : 'mv-kb-layer mv-app'}>
+    <div className={split ? `mv-kb-layer mv-app mv-app--split${pane === 'below' ? ' mv-app--below' : ''}` : 'mv-kb-layer mv-app'}>
       {selecting ? <SelectionHeader /> : (
       <header className="mv-header">
         <Button variant="ghost" size="touch" icon aria-label={t('mobile.drawer.open')} onClick={openDrawer}>
@@ -1141,10 +1143,11 @@ function App() {
           onStep={stepOpen}
           initialPicking={DEMO_MOVE}
           docked={split}
+          below={pane === 'below'}
         />
       )}
       {split && !open && (
-        <div className="mv-reader-empty" data-mv-reader-empty>
+        <div className={`mv-reader-empty${pane === 'below' ? ' mv-reader-empty--below' : ''}`} data-mv-reader-empty>
           <p>{t('viewer.selectEmailRead')}</p>
         </div>
       )}
