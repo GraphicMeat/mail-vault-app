@@ -30,6 +30,8 @@ import React, { useCallback, useState } from 'react';
 import { Bell, ChevronDown, ChevronRight, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
+import { useMobileStore } from './store.js';
+import { viewBadge } from './prefs.js';
 import { draftsFolder, ALL_INBOXES } from './folders.js';
 import { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import { AllInboxesIcon, ChevronDownIcon } from './icons.jsx';
@@ -66,8 +68,16 @@ function DrawerHead({ account, allInboxes, onSwitchAccount }) {
   );
 }
 
-export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, onView, onEditViews, onNewView, still = false }) {
+/** A view's badge (prefs.js `viewBadge`): an unread count as a folder's, a total muted. */
+function ViewCount({ badge }) {
+  if (!badge) return null;
+  return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
+}
+
+export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, still = false }) {
   const t = useT();
+  const countMode = useMobileStore((s) => s.prefs.viewCountMode);
+  const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
   const allInboxes = activeFolder === ALL_INBOXES;
   // The account's Drafts folder is the one Drafts: the local drafts are counted on it.
   const draftsPath = allInboxes ? null : draftsFolder(folders)?.path ?? null;
@@ -103,7 +113,7 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
   const accountName = account?.displayName && account.displayName !== account.email ? account.displayName : account?.email;
   return (
     <>
-      <Sheet kind="drawer" label={t('mobile.drawer.title')} onClose={onClose} still={still}>
+      <Sheet kind="drawer" label={t('mobile.drawer.title')} onClose={onClose} still={still} className={`mv-drawer-density-${density}`}>
         <div className="mv-drawer__head">
           <DrawerHead account={account} allInboxes={allInboxes} onSwitchAccount={onSwitchAccount} />
           {!allInboxes && account && folders.length > 0 && (
@@ -158,7 +168,7 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               <button key={v.id} type="button" className="mv-folder" data-mv-view-open={v.id} onClick={() => onView(v)}>
                 <span className="mv-folder__icon"><ViewIcon icon={v.icon} size={16} /></span>
                 <span className="mv-folder__name" dir="auto">{viewLabel(v, t)}</span>
-                {viewCounts[v.id] > 0 && <span className="mv-folder__count">{viewCounts[v.id]}</span>}
+                <ViewCount badge={viewBadge(countMode, viewCounts[v.id], viewUnread[v.id])} />
               </button>
             ))}
           </div>

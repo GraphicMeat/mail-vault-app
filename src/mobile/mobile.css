@@ -338,6 +338,12 @@ body {
    (up to desktop's cap on their share of the row). */
 .mv-row__line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .mv-row__line > .mv-row__subject { flex: 1 1 auto; }
+/* One-line rows (prefs.js `emailListStyle` default): the sender keeps up to a third, the subject
+   takes the rest of the line before the glyphs and the date. */
+.mv-row--single .mv-row__top { align-items: center; }
+.mv-row--single .mv-row__sender { flex: 0 1 auto; max-width: 34%; }
+.mv-row--single .mv-row__top > .mv-row__line { flex: 1 1 0; color: var(--mail-text-muted); }
+.mv-row--single.mv-row--unread .mv-row__top > .mv-row__line { color: inherit; }
 /* Only whole chips: one that does not fit wraps onto a second line the row clips, instead of
    showing half a box. The box is one chip tall (chips are sized in px), so the row keeps its height. */
 .mv-row__line > .local-mail-labels { flex-wrap: wrap; align-content: flex-start; height: 22px; overflow: hidden; }
@@ -748,6 +754,9 @@ body {
   text-align: start;
 }
 
+/* The drawer's compact density (prefs.js `sidebarDensity`): shorter rows, still a fair tap. */
+.mv-drawer-density-compact .mv-folder { min-height: 36px; }
+.mv-folder__count--total { color: var(--mail-text-muted); background: none; font-weight: 400; }
 .mv-folder {
   display: flex;
   align-items: center;
@@ -1760,3 +1769,32 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 [dir="rtl"] .mv-app--split > .mv-fab { right: auto; left: calc(200% / 3 + 16px); }
 [dir="rtl"] .mv-viewer--docked { left: 0; right: calc(100% / 3); --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-right: 0px; }
 [dir="rtl"] .mv-reader-empty { left: 0; right: calc(100% / 3); }
+
+/* A view's Presentation (ViewResults.jsx): section headings, and the month timeline strip. */
+.mv-view__section {
+  margin: 0;
+  padding: 12px calc(var(--mv-safe-right) + 16px) 4px calc(var(--mv-safe-left) + 16px);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--mail-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.mv-view__timeline {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px calc(var(--mv-safe-right) + 16px) 8px calc(var(--mv-safe-left) + 16px);
+  scrollbar-width: none;
+}
+.mv-view__month {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+}

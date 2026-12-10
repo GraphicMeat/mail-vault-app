@@ -102,3 +102,21 @@ fn the_deleted_bin_retention_is_a_pref_in_days() {
     }
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["deletedRetentionDays"], 30, "it survives a reopen");
 }
+
+/// Desktop's layout choices the phone draws: message rows, the drawer's density, a view's badge, each with desktop's values and default.
+#[test]
+fn the_desktop_layout_choices_are_prefs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = engine(&tmp);
+    let got = e.rpc("mobile.prefs.get", json!({})).unwrap();
+    for (key, default, other) in [
+        ("emailListStyle", "compact", "default"),
+        ("sidebarDensity", "comfortable", "compact"),
+        ("viewCountMode", "unread", "both"),
+    ] {
+        assert_eq!(got[key], default, "{key}");
+        assert_eq!(e.rpc("mobile.prefs.set", json!({ key: other })).unwrap()[key], other, "{key}");
+        assert_eq!(e.rpc("mobile.prefs.set", json!({ key: "nope" })).unwrap_err().code(), "INVALID", "{key}");
+    }
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["viewCountMode"], "both", "it survives a reopen");
+}

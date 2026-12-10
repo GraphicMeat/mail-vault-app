@@ -179,19 +179,18 @@ describe('Settings > Views on the phone', () => {
     expect(screen.getByTestId('views-row-v1').textContent).toBe('Receipts');
   });
 
-  it('the editor leaves out the presentation the phone list does not follow, and a save keeps it', async () => {
-    engine.views = [STARRED, { ...BILLS, def: { query: 'invoice', sort: 'subject', direction: 'asc', group: 'sender', showTimeline: true } }];
+  it('the editor shows desktop\'s presentation, and a save writes it', async () => {
+    engine.views = [STARRED, { ...BILLS, def: { query: 'invoice', sort: 'subject', direction: 'asc', group: 'sender', showTimeline: false } }];
     await openPage();
     fireEvent.click(screen.getByTestId('views-row-v1'));
     await flush();
-    expect(screen.queryByTestId('view-sort')).toBeNull();
-    expect(screen.queryByTestId('view-direction')).toBeNull();
-    expect(screen.queryByTestId('view-group')).toBeNull();
-    expect(screen.queryByTestId('view-show-timeline')).toBeNull();
-    fireEvent.change(screen.getByTestId('view-name'), { target: { value: 'Receipts' } });
+    expect(screen.getByTestId('view-sort').value).toBe('subject');
+    expect(screen.getByTestId('view-direction').value).toBe('asc');
+    fireEvent.change(screen.getByTestId('view-group'), { target: { value: 'date' } });
+    fireEvent.click(screen.getByTestId('view-show-timeline'));
     fireEvent.submit(screen.getByTestId('view-editor-form'));
     await flush();
-    expect(calls('mobile.views.save').at(-1).view.def).toMatchObject({ sort: 'subject', direction: 'asc', group: 'sender', showTimeline: true });
+    expect(calls('mobile.views.save').at(-1).view.def).toMatchObject({ sort: 'subject', direction: 'asc', group: 'date', showTimeline: true });
   });
 
   it('the sender typeahead asks the phone\'s index for the accounts the view reads', async () => {

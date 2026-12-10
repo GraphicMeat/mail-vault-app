@@ -68,6 +68,12 @@ export const PREF_DEFAULTS = Object.freeze({
   // that folder (hold a folder in the drawer). Desktop's `folderIconStyle` / `folderIconColors`.
   folderIconStyle: 'colorful',
   folderIconColors: Object.freeze({}),
+  // Desktop's layout choices the phone draws (Settings > Appearance): message rows on two lines
+  // (`compact`) or one (`default`, MessageRow.jsx); the drawer's row spacing (FolderDrawer.jsx); a
+  // view's drawer badge (`viewBadge`).
+  emailListStyle: 'compact',
+  sidebarDensity: 'comfortable',
+  viewCountMode: 'unread',
   // The viewer's bar, in order (quickActions.js; Settings > Appearance > Quick actions).
   quickActionsReader: Object.freeze(['toggleRead', 'flag', 'move', 'delete']),
   // The list row's wheel and the selection bar: desktop's `quickActions` object, `{}` until
@@ -138,9 +144,25 @@ export function fontStack(id) {
  */
 export function rowHeight(prefs) {
   const p = prefs || PREF_DEFAULTS;
-  const lines = PREVIEW_LINES.includes(p.listPreviewLines) ? p.listPreviewLines : 1;
-  const text = (40 + 18 * lines) * (TEXT_SCALES.includes(p.textScale) ? p.textScale : 1);
+  // One-line rows (desktop's `default` message rows): sender, subject and date on one line.
+  const single = p.emailListStyle === 'default';
+  const lines = single ? 0 : PREVIEW_LINES.includes(p.listPreviewLines) ? p.listPreviewLines : 1;
+  const text = ((single ? 22 : 40) + 18 * lines) * (TEXT_SCALES.includes(p.textScale) ? p.textScale : 1);
   return Math.ceil(text) + (p.listDensity === 'compact' ? 10 : 18);
+}
+
+/**
+ * A view's drawer badge by desktop's `viewCountMode` (SidebarViews.jsx ViewCount): `unread` the
+ * unread count (none at zero), `total` every message (none at zero), `both` `unread/total`, or the
+ * total alone while nothing is unread. `{ text, unread }` (`unread`: drawn as an unread count), or null.
+ */
+export function viewBadge(mode, total, unread) {
+  const cap = (n) => (n > 99 ? '99+' : String(n));
+  const all = Number(total) || 0;
+  const fresh = Number(unread) || 0;
+  if (mode === 'total' || (mode === 'both' && !fresh)) return all ? { text: cap(all), unread: false } : null;
+  if (!fresh) return null;
+  return { text: mode === 'both' ? `${cap(fresh)}/${cap(all)}` : cap(fresh), unread: true };
 }
 
 /**

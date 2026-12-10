@@ -778,6 +778,7 @@ function App() {
   const fieldAccounts = useMobileStore((s) => s.accounts);
   useEffect(() => { for (const a of fieldAccounts) requestFields(a.id); }, [fieldAccounts]);
   const viewCounts = useViewStore((s) => s.counts);
+  const viewUnread = useViewStore((s) => s.unread);
   // A reminder opens its Sent copy the way a notification tap opens a message.
   const onOpenFollowUp = useCallback((f) => {
     useMobileStore.getState().followUpSeen(f.id);
@@ -1085,6 +1086,7 @@ function App() {
           onSettings={onSettings}
           views={savedViews}
           viewCounts={viewCounts}
+          viewUnread={viewUnread}
           onView={onView}
           onEditViews={onEditViews}
           onNewView={onNewView}

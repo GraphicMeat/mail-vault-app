@@ -52,19 +52,29 @@ function senderOf(row, t = translate) {
  */
 export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, account = null, tags = null, as: Face = 'button', ...rest }, ref) {
   const t = useT();
-  const previewLines = [0, 1, 2, 3].includes(prefs.listPreviewLines) ? prefs.listPreviewLines : 1;
+  // Desktop's one-line message rows (`emailListStyle` `default`): the subject sits beside the
+  // sender, and no text of the message follows.
+  const single = prefs.emailListStyle === 'default';
+  const previewLines = single ? 0 : [0, 1, 2, 3].includes(prefs.listPreviewLines) ? prefs.listPreviewLines : 1;
+  const line = (
+    <span className="mv-row__line">
+      <span className="mv-row__subject" dir="auto">{displayText(row.subject, t('common.noSubject'))}</span>
+      {tags}
+    </span>
+  );
   return (
     <Face
       {...rest}
       ref={ref}
       type={Face === 'button' ? 'button' : undefined}
-      className={`mv-row${!shown.seen ? ' mv-row--unread' : ''}${prefs.listDensity === 'compact' ? ' mv-row--compact' : ''}`}
+      className={`mv-row${!shown.seen ? ' mv-row--unread' : ''}${prefs.listDensity === 'compact' ? ' mv-row--compact' : ''}${single ? ' mv-row--single' : ''}`}
     >
       <span className="mv-row__top">
         {account && (
           <span className="mv-row__acct" role="img" aria-label={account.email} style={{ backgroundColor: accountColor(account) }}>{initialOf(account)}</span>
         )}
         <span className="mv-row__sender" dir="auto">{senderOf(row, t)}</span>
+        {single && line}
         {row.threadCount > 1 && (
           <span className="mv-row__count" data-mv-thread-count={row.threadCount} role="img" aria-label={t('email.thread.messagesInThread', { count: row.threadCount })}>
             {row.threadCount}
@@ -78,10 +88,7 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
         )}
         <span className="mv-row__date">{formatEmailDate(row.dateMs, undefined, prefs)}</span>
       </span>
-      <span className="mv-row__line">
-        <span className="mv-row__subject" dir="auto">{displayText(row.subject, t('common.noSubject'))}</span>
-        {tags}
-      </span>
+      {!single && line}
       {previewLines > 0 && (
         <span
           className={previewLines > 1 ? 'mv-row__snippet mv-row__snippet--lines' : 'mv-row__snippet'}

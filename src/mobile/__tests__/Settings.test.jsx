@@ -422,15 +422,15 @@ describe('Settings pages, as desktop lays them out', () => {
     expect(screen.getByRole('group', { name: t('settings.icons.title') })).toBeTruthy();
   });
 
-  it('the Appearance tabs hold the phone\'s rows: mail view, folder icons, list density and preview lines', () => {
+  it('the Appearance tabs hold the phone\'s rows: mail view; drawer density, view badges, folder icons; list density, preview lines, message rows', () => {
     render(<Settings onClose={() => {}} page="appearance" />);
     const labels = () => [...document.querySelectorAll('.setting-row-copy > :first-child')].map((el) => el.textContent);
     fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.window') }));
     expect(labels()).toEqual([t('workspace.mailExperience')]);
     fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.sidebar') }));
-    expect(labels()).toEqual([t('workspace.folderIcons')]);
+    expect(labels()).toEqual([t('workspace.sidebarDensity'), t('workspace.viewCounts'), t('workspace.folderIcons')]);
     fireEvent.click(screen.getByRole('tab', { name: t('settings.appearance.section.messageList') }));
-    expect(labels()).toEqual([t('workspace.listDensity'), t('listPreview.title')]);
+    expect(labels()).toEqual([t('workspace.listDensity'), t('listPreview.title'), t('workspace.messageRows')]);
   });
 
   it('the old layout section opens Sidebar, and the language section opens the Language page', () => {

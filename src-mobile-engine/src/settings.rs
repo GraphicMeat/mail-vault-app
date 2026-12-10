@@ -166,6 +166,11 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // one colour per kind of folder, or the theme's accent; picks are `{ "<account id>|<path>": "#rrggbb" }`.
     ("folderIconStyle", Kind::OneOf(&["colorful", "theme"]), "\"colorful\""),
     ("folderIconColors", Kind::Object(FOLDER_COLORS_MAX_BYTES), "{}"),
+    // Desktop's layout choices the phone draws: message rows two lines or one (MessageRow.jsx),
+    // the drawer's row spacing, a view's drawer badge (unread, total or both).
+    ("emailListStyle", Kind::OneOf(&["compact", "default"]), "\"compact\""),
+    ("sidebarDensity", Kind::OneOf(&["comfortable", "compact"]), "\"comfortable\""),
+    ("viewCountMode", Kind::OneOf(&["unread", "total", "both"]), "\"unread\""),
     // The phone showed every signature.
     ("signatureDisplay", Kind::OneOf(&["smart", "always-show", "always-hide", "collapsed"]), "\"always-show\""),
     // The phone's toolbar had icons only.

@@ -9,8 +9,10 @@
 // - Text: text size and font (prefs.js applyLook). Every font ships with the app; the phone
 //   downloads none, so desktop's "More fonts" is not here.
 // - Window: the mail view (with desktop's sample conversation for the chat view).
-// - Sidebar: the folder icons (colourful or theme; `folderIconStyle`), the drawer's only look row.
-// - Message list: list density and preview lines (rowHeight, MessageRow.jsx), the pair sharing one
+// - Sidebar: the drawer's density, a view's badge (unread, total or both), the folder icons
+//   (colourful or theme; `folderIconStyle`).
+// - Message list: list density, preview lines and rows on two lines or one (rowHeight,
+//   MessageRow.jsx), density and preview lines sharing one
 //   sample drawn with the list's own row face (MessageRow.jsx RowFace) over sample messages, at
 //   the chosen text size.
 // - Reading: conversations, their order, signatures and the viewer toolbar's buttons.
@@ -133,16 +135,17 @@ function Text({ save }) {
 
 /** The rows a phone has on each layout tab: desktop's lists less the ones for a window and its sidebar. */
 const WINDOW_PHONE_ROWS = ['viewStyle'];
-const SIDEBAR_PHONE_ROWS = ['folderIconStyle'];
-const LIST_PHONE_ROWS = ['listDensity', 'listPreviewLines'];
+const SIDEBAR_PHONE_ROWS = ['sidebarDensity', 'viewCountMode', 'folderIconStyle'];
+const LIST_PHONE_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle'];
 
 /** A folder's own colour is picked by holding it in the drawer, not by a right click. */
 const LAYOUT_HINTS = { 'folderIconStyle.colorful': 'mobile.drawer.folderIconsColorfulHint' };
 
 /** The list's sample: two rows as the list draws them, at `density` and `previewLines`. */
-function ListSample({ density, previewLines }) {
+function ListSample({ density, previewLines, singleLine }) {
   const t = useT();
-  const prefs = { ...useMobileStore((s) => s.prefs), listDensity: density, listPreviewLines: previewLines };
+  const stored = useMobileStore((s) => s.prefs);
+  const prefs = { ...stored, listDensity: density, listPreviewLines: previewLines, emailListStyle: singleLine ? 'default' : 'compact' };
   const rows = [
     { uid: 1, fromName: 'Nell Okafor', subject: t('settings.preview.subject'), dateMs: SAMPLE_DATE.getTime(), snippet: t('listPreview.sample'), seen: false },
     { uid: 2, fromName: 'Priya Raines', subject: t('preview.row4.subject'), dateMs: FIRST_REPLY.getTime(), snippet: t('listPreview.sample'), seen: true },

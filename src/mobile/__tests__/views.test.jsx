@@ -48,7 +48,7 @@ describe('saved views on the phone', () => {
   it('the drawer lists the views under desktop\'s heading, with counts, and opens one', () => {
     const onView = vi.fn();
     render(<FolderDrawer account={{ email: 'u@example.test' }} folders={[]} onSelect={() => {}} onClose={() => {}}
-      views={[STARRED, BILLS]} viewCounts={{ 'builtin-starred': 4, v1: 0 }} onView={onView} />);
+      views={[STARRED, BILLS]} viewCounts={{ 'builtin-starred': 4, v1: 0 }} viewUnread={{ 'builtin-starred': 4, v1: 0 }} onView={onView} />);
     const section = document.querySelector('[data-mv-views]');
     expect(section.querySelector('h3').textContent).toBe(t('views.section'));
     const starred = section.querySelector('[data-mv-view-open="builtin-starred"]');

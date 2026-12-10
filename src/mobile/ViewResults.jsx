@@ -3,7 +3,9 @@
 // the mail the phone keeps offline, and the rows `mobile.views.evaluate` finds (engine
 // `views.rs`), newest first across accounts, page by page while they scroll. A row opens the
 // message as a search result does (App.jsx); a swipe runs through the app's swipe handling and
-// changes the row here once it really ran, as in Search.jsx.
+// changes the row here once it really ran, as in Search.jsx. The view's Presentation is desktop's:
+// headings by sender or month (`def.group`) and the month timeline (`def.showTimeline`), a strip
+// of the loaded months that scrolls to each (viewSections.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonCall } from './transport.js';
 import { useMobileStore } from './store.js';
@@ -13,6 +15,7 @@ import { rowHeight } from './prefs.js';
 import { useT } from './i18n.js';
 import { BackButton } from './icons.jsx';
 import { viewLabel } from '../utils/viewLabel.js';
+import { viewMonths, viewSections } from './viewSections.js';
 import { Button } from '../components/ui/Button.jsx';
 
 /** Pixels from the end at which the next page loads. */
@@ -107,6 +110,27 @@ export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onClos
   } : null), [wheel, onSwipe, appliedTo]);
   const { hold, wheelNode } = useRowHold(wheelHere);
 
+  // Desktop's Presentation: sections by sender or month, and the month timeline (viewSections.js).
+  const group = view.def?.group || null;
+  const timeline = !!view.def?.showTimeline;
+  const sections = useMemo(() => viewSections(list.rows, group), [list.rows, group]);
+  const months = useMemo(() => (timeline ? viewMonths(list.rows) : []), [list.rows, timeline]);
+  // Each row's place in the list as drawn, and the first row drawn of each month (the timeline's mark).
+  const { order, monthStarts } = useMemo(() => {
+    const at = new Map();
+    const starts = new Map();
+    const seen = new Set();
+    sections.flatMap((x) => x.rows).forEach((row, i) => {
+      at.set(keyOf(row), i);
+      if (!Number.isFinite(row.dateMs)) return;
+      const d = new Date(row.dateMs);
+      const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      if (!seen.has(month)) { seen.add(month); starts.set(keyOf(row), month); }
+    });
+    return { order: at, monthStarts: starts };
+  }, [sections]);
+  const monthRows = useRef({});
+
   const name = viewLabel(view, t);
   return (
     <section className="mv-drafts mv-view" role="dialog" aria-modal="true" aria-label={name} data-mv-view={view.id}>
@@ -115,6 +139,15 @@ export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onClos
         <h1 className="mv-compose__title" dir="auto">{name}</h1>
       </header>
       <p className="mv-search__note mv-view__note" data-mv-view-note>{t('mobile.views.offlineNote')}</p>
+      {timeline && months.length > 0 && (
+        <nav className="mv-view__timeline" aria-label={t('views.showTimeline')} data-mv-view-timeline>
+          {months.map((m) => (
+            <button key={m.key} type="button" className="mv-view__month" onClick={() => monthRows.current[m.key]?.scrollIntoView({ block: 'start' })}>
+              {m.label}
+            </button>
+          ))}
+        </nav>
+      )}
       <div ref={scroller} className="mv-search__results" data-mv-view-results onScroll={onScroll}>
         {list.state === 'loading' && <p className="mv-search__note" role="status">{t('views.preview.running')}</p>}
         {list.state === 'unavailable' && <p className="mv-search__note" role="alert">{t('views.unavailable.unavailable')}</p>}
@@ -129,10 +162,21 @@ export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onClos
         )}
         {list.rows.length > 0 && (
           <div className="mv-search__list">
-            {list.rows.map((row, i) => (
-              <div key={keyOf(row)} className="mv-search__item" style={{ height: `${height}px` }}>
-                <MessageRow row={row} index={i} onOpen={onOpen} onSwipe={onSwipe} onHold={hold} />
-              </div>
+            {sections.map((section) => (
+              <React.Fragment key={section.key}>
+                {section.label !== null && (
+                  <h2 className="mv-view__section" data-mv-view-section={section.key} dir="auto">{section.label || t('explorer.unknownSender')}</h2>
+                )}
+                {section.rows.map((row) => {
+                  const month = monthStarts.get(keyOf(row));
+                  return (
+                    <div key={keyOf(row)} className="mv-search__item" style={{ height: `${height}px` }} data-mv-month={month}
+                      ref={month ? (el) => { monthRows.current[month] = el; } : undefined}>
+                      <MessageRow row={row} index={order.get(keyOf(row))} onOpen={onOpen} onSwipe={onSwipe} onHold={hold} />
+                    </div>
+                  );
+                })}
+              </React.Fragment>
             ))}
             {list.state === 'more' && <p className="mv-search__note" role="status">{t('views.preview.running')}</p>}
           </div>

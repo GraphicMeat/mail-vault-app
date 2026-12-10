@@ -251,7 +251,9 @@ fn an_answered_condition_narrows_to_the_answered_flag() {
     assert_eq!(uids(&eval(&e, json!({ "viewId": "builtin-needs-reply" }))), vec![("acc_a".into(), 2)]);
     assert_eq!(uids(&eval(&e, json!({ "def": { "answered": false } }))), vec![("acc_a".into(), 2)]);
     assert_eq!(uids(&eval(&e, json!({ "def": { "answered": true } }))), vec![("acc_a".into(), 1)]);
-    assert_eq!(e.rpc("mobile.views.counts", json!({})).unwrap()["counts"]["builtin-needs-reply"], 1);
+    let counts = e.rpc("mobile.views.counts", json!({})).unwrap();
+    assert_eq!(counts["counts"]["builtin-needs-reply"], 1);
+    assert_eq!(counts["unread"]["builtin-needs-reply"], 0, "both messages are read");
 }
 
 /// The editor's typeahead reads the phone's index: senders by address with their counts, and the

@@ -256,6 +256,13 @@ fn page_of(shared: &Shared, request: &query::SearchRequest) -> Result<Option<que
     query::search(c, request).map(Some).map_err(internal)
 }
 
+/// How many messages `request` finds and how many of them are unread; `None` without an index.
+fn count_of(shared: &Shared, request: &query::SearchRequest) -> Result<Option<(u64, u64)>, RpcError> {
+    let guard = search_index::lock(&shared.search.conn);
+    let Some(c) = guard.as_ref() else { return Ok(None) };
+    query::count_with_unread(c, request).map(Some).map_err(internal)
+}
+
 fn unavailable() -> Value {
     json!({ "available": false, "reason": "unavailable", "rows": [], "total": 0, "cursor": null })
 }
@@ -298,21 +305,23 @@ pub(crate) fn counts(engine: &Engine, _: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
     let accounts = accounts(engine)?;
     let views = listed(shared)?;
+    // Every message the view finds, and the unread among them (desktop's `viewCountMode` badge).
     let mut counts = serde_json::Map::new();
+    let mut unread = serde_json::Map::new();
     for view in &views {
         let keys = shared.app_db.with(|c| view_eval::filter_keys(c, &view.def, &accounts)).map_err(internal)?;
-        let mut total = 0u64;
+        let (mut total, mut unseen) = (0u64, 0u64);
         for request in requests(engine, &view.def, &accounts, &keys)? {
-            let request = query::SearchRequest { limit: Some(0), ..request };
-            match page_of(shared, &request)? {
-                Some(page) => total += page.total,
+            match count_of(shared, &request)? {
+                Some((all, new)) => (total, unseen) = (total + all, unseen + new),
                 // Zero would be a claim about the mail: no index, no counts.
-                None => return Ok(json!({ "counts": {} })),
+                None => return Ok(json!({ "counts": {}, "unread": {} })),
             }
         }
         counts.insert(view.id.clone(), json!(total));
+        unread.insert(view.id.clone(), json!(unseen));
     }
-    Ok(json!({ "counts": counts }))
+    Ok(json!({ "counts": counts, "unread": unread }))
 }
 
 #[derive(Deserialize)]

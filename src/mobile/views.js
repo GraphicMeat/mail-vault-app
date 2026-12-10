@@ -12,6 +12,8 @@ export const useViewStore = create((set, get) => ({
   views: [],
   /** view id -> how many messages it finds (none while the phone has no search index). */
   counts: {},
+  // The unread among them, for a `viewCountMode` badge of unread or both.
+  unread: {},
 
   loadViews: async () => {
     const reply = await daemonCall('mobile.views.list', {});
@@ -65,7 +67,8 @@ export const useViewStore = create((set, get) => ({
   loadCounts: async () => {
     try {
       const reply = await daemonCall('mobile.views.counts', {});
-      set({ counts: reply?.counts && typeof reply.counts === 'object' ? reply.counts : {} });
+      const map = (v) => (v && typeof v === 'object' ? v : {});
+      set({ counts: map(reply?.counts), unread: map(reply?.unread) });
     } catch {
       // A count that would not come is not worth an error in the drawer.
     }
@@ -91,5 +94,5 @@ export function refreshViews() {
 /** Tests: back to a phone that has asked for nothing. */
 export function resetViewsForTests() {
   loading = null;
-  useViewStore.setState({ views: [], counts: {} });
+  useViewStore.setState({ views: [], counts: {}, unread: {} });
 }
