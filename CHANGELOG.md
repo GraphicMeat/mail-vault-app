@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: on the folded iPhone Duo, Back and an open email's close are the same pill as unfolded, in the right edge under the clock, wherever the phone keeps that edge free; nothing else sits there.
 - Changed: on the open iPhone Duo (and an iPad), a saved view lists its mail in the same left column as the inbox, and an email opened from it shows beside the list instead of over a full-screen list.
 - Changed: on the open iPhone Duo, the right edge under the clock holds only Back and an open email's close X, both as the same pill; compose is back over the mail list, and the selection bar stops short of the edge. On the Duo, a screen's title starts as far in as a sender's name in the list instead of at the screen edge.
 - Changed: on the phone, every tap on a button, link, tab, switch or menu item gives a light haptic tick, once per tap; controls with their own feedback (Undo, a send) keep theirs instead.

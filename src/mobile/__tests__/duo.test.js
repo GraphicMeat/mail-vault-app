@@ -79,8 +79,30 @@ describe('watchDuo', () => {
   });
 
   it('leaves another phone unmarked', () => {
-    stop = watchDuo(fakeWindow(393, 852), document.documentElement);
+    stop = watchDuo(fakeWindow(393, 852), document.documentElement, () => 84);
     expect(document.documentElement.classList.contains('mv-duo')).toBe(false);
+    expect(document.documentElement.classList.contains('mv-duo-rail')).toBe(false);
+  });
+
+  it('marks the rail when the right safe area is at least 60pt, folded or open, and measures it again on a fold', () => {
+    let rail = 84;
+    const win = fakeWindow(466, 678);
+    stop = watchDuo(win, document.documentElement, () => rail);
+    const root = document.documentElement.classList;
+    expect(root.contains('mv-duo-rail')).toBe(true);
+    rail = 0;
+    win.fire();
+    expect(root.contains('mv-duo-rail')).toBe(false);
+    expect(root.contains('mv-duo')).toBe(true);
+    rail = 59;
+    win.fire();
+    expect(root.contains('mv-duo-rail')).toBe(false);
+    rail = 84;
+    win.innerWidth = 867;
+    win.innerHeight = 635;
+    win.fire();
+    expect(root.contains('mv-duo-rail')).toBe(true);
+    expect(root.contains('mv-duo-open')).toBe(true);
   });
 });
 
@@ -93,25 +115,28 @@ describe('Duo styles', () => {
     expect(src('ImportFromDesktop.jsx').match(/data-mv-back/g)).toHaveLength(2);
   });
 
-  it('closed: the back sits at the right end of its bar', () => {
+  it('closed with no rail: the back sits at the right end of its bar', () => {
     expect(rule('.mv-duo .mv-back')).toMatch(/order: 99/);
     expect(rule('.mv-duo .mv-back')).toMatch(/margin-inline-start: auto/);
     expect(rule('.mv-duo .mv-viewer__bar > .mv-viewer__back')).toMatch(/margin-inline-start: 0/);
     expect(rule('.mv-duo .mv-add__bar')).toMatch(/justify-content: flex-end/);
-    expect(rule('.mv-duo:not(.mv-duo-open) .mv-tour__bar > [data-mv-back]')).toMatch(/grid-column: 3/);
-    expect(rule('.mv-duo:not(.mv-duo-open) .mv-tour__bar > .mv-tour__skip')).toMatch(/grid-column: 1/);
+    expect(rule('.mv-duo:not(.mv-duo-open):not(.mv-duo-rail) .mv-tour__bar > [data-mv-back]')).toMatch(/grid-column: 3/);
+    expect(rule('.mv-duo:not(.mv-duo-open):not(.mv-duo-rail) .mv-tour__bar > .mv-tour__skip')).toMatch(/grid-column: 1/);
   });
 
-  it("open: the back is a pill in the right rail under the status cluster, as Mail's actions", () => {
+  it("with a rail (open, or folded with one): the back is a pill in it under the status cluster, as Mail's actions", () => {
     // :root lifts it over the shared settings rule for icon buttons
     // (`.mv-shared-ui button:has(> svg:only-child)`, 0-2-2), which held Settings' chevron at 46pt.
-    const pill = rule(':root.mv-duo-open [data-mv-back]');
+    expect(rule(':root.mv-duo-open [data-mv-back]')).toBe('');
+    const pill = rule(':root.mv-duo-rail [data-mv-back]');
     expect(pill).toMatch(/width: auto/);
     expect(pill).toMatch(/min-width: 56px/);
     expect(pill).toMatch(/position: fixed/);
     expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ \d+px\)/);
     expect(pill).toMatch(/right: max\(8px, calc\(\(var\(--mv-safe-right\) - 56px\) \/ 2\)\)/);
     expect(pill).toMatch(/border-radius: 999px/);
+    // Folded, the clock cluster reaches about 152pt down the rail: the pill sits under it.
+    expect(rule(':root.mv-duo-rail:not(.mv-duo-open) [data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 150px\)/);
   });
 
   it('clears the rounded corners at the top and right', () => {
@@ -145,7 +170,7 @@ describe('Duo styles', () => {
     expect(rule(':root.mv-duo-open .mv-app--split > .mv-fab')).toBe('');
     expect(css).not.toMatch(/mv-duo-open[^{]*\.mv-fab/);
     // The selection bar stops short of the rail.
-    expect(rule(':root.mv-duo-open .mv-selbar')).toMatch(/inset-inline-end: calc\(var\(--mv-safe-right\) \+ 12px\)/);
+    expect(rule(':root.mv-duo-rail .mv-selbar')).toMatch(/inset-inline-end: calc\(var\(--mv-safe-right\) \+ 12px\)/);
   });
 
   it("the docked email's close is the rail pill, under a list's Back, hidden under a layer above it", () => {

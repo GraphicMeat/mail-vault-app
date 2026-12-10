@@ -944,8 +944,9 @@ body {
 
 /* iPhone Duo (duo.js). Its rounded corners are wider than the safe area says, so the top and
    right edges keep at least 16pt. The back control sits on the right side on every screen (other
-   phones and iPads keep it top left): closed, at the right end of its bar; open, as a pill in the
-   right rail under the status cluster, where Mail keeps its actions. Open, setup (the tour, Add
+   phones and iPads keep it top left): where the screen keeps a rail for the status cluster
+   (`mv-duo-rail`: open, and folded when the device reports one), as a pill in it under the cluster,
+   where Mail keeps its actions; otherwise at the right end of its bar. Open, setup (the tour, Add
    account, Import from computer and its camera frame) is centered in the right half. */
 :root.mv-duo {
   --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), 16px);
@@ -954,11 +955,11 @@ body {
 .mv-duo .mv-back { order: 99; margin-inline-start: auto; }
 .mv-duo .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
 .mv-duo .mv-add__bar { justify-content: flex-end; }
-.mv-duo:not(.mv-duo-open) .mv-tour__bar > [data-mv-back] { grid-column: 3; grid-row: 1; justify-self: end; }
-.mv-duo:not(.mv-duo-open) .mv-tour__bar > .mv-tour__skip { grid-column: 1; grid-row: 1; justify-self: start; }
+.mv-duo:not(.mv-duo-open):not(.mv-duo-rail) .mv-tour__bar > [data-mv-back] { grid-column: 3; grid-row: 1; justify-self: end; }
+.mv-duo:not(.mv-duo-open):not(.mv-duo-rail) .mv-tour__bar > .mv-tour__skip { grid-column: 1; grid-row: 1; justify-self: start; }
 /* :root outranks the shared rule for icon buttons (settings.css, `.mv-shared-ui button:has(> svg:only-child)`),
    so the chevron pill is 56pt like the text one. */
-:root.mv-duo-open [data-mv-back] {
+:root.mv-duo-rail [data-mv-back] {
   position: fixed;
   z-index: 60;
   top: calc(var(--mv-safe-top) + 120px);
@@ -973,6 +974,8 @@ body {
   border-radius: 999px;
   background: var(--mail-surface);
 }
+/* Folded, the status cluster runs about 152pt down the rail: the pill sits under it. */
+:root.mv-duo-rail:not(.mv-duo-open) [data-mv-back] { top: calc(var(--mv-safe-top) + 150px); }
 /* Settings and Help: each row's button (or toggle, or group of them) sits at the right end of its
    row, as the Back pill does; a select or a text field keeps the row's width. The drawer's Settings
    row too. */
@@ -986,7 +989,7 @@ body {
    spot. The selection bar stops short of it. */
 :root.mv-duo-open .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
 :root.mv-duo-open .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
-:root.mv-duo-open .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
+:root.mv-duo-rail .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
 /* A title that leads its bar (the Back moved to the right) starts where a row's sender does. */
 .mv-duo :is(.mv-compose__bar, .mv-settings__header) { padding-inline-start: calc(var(--mv-safe-left) + 16px); }
 .mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
