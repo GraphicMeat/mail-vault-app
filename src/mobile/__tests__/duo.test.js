@@ -84,15 +84,30 @@ describe('watchDuo', () => {
   });
 });
 
+const src = (name) => readFileSync(resolve(__dirname, '..', name), 'utf8');
+
 describe('Duo styles', () => {
-  it('every back control sits on the right side', () => {
+  it('every back control is marked, so the Duo can place it', () => {
+    expect(src('icons.jsx')).toMatch(/className=\{`mv-back \$\{className\}`\}[^>]*data-mv-back/);
+    expect(src('onboarding/Onboarding.jsx')).toMatch(/data-mv-back[^>]*data-testid="onboarding-back"|data-testid="onboarding-back"[^>]*data-mv-back/);
+    expect(src('ImportFromDesktop.jsx').match(/data-mv-back/g)).toHaveLength(2);
+  });
+
+  it('closed: the back sits at the right end of its bar', () => {
     expect(rule('.mv-duo .mv-back')).toMatch(/order: 99/);
-    // Settings nests the back with its title in a growing box: the back goes to that box's end,
-    // the header's right edge, not just after the title.
     expect(rule('.mv-duo .mv-back')).toMatch(/margin-inline-start: auto/);
-    // The reader's trailing tools keep their own push, so the back sits right after them.
     expect(rule('.mv-duo .mv-viewer__bar > .mv-viewer__back')).toMatch(/margin-inline-start: 0/);
     expect(rule('.mv-duo .mv-add__bar')).toMatch(/justify-content: flex-end/);
+    expect(rule('.mv-duo:not(.mv-duo-open) .mv-tour__bar > [data-mv-back]')).toMatch(/grid-column: 3/);
+    expect(rule('.mv-duo:not(.mv-duo-open) .mv-tour__bar > .mv-tour__skip')).toMatch(/grid-column: 1/);
+  });
+
+  it("open: the back is a pill in the right rail under the status cluster, as Mail's actions", () => {
+    const pill = rule('.mv-duo-open [data-mv-back]');
+    expect(pill).toMatch(/position: fixed/);
+    expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ \d+px\)/);
+    expect(pill).toMatch(/right: max\(8px, calc\(\(var\(--mv-safe-right\) - 56px\) \/ 2\)\)/);
+    expect(pill).toMatch(/border-radius: 999px/);
   });
 
   it('clears the rounded corners at the top and right', () => {
@@ -100,14 +115,14 @@ describe('Duo styles', () => {
     expect(rule(':root.mv-duo')).toMatch(/--mv-safe-right: max\(env\(safe-area-inset-right\), var\(--mv-inset-right, 0px\), \d+px\)/);
   });
 
-  it('centers Import from computer in the right half of the open Duo', () => {
-    expect(rule('.mv-duo-open .mv-import')).toMatch(/margin-inline-start: 50%/);
-    expect(rule('.mv-duo-open .mv-import > *')).toMatch(/margin-inline: auto/);
+  it('open: setup (the tour, Add account, Import from computer) is centered in the right half', () => {
+    expect(rule('.mv-duo-open .mv-add')).toMatch(/margin-inline-start: 50%/);
+    expect(rule('.mv-duo-open .mv-add > *')).toMatch(/margin-inline: auto/);
+    expect(rule('.mv-duo-open .mv-tour__body, .mv-duo-open .mv-tour__actions')).toMatch(/margin-inline: 50% 0/);
     expect(rule('.mv-duo-open .mv-import-scan')).toMatch(/left: 50%/);
   });
 
   it('main.jsx watches for the Duo before the first paint', () => {
-    const main = readFileSync(resolve(__dirname, '../main.jsx'), 'utf8');
-    expect(main).toMatch(/watchDuo\(window, document\.documentElement\)/);
+    expect(src('main.jsx')).toMatch(/watchDuo\(window, document\.documentElement\)/);
   });
 });

@@ -201,7 +201,7 @@ export default function ImportFromDesktop({ onImport, onDone, onCancel }) {
     return (
       <section className="mv-add mv-import" aria-labelledby="mv-import-title">
         <div className="mv-add__bar">
-          <Button variant="link" size="touch" disabled={busy} onClick={() => { setFrames(null); setPassword(''); setErrorCode(null); setStep('intro'); }}>
+          <Button variant="link" size="touch" data-mv-back disabled={busy} onClick={() => { setFrames(null); setPassword(''); setErrorCode(null); setStep('intro'); }}>
             {t('common.back')}
           </Button>
         </div>
@@ -283,7 +283,7 @@ export default function ImportFromDesktop({ onImport, onDone, onCancel }) {
     <section className="mv-add mv-import" aria-labelledby="mv-import-title">
       <div className="mv-add__bar">
         {onCancel && (
-          <Button variant="link" size="touch" onClick={onCancel}>{t('common.back')}</Button>
+          <Button variant="link" size="touch" data-mv-back onClick={onCancel}>{t('common.back')}</Button>
         )}
       </div>
       <h1 id="mv-import-title" className="mv-add__title">{t('mobile.import.title')}</h1>

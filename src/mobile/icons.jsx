@@ -85,7 +85,7 @@ export const AiIcon = glyph(Sparkles);
 export function BackButton({ className = '', ...rest }) {
   const t = useT();
   return (
-    <Button variant="ghost" size="touch" icon className={`mv-back ${className}`} aria-label={t('common.back')} {...rest}>
+    <Button variant="ghost" size="touch" icon className={`mv-back ${className}`} data-mv-back aria-label={t('common.back')} {...rest}>
       <ChevronLeft size={24} aria-hidden="true" focusable="false" className="mv-back__glyph" />
     </Button>
   );

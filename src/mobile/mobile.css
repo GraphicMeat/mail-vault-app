@@ -933,10 +933,11 @@ body {
 .mv-import-scan__progress { margin: 0; min-height: 1.4em; color: var(--mail-text-muted); display: flex; flex-direction: column; gap: 4px; }
 .mv-import-scan__hint { color: var(--mv-danger); }
 
-/* iPhone Duo (duo.js): its back control sits on the right side on every screen (other phones and
-   iPads keep it top left), and its rounded corners are wider than the safe area says, so the top
-   and right edges keep at least 16pt. Open, Import from computer sits centered in the right half,
-   the camera's frame and panel with it. */
+/* iPhone Duo (duo.js). Its rounded corners are wider than the safe area says, so the top and
+   right edges keep at least 16pt. The back control sits on the right side on every screen (other
+   phones and iPads keep it top left): closed, at the right end of its bar; open, as a pill in the
+   right rail under the status cluster, where Mail keeps its actions. Open, setup (the tour, Add
+   account, Import from computer and its camera frame) is centered in the right half. */
 :root.mv-duo {
   --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), 16px);
   --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), 16px);
@@ -944,8 +945,25 @@ body {
 .mv-duo .mv-back { order: 99; margin-inline-start: auto; }
 .mv-duo .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
 .mv-duo .mv-add__bar { justify-content: flex-end; }
-.mv-duo-open .mv-import { margin-inline-start: 50%; padding-inline-start: 20px; }
-.mv-duo-open .mv-import > * { width: 100%; max-width: 420px; margin-inline: auto; }
+.mv-duo:not(.mv-duo-open) .mv-tour__bar > [data-mv-back] { grid-column: 3; grid-row: 1; justify-self: end; }
+.mv-duo:not(.mv-duo-open) .mv-tour__bar > .mv-tour__skip { grid-column: 1; grid-row: 1; justify-self: start; }
+.mv-duo-open [data-mv-back] {
+  position: fixed;
+  z-index: 60;
+  top: calc(var(--mv-safe-top) + 120px);
+  right: max(8px, calc((var(--mv-safe-right) - 56px) / 2));
+  box-sizing: border-box;
+  min-width: 56px;
+  height: 44px;
+  margin: 0;
+  padding-inline: 10px;
+  border: 1px solid var(--mail-border);
+  border-radius: 999px;
+  background: var(--mail-surface);
+}
+.mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
+.mv-duo-open .mv-add > * { width: 100%; max-width: 420px; margin-inline: auto; }
+.mv-duo-open .mv-tour__body, .mv-duo-open .mv-tour__actions { width: 50%; max-width: none; margin-inline: 50% 0; padding-inline-start: 20px; }
 .mv-duo-open .mv-import-scan { left: 50%; }
 .mv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mv-field__label { font-size: 0.8125rem; font-weight: 500; color: var(--mail-text-muted); }

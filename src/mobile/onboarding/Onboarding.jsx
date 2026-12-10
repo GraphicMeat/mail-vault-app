@@ -72,13 +72,13 @@ export default function Onboarding({ steps, onAdd, onOAuth, onOAuthCancel, onFin
     <KeyboardLayer className="mv-tour" scroll=".mv-tour__body" data-testid={`onboarding-${step}`}>
       <header className="mv-tour__bar">
         {index > 0 ? (
-          <Button variant="link" size="touch" onClick={back} disabled={finishing} data-testid="onboarding-back">
+          <Button variant="link" size="touch" onClick={back} disabled={finishing} data-mv-back data-testid="onboarding-back">
             {t('common.back')}
           </Button>
         ) : <span />}
         <span className="mv-tour__progress" role="status">{t('onboarding.progress', { current: index + 1, total: steps.length })}</span>
         {!last ? (
-          <Button variant="link" size="touch" onClick={finish} disabled={finishing} data-testid="onboarding-skip">
+          <Button variant="link" size="touch" className="mv-tour__skip" onClick={finish} disabled={finishing} data-testid="onboarding-skip">
             {t('onboarding.skipTour')}
           </Button>
         ) : <span />}
