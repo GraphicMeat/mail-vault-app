@@ -941,7 +941,8 @@ body {
   --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), 16px);
   --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), 16px);
 }
-.mv-duo .mv-back { order: 99; }
+.mv-duo .mv-back { order: 99; margin-inline-start: auto; }
+.mv-duo .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
 .mv-duo .mv-add__bar { justify-content: flex-end; }
 .mv-duo-open .mv-import { margin-inline-start: 50%; padding-inline-start: 20px; }
 .mv-duo-open .mv-import > * { width: 100%; max-width: 420px; margin-inline: auto; }

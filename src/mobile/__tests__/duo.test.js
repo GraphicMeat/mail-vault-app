@@ -87,6 +87,11 @@ describe('watchDuo', () => {
 describe('Duo styles', () => {
   it('every back control sits on the right side', () => {
     expect(rule('.mv-duo .mv-back')).toMatch(/order: 99/);
+    // Settings nests the back with its title in a growing box: the back goes to that box's end,
+    // the header's right edge, not just after the title.
+    expect(rule('.mv-duo .mv-back')).toMatch(/margin-inline-start: auto/);
+    // The reader's trailing tools keep their own push, so the back sits right after them.
+    expect(rule('.mv-duo .mv-viewer__bar > .mv-viewer__back')).toMatch(/margin-inline-start: 0/);
     expect(rule('.mv-duo .mv-add__bar')).toMatch(/justify-content: flex-end/);
   });
 
