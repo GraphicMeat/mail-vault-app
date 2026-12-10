@@ -118,6 +118,12 @@ describe('Regular settings', () => {
     expect(screen.queryByRole('tab', { name: t('settings.groups.tabGroups') })).toBeNull();
   });
 
+  it('opens an account\'s backup (the sidebar\'s backup status) as a peek at its schedule', () => {
+    render(<SettingsPage initialTab="backup" initialAccountId="studio" onClose={() => {}} />);
+    expect(banner()).toBeTruthy();
+    expect(screen.getByRole('tab', { name: t('settings.backup.backupSchedule') }).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('finds the switch itself', () => {
     render(<SettingsPage onClose={() => {}} />);
     search('advanced');

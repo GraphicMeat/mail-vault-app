@@ -87,7 +87,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   // its Appearance page.
   const languageWanted = initialTab === 'language' || (initialTab === 'appearance' && initialSection === 'language');
   const knownInitialTab = allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance';
-  const [peek, setPeek] = useState(() => !settingsAdvanced && !languageWanted && needsAdvanced(knownInitialTab, initialSection || null));
+  // An account's backup (the sidebar's backup status) opens on that account's schedule.
+  const initialPageSection = initialSection || (knownInitialTab === 'backup' && initialAccountId ? 'schedule' : null);
+  const [peek, setPeek] = useState(() => !settingsAdvanced && !languageWanted && needsAdvanced(knownInitialTab, initialPageSection));
   const advanced = settingsAdvanced || peek;
   const [activeTab, setActiveTab] = useState(languageWanted ? (settingsAdvanced ? 'mail-preferences' : 'appearance') : knownInitialTab);
   const [query, setQuery] = useState('');
@@ -479,7 +481,8 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
             </div>
           )}
 
-          {peek && <AdvancedPeekBanner onKeep={enableAdvanced} />}
+          {/* Settings may open before the saved tier is read: once Advanced, never a banner. */}
+          {peek && !settingsAdvanced && <AdvancedPeekBanner onKeep={enableAdvanced} />}
 
           {/* Content Area */}
           <div key={`${host?.id || activeTab}-${subView || 'main'}-${advanced ? 'full' : 'regular'}`} ref={contentRef} tabIndex={-1} data-testid="settings-content" data-page={activeTab} className={`settings-content flex-1 min-h-0 min-w-0 ${activeTab === 'accounts' || (hasAccountPills && subView !== 'config') ? 'overflow-hidden' : 'overflow-y-auto'}`}>
