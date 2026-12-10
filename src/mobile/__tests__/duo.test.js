@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The iPhone Duo (duo.js): told apart by its screens, the closed one 466pt wide and the open one
-// 951x669pt; no other iPhone or iPad has either. On it the root carries `mv-duo` (and `mv-duo-open`
+// The iPhone Duo (duo.js): told apart by its outer screen, 466pt wide (no other iPhone or iPad
+// has it), and open when the window is larger than that screen. On it the root carries `mv-duo` (and `mv-duo-open`
 // while unfolded): every back control moves to the right side and clears the rounded corners, and
 // Import from computer sits centered in the right half of the open screen. Other phones and iPads
 // keep the back control top left.
@@ -15,19 +15,27 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rule = (selector) => css.match(new RegExp(`(?:^|[\\n}])\\s*${esc(selector)}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
 describe('duoState', () => {
-  it('the open Duo, either way round', () => {
-    expect(duoState({ width: 951, height: 669 })).toBe('open');
-    expect(duoState({ width: 669, height: 951 })).toBe('open');
+  // Measured on the device: WebKit's window.screen keeps the outer (closed) display, 466x678,
+  // even unfolded; the window there is the open screen less its safe areas, 867x635.
+  const closedScreen = { width: 466, height: 678 };
+
+  it('the open Duo: the window outgrows the closed screen, either way round', () => {
+    expect(duoState(closedScreen, { width: 867, height: 635 })).toBe('open');
+    expect(duoState(closedScreen, { width: 635, height: 867 })).toBe('open');
   });
 
   it('the closed Duo, upright or on its side', () => {
-    expect(duoState({ width: 466, height: 1010 })).toBe('closed');
-    expect(duoState({ width: 1010, height: 466 })).toBe('closed');
+    expect(duoState(closedScreen, { width: 466, height: 678 })).toBe('closed');
+    expect(duoState({ width: 678, height: 466 }, { width: 678, height: 432 })).toBe('closed');
+  });
+
+  it('a screen that reports the open size reads open', () => {
+    expect(duoState({ width: 951, height: 669 }, { width: 867, height: 635 })).toBe('open');
   });
 
   it('every other iPhone and iPad is not a Duo', () => {
     for (const [width, height] of [[375, 667], [393, 852], [402, 874], [430, 932], [440, 956], [744, 1133], [820, 1180], [1024, 1366], [0, 0]]) {
-      expect(duoState({ width, height })).toBe(null);
+      expect(duoState({ width, height }, { width, height })).toBe(null);
     }
   });
 });
@@ -47,6 +55,7 @@ describe('watchDuo', () => {
       innerHeight: height,
       addEventListener: (_, fn) => listeners.add(fn),
       removeEventListener: (_, fn) => listeners.delete(fn),
+      fire() { listeners.forEach((fn) => fn()); },
       resize(w, h) {
         this.screen = { width: w, height: h };
         this.innerWidth = w;
@@ -57,12 +66,14 @@ describe('watchDuo', () => {
   };
 
   it('marks the root and follows a fold', () => {
-    const win = fakeWindow(466, 1010);
+    const win = fakeWindow(466, 678);
     stop = watchDuo(win, document.documentElement);
     const root = document.documentElement.classList;
     expect(root.contains('mv-duo')).toBe(true);
     expect(root.contains('mv-duo-open')).toBe(false);
-    win.resize(951, 669);
+    win.innerWidth = 867;
+    win.innerHeight = 635;
+    win.fire();
     expect(root.contains('mv-duo')).toBe(true);
     expect(root.contains('mv-duo-open')).toBe(true);
   });
