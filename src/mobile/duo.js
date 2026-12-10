@@ -3,11 +3,10 @@
 // reporting that outer screen even unfolded, so open or closed is read from the window: open, it
 // is larger than the outer screen (867x635 of the 951x669 open screen, past its safe areas). A
 // screen that does report the open size (951x669) reads open too. The root carries `mv-duo`, and
-// `mv-duo-open` while unfolded, for mobile.css: the back control moves to the right side, the
-// edges clear the rounded corners, and Import from computer sits in the right half. Where the
-// screen keeps a rail on its right for the status cluster (a right safe area of 60pt or more: the
-// open screen always, the folded one as the device reports it) the root carries `mv-duo-rail`
-// too, and Back and an open email's close become pills in that rail.
+// `mv-duo-open` while unfolded, for mobile.css: folded or open, the screen keeps an 84pt rail on its
+// right for the status cluster, and Back, an open email's close and compose are pills in it; the
+// edges clear the rounded corners, and Import from computer sits in the right half. The rail is
+// not measured: the folded phone can report no right safe area while the clock still sits there.
 
 const CLOSED_SHORT = 466;
 const OPEN = [669, 951];
@@ -22,22 +21,8 @@ export function duoState(screen, inner) {
   return sides(inner)[1] > long + 2 ? 'open' : 'closed';
 }
 
-const RAIL_MIN = 60;
-
-/** The right safe area in pt, read through a probe (env() has no script API); 0 before the body. */
-function measureRail(win) {
-  const body = win.document?.body;
-  if (!body) return 0;
-  const probe = win.document.createElement('div');
-  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-right:env(safe-area-inset-right)';
-  body.appendChild(probe);
-  const rail = parseFloat(win.getComputedStyle(probe).paddingRight) || 0;
-  probe.remove();
-  return rail;
-}
-
 /** Keeps `root`'s Duo classes in step with `win` (a fold, a rotation). Returns a stop. */
-export function watchDuo(win, root, railOf = measureRail) {
+export function watchDuo(win, root) {
   const update = () => {
     const screen = win.screen ?? {};
     const state = duoState(
@@ -46,14 +31,8 @@ export function watchDuo(win, root, railOf = measureRail) {
     );
     root.classList.toggle('mv-duo', state !== null);
     root.classList.toggle('mv-duo-open', state === 'open');
-    root.classList.toggle('mv-duo-rail', state !== null && railOf(win) >= RAIL_MIN);
   };
   update();
-  // The safe areas settle after the first paint (and the body may not exist yet): look again.
-  const later = setTimeout(update, 500);
   win.addEventListener('resize', update);
-  return () => {
-    clearTimeout(later);
-    win.removeEventListener('resize', update);
-  };
+  return () => win.removeEventListener('resize', update);
 }

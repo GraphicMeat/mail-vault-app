@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on the iPhone Duo, folded or open, Back, an open email's close and the compose button now always sit in the right edge strip by the clock (folded, the phone could report no strip and they stayed in the bars); an email's body stops short of it.
 - Changed: on the folded iPhone Duo, Back and an open email's close are the same pill as unfolded, in the right edge under the clock, wherever the phone keeps that edge free; nothing else sits there.
 - Changed: on the open iPhone Duo (and an iPad), a saved view lists its mail in the same left column as the inbox, and an email opened from it shows beside the list instead of over a full-screen list.
 - Changed: on the open iPhone Duo, the right edge under the clock holds only Back and an open email's close X, both as the same pill; compose is back over the mail list, and the selection bar stops short of the edge. On the Duo, a screen's title starts as far in as a sender's name in the list instead of at the screen edge.

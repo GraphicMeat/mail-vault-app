@@ -942,28 +942,27 @@ body {
 .mv-import-scan__progress { margin: 0; min-height: 1.4em; color: var(--mail-text-muted); display: flex; flex-direction: column; gap: 4px; }
 .mv-import-scan__hint { color: var(--mv-danger); }
 
-/* iPhone Duo (duo.js). Its rounded corners are wider than the safe area says, so the top and
-   right edges keep at least 16pt. The back control sits on the right side on every screen (other
-   phones and iPads keep it top left): where the screen keeps a rail for the status cluster
-   (`mv-duo-rail`: open, and folded when the device reports one), as a pill in it under the cluster,
-   where Mail keeps its actions; otherwise at the right end of its bar. Open, setup (the tour, Add
-   account, Import from computer and its camera frame) is centered in the right half. */
+/* iPhone Duo (duo.js). Its rounded corners are wider than the safe area says, so the top keeps at
+   least 16pt. Folded and open, the right edge is an 84pt rail for the status cluster (the safe area
+   the simulator reports in both postures; the folded phone can report none, so it is kept here),
+   and it holds only Back, an open email's close and compose, as pills where Mail keeps its
+   actions; other phones and iPads keep Back top left. Open, setup (the tour, Add account, Import
+   from computer and its camera frame) is centered in the right half. */
 :root.mv-duo {
   --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), 16px);
-  --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), 16px);
+  --mv-duo-rail: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), 84px);
+  --mv-safe-right: var(--mv-duo-rail);
 }
 .mv-duo .mv-back { order: 99; margin-inline-start: auto; }
 .mv-duo .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
 .mv-duo .mv-add__bar { justify-content: flex-end; }
-.mv-duo:not(.mv-duo-open):not(.mv-duo-rail) .mv-tour__bar > [data-mv-back] { grid-column: 3; grid-row: 1; justify-self: end; }
-.mv-duo:not(.mv-duo-open):not(.mv-duo-rail) .mv-tour__bar > .mv-tour__skip { grid-column: 1; grid-row: 1; justify-self: start; }
 /* :root outranks the shared rule for icon buttons (settings.css, `.mv-shared-ui button:has(> svg:only-child)`),
    so the chevron pill is 56pt like the text one. */
-:root.mv-duo-rail [data-mv-back] {
+:root.mv-duo [data-mv-back] {
   position: fixed;
   z-index: 60;
   top: calc(var(--mv-safe-top) + 120px);
-  right: max(8px, calc((var(--mv-safe-right) - 56px) / 2));
+  right: calc((var(--mv-duo-rail) - 56px) / 2);
   box-sizing: border-box;
   width: auto;
   min-width: 56px;
@@ -975,7 +974,7 @@ body {
   background: var(--mail-surface);
 }
 /* Folded, the status cluster runs about 152pt down the rail: the pill sits under it. */
-:root.mv-duo-rail:not(.mv-duo-open) [data-mv-back] { top: calc(var(--mv-safe-top) + 150px); }
+:root.mv-duo:not(.mv-duo-open) [data-mv-back] { top: calc(var(--mv-safe-top) + 150px); }
 /* Settings and Help: each row's button (or toggle, or group of them) sits at the right end of its
    row, as the Back pill does; a select or a text field keeps the row's width. The drawer's Settings
    row too. */
@@ -984,12 +983,23 @@ body {
 .mv-duo [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
 .mv-duo .mv-drawer__footer .mv-folder { justify-content: flex-end; }
 .mv-duo .mv-drawer__footer .mv-folder__name { flex: 0 1 auto; }
-/* The open Duo's right rail holds only Back and close: a docked email's close sits under a list's
-   Back (a saved view beside it), and hides under a layer above the email, whose own Back takes the
-   spot. The selection bar stops short of it. */
-:root.mv-duo-open .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
-:root.mv-duo-open .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
-:root.mv-duo-rail .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
+/* A docked email's close sits under a list's Back (a saved view beside it), and hides under a
+   layer above the email, whose own Back takes the spot. Compose is a round pill low in the rail,
+   over a docked email, hidden under such a layer too. The selection bar stops short of the rail. */
+:root.mv-duo .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
+:root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
+:root.mv-duo .mv-app > .mv-fab {
+  right: calc((var(--mv-duo-rail) - 56px) / 2);
+  left: auto;
+  bottom: calc(var(--mv-safe-bottom) + 16px);
+  z-index: 11;
+  border-radius: 999px;
+}
+:root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) > .mv-fab { display: none; }
+:root.mv-duo .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
+.mv-duo .mv-viewer__framebox { margin-inline-end: var(--mv-safe-right); }
+/* A saved view lists beside a docked email: above it, so the view's Back pill shows in the rail. */
+:root.mv-duo .mv-app--split > .mv-drafts.mv-view { z-index: 11; }
 /* A title that leads its bar (the Back moved to the right) starts where a row's sender does. */
 .mv-duo :is(.mv-compose__bar, .mv-settings__header) { padding-inline-start: calc(var(--mv-safe-left) + 16px); }
 .mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
