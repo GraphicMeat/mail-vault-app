@@ -12,11 +12,14 @@ import { daemonCall } from './transport.js';
 import { applyLook, watchSystemTheme } from './prefs.js';
 import { useMobileStore } from './store.js';
 import { watchSwitchHaptics } from './haptics.js';
+import { watchDuo } from './duo.js';
 
 // The shared tokens need an explicit theme before the first paint (the defaults: the system's
 // light or dark); the stored preferences replace it once read. `system` then follows the system.
 applyLook(useMobileStore.getState().prefs);
 watchSystemTheme(() => useMobileStore.getState().prefs);
+// The iPhone Duo's own layout (duo.js), before the first paint and through every fold.
+watchDuo(window, document.documentElement);
 // Every settings switch ticks (the desktop's own control, untouched).
 watchSwitchHaptics();
 

@@ -932,6 +932,20 @@ body {
 .mv-import-scan__title { margin: 0; font-size: 1rem; font-weight: 600; }
 .mv-import-scan__progress { margin: 0; min-height: 1.4em; color: var(--mail-text-muted); display: flex; flex-direction: column; gap: 4px; }
 .mv-import-scan__hint { color: var(--mv-danger); }
+
+/* iPhone Duo (duo.js): its back control sits on the right side on every screen (other phones and
+   iPads keep it top left), and its rounded corners are wider than the safe area says, so the top
+   and right edges keep at least 16pt. Open, Import from computer sits centered in the right half,
+   the camera's frame and panel with it. */
+:root.mv-duo {
+  --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), 16px);
+  --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), 16px);
+}
+.mv-duo .mv-back { order: 99; }
+.mv-duo .mv-add__bar { justify-content: flex-end; }
+.mv-duo-open .mv-import { margin-inline-start: 50%; padding-inline-start: 20px; }
+.mv-duo-open .mv-import > * { width: 100%; max-width: 420px; margin-inline: auto; }
+.mv-duo-open .mv-import-scan { left: 50%; }
 .mv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mv-field__label { font-size: 0.8125rem; font-weight: 500; color: var(--mail-text-muted); }
 .mv-input {
