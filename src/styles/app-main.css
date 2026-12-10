@@ -517,6 +517,11 @@ input[type="range"]::-moz-range-thumb:hover {
 .mail-list .virtual-row > div:first-child { flex-shrink: 0; }
 .mail-list .virtual-row { border-bottom-color: color-mix(in srgb, var(--mail-border) 65%, transparent); }
 .sidebar-unread-count { min-width: 22px; padding: 2px 6px; border-radius: 6px; background: var(--mail-surface-hover); color: var(--mail-text); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: center; }
+/* Add account in the Accounts heading: a two-digit count's box (the hidden "00" sets the width), plus centred. */
+.sidebar-add-account { position: relative; display: inline-block; flex-shrink: 0; line-height: inherit; background: color-mix(in srgb, var(--mail-accent) 10%, transparent); color: var(--mail-accent-text); cursor: pointer; }
+.sidebar-add-account:hover { background: color-mix(in srgb, var(--mail-accent) 20%, transparent); }
+.sidebar-add-account-sizer { visibility: hidden; }
+.sidebar-add-account > svg { position: absolute; inset: 0; margin: auto; }
 .reader-key { min-width: 22px; padding: 2px 5px; border: 1px solid var(--mail-border); border-radius: 4px; background: var(--mail-surface); font: inherit; }
 [role="button"]:focus-visible, [role="separator"]:focus-visible, select:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: 2px; }
 @container mail-list (min-width: 480px) { .mail-list-date-range { display: inline; } }
