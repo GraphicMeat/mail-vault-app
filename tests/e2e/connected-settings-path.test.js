@@ -5,10 +5,13 @@
 
 import { waitForApp, waitForEmails, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 
-/** Is a visible button carrying exactly this label on screen? */
+/**
+ * Is a visible nav item carrying exactly this page name on screen? The name
+ * only: an Advanced-only page's item also holds its "Advanced" tag.
+ */
 const hasNav = (label) => browser.execute((wanted) =>
   [...document.querySelectorAll('[data-testid="settings-page"] .settings-nav-item')]
-    .some((b) => b.offsetHeight > 0 && b.textContent.trim() === wanted), label);
+    .some((b) => b.offsetHeight > 0 && (b.querySelector('.settings-nav-label') || b).textContent.trim() === wanted), label);
 
 describe('Settings appearance navigation', function () {
   this.timeout(90_000);

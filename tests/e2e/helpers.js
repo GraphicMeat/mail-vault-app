@@ -204,6 +204,11 @@ export async function pressSequence(key1, key2) {
  * requested directly. Appearance is an independent top-level destination.
  * Pages folded under a host nav entry (and Language, a tab of Mail
  * preferences) open their host first, then their tab.
+ *
+ * A nav item is matched on its page name only: in Advanced, a page only
+ * Advanced has carries an "Advanced" tag (`.settings-adv-tag`) inside the
+ * same button, so its textContent reads "ViewsAdvanced". The name is the
+ * `.settings-nav-label` span, or the button's text without the tag.
  */
 export async function clickSettingsNav(label) {
   const destination = label === 'General' ? 'Mail preferences' : label;
@@ -213,8 +218,15 @@ export async function clickSettingsNav(label) {
       if (!root || root.closest('[hidden], [inert], [aria-hidden="true"]')) return null;
       const visible = element => element && element.offsetHeight > 0
         && getComputedStyle(element).visibility !== 'hidden';
+      const nameOf = element => {
+        const own = element.querySelector('.settings-nav-label');
+        if (own) return own.textContent.trim();
+        const copy = element.cloneNode(true);
+        copy.querySelectorAll('.settings-adv-tag').forEach(tag => tag.remove());
+        return copy.textContent.trim();
+      };
       const button = [...root.querySelectorAll('.settings-nav-item, [role="tab"]')]
-        .find(element => visible(element) && element.textContent.trim() === name);
+        .find(element => visible(element) && nameOf(element) === name);
       if (button) { button.click(); return button.getAttribute('role') === 'tab' ? 'tab' : 'page'; }
       // The same destinations move into a native select in narrow windows.
       const select = root.querySelector('.settings-mobile-navigation select');
@@ -230,7 +242,14 @@ export async function clickSettingsNav(label) {
       if (!root) return false;
       if (type === 'mobile') return root.querySelector('.settings-mobile-navigation select')?.selectedOptions[0]?.textContent.trim() === name;
       const selector = type === 'tab' ? '[role="tab"][aria-selected="true"]' : '.settings-nav-item[aria-current="page"]';
-      return [...root.querySelectorAll(selector)].some(element => element.textContent.trim() === name);
+      const nameOf = element => {
+        const own = element.querySelector('.settings-nav-label');
+        if (own) return own.textContent.trim();
+        const copy = element.cloneNode(true);
+        copy.querySelectorAll('.settings-adv-tag').forEach(tag => tag.remove());
+        return copy.textContent.trim();
+      };
+      return [...root.querySelectorAll(selector)].some(element => nameOf(element) === name);
     }, wanted, kind), { timeout: 5000, interval: 100, timeoutMsg: `Settings did not navigate to ${wanted}` });
     return true;
   };

@@ -50,13 +50,24 @@ async function click(selector) {
   assert.equal(clicked, true, `Control could not be activated: ${selector}`);
 }
 
-/** Exact accessible name, scoped to the live Settings surface. */
+/**
+ * Exact accessible name, scoped to the live Settings surface. A nav item's
+ * name is its page name: an Advanced-only page (Templates) also holds an
+ * aria-hidden "Advanced" tag in the button's text.
+ */
 async function clickNamed(label, selector = 'button') {
   const found = await browser.execute((rootSelector, wanted, candidates) => {
     const root = document.querySelector(rootSelector);
     if (!root || root.closest('[inert], [aria-hidden="true"]')) return false;
+    const textOf = el => {
+      const own = el.querySelector('.settings-nav-label');
+      if (own) return own.textContent.trim();
+      const copy = el.cloneNode(true);
+      copy.querySelectorAll('.settings-adv-tag').forEach(tag => tag.remove());
+      return copy.textContent.trim();
+    };
     const control = [...root.querySelectorAll(candidates)].find(el => {
-      const name = el.getAttribute('aria-label') || el.textContent.trim();
+      const name = el.getAttribute('aria-label') || textOf(el);
       return name === wanted && !el.disabled && getComputedStyle(el).visibility !== 'hidden' && el.offsetHeight > 0;
     });
     if (!control) return false;

@@ -297,17 +297,9 @@ describe('Settings Page', function () {
     });
 
     it('should switch to the Storage tab', async function () {
-      const clicked = await browser.execute(() => {
-        const buttons = document.querySelectorAll('button');
-        for (const btn of buttons) {
-          if (btn.textContent.trim() === 'Storage') {
-            btn.click();
-            return true;
-          }
-        }
-        return false;
-      });
-      expect(clicked).toBe(true);
+      // Through the nav helper: Storage is an Advanced-only page, so its nav
+      // item's text is "Storage" plus its "Advanced" tag.
+      expect(await clickSettingsNav('Storage')).toBe(true);
       await browser.pause(400);
     });
 

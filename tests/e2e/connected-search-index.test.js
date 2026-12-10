@@ -218,8 +218,9 @@ describe('Search index', function () {
     });
     expect(clicked).toBe(true);
     await browser.waitUntil(() => browser.execute(() =>
+      // The page name only: an Advanced-only page's item also holds its "Advanced" tag.
       [...document.querySelectorAll('.settings-nav-item[aria-current="page"]')]
-        .some((item) => item.textContent.trim() === 'Billing')),
+        .some((item) => (item.querySelector('.settings-nav-label') || item).textContent.trim() === 'Billing')),
     { timeout: 5000, interval: 100, timeoutMsg: 'Premium link did not open Billing' });
     expect(await clickSettingsNav('Storage')).toBe(true);
     await closeSettings();
