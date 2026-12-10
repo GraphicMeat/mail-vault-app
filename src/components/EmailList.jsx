@@ -10,7 +10,7 @@ import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
-import { MailSourceFilter } from './sidebar/FolderSelector';
+import { MailListHeaderTools } from './MailListHeaderTools';
 import { EmailListSkeleton } from './EmailListSkeleton';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
@@ -708,21 +708,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           </div>
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
-          {/* Where the list's mail comes from: All mail, the server, or the vault. */}
-          <MailSourceFilter onOpenMail={onOpenMail} />
-          <button type="button" data-testid="mail-search-toggle" onClick={e => {
-            if (isExplorer) {
-              e.currentTarget.closest('.mail-list')?.querySelector('[data-testid="explorer-search"]')?.focus();
-              return;
-            }
-            if (searchActive) e.currentTarget.closest('.mail-list')?.querySelector('[data-testid="mail-search-input"]')?.focus();
-            else setShowSearch(!showSearch);
-          }}
-            aria-expanded={isExplorer ? undefined : showSearch || searchActive} aria-controls={isExplorer ? undefined : 'mail-search-panel'}
-            className={`mail-toolbar-button shrink-0 ${showSearch || searchActive ? 'is-active' : ''}`}
-            title={t('list.searchEmails')}>
-            <Search size={16} /><span>{t('workspace.search')}</span>
-          </button>
+          <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive} showSearch={showSearch}
+            onToggleSearch={() => setShowSearch(!showSearch)} />
         </div>
         <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
       </div>

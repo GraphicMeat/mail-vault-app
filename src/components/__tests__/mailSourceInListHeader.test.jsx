@@ -31,6 +31,8 @@ vi.mock('../../services/db', async importOriginal => ({
 const { t } = await import('../../i18n');
 const { useMailStore } = await import('../../stores/mailStore');
 const { useSettingsStore } = await import('../../stores/settingsStore');
+const { useSearchStore } = await import('../../stores/searchStore');
+const { useViewStore } = await import('../../stores/viewStore');
 const { EmailList } = await import('../EmailList');
 const { ChatSenderList } = await import('../ChatSenderList');
 const { Sidebar } = await import('../Sidebar');
@@ -55,7 +57,11 @@ beforeEach(() => {
     accountMailboxes: {}, viewMode: 'all', getChatEmails: () => [], activateAccount: vi.fn(), setUnifiedInbox: vi.fn(() => Promise.resolve()),
   });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup(); vi.unstubAllGlobals();
+  useSearchStore.setState({ searchActive: false });
+  useViewStore.setState({ views: [], activeViewId: null });
+});
 
 describe('the mail source switch', () => {
   it('sits in the message list header and switches the source', async () => {
@@ -94,5 +100,20 @@ describe('the mail source switch', () => {
     fireEvent.click(screen.getByRole('button', { name: t('sidebar.allFolders') }));
     const panel = screen.getByRole('dialog', { name: t('sidebar.allFolders') });
     expect(sourceGroup(panel)).toBeNull();
+  });
+
+  // App's onOpenMail closes a view or a search, as the sidebar's switch did: the source then shows
+  // the folder's mail.
+  it.each([
+    ['a search', () => useSearchStore.setState({ searchActive: true })],
+    ['a view', () => useViewStore.setState({ views: [{ id: 'v1', name: 'Receipts', def: {} }], activeViewId: 'v1' })],
+  ])('opens the mail and switches the source with %s open', async (_, open) => {
+    open();
+    const onOpenMail = vi.fn();
+    render(<EmailList onOpenMail={onOpenMail} />);
+    const group = sourceGroup(screen.getByTestId('email-list-header'));
+    await act(async () => { fireEvent.click(within(group).getByRole('button', { name: t('sidebar.viewServer') })); });
+    expect(onOpenMail).toHaveBeenCalledTimes(1);
+    expect(useMailStore.getState().viewMode).toBe('server');
   });
 });
