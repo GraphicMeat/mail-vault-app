@@ -755,6 +755,9 @@ fn try_open(path: &Path) -> Result<Db, OpenFail> {
     } else {
         repair_early_v3(&w)?;
     }
+    // A new file (version 0) is a new install: Settings opens in Regular there, and stays as it was
+    // in a store from before the setting.
+    crate::settings::seed_settings_advanced(&w, found == 0)?;
     // A header can be fine while a page is not: touch the table and the index.
     let _: i64 = w.query_row("SELECT count(*) FROM messages", [], |r| r.get(0))?;
     let _: i64 = w.query_row(

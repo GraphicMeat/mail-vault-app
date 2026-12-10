@@ -219,7 +219,23 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Settings > Storage > Deleted emails: how many days the bin keeps a deleted message
     // (`bin.rs`), desktop's choices and default.
     ("deletedRetentionDays", Kind::Int(1, 30), "1"),
+    // Settings shows its Advanced tier (every page) rather than Regular. Off for a new store; a
+    // store from before the setting is written on (`seed_settings_advanced`).
+    (SETTINGS_ADVANCED, Kind::Bool, "false"),
 ];
+
+/// Settings' Advanced tier (desktop's `settingsAdvanced`).
+pub(crate) const SETTINGS_ADVANCED: &str = "settingsAdvanced";
+
+/// Writes `settingsAdvanced` once, when the store has none: off in a new store (`fresh`), on in
+/// one from before the setting, so an update keeps the full settings it had. Run on every open.
+pub(crate) fn seed_settings_advanced(c: &Connection, fresh: bool) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
+        (SETTINGS_ADVANCED, if fresh { "false" } else { "true" }),
+    )?;
+    Ok(())
+}
 
 pub(crate) fn pref(key: &str) -> Option<(Kind, &'static str)> {
     PREFS.iter().find(|p| p.0 == key).map(|p| (p.1, p.2))

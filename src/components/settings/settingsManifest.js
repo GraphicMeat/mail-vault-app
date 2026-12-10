@@ -594,6 +594,76 @@ export const inPhoneNav = decision => onPhone(decision) || onPhoneNotice(decisio
 /** A nav entry is in the phone's navigation when any of its pages is. */
 export const navEntryOnPhone = entry => (entry.pages || [entry.id]).some(id => inPhoneNav(MOBILE_PAGES[id]));
 
+// ---- Regular and Advanced -------------------------------------------------------------------
+//
+// Settings opens in Regular: a few destinations, each with its everyday controls only (curated
+// pages in settings/regular/). Advanced (`settingsAdvanced`) is today's full settings. Search
+// covers every setting either way; an Advanced result opens in Regular as a peek.
+
+/** The pages Regular's navigation lists on desktop, in order. */
+export const REGULAR_PAGES = ['appearance', 'mail-preferences', 'accounts', 'backup', 'billing', 'help'];
+/** The phone's: no Backup (a desktop notice there); Billing is the phone's Premium. */
+export const REGULAR_PHONE_PAGES = ['appearance', 'mail-preferences', 'accounts', 'billing', 'help'];
+/**
+ * The sections a Regular page shows whole: a destination on one of them opens the Regular page,
+ * any other section of it opens the full page as a peek. An empty list: the Regular page is
+ * curated, every section a peek (its Regular settings still land on it, `isAdvancedResult`).
+ */
+export const REGULAR_SECTIONS = Object.freeze({
+  appearance: ['colors', 'text'],
+  'mail-preferences': [],
+  accounts: ['profile', 'connection', 'advanced'],
+  backup: [],
+});
+// Pages a Regular page stands for: Language is a row of Regular Appearance.
+const REGULAR_STAND_INS = { language: 'appearance' };
+/** The settings (label keys) Regular pages show. Every other searchable setting is Advanced. */
+export const REGULAR_SETTINGS = new Set([
+  'settings.appearance.theme', 'settings.colors.palette', 'settings.text.size',
+  'settings.notifications.enableDesktopNotifications', 'settings.notifications.newEmailSound',
+  'settings.behavior.sendDelay', 'settings.behavior.defaultMail.title',
+  ...settingSearchGroups.filter(group => group.id === 'accounts' && REGULAR_SECTIONS.accounts.includes(group.section))
+    .flatMap(group => group.settings.map(([key]) => key)),
+  'settings.mailLocation.whereMailStored', 'settings.backup.schedule.automaticBackup',
+  ...settingSearchGroups.filter(group => group.id === 'billing' || group.id === 'help').flatMap(group => group.settings.map(([key]) => key)),
+]);
+
+const regularEntries = ids => navEntries(ids).map(tab => (tab.id === 'mail-preferences' ? { ...tab, labelKey: 'settings.mode.mail' } : tab));
+/** Regular's navigation on desktop: the same shape as `settingsSections` / `footerTabs`. */
+export const regularSections = [
+  { labelKey: 'settings.navigation.general', ids: ['appearance', 'mail-preferences'] },
+  { labelKey: 'settings.mode.navAccounts', ids: ['accounts'] },
+  { labelKey: 'settings.mode.navVault', ids: ['backup'] },
+].map(section => ({ ...section, tabs: regularEntries(section.ids) }));
+export const regularFooterTabs = regularEntries(['billing', 'help']);
+
+/** The page (or host) id, or a page a Regular page stands for, is in Advanced only. */
+export const isAdvancedPage = id => !REGULAR_PAGES.includes(REGULAR_STAND_INS[id] || hostOf[id]?.id || id);
+/**
+ * A search destination is Advanced: a setting Regular does not show (the phone's relabelled ones
+ * keep desktop's key in `settingKey`), or a page only Advanced has.
+ */
+export const isAdvancedResult = page => (page.keywords
+  ? !REGULAR_SETTINGS.has(page.settingKey || page.labelKey)
+  : isAdvancedPage(page.id));
+/** How many searchable settings of a Regular page only Advanced shows. */
+export const advancedCount = pageId => settingSearchGroups.filter(group => group.id === pageId)
+  .reduce((n, group) => n + group.settings.filter(([key]) => !REGULAR_SETTINGS.has(key)).length, 0);
+/** The sections of a Regular page that hold Advanced settings (`{ section, sectionKey }`), in order. */
+export const advancedSections = pageId => settingSearchGroups
+  .filter(group => group.id === pageId && group.sectionKey && group.settings.some(([key]) => !REGULAR_SETTINGS.has(key)))
+  .filter((group, i, all) => all.findIndex(other => other.section === group.section) === i)
+  .map(({ section, sectionKey }) => ({ section, sectionKey }));
+/**
+ * A destination (`page`, `section`) Regular cannot show: a page only Advanced has, or a section
+ * the Regular page leaves out. Opening it in Regular peeks at the full page.
+ */
+export const needsAdvanced = (page, section) => {
+  const id = REGULAR_STAND_INS[page] || page;
+  if (isAdvancedPage(id)) return true;
+  return !!section && !!REGULAR_SECTIONS[id] && !REGULAR_SECTIONS[id].includes(section);
+};
+
 // ---- Search ---------------------------------------------------------------------------------
 
 /** Folds case and accents, so "resume" finds "Résumé". */

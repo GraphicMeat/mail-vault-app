@@ -825,7 +825,8 @@ fn opening_an_engine_drops_graph_bodies_cached_by_an_earlier_build_once() {
         let e = open();
         drop(e);
     }
-    let marks = || -> i64 { db().query_row("SELECT count(*) FROM settings", [], |r| r.get(0)).unwrap() };
+    // Every open writes `settingsAdvanced` once (settings.rs `seed_settings_advanced`): not a mark.
+    let marks = || -> i64 { db().query_row("SELECT count(*) FROM settings WHERE key <> 'settingsAdvanced'", [], |r| r.get(0)).unwrap() };
     assert_eq!(marks(), 0, "nothing to check, nothing written");
     db().execute(
         "INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, kind, auth, provider, needs_auth, created_ms)

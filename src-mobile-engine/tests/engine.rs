@@ -316,9 +316,11 @@ fn a_v2_file_migrates_to_v3_and_keeps_its_accounts() {
     // `seen` on its own thread; the account has no stored password, so the replay's sign-in is
     // refused and `hold.rs` holds the account (`bg.authRefused.<id>`, the auth hold that predates
     // schema 6). Whether that has landed by now is a race, so that one row may or may not be there;
-    // nothing else may.
+    // nothing else may, but `settingsAdvanced`: a store from before it keeps the full settings.
+    let advanced: String = c.query_row("SELECT value FROM settings WHERE key = 'settingsAdvanced'", [], |r| r.get(0)).unwrap();
+    assert_eq!(advanced, "true");
     let keys: Vec<String> = {
-        let mut st = c.prepare("SELECT key FROM settings ORDER BY key").unwrap();
+        let mut st = c.prepare("SELECT key FROM settings WHERE key <> 'settingsAdvanced' ORDER BY key").unwrap();
         st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
     };
     let hold = "bg.authRefused.acc_0123456789abcdef".to_string();

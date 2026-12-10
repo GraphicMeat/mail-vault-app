@@ -218,7 +218,7 @@ fn remove_deletes_rows_and_secret() {
         let kept: i64 = c.query_row(&format!("SELECT count(*) FROM {t} WHERE {col} = ?1"), [&other], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1, "{t} lost the other account's row");
     }
-    let settings: i64 = c.query_row("SELECT count(*) FROM settings", [], |r| r.get(0)).unwrap();
+    let settings: i64 = c.query_row("SELECT count(*) FROM settings WHERE key <> 'settingsAdvanced'", [], |r| r.get(0)).unwrap();
     assert_eq!(settings, 1, "settings are not per account");
     assert_eq!(list(&e).len(), 1);
 }

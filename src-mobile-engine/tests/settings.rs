@@ -122,3 +122,22 @@ fn the_desktop_layout_choices_are_prefs() {
     }
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["viewCountMode"], "both", "it survives a reopen");
 }
+
+/// Settings opens in Regular on a new install (`settingsAdvanced` false). A store from before the
+/// switch keeps today's full settings: it reads `true`, written back, so it stays a choice.
+#[test]
+fn settings_advanced_is_off_for_a_new_store_and_on_for_an_existing_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], false, "a new store");
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], false, "a new store stays new on a reopen");
+    rusqlite::Connection::open(tmp.path().join("mobile.db"))
+        .unwrap()
+        .execute("DELETE FROM settings WHERE key = 'settingsAdvanced'", [])
+        .unwrap();
+    let e = engine(&tmp);
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], true, "a store from before the setting");
+    assert_eq!(e.rpc("mobile.prefs.set", json!({ "settingsAdvanced": false })).unwrap()["settingsAdvanced"], false);
+    assert_eq!(e.rpc("mobile.prefs.set", json!({ "settingsAdvanced": "on" })).unwrap_err().code(), "INVALID");
+    drop(e);
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], false, "the choice survives a reopen");
+}

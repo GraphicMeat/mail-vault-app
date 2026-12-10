@@ -408,6 +408,9 @@ export function migrateSettings(persisted, version) {
   if (version < 18 && next.quickActions) {
     next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['reader'], 'keep')) };
   }
+  // v18 -> v19: Settings opens in Regular now. Settings saved before then keep the full settings
+  // they had (Advanced); a seed that asks for Regular (e2e, the demo) keeps it.
+  if (version < 19 && next.settingsAdvanced !== false) next = { ...next, settingsAdvanced: true };
   return next;
 }
 
@@ -585,6 +588,11 @@ export const useSettingsStore = create(
       // Mark as read settings
       markAsReadMode: 'delay', // 'delay' | 'auto' | 'manual'
       markAsReadDelay: 3, // seconds to wait before marking as read (when mode is 'delay')
+
+      // Settings shows its Advanced tier (today's full settings) instead of Regular. Off for a
+      // new install; settings saved before it existed migrate to on (v19), so an update keeps the
+      // settings it had.
+      settingsAdvanced: false,
 
       // Whether a delete asks first. Confirming is the default; turning it off
       // deletes on the click. "Delete everywhere" always asks — it destroys
@@ -1465,6 +1473,7 @@ export const useSettingsStore = create(
       setBadgeMode: (mode) => set({ badgeMode: mode }),
 
       // Mark as read settings
+      setSettingsAdvanced: (on) => set({ settingsAdvanced: !!on }),
       setConfirmBeforeDelete: (confirm) => set({ confirmBeforeDelete: !!confirm }),
       setMarkAsReadMode: (mode) => set({ markAsReadMode: mode }),
       setMarkAsReadDelay: (delay) => set({ markAsReadDelay: delay }),
@@ -1866,6 +1875,7 @@ export const useSettingsStore = create(
           badgeMode: 'unread',
           markAsReadMode: 'delay',
           markAsReadDelay: 3,
+          settingsAdvanced: false,
           confirmBeforeDelete: true,
           afterDeleteSelect: 'none',
           afterDeleteSameAccount: false,
@@ -1975,7 +1985,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 18,
+      version: 19,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its
