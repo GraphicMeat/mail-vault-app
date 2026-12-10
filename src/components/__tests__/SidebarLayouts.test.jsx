@@ -206,7 +206,6 @@ describe('Sidebar layouts', () => {
       expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
       expect(before(row('Design studio'), selector())).toBe(true);
       expect(before(selector(), row('Personal'))).toBe(true);
-      expect(within(selector()).getByRole('group', { name: t('sidebar.mailSource') })).toBeTruthy();
       expect(within(selector()).getByRole('searchbox', { name: t('sidebar.findFolder') })).toBeTruthy();
       expect(within(selector()).getByText('Project 11')).toBeTruthy();
     });
@@ -287,8 +286,8 @@ describe('Sidebar layouts', () => {
       expect(screen.queryByTestId('folder-selector')).toBeNull();
       expect(screen.queryByTestId('new-folder-btn')).toBeNull();
       act(() => useViewStore.setState({ activeViewId: null }));
-      const source = within(selector()).getByRole('group', { name: t('sidebar.mailSource') });
-      expect(within(source).getByRole('button', { name: t('sidebar.viewServer') }).getAttribute('aria-pressed')).toBe('true');
+      expect(selector()).toBeTruthy();
+      expect(useMailStore.getState().viewMode).toBe('server');
     });
 
     it('keeps the stacked Folders section for the other layouts', () => {

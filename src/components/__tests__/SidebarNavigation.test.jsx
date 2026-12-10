@@ -221,16 +221,11 @@ describe('Sidebar navigation', () => {
     expect(onOpenBackup).toHaveBeenCalledOnce();
   });
 
-  it('keeps all mail locations directly accessible and changes the actual filter', async () => {
+  it('leaves the mail locations to the message list header', () => {
     render(<Sidebar />);
     expect(screen.queryByText('Show mail from')).toBeNull();
-    const sources = screen.getByRole('group', { name: t('sidebar.mailSource') });
-    fireEvent.click(within(sources).getByRole('button', { name: 'Server' }));
-    expect(useMailStore.getState().viewMode).toBe('server');
-    await act(async () => fireEvent.click(within(sources).getByRole('button', { name: 'Vault' })));
-    expect(useMailStore.getState().viewMode).toBe('local');
-    await act(async () => fireEvent.click(within(sources).getByRole('button', { name: t('sidebar.allMail') })));
-    expect(useMailStore.getState().viewMode).toBe('all');
+    // All mail / Server / Vault sit in the list header (mailSourceInListHeader.test.jsx).
+    expect(screen.queryByRole('group', { name: t('sidebar.mailSource') })).toBeNull();
   });
 
   it('puts repair and server-change details in the account dialog without displaying technical text in navigation', () => {
@@ -297,12 +292,11 @@ describe('connection notice Retry', () => {
 });
 
 describe('Insights workspace entry', () => {
-  it.each(['account','current folder','all inboxes','mail source'])('leaves Insights before navigating to %s',async target=>{
+  it.each(['account','current folder','all inboxes'])('leaves Insights before navigating to %s',async target=>{
     const onOpenMail=vi.fn();render(<Sidebar onOpenMail={onOpenMail} insightsOpen />);
     const control = target==='account' ? screen.getByRole('button',{name:'Design studio, studio@example.com'})
       : target==='current folder' ? screen.getByTestId('sidebar-folder-list').querySelector('[title="INBOX"]')
-      : target==='all inboxes' ? screen.getByTestId('all-inboxes-btn')
-      : within(screen.getByRole('group',{name:t('sidebar.mailSource')})).getByRole('button',{name:'Server'});
+      : screen.getByTestId('all-inboxes-btn');
     expect(control).toBeTruthy();await act(async()=>fireEvent.click(control));
     expect(onOpenMail).toHaveBeenCalledOnce();
   });

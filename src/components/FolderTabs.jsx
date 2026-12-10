@@ -8,7 +8,7 @@ import { useViewStore } from '../stores/viewStore';
 import { useT } from '../i18n/index.js';
 import { Popover } from './ui/Popover';
 import { FolderTree, FolderIcon } from './FolderTree';
-import { MailSourceFilter, NewFolderButton } from './sidebar/FolderSelector';
+import { NewFolderButton } from './sidebar/FolderSelector';
 import { useFolderOpsStore } from '../stores/folderOpsStore';
 import { UNIFIED_FOLDERS, UnifiedIcon, useUnifiedInboxUnread } from './sidebar/UnifiedFolderList';
 import { mailboxAncestors, buildMailboxTree, withLocalFolders } from '../services/workflows/mailboxTree';
@@ -122,7 +122,6 @@ function FolderTabsRow({ onOpenMail }) {
       <Popover open={!!panel} onClose={closePanel} variant="panel" role="dialog" aria-label={t('sidebar.allFolders')}
         className="folder-tabs-panel" style={panel ? { top: panel.top, left: panel.left, width: PANEL_WIDTH } : undefined}>
         <div className="folder-tabs-panel-head">
-          <MailSourceFilter onOpenMail={onOpenMail} />
           <NewFolderButton onClick={newFolder} />
           <button type="button" className="folder-tabs-close" aria-label={t('sidebar.closeFolderList')} title={t('sidebar.closeFolderList')} onClick={closePanel}>
             <X size={15} aria-hidden="true" />

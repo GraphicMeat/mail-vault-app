@@ -23,7 +23,7 @@ import { DownloadProgress } from './sidebar/DownloadProgress';
 import { lastDaysSeries } from '../utils/transferSeries';
 import { t as tr, useT } from '../i18n/index.js';
 import { FolderTree } from './FolderTree';
-import { FolderSelector, MailSourceFilter, NewFolderButton } from './sidebar/FolderSelector';
+import { FolderSelector, NewFolderButton } from './sidebar/FolderSelector';
 import { AccountChooser } from './sidebar/AccountChooser';
 import { AccountSections } from './sidebar/AccountSections';
 import { UnifiedFolderList } from './sidebar/UnifiedFolderList';
@@ -1138,12 +1138,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       </AnimatePresence>
     </div>
   );
-  // The mail source switch lives in the folder block; where no block is drawn (tabs, tree, a nested
-  // block that is closed by a view or has no row to sit under) it stands alone below the accounts.
-  const nestedBlockDrawn = nestedFolders && (unifiedInbox
-    ? (unifiedGroup ? sections.some(section => section.name === unifiedGroup) : !!showUnifiedInbox)
-    : sections.some(section => section.accounts.some(account => account.id === activeAccountId)));
-  const standaloneSource = sidebarFolders === 'tabs' || (nested && !nestedBlockDrawn);
   const selectedAccountLabel = unifiedInbox ? unifiedGroup || t('sidebar.allInboxes')
     : activeAccount ? displayNames[activeAccount.id] || activeAccount.name || activeAccount.email : t('sidebar.addAccount');
   // The label as shown: an account's own label masks, "All Inboxes" does not.
@@ -1264,8 +1258,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
               <h2>{t('workspace.accounts')}</h2>
               <AddAccountButton onClick={onAddAccount} label={t('sidebar.addAccount')} />
             </div>
-            {/* The account tree's mail source switch heads the list, above every fold chevron. */}
-            {tree && <div className="sidebar-tree-source" data-testid="sidebar-source"><MailSourceFilter onOpenMail={onOpenMail} /></div>}
             <OverlayScrollArea className="sidebar-account-list" frameClassName="sidebar-account-list-frame" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
               {sidebarFolders === 'tree' && showUnifiedInbox && !unifiedFolded && <div className="sidebar-account-tree" data-testid="account-tree-folders" data-account="__unified">
@@ -1290,7 +1282,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
 
         {ownSection && <FolderSectionResizer />}
         {!nested && sidebarFolders !== 'tabs' && sidebarFolders !== 'tree' && renderFolderSelector(true)}
-        {standaloneSource && <div className="sidebar-tree-source" data-testid="sidebar-source"><MailSourceFilter onOpenMail={onOpenMail} /></div>}
         {shortcutsAt === 'bottom' && shortcutsBlock}
       </OverlayScrollArea>}
       {chooserPosition && useSwitcher && <AccountChooser position={chooserPosition} onClose={closeChooser}

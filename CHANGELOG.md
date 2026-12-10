@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Changed: on macOS, while MailVault waits for the keychain at launch, it shows a vault door that opens once the keychain is unlocked, instead of a blank window; the app appears when the door is open.
+- Changed: Settings opens in a simpler Regular mode for new installs: Appearance, Mail, Accounts, Backup, Billing and Help, each with only its everyday controls. "Show advanced settings" at the bottom of the menu brings back every page (marked Advanced), and search still finds every setting, opening an advanced one under a banner that offers to keep Advanced on. Existing installs keep the full settings. The phone has the same, and the open iPhone Duo shows the settings menu beside the page.
+- Changed: All mail, Server and Vault moved from the sidebar (and the Tabs folder menu) into the message list header, next to the folder name, in every sidebar layout and in the chat view; Server or Vault, when picked, takes its blue or green tint, and a narrow list shows the icons only.
 - Changed: the Add account button beside the sidebar's Accounts heading is now the size of a two-digit unread count, so it no longer looks larger than the counts beside it.
 - Fixed: on the iPhone Duo, folded or open, Back, an open email's close and the compose button now always sit in the right edge strip by the clock (folded, the phone could report no strip and they stayed in the bars); an email's body stops short of it.
 - Changed: on the folded iPhone Duo, Back and an open email's close are the same pill as unfolded, in the right edge under the clock, wherever the phone keeps that edge free; nothing else sits there.

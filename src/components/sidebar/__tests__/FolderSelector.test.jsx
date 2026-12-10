@@ -7,7 +7,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { FolderSelector } from '../FolderSelector';
+import { FolderSelector, MailSourceFilter } from '../FolderSelector';
 import { useMailStore } from '../../../stores/mailStore';
 import '../../../services/workflows/bindStoreActions';
 import { useSettingsStore } from '../../../stores/settingsStore';
@@ -34,8 +34,13 @@ afterEach(cleanup);
 const rows = () => [...screen.getByTestId('sidebar-folder-list').querySelectorAll('[data-testid="folder-row"]')].map(r => r.dataset.path);
 
 describe('FolderSelector', () => {
-  it('switches the mail source and returns to the mail view', () => {
+  it('holds no mail source switch: that is the message list header\'s', () => {
     render(<FolderSelector {...base} />);
+    expect(screen.queryByRole('group', { name: t('sidebar.mailSource') })).toBeNull();
+  });
+
+  it('the mail source switch (the list header\'s) switches the source and returns to the mail view', () => {
+    render(<MailSourceFilter onOpenMail={base.onOpenMail} />);
     const group = screen.getByRole('group', { name: t('sidebar.mailSource') });
     expect(within(group).getAllByRole('button')).toHaveLength(3);
     fireEvent.click(within(group).getByRole('button', { name: t('sidebar.viewServer') }));

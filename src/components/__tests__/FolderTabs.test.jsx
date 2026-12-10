@@ -111,7 +111,7 @@ describe('FolderTabs', () => {
     for (const path of ['INBOX', 'Clients', 'Sent', 'Drafts', 'Invoices', 'Archive']) {
       expect(panel.querySelector(`[data-testid="folder-row"][data-path="${path}"]`), path).toBeTruthy();
     }
-    expect(within(panel).getByRole('group', { name: t('sidebar.mailSource') })).toBeTruthy();
+    expect(within(panel).queryByRole('group', { name: t('sidebar.mailSource') })).toBeNull();
     const gone = () => waitFor(() => expect(screen.queryByRole('dialog', { name: t('sidebar.allFolders') })).toBeNull());
     fireEvent.click(within(panel).getByRole('button', { name: t('sidebar.closeFolderList') }));
     await gone();

@@ -10,6 +10,7 @@ import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
+import { MailSourceFilter } from './sidebar/FolderSelector';
 import { EmailListSkeleton } from './EmailListSkeleton';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
@@ -180,7 +181,7 @@ function LiveRowShell({ renderActions, children }) {
   );
 }
 
-function EmailListComponent({ stacked = false }) {
+function EmailListComponent({ stacked = false, onOpenMail }) {
   const t = useT();
   const pa = usePrivateAttr();
   // Individual selectors — component only re-renders when these specific fields change
@@ -707,6 +708,8 @@ function EmailListComponent({ stacked = false }) {
           </div>
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
+          {/* Where the list's mail comes from: All mail, the server, or the vault. */}
+          <MailSourceFilter onOpenMail={onOpenMail} />
           <button type="button" data-testid="mail-search-toggle" onClick={e => {
             if (isExplorer) {
               e.currentTarget.closest('.mail-list')?.querySelector('[data-testid="explorer-search"]')?.focus();

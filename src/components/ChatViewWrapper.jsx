@@ -13,7 +13,7 @@ import { viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { useT, t  } from '../i18n/index.js';
 import { ReadDelayProgress } from './ReadDelayProgress';
 
-function ChatViewWrapperComponent({ onComposeReply }) {
+function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
   const t = useT();
   const { accounts, activeAccountId, getChatEmails } = useAccountStore(
     useShallow(s => ({ accounts: s.accounts, activeAccountId: s.activeAccountId, getChatEmails: s.getChatEmails }))
@@ -151,7 +151,7 @@ function ChatViewWrapperComponent({ onComposeReply }) {
             transition={{ duration: 0.15 }}
             className="flex-1 min-h-0 overflow-hidden"
           >
-            <ChatSenderList onSelectSender={handleSelectSender} />
+            <ChatSenderList onSelectSender={handleSelectSender} onOpenMail={onOpenMail} />
           </motion.div>
         )}
 

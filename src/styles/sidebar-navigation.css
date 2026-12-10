@@ -48,11 +48,6 @@
 .sidebar-account-selected .sidebar-unread-count { background: transparent; color: inherit; }
 .sidebar-unified-row { gap: 10px; padding: 7px 8px; font-size: 13px; font-weight: 500; }
 .sidebar-unified-icon { display: flex; justify-content: center; width: var(--sidebar-avatar-size, 26px); flex-shrink: 0; }
-.sidebar-source-filter { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: stretch; gap: 2px; margin: 0 0 10px; padding: 3px; border-radius: 8px; background: var(--mail-bg); }
-.sidebar-source-filter button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 32px; padding: 5px 3px; border-radius: 6px; color: var(--mail-text-muted); font-size: 12px; font-weight: 500; line-height: 1.35; }
-.sidebar-source-filter button svg { flex-shrink: 0; }
-.sidebar-source-filter button[aria-pressed="true"] { background: var(--mail-surface-hover); color: var(--mail-text); }
-.sidebar-source-filter button:hover { color: var(--mail-text); }
 .sidebar-connection-notice { margin: 0 2px 8px 42px; padding: 2px 0 4px; color: var(--mail-text-muted); font-size: 12px; line-height: 1.5; }
 .sidebar-connection-notice p { display: flex; align-items: center; gap: 6px; margin: 0; }
 .sidebar-connection-notice p > svg { flex-shrink: 0; color: var(--mail-warning); }
@@ -89,7 +84,7 @@
 .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-section { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0; }
 .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list-frame { flex: 1; }
 .sidebar-navigation-scroll[data-sidebar-folders="separate"] .sidebar-folder-list { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-.sidebar-navigation-scroll .sidebar-section-heading, .sidebar-navigation-scroll .sidebar-source-filter, .sidebar-navigation-scroll .sidebar-find-field { flex-shrink: 0; }
+.sidebar-navigation-scroll .sidebar-section-heading, .sidebar-navigation-scroll .sidebar-find-field { flex-shrink: 0; }
 .sidebar-switcher-section { flex-shrink: 0; }
 .sidebar-account-switcher { display: flex; flex: 1; align-items: center; min-width: 0; width: 100%; min-height: 48px; gap: 8px; padding: 8px; border: 1px solid var(--mail-border); border-radius: 8px; color: var(--mail-text); text-align: left; }
 .sidebar-switcher-row:has([aria-expanded="true"]) { --sidebar-row-bg: var(--mail-surface-hover); }
@@ -170,8 +165,6 @@
 [data-sidebar-density="compact"] .sidebar-account-switcher { min-height: 34px; padding: 5px 8px; gap: 8px; }
 [data-sidebar-density="compact"] .sidebar-connection-notice { margin-left: 38px; }
 [data-sidebar-density="compact"] .sidebar-switcher-section .sidebar-connection-notice { margin-left: 8px; }
-[data-sidebar-density="compact"] .sidebar-source-filter { margin-bottom: 6px; padding: 2px; }
-[data-sidebar-density="compact"] .sidebar-source-filter button { min-height: 28px; padding: 4px 3px; }
 [data-sidebar-density="compact"] .sidebar-find-field { min-height: 28px; margin-bottom: 6px; border-radius: 6px; }
 [data-sidebar-density="compact"] .sidebar-find-field input { min-height: 26px; padding: 3px 0; }
 [data-sidebar-density="compact"] .sidebar-folder-row,
@@ -287,11 +280,9 @@
 .sidebar-folders-none { display: block; width: 100%; text-align: start; border-radius: 6px; }
 .sidebar-folders-none:hover { color: var(--mail-text); background: var(--mail-surface-hover); }
 
-/* Account tree: an account's folders under its row, indented to sit inside it; the mail source switch heads the list. */
+/* Account tree: an account's folders under its row, indented to sit inside it. */
 .sidebar-account-tree { margin: 0 0 6px; padding-left: 14px; }
-.sidebar-tree-source { margin-top: 6px; }
-.sidebar-account-section > .sidebar-tree-source { margin-top: 0; }
-/* The folder block's fold, below the mail source switch: beside the search, or alone with the word Folders while folded. */
+/* The folder block's fold: beside the search, or alone with the word Folders while folded. */
 .sidebar-find-row > .sidebar-fold-toggle { margin-top: 5px; }
 .sidebar-find-folded { display: flex; align-items: center; min-height: 34px; margin: 0 0 6px; padding: 0 4px; color: var(--mail-text-muted); font-size: 12px; font-weight: 600; }
 [data-sidebar-density="compact"] .sidebar-find-row > .sidebar-fold-toggle { margin-top: 2px; }

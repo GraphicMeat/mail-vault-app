@@ -13,5 +13,6 @@
 .folder-tabs-more:hover, .folder-tabs-close:hover, .folder-tabs-more[aria-expanded="true"] { background: var(--mail-surface-hover); color: var(--mail-text); }
 .folder-tabs-panel { display: flex; flex-direction: column; max-height: min(70vh, 520px); padding: 8px; }
 .folder-tabs-panel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.folder-tabs-panel-head > .sidebar-source-filter { flex: 1; min-width: 0; }
+/* New folder on the left, close on the right. */
+.folder-tabs-panel-head > .folder-tabs-close { margin-left: auto; }
 .folder-tabs-tree { min-height: 0; overflow-y: auto; }

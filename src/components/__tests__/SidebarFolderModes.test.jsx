@@ -146,7 +146,8 @@ describe('fold chevron only where it folds something under the row', () => {
   });
 });
 
-describe('mail source selector is drawn in every mode', () => {
+// The mail source switch is the message list header's (mailSourceInListHeader.test.jsx).
+describe('no mode draws a mail source selector in the sidebar', () => {
   const combos = [];
   for (const accountsMode of ['list', 'switcher']) {
     for (const folders of ['shared', 'pinned', 'smart', 'separate', 'nested', 'tree', 'tabs']) {
@@ -163,7 +164,7 @@ describe('mail source selector is drawn in every mode', () => {
     }
     if (scenario === 'view') useViewStore.setState({ activeViewId: 'v1' });
     render(<Sidebar />);
-    expect(sourceGroups()).toHaveLength(1);
+    expect(sourceGroups()).toHaveLength(0);
   });
 });
 

@@ -16,11 +16,12 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
+import { MailSourceFilter } from './sidebar/FolderSelector';
 
 const INITIAL_VISIBLE = 50;
 const LOAD_MORE_COUNT = 50;
 
-export function ChatSenderList({ onSelectSender }) {
+export function ChatSenderList({ onSelectSender, onOpenMail }) {
   const t = useT();
   // getChatEmails already merges emails/localEmails/sentEmails internally
   const {
@@ -101,12 +102,16 @@ export function ChatSenderList({ onSelectSender }) {
 
   if (correspondents.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-mail-text-muted p-8">
-        <MessageSquare size={48} className="mb-4 opacity-50" />
-        <p className="text-center">{t('chat.senders.noConversationsYet')}</p>
-        <p className="text-sm mt-2 text-center">
-          {t('chat.senders.emailConversationsWillAppearHere')}
-        </p>
+      <div className="flex flex-col h-full min-h-0">
+        {/* An empty source (a vault with nothing in it yet) still offers the way back. */}
+        <div className="flex justify-end px-6 pt-5"><MailSourceFilter onOpenMail={onOpenMail} /></div>
+        <div className="flex flex-1 flex-col items-center justify-center text-mail-text-muted p-8">
+          <MessageSquare size={48} className="mb-4 opacity-50" />
+          <p className="text-center">{t('chat.senders.noConversationsYet')}</p>
+          <p className="text-sm mt-2 text-center">
+            {t('chat.senders.emailConversationsWillAppearHere')}
+          </p>
+        </div>
       </div>
     );
   }
@@ -115,7 +120,11 @@ export function ChatSenderList({ onSelectSender }) {
     <div data-testid="chat-sender-list" className="flex flex-col h-full min-h-0">
       <div data-tauri-drag-region className="border-b border-mail-border bg-mail-surface">
         <div className="chat-content-column px-6 py-5">
-          <h2 className="text-lg font-semibold text-mail-text">{t('workspace.conversations')}</h2>
+          {/* The chat view has no message list: its header carries the mail source switch. */}
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-mail-text">{t('workspace.conversations')}</h2>
+            <MailSourceFilter onOpenMail={onOpenMail} />
+          </div>
           <p className="mt-1 text-sm text-mail-text-muted">{t('workspace.conversationsHint')}</p>
           <div className="relative mt-4 max-w-md">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-mail-text-muted" />

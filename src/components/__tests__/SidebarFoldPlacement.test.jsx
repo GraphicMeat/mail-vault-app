@@ -31,7 +31,6 @@ const accounts = [
 ];
 const mailboxes = ['INBOX', 'Clients', 'Sent'].map(path => ({ name: path, path, delimiter: '/' }));
 const block = id => document.querySelector(`[data-testid="account-tree-folders"][data-account="${id}"]`);
-const source = () => screen.getByRole('group', { name: t('sidebar.mailSource') });
 const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 const rowOf = name => screen.getByRole('button', { name: new RegExp(`^${name}`) }).closest('.sidebar-account-row');
 
@@ -56,36 +55,26 @@ beforeEach(() => {
 
 afterEach(() => { cleanup(); useViewStore.setState({ activeViewId: null }); });
 
-describe('the folder fold sits below the mail source switch', () => {
-  it.each(['shared', 'separate', 'pinned', 'smart'])('%s: the heading holds no chevron, the one under the switch folds', mode => {
+describe('the folder fold sits in the folder block', () => {
+  it.each(['shared', 'separate', 'pinned', 'smart'])('%s: the heading holds no chevron, the one in the block folds', mode => {
     useSettingsStore.setState({ sidebarFolders: mode });
     render(<Sidebar />);
     const heading = screen.getByRole('heading', { name: t('sidebar.folders') }).parentElement;
     expect(heading.querySelector('[data-testid="fold-toggle"]')).toBeNull();
     const toggle = within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle');
-    expect(after(source(), toggle)).toBe(true);
     fireEvent.click(toggle);
     expect(useSettingsStore.getState().foldedAccounts.studio).toBe(true);
-    // Folded, the chevron stays below the switch.
-    expect(after(source(), within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle'))).toBe(true);
+    // Folded, the chevron stays in the block.
+    expect(within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle')).toBeTruthy();
   });
 
-  it.each([['account', false], ['All Inboxes', true]])('nested (%s): no chevron on the rows, one below the switch', (_, unified) => {
+  it.each([['account', false], ['All Inboxes', true]])('nested (%s): no chevron on the rows, one in the block', (_, unified) => {
     useSettingsStore.setState({ sidebarFolders: 'nested' });
     useMailStore.setState({ unifiedInbox: unified });
     render(<Sidebar />);
     const toggles = screen.getAllByTestId('fold-toggle');
     expect(toggles).toHaveLength(1);
     expect(toggles[0].closest('[data-testid="folder-selector"]')).toBeTruthy();
-    expect(after(source(), toggles[0])).toBe(true);
-  });
-
-  it('tree: the switch comes before every fold chevron', () => {
-    useSettingsStore.setState({ sidebarFolders: 'tree' });
-    render(<Sidebar />);
-    const toggles = screen.getAllByTestId('fold-toggle');
-    expect(toggles.length).toBeGreaterThan(0);
-    for (const toggle of toggles) expect(after(source(), toggle)).toBe(true);
   });
 });
 

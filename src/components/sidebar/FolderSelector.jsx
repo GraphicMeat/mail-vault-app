@@ -14,17 +14,22 @@ const SOURCES = [
   { id: 'local', icon: HardDrive, label: 'sidebar.viewVault' },
 ];
 
-/** The mail source switch (All mail / Server / Vault): the folder block's, and the Tabs overflow menu's. */
+/**
+ * The mail source switch (All mail / Server / Vault), in the message list's header (EmailList) and
+ * the chat view's (ChatSenderList). Server and Vault, picked, take their custody tint
+ * (`data-source`); a narrow list shows the glyphs only (app-main.css), the names staying in each
+ * button's accessible name, its tooltip the source's hint.
+ */
 export function MailSourceFilter({ onOpenMail }) {
   const t = useT();
   const viewMode = useUiStore(s => s.viewMode);
   const setViewMode = useUiStore(s => s.setViewMode);
   return (
-    <div className="sidebar-source-filter" role="group" aria-label={t('sidebar.mailSource')}>
+    <div className="mail-source-switch" role="group" aria-label={t('sidebar.mailSource')}>
       {SOURCES.map(mode => (
-        <button key={mode.id} type="button" onClick={() => { onOpenMail?.(); setViewMode(mode.id); }} aria-pressed={viewMode === mode.id}
-          title={t(`workspace.sourceHint.${mode.id}`)}>
-          <mode.icon size={13} aria-hidden="true" /><span>{t(mode.label)}</span>
+        <button key={mode.id} type="button" data-source={mode.id} onClick={() => { onOpenMail?.(); setViewMode(mode.id); }}
+          aria-pressed={viewMode === mode.id} aria-label={t(mode.label)} title={t(`workspace.sourceHint.${mode.id}`)}>
+          <mode.icon size={13} aria-hidden="true" /><span className="mail-source-label">{t(mode.label)}</span>
         </button>
       ))}
     </div>
@@ -32,8 +37,8 @@ export function MailSourceFilter({ onOpenMail }) {
 }
 
 /**
- * Folder selection: mail source, then the fold of the block (`fold`, always below the source switch)
- * beside the folder search, then the folder list of the account on screen (or All Inboxes). The sidebar mounts it in its own Folders
+ * Folder selection: the fold of the block (`fold`) beside the folder search, then the folder list
+ * of the account on screen (or All Inboxes). The mail source switch is the message list's. The sidebar mounts it in its own Folders
  * section (`heading`), or right under the selected account row, where New
  * folder sits on that row instead (`newFolder` puts it beside the search when
  * that row is hidden inside a collapsed group).
@@ -49,7 +54,6 @@ export function FolderSelector({
   useEffect(() => { setQuery(''); }, [accountId, unifiedInbox]);
 
   const body = <>
-    <MailSourceFilter onOpenMail={onOpenMail} />
     {(fold || !folded) && <div className="sidebar-find-row">
       {fold}
       {folded ? <span className="sidebar-find-folded">{t('sidebar.folders')}</span> : <label className="sidebar-find-field">

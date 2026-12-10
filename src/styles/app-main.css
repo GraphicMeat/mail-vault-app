@@ -560,3 +560,21 @@ input[type="range"]::-moz-range-thumb:hover {
   .mail-list[data-stacked] .mail-list-summary { display: flex; flex: 1 1 0; min-width: 0; margin-left: 10px; }
   .mail-list[data-stacked] .mail-list-header > div:nth-child(2) { margin-top: 4px; }
 }
+
+/* The mail source switch (All mail / Server / Vault, sidebar/FolderSelector.jsx MailSourceFilter)
+   on the right of the list header, left of Search. Picked: All mail on the hover ground, Server and
+   Vault on their custody tint with their glyph in the custody colour. A narrow list keeps the
+   glyphs; each button keeps its name (aria-label) and its hint (title). */
+.mail-source-switch { display: inline-flex; flex-shrink: 0; align-items: stretch; gap: 2px; padding: 2px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); }
+.mail-source-switch button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 3px 9px; border-radius: 6px; color: var(--mail-text-muted); font-size: 12px; font-weight: 500; white-space: nowrap; transition: background-color var(--mv-feedback, 140ms), color var(--mv-feedback, 140ms); }
+.mail-source-switch button svg { flex-shrink: 0; }
+.mail-source-switch button[data-source="server"] svg { color: var(--mail-server); }
+.mail-source-switch button[data-source="local"] svg { color: var(--mail-local); }
+.mail-source-switch button:hover { color: var(--mail-text); }
+.mail-source-switch button[aria-pressed="true"] { background: var(--mail-surface-hover); color: var(--mail-text); }
+.mail-source-switch button[data-source="server"][aria-pressed="true"] { background: var(--mail-server-tint); }
+.mail-source-switch button[data-source="local"][aria-pressed="true"] { background: var(--mail-local-tint); }
+@container mail-list (max-width: 380px) {
+  .mail-source-switch button { padding-inline: 7px; }
+  .mail-source-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

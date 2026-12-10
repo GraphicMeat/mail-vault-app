@@ -748,7 +748,7 @@ function App() {
       >
         {viewStyle === 'chat' ? (
           /* Chat View */
-          <ChatViewWrapper onComposeReply={(mode, email) => setComposeState({ mode, replyTo: email })} />
+          <ChatViewWrapper onComposeReply={(mode, email) => setComposeState({ mode, replyTo: email })} onOpenMail={openMailFromSidebar} />
         ) : (
           /* Traditional List View */
           <>
@@ -757,7 +757,7 @@ function App() {
               style={listPaneStyle}
               className={`flex-shrink-0 min-h-0 flex flex-col ${layoutMode === 'three-column' ? 'border-r border-mail-border' : 'border-b border-mail-border'}`}
             >
-              <EmailList stacked={layoutMode === 'two-column'} />
+              <EmailList stacked={layoutMode === 'two-column'} onOpenMail={openMailFromSidebar} />
             </div>
 
             {/* Divider and reader. Both stand down in the stacked layout while
