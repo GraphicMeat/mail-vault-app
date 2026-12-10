@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const h = vi.hoisted(() => ({ status: 'empty', existing: [], settings: {} }));
+const h = vi.hoisted(() => ({ status: 'empty', existing: [], settings: {}, theme: { theme: 'dark' } }));
 
 const daemonReplies = async (method) => {
   if (method === 'transfer.export') return { data: 'QkFTRTY0' };
@@ -28,7 +28,7 @@ vi.mock('../../../stores/settingsStore', () => ({
   // The override, else a stand-in for the hashed default.
   getAccountColor: (colors, a) => colors[a.id] || `#hash-${a.email}`,
 }));
-vi.mock('../../../stores/themeStore', () => ({ useThemeStore: { getState: () => ({ theme: 'dark', setTheme: vi.fn() }) } }));
+vi.mock('../../../stores/themeStore', () => ({ useThemeStore: { getState: () => ({ ...h.theme, setTheme: vi.fn() }) } }));
 const mockFlush = vi.fn(async () => {});
 vi.mock('../../../stores/safeStorage', () => ({ flushSafeStorage: (...a) => mockFlush(...a) }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '9.9.9' }));
@@ -203,5 +203,50 @@ describe('phoneQr', () => {
     expect(method).toBe('transfer.phone_qr');
     expect(params.accounts.map(a => [a.id, a.color])).toEqual([['c', '#hash-c@x.test'], ['a', '#ec4899'], ['b', '#hash-b@x.test']]);
     expect(h.existing.every(a => !('color' in a))).toBe(true);
+  });
+
+  it('sends the account groups 1:1: sidebar order, empty groups, look, fold and members by address', async () => {
+    h.existing = [acct('a', 'a@x.test'), acct('b', 'b@x.test'), acct('c', 'c@x.test'), acct('d', 'd@x.test')];
+    Object.assign(h.settings, {
+      getOrderedAccounts: list => list,
+      // Sidebar order follows the accounts: Home (b) comes before Work (c, d).
+      accountGroups: { b: 'Home', c: 'Work', d: 'Work', gone: 'Ghost' },
+      accountGroupList: ['Work', 'Home', 'Later'],
+      accountGroupColors: { work: '#aa3300' },
+      accountGroupIcons: { home: '🏠' },
+      collapsedAccountGroups: { Work: true },
+    });
+    await phoneQr({ password: 'correct horse battery' });
+    const [, params] = mockDaemonCall.mock.calls[0];
+    expect(params.groups).toEqual({
+      list: [
+        { name: 'Home', color: null, icon: '🏠', collapsed: false },
+        { name: 'Work', color: '#aa3300', icon: null, collapsed: true },
+        { name: 'Later', color: null, icon: null, collapsed: false },
+      ],
+      members: [{ email: 'b@x.test', group: 'Home' }, { email: 'c@x.test', group: 'Work' }, { email: 'd@x.test', group: 'Work' }],
+    });
+  });
+
+  it('sends no groups block when there is no group', async () => {
+    h.existing = [acct('a', 'a@x.test')];
+    Object.assign(h.settings, { getOrderedAccounts: list => list, accountGroups: {}, accountGroupList: [] });
+    await phoneQr({ password: 'correct horse battery' });
+    expect(mockDaemonCall.mock.calls[0][1].groups).toBeUndefined();
+  });
+
+  it('sends the Custom palette with its colours and the look settings the phone shares by name', async () => {
+    h.existing = [acct('a', 'a@x.test')];
+    h.theme = { theme: 'dark', palette: 'custom', customPalette: { dark: { seed: { bg: '#101010' } } } };
+    Object.assign(h.settings, { getOrderedAccounts: list => list, refreshInterval: 15, emailListStyle: 'default', layoutMode: 'two-column', sidebarGroupStyle: 'bubble' });
+    try {
+      await phoneQr({ password: 'correct horse battery' });
+    } finally {
+      h.theme = { theme: 'dark' };
+    }
+    const { settings } = mockDaemonCall.mock.calls[0][1];
+    expect(settings.palette).toBe('custom');
+    expect(settings.customPalette).toEqual({ dark: { seed: { bg: '#101010' } } });
+    expect(settings.prefs).toMatchObject({ refreshInterval: 15, emailListStyle: 'default', layoutMode: 'two-column', sidebarGroupStyle: 'bubble' });
   });
 });

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: Set up the mobile app now copies the computer 1:1 every time you scan it, not only the first time. Account groups come along (their order, members, colour, emoji and folded state), every saved view comes in the computer's order (a view naming an account the phone can't add keeps the others), the Custom palette brings its colours, and an account already on the phone takes the computer's name, visibility and settings too.
 - Changed: on the iPhone Duo, the back button sits on the right side of every screen and keeps clear of the rounded corners; other iPhones and iPads keep it top left. Open, it is a pill in the right edge under the clock, where Mail keeps its buttons, and the first-run tour, Add account and Import from computer sit centered in the right half of the screen, the camera frame too.
 - Fixed: on the phone, Import from computer's camera on an open iPhone Duo (or any wide or resized screen) showed the picture turned sideways and only in the left half of the screen. The camera now fills the screen and turns with the phone.
 - Changed: the background service's log is about seven times smaller. Reads of the stored passwords and sign-in tokens (hundreds of thousands a day) are still all logged, but each kind is written once per 15 minutes with a count of its repeats; Settings > Diagnostics > Logs > Verbose writes every read again. A folder that is waiting for a fuller sync before it can repair its mail files no longer says so on every pass.

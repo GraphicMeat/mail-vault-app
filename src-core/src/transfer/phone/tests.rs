@@ -347,7 +347,7 @@ fn nothing_to_send_is_no_frames() {
 
 #[test]
 fn open_refuses_another_version_and_garbage() {
-    let future = PhoneBundle { v: 2, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None };
+    let future = PhoneBundle { v: 2, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
     let sealed = seal_with(PW, &future, cheap()).unwrap();
     assert!(matches!(open(PW, &sealed).unwrap_err(), PhoneError::Invalid(_)));
     // sealed but not deflate
@@ -376,7 +376,7 @@ fn errors_name_no_secret() {
 #[test]
 fn production_seal_uses_the_export_parameters() {
     // header bytes 7..19 carry m, t, p
-    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
     let sealed = seal(PW, &bundle).unwrap();
     let u32_at = |i: usize| u32::from_le_bytes([sealed[i], sealed[i + 1], sealed[i + 2], sealed[i + 3]]);
     assert_eq!(Params { m_kib: u32_at(7), t: u32_at(11), p: u32_at(15) }, crypto::EXPORT_PARAMS);
@@ -386,7 +386,7 @@ fn production_seal_uses_the_export_parameters() {
 fn open_refuses_key_derivation_above_the_export_parameters() {
     // A crafted code must not make the phone derive with more memory or time than the desktop
     // ever seals with (1 GiB at the crypto ceiling). Refused from the header, before argon2.
-    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None }, cheap()).unwrap();
+    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None }, cheap()).unwrap();
     let e = crypto::EXPORT_PARAMS;
     for (at, value) in [(7, e.m_kib + 1), (11, e.t + 1), (15, e.p + 1)] {
         let mut s = sealed.clone();
@@ -397,7 +397,7 @@ fn open_refuses_key_derivation_above_the_export_parameters() {
 
 #[test]
 fn open_accepts_exactly_the_export_parameters() {
-    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
     assert_eq!(open(PW, &seal(PW, &bundle).unwrap()).unwrap(), bundle);
 }
 
@@ -998,7 +998,7 @@ fn a_phone_from_before_fields_reads_a_code_that_has_them() {
     }
     let fields = PhoneFields { list: vec![PhoneField { id: "g1".into(), email: None, name: "Owner".into(), kind: "text".into(), options: vec![] }], values: vec![] };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
-    let blocks = PhoneBlocks { tags: Some(tags.clone()), fields: Some(fields), views: None, auto_tags: None };
+    let blocks = PhoneBlocks { tags: Some(tags.clone()), fields: Some(fields), views: None, auto_tags: None, groups: None };
     let qr = encode_phone_qr_blocks_with(PW, &sample(), None, blocks, cheap()).unwrap();
     let full = decode_phone_bundle(PW, &qr.frames).unwrap();
     assert!(full.fields.is_some());
@@ -1159,4 +1159,137 @@ fn a_phone_from_before_auto_tags_reads_a_code_that_has_them() {
     assert!(full.auto_tags.is_some());
     let old: ViewsEraBundle = serde_json::from_value(serde_json::to_value(&full).unwrap()).unwrap();
     assert_eq!((old.v, old.accounts.len(), old.views), (1, 4, Some(views)));
+}
+
+// ── account groups ──────────────────────────────────────────────────────────
+
+fn desk_groups() -> Value {
+    json!({
+        "list": [
+            { "name": "Work", "color": "#AA3300", "icon": "💼", "collapsed": true },
+            { "name": "Family", "icon": "abc", "color": "red" },
+            { "name": "Empty one" },
+        ],
+        "members": [
+            { "email": "g@gmail.com", "group": "Work" },
+            { "email": "p@example.com", "group": "family" },
+            { "email": "skipped@example.com", "group": "Work" },
+        ],
+    })
+}
+
+#[test]
+fn groups_ride_the_code_in_desktop_order_with_their_look_and_members() {
+    let blocks = PhoneBlocks { groups: groups::from_desktop(Some(&desk_groups())), ..PhoneBlocks::default() };
+    let qr = encode_phone_qr_blocks_with(PW, &sample(), None, blocks, cheap()).unwrap();
+    let got = decode_phone_bundle(PW, &qr.frames).unwrap().groups.expect("groups");
+    let names: Vec<_> = got.list.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, vec!["Work", "Family", "Empty one"]);
+    assert_eq!(got.list[0].color.as_deref(), Some("#aa3300"));
+    assert_eq!(got.list[0].icon.as_deref(), Some("💼"));
+    assert!(got.list[0].collapsed);
+    // Not a colour, not an emoji: left out, the group kept.
+    assert_eq!((got.list[1].color.as_deref(), got.list[1].icon.as_deref(), got.list[1].collapsed), (None, None, false));
+    // The skipped account's membership does not ride; the case of the name does not matter.
+    let members: Vec<_> = got.members.iter().map(|m| (m.email.as_str(), m.group)).collect();
+    assert_eq!(members, vec![("g@gmail.com", 0), ("p@example.com", 1)]);
+}
+
+#[test]
+fn desktop_groups_are_normalized_capped_and_a_members_unlisted_group_is_added() {
+    let many: Vec<Value> = (0..120).map(|i| json!({ "name": format!("  G   {i} ") })).collect();
+    let g = groups::from_desktop(Some(&json!({ "list": many, "members": [] }))).unwrap();
+    assert_eq!(g.list.len(), groups::MAX_GROUPS);
+    assert_eq!(g.list[3].name, "G 3");
+    let g = groups::from_desktop(Some(&json!({ "list": [{ "name": "A" }, { "name": "a" }, { "name": "  " }], "members": [{ "email": "x@y.z", "group": "B" }] }))).unwrap();
+    assert_eq!(g.list.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), vec!["A", "B"]);
+    assert_eq!(g.members[0].group, 1);
+    assert_eq!(groups::from_desktop(Some(&json!({ "list": [] }))), None);
+    assert_eq!(groups::from_desktop(Some(&json!(7))), None);
+    assert_eq!(groups::from_desktop(None), None);
+}
+
+#[test]
+fn a_code_without_groups_or_with_a_groups_block_of_another_shape_still_opens() {
+    for block in [None, Some(json!(7)), Some(json!({ "list": "nope" }))] {
+        let mut v = serde_json::to_value(phone_bundle(&sample()).0).unwrap();
+        if let Some(b) = block {
+            v["groups"] = b;
+        }
+        let back: PhoneBundle = serde_json::from_value(v).unwrap();
+        assert_eq!(back.accounts.len(), 4);
+        assert_eq!(back.groups, None);
+    }
+}
+
+#[test]
+fn groups_cost_the_code_little() {
+    let plain = encode_phone_qr_blocks_with(PW, &sample(), None, PhoneBlocks::default(), cheap()).unwrap().frames.len();
+    let typical = groups::from_desktop(Some(&desk_groups()));
+    let with = encode_phone_qr_blocks_with(PW, &sample(), None, PhoneBlocks { groups: typical, ..PhoneBlocks::default() }, cheap()).unwrap().frames.len();
+    assert!(with <= plain + 1, "{plain} -> {with}");
+    // The worst case: a hundred groups of forty characters, each with a colour and an icon.
+    let list: Vec<Value> = (0..100).map(|i| json!({ "name": format!("{i:02} {}", "x".repeat(37)), "color": "#123456", "icon": "📁" })).collect();
+    let worst = groups::from_desktop(Some(&json!({ "list": list })));
+    let with = encode_phone_qr_blocks_with(PW, &sample(), None, PhoneBlocks { groups: worst, ..PhoneBlocks::default() }, cheap()).unwrap().frames.len();
+    assert!(with <= plain + 3, "{plain} -> {with}");
+}
+
+// ── views, 1:1 ──────────────────────────────────────────────────────────────
+
+#[test]
+fn a_view_naming_a_skipped_and_a_carried_account_keeps_the_carried_one() {
+    let def = crate::app_db::views::ViewDef { accounts: vec!["skipped@example.com".into(), "p@example.com".into()], ..Default::default() };
+    let sent = PhoneViews { list: vec![PhoneView { id: "v".into(), name: "V".into(), icon: "tag".into(), builtin: None, def }], seeded: true };
+    let qr = encode_phone_qr_blocks_with(PW, &sample(), None, PhoneBlocks { views: Some(sent), ..PhoneBlocks::default() }, cheap()).unwrap();
+    let got = decode_phone_bundle(PW, &qr.frames).unwrap().views.expect("views");
+    assert_eq!(got.list[0].def.accounts, vec!["p@example.com".to_string()]);
+}
+
+#[test]
+fn forty_views_with_long_queries_all_ride() {
+    let list: Vec<PhoneView> = (0..40)
+        .map(|i| PhoneView {
+            id: format!("v{i}"),
+            name: format!("View {i}"),
+            icon: "tag".into(),
+            builtin: None,
+            def: crate::app_db::views::ViewDef {
+                query: format!("from:sender{i}@example.com invoice receipt order {i}"),
+                senders: (0..10).map(|j| format!("s{i}-{j}@shop{j}.example")).collect(),
+                group: Some("sender".into()),
+                sort: Some("subject".into()),
+                direction: Some("asc".into()),
+                ..Default::default()
+            },
+        })
+        .collect();
+    let blocks = PhoneBlocks { views: Some(PhoneViews { list, seeded: true }), ..PhoneBlocks::default() };
+    let qr = encode_phone_qr_blocks_with(PW, &sample(), None, blocks, cheap()).unwrap();
+    let got = decode_phone_bundle(PW, &qr.frames).unwrap().views.expect("views");
+    assert_eq!(got.list.len(), 40);
+    assert_eq!((got.list[7].def.group.as_deref(), got.list[7].def.sort.as_deref(), got.list[7].def.direction.as_deref()), (Some("sender"), Some("subject"), Some("asc")));
+}
+
+// ── appearance, 1:1 ─────────────────────────────────────────────────────────
+
+#[test]
+fn the_custom_palette_and_other_desktop_prefs_ride_the_settings() {
+    let custom = json!({ "dark": { "seed": { "bg": "#101010", "accent": "#ff8800" } } });
+    let s = json!({ "palette": "custom", "customPalette": custom, "prefs": { "emailListStyle": "cards", "refreshInterval": 5 } });
+    let qr = encode_phone_qr_settings_with(PW, &sample(), Some(&s), cheap()).unwrap();
+    let got = decode_phone_bundle(PW, &qr.frames).unwrap().settings.expect("settings");
+    assert_eq!(got.palette.as_deref(), Some("custom"));
+    assert_eq!(got.custom_palette, Some(custom));
+    let prefs = got.prefs.expect("prefs");
+    assert_eq!(prefs["emailListStyle"], "cards");
+    assert_eq!(prefs["refreshInterval"], 5);
+}
+
+#[test]
+fn an_oversized_prefs_map_is_left_out_not_the_settings() {
+    let s = json!({ "theme": "dark", "prefs": { "big": "x".repeat(settings::MAX_PREFS_BYTES + 1) } });
+    let got = settings::global_settings(Some(&s)).unwrap();
+    assert_eq!(got.theme.as_deref(), Some("dark"));
+    assert_eq!(got.prefs, None);
 }

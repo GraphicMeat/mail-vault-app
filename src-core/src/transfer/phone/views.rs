@@ -3,8 +3,9 @@
 //! A view's definition names desktop account ids, tag ids and field ids. On the way it names its
 //! accounts by address and its tags by name instead (the phone's ids are its own; an import maps
 //! them back); its field conditions keep the desktop's field ids, which the fields block carries
-//! (`fields.rs`). A view naming an account, a tag or a field the code does not carry is left out
-//! whole: dropping the condition instead would widen the view into something it never was.
+//! (`fields.rs`). A view naming a tag or a field the code does not carry is left out whole:
+//! dropping the condition instead would widen the view into something it never was. A view naming
+//! accounts the code does not carry keeps those it does, and is left out when none is left.
 //!
 //! Wire shape (`views` beside `fields`): `{"list": [{"id", "name", "icon", "builtin", "def"}],
 //! "seeded": bool}`, `def` desktop's `ViewDef` with `accounts` as addresses and `tags` as names.
@@ -21,10 +22,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-/// Deflated bytes the views may add to the code: about four frames.
-pub const VIEWS_BUDGET_BYTES: usize = 4 * super::frames::CHUNK_BYTES;
+/// Deflated bytes the views may add to the code: about sixteen frames.
+pub const VIEWS_BUDGET_BYTES: usize = 16 * super::frames::CHUNK_BYTES;
 /// Plain JSON bytes the views may add.
-pub const VIEWS_PLAIN_BYTES: usize = 64 * 1024;
+pub const VIEWS_PLAIN_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PhoneView {
@@ -87,9 +88,16 @@ pub fn snapshot(conn: &Connection, accounts: &Value) -> Result<Option<PhoneViews
     Ok(Some(PhoneViews { list, seeded }))
 }
 
-/// Keeps only the views every account of which `carried` (lowercased addresses) holds.
+/// A view naming some accounts the code does not carry keeps the ones it does (narrower, never
+/// wider); one naming none of them is left out (an empty list would mean every account).
 pub fn retain_accounts(block: &mut PhoneViews, carried: &HashSet<String>) {
-    block.list.retain(|v| v.def.accounts.iter().all(|e| carried.contains(&e.trim().to_lowercase())));
+    block.list.retain_mut(|v| {
+        if v.def.accounts.is_empty() {
+            return true;
+        }
+        v.def.accounts.retain(|e| carried.contains(&e.trim().to_lowercase()));
+        !v.def.accounts.is_empty()
+    });
 }
 
 /// Cuts `bundle.views` to fit (see the module doc). Run after the fields were fit. Returns how

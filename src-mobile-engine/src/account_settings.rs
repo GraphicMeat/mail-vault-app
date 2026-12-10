@@ -252,19 +252,22 @@ pub(crate) fn set(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     out.ok_or_else(|| RpcError::Invalid("no such account".into()))
 }
 
-/// What an import writes for an account new on the phone: its `hidden` flag and its desktop
-/// settings, each checked like a page write (a value it does not take is left out), and its
-/// offline window (`offlineWindow`, one of `1m 3m 6m 12m all`). Inside the import's write.
-pub(crate) fn apply_import(c: &Connection, account_id: &str, hidden: bool, s: Option<&PhoneAccountSettings>) -> rusqlite::Result<()> {
+/// What an import writes for each account of the code, new on the phone or already here (1:1
+/// with the desktop): its name, its `hidden` flag and its desktop settings, each checked like a
+/// page write (a value it does not take is left out, a setting the code lacks keeps the phone's),
+/// and its offline window (`offlineWindow`, one of `1m 3m 6m 12m all`). Inside the import's write.
+pub(crate) fn apply_import(c: &Connection, account_id: &str, display_name: &str, hidden: bool, s: Option<&PhoneAccountSettings>) -> rusqlite::Result<()> {
     let put = |name: &str, value: Value| -> rusqlite::Result<()> {
         if let Some(v) = encode(name, &value) {
             put_in(c, &key(account_id, name), &v)?;
         }
         Ok(())
     };
-    if hidden {
-        put("hidden", json!(true))?;
+    let name = display_name.trim();
+    if !name.is_empty() && one_line(name, MAX_NAME) {
+        c.execute("UPDATE accounts SET display_name = ?1 WHERE id = ?2", (name, account_id))?;
     }
+    put("hidden", json!(hidden))?;
     let Some(s) = s else { return Ok(()) };
     if let Some(sig) = &s.signature {
         put("signature", json!({ "html": sig.html, "text": sig.text, "enabled": sig.enabled }))?;
@@ -283,7 +286,9 @@ pub(crate) fn apply_import(c: &Connection, account_id: &str, hidden: bool, s: Op
             put("notify", json!(on))?;
         }
         if let Some(folders) = &n.folders {
+            let old_folders = notify_folders_in(c, account_id)?;
             put("notifyFolders", json!(folders))?;
+            drop_unwatched_marks(c, account_id, &old_folders, &notify_folders_in(c, account_id)?)?;
         }
         if let Some(q) = &n.quiet_hours {
             put("quietHours", json!({ "enabled": q.enabled, "start": q.start, "end": q.end }))?;

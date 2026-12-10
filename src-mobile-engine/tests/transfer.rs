@@ -121,7 +121,7 @@ fn jmap(email: &str, auth: PhoneAuth) -> PhoneAccount {
 
 /// The frame texts the desktop shows for `accounts`, sealed with `password`.
 fn code(password: &str, accounts: Vec<PhoneAccount>) -> Vec<String> {
-    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None };
+    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
     let sealed = seal_with(password, &bundle, CHEAP).unwrap();
     frames(&sealed, MAX_FRAME_CHARS).unwrap()
 }
@@ -446,7 +446,7 @@ fn an_import_brings_the_desktop_tags_and_their_assignments() {
             PhoneTagged { email: "not-in-the-code@example.test".into(), tag: 0, keys: vec!["three@x".into()] },
         ],
     };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: None, groups: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let r = import(&e, &frames, PW);
     assert_eq!(r["ok"], true, "{r}");
@@ -517,7 +517,7 @@ fn an_import_brings_the_desktop_fields_and_their_values() {
             PhoneFieldValues { email: "o@outlook.test".into(), field: 1, values: vec![("two@x".into(), json!("hi"))] },
         ],
     };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: None, fields: Some(fields), views: None, auto_tags: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: None, fields: Some(fields), views: None, auto_tags: None, groups: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let r = import(&e, &frames, PW);
     assert_eq!(r["ok"], true, "{r}");
@@ -553,7 +553,7 @@ fn an_import_brings_the_desktop_fields_and_their_values() {
     assert_eq!(e.rpc("mobile.fields.list", json!({ "accountId": ann })).unwrap()["fields"].as_array().unwrap().len(), 2);
 
     // A block of another shape: the accounts still come, the fields do not.
-    let mut v = serde_json::to_value(PhoneBundle { v: 1, accounts: vec![imap("new@example.test")], settings: None, tags: None, fields: None, views: None, auto_tags: None }).unwrap();
+    let mut v = serde_json::to_value(PhoneBundle { v: 1, accounts: vec![imap("new@example.test")], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None }).unwrap();
     v["fields"] = json!({ "list": "nope" });
     let odd: PhoneBundle = serde_json::from_value(v).unwrap();
     let r = import(&e, &mailvault_core::transfer::phone::frames(&seal_with(PW, &odd, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap(), PW);
@@ -585,7 +585,7 @@ fn an_import_brings_the_desktop_views_it_can_follow() {
     };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
     let fields = PhoneFields { list: vec![PhoneField { id: "g1".into(), email: None, name: "Owner".into(), kind: "text".into(), options: vec![] }], values: vec![] };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: Some(fields), views: Some(views), auto_tags: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: Some(fields), views: Some(views), auto_tags: None, groups: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let r = import(&e, &frames, PW);
     assert_eq!(r["ok"], true, "{r}");
@@ -618,7 +618,7 @@ fn an_import_brings_the_desktop_auto_tag_rules_it_can_follow() {
     let endpoint = PhoneEndpoint { url: "https://ai.example.test/v1".into(), model: "m".into() };
     let rules = PhoneAutoTags { list: vec![rule("receipts", "work", Some(endpoint)), rule("orphan", "Missing", None)] };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: Some(rules) };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: Some(rules), groups: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
     let r = import(&e, &frames, PW);
@@ -647,4 +647,100 @@ fn a_code_without_auto_tags_imports_as_before() {
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["autoTags"], Value::Null);
     assert!(e.rpc("mobile.autoTags.list", json!({})).unwrap()["rules"].as_array().unwrap().is_empty());
+}
+
+/// The desktop's view list, 1:1: its order, and none of the phone's starters it does not have.
+/// A view the phone made itself (or an earlier code brought) that this code lacks stays, after.
+#[test]
+fn imported_views_take_the_desktop_order_and_drop_the_starters_it_deleted() {
+    use mailvault_core::app_db::views::ViewDef;
+    use mailvault_core::transfer::phone::{PhoneView, PhoneViews};
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, _) = engine(tmp.path());
+    // The phone seeded its own starters.
+    let before = e.rpc("mobile.views.list", json!({})).unwrap()["views"].as_array().unwrap().len();
+    assert!(before >= 2, "the phone seeds starters");
+    let view = |id: &str, builtin: Option<&str>| PhoneView {
+        id: id.into(),
+        name: if builtin.is_some() { String::new() } else { id.into() },
+        icon: "tag".into(),
+        builtin: builtin.map(str::to_string),
+        def: ViewDef { query: id.into(), ..ViewDef::default() },
+    };
+    let send = |list: Vec<PhoneView>, seeded: bool| {
+        let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: None, fields: None, views: Some(PhoneViews { list, seeded }), auto_tags: None, groups: None };
+        import(&e, &frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap(), PW)
+    };
+    send(vec![view("older", None)], false);
+    let r = send(vec![view("b", None), view("builtin-starred", Some("starred")), view("a", None)], true);
+    assert_eq!(r["views"], json!({ "views": 3 }));
+    let listed = e.rpc("mobile.views.list", json!({})).unwrap()["views"].clone();
+    let ids: Vec<&str> = listed.as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["b", "builtin-starred", "a", "older"]);
+}
+
+fn group_code(accounts: Vec<PhoneAccount>, groups: Value) -> Vec<String> {
+    let groups = mailvault_core::transfer::phone::groups::from_desktop(Some(&groups));
+    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None, groups };
+    frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap()
+}
+
+fn id_of(e: &Engine, email: &str) -> String {
+    let all = e.rpc("mobile.accounts.list", json!({})).unwrap()["accounts"].clone();
+    all.as_array().unwrap().iter().find(|a| a["email"] == email).unwrap()["id"].as_str().unwrap().to_string()
+}
+
+/// The desktop's groups land in the phone's `accountGroups` preference, 1:1: every group in the
+/// desktop's order with its colour, icon and fold, and each account of the code in its group by
+/// the phone's own account id.
+#[test]
+fn an_import_brings_the_desktop_groups_keyed_to_the_phone_accounts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, _) = engine(tmp.path());
+    let groups = json!({
+        "list": [{ "name": "Work", "color": "#aa3300", "icon": "💼", "collapsed": true }, { "name": "Home" }, { "name": "Empty" }],
+        "members": [{ "email": "ann@example.test", "group": "Work" }, { "email": "bob@example.test", "group": "Home" }],
+    });
+    let r = import(&e, &group_code(vec![imap("ann@example.test"), imap("bob@example.test"), imap("cat@example.test")], groups), PW);
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["groups"], json!({ "groups": 3, "members": 2 }));
+    let (ann, bob) = (id_of(&e, "ann@example.test"), id_of(&e, "bob@example.test"));
+    let got = e.rpc("mobile.prefs.get", json!({})).unwrap()["accountGroups"].clone();
+    assert_eq!(got["list"], json!([{ "name": "Work", "color": "#aa3300", "icon": "💼", "collapsed": true }, { "name": "Home" }, { "name": "Empty" }]));
+    assert_eq!(got["members"], json!({ (ann.clone()): "Work", (bob): "Home" }));
+}
+
+/// A later code is the desktop as it is now: its list replaces the phone's, its accounts move to
+/// their new groups (or out of every group). A phone-only account keeps its group while the
+/// desktop still has a group of that name.
+#[test]
+fn a_later_import_replaces_the_groups_and_keeps_a_phone_only_member_whose_group_remains() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, _) = engine(tmp.path());
+    let first = json!({ "list": [{ "name": "Work" }, { "name": "Old" }], "members": [{ "email": "ann@example.test", "group": "Work" }, { "email": "bob@example.test", "group": "Old" }] });
+    import(&e, &group_code(vec![imap("ann@example.test"), imap("bob@example.test")], first), PW);
+    let (ann, bob) = (id_of(&e, "ann@example.test"), id_of(&e, "bob@example.test"));
+    // The second code carries Ann only, now ungrouped; Bob is phone-only for it.
+    let second = json!({ "list": [{ "name": "work" }, { "name": "New" }], "members": [] });
+    import(&e, &group_code(vec![imap("ann@example.test")], second), PW);
+    let got = e.rpc("mobile.prefs.get", json!({})).unwrap()["accountGroups"].clone();
+    assert_eq!(got["list"], json!([{ "name": "work" }, { "name": "New" }]));
+    assert_eq!(got["members"], json!({}), "Ann left her group, Bob's group is gone");
+    let _ = (ann, bob);
+    // A phone-only account in a group the desktop still has keeps it (by name, any case).
+    let third = json!({ "list": [{ "name": "Work" }], "members": [{ "email": "ann@example.test", "group": "Work" }] });
+    import(&e, &group_code(vec![imap("ann@example.test"), imap("bob@example.test")], json!({ "list": [{ "name": "Work" }], "members": [{ "email": "bob@example.test", "group": "Work" }] })), PW);
+    import(&e, &group_code(vec![imap("ann@example.test")], third), PW);
+    let got = e.rpc("mobile.prefs.get", json!({})).unwrap()["accountGroups"].clone();
+    assert_eq!(got["members"], json!({ (id_of(&e, "ann@example.test")): "Work", (id_of(&e, "bob@example.test")): "Work" }));
+}
+
+#[test]
+fn a_code_without_groups_leaves_the_phone_groups_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, _) = engine(tmp.path());
+    import(&e, &group_code(vec![imap("ann@example.test")], json!({ "list": [{ "name": "Work" }], "members": [{ "email": "ann@example.test", "group": "Work" }] })), PW);
+    let r = import(&e, &code(PW, vec![imap("ann@example.test")]), PW);
+    assert_eq!(r["groups"], Value::Null);
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["accountGroups"]["list"], json!([{ "name": "Work" }]));
 }

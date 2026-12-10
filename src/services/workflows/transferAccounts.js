@@ -13,6 +13,7 @@ import { collectSettings, applySettings } from '../transfer/settingsTransfer';
 import { useSettingsStore, getAccountColor } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { DEFAULT_QUICK_ACTIONS, normalizeQuickActions } from '../../utils/quickActions';
+import { allGroups, groupAccounts } from '../accountGroups';
 
 async function appVersion() {
   try {
@@ -70,8 +71,49 @@ export async function phoneQr({ password }) {
     hidden: !!hiddenAccounts[a.id],
     phoneSettings: phoneAccountSettings(s, a),
   }));
-  return daemonCall('transfer.phone_qr', { password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts) });
+  const groups = phoneGroups(s, getOrderedAccounts(accounts));
+  return daemonCall('transfer.phone_qr', {
+    password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts), ...(groups ? { groups } : {}),
+  });
 }
+
+/**
+ * The account groups as the phone takes them, 1:1 with the sidebar: every group in its sidebar
+ * order (those with accounts as the account order places them, then the empty ones), each with
+ * its colour, emoji and fold, and each account's group by address (the phone's ids are its own).
+ * A membership of an account the desktop no longer has is left out. Null when there is no group.
+ */
+export function phoneGroups(s, orderedAccounts) {
+  const known = new Set(orderedAccounts.map(a => a.id));
+  const groupOf = Object.fromEntries(Object.entries(s.accountGroups || {})
+    .filter(([id, name]) => known.has(id) && typeof name === 'string' && name.trim()));
+  const names = groupAccounts(orderedAccounts, groupOf).map(section => section.name).filter(Boolean);
+  const seen = new Set(names.map(name => name.toLocaleLowerCase()));
+  for (const { name } of allGroups(groupOf, s.accountGroupList)) {
+    if (seen.has(name.toLocaleLowerCase())) continue;
+    seen.add(name.toLocaleLowerCase());
+    names.push(name);
+  }
+  if (!names.length) return null;
+  const colors = s.accountGroupColors || {};
+  const icons = s.accountGroupIcons || {};
+  const collapsed = s.collapsedAccountGroups || {};
+  return {
+    list: names.map(name => {
+      const key = name.toLocaleLowerCase();
+      return { name, color: colors[key] || null, icon: icons[key] || null, collapsed: !!collapsed[name] };
+    }),
+    members: orderedAccounts.filter(a => groupOf[a.id]).map(a => ({ email: a.email, group: groupOf[a.id] })),
+  };
+}
+
+// Desktop settings the phone has under the same name (its PREFS, src-mobile-engine settings.rs):
+// sent as they are in `prefs`, and the phone takes each one it has and accepts. A key the phone
+// does not have yet is left out there, so a phone that gains it takes it from the next code.
+const PHONE_SHARED_PREF_KEYS = [
+  'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarFolders', 'sidebarItems', 'sidebarGroupStyle', 'rowHighlight',
+  'emailListView', 'viewCountMode', 'viewFolderMode',
+];
 
 // The desktop settings the phone takes (the phone applies them on its first import that carries
 // them). AI goes as `aiEndpoint` (below). Never: backup*, snapshot*, cleanupRules, transferLimits,
@@ -91,8 +133,11 @@ const PHONE_GLOBAL_KEYS = [
 function phoneGlobalSettings(s, theme, accounts = []) {
   const out = Object.fromEntries(PHONE_GLOBAL_KEYS.filter(k => s[k] !== undefined && s[k] !== null).map(k => [k, s[k]]));
   if (theme?.theme) out.theme = theme.theme;
-  // Custom's colours do not travel (PhoneSettings has no field for them): the phone keeps its own palette.
-  if (theme?.palette && theme.palette !== 'custom') out.palette = theme.palette;
+  if (theme?.palette) out.palette = theme.palette;
+  // Custom's own colours, the phone checks each.
+  if (theme?.palette === 'custom' && theme.customPalette) out.customPalette = theme.customPalette;
+  const prefs = Object.fromEntries(PHONE_SHARED_PREF_KEYS.filter(k => s[k] !== undefined && s[k] !== null).map(k => [k, s[k]]));
+  if (Object.keys(prefs).length) out.prefs = prefs;
   const n = s.notificationSettings || {};
   if (typeof n.showPreview === 'boolean') out.notificationPreview = n.showPreview;
   if (typeof n.sound === 'string') out.notificationSound = n.sound;

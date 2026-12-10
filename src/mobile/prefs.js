@@ -73,6 +73,9 @@ export const PREF_DEFAULTS = Object.freeze({
   // The list row's wheel and the selection bar: desktop's `quickActions` object, `{}` until
   // changed or imported (quickActions/config.js puts the phone's defaults under it).
   quickActions: Object.freeze({}),
+  // Desktop's account groups, from a desktop import (engine transfer.rs `apply_groups`):
+  // `{ list: [{ name, color?, icon?, collapsed? }], members: { <account id>: <group name> } }`.
+  accountGroups: Object.freeze({}),
   // Settings > Logs: Standard masks addresses in the engine's log file, Verbose keeps them.
   logVerbosity: 'standard',
   // Settings > AI providers (settings/AiProviders.jsx; the engine's `ai.rs` reads them): off, no endpoint.

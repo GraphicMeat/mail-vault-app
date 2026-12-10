@@ -18,9 +18,9 @@
 //!   notifications, scheduled sends and follow-up reminders need.
 //! - The preferences in [`PREFS`] (theme, palette, mark as read, delete, swipes, send delay, dates,
 //!   remote images, and the ones only stored for now), through `mobile.prefs.get` /
-//!   `mobile.prefs.set`: each with the default that is the phone's behaviour without it. A desktop
-//!   import sets them once (`desktopSettingsAppliedAt`, the time the first import that carried the
-//!   desktop's settings applied them; later imports leave them).
+//!   `mobile.prefs.set`: each with the default that is the phone's behaviour without it. Every
+//!   desktop import that carries the desktop's settings sets them (`desktopSettingsAppliedAt`, the
+//!   time an import last applied them).
 
 use crate::db::{Engine, EngineError};
 use crate::rpc::{parse, RpcError};
@@ -93,6 +93,8 @@ fn is_custom_palette(v: &Value) -> bool {
 
 /// The most JSON bytes of `folderIconColors` the phone stores (a desktop import cuts its picks to this).
 pub(crate) const FOLDER_COLORS_MAX_BYTES: usize = 32 * 1024;
+/// The most JSON bytes of `accountGroups` the phone stores (100 groups and their members fit).
+pub(crate) const ACCOUNT_GROUPS_MAX_BYTES: usize = 32 * 1024;
 
 /// What a swipe may do on the phone.
 pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "none"];
@@ -192,6 +194,10 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // by the page with src/utils/quickActions.js). `{}` is desktop's defaults, with the wheel for
     // the row. The viewer's own bar stays `quickActionsReader`.
     ("quickActions", Kind::Object(64 * 1024), "{}"),
+    // Desktop's account groups (a desktop import writes them; transfer.rs `apply_groups`):
+    // `{ list: [{ name, color?, icon?, collapsed? }], members: { <account id>: <group name> } }`,
+    // the list in the desktop's sidebar order, names matched whatever their case.
+    ("accountGroups", Kind::Object(ACCOUNT_GROUPS_MAX_BYTES), "{}"),
     // Settings > Logs: Standard masks addresses in the log file, Verbose keeps them (`logs.rs`).
     ("logVerbosity", Kind::OneOf(&["standard", "verbose"]), "\"standard\""),
     // Settings > AI (`ai.rs`): desktop's `aiSettings` with the phone's one provider, an

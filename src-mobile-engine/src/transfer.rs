@@ -8,13 +8,17 @@
 //! new or already present, takes the desktop's list position and color; the phone's other
 //! accounts follow them.
 //!
-//! The desktop's settings come along. Its global ones (theme, swipes, mark as read, ...) apply on
-//! the first import that carries them only: `desktopSettingsAppliedAt` marks it, and a later
-//! import leaves what the user has on the phone since. Each account's own (display name, hidden,
-//! signature, aliases, notifications, offline window) apply to the accounts this import adds; one
-//! already here keeps the phone's. Every value is checked key by key: one the phone does not take
-//! (from a newer desktop, say) is left out, never a failed import. Notifications are never turned
-//! on: that needs the system's permission, asked on the phone.
+//! The desktop's settings come along, 1:1 on every import that carries them: the phone is made
+//! the desktop as it is now. Its global ones (theme, palette with the Custom colours, swipes, mark
+//! as read, ..., and any desktop setting the phone has under the same name, `prefs`) and each
+//! account's own (display name, hidden, signature, aliases, notifications, offline window), for
+//! every account of the code, added or already here; `desktopSettingsAppliedAt` is when an import
+//! last applied them. Every value is checked key by key: one the phone does not take (from a newer
+//! desktop, say) is left out, never a failed import. Notifications are never turned on: that needs
+//! the system's permission, asked on the phone.
+//!
+//! The desktop's account groups come along too (`apply_groups`), as the `accountGroups`
+//! preference: the desktop's list in its order, each account of the code in its group.
 //!
 //! The desktop's tags come along too (`apply_tags`): every tag, and the assignments the code had
 //! room for (the newest of each tag and account in turn, core `transfer::phone::tags`), on the
@@ -24,8 +28,8 @@
 //! `apply_views`, `apply_auto_tags`), each as far as the phone can follow it.
 //!
 //! Reply: `{ok: true, imported: [email], existing: [email], skipped: [{email, reason}],
-//! settingsApplied: bool, tags: null | {tags, assigned}, fields, views, autoTags}` (`settingsApplied`: this import applied
-//! the desktop's global settings; `tags`: null when the code carried none), or
+//! settingsApplied: bool, tags: null | {tags, assigned}, fields, views, autoTags, groups}` (`settingsApplied`: this import applied
+//! the desktop's global settings; `groups`: null when the code carried none, else `{groups, members}`; `tags`: null when the code carried none), or
 //! `{ok: false, code}` with `PASSWORD_SHORT` (under 12 characters, nothing tried), `BAD_PASSWORD`
 //! (wrong password or a modified code, indistinguishable) or `INVALID` (not a whole MailVault
 //! code, or bad params). A skip `reason` is `invalid` (settings the phone cannot use),
@@ -43,7 +47,7 @@ use mailvault_core::app_db::fields::{self as field_store, Field, GLOBAL};
 use mailvault_core::app_db::tags::{self as tag_store, Target};
 use mailvault_core::app_db::views::{self as view_store, View};
 use mailvault_core::transfer::phone::{
-    auto_tags as phone_auto_tags, decode_phone_bundle, hex_color, tags as phone_tags, PhoneAccount, PhoneAuth, PhoneAutoTags, PhoneError, PhoneFields, PhoneKind, PhoneSettings, PhoneTags,
+    auto_tags as phone_auto_tags, decode_phone_bundle, hex_color, tags as phone_tags, PhoneAccount, PhoneAuth, PhoneAutoTags, PhoneError, PhoneFields, PhoneGroups, PhoneKind, PhoneSettings, PhoneTags,
     PhoneViews, MAX_FRAMES, MAX_FRAME_CHARS, MIN_PASSWORD_CHARS,
 };
 use rusqlite::{Connection, OptionalExtension};
@@ -113,8 +117,9 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
     // and color. By id: SQLite's NOCASE folds ASCII only, so an address with a non-ASCII capital
     // would not match its lowercase key.
     let mut placed: Vec<(u64, String, Option<String>)> = Vec::new();
-    // The accounts this import added (their id), which take the desktop's own settings.
-    let mut added: Vec<(String, &PhoneAccount)> = Vec::new();
+    // Every account of the code on the phone now (its id), added or already here: each takes the
+    // desktop's own settings.
+    let mut ours: Vec<(String, &PhoneAccount)> = Vec::new();
     for (i, acct) in bundle.accounts.iter().enumerate() {
         let desktop = (acct.order.map_or(i as u64, u64::from), acct.color.as_deref().and_then(hex_color));
         let email = acct.email.trim().to_string();
@@ -137,6 +142,7 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
         };
         if let Some(id) = account_with(engine, &email)? {
             here.insert(key.clone());
+            ours.push((id.clone(), acct));
             placed.push((desktop.0, id, desktop.1));
             existing.push(email);
             continue;
@@ -144,13 +150,14 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
         match accounts::insert_new(engine, &row, &cred, |_, _| Ok(())) {
             Ok(id) => {
                 here.insert(key.clone());
-                added.push((id.clone(), acct));
+                ours.push((id.clone(), acct));
                 placed.push((desktop.0, id, desktop.1));
                 imported.push(email);
             }
             Err(InsertError::Duplicate) => {
                 here.insert(key.clone());
                 if let Some(id) = account_with(engine, &email)? {
+                    ours.push((id.clone(), acct));
                     placed.push((desktop.0, id, desktop.1));
                 }
                 existing.push(email);
@@ -164,7 +171,7 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
     if !placed.is_empty() {
         place(engine, placed)?;
     }
-    let settings_applied = apply_settings(engine, &added, bundle.settings.as_ref())?;
+    let settings_applied = apply_settings(engine, &ours, bundle.settings.as_ref())?;
     if settings_applied {
         // The search index settings may have come with them.
         crate::search::wake(engine.shared());
@@ -176,9 +183,10 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
     };
     let views = bundle.views.as_ref().map(|v| apply_views(engine, &here, v, &field_ids));
     let auto_tags = bundle.auto_tags.as_ref().map(|a| apply_auto_tags(engine, a));
+    let groups = bundle.groups.as_ref().map(|g| apply_groups(engine, &ours, g));
     Ok(json!({
         "ok": true, "imported": imported, "existing": existing, "skipped": skipped, "settingsApplied": settings_applied,
-        "tags": tags, "fields": fields, "views": views, "autoTags": auto_tags,
+        "tags": tags, "fields": fields, "views": views, "autoTags": auto_tags, "groups": groups,
     }))
 }
 
@@ -368,6 +376,7 @@ fn apply_views(engine: &Engine, here: &HashSet<String>, block: &PhoneViews, fiel
             view_store::mark_seeded(c)?;
         }
         let mut count = 0;
+        let mut saved: Vec<String> = Vec::new();
         'each: for (mut view, tag_names) in wanted {
             let Some(tag_ids) = tag_store::ids_by_names(c, &tag_names)?.into_iter().collect::<Option<Vec<_>>>() else { continue };
             view.def.tags = tag_ids;
@@ -379,9 +388,22 @@ fn apply_views(engine: &Engine, here: &HashSet<String>, block: &PhoneViews, fiel
                 }
             }
             if view_store::save(c, &view).is_ok() {
+                saved.push(view.id.clone());
                 count += 1;
             }
         }
+        // The desktop's list, 1:1: a starter it does not have (it deleted it) goes, and its views
+        // take its order; a view the phone has that the code lacks follows them as it was.
+        let code_ids: HashSet<&str> = block.list.iter().map(|v| v.id.as_str()).collect();
+        let now = view_store::list(c)?;
+        if block.seeded {
+            for v in now.iter().filter(|v| v.builtin.is_some() && !code_ids.contains(v.id.as_str())) {
+                view_store::delete(c, &v.id)?;
+            }
+        }
+        let rest = view_store::list(c)?.into_iter().map(|v| v.id).filter(|id| !saved.contains(id));
+        let order: Vec<String> = saved.iter().cloned().chain(rest).collect();
+        view_store::reorder(c, &order)?;
         Ok(json!({ "views": count }))
     }));
     applied.unwrap_or_else(|e| {
@@ -434,18 +456,61 @@ pub(crate) fn apply_auto_tags(engine: &Engine, block: &PhoneAutoTags) -> Value {
     })
 }
 
-/// One write: each added account's own settings, and the desktop's global ones when no import
-/// applied them before. Answers whether the global ones were applied now.
-fn apply_settings(engine: &Engine, added: &[(String, &PhoneAccount)], global: Option<&PhoneSettings>) -> Result<bool, RpcError> {
+/// The desktop's account groups (`groups.rs`) into the phone's `accountGroups` preference, 1:1:
+/// the desktop's list replaces the phone's (order, colour, icon, fold), each account of the code
+/// (`ours`) goes to the group the code names or out of every group, and an account the code does
+/// not carry keeps its group while the list still has one of that name (any case). Never fails
+/// the import. Answers `{groups, members}`: groups in the list, members of the code applied.
+fn apply_groups(engine: &Engine, ours: &[(String, &PhoneAccount)], block: &PhoneGroups) -> Value {
+    let list: Vec<Value> = block.list.iter().map(|g| serde_json::to_value(g).unwrap_or(Value::Null)).filter(Value::is_object).collect();
+    let by_key: HashMap<String, &str> = block.list.iter().map(|g| (g.name.to_lowercase(), g.name.as_str())).collect();
+    let code_ids: HashSet<&str> = ours.iter().map(|(id, _)| id.as_str()).collect();
+    let applied = engine.write(|c| {
+        let kept = match prefs::get_in(c, "accountGroups")?.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
+            Some(Value::Object(mut o)) => match o.remove("members") {
+                Some(Value::Object(m)) => m,
+                _ => serde_json::Map::new(),
+            },
+            _ => serde_json::Map::new(),
+        };
+        let mut members = serde_json::Map::new();
+        for (id, name) in kept {
+            if code_ids.contains(id.as_str()) {
+                continue;
+            }
+            if let Some(name) = name.as_str().and_then(|n| by_key.get(&n.to_lowercase())) {
+                members.insert(id, json!(name));
+            }
+        }
+        let mut applied = 0;
+        for m in &block.members {
+            let Some(name) = block.list.get(m.group as usize).map(|g| g.name.as_str()) else { continue };
+            let Some((id, _)) = ours.iter().find(|(_, a)| a.email.trim().eq_ignore_ascii_case(m.email.trim())) else { continue };
+            members.insert(id.clone(), json!(name));
+            applied += 1;
+        }
+        let value = json!({ "list": list, "members": members });
+        if let Some(stored) = prefs::pref("accountGroups").and_then(|(kind, _)| prefs::encode(kind, &value)) {
+            put_in(c, "accountGroups", &stored)?;
+        }
+        Ok(json!({ "groups": list.len(), "members": applied }))
+    });
+    applied.unwrap_or_else(|e| {
+        engine.shared().log(&format!("[transfer] groups not imported: {e}"));
+        json!({ "groups": null, "members": null })
+    })
+}
+
+/// One write: each account's own settings (every account of the code, `ours`), and the desktop's
+/// global ones, on every import that carries them: the phone is made the desktop as it is now.
+/// Answers whether the global ones were applied.
+fn apply_settings(engine: &Engine, ours: &[(String, &PhoneAccount)], global: Option<&PhoneSettings>) -> Result<bool, RpcError> {
     engine
         .write(|c| {
-            for (id, acct) in added {
-                crate::account_settings::apply_import(c, id, acct.hidden, acct.settings.as_ref())?;
+            for (id, acct) in ours {
+                crate::account_settings::apply_import(c, id, &acct.display_name, acct.hidden, acct.settings.as_ref())?;
             }
             let Some(global) = global else { return Ok(false) };
-            if prefs::get_in(c, prefs::DESKTOP_SETTINGS_APPLIED_AT)?.is_some() {
-                return Ok(false);
-            }
             apply_global(c, global)?;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
             put_in(c, prefs::DESKTOP_SETTINGS_APPLIED_AT, &now.to_string())?;
@@ -544,9 +609,29 @@ fn phone_after_delete(desktop: &str) -> &'static str {
     }
 }
 
+/// Desktop settings the generic `prefs` map never sets: each has its own mapping here (account
+/// ids, the phone's vocabulary, the loopback check), or is the phone's own.
+const PREFS_NOT_PASSED: &[&str] =
+    &["folderIconColors", "quickActions", "quickActionsReader", "templates", "importantSenders", "accountGroups", "customPalette", "notificationSound", "logVerbosity"];
+
 /// The desktop's global settings into the phone's preference rows, each through its own check.
+/// First the generic `prefs` (a desktop setting the phone has under the same name), then the
+/// typed ones, which win.
 fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     let mut values: Vec<(&str, Value)> = Vec::new();
+    for (key, v) in s.prefs.iter().flatten() {
+        if key.starts_with("ai") || PREFS_NOT_PASSED.contains(&key.as_str()) {
+            continue;
+        }
+        if let Some((kind, _)) = prefs::pref(key) {
+            if let Some(stored) = prefs::encode(kind, v) {
+                put_in(c, key, &stored)?;
+            }
+        }
+    }
+    if let Some(p) = &s.custom_palette {
+        values.push(("customPalette", p.clone()));
+    }
     let mut text = |key: &'static str, v: &Option<String>| {
         if let Some(v) = v {
             values.push((key, json!(v)));

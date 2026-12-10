@@ -180,6 +180,14 @@ pub struct PhoneSettings {
     /// `aiSettings` when its provider is an endpoint ([`PhoneAiEndpoint`]).
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
     pub ai_endpoint: Option<PhoneAiEndpoint>,
+    /// The Custom palette's colours (themeStore `customPalette`); the phone checks them key by key.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
+    pub custom_palette: Option<Value>,
+    /// Any other desktop setting, under its desktop name: the phone takes each one its own
+    /// preferences have under that name and accept, and leaves out the rest. How a setting both
+    /// apps share travels without a field of its own. At most [`MAX_PREFS_BYTES`] of JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
+    pub prefs: Option<serde_json::Map<String, Value>>,
 }
 
 /// The desktop's AI setup when its provider is an OpenAI-compatible endpoint (`aiSettings`), the
@@ -278,6 +286,10 @@ pub const MAX_FOLDER_COLORS_BYTES: usize = 24 * 1024;
 pub const MAX_QUICK_ACTIONS_BYTES: usize = 32 * 1024;
 /// The most characters of one template body or signature html a code carries.
 pub const MAX_TEXT_CHARS: usize = 64 * 1024;
+/// Most JSON bytes of [`PhoneSettings::prefs`] carried; a bigger map is left out whole.
+pub const MAX_PREFS_BYTES: usize = 16 * 1024;
+/// Most JSON bytes of [`PhoneSettings::custom_palette`] carried.
+pub const MAX_CUSTOM_PALETTE_BYTES: usize = 4 * 1024;
 /// Deflated bytes the settings may add to a code: two frames.
 pub const SETTINGS_BUDGET_BYTES: usize = 2 * super::frames::CHUNK_BYTES;
 /// Plain JSON bytes the settings may add: well under what the phone inflates
@@ -320,6 +332,12 @@ pub fn global_settings(v: Option<&Value>) -> Option<PhoneSettings> {
         s.quick_actions = None;
     }
     s.folder_icon_colors = s.folder_icon_colors.take().and_then(fit_folder_colors);
+    if s.prefs.as_ref().is_some_and(|p| Value::Object(p.clone()).to_string().len() > MAX_PREFS_BYTES) {
+        s.prefs = None;
+    }
+    if s.custom_palette.as_ref().is_some_and(|p| p.to_string().len() > MAX_CUSTOM_PALETTE_BYTES) {
+        s.custom_palette = None;
+    }
     if let Some(t) = s.templates.as_mut() {
         t.truncate(MAX_TEMPLATES);
         for tpl in t.iter_mut() {

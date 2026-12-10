@@ -15,6 +15,7 @@ pub mod auto_tags;
 pub mod desktop;
 pub mod fields;
 pub mod frames;
+pub mod groups;
 pub mod qr;
 pub mod settings;
 pub mod tags;
@@ -25,6 +26,7 @@ mod tests;
 pub use desktop::{desktop_account, desktop_bundle};
 pub use frames::{frames, parse_frame, Assembler, FrameError, FrameHeader, Progress, MAX_FRAMES, MAX_FRAME_CHARS};
 pub use qr::qr_svg;
+pub use groups::{PhoneGroup, PhoneGroupMember, PhoneGroups};
 pub use fields::{PhoneField, PhoneFieldValues, PhoneFields};
 pub use tags::{PhoneTag, PhoneTagged, PhoneTags};
 pub use views::{PhoneView, PhoneViews};
@@ -203,6 +205,9 @@ pub struct PhoneBundle {
     /// The desktop's Auto Tag rules whose tag the code names (`auto_tags.rs`).
     #[serde(rename = "autoTags", default, skip_serializing_if = "Option::is_none", deserialize_with = "settings::lenient_object")]
     pub auto_tags: Option<PhoneAutoTags>,
+    /// The desktop's account groups (`groups.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "settings::lenient_object")]
+    pub groups: Option<PhoneGroups>,
 }
 
 /// The desktop's own data a phone code may carry beside the accounts and settings, each cut to
@@ -213,6 +218,8 @@ pub struct PhoneBlocks {
     pub fields: Option<PhoneFields>,
     pub views: Option<PhoneViews>,
     pub auto_tags: Option<PhoneAutoTags>,
+    /// Not cut to fit: small by nature ([`groups`]).
+    pub groups: Option<PhoneGroups>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -305,7 +312,7 @@ pub fn phone_bundle_with_settings(accounts: &Value, settings: Option<&Value>) ->
             Err(reason) => skipped.push(Skipped { email: text(a, "email").unwrap_or("").to_string(), reason }),
         }
     }
-    (PhoneBundle { v: PHONE_BUNDLE_VERSION, accounts: out, settings: settings::global_settings(settings), tags: None, fields: None, views: None, auto_tags: None }, skipped)
+    (PhoneBundle { v: PHONE_BUNDLE_VERSION, accounts: out, settings: settings::global_settings(settings), tags: None, fields: None, views: None, auto_tags: None, groups: None }, skipped)
 }
 
 /// A non-blank trimmed string field.
@@ -577,6 +584,11 @@ pub fn encode_phone_qr_blocks_with(password: &str, accounts: &Value, settings: O
     settings::fit(&mut bundle);
     // Only the accounts the code carries: a skipped one's data would spend the room for nothing.
     let carried: std::collections::HashSet<String> = bundle.accounts.iter().map(|a| a.email.trim().to_lowercase()).collect();
+    // Groups next, whole: they are small, and the phone's account list needs them.
+    bundle.groups = blocks.groups.map(|mut g| {
+        g.retain_accounts(&carried);
+        g
+    });
     bundle.tags = blocks.tags.map(|mut t| {
         t.assigned.retain(|a| carried.contains(&a.email.trim().to_lowercase()));
         t

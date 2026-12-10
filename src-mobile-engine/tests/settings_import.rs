@@ -1,6 +1,5 @@
-//! The desktop's settings in a phone import (W1a): its global preferences apply on the first
-//! import that carries them only, each account's own settings apply to the accounts the import
-//! adds, every value is checked key by key, and hidden accounts leave the phone's lists. Plus the
+//! The desktop's settings in a phone import (W1a): its global preferences apply on every import
+//! that carries them, each account's own settings apply to every account of the code, every value is checked key by key, and hidden accounts leave the phone's lists. Plus the
 //! stores they land in: `mobile.prefs.*` and `mobile.accountSettings.*`.
 
 use mailvault_core::transfer::crypto::{Params, MIN_M_KIB};
@@ -86,7 +85,7 @@ fn acct_settings() -> PhoneAccountSettings {
 }
 
 fn code(accounts: Vec<PhoneAccount>, settings: Option<PhoneSettings>) -> Vec<String> {
-    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts, settings, tags: None, fields: None, views: None, auto_tags: None }, CHEAP).unwrap();
+    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts, settings, tags: None, fields: None, views: None, auto_tags: None, groups: None }, CHEAP).unwrap();
     frames(&sealed, MAX_FRAME_CHARS).unwrap()
 }
 
@@ -192,7 +191,7 @@ fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
 }
 
 #[test]
-fn the_first_import_applies_the_desktop_settings_and_a_later_one_does_not() {
+fn every_import_applies_the_desktop_settings_as_they_are_now() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
     // The tour already stored a language: the phone still has no desktop settings.
@@ -217,16 +216,43 @@ fn the_first_import_applies_the_desktop_settings_and_a_later_one_does_not() {
     // Never turned on by an import: that needs the system's permission.
     assert_eq!(s["notifications"], "off");
 
-    // The user changes the phone; a later import (with other desktop settings) leaves it.
+    // The user changes the phone; a later import makes it the desktop again, 1:1.
     e.rpc("mobile.prefs.set", json!({ "theme": "dark" })).unwrap();
     let mut other = desk_settings();
     other.palette = Some("graphite".into());
     other.send_delay = Some(30);
     let r = import(&e, &code(vec![imap("bob@example.test")], Some(other)));
-    assert_eq!(r["settingsApplied"], false);
+    assert_eq!(r["settingsApplied"], true);
     let p2 = e.rpc("mobile.prefs.get", json!({})).unwrap();
-    assert_eq!((p2["theme"].clone(), p2["palette"].clone(), p2["sendDelay"].clone()), (json!("dark"), json!("teal"), json!(10)));
-    assert_eq!(p2["desktopSettingsAppliedAt"], p["desktopSettingsAppliedAt"]);
+    assert_eq!((p2["theme"].clone(), p2["palette"].clone(), p2["sendDelay"].clone()), (json!("light"), json!("graphite"), json!(30)));
+    assert!(p2["desktopSettingsAppliedAt"].as_i64().unwrap() >= p["desktopSettingsAppliedAt"].as_i64().unwrap());
+}
+
+/// The Custom palette's colours, and any desktop setting the phone has under the same name
+/// (`prefs`), each through the phone's own check; one the phone does not have or refuses is left
+/// out, never the import.
+#[test]
+fn the_custom_palette_and_shared_prefs_arrive_by_their_desktop_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let mut s = desk_settings();
+    s.palette = Some("custom".into());
+    s.custom_palette = Some(json!({ "dark": { "seed": { "bg": "#101010", "accent": "#ff8800" } } }));
+    s.prefs = Some(serde_json::from_value(json!({ "refreshInterval": 5, "listDensity": "compact", "noSuchPref": 1, "sendDelay": 999999 })).unwrap());
+    let r = import(&e, &code(vec![imap("ann@example.test")], Some(s)));
+    assert_eq!(r["settingsApplied"], true);
+    let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
+    assert_eq!(p["palette"], "custom");
+    assert_eq!(p["customPalette"], json!({ "dark": { "seed": { "bg": "#101010", "accent": "#ff8800" } } }));
+    assert_eq!((p["refreshInterval"].clone(), p["listDensity"].clone()), (json!(5), json!("compact")));
+    assert_eq!(p["sendDelay"], 10, "a refused value leaves the typed one");
+    assert_eq!(p.get("noSuchPref"), None);
+    // A custom palette the phone refuses leaves the phone's colours.
+    let mut bad = desk_settings();
+    bad.custom_palette = Some(json!({ "dark": { "seed": { "bg": "url(x)" } } }));
+    import(&e, &code(vec![imap("bob@example.test")], Some(bad)));
+    let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
+    assert_eq!(p["customPalette"]["dark"]["seed"]["bg"], "#101010");
 }
 
 #[test]
@@ -269,16 +295,17 @@ fn values_the_phone_does_not_take_are_left_out_not_the_import() {
     assert_eq!(raw(tmp.path(), &format!("acct.{id}.offlineWindow")), None);
 }
 
+/// Each account of the code takes the desktop's own settings, 1:1, whether the import added it
+/// or it was here: hidden or shown, signature, aliases, notifications, offline window.
 #[test]
-fn account_settings_apply_to_new_accounts_only() {
+fn account_settings_apply_to_every_account_of_the_code() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
     import(&e, &code(vec![imap("ann@example.test")], None));
     let ann = id_of(&e, "ann@example.test");
-    e.rpc("mobile.accountSettings.set", json!({ "accountId": ann, "values": { "displayName": "Phone Ann", "notify": true } })).unwrap();
+    e.rpc("mobile.accountSettings.set", json!({ "accountId": ann, "values": { "notify": true } })).unwrap();
 
     let mut a = imap("ann@example.test");
-    a.display_name = "Desk Ann".into();
     a.settings = Some(acct_settings());
     a.hidden = true;
     let mut b = imap("bob@example.test");
@@ -287,26 +314,25 @@ fn account_settings_apply_to_new_accounts_only() {
     let r = import(&e, &code(vec![a, b], None));
     assert_eq!((r["imported"].clone(), r["existing"].clone()), (json!(["bob@example.test"]), json!(["ann@example.test"])));
 
-    // Ann was here: the phone's values stay, nothing of the desktop's lands.
-    let got = e.rpc("mobile.accountSettings.get", json!({ "accountId": ann })).unwrap();
-    assert_eq!((got["displayName"].clone(), got["notify"].clone(), got["hidden"].clone()), (json!("Phone Ann"), json!(true), json!(false)));
-    assert_eq!(got["signature"], Value::Null);
-    assert_eq!(raw(tmp.path(), &format!("acct.{ann}.offlineWindow")), None);
-
-    // Bob is new: all of it.
+    for (id, hidden) in [(ann.clone(), true), (id_of(&e, "bob@example.test"), false)] {
+        let got = e.rpc("mobile.accountSettings.get", json!({ "accountId": id })).unwrap();
+        assert_eq!(got["hidden"], hidden);
+        assert_eq!(got["signature"], json!({ "html": "<p>Ann</p>", "text": "Ann", "enabled": true }));
+        assert_eq!(got["sendAs"], "ann@alias.test");
+        assert_eq!(got["aliases"], json!([{ "address": "ann@alias.test", "name": "Ann A" }]));
+        assert_eq!(got["sentFolder"], "Sent Items");
+        assert_eq!((got["notify"].clone(), got["notifyFolders"].clone()), (json!(false), json!(["INBOX"])));
+        assert_eq!(got["quietHours"], json!({ "enabled": true, "start": "22:00", "end": "07:00" }));
+        assert!(!e.account_notifications_on(&id));
+        assert_eq!(raw(tmp.path(), &format!("acct.{id}.offlineWindow")).as_deref(), Some("6m"));
+    }
     let bob = id_of(&e, "bob@example.test");
-    let got = e.rpc("mobile.accountSettings.get", json!({ "accountId": bob })).unwrap();
-    assert_eq!(got["displayName"], "Bob Desk");
-    assert_eq!(got["signature"], json!({ "html": "<p>Ann</p>", "text": "Ann", "enabled": true }));
-    assert_eq!(got["sendAs"], "ann@alias.test");
-    assert_eq!(got["aliases"], json!([{ "address": "ann@alias.test", "name": "Ann A" }]));
-    assert_eq!(got["sentFolder"], "Sent Items");
-    assert_eq!((got["notify"].clone(), got["notifyFolders"].clone()), (json!(false), json!(["INBOX"])));
-    assert_eq!(got["quietHours"], json!({ "enabled": true, "start": "22:00", "end": "07:00" }));
-    assert!(!e.account_notifications_on(&bob));
-    assert!(e.account_notifications_on(&ann));
-    // The offline window, under the shared contract's key.
-    assert_eq!(raw(tmp.path(), &format!("acct.{bob}.offlineWindow")).as_deref(), Some("6m"));
+    assert_eq!(e.rpc("mobile.accountSettings.get", json!({ "accountId": bob })).unwrap()["displayName"], "Bob Desk");
+    assert_eq!(e.rpc("mobile.accountSettings.get", json!({ "accountId": ann })).unwrap()["displayName"], "Desk Name", "the desktop's name");
+
+    // Shown again on the desktop: shown again on the phone.
+    import(&e, &code(vec![imap("ann@example.test")], None));
+    assert_eq!(e.rpc("mobile.accountSettings.get", json!({ "accountId": ann })).unwrap()["hidden"], false);
 }
 
 fn add_row(dir: &Path, account: &str, uid: i64, date_ms: i64) {

@@ -134,8 +134,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             RpcResponse::success(id, bundle_val)
         }
 
-        // The accounts (with secrets) and the desktop's settings (`settings`,
-        // optional) sealed for the phone and shown as QR
+        // The accounts (with secrets), the desktop's settings (`settings`,
+        // optional) and account groups (`groups`, optional) sealed for the phone and shown as QR
         // frames: `{frames: [svg], count, skipped: [{email, reason}]}`. No
         // supported account is no frames, not an error.
         "transfer.phone_qr" => {
@@ -149,6 +149,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             };
             // The desktop's settings for the phone (optional: an older app sends none).
             let settings = params.get("settings").filter(|v| v.is_object()).cloned();
+            // The desktop's account groups (optional: an older app sends none).
+            let groups = phone::groups::from_desktop(params.get("groups"));
             let app_dir = state.app_dir.clone();
             // argon2 and the QR rendering both stay off the async worker.
             let built = blocking(move || -> Result<(Vec<String>, Vec<phone::Skipped>), String> {
@@ -182,7 +184,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                         None
                     }
                 };
-                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags };
+                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags, groups };
                 let qr = phone::encode_phone_qr_with_blocks(&password, &accounts, settings.as_ref(), blocks).map_err(|e| e.to_string())?;
                 let svgs = qr.frames.iter().map(|f| phone::qr_svg(f)).collect::<Result<Vec<_>, _>>()?;
                 Ok((svgs, qr.skipped))
@@ -361,6 +363,16 @@ mod tests {
         ] {
             let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts(), "settings": settings })).await;
             let out = resp.result.expect("phone_qr must succeed with any settings");
+            assert!(out["count"].as_u64().unwrap() >= 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn phone_qr_takes_the_desktop_groups_and_never_fails_on_them() {
+        let s = st();
+        for groups in [json!({ "list": [{ "name": "Work", "color": "#aa3300", "icon": "💼" }], "members": [] }), json!("nope"), json!(null)] {
+            let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts(), "groups": groups })).await;
+            let out = resp.result.expect("phone_qr must succeed with any groups");
             assert!(out["count"].as_u64().unwrap() >= 1);
         }
     }
