@@ -11,7 +11,7 @@
 // - Window: the mail view (with desktop's sample conversation for the chat view), and where a
 //   split screen (the open Duo, an iPad) docks the open message: beside the list or below it.
 // - Sidebar: the drawer's density, a view's badge (unread, total or both), the folder icons
-//   (colourful or theme; `folderIconStyle`).
+//   (colourful or theme; `folderIconStyle`) and an account group's row.
 // - Message list: list density, preview lines and rows on two lines or one (rowHeight,
 //   MessageRow.jsx), density and preview lines sharing one
 //   sample drawn with the list's own row face (MessageRow.jsx RowFace) over sample messages, at
@@ -136,7 +136,7 @@ function Text({ save }) {
 
 /** The rows a phone has on each layout tab: desktop's lists less the ones for a window and its sidebar. */
 const WINDOW_PHONE_ROWS = ['viewStyle', 'layoutMode'];
-const SIDEBAR_PHONE_ROWS = ['sidebarDensity', 'viewCountMode', 'folderIconStyle'];
+const SIDEBAR_PHONE_ROWS = ['sidebarDensity', 'viewCountMode', 'folderIconStyle', 'sidebarGroupStyle'];
 const LIST_PHONE_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle'];
 
 /** A folder's own colour is picked by holding it in the drawer, not by a right click. */

@@ -12,6 +12,7 @@ import { useT } from './i18n.js';
 import { accountColor } from './accountColor.js';
 import { Button } from '../components/ui/Button.jsx';
 import { AllInboxesIcon, CheckIcon, PlusIcon } from './icons.jsx';
+import { GroupedAccounts } from './drawer/AccountGroups.jsx';
 
 export { AllInboxesIcon };
 
@@ -95,7 +96,7 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
         {allInboxes && onAllInboxes && (
           <AllInboxesRow unread={allInboxes.unread} active={allInboxesActive} onSelect={onAllInboxes} />
         )}
-        {accounts.map((a) => (
+        <GroupedAccounts accounts={accounts} keepId={!(allInboxes && allInboxesActive) ? activeAccountId : null} renderAccount={(a) => (
           <AccountRow
             key={a.id}
             account={a}
@@ -105,7 +106,7 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
             onReauth={onReauth}
             reauthBusy={reauthBusy}
           />
-        ))}
+        )} />
       </ul>
       <button type="button" className="mv-sheet__add" onClick={onAdd}>
         <span className="mv-avatar mv-avatar--add" aria-hidden="true"><PlusIcon /></span>

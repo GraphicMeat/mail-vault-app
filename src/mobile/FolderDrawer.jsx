@@ -40,6 +40,7 @@ import { ViewIcon } from '../components/ViewIcon.jsx';
 import { viewLabel } from '../utils/viewLabel.js';
 import { Button } from '../components/ui/Button.jsx';
 import AccountSection from './drawer/AccountSection.jsx';
+import { GroupedAccounts } from './drawer/AccountGroups.jsx';
 import FolderColorSheet from './drawer/FolderColorSheet.jsx';
 import FolderList from './drawer/FolderList.jsx';
 import { readExpanded, writeExpanded } from './drawer/expanded.js';
@@ -140,9 +141,9 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
                 </button>
               </li>
             </ul>
-            {accounts.map((a) => (
+            <GroupedAccounts accounts={accounts} rowAs="div" renderAccount={(a) => (
               <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
-            ))}
+            )} />
           </>
         ) : folders.length === 0 ? (
           <p className="mv-drawer__empty">{t('mobile.drawer.empty')}</p>

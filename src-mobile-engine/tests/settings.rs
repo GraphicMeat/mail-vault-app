@@ -114,6 +114,7 @@ fn the_desktop_layout_choices_are_prefs() {
         ("layoutMode", "three-column", "two-column"),
         ("sidebarDensity", "comfortable", "compact"),
         ("viewCountMode", "unread", "both"),
+        ("sidebarGroupStyle", "tinted", "trailing"),
     ] {
         assert_eq!(got[key], default, "{key}");
         assert_eq!(e.rpc("mobile.prefs.set", json!({ key: other })).unwrap()[key], other, "{key}");

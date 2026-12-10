@@ -70,13 +70,14 @@ export const PREF_DEFAULTS = Object.freeze({
   folderIconColors: Object.freeze({}),
   // Desktop's layout choices the phone draws (Settings > Appearance): message rows on two lines
   // (`compact`) or one (`default`, MessageRow.jsx); the drawer's row spacing (FolderDrawer.jsx); a
-  // view's drawer badge (`viewBadge`).
+  // view's drawer badge (`viewBadge`); an account group's row (drawer/AccountGroups.jsx).
   emailListStyle: 'compact',
   // Where the open message docks on a split screen (layout.js `splitMode`): beside the list
   // (desktop's three-column) or below it (two-column).
   layoutMode: 'three-column',
   sidebarDensity: 'comfortable',
   viewCountMode: 'unread',
+  sidebarGroupStyle: 'tinted',
   // The viewer's bar, in order (quickActions.js; Settings > Appearance > Quick actions).
   quickActionsReader: Object.freeze(['toggleRead', 'flag', 'move', 'delete']),
   // The list row's wheel and the selection bar: desktop's `quickActions` object, `{}` until

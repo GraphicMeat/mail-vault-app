@@ -1811,3 +1811,26 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
   font: inherit;
   font-size: 0.8125rem;
 }
+
+/* Account groups (drawer/AccountGroups.jsx): a group's row in the switcher and the drawer. */
+.mv-group-item { list-style: none; }
+.mv-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--mail-text-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: start;
+}
+.mv-group__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mv-group__icon { flex: none; display: inline-flex; }
+.mv-group__bubble { flex: none; width: 10px; height: 10px; border-radius: 999px; }
+.mv-group__chevron { flex: none; }
