@@ -30,10 +30,13 @@ export function AdvancedToggle({ on, onChange, hint = true, className = '' }) {
   );
 }
 
-/** The "Advanced" tag on a page or a search result only Advanced shows. */
-export function AdvancedTag() {
+/**
+ * The "Advanced" tag on a page or a search result only Advanced shows. Hidden from assistive tech
+ * so the item's name stays the page's: the item names it (`id`) as its description instead.
+ */
+export function AdvancedTag({ id }) {
   const t = useT();
-  return <span className="settings-adv-tag">{t('settings.mode.advancedTag')}</span>;
+  return <span id={id} className="settings-adv-tag" aria-hidden="true">{t('settings.mode.advancedTag')}</span>;
 }
 
 /**

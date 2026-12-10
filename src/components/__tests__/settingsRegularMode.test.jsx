@@ -33,7 +33,10 @@ const navNames = () => [...screen.getByRole('navigation', { name: 'Settings' }).
   .map(item => item.querySelector('.text-sm')?.textContent || item.textContent);
 const search = value => fireEvent.change(nav().getByRole('textbox', { name: t('settings.navigation.searchSetting') }), { target: { value } });
 const banner = () => screen.queryByRole('status', { name: t('settings.mode.peekBanner') }) || screen.queryByText(t('settings.mode.peekBanner'));
-const advancedSwitch = () => screen.getByRole('switch', { name: t('settings.mode.showAdvanced') });
+// The sidebar's switch (a narrow window has another in its header, see below).
+const advancedSwitch = () => nav().getByRole('switch', { name: t('settings.mode.showAdvanced') });
+const pageShown = () => screen.getByTestId('settings-content').dataset.page;
+const narrowPicker = () => document.querySelector('.settings-mobile-navigation select');
 
 describe('Regular settings', () => {
   it('lists six destinations and no Advanced page', () => {
@@ -129,5 +132,61 @@ describe('Regular settings', () => {
     search('advanced');
     expect(nav().getAllByRole('button').some(button => button.classList.contains('settings-search-result')
       && button.textContent.includes(t('settings.mode.showAdvanced')))).toBe(true);
+  });
+
+  it('peeks at an Advanced page that Billing\'s feature list opens', () => {
+    render(<SettingsPage initialTab="billing" onClose={() => {}} />);
+    fireEvent.click(within(screen.getByTestId('premium-feature-cleanup')).getByRole('button', { name: t('common.open') }));
+    expect(pageShown()).toBe('cleanup');
+    expect(banner()).toBeTruthy();
+    expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
+  });
+
+  it('lists a peeked page in the narrow window\'s page picker, so Appearance can be picked again', () => {
+    render(<SettingsPage initialTab="views" onClose={() => {}} />);
+    const current = [...narrowPicker().options].find(option => option.value === 'views');
+    expect(current?.disabled).toBe(true);
+    expect(narrowPicker().value).toBe('views');
+    fireEvent.change(narrowPicker(), { target: { value: 'appearance' } });
+    expect(pageShown()).toBe('appearance');
+    expect(banner()).toBeNull();
+  });
+
+  it('has the Advanced switch beside the narrow window\'s page picker', () => {
+    useSettingsStore.setState({ settingsAdvanced: true });
+    render(<SettingsPage initialTab="views" onClose={() => {}} />);
+    const header = document.querySelector('.settings-mobile-navigation');
+    const narrowSwitch = within(header).queryByRole('switch', { name: t('settings.mode.showAdvanced') });
+    expect(narrowSwitch?.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(narrowSwitch);
+    expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
+    expect(pageShown()).toBe('appearance');
+  });
+
+  it('hands a peek to a detached window, which opens on the same peek', () => {
+    const onDetach = vi.fn();
+    render(<SettingsPage onClose={() => {}} onDetach={onDetach} />);
+    search('app icon');
+    // App icon is Advanced, on a section Regular Appearance shows (Colors).
+    fireEvent.click(nav().getAllByRole('button').find(button => button.classList.contains('settings-search-result')
+      && button.textContent.startsWith(t('settings.icons.title'))));
+    expect(banner()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('settings-detach'));
+    expect(onDetach).toHaveBeenCalledWith(expect.objectContaining({ tab: 'appearance', section: 'colors', peek: true }));
+    cleanup();
+    render(<SettingsPage initialTab="appearance" initialSection="colors" initialPeek onClose={() => {}} />);
+    expect(banner()).toBeTruthy();
+    expect(screen.getByRole('tab', { name: t('settings.appearance.section.colors'), exact: true }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('names an Advanced page by its name alone, its tag the description', () => {
+    useSettingsStore.setState({ settingsAdvanced: true });
+    render(<SettingsPage onClose={() => {}} />);
+    const views = nav().queryByRole('button', { name: 'Views' });
+    expect(views).toBeTruthy();
+    const tag = document.getElementById(views.getAttribute('aria-describedby'));
+    expect(tag?.textContent).toBe(t('settings.mode.advancedTag'));
+    expect(tag.getAttribute('aria-hidden')).toBe('true');
+    expect(views.querySelector('.settings-nav-label').textContent).toBe('Views');
   });
 });

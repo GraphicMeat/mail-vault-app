@@ -243,7 +243,7 @@ export const settingSearchGroups = [
     ['notifyPolicy.allowlist.title', 'priority senders allowlist important vip always notify'],
     ['notifyPolicy.log.title', 'notification log history recent decisions sent activity'],
   ] },
-  { id: 'mail-preferences', section: 'shortcuts', settings: [
+  { id: 'mail-preferences', section: 'shortcuts', sectionKey: 'shortcuts.keyboardShortcuts', settings: [
     ['shortcuts.keyboardShortcuts', 'keyboard shortcuts hotkeys keys'],
     ['settings.shortcuts.enableKeyboardShortcuts', 'enable disable keyboard shortcuts hotkeys'],
   ] },

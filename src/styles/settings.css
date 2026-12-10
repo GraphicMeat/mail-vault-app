@@ -256,6 +256,9 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
   .settings-mobile-navigation { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--mail-border); font-size: 13px; }
   .settings-mobile-navigation label { color: var(--mail-text-muted); }
   .settings-mobile-navigation select { flex: 1; min-width: 0; padding: 8px; border: 1px solid var(--mail-border-strong); border-radius: 8px; background: var(--mail-surface); }
+  /* The Advanced switch beside the picker: the sidebar's, which a narrow window hides. */
+  .settings-mobile-navigation .settings-mode-toggle { flex-shrink: 1; min-width: 0; padding: 0; border-top: 0; }
+  .settings-mobile-navigation .settings-mode-toggle-copy > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-account-filter { padding: 12px 16px; }
 }
 

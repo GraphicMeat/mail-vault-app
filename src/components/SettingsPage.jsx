@@ -60,7 +60,7 @@ const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language
   : settingsHosts[tab]?.pages[0] || tab;
 
 export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, initialTab, initialAccountId, initialSection,
-  minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
+  initialPeek = false, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
   const t = useT();
   const accounts = useAccountStore(s => s.accounts);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -89,7 +89,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const knownInitialTab = allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance';
   // An account's backup (the sidebar's backup status) opens on that account's schedule.
   const initialPageSection = initialSection || (knownInitialTab === 'backup' && initialAccountId ? 'schedule' : null);
-  const [peek, setPeek] = useState(() => !settingsAdvanced && !languageWanted && needsAdvanced(knownInitialTab, initialPageSection));
+  // `initialPeek`: a peek handed over by a Settings window it was detached from (an Advanced
+  // setting on a section Regular shows, say).
+  const [peek, setPeek] = useState(() => !settingsAdvanced && !languageWanted && (initialPeek || needsAdvanced(knownInitialTab, initialPageSection)));
   const advanced = settingsAdvanced || peek;
   const [activeTab, setActiveTab] = useState(languageWanted ? (settingsAdvanced ? 'mail-preferences' : 'appearance') : knownInitialTab);
   const [query, setQuery] = useState('');
@@ -138,7 +140,8 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   /// Every way off a page, or out of Settings, asks first when an editor on it
   /// holds unsaved changes.
   const leave = action => useUnsavedStore.getState().leave(action);
-  const handleTabChange = tabId => leave(() => switchTab(tabId));
+  // A destination Regular cannot show (Billing's feature list opens Cleanup, say) is a peek.
+  const handleTabChange = tabId => leave(() => switchTab(tabId, !settingsAdvanced && needsAdvanced(tabId)));
   const requestClose = () => leave(() => onClose?.());
   // On from a page's "more in Advanced" line or the peek's Keep: the page stays, now in full.
   const enableAdvanced = () => { setSettingsAdvanced(true); setPeek(false); };
@@ -223,33 +226,41 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       <p className="settings-nav-heading" role="status">{t('settings.navigation.results', { count: results.length })}</p>
       {results.map(page => (
         <button key={`${page.id}-${page.section || ''}-${page.labelKey}`} type="button" className="settings-nav-item settings-search-result"
+          aria-describedby={!settingsAdvanced && isAdvancedResult(page) ? `${titleId}-adv-${page.id}-${page.section || ''}-${page.labelKey}` : undefined}
           onClick={() => openResult(page)}>
           <SettingsNavIcon id={page.id} icon={page.icon} />
           <span className="settings-search-result-copy"><span>{t(page.labelKey)}</span>
             {page.section && <small>{t(tabsById[page.id].labelKey)}{page.sectionKey && ` · ${t(page.sectionKey)}`}</small>}
           </span>
-          {!settingsAdvanced && isAdvancedResult(page) && <AdvancedTag />}
+          {!settingsAdvanced && isAdvancedResult(page) && <AdvancedTag id={`${titleId}-adv-${page.id}-${page.section || ''}-${page.labelKey}`} />}
         </button>
       ))}
       {results.length === 0 && <p className="px-3 py-2 text-sm text-mail-text-muted">{t('settings.navigation.searchHint')}</p>}
     </>
   );
 
+  // An Advanced page's tag describes its item rather than joining its name.
+  const tagged = tab => settingsAdvanced && isAdvancedPage(tab.id);
   const renderNavItem = tab => (
     <button
       key={tab.id}
       onClick={() => handleTabChange(tab.id)}
       aria-current={(host?.id || activeTab) === tab.id ? 'page' : undefined}
+      aria-describedby={tagged(tab) ? `${titleId}-adv-${tab.id}` : undefined}
       className="settings-nav-item"
     >
       <SettingsNavIcon id={tab.id} icon={tab.icon} />
-      <span className="text-sm font-medium">{t(tab.labelKey)}</span>
-      {settingsAdvanced && isAdvancedPage(tab.id) && <AdvancedTag />}
+      <span className="settings-nav-label text-sm font-medium">{t(tab.labelKey)}</span>
+      {tagged(tab) && <AdvancedTag id={`${titleId}-adv-${tab.id}`} />}
     </button>
   );
   const renderOption = tab => <option key={tab.id} value={tab.id}>{t(tab.labelKey)}</option>;
   const navSections = settingsAdvanced ? sections : regularSections;
   const navFooter = settingsAdvanced ? footerTabs : regularFooterTabs;
+  // A peek is at a page the narrow window's picker does not list: listed while it is open (not
+  // pickable), so picking any listed page, the first one too, leaves it.
+  const pickedPage = host?.id || activeTab;
+  const pickerLists = [...navSections.flatMap(section => section.tabs), ...navFooter].some(tab => tab.id === pickedPage);
 
   const pageContent = (
     <>
@@ -419,12 +430,15 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
               </div>
               <div className="settings-mobile-navigation">
                 <label className="sr-only" htmlFor={`${titleId}-page`}>{t('settingsPage.settings')}</label>
-                <select id={`${titleId}-page`} value={host?.id || activeTab} onChange={event => handleTabChange(event.target.value)}>
+                <select id={`${titleId}-page`} value={pickedPage} onChange={event => handleTabChange(event.target.value)}>
+                  {!pickerLists && pageTab && <option value={pickedPage} disabled>{t(pageTab.labelKey)}</option>}
                   {navSections.map(section => <optgroup key={section.labelKey} label={t(section.labelKey)}>
                     {section.tabs.map(renderOption)}
                   </optgroup>)}
                   {navFooter.map(renderOption)}
                 </select>
+                {/* The sidebar's switch is hidden with the sidebar in a narrow window. */}
+                <AdvancedToggle on={settingsAdvanced} onChange={changeAdvanced} hint={false} />
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -445,7 +459,8 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
                 aria-label={t('settingsPage.detach')} title={t('settingsPage.detach')}
                 // The detached window starts fresh: edits here would not follow.
                 onClick={() => leave(() => onDetach({ tab: activeTab, accountId: selectedFeatureAccountId,
-                  section: activeTab === 'appearance' ? appearanceSection : activeTab === 'mail-preferences' ? generalSubTab : activeTab === 'accounts' ? accountSection : null }))}>
+                  section: activeTab === 'appearance' ? appearanceSection : activeTab === 'mail-preferences' ? generalSubTab : activeTab === 'accounts' ? accountSection : null,
+                  peek: peek && !settingsAdvanced }))}>
                 <Maximize2 size={18} aria-hidden="true" />
               </Button>}
               <Button variant="ghost" icon size="md"

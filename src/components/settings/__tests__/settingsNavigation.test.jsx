@@ -23,6 +23,8 @@ vi.mock('../../../services/aliases', () => ({
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   useMailStore.setState({ accounts: [], activeAccountId: null });
+  // Today's full settings (Advanced): what an existing install keeps.
+  useSettingsStore.setState({ settingsAdvanced: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -92,7 +94,7 @@ describe('settings page search', () => {
     render(<SettingsPage initialTab="appearance" onClose={() => {}} onDetach={onDetach} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Reading', exact: true }));
     fireEvent.click(screen.getByTestId('settings-detach'));
-    expect(onDetach).toHaveBeenCalledWith({ tab: 'appearance', accountId: undefined, section: 'reading' });
+    expect(onDetach).toHaveBeenCalledWith({ tab: 'appearance', accountId: undefined, section: 'reading', peek: false });
   });
   it('opens a mail setting from its own label and lets the user change it', () => {
     render(<SettingsPage onClose={() => {}} />);

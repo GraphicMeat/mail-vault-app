@@ -65,6 +65,16 @@ describe('the tier map', () => {
     expect(manifest.advancedCount('billing')).toBe(0);
   });
 
+  it('names every section of a Regular page that holds what Advanced adds', () => {
+    // "N more in Advanced settings: ..." counts the shortcuts, so it names their section too.
+    expect(manifest.advancedSections('mail-preferences')).toEqual([
+      { section: 'behavior', sectionKey: 'generalSettings.behavior' },
+      { section: 'fields', sectionKey: 'fields.section' },
+      { section: 'notifications', sectionKey: 'settings.notifications.notifications' },
+      { section: 'shortcuts', sectionKey: 'shortcuts.keyboardShortcuts' },
+    ]);
+  });
+
   it('lists the sections a Regular page shows whole', () => {
     expect(manifest.REGULAR_SECTIONS).toEqual({ appearance: ['colors', 'text'], 'mail-preferences': [], accounts: ['profile', 'connection', 'advanced'], backup: [] });
   });
