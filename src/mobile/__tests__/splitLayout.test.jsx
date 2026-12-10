@@ -148,9 +148,11 @@ describe('split layout (open Duo)', () => {
     expect(close).toBeTruthy();
     expect(bar.lastElementChild).toBe(close);
     expect(close.getAttribute('aria-label')).toBe('Close');
-    // An X, not the full-screen layer's Back chevron.
+    // An X, not the full-screen layer's Back chevron; marked as a back control, so on the open
+    // Duo it is the pill in the right rail, where every Back sits (duo.test.js).
     expect(close.classList).not.toContain('mv-back');
-    expect(close.hasAttribute('data-mv-back')).toBe(false);
+    expect(close.classList).toContain('mv-viewer__close');
+    expect(close.hasAttribute('data-mv-back')).toBe(true);
     await act(async () => { fireEvent.click(close); });
     await waitFor(() => expect(document.querySelector('.mv-viewer')).toBeNull());
     expect(document.querySelector('[data-mv-reader-empty]')).toBeTruthy();

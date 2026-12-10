@@ -981,15 +981,14 @@ body {
 .mv-duo [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
 .mv-duo .mv-drawer__footer .mv-folder { justify-content: flex-end; }
 .mv-duo .mv-drawer__footer .mv-folder__name { flex: 0 1 auto; }
-/* Open, compose is a pill low in the right rail, where Mail keeps it, over the docked reader and
-   never over the list. */
-:root.mv-duo-open .mv-app--split > .mv-fab {
-  right: max(8px, calc((var(--mv-safe-right) - 56px) / 2));
-  left: auto;
-  bottom: calc(var(--mv-safe-bottom) + 16px);
-  z-index: 11;
-  border-radius: 999px;
-}
+/* The open Duo's right rail holds only Back and close: a docked email's close sits under a list's
+   Back (a saved view beside it), and hides under a layer above the email, whose own Back takes the
+   spot. The selection bar stops short of it. */
+:root.mv-duo-open .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
+:root.mv-duo-open .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
+:root.mv-duo-open .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
+/* A title that leads its bar (the Back moved to the right) starts where a row's sender does. */
+.mv-duo :is(.mv-compose__bar, .mv-settings__header) { padding-inline-start: calc(var(--mv-safe-left) + 16px); }
 .mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
 .mv-duo-open .mv-add > * { width: 100%; max-width: 420px; margin-inline: auto; }
 .mv-duo-open .mv-tour__body, .mv-duo-open .mv-tour__actions { width: 50%; max-width: none; margin-inline: 50% 0; padding-inline-start: 20px; }
@@ -1758,6 +1757,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 }
 .mv-app--split > :is(header, .mv-list-wrap, .mv-status, .mv-issue, .mv-outbox, .mv-outbox-row, .mv-drafts__list) { --mv-safe-right: 0px; }
 .mv-app--split > .mv-fab { right: calc(200% / 3 + 16px); }
+/* A saved view lists in the same column as the inbox, the reader (or the empty pane) beside it. */
+.mv-app--split > .mv-drafts.mv-view { right: auto; width: calc(100% / 3); border-inline-end: 1px solid var(--mail-border); --mv-safe-right: 0px; }
 .mv-viewer--docked { left: calc(100% / 3); --mv-safe-left: 0px; }
 .mv-viewer--docked .mv-viewer__bar { gap: 4px; }
 .mv-viewer--docked .mv-viewer__bar > .mv-viewer__toolbar {
@@ -1795,6 +1796,7 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
   border-bottom: 1px solid var(--mail-border);
 }
 .mv-app--split.mv-app--below > :is(header, .mv-list-wrap, .mv-status, .mv-issue, .mv-outbox, .mv-outbox-row, .mv-drafts__list) { --mv-safe-right: inherit; }
+.mv-app--split.mv-app--below > .mv-drafts.mv-view { right: 0; width: auto; bottom: 60%; border-inline-end: 0; border-bottom: 1px solid var(--mail-border); --mv-safe-right: inherit; }
 .mv-app--split.mv-app--below > .mv-fab { right: calc(var(--mv-safe-right) + 16px); bottom: calc(60% + 16px); }
 .mv-viewer--docked.mv-viewer--below { left: 0; top: 40%; --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-top: 0px; }
 .mv-reader-empty.mv-reader-empty--below { left: 0; top: 40%; padding-top: 0; padding-left: var(--mv-safe-left); }

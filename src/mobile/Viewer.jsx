@@ -527,9 +527,9 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
           {docked ? toolbar : <BackButton className="mv-viewer__back" data-mv-viewer-close onClick={onClose} />}
           {trackerCount > 0 && <TrackerShield count={trackerCount} stripped={Boolean(body.trackersStripped)} onOpen={() => setTrackerList(true)} />}
           <KeepButton accountId={accountId} folder={folder} row={row} />
-          {/* Docked, the open message closes with an X at the bar's end, back to the empty pane. */}
+          {/* Docked, the open message closes with an X at the bar's end (on the open Duo, the rail pill every Back is), back to the empty pane. */}
           {docked && (
-            <Button variant="ghost" size="touch" icon className="mv-viewer__close" data-mv-viewer-close aria-label={t('common.close')} onClick={onClose}>
+            <Button variant="ghost" size="touch" icon className="mv-viewer__close" data-mv-back data-mv-viewer-close aria-label={t('common.close')} onClick={onClose}>
               <CloseIcon size={22} />
             </Button>
           )}

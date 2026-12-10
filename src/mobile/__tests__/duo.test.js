@@ -141,12 +141,31 @@ describe('Duo styles', () => {
     }
   });
 
-  it("open: compose is a pill low in the right rail, as Mail's, above the docked reader", () => {
-    const fab = rule(':root.mv-duo-open .mv-app--split > .mv-fab');
-    expect(fab).toMatch(/right: max\(8px, calc\(\(var\(--mv-safe-right\) - 56px\) \/ 2\)\)/);
-    expect(fab).toMatch(/bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
-    expect(fab).toMatch(/border-radius: 999px/);
-    expect(fab).toMatch(/z-index: 11/);
+  it('the open Duo keeps its right rail for Back and close only: compose stays over the list', () => {
+    expect(rule(':root.mv-duo-open .mv-app--split > .mv-fab')).toBe('');
+    expect(css).not.toMatch(/mv-duo-open[^{]*\.mv-fab/);
+    // The selection bar stops short of the rail.
+    expect(rule(':root.mv-duo-open .mv-selbar')).toMatch(/inset-inline-end: calc\(var\(--mv-safe-right\) \+ 12px\)/);
+  });
+
+  it("the docked email's close is the rail pill, under a list's Back, hidden under a layer above it", () => {
+    expect(rule(':root.mv-duo-open .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
+    expect(rule(':root.mv-duo-open .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close')).toMatch(/display: none/);
+  });
+
+  it('split: a saved view lists in the left third like the inbox, the reader beside it', () => {
+    const view = rule('.mv-app--split > .mv-drafts.mv-view');
+    expect(view).toMatch(/right: auto/);
+    expect(view).toMatch(/width: calc\(100% \/ 3\)/);
+    expect(view).toMatch(/--mv-safe-right: 0px/);
+    const below = rule('.mv-app--split.mv-app--below > .mv-drafts.mv-view');
+    expect(below).toMatch(/width: auto/);
+    expect(below).toMatch(/bottom: 60%/);
+  });
+
+  it("a title that leads its bar starts where a row's sender does (16pt in), on the Duo", () => {
+    expect(rule('.mv-duo :is(.mv-compose__bar, .mv-settings__header)')).toMatch(/padding-inline-start: calc\(var\(--mv-safe-left\) \+ 16px\)/);
+    expect(css).toMatch(/padding: 8px calc\(var\(--mv-safe-right\) \+ 16px\) 8px calc\(var\(--mv-safe-left\) \+ 16px\);/);
   });
 
   it('main.jsx watches for the Duo before the first paint', () => {
