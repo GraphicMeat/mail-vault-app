@@ -71,7 +71,7 @@ beforeEach(() => {
   engine.refuse = null;
   resetFieldsForTests();
   useMobileStore.setState({
-    prefs: PREF_DEFAULTS, activeAccountId: 'a1', activeFolder: 'INBOX',
+    prefs: { ...PREF_DEFAULTS, settingsAdvanced: true }, activeAccountId: 'a1', activeFolder: 'INBOX',
     accounts: [{ id: 'a1', email: 'u@example.test' }, { id: 'a2', email: 'v@example.test' }],
   });
 });

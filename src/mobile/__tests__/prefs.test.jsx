@@ -50,9 +50,10 @@ const ROW = { uid: 7, subject: 'Hello', fromName: 'Ada', fromAddress: 'ada@examp
 
 beforeEach(() => {
   engine.calls = [];
-  engine.prefs = {};
+  // Today's full settings (Advanced): what an existing install keeps.
+  engine.prefs = { settingsAdvanced: true };
   engine.account = { accountId: 'a1', displayName: 'Ada', hidden: false, signature: null, notify: true };
-  useMobileStore.setState({ prefs: PREF_DEFAULTS, accounts: [{ id: 'a1', email: 'ada@example.test', displayName: 'Ada' }], reauthState: null });
+  useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, settingsAdvanced: true }, accounts: [{ id: 'a1', email: 'ada@example.test', displayName: 'Ada' }], reauthState: null });
 });
 afterEach(cleanup);
 

@@ -88,7 +88,8 @@ beforeEach(() => {
   engine.status = FREE;
   engine.refresh = FREE;
   engine.handlers = new Map();
-  useMobileStore.setState({ premium: FREE, premiumLost: null, premiumLapsed: false, paywall: null, accounts: [] });
+  useMobileStore.setState({ premium: FREE, premiumLost: null, premiumLapsed: false, paywall: null, accounts: [],
+    prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } });
 });
 afterEach(cleanup);
 

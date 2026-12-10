@@ -35,7 +35,7 @@ beforeEach(() => {
     const index = this.matches('li') ? [...this.parentElement.children].indexOf(this) : 0;
     return { left: 0, right: 260, top: index * 60, bottom: this.matches('li') ? (index + 1) * 60 : 180, width: 260, height: this.matches('li') ? 60 : 180 };
   });
-  useSettingsStore.setState({ signatures: {}, displayNames: {}, sendAsAddresses: {}, accountColors: {}, accountOrder: ['archive', 'studio', 'personal'], hiddenAccounts: { archive: true } });
+  useSettingsStore.setState({ signatures: {}, displayNames: {}, sendAsAddresses: {}, accountColors: {}, accountOrder: ['archive', 'studio', 'personal'], hiddenAccounts: { archive: true }, settingsAdvanced: true });
   useMailStore.setState({ accounts, activeAccountId: 'studio', activeMailbox: 'INBOX', mailboxes: [], connectionStatus: 'connected', connectionError: null, connectionErrorType: null });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });

@@ -55,7 +55,9 @@ export function installMockEngine(SHOT = { theme: 'light', palette: 'indigo' }) 
     { id: 'r1', name: 'Receipts', instruction: 'receipts and invoices from shops and services', constraints: { fromDomain: 'shop.example' }, tagId: 't2', inboxAction: 'hide', minConfidence: 0.7, allowRemote: false, provider: null, enabled: true, enabledAt: now - DAY, createdAt: now - 9 * DAY, updatedAt: now - DAY },
     { id: 'r2', name: 'Work mail that needs a reply', instruction: 'messages from colleagues that ask me a question', constraints: {}, tagId: 't1', inboxAction: 'keep', minConfidence: 0.8, allowRemote: false, provider: null, enabled: false, enabledAt: null, createdAt: now - 5 * DAY, updatedAt: now - 2 * DAY },
   ];
-  let prefs = { theme: SHOT.theme, palette: SHOT.palette, templates: [{ name: 'Thanks', body: 'Thank you, I will get back to you tomorrow.' }, { name: 'Out of office', body: 'I am away until Monday.' }], aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', aiEndpointModel: 'local-model' };
+  let prefs = { theme: SHOT.theme, palette: SHOT.palette, templates: [{ name: 'Thanks', body: 'Thank you, I will get back to you tomorrow.' }, { name: 'Out of office', body: 'I am away until Monday.' }], aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', aiEndpointModel: 'local-model',
+    // Today's full settings (Advanced), as an existing install keeps them; Regular's tests set it off.
+    settingsAdvanced: true };
   let settings = { notifications: 'on', notificationPreview: true, backgroundDownload: true };
   const acctSettings = {};
   // The long account has an alias too, so compose shows its From picker at its widest.

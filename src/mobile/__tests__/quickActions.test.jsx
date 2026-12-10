@@ -43,15 +43,16 @@ const tools = () => [...document.querySelectorAll('.mv-viewer__toolbar [data-mv-
 const moreActions = () => [...document.querySelectorAll('[data-mv-more-action]')].map((b) => b.getAttribute('data-mv-more-action'));
 const sets = () => engine.calls.filter(([m]) => m === 'mobile.prefs.set').map(([, p]) => p);
 const flush = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
-const withBar = (quickActionsReader) => useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, quickActionsReader } });
+const withBar = (quickActionsReader) => useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, settingsAdvanced: true, quickActionsReader } });
 
 // A phone's width: a wider reader brings more actions onto its bar (layout.test.js).
 const jsdomWidth = window.innerWidth;
 beforeEach(() => {
   window.innerWidth = 375;
   engine.calls = [];
-  engine.prefs = { ...PREF_DEFAULTS };
-  useMobileStore.setState({ prefs: PREF_DEFAULTS });
+  // Today's full settings (Advanced): what an existing install keeps.
+  engine.prefs = { ...PREF_DEFAULTS, settingsAdvanced: true };
+  useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, settingsAdvanced: true } });
 });
 afterEach(() => {
   cleanup();

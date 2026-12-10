@@ -120,7 +120,8 @@ describe('persist migration v13 -> v14', () => {
   });
 
   it('adds nothing when no default From was saved', () => {
-    expect(migrateSettings({ cacheLimitMB: 128 }, 13)).toEqual({ cacheLimitMB: 128 });
-    expect(migrateSettings({ sendAsAddresses: {} }, 13)).toEqual({ sendAsAddresses: {} });
+    // v19 turns Advanced on for every install from before it; nothing else is added.
+    expect(migrateSettings({ cacheLimitMB: 128 }, 13)).toEqual({ cacheLimitMB: 128, settingsAdvanced: true });
+    expect(migrateSettings({ sendAsAddresses: {} }, 13)).toEqual({ sendAsAddresses: {}, settingsAdvanced: true });
   });
 });

@@ -8,6 +8,7 @@ import { Mail } from 'lucide-react';
 import { SETTINGS_TILE_COLORS } from '../settingsManifest';
 import { SettingsNavIcon } from '../../ui/SettingsNavIcon';
 import { useMailStore } from '../../../stores/mailStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
 import { SettingsPage } from '../../SettingsPage';
 import '../../../services/workflows/bindStoreActions';
 
@@ -16,6 +17,8 @@ vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], sav
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   useMailStore.setState({ accounts: [], activeAccountId: null });
+  // Today's full settings (Advanced): what an existing install keeps.
+  useSettingsStore.setState({ settingsAdvanced: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

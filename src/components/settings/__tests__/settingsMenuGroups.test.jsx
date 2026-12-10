@@ -7,6 +7,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMailStore } from '../../../stores/mailStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
 import { IS_APPSTORE_BUILD } from '../../../utils/buildFlags';
 import { SettingsPage } from '../../SettingsPage';
 import '../../../services/workflows/bindStoreActions';
@@ -16,25 +17,28 @@ vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], sav
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   useMailStore.setState({ accounts: [], activeAccountId: null });
+  // Today's full settings (Advanced): what an existing install keeps.
+  useSettingsStore.setState({ settingsAdvanced: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const nav = () => screen.getByRole('navigation', { name: 'Settings' });
 const page = () => screen.getByTestId('settings-content').dataset.page;
-const current = () => nav().querySelector('.settings-nav-item[aria-current="page"]')?.textContent;
+// A page's name, without the Advanced tag its item wears in Advanced.
+const current = () => nav().querySelector('.settings-nav-item[aria-current="page"] .settings-nav-label')?.textContent;
 const selectedTab = () => screen.getAllByRole('tab').filter(tab => tab.getAttribute('aria-selected') === 'true').map(tab => tab.textContent);
 
 it('lists the groups, their entries in order, and the footer', () => {
   render(<SettingsPage onClose={() => {}} />);
   const groups = [...nav().querySelectorAll('.settings-nav-pages > *')]
-    .map(el => el.matches('.settings-nav-heading') ? `# ${el.textContent}` : el.textContent);
+    .map(el => el.matches('.settings-nav-heading') ? `# ${el.textContent}` : el.querySelector('.settings-nav-label').textContent);
   expect(groups).toEqual([
     '# General', 'Appearance', 'Mail preferences',
     '# Accounts & import', 'Accounts', 'Templates', 'Migration',
     '# Organize', 'Views', 'Auto Tags', 'AI', 'Unsubscribe', 'Email Cleanup',
     '# Vault & privacy', 'Storage', 'Backup & Restore', ...(IS_APPSTORE_BUILD ? [] : ['Portable']), 'Time Capsule', 'Privacy & security',
   ]);
-  expect([...nav().querySelectorAll('.settings-nav-footer .settings-nav-item')].map(el => el.textContent))
+  expect([...nav().querySelectorAll('.settings-nav-footer .settings-nav-item')].map(el => el.querySelector('.settings-nav-label').textContent))
     .toEqual(['Billing', 'Diagnostics', 'Help & Support']);
 });
 

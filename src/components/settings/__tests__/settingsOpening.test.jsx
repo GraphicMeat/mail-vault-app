@@ -25,7 +25,7 @@ beforeEach(() => {
   };
   vi.stubGlobal('matchMedia', vi.fn(() => media));
   useMailStore.setState({ accounts: [], activeAccountId: null });
-  useSettingsStore.setState({ viewStyle: 'list', layoutMode: 'three-column' });
+  useSettingsStore.setState({ viewStyle: 'list', layoutMode: 'three-column', settingsAdvanced: true });
   useThemeStore.setState({ theme: 'dark', palette: 'indigo' });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

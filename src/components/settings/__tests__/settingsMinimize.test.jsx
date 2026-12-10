@@ -20,7 +20,7 @@ vi.mock('../../TimeCapsule', () => ({
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   useMailStore.setState({ accounts: [], activeAccountId: null });
-  useSettingsStore.setState({ emailTemplates: [] });
+  useSettingsStore.setState({ emailTemplates: [], settingsAdvanced: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

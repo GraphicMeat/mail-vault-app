@@ -220,7 +220,8 @@ describe('quick action migrations reach per-view overrides', () => {
   });
 
   it('v15 leaves settings with no quick actions alone', () => {
-    expect(migrateSettings({ theme: 'dark' }, 14)).toEqual({ theme: 'dark' });
+    // v19 turns Advanced on for every install from before it; the quick actions stay absent.
+    expect(migrateSettings({ theme: 'dark' }, 14)).toEqual({ theme: 'dark', settingsAdvanced: true });
   });
 });
 

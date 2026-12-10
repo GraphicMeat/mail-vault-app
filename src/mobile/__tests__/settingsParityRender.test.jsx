@@ -33,7 +33,7 @@ beforeAll(async () => {
 beforeEach(() => {
   useMobileStore.setState({
     // Every setting that waits on another one is open: a mark-as-read delay, the badge, AI.
-    prefs: { ...PREF_DEFAULTS, aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', markAsReadMode: 'delay', badgeEnabled: true },
+    prefs: { ...PREF_DEFAULTS, aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', markAsReadMode: 'delay', badgeEnabled: true, settingsAdvanced: true },
     accounts, activeAccountId: 'a1', activeFolder: 'INBOX', syncState: {}, reauthState: null,
     premium: { premium: true, source: 'apple', expiresMs: Date.now() + 86_400_000 },
   });
@@ -55,6 +55,8 @@ const press = (name) => async (root) => {
  * account's folder settings, the template form, the rule editor, a view's editor).
  */
 const REVEAL = {
+  // The phone keeps the Show advanced settings switch under its first screen's menu, not on Help.
+  'settings.mode.showAdvanced': [async (root) => { await act(async () => { fireEvent.click(root.querySelector('[data-mv-back]')); }); }],
   'notifyPolicy.quietHours.title': [(root) => press(t('settings.notifications.configureFolders'))(root)],
   'settings.templates.templateName': [(root) => press(t('settings.templates.addTemplate'))(root)],
   'autoTag.name': [(root) => press(t('autoTag.newRule'))(root)],

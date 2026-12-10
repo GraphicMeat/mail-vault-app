@@ -65,7 +65,8 @@ beforeEach(() => {
   vv.offsetTop = 0;
   Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
-  useMobileStore.setState({ accounts: [], premium: { premium: false, source: null, expiresMs: null }, premiumLost: null, premiumLapsed: false, reauthState: null });
+  useMobileStore.setState({ accounts: [], premium: { premium: false, source: null, expiresMs: null }, premiumLost: null, premiumLapsed: false, reauthState: null,
+    prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } });
 });
 afterEach(() => {
   cleanup();

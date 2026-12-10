@@ -13,6 +13,7 @@ vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], sav
 
 const { SettingsPage } = await import('../../SettingsPage');
 const { useMailStore } = await import('../../../stores/mailStore');
+const { useSettingsStore } = await import('../../../stores/settingsStore');
 const { useUnsubscribeSendersStore } = await import('../../../stores/unsubscribeStore');
 const { useSettingsWindow } = await import('../../../hooks/useSettingsWindow');
 const { SettingsBubble } = await import('../SettingsBubble');
@@ -22,6 +23,8 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   useMailStore.setState({ accounts: [{ id: 'acc-a', email: 'a@example.test' }], activeAccountId: 'acc-a' });
   useUnsubscribeSendersStore.getState().clear();
+  // Today's full settings (Advanced): what an existing install keeps.
+  useSettingsStore.setState({ settingsAdvanced: true });
   mocks.daemonCall.mockReset().mockImplementation(async (method, params) => method === 'unsubscribe.senders'
     ? [{ address: 'news@list.test', name: 'List News', accountId: params.accountId, count: 1, method: 'browser', listUnsubscribe: '<https://list.test/u>' }]
     : []);
@@ -37,7 +40,8 @@ function Session() {
       onMinimize={session.minimizeSettings} onClose={session.closeSettings} />}
   </>;
 }
-const nav = label => [...document.querySelectorAll('.settings-nav-item')].find(item => item.textContent.trim() === label);
+// A page's name, without the Advanced tag its item wears in Advanced.
+const nav = label => [...document.querySelectorAll('.settings-nav-item')].find(item => item.querySelector('.settings-nav-label')?.textContent.trim() === label);
 const sendersCalls = () => mocks.daemonCall.mock.calls.filter(([method]) => method === 'unsubscribe.senders').length;
 
 it('keeps the loaded senders across another page and a minimize, and drops them when Settings closes', async () => {

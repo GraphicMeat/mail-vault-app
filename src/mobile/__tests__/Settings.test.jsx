@@ -66,7 +66,8 @@ beforeEach(() => {
   engine.osAllows = true;
   engine.statusAsked = 0;
   engine.notify = {};
-  useMobileStore.setState({ accounts: [A1, A2], activeAccountId: 'a1', reauthState: null });
+  // Today's full settings (Advanced): what an existing install keeps.
+  useMobileStore.setState({ accounts: [A1, A2], activeAccountId: 'a1', reauthState: null, prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } });
 });
 afterEach(cleanup);
 
@@ -309,7 +310,9 @@ describe('Settings pages, as desktop lays them out', () => {
       t('settings.navigation.vaultPrivacy'),
     ]);
     expect(screen.getByRole('searchbox', { name: t('settings.navigation.searchSetting') })).toBeTruthy();
-    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+    // The one switch is Show advanced settings under the menu, not a setting of a page.
+    expect(screen.queryAllByRole('switch').filter((el) => !el.closest('.settings-mode-toggle'))).toHaveLength(0);
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
     expect(document.querySelector('[data-mv-pref]')).toBeNull();
     expect(document.querySelector('[data-mv-premium-row]')).toBeNull();
   });

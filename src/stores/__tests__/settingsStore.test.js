@@ -208,6 +208,8 @@ describe('persist migration v3 → v4', () => {
       searchIndexReindexOffer: true,
       // v12: no window 0 saved, so the download mode is Keep Recent.
       fetchMode: 'keepRecent',
+      // v19: an existing install keeps today's full settings (Advanced).
+      settingsAdvanced: true,
     });
   });
 });

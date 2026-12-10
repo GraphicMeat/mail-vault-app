@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMailStore } from '../../../stores/mailStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
 import { useUnsavedStore } from '../../../stores/unsavedStore';
 import { SettingsPage } from '../../SettingsPage';
 import '../../../services/workflows/bindStoreActions';
@@ -16,6 +17,8 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   useMailStore.setState({ accounts: [], activeAccountId: null });
   useUnsavedStore.setState({ guard: null, pending: null, busy: false });
+  // Today's full settings (Advanced): what an existing install keeps.
+  useSettingsStore.setState({ settingsAdvanced: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

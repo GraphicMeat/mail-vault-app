@@ -34,7 +34,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   useMobileStore.setState({
-    prefs: { ...PREF_DEFAULTS, aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', markAsReadMode: 'delay', badgeEnabled: true },
+    prefs: { ...PREF_DEFAULTS, aiEnabled: true, aiEndpointUrl: 'https://ai.example.test/v1', markAsReadMode: 'delay', badgeEnabled: true, settingsAdvanced: true },
     accounts, activeAccountId: 'a1', activeFolder: 'INBOX', syncState: {}, reauthState: null,
     premium: { premium: true, source: 'apple', expiresMs: Date.now() + 86_400_000 },
   });

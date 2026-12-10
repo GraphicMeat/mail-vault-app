@@ -50,7 +50,8 @@ beforeEach(() => {
   engine.calls = [];
   engine.devices = { available: false };
   engine.remove = null;
-  useMobileStore.setState({ accounts: [], premium: { premium: false, source: null, expiresMs: null }, premiumLost: null });
+  useMobileStore.setState({ accounts: [], premium: { premium: false, source: null, expiresMs: null }, premiumLost: null,
+    prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } });
 });
 afterEach(cleanup);
 
