@@ -987,7 +987,7 @@ struct StoredFolder {
     total: i64,
 }
 
-fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, account: &str, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
+pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, account: &str, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
     let infos: Vec<FolderInfo> = backend.folders_until(stop)?;
 
     let existing: HashMap<String, StoredFolder> = shared.read(|c| {

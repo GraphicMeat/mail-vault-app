@@ -38,6 +38,7 @@ mod search_attach;
 mod sender;
 mod contacts;
 mod bimi;
+mod folder_ops;
 pub mod secrets;
 mod settings;
 mod storage;

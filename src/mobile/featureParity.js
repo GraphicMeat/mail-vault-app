@@ -219,8 +219,9 @@ export const FEATURES = Object.freeze({
     why: 'Common phone gesture. Needs the engine to bring mail back (desktop uses its scheduler).',
   },
   folderManagement: {
-    status: 'todo', title: 'Create, rename, move and delete folders',
+    status: 'on', title: 'Create, rename, move and delete folders',
     desktop: C('FolderContextMenu.jsx', 'FolderNameDialog.jsx', 'MoveFolderDialog.jsx', 'sidebar/FolderOps.jsx', 'FolderMoveProgress.jsx'),
+    phone: ['src/mobile/drawer/FolderOpSheet.jsx', 'src/mobile/drawer/FolderColorSheet.jsx'],
     label: 'sidebar.newSubfolder',
     why: 'Long press a folder in the drawer. IMAP folder ops through the engine.',
   },

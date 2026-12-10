@@ -6,7 +6,8 @@
 // translated name; a folder that cannot be opened (`noselect`) is shown as a heading for its
 // children. Names come from `folders.js`, glyphs and their colours from drawer/ (desktop's mailbox
 // icon in desktop's folder colour, over the phone's `folderIconStyle` and `folderIconColors`);
-// holding a folder offers Pin / Unpin and the colour palette (drawer/FolderColorSheet.jsx). A chevron
+// holding a folder offers Pin / Unpin, desktop's folder actions (New subfolder, Rename, Move folder,
+// Delete: drawer/FolderOpSheet.jsx) and the colour palette (drawer/FolderColorSheet.jsx). A chevron
 // beside the account folds its folders to the pinned ones and the open one; a closed All Inboxes
 // section does the same (drawer/folderState.js keeps both on the device).
 // While All Inboxes is open (`activeFolder` is ALL_INBOXES) the drawer lists All Inboxes, then one
@@ -42,6 +43,7 @@ import { Button } from '../components/ui/Button.jsx';
 import AccountSection from './drawer/AccountSection.jsx';
 import { GroupedAccounts } from './drawer/AccountGroups.jsx';
 import FolderColorSheet from './drawer/FolderColorSheet.jsx';
+import FolderOpSheet from './drawer/FolderOpSheet.jsx';
 import FolderList from './drawer/FolderList.jsx';
 import { readExpanded, writeExpanded } from './drawer/expanded.js';
 import { readFolded, writeFolded, readPinned, writePinned, toggledFolded, toggledPin } from './drawer/folderState.js';
@@ -93,6 +95,15 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
     });
   }, []);
   const colour = useCallback((folder, accountId) => setColoring({ folder, accountId }), []);
+  // A folder action from the held folder's sheet (drawer/FolderOpSheet.jsx): { op, folder, accountId }.
+  const [folderOp, setFolderOp] = useState(null);
+  // Whether the held folder sits in its account's Trash (only Delete permanently there). Known for
+  // the account in front; elsewhere the engine refuses a Move to Trash of a folder already in it.
+  const inTrash = (held) => {
+    if (!held || held.accountId !== account?.id) return false;
+    const bin = (folders || []).find((f) => String(f.specialUse || '').toLowerCase() === '\\trash');
+    return Boolean(bin && held.folder.path.startsWith(`${bin.path}${held.folder.delimiter || bin.delimiter || '/'}`));
+  };
   // Folded accounts and pinned folders, kept on the device (drawer/folderState.js). A folded account
   // draws its pinned folders and the open one only.
   const [folded, setFolded] = useState(readFolded);
@@ -205,7 +216,8 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
           </div>
         )}
       </Sheet>
-      {coloring && <FolderColorSheet folder={coloring.folder} accountId={coloring.accountId} pinned={(pinned[coloring.accountId] || []).includes(coloring.folder.path)} onTogglePin={() => togglePin(coloring.accountId, coloring.folder.path)} onClose={() => setColoring(null)} />}
+      {coloring && <FolderColorSheet folder={coloring.folder} accountId={coloring.accountId} pinned={(pinned[coloring.accountId] || []).includes(coloring.folder.path)} onTogglePin={() => togglePin(coloring.accountId, coloring.folder.path)} inTrash={inTrash(coloring)} onFolderOp={(op) => { setFolderOp({ op, ...coloring }); setColoring(null); }} onClose={() => setColoring(null)} />}
+      {folderOp && <FolderOpSheet op={folderOp.op} accountId={folderOp.accountId} folder={folderOp.folder} onDone={() => setFolderOp(null)} onClose={() => setFolderOp(null)} />}
     </>
   );
 }

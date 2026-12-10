@@ -1946,3 +1946,11 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-contacts__who span { font-size: 0.8125rem; color: var(--mail-text-muted); }
 .mv-contacts__count { flex: none; font-size: 0.75rem; color: var(--mail-text-muted); }
 .mv-bimi { display: inline-block; vertical-align: middle; margin-inline-end: 6px; border-radius: 8px; object-fit: contain; }
+/* Folder actions in the held folder's sheet, and their sheet (drawer/FolderOpSheet.jsx). */
+.mv-folder-actions { display: flex; flex-direction: column; }
+.mv-folderop { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
+.mv-folderop__under { margin: 0; color: var(--mail-text-muted); }
+.mv-folderop__input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--mail-border); background: transparent; color: var(--mail-text); font: inherit; }
+.mv-folderop__targets { display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; border: 1px solid var(--mail-border); border-radius: 12px; }
+.mv-folderop__target { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--mail-text); font: inherit; text-align: start; }
+.mv-folderop__target[aria-checked="true"] { background: var(--mail-surface-hover, rgba(127, 127, 127, 0.15)); color: var(--mail-accent); }

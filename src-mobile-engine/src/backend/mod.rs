@@ -398,6 +398,18 @@ pub(crate) trait Backend: Send {
     fn found_header(&mut self, _folder: &str, _handle: &str) -> Result<Option<Header>, Fail> {
         Err(Fail::unsupported("a found message's headers"))
     }
+    /// Creates the folder `path` (a full path, the account's delimiter between levels).
+    fn create_folder(&mut self, _path: &str) -> Result<(), Fail> {
+        Err(Fail::unsupported("creating a folder"))
+    }
+    /// Renames (or moves) the folder `from` to `to`, its subfolders with it.
+    fn rename_folder(&mut self, _from: &str, _to: &str) -> Result<(), Fail> {
+        Err(Fail::unsupported("renaming a folder"))
+    }
+    /// Deletes every folder in `paths` (a folder and its subfolders), deepest first.
+    fn delete_folders(&mut self, _paths: &[String]) -> Result<(), Fail> {
+        Err(Fail::unsupported("deleting a folder"))
+    }
     /// Moves the message [`Backend::find_message_id`] found in `from` to `to` (a stored path).
     fn move_found(&mut self, _from: &str, _handle: &str, _to: &str) -> Result<(), Fail> {
         Err(Fail::unsupported("a move back"))

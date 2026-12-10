@@ -621,6 +621,21 @@ impl Backend for ImapBackend {
         })
     }
 
+    fn create_folder(&mut self, path: &str) -> Result<(), Fail> {
+        self.step(async |session| Ok(imap::create_mailbox(session, path).await?))
+    }
+
+    fn rename_folder(&mut self, from: &str, to: &str) -> Result<(), Fail> {
+        self.step(async |session| Ok(imap::rename_mailbox(session, from, to).await?))
+    }
+
+    fn delete_folders(&mut self, paths: &[String]) -> Result<(), Fail> {
+        self.step(async |session| {
+            imap::delete_mailbox(session, paths).await?;
+            Ok(())
+        })
+    }
+
     fn move_found(&mut self, from: &str, handle: &str, to: &str) -> Result<(), Fail> {
         let uid: u32 = handle.parse().map_err(|_| Fail::Code(Code::Invalid, format!("not a uid: {handle}")))?;
         let caps = match self.caps.clone() {
