@@ -122,12 +122,15 @@ function usePrioritySenders() {
   return { list: list || [], save, failed };
 }
 
-export function Notifications() {
+/**
+ * The new-mail notifications switch over the engine (`mobile.settings.*`) and the system's
+ * permission: `{ values, on, busy, onNotifications(on), save(key, patch), notice }`. Turning it on
+ * asks the system first; the system's current answer is read each time the page shows. `notice`:
+ * what the switch has to say (loading failed, denied, a refused write). Notifications and Regular
+ * Mail (settings/Regular.jsx) both draw it.
+ */
+export function useNotificationSwitch() {
   const t = useT();
-  const prefs = useMobileStore((s) => s.prefs);
-  const allAccounts = useMobileStore((s) => s.accounts);
-  const accounts = visibleAccounts(allAccounts);
-  const [savePref, prefFailed] = useSavePrefs();
   const [values, setValues] = useState(null); // { notifications: 'on'|'off', notificationPreview: bool }
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(null); // the key being saved
@@ -211,6 +214,24 @@ export function Notifications() {
     return save('notifications', { notifications: 'on' });
   }, [save]);
 
+  const notice = (
+    <>
+      {loadFailed && <p className="text-xs text-mail-danger" role="alert">{t('mobile.settings.loadFailed')}</p>}
+      {problem === 'denied' && <p className="text-xs text-mail-text-muted" role="status">{t('mobile.settings.notifyDenied')}</p>}
+      {problem === 'failed' && <p className="text-xs text-mail-danger" role="alert">{t('mobile.settings.saveFailed')}</p>}
+    </>
+  );
+  return { values, on: values?.notifications === 'on', busy: !values || busy === 'notifications', onNotifications, save, notice };
+}
+
+export function Notifications() {
+  const t = useT();
+  const prefs = useMobileStore((s) => s.prefs);
+  const allAccounts = useMobileStore((s) => s.accounts);
+  const accounts = visibleAccounts(allAccounts);
+  const [savePref, prefFailed] = useSavePrefs();
+  const { values, on, busy, onNotifications, save, notice } = useNotificationSwitch();
+
   const perAccount = useAccountNotifications(accounts);
   const senders = usePrioritySenders();
   const shownAccounts = accounts.map((account) => {
@@ -238,11 +259,10 @@ export function Notifications() {
     senders.save([...senders.list, { match, throughQuietHours: true }]);
   };
 
-  const on = values?.notifications === 'on';
   return (
     <MobileViewEnv>
       <NotificationsView
-        enabled={on} onEnabled={onNotifications} enabledBusy={!values || busy === 'notifications'}
+        enabled={on} onEnabled={onNotifications} enabledBusy={busy}
         showPreview={values ? values.notificationPreview !== false : true}
         onShowPreview={(v) => save('notificationPreview', { notificationPreview: v })}
         sound={{ kind: 'switch', on: prefs.notificationSound, onChange: (v) => savePref({ notificationSound: v }) }}
@@ -258,13 +278,7 @@ export function Notifications() {
           enableLabel: t('mobile.settings.notifyToggle'), enableHint: t('mobile.settings.notifyHint'),
           soundHint: t('mobile.prefs.soundHint'), badgeHint: t('mobile.prefs.badgeHint'), badgeDescription: null,
         }}
-        notice={(
-          <>
-            {loadFailed && <p className="text-xs text-mail-danger" role="alert">{t('mobile.settings.loadFailed')}</p>}
-            {problem === 'denied' && <p className="text-xs text-mail-text-muted" role="status">{t('mobile.settings.notifyDenied')}</p>}
-            {problem === 'failed' && <p className="text-xs text-mail-danger" role="alert">{t('mobile.settings.saveFailed')}</p>}
-          </>
-        )} />
+        notice={notice} />
       <SaveFailed failed={prefFailed || senders.failed} />
     </MobileViewEnv>
   );

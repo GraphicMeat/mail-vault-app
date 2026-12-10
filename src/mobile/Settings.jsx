@@ -23,12 +23,21 @@
 //   header's Back leaves the page.
 // - Cleanup, Backup, Time Capsule and Migration sit in desktop's place with desktop's icon and
 //   name, and open one notice: the feature is in MailVault on desktop (DesktopNoticeView).
+// - Regular (a new install's default, settingsTier.js): the first screen lists Appearance, Mail,
+//   Accounts, Premium and Help, each Regular page its everyday controls (settings/Regular.jsx),
+//   then the "Show advanced settings" switch. Advanced is all of the above, with an Advanced tag on
+//   the pages only it has. Search finds every setting either way; an Advanced result opens in
+//   Regular as a peek, the full page under a banner, until the first screen or another page.
+// - A split screen (the open Duo, an iPad: layout.js SPLIT_QUERY) shows the first screen as a menu
+//   on the left and the page beside it, Appearance until another is picked.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import {
   settingsSections, footerTabs, settingsHosts, hostOf, tabsById, navEntryOnPhone, mobileSearchPages, searchSettings,
   settingText, landOnSetting, MOBILE_PAGES, MOBILE_PAGE_LABELS, onPhoneNotice,
+  isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS,
 } from '../components/settings/settingsManifest';
+import { AdvancedPeekBanner, AdvancedTag, AdvancedToggle, MoreInAdvanced } from '../components/settings/views/RegularViews';
 import { SettingsTabs } from '../components/ui/SettingsTabs';
 import { SettingsNavIcon } from '../components/ui/SettingsNavIcon';
 import { Button } from '../components/ui/Button';
@@ -60,6 +69,9 @@ import Accounts from './settings/Accounts.jsx';
 import Views from './settings/Views.jsx';
 import AutoTags from './settings/AutoTags.jsx';
 import { keepInPlace } from './settings/keepInPlace.js';
+import { RegularAppearance, RegularMail } from './settings/Regular.jsx';
+import { useSplit } from './layout.js';
+import { regularPhoneGroups, useSettingsAdvanced } from './settingsTier.js';
 
 const APP_VERSION = import.meta.env?.MV_APP_VERSION || '';
 
@@ -113,6 +125,20 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
   const t = useT();
   const [place, setPlace] = useState(() => (startSection === 'language' && startPage === 'appearance' ? { nav: 'language' }
     : { ...placeOf(startPage), ...(startSection ? { section: startSection } : {}) }));
+  const [advanced, setAdvanced] = useSettingsAdvanced();
+  const split = useSplit();
+  // A page Regular cannot show, opened in Regular: the full page under a banner (see above).
+  const [peek, setPeek] = useState(() => !advanced && place.nav !== 'root' && !place.sub && needsAdvanced(place.nav, place.section || null));
+  const full = advanced || peek;
+  useEffect(() => { if (place.nav === 'root') setPeek(false); }, [place.nav]);
+  const enableAdvanced = useCallback(() => { setAdvanced(true); setPeek(false); }, [setAdvanced]);
+  const changeAdvanced = (on) => {
+    setAdvanced(on);
+    setPeek(false);
+    // Off on a page only Advanced has (beside the menu on a split screen): the first screen.
+    if (!on && place.nav !== 'root' && isAdvancedPage(place.nav)) setPlace({ nav: 'root' });
+  };
+  const [toggleFound, setToggleFound] = useState(0);
   const [query, setQuery] = useState('');
   const contentRef = useRef(null);
   const searchTarget = useRef(null);
@@ -147,13 +173,31 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchNavigation]);
 
+  useEffect(() => {
+    if (!toggleFound) return undefined;
+    const row = document.querySelector('.mv-settings .settings-mode-toggle');
+    row?.querySelector('[role="switch"]')?.focus({ preventScroll: true });
+    row?.classList.add('settings-search-target');
+    const timer = setTimeout(() => row?.classList.remove('settings-search-target'), 1600);
+    return () => clearTimeout(timer);
+  }, [toggleFound]);
+
   const reauthCode = reauthState && !reauthState.busy ? reauthState.code : null;
-  const nav = place.nav;
+  const atRoot = place.nav === 'root';
+  // The page on screen: a split screen's first screen shows Appearance beside the menu, and Regular
+  // has Language on its Appearance page.
+  const nav = atRoot && split ? 'appearance' : !full && place.nav === 'language' ? 'appearance' : place.nav;
   const host = settingsHosts[nav] ? { id: nav, ...settingsHosts[nav] } : null;
   const entry = host || tabsById[nav];
   const visible = navEntryOnPhone;
 
   const openResult = (page) => {
+    if (page.labelKey === 'settings.mode.showAdvanced') {
+      setQuery('');
+      setToggleFound((n) => n + 1);
+      return;
+    }
+    setPeek(!advanced && isAdvancedResult(page));
     const to = placeOf(page.id);
     if (page.section && (page.id === 'appearance' || page.id === 'mail-preferences' || page.id === 'accounts')) to.section = page.section;
     searchTarget.current = page.keywords ? page.labelKey : null;
@@ -164,14 +208,18 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
   const results = query.trim() ? searchSettings(t, query, mobileSearchPages) : [];
 
   const navItem = (tab) => (
-    <button key={tab.id} type="button" className="settings-nav-item" data-mv-settings-page={tab.id} onClick={() => go(placeOf(tab.id))}>
+    <button key={tab.id} type="button" className="settings-nav-item" data-mv-settings-page={tab.id}
+      aria-current={split && nav === tab.id ? 'page' : undefined} onClick={() => { setPeek(false); go(placeOf(tab.id)); }}>
       <SettingsNavIcon id={tab.id} icon={tab.icon} size={17} />
       <span className="text-sm font-medium">{t(tab.labelKey)}</span>
+      {advanced && isAdvancedPage(tab.id) && <AdvancedTag />}
     </button>
   );
 
-  const title = place.sub ? t(SUB_PAGES[place.sub].titleKey) : nav === 'root' ? t('mobile.settings.title') : entry ? t(entry.labelKey) : '';
-  const description = !place.sub && !host && entry?.descriptionKey ? t(entry.descriptionKey) : null;
+  // Regular calls Mail preferences "Mail".
+  const pageTitle = place.sub ? t(SUB_PAGES[place.sub].titleKey) : nav === 'mail-preferences' && !full ? t('settings.mode.mail') : entry ? t(entry.labelKey) : '';
+  const title = !split && atRoot ? t('mobile.settings.title') : split && !place.sub ? t('mobile.settings.title') : pageTitle;
+  const description = !split && !place.sub && !host && full && entry?.descriptionKey ? t(entry.descriptionKey) : null;
 
   /** A host page's or a section's content: desktop's views (settings/). */
   const pageContent = (id) => {
@@ -199,6 +247,8 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
 
   let body = null;
   if (place.sub === 'transfer') body = <Transfer />;
+  else if (!full && nav === 'appearance') body = <RegularAppearance onEnableAdvanced={enableAdvanced} />;
+  else if (!full && nav === 'mail-preferences') body = <RegularMail onEnableAdvanced={enableAdvanced} />;
   else if (host) {
     const pages = host.pages.filter((id) => navEntryOnPhone({ id }));
     const tab = pages.includes(place.tab) ? place.tab : pages[0];
@@ -217,7 +267,8 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
       <>
         {reauthCode && <p className="settings-form text-sm text-mail-danger" role="alert">{t(errorKey(reauthCode))}</p>}
         <Accounts account={startAccount} section={place.section} onSectionChange={(section) => setPlace((p) => ({ ...p, section }))} onAddAccount={onAddAccount}
-          onExport={() => go({ nav: 'accounts', sub: 'transfer' })} />
+          onExport={() => go({ nav: 'accounts', sub: 'transfer' })}
+          {...(full ? {} : { sections: REGULAR_SECTIONS.accounts, footer: <MoreInAdvanced pageId="accounts" onEnable={enableAdvanced} phone /> })} />
       </>
     );
   } else if (nav === 'templates') {
@@ -236,63 +287,88 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
     body = <Help onReplayTour={onReplayTour} onBugEmail={onBugEmail} version={version} />;
   }
 
+  const menu = (
+    <div className="settings-sidebar mv-settings__nav">
+      <nav className="settings-navigation" aria-label={t('mobile.settings.title')}>
+        <div className="settings-search">
+          <Search size={15} aria-hidden="true" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} type="search"
+            aria-label={t('settings.navigation.searchSetting')} placeholder={t('settings.navigation.searchSetting')} />
+          {query && <Button variant="ghost" icon size="xs" onClick={() => setQuery('')} aria-label={t('common.clear')}><X size={14} /></Button>}
+        </div>
+        <div className="settings-nav-pages">
+          {query.trim() ? (
+            <SettingsCard className="settings-nav-group">
+              <p className="settings-nav-heading" role="status">{t('settings.navigation.results', { count: results.length })}</p>
+              {results.map((page) => (
+                <button key={`${page.id}-${page.section || ''}-${page.labelKey}`} type="button" className="settings-nav-item settings-search-result"
+                  onClick={() => openResult(page)}>
+                  <SettingsNavIcon id={page.id} icon={page.icon} size={17} />
+                  <span className="settings-search-result-copy"><span>{t(page.labelKey)}</span>
+                    {page.section && <small>{t(tabsById[page.id].labelKey)}{page.sectionKey && ` · ${t(page.sectionKey)}`}</small>}
+                  </span>
+                  {!advanced && isAdvancedResult(page) && <AdvancedTag />}
+                </button>
+              ))}
+              {results.length === 0 && <p className="px-3 py-2 text-sm text-mail-text-muted">{t('settings.navigation.searchHint')}</p>}
+            </SettingsCard>
+          ) : !advanced ? regularPhoneGroups().map((group, i) => (
+            <SettingsCard key={group.labelKey || i} className="settings-nav-group">
+              {group.labelKey && <p className="settings-nav-heading">{t(group.labelKey)}</p>}
+              {group.tabs.map(navItem)}
+            </SettingsCard>
+          )) : (
+            <>
+              {settingsSections.map((section) => {
+                // Language is a tab of Mail preferences on desktop, a row of its own beside it here.
+                const tabs = [...section.tabs, ...(section.ids.includes('mail-preferences') ? [tabsById.language] : [])].filter(visible);
+                return tabs.length ? (
+                  <SettingsCard key={section.labelKey} className="settings-nav-group">
+                    <p className="settings-nav-heading">{t(section.labelKey)}</p>
+                    {tabs.map(navItem)}
+                  </SettingsCard>
+                ) : null;
+              })}
+            </>
+          )}
+        </div>
+        {!query.trim() && advanced && <div className="settings-nav-footer"><SettingsCard className="settings-nav-group">{footerTabs.filter(visible).map(navItem)}</SettingsCard></div>}
+        {!query.trim() && (
+          <div className="mv-settings__mode">
+            <SettingsCard className="settings-nav-group"><AdvancedToggle on={advanced} onChange={changeAdvanced} hint={!advanced} /></SettingsCard>
+            {!advanced && <p className="mv-settings__mode-foot">{t('settings.mode.searchFinds')}</p>}
+          </div>
+        )}
+      </nav>
+    </div>
+  );
+
   return (
     <KeyboardLayer as="section" className="mv-settings mv-shared-ui" scroll=".mv-settings__body" role="dialog" aria-modal="true" aria-label={t('mobile.settings.title')}>
       <SettingsViewProvider t={t} locale={getMobileLocale()}>
         <header className="settings-header mv-settings__header">
           <div className="settings-header-context flex items-center gap-3 min-w-0">
-            <BackButton onClick={nav === 'root' ? onClose : headerBack} />
+            <BackButton onClick={(split ? !place.sub : atRoot) ? onClose : headerBack} />
             <div className="settings-header-title min-w-0">
               <h1 className="text-lg font-semibold text-mail-text truncate">{title}</h1>
               {description && <p className="settings-page-description">{description}</p>}
             </div>
           </div>
         </header>
-        <div className="mv-settings__body settings-content" ref={contentRef} key={onKey} data-mv-settings-on={onKey} data-page={place.tab || nav}>
-          {nav === 'root' ? (
-            <div className="settings-sidebar mv-settings__nav">
-              <nav className="settings-navigation" aria-label={t('mobile.settings.title')}>
-                <div className="settings-search">
-                  <Search size={15} aria-hidden="true" />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} type="search"
-                    aria-label={t('settings.navigation.searchSetting')} placeholder={t('settings.navigation.searchSetting')} />
-                  {query && <Button variant="ghost" icon size="xs" onClick={() => setQuery('')} aria-label={t('common.clear')}><X size={14} /></Button>}
-                </div>
-                <div className="settings-nav-pages">
-                  {query.trim() ? (
-                    <SettingsCard className="settings-nav-group">
-                      <p className="settings-nav-heading" role="status">{t('settings.navigation.results', { count: results.length })}</p>
-                      {results.map((page) => (
-                        <button key={`${page.id}-${page.section || ''}-${page.labelKey}`} type="button" className="settings-nav-item settings-search-result"
-                          onClick={() => openResult(page)}>
-                          <SettingsNavIcon id={page.id} icon={page.icon} size={17} />
-                          <span className="settings-search-result-copy"><span>{t(page.labelKey)}</span>
-                            {page.section && <small>{t(tabsById[page.id].labelKey)}{page.sectionKey && ` · ${t(page.sectionKey)}`}</small>}
-                          </span>
-                        </button>
-                      ))}
-                      {results.length === 0 && <p className="px-3 py-2 text-sm text-mail-text-muted">{t('settings.navigation.searchHint')}</p>}
-                    </SettingsCard>
-                  ) : (
-                    <>
-                      {settingsSections.map((section) => {
-                        // Language is a tab of Mail preferences on desktop, a row of its own beside it here.
-                        const tabs = [...section.tabs, ...(section.ids.includes('mail-preferences') ? [tabsById.language] : [])].filter(visible);
-                        return tabs.length ? (
-                          <SettingsCard key={section.labelKey} className="settings-nav-group">
-                            <p className="settings-nav-heading">{t(section.labelKey)}</p>
-                            {tabs.map(navItem)}
-                          </SettingsCard>
-                        ) : null;
-                      })}
-                    </>
-                  )}
-                </div>
-                {!query.trim() && <div className="settings-nav-footer"><SettingsCard className="settings-nav-group">{footerTabs.filter(visible).map(navItem)}</SettingsCard></div>}
-              </nav>
+        {split ? (
+          <div className="mv-settings__split">
+            <div className="mv-settings__menu settings-content">{menu}</div>
+            <div className="mv-settings__body mv-settings__page settings-content" ref={contentRef} key={onKey} data-mv-settings-on={onKey} data-page={place.tab || nav}>
+              {!place.sub && <div className="mv-settings__page-head"><h2>{pageTitle}</h2>{entry?.descriptionKey && full && !host && <p className="settings-page-description">{t(entry.descriptionKey)}</p>}</div>}
+              {peek && <AdvancedPeekBanner onKeep={enableAdvanced} />}
+              {body}
             </div>
-          ) : body}
-        </div>
+          </div>
+        ) : (
+          <div className="mv-settings__body settings-content" ref={contentRef} key={onKey} data-mv-settings-on={onKey} data-page={place.tab || nav}>
+            {atRoot ? menu : <>{peek && <AdvancedPeekBanner onKeep={enableAdvanced} />}{body}</>}
+          </div>
+        )}
       </SettingsViewProvider>
     </KeyboardLayer>
   );

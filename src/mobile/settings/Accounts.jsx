@@ -339,9 +339,10 @@ function Advanced({ account, settings, write, onRemoved }) {
  * `section` / `onSectionChange`: the open section (the shell's, so a search result lands on it).
  * `account`: the account to open on, the first by default.
  * `onAddAccount`: the phone's own sign-in flow. `onExport`: desktop's "Move to another computer"
- * Export under the list, the phone's transfer page.
+ * Export under the list, the phone's transfer page. `sections`: the account sections shown (Regular
+ * leaves Aliases out); `footer`: under the page (Regular's "more in Advanced").
  */
-export default function Accounts({ account: startAccount = null, section: sectionProp, onSectionChange, onAddAccount, onExport }) {
+export default function Accounts({ account: startAccount = null, section: sectionProp, onSectionChange, onAddAccount, onExport, sections = ACCOUNT_SECTIONS, footer = null }) {
   const t = useT();
   const accounts = useMobileStore((s) => s.accounts);
   const reauthState = useMobileStore((s) => s.reauthState);
@@ -358,7 +359,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
   }, [selectedId]);
   const [savedAt, setSavedAt] = useState(0);
   const [editingPassword, setEditingPassword] = useState(false);
-  const section = ACCOUNT_SECTIONS.includes(sectionProp) ? sectionProp : 'profile';
+  const section = sections.includes(sectionProp) ? sectionProp : 'profile';
   const account = accounts.find((a) => a.id === selectedId) || null;
 
   useEffect(() => {
@@ -408,7 +409,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
           identity={account ? {
             name: account.displayName || account.email, email: account.email, color: accountColor(account), initial: initialOf(account),
           } : null}
-          saved={Boolean(savedAt)} status={status || { label: '', tone: 'idle' }} section={section} onSection={onSectionChange}>
+          saved={Boolean(savedAt)} status={status || { label: '', tone: 'idle' }} section={section} onSection={onSectionChange} sections={sections}>
           {saveFailed && <p className="text-xs text-mail-danger" role="alert">{t('mobile.settings.saveFailed')}</p>}
           {account && !settings && loadFailed && (
             <div className="flex flex-wrap items-center gap-2" role="alert">
@@ -425,6 +426,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
           {props && section === 'advanced' && <Advanced key={account.id} {...props} onRemoved={() => setSelectedId(null)} />}
         </AccountDetailView>
       </div>
+      {footer}
     </MobileViewEnv>
   );
 }

@@ -38,15 +38,15 @@ export function AdvancedTag() {
 
 /**
  * "N more in Advanced settings" under a Regular page (`pageId`), with the sections that hold them
- * (`sections`, desktop). Turns Advanced on (`onEnable`), staying on the page. Nothing when the page
- * has nothing more.
+ * on desktop; the phone (`phone`) counts its own settings and names no sections. Turns Advanced on
+ * (`onEnable`), staying on the page. Nothing when the page has nothing more.
  */
-export function MoreInAdvanced({ pageId, onEnable, sections = true }) {
+export function MoreInAdvanced({ pageId, onEnable, phone = false }) {
   const t = useT();
   const { locale } = useViewEnv();
-  const count = advancedCount(pageId);
+  const count = advancedCount(pageId, phone);
   if (!count) return null;
-  const names = sections ? advancedSections(pageId).map(({ sectionKey }) => t(sectionKey)) : [];
+  const names = phone ? [] : advancedSections(pageId).map(({ sectionKey }) => t(sectionKey));
   const text = names.length
     ? t('settings.mode.moreInAdvancedIn', { count, sections: new Intl.ListFormat(locale, { type: 'unit', style: 'narrow' }).format(names) })
     : t('settings.mode.moreInAdvanced', { count });

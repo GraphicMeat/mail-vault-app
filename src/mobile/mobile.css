@@ -1958,3 +1958,26 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-compose__format { display: flex; gap: 4px; padding: 4px calc(var(--mv-safe-right) + 12px) 0 calc(var(--mv-safe-left) + 12px); }
 .mv-compose__format-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 36px; border: 0; border-radius: 8px; background: none; color: var(--mail-text-muted); }
 .mv-compose__format-btn:active { background: var(--mail-surface-hover, rgba(127, 127, 127, 0.15)); }
+
+/* Settings' Regular tier (Settings.jsx, settings/Regular.jsx): the "Show advanced settings" card
+   last on the first screen, a footnote under it, and the peek banner and "more in Advanced" line
+   at the phone's margins. */
+.mv-settings__mode { padding: 0 16px 8px; }
+.mv-shared-ui .settings-mode-toggle { border-top: 0; padding: 8px 12px; min-height: 44px; }
+.mv-shared-ui .settings-mode-toggle-copy { font-size: 0.9375rem; }
+.mv-settings__mode-foot { padding: 8px 4px 0; font-size: 0.75rem; line-height: 1.35; color: var(--mail-text-muted); }
+.mv-settings .settings-peek-banner { margin: 12px 16px 0; }
+.mv-settings .settings-more-advanced { min-height: 44px; align-items: center; margin: 0 14px; }
+.mv-settings .settings-more-advanced > svg { margin-top: 0; }
+.mv-settings .settings-form.regular-settings > .settings-more-advanced { margin: 0; }
+/* A split screen (the open Duo, an iPad): the first screen as a 300pt menu, the page beside it. The
+   rail keeps its place at the right (the page's safe area). */
+.mv-settings__split { flex: 1; min-height: 0; display: flex; }
+.mv-settings__split > .mv-settings__menu {
+  width: 300px; flex-shrink: 0; min-height: 0; overflow-y: auto; border-right: 1px solid var(--mail-border);
+  padding: 0 0 calc(var(--mv-safe-bottom) + 24px) var(--mv-safe-left);
+}
+.mv-settings__split > .mv-settings__page { flex: 1; min-width: 0; padding-left: 0; }
+.mv-settings__page-head { padding: 16px 22px 0; }
+.mv-settings__page-head h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; color: var(--mail-text); }
+.mv-settings__menu .settings-nav-item[aria-current="page"] { color: var(--mail-accent-text); background: var(--mail-accent-tint); }

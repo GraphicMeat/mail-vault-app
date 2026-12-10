@@ -95,6 +95,9 @@ export const PREF_DEFAULTS = Object.freeze({
   aiSkipPreview: false,
   // Settings > Storage > Deleted emails: days the engine's bin keeps a deleted message (bin.rs).
   deletedRetentionDays: 1,
+  // Settings shows every page (Advanced) rather than Regular's few (settingsTier.js). The engine
+  // answers true for a store from before the setting.
+  settingsAdvanced: false,
 });
 
 export const THREAD_MODES = ['grouped', 'expandable', 'flat'];

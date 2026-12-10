@@ -653,9 +653,9 @@ export const isAdvancedPage = id => !REGULAR_PAGES.includes(REGULAR_STAND_INS[id
 export const isAdvancedResult = page => (page.keywords
   ? !REGULAR_SETTINGS.has(page.settingKey || page.labelKey)
   : isAdvancedPage(page.id));
-/** How many searchable settings of a Regular page only Advanced shows. */
-export const advancedCount = pageId => settingSearchGroups.filter(group => group.id === pageId)
-  .reduce((n, group) => n + group.settings.filter(([key]) => !REGULAR_SETTINGS.has(key)).length, 0);
+/** How many searchable settings of a Regular page only Advanced shows (`phone`: of those the phone has). */
+export const advancedCount = (pageId, phone = false) => settingSearchGroups.filter(group => group.id === pageId)
+  .reduce((n, group) => n + group.settings.filter(([key]) => !REGULAR_SETTINGS.has(key) && (!phone || onPhone(MOBILE_SETTINGS[key]))).length, 0);
 /** The sections of a Regular page that hold Advanced settings (`{ section, sectionKey }`), in order. */
 export const advancedSections = pageId => settingSearchGroups
   .filter(group => group.id === pageId && group.sectionKey && group.settings.some(([key]) => !REGULAR_SETTINGS.has(key)))
