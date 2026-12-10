@@ -242,8 +242,9 @@ export const FEATURES = Object.freeze({
     why: 'Help has only links today. A form with diagnostics attached.',
   },
   outlookHelp: {
-    status: 'todo', title: 'Outlook IMAP help',
+    status: 'on', title: 'Outlook IMAP help',
     desktop: C('OutlookImapHelp.jsx'),
+    phone: ['src/mobile/OutlookImapHelp.jsx', 'src/mobile/AddAccount.jsx'],
     label: 'help.outlookImap.title',
     why: 'Same sign-in trap on the phone; shown when an Outlook IMAP login fails.',
   },

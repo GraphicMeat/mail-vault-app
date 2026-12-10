@@ -18,6 +18,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useT } from './i18n.js';
 import { errorKey } from './errors.js';
 import ImportFromDesktop from './ImportFromDesktop.jsx';
+import OutlookImapHelp from './OutlookImapHelp.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
 const DEFAULT_PORT = { ssl: 993, starttls: 143, none: 143 };
@@ -74,6 +75,8 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
   const [smtpSecurity, setSmtpSecurity] = useState('ssl');
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState(null);
+  // The last failure was Outlook.com refusing IMAP (engine `imapDisabled`).
+  const [imapOff, setImapOff] = useState(false);
 
   const portNumber = Number(port);
   const portOk = Number.isInteger(portNumber) && portNumber > 0 && portNumber < 65536;
@@ -88,7 +91,7 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
   const signInWith = async (provider) => {
     if (step !== 'picker' || !onOAuth) return;
     const mine = ++run.current;
-    setErrorCode(null);
+    setErrorCode(null); setImapOff(false);
     setStep('waiting');
     let result;
     try {
@@ -107,19 +110,19 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
   const cancelFlow = () => {
     run.current += 1;
     onOAuthCancel?.();
-    setErrorCode(null);
+    setErrorCode(null); setImapOff(false);
     setStep('picker');
   };
 
   const choose = (provider) => {
     if (provider === 'import') {
-      setErrorCode(null);
+      setErrorCode(null); setImapOff(false);
       setStep('import');
     } else if (provider === 'imap') {
-      setErrorCode(null);
+      setErrorCode(null); setImapOff(false);
       setStep('credentials');
     } else if (provider === 'jmap') {
-      setErrorCode(null);
+      setErrorCode(null); setImapOff(false);
       setConfirmHost(null);
       setStep('jmap');
     } else if (provider === 'google' || provider === 'microsoft') {
@@ -141,7 +144,7 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
     if (!canNext) return;
     if (!hostEdited) setHost(`imap.${domainOf(email)}`);
     if (!smtpHostEdited) setSmtpHost(`smtp.${domainOf(email)}`);
-    setErrorCode(null);
+    setErrorCode(null); setImapOff(false);
     setStep('server');
   };
 
@@ -160,7 +163,7 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
     e.preventDefault();
     if (!canSubmit) return;
     setBusy(true);
-    setErrorCode(null);
+    setErrorCode(null); setImapOff(false);
     const form = { email: email.trim(), password, imapHost: host.trim(), imapPort: portNumber, security,
       smtpHost: smtpHost.trim(), smtpPort: smtpPortNumber, smtpSecurity };
     let result;
@@ -172,13 +175,14 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
     setBusy(false);
     if (result?.ok || result?.code === 'AUTH_FAILED') setPassword('');
     if (!result?.ok) setErrorCode(result?.code ?? 'INTERNAL');
+    setImapOff(!result?.ok && result?.imapDisabled === true);
   };
 
   const canJmap = !busy && looksLikeEmail(email) && password.length > 0;
 
   const sendJmap = async (url) => {
     setBusy(true);
-    setErrorCode(null);
+    setErrorCode(null); setImapOff(false);
     setConfirmHost(null);
     const typed = (url ?? jmapUrl).trim();
     const form = { kind: 'jmap', email: email.trim(), password, ...(typed ? { jmapUrl: typed } : {}) };
@@ -328,12 +332,13 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
             </div>
           )}
           {errorCode && <p className="mv-add__error" role="alert">{t(errorKey(errorCode))}</p>}
+          {errorCode && imapOff && <OutlookImapHelp />}
           {!confirmHost && (
             <Button variant="primary" size="touch" fullWidth className="mt-2" type="submit" disabled={!canJmap} aria-busy={busy}>
               {busy ? t('mobile.add.signingIn') : t('mobile.add.signIn')}
             </Button>
           )}
-          <Button variant="link" size="touch" disabled={busy} onClick={() => { setErrorCode(null); setConfirmHost(null); setStep('picker'); }}>
+          <Button variant="link" size="touch" disabled={busy} onClick={() => { setErrorCode(null); setImapOff(false); setConfirmHost(null); setStep('picker'); }}>
             {t('common.back')}
           </Button>
         </form>
@@ -464,10 +469,11 @@ export default function AddAccount({ onSubmit, onOAuth, onOAuthCancel, onCancel,
             </Field>
           </div>
           {errorCode && <p className="mv-add__error" role="alert">{t(errorKey(errorCode))}</p>}
+          {errorCode && imapOff && <OutlookImapHelp />}
           <Button variant="primary" size="touch" fullWidth className="mt-2" type="submit" disabled={!canSubmit} aria-busy={busy}>
             {busy ? t('mobile.add.signingIn') : t('mobile.add.signIn')}
           </Button>
-          <Button variant="link" size="touch" disabled={busy} onClick={() => { setErrorCode(null); setStep('credentials'); }}>
+          <Button variant="link" size="touch" disabled={busy} onClick={() => { setErrorCode(null); setImapOff(false); setStep('credentials'); }}>
             {t('common.back')}
           </Button>
         </form>

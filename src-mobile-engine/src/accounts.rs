@@ -97,8 +97,16 @@ fn scrub(msg: &str, password: &str) -> String {
     mailvault_core::secret_scrub::scrub(msg, &[password])
 }
 
+/// `imapDisabled: true` when the server took the sign-in but serves no IMAP (Outlook.com with
+/// "Let devices and apps use IMAP" off, core's `ImapDisabled`): the add screen shows desktop's
+/// Outlook IMAP help (OutlookImapHelp.jsx) under the error.
 pub(crate) fn failure(code: Code, message: impl Into<String>) -> Value {
-    json!({ "ok": false, "code": code.as_str(), "message": message.into() })
+    let message = message.into();
+    let mut v = json!({ "ok": false, "code": code.as_str(), "message": message });
+    if matches!(mailvault_core::net::classify_connection_error(&message), mailvault_core::net::ConnectionFailure::ImapDisabled) {
+        v["imapDisabled"] = json!(true);
+    }
+    v
 }
 
 /// What signing in to an account needs from its row. `auth` is `password`, `oauth2` or `bearer`;
@@ -866,6 +874,14 @@ mod tests {
         ] {
             assert_eq!(map_error(e), Code::HostUnreachable, "{e}");
         }
+    }
+
+    #[test]
+    fn a_failure_names_imap_turned_off() {
+        let off = failure(Code::HostUnreachable, "XOAUTH2 auth failed for me@outlook.com: no response: code: None, info: Some(\"User is authenticated but not connected.\")");
+        assert_eq!(off["imapDisabled"], true, "{off}");
+        let other = failure(Code::AuthFailed, "Login failed for u@example.test: NO [AUTHENTICATIONFAILED] Invalid credentials");
+        assert!(other.get("imapDisabled").is_none(), "{other}");
     }
 
     #[test]

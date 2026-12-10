@@ -1911,3 +1911,10 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-code { gap: 8px; color: var(--mail-text); }
 .mv-code > svg { flex: none; color: var(--mail-accent, currentColor); }
 .mv-code .mv-code__value { flex: 1; min-width: 0; padding: 6px 0; font-size: 1.125rem; letter-spacing: 0.08em; color: var(--mail-text); }
+/* Outlook.com with IMAP off (OutlookImapHelp.jsx): the desktop's steps under the sign-in error. */
+.mv-outlook-help { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; border: 1px solid var(--mail-border); }
+.mv-outlook-help__title { margin: 0; font-weight: 600; }
+.mv-outlook-help__steps { margin: 0; color: var(--mail-text-muted); }
+.mv-outlook-help__image { width: 100%; height: auto; border-radius: 8px; }
+.mv-outlook-help__links { display: flex; flex-wrap: wrap; gap: 8px; }
+.mv-outlook-help__link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--mail-surface-hover, transparent); color: var(--mail-accent); font: inherit; }

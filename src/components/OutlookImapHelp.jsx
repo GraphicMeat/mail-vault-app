@@ -7,8 +7,9 @@ import outlookImapSetting from '../assets/help/outlook-imap-setting.webp';
 // Outlook.com serves a mailbox over IMAP only while "Let devices and apps use
 // IMAP" is on; with it off, Microsoft accepts the sign-in and the IMAP server
 // answers "User is authenticated but not connected".
-export const OUTLOOK_IMAP_SETTINGS_URL = 'https://outlook.live.com/mail/options/mail/forwarding';
-export const OUTLOOK_IMAP_FAQ_URL = 'https://mailvaultapp.com/faq/troubleshooting.html#outlook-imap-not-connected';
+import { OUTLOOK_IMAP_SETTINGS_URL, OUTLOOK_IMAP_FAQ_URL } from '../utils/outlookImapLinks';
+
+export { OUTLOOK_IMAP_SETTINGS_URL, OUTLOOK_IMAP_FAQ_URL };
 
 function FaqLink() {
   const t = useT();

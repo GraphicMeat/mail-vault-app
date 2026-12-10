@@ -792,7 +792,8 @@ export function createMobileStore() {
           const code = errorCodeOf(reply?.code);
           // A JMAP server on another domain: the form asks before the password goes there.
           if (code === 'CONFIRM_HOST') return { ok: false, code, host: reply.host, jmapUrl: reply.jmapUrl };
-          return { ok: false, code };
+          // Outlook.com with IMAP turned off: Add account shows how to turn it on.
+          return reply?.imapDisabled ? { ok: false, code, imapDisabled: true } : { ok: false, code };
         }
         await adopt(reply.account);
         return { ok: true };
