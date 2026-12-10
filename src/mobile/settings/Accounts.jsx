@@ -339,7 +339,7 @@ function Advanced({ account, settings, write, onRemoved }) {
  * `section` / `onSectionChange`: the open section (the shell's, so a search result lands on it).
  * `account`: the account to open on, the first by default.
  * `onAddAccount`: the phone's own sign-in flow. `onExport`: desktop's "Move to another computer"
- * Export under the list, the phone's transfer page. `sections`: the account sections shown (Regular
+ * Export under the list, the phone's transfer page (none: no such footer, Regular). `sections`: the account sections shown (Regular
  * leaves Aliases out); `footer`: under the page (Regular's "more in Advanced").
  */
 export default function Accounts({ account: startAccount = null, section: sectionProp, onSectionChange, onAddAccount, onExport, sections = ACCOUNT_SECTIONS, footer = null }) {
@@ -404,7 +404,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
             name: a.displayName && a.displayName !== a.email ? a.displayName : a.email.split('@')[0],
           }))}
           selectedId={selectedId} onSelect={pick} onAdd={onAddAccount}
-          footer={<AccountTransferView accounts={accounts} onExportAccounts={onExport} />} />
+          footer={onExport ? <AccountTransferView accounts={accounts} onExportAccounts={onExport} /> : null} />
         <AccountDetailView
           identity={account ? {
             name: account.displayName || account.email, email: account.email, color: accountColor(account), initial: initialOf(account),

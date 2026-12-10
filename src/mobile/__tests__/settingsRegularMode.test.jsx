@@ -113,4 +113,32 @@ describe('the phone settings, Regular', () => {
     expect(screen.queryByText(t('settings.appearance.theme'))).toBeNull();
     expect(screen.getAllByText(t('settings.behavior.sendDelay')).length).toBeGreaterThan(0);
   });
+
+  it('calls Billing Premium over its page, as the menu does', async () => {
+    render(<Settings onClose={() => {}} />);
+    const premium = [...menu().querySelectorAll('.settings-nav-item')].find((item) => item.dataset.mvSettingsPage === 'billing');
+    await act(async () => { fireEvent.click(premium); });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(t('common.premium'));
+  });
+
+  it('leaves Move to another computer to Advanced on the Accounts page', async () => {
+    render(<Settings onClose={() => {}} page="accounts" />);
+    await act(async () => {});
+    // Devices (the phone, another computer) is an Advanced section.
+    expect(screen.queryByText(t('settings.transfer.title'))).toBeNull();
+    await act(async () => { useMobileStore.setState({ prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } }); });
+    expect(screen.getByText(t('settings.transfer.title'))).toBeTruthy();
+  });
+
+  it('goes to the first page when Advanced goes off beside an Advanced-only page on a split screen', async () => {
+    media(true);
+    engine.prefs = { ...PREF_DEFAULTS, settingsAdvanced: true };
+    useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, settingsAdvanced: true } });
+    render(<Settings onClose={() => {}} page="views" />);
+    expect(document.querySelector('.mv-settings__page-head h2').textContent).toBe(t(tabsById.views.labelKey));
+    await act(async () => { fireEvent.click(advancedSwitch()); });
+    expect(useMobileStore.getState().prefs.settingsAdvanced).toBe(false);
+    expect(document.querySelector('.mv-settings__page-head h2').textContent).toBe(t('settings.appearance.appearance'));
+    expect(screen.getAllByText(t('settings.appearance.theme')).length).toBeGreaterThan(0);
+  });
 });

@@ -207,17 +207,20 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
   };
   const results = query.trim() ? searchSettings(t, query, mobileSearchPages) : [];
 
+  // An Advanced page's tag describes its row rather than joining its name.
   const navItem = (tab) => (
     <button key={tab.id} type="button" className="settings-nav-item" data-mv-settings-page={tab.id}
+      aria-describedby={advanced && isAdvancedPage(tab.id) ? `mv-settings-adv-${tab.id}` : undefined}
       aria-current={split && nav === tab.id ? 'page' : undefined} onClick={() => { setPeek(false); go(placeOf(tab.id)); }}>
       <SettingsNavIcon id={tab.id} icon={tab.icon} size={17} />
-      <span className="text-sm font-medium">{t(tab.labelKey)}</span>
-      {advanced && isAdvancedPage(tab.id) && <AdvancedTag />}
+      <span className="settings-nav-label text-sm font-medium">{t(tab.labelKey)}</span>
+      {advanced && isAdvancedPage(tab.id) && <AdvancedTag id={`mv-settings-adv-${tab.id}`} />}
     </button>
   );
 
-  // Regular calls Mail preferences "Mail".
-  const pageTitle = place.sub ? t(SUB_PAGES[place.sub].titleKey) : nav === 'mail-preferences' && !full ? t('settings.mode.mail') : entry ? t(entry.labelKey) : '';
+  // Regular calls Mail preferences "Mail" and Billing "Premium", as its menu does.
+  const regularTitle = { 'mail-preferences': 'settings.mode.mail', billing: 'common.premium' }[nav];
+  const pageTitle = place.sub ? t(SUB_PAGES[place.sub].titleKey) : regularTitle && !full ? t(regularTitle) : entry ? t(entry.labelKey) : '';
   const title = !split && atRoot ? t('mobile.settings.title') : split && !place.sub ? t('mobile.settings.title') : pageTitle;
   const description = !split && !place.sub && !host && full && entry?.descriptionKey ? t(entry.descriptionKey) : null;
 
@@ -267,7 +270,8 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
       <>
         {reauthCode && <p className="settings-form text-sm text-mail-danger" role="alert">{t(errorKey(reauthCode))}</p>}
         <Accounts account={startAccount} section={place.section} onSectionChange={(section) => setPlace((p) => ({ ...p, section }))} onAddAccount={onAddAccount}
-          onExport={() => go({ nav: 'accounts', sub: 'transfer' })}
+          // Moving to another computer is Devices, an Advanced section: Regular leaves it out.
+          onExport={full ? () => go({ nav: 'accounts', sub: 'transfer' }) : null}
           {...(full ? {} : { sections: REGULAR_SECTIONS.accounts, footer: <MoreInAdvanced pageId="accounts" onEnable={enableAdvanced} phone /> })} />
       </>
     );
@@ -302,12 +306,13 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
               <p className="settings-nav-heading" role="status">{t('settings.navigation.results', { count: results.length })}</p>
               {results.map((page) => (
                 <button key={`${page.id}-${page.section || ''}-${page.labelKey}`} type="button" className="settings-nav-item settings-search-result"
+                  aria-describedby={!advanced && isAdvancedResult(page) ? `mv-settings-adv-${page.id}-${page.section || ''}-${page.labelKey}` : undefined}
                   onClick={() => openResult(page)}>
                   <SettingsNavIcon id={page.id} icon={page.icon} size={17} />
                   <span className="settings-search-result-copy"><span>{t(page.labelKey)}</span>
                     {page.section && <small>{t(tabsById[page.id].labelKey)}{page.sectionKey && ` · ${t(page.sectionKey)}`}</small>}
                   </span>
-                  {!advanced && isAdvancedResult(page) && <AdvancedTag />}
+                  {!advanced && isAdvancedResult(page) && <AdvancedTag id={`mv-settings-adv-${page.id}-${page.section || ''}-${page.labelKey}`} />}
                 </button>
               ))}
               {results.length === 0 && <p className="px-3 py-2 text-sm text-mail-text-muted">{t('settings.navigation.searchHint')}</p>}
