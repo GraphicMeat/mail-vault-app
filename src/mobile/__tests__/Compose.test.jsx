@@ -170,6 +170,17 @@ describe('Compose', () => {
     }]);
   });
 
+  it('a new message opens with a prefill (the bug report to the developer)', async () => {
+    renderCompose({ prefill: { to: 'dev@example.test', subject: '[Bug Report] MailVault v1', text: 'System info' } });
+    await flush();
+    expect(screen.getByText('dev@example.test')).toBeTruthy();
+    expect(field(t('compose.subject')).value).toBe('[Bug Report] MailVault v1');
+    expect(body().value).toBe('System info');
+    fireEvent.click(sendButton());
+    await flush();
+    expect(callsOf('mobile.compose.send')[0]).toMatchObject({ to: 'dev@example.test', subject: '[Bug Report] MailVault v1', text: 'System info' });
+  });
+
   it('commits recipients as chips and blocks send on an invalid address', async () => {
     renderCompose();
     await flush();

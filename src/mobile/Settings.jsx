@@ -109,7 +109,7 @@ export function placeOf(page) {
  * account Accounts opens on (the issues sheet's Update password). `newView`: Views
  * opens on a new view (once).
  */
-export default function Settings({ onClose, onReplayTour, onAddAccount, version = APP_VERSION, page: startPage = 'root', section: startSection = null, account: startAccount = null, newView = false }) {
+export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEmail, version = APP_VERSION, page: startPage = 'root', section: startSection = null, account: startAccount = null, newView = false }) {
   const t = useT();
   const [place, setPlace] = useState(() => (startSection === 'language' && startPage === 'appearance' ? { nav: 'language' }
     : { ...placeOf(startPage), ...(startSection ? { section: startSection } : {}) }));
@@ -233,7 +233,7 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, version 
   } else if (nav === 'billing') {
     body = <Billing />;
   } else if (nav === 'help') {
-    body = <Help onReplayTour={onReplayTour} version={version} />;
+    body = <Help onReplayTour={onReplayTour} onBugEmail={onBugEmail} version={version} />;
   }
 
   return (

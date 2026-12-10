@@ -146,14 +146,15 @@ function fetchPart(accountId, folder, uid, section, cancels) {
   );
 }
 
-export default function Compose({ accountId, fromEmail, mode = 'new', original = null, draftId: openDraft = null, starter = '', onClose }) {
+export default function Compose({ accountId, fromEmail, mode = 'new', original = null, draftId: openDraft = null, starter = '', prefill = null, onClose }) {
   const t = useT();
-  const [to, setTo] = useState({ entries: [], text: '' });
+  // `prefill` ({ to, subject, text }): a new message someone else wrote the start of (Help's bug report).
+  const [to, setTo] = useState(() => ({ entries: splitList(prefill?.to), text: '' }));
   const [cc, setCc] = useState({ entries: [], text: '' });
   const [bcc, setBcc] = useState({ entries: [], text: '' });
   const [showCc, setShowCc] = useState(false);
-  const [subject, setSubject] = useState('');
-  const [text, setText] = useState('');
+  const [subject, setSubject] = useState(prefill?.subject || '');
+  const [text, setText] = useState(prefill?.text || '');
   const [attachments, setAttachments] = useState([]); // [{ handle, name, size, mime, forwarded? }]
   const [fetching, setFetching] = useState([]); // forwarded parts: [{ section, filename, size, failed? }]
   const [notes, setNotes] = useState([]); // translated one-liners: a left-out forward, an unreadable pick

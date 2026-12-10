@@ -569,15 +569,16 @@ describe('Settings pages, as desktop lays them out', () => {
   it('Help has desktop\'s links: report a bug, Discord, website, blog, privacy policy, more apps and FAQ, each https', () => {
     render(<Settings onClose={() => {}} page="help" />);
     const urls = [...document.querySelectorAll('[data-mv-help] [data-url]')].map((b) => b.getAttribute('data-url'));
-    expect(urls).toHaveLength(8);
+    // Report a bug opens desktop's ladder as a sheet (bugReport.test.jsx), not a link.
+    expect(document.querySelector('[data-mv-help] [data-mv-bug-open]')).not.toBeNull();
+    expect(urls).toHaveLength(7);
     for (const url of urls) expect(url).toMatch(/^https:\/\//);
     expect(urls[0]).toContain('discord');
-    expect(urls[1]).toBe('https://github.com/GraphicMeat/mail-vault-app/issues');
-    expect(urls[2]).toContain('mailvaultapp.com/?');
-    expect(urls[3]).toContain('mailvaultapp.com/blog.html');
-    expect(urls[4]).toBe('https://mailvaultapp.com/privacy.html');
-    expect(urls[5]).toBe('https://graphicmeat.com');
-    expect(urls[6]).toContain('mailvaultapp.com/faq.html');
-    expect(urls[7]).toBe('https://github.com/GraphicMeat/mail-vault-app');
+    expect(urls[1]).toContain('mailvaultapp.com/?');
+    expect(urls[2]).toContain('mailvaultapp.com/blog.html');
+    expect(urls[3]).toBe('https://mailvaultapp.com/privacy.html');
+    expect(urls[4]).toBe('https://graphicmeat.com');
+    expect(urls[5]).toContain('mailvaultapp.com/faq.html');
+    expect(urls[6]).toBe('https://github.com/GraphicMeat/mail-vault-app');
   });
 });

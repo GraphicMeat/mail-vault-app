@@ -1918,3 +1918,13 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-outlook-help__image { width: 100%; height: auto; border-radius: 8px; }
 .mv-outlook-help__links { display: flex; flex-wrap: wrap; gap: 8px; }
 .mv-outlook-help__link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--mail-surface-hover, transparent); color: var(--mail-accent); font: inherit; }
+/* Report a bug or suggest a feature (BugReport.jsx): desktop's ladder as a sheet. */
+.mv-bug { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
+.mv-bug__lead, .mv-bug__note { margin: 0; color: var(--mail-text-muted); }
+.mv-bug__note { font-size: 0.75rem; }
+.mv-bug__options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mv-bug__option { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--mail-border); }
+.mv-bug__option > svg { flex: none; color: var(--mail-text-muted); }
+.mv-bug__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mv-bug__text span { font-size: 0.75rem; color: var(--mail-text-muted); }
+.mv-bug__social { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

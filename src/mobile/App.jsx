@@ -742,6 +742,11 @@ function App() {
     const { activeAccountId: accountId } = useMobileStore.getState();
     if (accountId) setCompose({ key: Date.now(), accountId, mode: 'new' });
   }, []);
+  // Help's bug report: a new message to the developer with the system info (BugReport.jsx).
+  const onBugEmail = useCallback((prefill) => {
+    const { activeAccountId: accountId } = useMobileStore.getState();
+    if (accountId) setCompose({ key: Date.now(), accountId, mode: 'new', prefill });
+  }, []);
   // `starter`: a quick reply or an AI summary the body opens with (Viewer.jsx).
   const onViewerCompose = useCallback((mode, starter) => {
     if (!open) return;
@@ -1176,7 +1181,7 @@ function App() {
       {draftsOpen && <DraftsList onOpen={onOpenDraft} onClose={closeDrafts} />}
       {followUpsOpen && <FollowUpList onOpen={onOpenFollowUp} onClose={closeFollowUps} />}
       {openView && <ViewResults view={openView} onOpen={onOpenResult} onSwipe={onSwipe} onClose={closeView} wheel={listWheel} />}
-      {settingsOpen && <Settings onClose={closeSettings} onReplayTour={onReplayTour} onAddAccount={onSettingsAddAccount} page={(DEMO_SETTINGS && QUERY.get('page')) || settingsAt.page} section={DEMO_SETTINGS ? QUERY.get('section') : (settingsAt.section || null)} account={settingsAt.account || null} newView={settingsAt.newView} />}
+      {settingsOpen && <Settings onClose={closeSettings} onReplayTour={onReplayTour} onAddAccount={onSettingsAddAccount} onBugEmail={onBugEmail} page={(DEMO_SETTINGS && QUERY.get('page')) || settingsAt.page} section={DEMO_SETTINGS ? QUERY.get('section') : (settingsAt.section || null)} account={settingsAt.account || null} newView={settingsAt.newView} />}
       {paywall && <Premium feature={paywall.feature} onClose={closePaywall} />}
       {compose && (
         <Compose
@@ -1187,6 +1192,7 @@ function App() {
           original={compose.original || null}
           draftId={compose.draftId || null}
           starter={compose.starter || ''}
+          prefill={compose.prefill || null}
           onClose={closeCompose}
         />
       )}

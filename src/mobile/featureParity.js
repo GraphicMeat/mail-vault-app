@@ -236,8 +236,9 @@ export const FEATURES = Object.freeze({
     why: 'A picker sheet in compose over the people the engine ranks.',
   },
   bugReport: {
-    status: 'todo', title: 'Report a bug or suggest a feature',
+    status: 'on', title: 'Report a bug or suggest a feature',
     desktop: C('BugReportDialog.jsx'),
+    phone: ['src/mobile/BugReport.jsx', 'src/mobile/settings/Help.jsx'],
     label: 'bugReport.description',
     why: 'Help has only links today. A form with diagnostics attached.',
   },

@@ -1,8 +1,9 @@
-// Settings > Help & Support on the phone: desktop's Help view. Report a Bug (on GitHub, or Discord),
+// Settings > Help & Support on the phone: desktop's Help view. Report a Bug (desktop's ladder as a
+// sheet, BugReport.jsx, or Discord),
 // desktop's links (website, blog, privacy policy, more apps) and the FAQ, each opened the way every
 // link leaves the app (the system browser); then the phone's own rows: Replay tour (`onReplayTour`)
 // and the source on GitHub with this build's version.
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { HelpCircle, RotateCcw } from 'lucide-react';
 import { HelpView, OpenLinkButton } from '../../components/settings/views/HelpView';
 import { Button } from '../../components/ui/Button';
@@ -12,12 +13,24 @@ import { faqUrl } from '../../services/faqUrl.js';
 import { appLink } from '../../services/appLink.js';
 import { DISCORD_INVITE } from '../../utils/communityLinks.js';
 import { MobileViewEnv, openExternal } from './MobileViewEnv.jsx';
+import BugReport from '../BugReport.jsx';
+import { useBackLayer } from '../backStack.js';
+import { useMobileStore } from '../store.js';
 
 export const SOURCE_URL = 'https://github.com/GraphicMeat/mail-vault-app';
 const SITE = 'https://mailvaultapp.com/';
 
-export default function Help({ onReplayTour, version }) {
+export default function Help({ onReplayTour, onBugEmail, version }) {
   const t = useT();
+  // Report a bug opens desktop's ladder as a sheet (BugReport.jsx); its email row starts a new
+  // message through `onBugEmail(prefill)`.
+  const [reporting, setReporting] = useState(false);
+  const closeReport = useCallback(() => setReporting(false), []);
+  useBackLayer(reporting, closeReport);
+  const accounts = useMobileStore((s) => s.accounts);
+  const activeAccountId = useMobileStore((s) => s.activeAccountId);
+  const active = accounts.find((a) => a.id === activeAccountId);
+  const provider = active?.oauth === true && active.provider ? active.provider : 'password';
   const links = [
     ['settings-link-website', 'settings.help.mailvaultWebsite', 'settings.help.docsFaqLatestRelease', appLink(SITE, 'mobile_help')],
     ['settings-link-blog', 'settings.help.blog', 'settings.help.blogSubtitle', appLink(`${SITE}blog.html`, 'mobile_help')],
@@ -35,7 +48,7 @@ export default function Help({ onReplayTour, version }) {
             <DiscordLogo size={16} />
             {t('bugReport.joinDiscord')}
           </Button>
-          <Button variant="primary" onClick={() => openExternal(`${SOURCE_URL}/issues`)} data-url={`${SOURCE_URL}/issues`}>
+          <Button variant="primary" onClick={() => setReporting(true)} data-mv-bug-open>
             {t('settings.help.reportBug2')}
           </Button>
         </div>
@@ -68,6 +81,10 @@ export default function Help({ onReplayTour, version }) {
       <div data-mv-help>
         <HelpView rows={rows} />
       </div>
+      {reporting && (
+        <BugReport version={version} accountCount={accounts.length} provider={provider} onClose={closeReport}
+          onEmail={(prefill) => { setReporting(false); onBugEmail?.(prefill); }} />
+      )}
     </MobileViewEnv>
   );
 }
