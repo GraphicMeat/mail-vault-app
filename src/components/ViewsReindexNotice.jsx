@@ -32,13 +32,22 @@ export function ViewsReindexNotice() {
   useEffect(() => {
     let alive = true;
     let stop;
+    let ready = false;
     onProgress((status) => {
+      // The index can answer now (opened after a relaunch, or a rebuild's first
+      // pass landed): counts and the mail views hold were asked before it
+      // could, and got its last answers or none. Asked again once per opening,
+      // so the folder on screen drops view mail without a click elsewhere.
+      const wasReady = ready;
+      ready = !!status?.firstPassDone && status?.available !== false && status?.state !== 'off';
+      if (ready && !wasReady) scheduleViewCountsRefresh();
       if (!status?.firstPassDone) return;
       shownThisRun.current = false;
       const views = useViewStore.getState();
       // Not only a rebuild: a view opened before the index after a relaunch
-      // came back "unavailable" and waits on the same moment. `off` never ends.
-      const waiting = views.unavailableReason && views.unavailableReason !== 'off';
+      // came back "unavailable", or showed its last rows (`stale`), and waits
+      // on the same moment. `off` never ends.
+      const waiting = (views.unavailableReason && views.unavailableReason !== 'off') || views.stale;
       if (views.activeViewId && waiting && !views.loading) void views.openView(views.activeViewId);
     }).then((un) => { if (alive) stop = un; else un?.(); });
     return () => { alive = false; stop?.(); };

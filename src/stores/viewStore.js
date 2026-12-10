@@ -155,6 +155,10 @@ export const useViewStore = create((set, get) => ({
   /// Why the last evaluation could not answer ("building", "unavailable",
   /// "off"), or null. An empty list is a different statement.
   unavailableReason: null,
+  /// The rows on screen are the daemon's last answer for this view, from
+  /// before the index opened (a relaunch). Run again once it can answer
+  /// (ViewsReindexNotice); never from a count, which may be as old.
+  stale: false,
   loading: false,
   /// The folders the open view finds mail in (`views.folders`), for the
   /// sidebar under its row: `[{ key, role?, name, count, targets }]`. Always
@@ -315,7 +319,7 @@ export const useViewStore = create((set, get) => ({
       reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...(targets ? { folder: targets } : {}) });
     } catch (error) {
       if (mine !== runGeneration) return false;
-      set({ loading: false, unavailableReason: 'error' });
+      set({ loading: false, unavailableReason: 'error', stale: false });
       useSearchStore.getState().showRows([]);
       console.warn('[views] could not run the view:', error?.message || error);
       return false;
@@ -327,7 +331,7 @@ export const useViewStore = create((set, get) => ({
       // says why (`unavailableReason`). No rows either way: left alone, the
       // list kept showing the folder behind the view under the view's name,
       // and select-all acted on mail the view never found.
-      set({ loading: false, unavailableReason: reply?.reason || 'unavailable' });
+      set({ loading: false, unavailableReason: reply?.reason || 'unavailable', stale: false });
       useSearchStore.getState().showRows([]);
       return false;
     }
@@ -350,6 +354,7 @@ export const useViewStore = create((set, get) => ({
     }
     set(state => ({
       loading: false,
+      stale: !!reply.stale,
       // The badge counts the whole view, never one folder of it.
       ...(typeof reply.total === 'number' && !targets ? { counts: { ...state.counts, [id]: reply.total } } : {}),
     }));
@@ -406,7 +411,7 @@ export const useViewStore = create((set, get) => ({
   closeView: () => {
     runGeneration += 1;
     foldersGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null, loading: false, viewFolders: [], activeFolderKey: null });
+    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null });
     useSearchStore.getState().clearSearch();
   },
 
@@ -711,8 +716,8 @@ const nothingPicked = () => hideViewMailViews()?.length === 0
 /// membership is forgotten so nothing stays hidden. The daemon runs every
 /// view over every account on the index lock for this, so one ask at a time
 /// and an ask made during one gets the single ask that starts after it, as
-/// `refreshCounts` does. A failure leaves the membership unknown, which
-/// shows everything.
+/// `refreshCounts` does. A failure keeps the last answer; an index that cannot
+/// answer and has no last answer leaves it unknown, which shows everything.
 export function refreshHiddenMembers() {
   if (!hideViewMailOn() || nothingPicked()) {
     // A queued ask finds the setting off and asks nothing.
@@ -742,7 +747,9 @@ export function refreshHiddenMembers() {
       if (!hideViewMailOn() || nothingPicked()) useViewHideStore.getState().clear();
       else useViewHideStore.getState().setMembers(reply);
     } catch {
-      useViewHideStore.getState().clear();
+      // A daemon restarting is no news about the mail: what the views held a
+      // moment ago stays hidden rather than flooding the folders.
+      if (!hideViewMailOn() || nothingPicked()) useViewHideStore.getState().clear();
     } finally {
       hiddenInFlight = null;
     }

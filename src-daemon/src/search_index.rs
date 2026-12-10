@@ -475,6 +475,11 @@ pub fn status_json(st: &SearchIndexState) -> Value {
     })
 }
 
+/// Turned off in settings: no answer will come until it is turned on again.
+pub(crate) fn is_off(st: &SearchIndexState) -> bool {
+    *g(&st.enabled) == Some(false)
+}
+
 pub(crate) fn emit(st: &SearchIndexState) {
     st.bus.emit("search-index-progress", status_json(st));
 }

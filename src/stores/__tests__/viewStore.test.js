@@ -781,7 +781,9 @@ describe('mail the views hold, hidden from the mailbox lists', () => {
     expect(useViewHideStore.getState().keys).toBeNull();
   });
 
-  it('a daemon that throws leaves the membership unknown', async () => {
+  // A daemon restarting mid-session is not news about the mail: what the
+  // views held a moment ago stays hidden instead of flooding the inbox.
+  it('a daemon that throws keeps the last known membership', async () => {
     harness.daemonCall.mockImplementation(method => (method === 'views.hidden_members'
       ? Promise.reject(new Error('gone'))
       : Promise.resolve({})));
@@ -791,8 +793,9 @@ describe('mail the views hold, hidden from the mailbox lists', () => {
     fill();
     await refreshHiddenMembers();
     expect(hiddenCalls().length).toBeGreaterThan(0);
-    expect(useViewHideStore.getState().keys).toBeNull();
+    expect([...useViewHideStore.getState().keys]).toEqual(['acct-1|INBOX|4', 'acct-1|INBOX|9']);
   });
+
 
   it('turning the setting on asks, turning it off forgets', async () => {
     harness.daemonCall.mockImplementation(method => Promise.resolve(method === 'views.hidden_members' ? HELD : {}));
@@ -1350,3 +1353,28 @@ describe('the folders under an open view', () => {
   });
 });
 
+
+describe('a view answered from its last rows while the index opens', () => {
+  it('shows the last rows and marks them stale until a run answers fresh', async () => {
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.evaluate') return { available: true, stale: true, rows: [row(1)], total: 1 };
+      return {};
+    });
+    expect(await useViewStore.getState().openView(MINE)).toBe(true);
+    expect(useSearchStore.getState().searchResults.map(r => r.uid)).toEqual([1]);
+    expect(useViewStore.getState().stale).toBe(true);
+    expect(useViewStore.getState().unavailableReason).toBeNull();
+
+    harness.daemonCall.mockImplementation(async (method) => {
+      if (method === 'views.evaluate') return { available: true, rows: [row(1), row(2)], total: 2 };
+      return {};
+    });
+    // Counts answered from the same old answers must not rerun it: that
+    // would ask again in a loop while the index stays closed. The index
+    // opening reruns it (ViewsReindexNotice).
+    expect(useViewStore.getState().rerunUnanswered()).toBe(false);
+    expect(await useViewStore.getState().openView('v1')).toBe(true);
+    expect(useViewStore.getState().stale).toBe(false);
+    expect(useSearchStore.getState().searchResults.map(r => r.uid)).toEqual([1, 2]);
+  });
+});

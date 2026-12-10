@@ -115,6 +115,100 @@ fn export_attachments(state: &Arc<DaemonState>, params: &Value, job: &mut Export
 }
 
 fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, String> {
+    let reply = answer(state, method, params)?;
+    // A saved view on screen, not select-all (an action on what it selects)
+    // nor the editor's preview (a new question per keystroke).
+    let saved_view = params.get("viewId").is_some() && params.get("members").and_then(Value::as_bool) != Some(true);
+    Ok(match method {
+        "views.evaluate" if saved_view => remembered(state, method, params, reply),
+        "views.folders" | "views.counts" | "views.hidden_members" => remembered(state, method, params, reply),
+        _ => reply,
+    })
+}
+
+/// Keeps an answer the index gave, or stands in the last one for an index
+/// that cannot answer yet (closed after a relaunch, or building): the views
+/// show what they held and their mail stays out of the folders, until the
+/// index opens and the app asks again. Marked `stale` where the reply has
+/// room for it. Never for an index turned off: nothing would replace it.
+fn remembered(state: &DaemonState, method: &str, params: &Value, reply: Value) -> Value {
+    let app_dir = state.app_dir.as_path();
+    // `views.counts` has no `available`: `{}` is its "cannot answer".
+    let answered = match reply.get("available") {
+        Some(available) => available.as_bool() == Some(true),
+        None => reply.as_object().is_some_and(|counts| !counts.is_empty()),
+    };
+    if answered {
+        last_answer::keep(app_dir, method, params, &reply);
+        return reply;
+    }
+    if crate::search_index::is_off(&state.search_index) {
+        return reply;
+    }
+    match last_answer::recall(app_dir, method, params) {
+        Some(mut old) => {
+            if old.get("available").is_some() {
+                old["stale"] = Value::Bool(true);
+            }
+            old
+        }
+        None => reply,
+    }
+}
+
+/// The last answer of each view call, one file per question
+/// (`view-answers/<sha256>.json` in the app dir). The question is the call
+/// without its account details, which change with every folder listing, but
+/// with the account ids: a different set of accounts is a different question.
+mod last_answer {
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    use std::path::{Path, PathBuf};
+
+    fn path(app_dir: &Path, method: &str, params: &Value) -> PathBuf {
+        let mut ids: Vec<String> = params
+            .get("accounts")
+            .and_then(Value::as_array)
+            .map(|accounts| {
+                accounts.iter().filter_map(|a| a.get("accountId").and_then(Value::as_str).map(str::to_owned)).collect()
+            })
+            .unwrap_or_default();
+        ids.sort();
+        let mut question = params.clone();
+        if let Some(map) = question.as_object_mut() {
+            map.remove("accounts");
+        }
+        let key = serde_json::json!([method, question, ids]).to_string();
+        app_dir.join("view-answers").join(format!("{:x}.json", Sha256::digest(key.as_bytes())))
+    }
+
+    /// Written only when it changed, and through a rename so a reader never
+    /// sees half of it. A failure costs the next relaunch its head start.
+    pub(super) fn keep(app_dir: &Path, method: &str, params: &Value, reply: &Value) {
+        let file = path(app_dir, method, params);
+        let Ok(bytes) = serde_json::to_vec(reply) else { return };
+        if std::fs::read(&file).is_ok_and(|old| old == bytes) {
+            return;
+        }
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(file.parent().unwrap_or(app_dir))?;
+            let tmp = file.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+            std::fs::write(&tmp, &bytes)?;
+            std::fs::rename(&tmp, &file).inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })
+        };
+        if let Err(error) = write() {
+            tracing::warn!("views: could not keep the last answer of {method}: {error}");
+        }
+    }
+
+    pub(super) fn recall(app_dir: &Path, method: &str, params: &Value) -> Option<Value> {
+        serde_json::from_slice(&std::fs::read(path(app_dir, method, params)).ok()?).ok()
+    }
+}
+
+fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, String> {
     let app_dir = state.app_dir.as_path();
     match method {
         "views.list" => app_db::with(app_dir, |conn| {
@@ -2814,5 +2908,103 @@ mod tests {
             "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts, "folder": folder
         })).await;
         assert_eq!(kept_out["total"], 0, "{kept_out}");
+    }
+
+    /// The app relaunched and asks before the index opens: the views show
+    /// what they held last time, said to be stale, rather than nothing.
+    fn close_index(s: &Arc<DaemonState>) {
+        *lock(&s.search_index.db) = None;
+    }
+
+    async fn saved(s: &Arc<DaemonState>, view_id: &str) -> Value {
+        call(s, "views.evaluate", json!({ "viewId": view_id, "accounts": accounts() })).await
+    }
+
+    #[tokio::test]
+    async fn a_closed_index_answers_a_view_with_its_last_rows_marked_stale() {
+        let s = st();
+        index(&s);
+        call(&s, "views.list", json!({})).await;
+        let fresh = saved(&s, "builtin-starred").await;
+        assert_eq!(fresh["available"], true, "{fresh}");
+        assert!(fresh.get("stale").is_none(), "{fresh}");
+        // The editor's preview is a new question per keystroke: never kept.
+        evaluate(&s, json!({ "unread": true })).await;
+        close_index(&s);
+        let out = saved(&s, "builtin-starred").await;
+        assert_eq!(out["available"], true, "{out}");
+        assert_eq!(out["stale"], true, "{out}");
+        assert_eq!(out["rows"], fresh["rows"]);
+        assert_eq!(out["total"], fresh["total"]);
+        // Another view never answered: nothing to fall back on.
+        let other = saved(&s, "builtin-attachments").await;
+        assert_eq!(other["available"], false, "{other}");
+        let preview = evaluate(&s, json!({ "unread": true })).await;
+        assert_eq!(preview["available"], false, "{preview}");
+    }
+
+    /// Turned off, the index answers nothing, and nothing old stands in.
+    #[tokio::test]
+    async fn an_index_turned_off_never_answers_with_old_rows() {
+        let s = st();
+        index(&s);
+        call(&s, "views.list", json!({})).await;
+        saved(&s, "builtin-starred").await;
+        call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        close_index(&s);
+        *s.search_index.enabled.lock().unwrap() = Some(false);
+        let out = saved(&s, "builtin-starred").await;
+        assert_eq!(out["available"], false, "{out}");
+        assert_eq!(out["reason"], "off");
+        let hidden = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(hidden["available"], false, "{hidden}");
+    }
+
+    #[tokio::test]
+    async fn a_closed_index_keeps_the_last_hidden_members_counts_and_folders() {
+        let s = st();
+        index(&s);
+        crate::custody::with_conn(&s, |conn| {
+            let h = |uid: u32, flags: Value| json!({ "uid": uid, "flags": flags, "date": "Mon, 07 Sep 2026 10:00:00 +0000" });
+            mailvault_core::custody::cache::save_headers(
+                conn, "a", "INBOX",
+                &json!({ "emails": [h(1, json!(["\\Seen", "\\Flagged"])), h(2, json!(["\\Seen"])), h(3, json!([]))] }).to_string(),
+            )
+        })
+        .unwrap();
+        call(&s, "views.list", json!({})).await;
+        let hidden = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(hidden["available"], true, "{hidden}");
+        let counts = call(&s, "views.counts", json!({ "accounts": accounts(), "unread": true })).await;
+        assert!(counts.as_object().is_some_and(|c| !c.is_empty()), "{counts}");
+        let folders = call(&s, "views.folders", json!({ "viewId": "builtin-starred", "accounts": accounts() })).await;
+        assert_eq!(folders["available"], true, "{folders}");
+
+        close_index(&s);
+        let stale_hidden = call(&s, "views.hidden_members", json!({ "accounts": accounts() })).await;
+        assert_eq!(stale_hidden["stale"], true, "{stale_hidden}");
+        assert_eq!(stale_hidden["members"], hidden["members"]);
+        // Another pick is another answer, never one made for a different pick.
+        let other = call(&s, "views.hidden_members", json!({ "accounts": accounts(), "viewIds": ["builtin-starred"] })).await;
+        assert_eq!(other["available"], false, "{other}");
+        let stale_counts = call(&s, "views.counts", json!({ "accounts": accounts(), "unread": true })).await;
+        assert_eq!(stale_counts, counts);
+        let stale_folders = call(&s, "views.folders", json!({ "viewId": "builtin-starred", "accounts": accounts() })).await;
+        assert_eq!(stale_folders["stale"], true, "{stale_folders}");
+        assert_eq!(stale_folders["folders"], folders["folders"]);
+    }
+
+    /// Select-all acts on what it selects: it never runs on an old answer.
+    #[tokio::test]
+    async fn select_all_never_answers_from_an_old_answer() {
+        let s = st();
+        index(&s);
+        call(&s, "views.list", json!({})).await;
+        let params = json!({ "viewId": "builtin-starred", "accounts": accounts(), "members": true });
+        let fresh = call(&s, "views.evaluate", params.clone()).await;
+        assert_eq!(fresh["available"], true, "{fresh}");
+        close_index(&s);
+        let out = call(&s, "views.evaluate", params).await;
+        assert_eq!(out["available"], false, "{out}");
     }
 }

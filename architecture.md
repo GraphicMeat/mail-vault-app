@@ -725,9 +725,23 @@ local-only folders, and narrows them to the uids the header cache lists, read
 in units of 900 with the custody lock released between units, counting unread
 from the cached server flags. It is background work, not in
 `is_foreground_method`. An index or header cache that cannot answer is
-`available: false`; the app reads that, a failed call, or the setting off as
-unknown, and unknown shows everything. An empty `members` is a real "nothing
-to hide".
+`available: false`; the app reads that or the setting off as unknown, and
+unknown shows everything (a failed call keeps the last answer). An empty
+`members` is a real "nothing to hide".
+
+**Last answers across a relaunch.** `views.evaluate` (a saved view by
+`viewId`; never select-all `members` or the editor's preview by `def`),
+`views.folders`, `views.counts` and `views.hidden_members` keep their last
+real answer in `view-answers/<sha256>.json` in the app dir (`last_answer` in
+`handlers/views.rs`; the question is the call without the account details, plus
+the sorted account ids; written only when it changed, through a rename). While
+the index is closed (a relaunch, before the app's configure opens it) or
+building, the call answers with that file, `stale: true` where the reply has an
+`available` field; never while the index is off. So a relaunch opens a view on
+its last rows and keeps its mail out of the folders at once. The app reruns a
+`stale` view, and recounts the badges and the hidden mail, when
+`search-index-progress` first says the index can answer (`ViewsReindexNotice`);
+a count, itself possibly stale, never reruns a stale view.
 
 The app keeps the answer in `viewHideStore` as `account|mailbox|uid` keys plus
 per-mailbox hidden and unread counts, and filters only through `rowVisibility`

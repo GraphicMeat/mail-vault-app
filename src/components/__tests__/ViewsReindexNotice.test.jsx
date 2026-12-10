@@ -139,6 +139,26 @@ describe('the views notice while the index is rebuilt', () => {
     expect(useViewStoreMock.getState().openView).not.toHaveBeenCalled();
   });
 
+  // Relaunched, the counts and the mail the views hold were asked before the
+  // index opened and got its last answers (or none): once it can answer they
+  // are asked again, without a click on another folder.
+  it('asks again what the views hold once the index can answer, once per opening', async () => {
+    await mount();
+    act(() => progress({ available: false, state: 'idle', firstPassDone: false }));
+    expect(scheduleViewCountsRefresh).not.toHaveBeenCalled();
+    act(() => progress({ available: true, state: 'idle', firstPassDone: true }));
+    expect(scheduleViewCountsRefresh).toHaveBeenCalledTimes(1);
+    act(() => progress({ available: true, state: 'indexing', firstPassDone: true }));
+    expect(scheduleViewCountsRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a view shown from its last rows again once the index can answer', async () => {
+    await mount();
+    act(() => { useViewStoreMock.setState({ activeViewId: 'v1', unavailableReason: null, stale: true }); });
+    act(() => progress({ available: true, state: 'idle', firstPassDone: true }));
+    expect(useViewStoreMock.getState().openView).toHaveBeenCalledWith('v1');
+  });
+
   it('leaves a view that already answered alone when a pass ends', async () => {
     await mount();
     openAs('v1', null);
