@@ -142,6 +142,35 @@ describe('Regular settings', () => {
     expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
   });
 
+  it('peeks at the section a Billing feature lives in when the Regular page leaves it out', () => {
+    render(<SettingsPage initialTab="billing" onClose={() => {}} />);
+    fireEvent.click(within(screen.getByTestId('premium-feature-attachment-reminder')).getByRole('button', { name: t('common.open') }));
+    expect(pageShown()).toBe('mail-preferences');
+    expect(banner()).toBeTruthy();
+    expect(screen.getByText(t('settings.behavior.attachmentReminder'))).toBeTruthy();
+    cleanup();
+    render(<SettingsPage initialTab="billing" onClose={() => {}} />);
+    fireEvent.click(within(screen.getByTestId('premium-feature-backup-schedule')).getByRole('button', { name: t('common.open') }));
+    expect(pageShown()).toBe('backup');
+    expect(banner()).toBeTruthy();
+    expect(screen.getByRole('tab', { name: t('settings.backup.backupSchedule') }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('focuses the switch the window shows when search finds it (the narrow header\'s, sidebar hidden)', () => {
+    render(<SettingsPage onClose={() => {}} />);
+    const header = document.querySelector('.settings-mobile-navigation');
+    const shown = within(header).getByRole('switch', { name: t('settings.mode.showAdvanced') });
+    // jsdom lays nothing out: the narrow window hides the sidebar, so only the header's switch has a box.
+    const sidebarRow = nav().getByRole('switch', { name: t('settings.mode.showAdvanced') }).closest('.settings-mode-toggle');
+    const headerRow = shown.closest('.settings-mode-toggle');
+    Object.defineProperty(sidebarRow, 'offsetParent', { configurable: true, get: () => null });
+    Object.defineProperty(headerRow, 'offsetParent', { configurable: true, get: () => document.body });
+    search('advanced');
+    fireEvent.click(nav().getAllByRole('button').find(button => button.classList.contains('settings-search-result')
+      && button.textContent.includes(t('settings.mode.showAdvanced'))));
+    expect(document.activeElement).toBe(shown);
+  });
+
   it('lists a peeked page in the narrow window\'s page picker, so Appearance can be picked again', () => {
     render(<SettingsPage initialTab="views" onClose={() => {}} />);
     const current = [...narrowPicker().options].find(option => option.value === 'views');

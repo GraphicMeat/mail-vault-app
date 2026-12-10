@@ -156,7 +156,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const [toggleFound, setToggleFound] = useState(0);
   useEffect(() => {
     if (!toggleFound) return undefined;
-    const row = navRef.current?.querySelector('.settings-mode-toggle');
+    // The switch the window shows: the sidebar's, or the narrow header's while the sidebar is hidden.
+    const rows = [...(navRef.current?.closest('.settings-window') ?? document).querySelectorAll('.settings-mode-toggle')];
+    const row = rows.find(item => item.offsetParent !== null) ?? rows[0];
     row?.querySelector('[role="switch"]')?.focus({ preventScroll: true });
     row?.classList.add('settings-search-target');
     const timer = setTimeout(() => row?.classList.remove('settings-search-target'), 1600);
@@ -341,7 +343,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       )}
 
       {activeTab === 'billing' && (
-        <BillingSettings onNavigate={handleTabChange} onReportBug={onReportBug} />
+        <BillingSettings onNavigate={(id, section) => (section ? openPage({ id, section }, !settingsAdvanced && needsAdvanced(id, section)) : handleTabChange(id))} onReportBug={onReportBug} />
       )}
 
       {activeTab === 'security' && (

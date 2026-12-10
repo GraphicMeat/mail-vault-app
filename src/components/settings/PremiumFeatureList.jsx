@@ -42,7 +42,7 @@ export function PremiumFeatureList({ isPremium, onNavigate }) {
               {f.tab && (
                 <button
                   type="button"
-                  onClick={() => onNavigate?.(f.tab)}
+                  onClick={() => onNavigate?.(f.tab, f.section)}
                   className="flex items-center gap-0.5 text-xs text-mail-accent-text hover:underline flex-shrink-0 mt-0.5"
                 >
                   {t('common.open')}

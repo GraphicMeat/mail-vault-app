@@ -14,14 +14,15 @@ import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
  * `null` means the feature has no settings surface: export-as-image lives in
  * the email viewer, Scheduled Send in Compose, and the device allowance is a
  * property of the plan itself.
- * `shot` is the basename under `src/assets/premium/<locale>/`.
+ * `shot` is the basename under `src/assets/premium/<locale>/`. `section`: the tab of `tab` the
+ * feature lives on, so Open lands there (and peeks in Regular when that page leaves it out).
  */
 export const PREMIUM_FEATURES = Object.freeze([
-  { id: 'backup-schedule',  icon: CalendarClock,  titleKey: 'premium.backupSchedule.title',  blurbKey: 'premium.backupSchedule.blurb',  shot: 'premium-backup-schedule',  tab: 'backup' },
-  { id: 'backup-health',    icon: ShieldCheck,    titleKey: 'premium.backupHealth.title',    blurbKey: 'premium.backupHealth.blurb',    shot: 'premium-backup-health',    tab: 'backup' },
+  { id: 'backup-schedule',  icon: CalendarClock,  titleKey: 'premium.backupSchedule.title',  blurbKey: 'premium.backupSchedule.blurb',  shot: 'premium-backup-schedule',  tab: 'backup', section: 'schedule' },
+  { id: 'backup-health',    icon: ShieldCheck,    titleKey: 'premium.backupHealth.title',    blurbKey: 'premium.backupHealth.blurb',    shot: 'premium-backup-health',    tab: 'backup', section: 'config' },
   // The App Store build sells the drive copy as its own one-time purchase.
   ...(IS_APPSTORE_BUILD ? [] : [
-    { id: 'external-backup', icon: DatabaseBackup, titleKey: 'premium.externalBackup.title', blurbKey: 'premium.externalBackup.blurb', shot: null,                    tab: 'backup' },
+    { id: 'external-backup', icon: DatabaseBackup, titleKey: 'premium.externalBackup.title', blurbKey: 'premium.externalBackup.blurb', shot: null,                    tab: 'backup', section: 'config' },
   ]),
   { id: 'cleanup',          icon: Sparkles,       titleKey: 'premium.cleanup.title',         blurbKey: 'premium.cleanup.blurb',         shot: 'premium-cleanup',          tab: 'cleanup' },
   { id: 'time-capsule',     icon: Clock,          titleKey: 'premium.timeCapsule.title',     blurbKey: 'premium.timeCapsule.blurb',     shot: 'premium-time-capsule',     tab: 'time-capsule' },
@@ -33,7 +34,7 @@ export const PREMIUM_FEATURES = Object.freeze([
   { id: 'focus-session',    icon: Timer,          titleKey: 'premium.focusSession.title',    blurbKey: 'premium.focusSession.blurb',    shot: 'premium-focus-session',    tab: null },
   { id: 'scheduled-send',   icon: AlarmClock,     titleKey: 'premium.scheduledSend.title',   blurbKey: 'premium.scheduledSend.blurb',   shot: 'premium-scheduled-send',   tab: null },
   { id: 'follow-up-reminder', icon: Bell,       titleKey: 'premium.followUpReminder.title', blurbKey: 'premium.followUpReminder.blurb', shot: null,                    tab: null },
-  { id: 'attachment-reminder', icon: Paperclip,   titleKey: 'premium.attachmentReminder.title', blurbKey: 'premium.attachmentReminder.blurb', shot: null,                    tab: 'mail-preferences' },
+  { id: 'attachment-reminder', icon: Paperclip,   titleKey: 'premium.attachmentReminder.title', blurbKey: 'premium.attachmentReminder.blurb', shot: null,                    tab: 'mail-preferences', section: 'behavior' },
   { id: 'devices',          icon: Monitor,        titleKey: 'premium.devices.title',         blurbKey: 'premium.devices.blurb',         shot: null,                       tab: null },
   { id: 'attachment-search', icon: FileSearch,    titleKey: 'premium.attachmentSearch.title', blurbKey: 'premium.attachmentSearch.blurb', shot: null,                       tab: 'storage' },
   { id: 'fast-multi-folder-search', icon: Gauge, titleKey: 'premium.fastMultiFolderSearch.title', blurbKey: 'premium.fastMultiFolderSearch.blurb', shot: null, tab: 'storage' },
