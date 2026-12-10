@@ -321,6 +321,9 @@ body {
    the row's height (The Fixed Row Rule). */
 .mv-row__flag, .mv-row__attach { flex: none; display: inline-flex; width: 14px; height: 14px; align-self: center; }
 .mv-row__flag { color: var(--mv-flag); }
+.mv-row__alert { flex: none; display: inline-flex; width: 14px; height: 14px; align-self: center; }
+.mv-row__alert--red { color: var(--mail-danger, #ef4444); }
+.mv-row__alert--yellow { color: var(--mail-warning, #f59e0b); }
 .mv-row__attach { color: var(--mail-text-muted); }
 .mv-row__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .mv-row__sender, .mv-row__subject, .mv-row__snippet {
@@ -538,6 +541,23 @@ body {
 .mv-viewer__images + .mv-viewer__framebox,
 .mv-viewer__images + .mv-viewer__notice { margin-top: 8px; }
 .mv-viewer__fill { flex: 1; min-height: 0; }
+/* Sender alerts (SenderAlerts.jsx): desktop's alert dialog, inline above the mail. */
+.mv-alert {
+  margin: 8px calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--mail-warning, #f59e0b);
+  background: var(--mail-surface);
+  font-size: 0.8125rem;
+  color: var(--mail-text-muted);
+}
+.mv-alert--red { border-color: var(--mail-danger, #ef4444); }
+.mv-alert__title { display: flex; gap: 6px; align-items: center; margin: 0 0 4px; font-weight: 600; color: var(--mail-warning, #f59e0b); }
+.mv-alert--red .mv-alert__title { color: var(--mail-danger, #ef4444); }
+.mv-alert p { margin: 0 0 6px; }
+.mv-alert dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; }
+.mv-alert dt { font-size: 0.75rem; }
+.mv-alert dd { margin: 0 0 4px; color: var(--mail-text); font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .mv-viewer__toolbar {
   flex: none;
   display: flex;

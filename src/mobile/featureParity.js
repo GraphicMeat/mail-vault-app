@@ -54,6 +54,11 @@ export const FEATURES = Object.freeze({
     desktop: C('LinkSafetyModal.jsx'),
     phone: ['src/mobile/Viewer.jsx'],
   },
+  safetyAlerts: {
+    status: 'on', title: 'Sender impersonation, reply-to mismatch, link and tracker alerts',
+    desktop: C('SenderAlertIcon.jsx', 'ReplyToAlertIcon.jsx', 'LinkAlertIcon.jsx', 'TrackerAlertIcon.jsx', 'SafetyAlertLegend.jsx'),
+    phone: ['src/mobile/SenderAlerts.jsx', 'src/mobile/MessageRow.jsx'],
+  },
   quickReplies: {
     status: 'on', title: 'Quick reply chips',
     desktop: C('email/QuickReplyChips.jsx'),
@@ -185,12 +190,6 @@ export const FEATURES = Object.freeze({
   },
 
   // ---- should come to the phone ----
-  safetyAlerts: {
-    status: 'todo', title: 'Sender impersonation, reply-to mismatch, link and tracker alerts on rows and header',
-    desktop: C('SenderAlertIcon.jsx', 'ReplyToAlertIcon.jsx', 'LinkAlertIcon.jsx', 'TrackerAlertIcon.jsx', 'SafetyAlertLegend.jsx'),
-    label: 'alert.sender.senderImpersonationDetected',
-    why: 'Phishing warnings matter most on a phone. The checks run in shared code; the phone needs the icons and the sheet.',
-  },
   senderDetails: {
     status: 'todo', title: 'Sender details and insights',
     desktop: C('email/SenderInfoPopover.jsx', 'SenderInsightsPanel.jsx'),

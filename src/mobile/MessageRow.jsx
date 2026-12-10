@@ -28,7 +28,7 @@ import { t as translate, useT } from './i18n.js';
 import SwipeRow from './SwipeRow.jsx';
 import { accountColor } from './accountColor.js';
 import { initialOf } from './AccountSwitcher.jsx';
-import { EnvelopeIcon, TrashIcon, FlagIcon, MoveIcon, PaperclipIcon } from './icons.jsx';
+import { EnvelopeIcon, TrashIcon, FlagIcon, MoveIcon, PaperclipIcon, SenderAlertIcon } from './icons.jsx';
 import { useMobileStore } from './store.js';
 import { swipeKind, rowHeight, PREF_DEFAULTS } from './prefs.js';
 import { accountRowKey } from './messagePages.js';
@@ -74,6 +74,17 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
           <span className="mv-row__acct" role="img" aria-label={account.email} style={{ backgroundColor: accountColor(account) }}>{initialOf(account)}</span>
         )}
         <span className="mv-row__sender" dir="auto">{senderOf(row, t)}</span>
+        {/* Desktop's sender alert (the engine's `senderAlert`, alerts.rs), while link safety is on. */}
+        {prefs.linkSafetyEnabled !== false && (row.senderAlert === 'red' || row.senderAlert === 'yellow') && (
+          <span
+            className={`mv-row__alert mv-row__alert--${row.senderAlert}`}
+            data-mv-sender-alert={row.senderAlert}
+            role="img"
+            aria-label={row.senderAlert === 'red' ? t('alert.sender.senderImpersonationDetected') : t('alert.sender.suspiciousSenderName')}
+          >
+            <SenderAlertIcon size={14} />
+          </span>
+        )}
         {single && line}
         {row.threadCount > 1 && (
           <span className="mv-row__count" data-mv-thread-count={row.threadCount} role="img" aria-label={t('email.thread.messagesInThread', { count: row.threadCount })}>

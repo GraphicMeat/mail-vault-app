@@ -57,6 +57,7 @@ import { bareContentId, htmlReferencesCid } from '../utils/cidRefs.js';
 import { useMobileStore } from './store.js';
 import { viewerTheme } from './prefs.js';
 import QuickReplies from './QuickReplies.jsx';
+import SenderAlerts from './SenderAlerts.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
@@ -569,6 +570,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
           <Button variant="link" size="touch" className="flex-none" onClick={retry}>{t('common.retry')}</Button>
         </div>
       )}
+      <SenderAlerts body={body} row={row} />
       {/* OpenPGP (`pgp` from the engine): a body no imported key opens shows the notice instead
           of its ciphertext, as desktop's reader does; a decrypted one says so above the mail. */}
       {locked && (

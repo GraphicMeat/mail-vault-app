@@ -6,6 +6,7 @@ mod account_settings;
 mod accounts;
 mod actions;
 mod ai;
+mod alerts;
 mod auto_tags;
 mod attachments;
 mod backend;

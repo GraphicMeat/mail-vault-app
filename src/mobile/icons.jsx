@@ -48,6 +48,8 @@ export const ReplyAllIcon = glyph(ReplyAll);
 export const ForwardIcon = glyph(Forward);
 /** Move to Junk. */
 export const SpamIcon = glyph(ShieldAlert);
+/** A sender dressed as someone else (desktop's SenderAlertIcon draws the same shield). */
+export const SenderAlertIcon = glyph(ShieldAlert, 14);
 /** More actions. */
 export const MoreIcon = glyph(MoreHorizontal);
 export const MenuIcon = glyph(Menu);

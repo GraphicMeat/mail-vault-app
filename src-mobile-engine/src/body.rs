@@ -241,10 +241,33 @@ fn cap(shared: &Shared) -> u64 {
 /// rewrite, and compose's quote (`body_for`) never sees it. Off, `alerts` is empty.
 pub(crate) fn message_body(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let texts = params.get("texts").filter(|v| v.is_object()).cloned();
+    let key = params.clone();
     let mut reply = body_for(engine.shared(), params)?;
     let on = engine.shared().read(|c| crate::settings::link_safety_on(c)).unwrap_or(true);
     scan_reply_links(&mut reply, on, texts.as_ref());
+    add_sender_alerts(engine.shared(), &mut reply, on, &key);
     Ok(reply)
+}
+
+/// `senderAlert` and `replyToMismatch` (`alerts.rs`) from the stored headers, while link safety is
+/// on (desktop shows them only then); null otherwise, or when the row cannot be read.
+fn add_sender_alerts(shared: &Shared, reply: &mut Value, on: bool, params: &Value) {
+    let (mut sender, mut reply_to) = (Value::Null, Value::Null);
+    if on && reply.get("gone") != Some(&Value::Bool(true)) {
+        let key = (params["accountId"].as_str().unwrap_or(""), params["folder"].as_str().unwrap_or(""), params["uid"].as_i64().unwrap_or(-1));
+        let row = shared.read(|c| {
+            c.query_row("SELECT from_name, from_address, thread_json FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3", key, |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })
+            .optional()
+        });
+        if let Ok(Some((name, address, thread))) = row {
+            let thread = serde_json::from_str::<Value>(&thread).unwrap_or(Value::Null);
+            (sender, reply_to) = crate::alerts::header_alerts(&name, &address, &thread);
+        }
+    }
+    reply["senderAlert"] = sender;
+    reply["replyToMismatch"] = reply_to;
 }
 
 /// Adds the link scan to a body reply (see [`message_body`]).
@@ -924,6 +947,46 @@ mod tests {
         // Opening one evicts no pinned body.
         e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 3 })).unwrap();
         assert_eq!(uids_cached(&e), [1, 2, 3, 4, 5, 6]);
+    }
+
+    /// The viewer's reply and the list row name an impersonating sender and a Reply-To that leads
+    /// elsewhere (desktop's sender and Reply-To alerts); with link safety off the reply omits both.
+    #[test]
+    fn body_and_row_carry_the_sender_alerts() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let now = now_ms();
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(
+            Message::new(
+                1,
+                "From: \"support@paypal.com\" <scam@evil.example>\r\nReply-To: refunds@other.example\r\nSubject: s\r\nMessage-ID: <sa1@x>\r\nContent-Type: text/plain\r\n\r\nhi\r\n".to_string(),
+            )
+            .with_internal_ms(now - 1000),
+        );
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let account = added["account"]["id"].as_str().unwrap().to_string();
+        crate::sync::sync_now_for_test(e.shared(), &account, None);
+
+        let page = e.rpc("mobile.messages.page", json!({ "accountId": account, "folder": "INBOX", "cursor": null, "limit": 10 })).unwrap();
+        assert_eq!(page["rows"][0]["senderAlert"], "red", "{page}");
+
+        let v = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
+        assert_eq!(v["senderAlert"], "red", "{v}");
+        assert_eq!(v["replyToMismatch"]["replyToDomain"], "other.example", "{v}");
+
+        e.write(|c| crate::settings::put_in(c, "linkSafetyEnabled", "false")).unwrap();
+        let off = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
+        assert_eq!(off["senderAlert"], Value::Null, "{off}");
+        assert_eq!(off["replyToMismatch"], Value::Null, "{off}");
     }
 
     fn setup_six(kb: usize) -> (mock_imap::MockImap, tempfile::TempDir, Engine, String) {

@@ -448,12 +448,16 @@ pub(crate) const LISTED: &str = "account_id = ?1 AND folder = ?2 AND COALESCE(lo
 pub(crate) const ROW_COLUMNS: &str = "uid, subject, from_name, from_address, date_ms, snippet,
     COALESCE(local_seen, seen), COALESCE(local_flagged, flagged), has_attachments, to_json";
 
+/// `senderAlert` (`alerts.rs`): `"red"` | `"yellow"` | null, desktop's impersonation check.
 pub(crate) fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let from_name = r.get::<_, String>(2)?;
+    let from_address = r.get::<_, String>(3)?;
     Ok(json!({
         "uid": r.get::<_, i64>(0)?,
         "subject": r.get::<_, String>(1)?,
-        "fromName": r.get::<_, String>(2)?,
-        "fromAddress": r.get::<_, String>(3)?,
+        "senderAlert": crate::alerts::sender_alert(&from_name, &from_address),
+        "fromName": from_name,
+        "fromAddress": from_address,
         "dateMs": r.get::<_, i64>(4)?,
         "snippet": r.get::<_, String>(5)?,
         "seen": r.get::<_, i64>(6)? != 0,
