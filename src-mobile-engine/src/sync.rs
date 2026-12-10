@@ -1491,6 +1491,10 @@ fn thread_json(h: &Header) -> String {
         "inReplyTo": h.in_reply_to.clone(),
         "date": h.date.clone().or_else(|| h.message_date.clone()),
     });
+    // The receiving server's Authentication-Results: the BIMI logo's DMARC check (bimi.rs).
+    if let Some(auth) = h.authentication_results.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        v["authResults"] = json!(auth);
+    }
     if known {
         v["automated"] = json!(automated);
         // An auto-tag rule's "Mailing-list header present" (`auto_tags.rs`): the List-ID, or

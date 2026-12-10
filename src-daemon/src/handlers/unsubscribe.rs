@@ -12,7 +12,6 @@ use crate::handlers::common::{blocking, done, opt_str_arg, str_arg};
 use crate::handlers::insights::{begin_snapshot, configured_account_ids};
 use crate::ipc::RpcResponse;
 use crate::state::DaemonState;
-use base64::Engine;
 use mailvault_core::app_db::{self, unsubscribe::{self as store, Unsubscribe}};
 use mailvault_core::unsubscribe::{self as parse, ONE_CLICK_BODY};
 use serde_json::{json, Value};
@@ -23,10 +22,9 @@ use tracing::warn;
 
 const ONE_CLICK_TIMEOUT: Duration = Duration::from_secs(15);
 const BIMI_TIMEOUT: Duration = Duration::from_secs(10);
-const BIMI_MAX_BYTES: usize = 64 * 1024;
-use mailvault_core::clock::DAY_MS;
-const BIMI_TTL_MS: i64 = 7 * DAY_MS;
-const BIMI_NEGATIVE_TTL_MS: i64 = DAY_MS;
+use mailvault_core::bimi::{svg_ok, valid_domain, NEGATIVE_TTL_MS as BIMI_NEGATIVE_TTL_MS, TTL_MS as BIMI_TTL_MS};
+#[cfg(test)]
+use mailvault_core::{bimi::MAX_BYTES as BIMI_MAX_BYTES, clock::DAY_MS};
 
 use mailvault_core::clock::now_ms;
 
@@ -189,12 +187,6 @@ fn read_snapshot(state: &Arc<DaemonState>, account_ids: &[String]) -> Result<Vec
     read.map(|()| rows)
 }
 
-/// Is this a response body a sender logo may be? SVG only (an `<img>` never
-/// runs its scripts), under the cap.
-fn svg_ok(content_type: &str, len: usize) -> bool {
-    content_type.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("image/svg+xml") && len <= BIMI_MAX_BYTES
-}
-
 /// The logo for a domain: `Ok(None)` is a definitive "no logo" worth caching,
 /// `Err` a failure that says nothing about the domain.
 async fn fetch_bimi(domain: &str) -> Result<Option<Vec<u8>>, String> {
@@ -226,13 +218,6 @@ async fn fetch_bimi(domain: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(body))
 }
 
-fn valid_domain(domain: &str) -> bool {
-    !domain.is_empty()
-        && domain.len() <= 253
-        && domain.contains('.')
-        && domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
-}
-
 async fn bimi_logo(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String> {
     let domain = opt_str_arg(params, "domain").unwrap_or_default().trim().trim_end_matches('.').to_ascii_lowercase();
     let auth = opt_str_arg(params, "authenticationResults").unwrap_or_default();
@@ -242,7 +227,7 @@ async fn bimi_logo(state: &Arc<DaemonState>, params: &Value) -> Result<Value, St
         return Ok(json!({"logo": null}));
     }
     let as_logo = |svg: Option<Vec<u8>>| {
-        json!({"logo": svg.map(|b| format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))})
+        json!({"logo": svg.map(|b| mailvault_core::bimi::data_uri(&b))})
     };
     let app_dir = state.app_dir.clone();
     let key = domain.clone();

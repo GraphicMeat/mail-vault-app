@@ -59,6 +59,7 @@ import { viewerTheme } from './prefs.js';
 import QuickReplies from './QuickReplies.jsx';
 import SenderAlerts from './SenderAlerts.jsx';
 import SenderDetails from './SenderDetails.jsx';
+import BimiLogo from './BimiLogo.jsx';
 import CodeChip from './CodeChip.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
@@ -96,7 +97,7 @@ function recipientsOf(row) {
   return to.map((a) => displayText(a?.name, '') || displayText(a?.address, '')).filter(Boolean).join(', ');
 }
 
-function Header({ row, onSender }) {
+function Header({ row, accountId, auth, onSender }) {
   const t = useT();
   const name = displayText(row.fromName, '');
   const address = displayText(row.fromAddress, '');
@@ -110,6 +111,8 @@ function Header({ row, onSender }) {
         <div className="mv-viewer__line">
           <dt>{t('common.from')}</dt>
           <dd dir="auto">
+            {/* The sender's brand logo, when its domain publishes one and the message passed DMARC. */}
+            <BimiLogo accountId={accountId} address={row.fromAddress} auth={auth} />
             {/* Tap: sender details and insights (SenderDetails.jsx). */}
             <button
               type="button"
@@ -548,7 +551,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
             </Button>
           )}
         </header>
-        <Header row={row} onSender={() => setSenderOpen(true)} />
+        <Header row={row} accountId={accountId} auth={body?.authenticationResults} onSender={() => setSenderOpen(true)} />
         <TagChips accountId={accountId} folder={folder} uid={row.uid} removable className="mv-viewer__tags" />
         <FieldStrip accountId={accountId} folder={folder} uid={row.uid} className="mv-viewer__fields" />
         <Attachments accountId={accountId} folder={folder} uid={row.uid} items={attachments} />

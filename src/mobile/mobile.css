@@ -1945,3 +1945,4 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-contacts__who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-contacts__who span { font-size: 0.8125rem; color: var(--mail-text-muted); }
 .mv-contacts__count { flex: none; font-size: 0.75rem; color: var(--mail-text-muted); }
+.mv-bimi { display: inline-block; vertical-align: middle; margin-inline-end: 6px; border-radius: 8px; object-fit: contain; }

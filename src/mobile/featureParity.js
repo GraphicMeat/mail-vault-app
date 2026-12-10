@@ -206,8 +206,9 @@ export const FEATURES = Object.freeze({
 
   // ---- should come to the phone ----
   bimi: {
-    status: 'todo', title: 'Brand logos (BIMI) as sender avatars',
+    status: 'on', title: 'Brand logos (BIMI) as sender avatars',
     desktop: C('email/BimiLogo.jsx'),
+    phone: ['src/mobile/BimiLogo.jsx', 'src/mobile/Viewer.jsx'],
     label: 'bimi.logoAlt',
     why: 'Cheap trust signal on rows and in the viewer.',
   },

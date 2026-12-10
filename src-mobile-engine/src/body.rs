@@ -291,6 +291,7 @@ fn add_header_extras(shared: &Shared, reply: &mut Value, params: &Value) {
     };
     reply["cc"] = thread.get("cc").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([]));
     reply["listId"] = thread.get("listId").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+    reply["authenticationResults"] = thread.get("authResults").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
     let text = match reply.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
         Some(t) => t.to_string(),
         None => reply.get("html").and_then(Value::as_str).map(mailvault_core::search_index::text::html_to_text).unwrap_or_default(),
@@ -989,7 +990,7 @@ mod tests {
         mb.add(
             Message::new(
                 1,
-                "From: \"support@paypal.com\" <scam@evil.example>\r\nReply-To: refunds@other.example\r\nCc: cy@example.test\r\nList-Id: <news.example.test>\r\nSubject: s\r\nMessage-ID: <sa1@x>\r\nContent-Type: text/plain\r\n\r\nhi\r\n".to_string(),
+                "From: \"support@paypal.com\" <scam@evil.example>\r\nReply-To: refunds@other.example\r\nCc: cy@example.test\r\nList-Id: <news.example.test>\r\nAuthentication-Results: mx.example.test; dmarc=pass header.from=evil.example\r\nSubject: s\r\nMessage-ID: <sa1@x>\r\nContent-Type: text/plain\r\n\r\nhi\r\n".to_string(),
             )
             .with_internal_ms(now - 1000),
         );
@@ -1014,6 +1015,8 @@ mod tests {
         // The sender details sheet reads To from the row, CC and the list from here.
         assert_eq!(v["cc"][0]["address"], "cy@example.test", "{v}");
         assert_eq!(v["listId"], "<news.example.test>", "{v}");
+        // The BIMI logo's lookup needs the receiving server's verdict (bimi.rs).
+        assert_eq!(v["authenticationResults"], "mx.example.test; dmarc=pass header.from=evil.example", "{v}");
 
         e.write(|c| crate::settings::put_in(c, "linkSafetyEnabled", "false")).unwrap();
         let off = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
