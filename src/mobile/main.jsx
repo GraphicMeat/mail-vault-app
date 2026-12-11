@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import '../styles/fonts.css';
 import './tailwind-base.css';
 import './shared-ui.css';
+import '../styles/mail-arrival.css';
 import './mobile.css';
 import App from './App.jsx';
 import { startMobileLocale } from './i18n.js';

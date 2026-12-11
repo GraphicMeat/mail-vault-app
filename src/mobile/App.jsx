@@ -49,7 +49,7 @@
 //
 // A fresh install (no accounts, tour never finished) opens the first-run tour (onboarding/) before
 // anything else; Settings' Replay tour opens it again, without its account step.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { daemonCall, closeAuthSheet, listen, requestNotificationPermission, takeNotificationTap } from './transport.js';
 import { useMobileStore, ALL_INBOXES } from './store.js';
@@ -65,6 +65,7 @@ import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
+import MailArrival from './MailArrival.jsx';
 import StatusLine from './issues/StatusLine.jsx';
 import FolderDrawer from './FolderDrawer.jsx';
 import { folderLabel, draftsFolder } from './folders.js';
@@ -886,11 +887,19 @@ function App() {
     setPanel(null);
     useMobileStore.getState().selectAccount(id);
   }, []);
+  // Desktop's mail arrival: after the tour's Get started, and after an account added outside the
+  // tour (inside it, the tour's own end shows it).
+  const [arrival, setArrival] = useState(null); // null | 'onboarding' | 'account'
+  const inTour = useRef(false);
+  const arrived = useCallback(() => { if (!inTour.current) setArrival('account'); }, []);
   const onAdd = useCallback(async (form) => {
     const result = await useMobileStore.getState().addAccount(form);
-    if (result.ok) setPanel(null);
+    if (result.ok) {
+      setPanel(null);
+      arrived();
+    }
     return result;
-  }, []);
+  }, [arrived]);
   const onImport = useCallback((request) => useMobileStore.getState().importFromDesktop(request), []);
   // The import's Done: open the first imported account and close the panel; nothing imported
   // leaves the picker up.
@@ -898,7 +907,8 @@ function App() {
     if (!imported?.length) return;
     setPanel(null);
     await useMobileStore.getState().openImported(imported);
-  }, []);
+    arrived();
+  }, [arrived]);
   const onOAuth = useCallback(async (provider) => {
     if (DEMO_SIGNIN === 'close') {
       setTimeout(() => {
@@ -908,9 +918,12 @@ function App() {
     }
     const result = await useMobileStore.getState().signIn(provider);
     if (DEMO_SIGNIN) logLine({ signinDemo: 'finished', ok: result.ok, code: result.code ?? null });
-    if (result.ok) setPanel(null);
+    if (result.ok) {
+      setPanel(null);
+      arrived();
+    }
     return result;
-  }, []);
+  }, [arrived]);
   // Both "Sign in again" controls run the store's one reauth, whose busy and error state the
   // banner shows; the switcher opens that account first, so its banner is the one on screen.
   const reauthState = useMobileStore((s) => s.reauthState);
@@ -957,7 +970,13 @@ function App() {
     setPanel(null);
     setTour({ steps: mobileOnboardingSteps(useMobileStore.getState().accounts.length) });
   }, []);
-  const closeTour = useCallback(() => setTour(null), []);
+  inTour.current = Boolean(tour);
+  // `done`: Get started (not Skip tour) shows the arrival.
+  const closeTour = useCallback((done) => {
+    setTour(null);
+    if (done === true) setArrival('onboarding');
+  }, []);
+  const arrivalLayer = arrival && <MailArrival kind={arrival} onClose={() => setArrival(null)} />;
 
   if (tour) {
     return (
@@ -1040,7 +1059,8 @@ function App() {
       )}
       <IssuesHost accounts={shownAccounts} onUpdatePassword={onUpdatePassword} />
       <GraphImapBanner accounts={shownAccounts} onSwitch={onSwitchToImap} />
-      {tourChecked && <TourPrompts onTour={onReplayTour} />}
+      {tourChecked && !arrival && <TourPrompts onTour={onReplayTour} />}
+      {arrivalLayer}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {folderDrafts.length > 0 && (
         <DraftRows

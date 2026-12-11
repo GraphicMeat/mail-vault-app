@@ -1991,3 +1991,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 /* Tour prompts (onboarding/TourPrompts.jsx). */
 .mv-tour-prompt__never { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; min-height: 44px; font-size: 0.875rem; color: var(--mail-text-muted); }
 .mv-tour-prompt__actions { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 8px calc(var(--mv-safe-bottom, 0px) + 8px); }
+
+/* Mail arrival (MailArrival.jsx): desktop's styles (styles/mail-arrival.css) inside the safe areas. */
+.mv-mail-arrival { padding: var(--mv-safe-top, 0px) var(--mv-safe-right, 0px) var(--mv-safe-bottom, 0px) var(--mv-safe-left, 0px); }
+.mv-mail-arrival .mail-arrival-close { top: calc(var(--mv-safe-top, 0px) + 12px); min-width: 44px; min-height: 44px; }
+.mv-mail-arrival .mail-arrival-continue { min-height: 44px; }

@@ -61,7 +61,7 @@ export default function Onboarding({ steps, onAdd, onOAuth, onOAuthCancel, onFin
     } catch {
       // Not stored: the tour shows again on the next launch without accounts, nothing worse.
     }
-    onFinish?.();
+    onFinish?.(skipped !== true);
   };
 
   if (step === 'account' && flow) {

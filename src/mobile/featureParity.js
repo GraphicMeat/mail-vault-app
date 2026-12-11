@@ -326,9 +326,10 @@ export const FEATURES = Object.freeze({
     why: 'Raw source is a debugging tool; the phone viewer is already full screen.',
   },
   mailArrival: {
-    status: 'todo', approved: false, label: 'celebration.heading', title: 'Mail arrival celebration',
+    status: 'on', approved: false, title: 'Mail arrival celebration',
     desktop: C('MailArrivalCelebration.jsx'),
-    why: 'First-sync animation over the desktop sidebar.',
+    phone: ['src/mobile/MailArrival.jsx'],
+    why: 'Shown after the tour and after a new account, with the desktop pictures and styles.',
   },
   lifecycleNudges: {
     status: 'todo', approved: false, label: 'lifecycle.listTitle', title: 'Premium nudges pinned in the list',
