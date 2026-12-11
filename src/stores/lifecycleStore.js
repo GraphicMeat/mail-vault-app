@@ -3,7 +3,7 @@ import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss } from '../services/
 import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
-import { TIPS_READY } from '../data/tips.js';
+import { TIPS_READY, tipForRow } from '../data/tips.js';
 
 /**
  * In-app lifecycle messages: short notes from MailVault about Premium, and the
@@ -30,6 +30,12 @@ const KEYS = {
 
 export function lifecycleKeys(kind) {
   return KEYS[kind] || null;
+}
+
+/** A row's subject (catalog key): a tip's title, else its kind's subject; null for a row this app cannot show. */
+export function lifecycleSubjectKey(row) {
+  if (row?.kind === 'tip') return tipForRow(row)?.titleKey ?? null;
+  return lifecycleKeys(row?.kind)?.subjectKey ?? null;
 }
 
 /**
@@ -70,6 +76,8 @@ export const useLifecycleStore = create((set, get) => ({
   rows: [],
   openId: null,
   lastSyncAt: 0,
+  // The tips quiz (TipsQuiz), opened from any tip's footer.
+  quizOpen: false,
 
   /**
    * Ask the daemon what is due and show what it answers. One request at a
@@ -120,6 +128,9 @@ export const useLifecycleStore = create((set, get) => ({
   close() {
     if (get().openId) set({ openId: null });
   },
+
+  openQuiz() { set({ quizOpen: true }); },
+  closeQuiz() { set({ quizOpen: false }); },
 
   /** "Stop these tips": the switch goes off and the tip rows leave now. */
   stopTips() {

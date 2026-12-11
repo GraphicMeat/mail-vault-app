@@ -771,7 +771,7 @@ function App() {
                   style={layoutMode === 'three-column' ? { minWidth: 300 } : { minHeight: MIN_VIEWER_HEIGHT }}
                 >
                   {!overlayOpen && (lifecycleOpen
-                    ? <LifecycleMessageView onOpenBilling={() => openSettings({ tab: 'billing' })} />
+                    ? <LifecycleMessageView onOpenBilling={() => openSettings({ tab: 'billing' })} onOpenSettings={openSettings} />
                     : <EmailViewer onComposeReply={(mode, email) => setComposeState({ mode, replyTo: email })} />)}
                 </div>
               </>

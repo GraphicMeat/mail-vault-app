@@ -3,7 +3,7 @@ import { Sparkles, X } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleKeys } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 
@@ -12,7 +12,7 @@ import { listRowGround } from '../utils/listRowGround';
 const PIN_HEIGHT = { comfortable: 52, compact: 44 };
 
 /**
- * MailVault's own notes about Premium, pinned above an inbox list in the
+ * MailVault's own notes about Premium and its daily tips, pinned above an inbox list in the
  * views that pin follow-up reminders. Deliberately NOT rows of the list, for
  * the reason FollowUpPinnedRows gives: a list row is acted on by its
  * (account, folder, uid), and a note has none. A note has two actions: open
@@ -28,7 +28,7 @@ export function LifecyclePinnedRows({ hidden = false }) {
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const dense = useSettingsStore((s) => s.listDensity) === 'compact';
   if (hidden) return null;
-  const pinned = lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows).filter((r) => lifecycleKeys(r.kind));
+  const pinned = lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows).filter((r) => lifecycleSubjectKey(r));
   if (!pinned.length) return null;
 
   const open = (row) => {
@@ -70,7 +70,7 @@ export function LifecyclePinnedRows({ hidden = false }) {
               </div>
               <div className="flex items-center gap-1.5">
                 <span dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${weight}`}>
-                  {t(lifecycleKeys(row.kind).subjectKey)}
+                  {t(lifecycleSubjectKey(row))}
                 </span>
               </div>
             </div>

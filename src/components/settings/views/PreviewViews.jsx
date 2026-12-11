@@ -209,25 +209,42 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
 const FOLDER_ICONS = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive };
 
 /**
- * A bounded mini window for one accounts and folders pair: the sidebar as that mode draws it
- * beside three messages of the list, over the cast of PREVIEW_ACCOUNTS (accounts with their
- * unread counts, folders, pins, message rows), visible even before selecting it. A switcher has
- * no list for folders to sit under or open from: they take their own section, as in the sidebar.
+ * What SidebarLayoutPreview draws: `accounts` (`{ id, name, initial?, color, unread? }`, at least
+ * one), `folders` (PREVIEW_FOLDERS' shape; `id: 'inbox'` is the current one) and `messages`
+ * (`{ id?, sender, subject | subjectKey, unread? }`). Names and subjects may be nodes, so a caller
+ * with real mail can hand them in masked. Settings draws the sample cast.
  */
-export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared' }) {
+export const SAMPLE_SIDEBAR_DATA = Object.freeze({
+  accounts: PREVIEW_ACCOUNTS.map((account, index) => ({
+    id: account.id, name: account.name, color: PREVIEW_ACCOUNT_LOOK[index].color, unread: PREVIEW_ACCOUNT_LOOK[index].unread,
+  })),
+  folders: PREVIEW_FOLDERS,
+  messages: PREVIEW_MESSAGES,
+});
+
+/**
+ * A bounded mini window for one accounts and folders pair: the sidebar as that mode draws it
+ * beside three messages of the list, over `data` (SAMPLE_SIDEBAR_DATA, the cast of
+ * PREVIEW_ACCOUNTS: accounts with their unread counts, folders, pins, message rows), visible even
+ * before selecting it. A switcher has no list for folders to sit under or open from: they take
+ * their own section, as in the sidebar. The daily tips hand in the person's own (`data`).
+ */
+export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared', data = SAMPLE_SIDEBAR_DATA }) {
   const t = useT();
   const switcher = accounts === 'switcher';
   const shown = switcher && (folders === 'nested' || folders === 'tree') ? 'separate' : folders;
   const heading = key => <span className="sidebar-layout-sample-heading">{t(key)}</span>;
   const count = n => n > 0 ? <b className="sidebar-layout-sample-count">{n}</b> : null;
+  const cast = data.accounts;
+  const initial = account => account.initial ?? String(account.name)[0];
   const accountRow = (index, { active = false, chevron = null } = {}) => {
-    const account = PREVIEW_ACCOUNTS[index];
-    const look = PREVIEW_ACCOUNT_LOOK[index];
+    const account = cast[index];
+    if (!account) return null;
     const Chevron = chevron === 'open' ? ChevronDown : ChevronRight;
     return <span key={account.id} className={`sidebar-layout-sample-row sidebar-layout-sample-account ${active ? 'sidebar-layout-sample-active' : ''}`}>
-      <span className="sidebar-layout-sample-avatar" style={{ backgroundColor: look.color, color: '#fff' }}>{account.name[0]}</span>
+      <span className="sidebar-layout-sample-avatar" style={{ backgroundColor: account.color, color: '#fff' }}>{initial(account)}</span>
       <span className="sidebar-layout-sample-name">{account.name}</span>
-      {count(look.unread)}
+      {count(account.unread)}
       {chevron && <Chevron size={12} className="sidebar-layout-sample-chevron" data-open={chevron === 'open' ? 'true' : undefined} />}
     </span>;
   };
@@ -246,31 +263,32 @@ export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared' }) 
   // The folders a mode shows, the rest behind its one row.
   const keep = { pinned: folder => folder.id === 'inbox' || folder.pinned, smart: folder => folder.id === 'inbox' || folder.unread || folder.pinned };
   const folderRows = (mode, indent) => {
-    if (mode !== 'pinned' && mode !== 'smart') return PREVIEW_FOLDERS.map(folder => folderRow(folder, { pin: true, indent }));
-    const visible = PREVIEW_FOLDERS.filter(keep[mode]);
+    if (mode !== 'pinned' && mode !== 'smart') return data.folders.map(folder => folderRow(folder, { pin: true, indent }));
+    const visible = data.folders.filter(keep[mode]);
     return [...visible.map(folder => folderRow(folder, { pin: mode === 'pinned', indent })),
-      moreRow(mode === 'pinned' ? 'sidebar.moreFolders' : 'sidebar.quietFolders', PREVIEW_FOLDERS.length - visible.length, indent)];
+      moreRow(mode === 'pinned' ? 'sidebar.moreFolders' : 'sidebar.quietFolders', data.folders.length - visible.length, indent)];
   };
-  const everyAccount = (options = {}) => PREVIEW_ACCOUNTS.map((_, index) => accountRow(index, options));
+  const everyAccount = (options = {}) => cast.map((_, index) => accountRow(index, options));
+  const otherAccounts = (options = {}) => cast.slice(1).map((_, index) => accountRow(index + 1, options));
   const switcherBox = <span className="sidebar-layout-sample-switcher">
-    <span className="sidebar-layout-sample-avatar" style={{ backgroundColor: PREVIEW_ACCOUNT_LOOK[0].color, color: '#fff' }}>{PREVIEW_ACCOUNTS[0].name[0]}</span>
-    <span className="sidebar-layout-sample-name">{PREVIEW_ACCOUNTS[0].name}</span><ChevronDown size={13} />
+    <span className="sidebar-layout-sample-avatar" style={{ backgroundColor: cast[0].color, color: '#fff' }}>{initial(cast[0])}</span>
+    <span className="sidebar-layout-sample-name">{cast[0].name}</span><ChevronDown size={13} />
   </span>;
 
   let sidebar;
   if (shown === 'nested' || shown === 'pinned' || shown === 'smart') {
     // Folders open right under the selected account, the other accounts below them.
     const mode = shown === 'nested' ? 'nested' : shown;
-    const rows = mode === 'nested' ? PREVIEW_FOLDERS.slice(0, 4).map(folder => folderRow(folder, { pin: true, indent: true })) : folderRows(mode, true);
+    const rows = mode === 'nested' ? data.folders.slice(0, 4).map(folder => folderRow(folder, { pin: true, indent: true })) : folderRows(mode, true);
     sidebar = <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">
-      {accountRow(0)}{rows}{accountRow(1)}{accountRow(2)}
+      {accountRow(0)}{rows}{otherAccounts()}
     </span>;
     if (switcher) sidebar = <>{switcherBox}<span className="sidebar-layout-sample-folders sidebar-layout-sample-scroll">{heading('sidebar.folders')}{folderRows(mode, false)}</span></>;
   } else if (shown === 'tree') {
     sidebar = <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">
       {accountRow(0, { chevron: 'open' })}
-      {PREVIEW_FOLDERS.slice(0, 3).map(folder => folderRow(folder, { pin: true, indent: true }))}
-      {accountRow(1, { chevron: 'closed' })}{accountRow(2, { chevron: 'closed' })}
+      {data.folders.slice(0, 3).map(folder => folderRow(folder, { pin: true, indent: true }))}
+      {otherAccounts({ chevron: 'closed' })}
     </span>;
   } else if (shown === 'tabs') {
     sidebar = switcher ? switcherBox : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">{everyAccount({ active: false }).map((row, index) => index === 0 ? accountRow(0, { active: true }) : row)}</span>;
@@ -287,16 +305,16 @@ export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared' }) 
   }
 
   const chips = <span className="sidebar-layout-sample-chips">
-    {PREVIEW_FOLDERS.filter(folder => folder.id === 'inbox' || folder.id === 'clients' || folder.id === 'sent').map(folder => <span key={folder.id}
+    {data.folders.slice(0, 3).map(folder => <span key={folder.id}
       className={`sidebar-layout-sample-chip ${folder.id === 'inbox' ? 'sidebar-layout-sample-chip-on' : ''}`}>
-      {folder.pinned && folder.name && <Pin size={9} className="sidebar-layout-sample-pin" />}{folder.key ? t(folder.key) : folder.name}{folder.id === 'inbox' && ` ${folder.unread}`}
+      {folder.pinned && folder.name && <Pin size={9} className="sidebar-layout-sample-pin" />}{folder.key ? t(folder.key) : folder.name}{folder.id === 'inbox' && folder.unread ? ` ${folder.unread}` : null}
     </span>)}
     <span className="sidebar-layout-sample-chip">···</span>
   </span>;
   const list = <span className="sidebar-layout-sample-list">
     {shown === 'tabs' && chips}
-    {PREVIEW_MESSAGES.map(message => <span key={message.sender} className="sidebar-layout-sample-row sidebar-layout-sample-message" data-unread={message.unread ? 'true' : undefined}>
-      <b>{message.sender}</b><span>{t(message.subjectKey)}</span>
+    {data.messages.map(message => <span key={message.id ?? message.sender} className="sidebar-layout-sample-row sidebar-layout-sample-message" data-unread={message.unread ? 'true' : undefined}>
+      <b>{message.sender}</b><span>{message.subjectKey ? t(message.subjectKey) : message.subject}</span>
     </span>)}
   </span>;
 
