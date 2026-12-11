@@ -64,6 +64,7 @@ import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
+import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import StatusLine from './issues/StatusLine.jsx';
 import FolderDrawer from './FolderDrawer.jsx';
 import { folderLabel, draftsFolder } from './folders.js';
@@ -941,7 +942,10 @@ function App() {
         if (!live) return;
         const gate = onboardingGate(settings, accountCount);
         if (gate === 'show') setTour({ steps: mobileOnboardingSteps(0) });
-        if (gate === 'markComplete') daemonCall('mobile.settings.set', { onboardingComplete: true }).catch(() => {});
+        if (gate === 'markComplete') {
+          markTourAutoCompleted();
+          daemonCall('mobile.settings.set', { onboardingComplete: true }).catch(() => {});
+        }
         setTourChecked(true);
       },
       () => { if (live) setTourChecked(true); },
@@ -1036,6 +1040,7 @@ function App() {
       )}
       <IssuesHost accounts={shownAccounts} onUpdatePassword={onUpdatePassword} />
       <GraphImapBanner accounts={shownAccounts} onSwitch={onSwitchToImap} />
+      {tourChecked && <TourPrompts onTour={onReplayTour} />}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {folderDrafts.length > 0 && (
         <DraftRows

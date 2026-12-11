@@ -13,6 +13,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pushLayer } from '../backStack.js';
 import { useT } from '../i18n.js';
+import { markTourSkipped, markTourFinished } from './TourPrompts.jsx';
 import { daemonCall } from '../transport.js';
 import { useMobileStore } from '../store.js';
 import KeyboardLayer from '../KeyboardLayer.jsx';
@@ -49,8 +50,11 @@ export default function Onboarding({ steps, onAdd, onOAuth, onOAuthCancel, onFin
     else back();
   };
   useEffect(() => (backable ? pushLayer(() => systemBack.current?.()) : undefined), [backable, backs]);
-  const finish = async () => {
+  // `skipped`: Skip tour, so the list offers to carry on later (TourPrompts.jsx).
+  const finish = async (skipped = false) => {
     if (finishing) return;
+    if (skipped === true) markTourSkipped();
+    else markTourFinished();
     setFinishing(true);
     try {
       await daemonCall('mobile.settings.set', { onboardingComplete: true });
@@ -78,7 +82,7 @@ export default function Onboarding({ steps, onAdd, onOAuth, onOAuthCancel, onFin
         ) : <span />}
         <span className="mv-tour__progress" role="status">{t('onboarding.progress', { current: index + 1, total: steps.length })}</span>
         {!last ? (
-          <Button variant="link" size="touch" className="mv-tour__skip" onClick={finish} disabled={finishing} data-testid="onboarding-skip">
+          <Button variant="link" size="touch" className="mv-tour__skip" onClick={() => finish(true)} disabled={finishing} data-testid="onboarding-skip">
             {t('onboarding.skipTour')}
           </Button>
         ) : <span />}
@@ -101,7 +105,7 @@ export default function Onboarding({ steps, onAdd, onOAuth, onOAuthCancel, onFin
             {t('onboarding.skipAccount')}
           </Button>
         ) : last ? (
-          <Button variant="primary" size="touch" fullWidth className="mt-2" onClick={finish} disabled={finishing} data-testid="onboarding-continue">
+          <Button variant="primary" size="touch" fullWidth className="mt-2" onClick={() => finish(false)} disabled={finishing} data-testid="onboarding-continue">
             {t('onboarding.getStarted')}
           </Button>
         ) : (

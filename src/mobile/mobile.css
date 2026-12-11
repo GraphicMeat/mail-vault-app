@@ -1987,3 +1987,7 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-graph-imap__icon { flex: none; color: var(--mail-accent); margin-top: 2px; }
 .mv-graph-imap .mv-issue__text span { white-space: normal; }
 .mv-graph-imap__error { color: var(--mail-danger) !important; }
+
+/* Tour prompts (onboarding/TourPrompts.jsx). */
+.mv-tour-prompt__never { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; min-height: 44px; font-size: 0.875rem; color: var(--mail-text-muted); }
+.mv-tour-prompt__actions { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 8px calc(var(--mv-safe-bottom, 0px) + 8px); }
