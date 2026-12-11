@@ -45,6 +45,8 @@ export const MINI_TABS_PX = 41;
 // The chips the Tabs sample shows before its "all folders" button.
 const CHIPS = 4;
 const FOLDER_ICONS = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive };
+// Tip 2's sidebar rows, in px: the window is made tall enough for all of them (folderSidebarPx).
+const SIDE = { pad: 8, gap: 2, account: 24, folder: 20, heading: 20, switcher: 28 };
 // The window's own border, top and bottom.
 const FRAME_PX = 2;
 // The open email: beside the list it is at least this tall, under it this tall.
@@ -217,12 +219,29 @@ const readerHeight = (layout, small, own) => own ?? (layout === 'below' ? (small
 
 const folderName = (t, folder) => (folder.key ? t(folder.key) : folder.name);
 
+/** The rows FolderSidebar draws for a mode, as heights. */
+function sidebarRows(data, mode, switcher) {
+  const accounts = Array(data.accounts.length).fill(SIDE.account);
+  const folders = Array((data.folders || []).length).fill(SIDE.folder);
+  if (switcher) return [SIDE.switcher, ...(mode === 'tabs' ? [] : [SIDE.heading, ...folders])];
+  if (mode === 'tree') return [...accounts, ...(data.accounts.length ? folders : [])];
+  if (mode === 'tabs') return accounts;
+  return [SIDE.heading, ...accounts, SIDE.heading, ...folders];
+}
+
+/** How tall tip 2's sidebar is: its rows, the gaps between them and its padding. */
+function folderSidebarPx(data, mode, switcher) {
+  const rows = sidebarRows(data, mode, switcher);
+  return rows.reduce((sum, px) => sum + px, 0) + Math.max(0, rows.length - 1) * SIDE.gap + 2 * SIDE.pad;
+}
+
 /** An account as the sidebar draws it: its colour and initial, its name; `chevron`: 'open' | 'closed' in the tree. */
 function MiniAccount({ account, on, chevron = null }) {
   const Chevron = chevron === 'open' ? ChevronDown : ChevronRight;
   return (
     <div data-testid="mini-account" data-selected={String(on)} data-open={chevron ? String(chevron === 'open') : undefined}
-      className={`flex items-center gap-1.5 px-1.5 py-1 rounded-md min-w-0 ${on ? 'bg-mail-accent-tint text-mail-accent-text' : 'text-mail-text'}`}>
+      className={`flex-none flex items-center gap-1.5 px-1.5 rounded-md min-w-0 ${on ? 'bg-mail-accent-tint text-mail-accent-text' : 'text-mail-text'}`}
+      style={{ height: SIDE.account }}>
       {chevron && <Chevron size={11} aria-hidden="true" className="flex-none -mr-0.5 text-mail-text-muted" />}
       <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
         style={{ background: account.color }}>{account.initial}</span>
@@ -237,7 +256,8 @@ function MiniFolder({ folder, indent = false }) {
   const Icon = FOLDER_ICONS[folder.id] || Folder;
   return (
     <div data-testid="mini-folder" data-indent={String(indent)}
-      className={`flex items-center gap-1.5 py-0.5 rounded-md min-w-0 ${indent ? 'pl-6 pr-2' : 'px-2'} ${folder.id === 'inbox' ? 'bg-mail-surface-hover text-mail-text' : 'text-mail-text-muted'}`}>
+      className={`flex-none flex items-center gap-1.5 rounded-md min-w-0 ${indent ? 'pl-6 pr-2' : 'px-2'} ${folder.id === 'inbox' ? 'bg-mail-surface-hover text-mail-text' : 'text-mail-text-muted'}`}
+      style={{ height: SIDE.folder }}>
       <Icon size={12} aria-hidden="true" className="flex-none" />
       <span className="truncate min-w-0">{folderName(t, folder)}</span>
     </div>
@@ -252,14 +272,18 @@ function MiniFolder({ folder, indent = false }) {
  */
 function FolderSidebar({ data, mode, switcher, selectedAccount }) {
   const t = useT();
-  const heading = (key) => <div className="px-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-mail-text-muted">{t(key)}</div>;
+  const heading = (key) => (
+    <div className="flex-none flex items-end px-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-mail-text-muted"
+      style={{ height: SIDE.heading }}>{t(key)}</div>
+  );
   const open = data.accounts.find((account) => account.id === selectedAccount) || data.accounts[0];
   const folders = data.folders || [];
   let body;
   if (switcher) {
     body = (
       <>
-        <div data-testid="mini-switcher" className="flex items-center gap-1.5 px-1.5 py-1 rounded-md border border-mail-border min-w-0">
+        <div data-testid="mini-switcher" className="flex-none flex items-center gap-1.5 px-1.5 rounded-md border border-mail-border min-w-0"
+          style={{ height: SIDE.switcher }}>
           <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
             style={{ background: open?.color }}>{open?.initial}</span>
           <span className="truncate min-w-0 flex-1">{open?.name}</span>
@@ -292,7 +316,8 @@ function FolderSidebar({ data, mode, switcher, selectedAccount }) {
   }
   return (
     <div data-testid="mini-sidebar" data-folders={mode} data-accounts={switcher ? 'switcher' : 'list'} inert=""
-      className="w-[136px] flex-none flex flex-col gap-0.5 p-2 bg-mail-surface border-r border-mail-border overflow-hidden">
+      className="w-[136px] flex-none flex flex-col bg-mail-surface border-r border-mail-border overflow-hidden"
+      style={{ padding: SIDE.pad, rowGap: SIDE.gap }}>
       {body}
     </div>
   );
@@ -336,8 +361,11 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
   const listPx = MINI_HEADER_PX + (chips ? MINI_TABS_PX : 0) + rowsPx;
   const alone = layout === 'list';
   const below = layout === 'below';
-  const readerPx2 = alone ? 0 : readerHeight(layout, small, readerPx);
-  const inner = below ? listPx + readerPx2 : alone ? listPx : Math.max(listPx, readerPx2);
+  // Tip 2's sidebar is the subject: the window grows to show every account and folder in it.
+  const sidePx = !alone && sidebarFolders ? folderSidebarPx(data, sidebarFolders, sidebarAccounts === 'switcher') : 0;
+  let readerPx2 = alone ? 0 : readerHeight(layout, small, readerPx);
+  if (below) readerPx2 = Math.max(readerPx2, sidePx - listPx);
+  const inner = below ? listPx + readerPx2 : alone ? listPx : Math.max(listPx, readerPx2, sidePx);
   const selectedAccount = data.accounts.find((account) => account.id === activeAccountId) ? activeAccountId : data.accounts[0]?.id;
   const folders = data.windowFolders?.length ? data.windowFolders : [{ id: 'inbox', key: 'sidebar.inbox' }];
   return (

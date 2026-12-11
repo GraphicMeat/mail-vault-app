@@ -350,6 +350,35 @@ describe('the window as it is drawn', () => {
     }
   });
 
+  it('tip 2: the window is tall enough for its whole sidebar, four accounts and six folders, every layout', () => {
+    useMailStore.setState({
+      accounts: ['Work Desk', 'Ann Lee', 'Home', 'Club'].map((name, i) => ({ id: `acct-${i}`, email: `a${i}@example.com`, name })),
+      mailboxes: [{ path: 'INBOX', name: 'INBOX' }, { path: 'Sent', name: 'Sent', specialUse: '\\Sent' },
+        { path: 'Drafts', name: 'Drafts', specialUse: '\\Drafts' }, { path: 'Archive', name: 'Archive', specialUse: '\\Archive' },
+        ...['Clients', 'Receipts', 'Family', 'Travel'].map((n) => ({ path: n, name: n }))],
+    });
+    for (const [accounts, layoutMode] of [['list', 'three-column'], ['list', 'two-column'], ['switcher', 'three-column']]) {
+      useSettingsStore.setState({ sidebarAccounts: accounts, layoutMode });
+      openTip(2);
+      for (const value of ['tabs', 'shared', 'tree']) {
+        const sample = sampleOf('sidebarFolders', value);
+        const side = present(sample.querySelector('[data-testid="mini-sidebar"]'), `${value} sidebar`);
+        const kids = [...side.children];
+        expect(kids.every((el) => px(el) > 0), `${accounts} ${layoutMode} ${value}: every sidebar row has its height`).toBe(true);
+        const need = kids.reduce((sum, el) => sum + px(el), 0)
+          + (kids.length - 1) * Number.parseFloat(side.style.rowGap) + 2 * Number.parseFloat(side.style.paddingTop);
+        expect(need, `${accounts} ${layoutMode} ${value}`).toBeGreaterThan(0);
+        expect(need, `${accounts} ${layoutMode} ${value}: sidebar fits`).toBeLessThanOrEqual(px(sample) - 2);
+        // Still a whole window: the reader fills what the list leaves.
+        const list = sample.querySelector('[data-testid="mini-list"]');
+        const reader = sample.querySelector('[data-testid="mini-reader"]');
+        if (sample.dataset.layout === 'below') expect(px(sample) - 2).toBe(px(list) + px(reader));
+        else expect(px(reader)).toBe(px(sample) - 2);
+      }
+      cleanup();
+    }
+  });
+
   it('makes up a conversation from names and subjects none of the shown rows has', () => {
     useMailStore.setState({
       sortedEmails: [
