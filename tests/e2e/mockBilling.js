@@ -156,8 +156,7 @@ export async function installMockBilling() {
         return Promise.resolve(json(buildStatus(q)));
       }
       if (url.includes('/api/billing/pricing')) {
-        // No plans unless a spec sets window.__MV_BILLING_PLANS__: the paywall
-        // then falls back to See Premium, as it does when billing is down.
+        // No plans unless a spec sets window.__MV_BILLING_PLANS__.
         return Promise.resolve(json({ currency: 'eur', currencySource: 'stub', plans: window.__MV_BILLING_PLANS__ || [] }));
       }
       if (url.includes('/api/billing/checkout-session')) {
