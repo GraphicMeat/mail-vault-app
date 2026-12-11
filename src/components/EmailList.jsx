@@ -56,9 +56,6 @@ import { BulkOperationsModal } from './BulkOperationsModal';
 import { HideViewMailButton } from './HideViewMailButton';
 import { FollowUpPinnedRows } from './FollowUpPinnedRows';
 import { LifecyclePinnedRows } from './LifecyclePinnedRows';
-import { LifecycleListRow, useListTips } from './LifecycleListRows';
-import { useLifecycleStore } from '../stores/lifecycleStore';
-import { placeTips, listRowTime } from '../utils/tipPlacement';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { BulkSelectionBubble } from './BulkSelectionBubble';
 import { BulkOperationProgress } from './BulkOperationProgress';
@@ -86,8 +83,10 @@ import { useListHeaderMetrics } from '../hooks/emailList/useListHeaderMetrics';
 import { useRowSelection } from '../hooks/emailList/useRowSelection';
 import { useSelectAll } from '../hooks/emailList/useSelectAll';
 import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
+import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
 import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
 import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
+import { useListTipBands } from '../hooks/emailList/useListTipBands';
 
 // Labels describe what the list shows; users choose a mode directly.
 const THREAD_MODE_LABEL = {
@@ -99,9 +98,6 @@ const THREAD_MODE_LABEL = {
 // One identity for "no siblings", so the memo below keeps a stable result
 // while nothing is open and the rows it feeds do not all repaint.
 const EMPTY_SET = Object.freeze(new Set());
-// No daily tips placed in the list.
-const NO_TIPS = Object.freeze({ byIndex: new Map(), tail: [] });
-const monthOf = (ms) => { const d = new Date(ms); return d.getFullYear() * 12 + d.getMonth(); };
 const ROW_HEIGHT_DEFAULT = listRowHeight(false);
 
 // Order-sensitive 32-bit digest of a row list's uids, for cache keys that
@@ -578,8 +574,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       }
     }
     return EMPTY_SET;
-    // selKey reads the store imperatively, the way selectedSenderLocus below
-    // does; it is not a dependency.
+    // selKey reads the store imperatively, the way selectedSenderLocus
+    // (useSenderFlatItems) does; it is not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emailRowHighlight, selectedEmailId, deferredThreads]);
 
@@ -587,43 +583,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   const rowCount = threadedDisplay.length;
 
-  // Flatten sender-grouped hierarchy into a virtual list
-  const senderFlatItems = useMemo(() => {
-    if (emailListGrouping !== 'sender' || !senderGroups || senderGroups.length === 0) return [];
-    const items = [];
-    for (const sender of senderGroups) {
-      items.push({ type: 'sender', sender });
-      if (expandedSender === sender.senderEmail) {
-        for (const topic of sender.topics) {
-          const topicKey = `${sender.senderEmail}-${topic.topicId}`;
-          items.push({ type: 'topic', topic, sender, topicKey });
-          if (expandedTopics.has(topicKey)) {
-            for (const email of topic.emails) {
-              items.push({ type: 'sender-email', email, sender, topic });
-              if (expandedEmail === selKey(email) && layoutMode !== 'three-column') {
-                items.push({ type: 'email-body', email });
-              }
-            }
-          }
-        }
-      }
-    }
-    return items;
-  }, [senderGroups, emailListGrouping, expandedSender, expandedTopics, expandedEmail, layoutMode]);
-
-  // Which sender / topic holds the open message, so the collapsed tree can
-  // still say where you are. Null outside sender grouping.
-  const selectedSenderLocus = useMemo(() => {
-    if (emailListGrouping !== 'sender' || !senderGroups || selectedEmailId == null) return null;
-    for (const sender of senderGroups) {
-      for (const topic of sender.topics) {
-        if (topic.emails.some(e => selectedEmailId === selKey(e))) {
-          return { senderEmail: sender.senderEmail, topicKey: `${sender.senderEmail}-${topic.topicId}` };
-        }
-      }
-    }
-    return null;
-  }, [senderGroups, emailListGrouping, selectedEmailId]);
+  const { senderFlatItems, selectedSenderLocus } = useSenderFlatItems({ senderGroups, emailListGrouping, expandedSender, expandedTopics,
+    expandedEmail, layoutMode, selectedEmailId, selKey });
 
   const { senderVirtualizer } = useSenderVirtualizer({ senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping });
 
@@ -660,37 +621,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     return <MonthHeader bucket={bucket} actions={bucket && headerActions ? headerActions(bucket) : null} />;
   };
 
-  // The daily tips, drawn in the inbox list among the mail at the time each came (utils/
-  // tipPlacement.js), in the slot of the first row not newer than it, above that row: the list's
-  // rows keep their indices, so nothing that acts on rows (selection, ranges, swipes, the scrubber,
-  // keyboard and bulk actions) can reach a tip, and no count includes one. Only in the plain time-
-  // ordered list of an INBOX or All inboxes; grouped by sender, in the explorer, an open view or an
-  // empty inbox they are pinned above the list instead, and a search shows none.
-  const allListTips = useListTips();
-  const openLifecycleId = useLifecycleStore(s => s.openId);
-  const listTips = useMemo(() => (unreadOnly ? allListTips.filter(row => !row.seen || row.id === openLifecycleId) : allListTips),
-    [allListTips, unreadOnly, openLifecycleId]);
-  const tipsTimeOrdered = !isExplorer && emailListGrouping !== 'sender' && !activeViewId && !searchActive;
-  const tipsInList = tipsTimeOrdered && rowCount > 0 && !(showSkeleton && loading) && !viewLoading;
-  const pinTips = !tipsTimeOrdered || (rowCount === 0 && !loading);
-  const tipPlacement = useMemo(
-    () => (tipsInList && listTips.length ? placeTips(threadedDisplay, listTips, { complete: !hasMoreEmails }) : NO_TIPS),
-    [tipsInList, listTips, threadedDisplay, hasMoreEmails],
-  );
-  const tipBandPx = i => (tipPlacement.byIndex.get(i)?.length || 0) * ROW_HEIGHT;
-  // A slot's tips, split by the month header the row may carry: a tip of another month sits above
-  // it, one of the row's own month under it. `offset`: where the row itself starts in the slot.
-  const tipBandsAt = (index, item) => {
-    const tips = tipPlacement.byIndex.get(index);
-    const header = monthHeaders.has(index) ? MONTH_HEADER_H : 0;
-    if (!tips) return null;
-    const rowMonth = monthOf(listRowTime(item));
-    const above = header ? tips.filter(row => monthOf(row.atMs) !== rowMonth) : tips;
-    const below = header ? tips.filter(row => monthOf(row.atMs) === rowMonth) : [];
-    const draw = rows => rows.map(row => <LifecycleListRow key={row.id} row={row} height={ROW_HEIGHT} compact={isCompact} dense={listDensity === 'compact'}
-                threadSlot={threadMode === 'expandable' && !searchActive} />);
-    return { above: draw(above), below: draw(below), offset: header + tips.length * ROW_HEIGHT };
-  };
+  // The daily tips among the mail of a time-ordered inbox list, or pinned above it (useListTipBands).
+  const { pinTips, tipPlacement, tipBandPx, tipBandsAt, tail: tipTail } = useListTipBands({ threadedDisplay, rowCount, unreadOnly,
+    isExplorer, emailListGrouping, activeViewId, searchActive, showSkeleton, loading, viewLoading, hasMoreEmails, monthHeaders,
+    rowHeight: ROW_HEIGHT, isCompact, listDensity, threadMode });
 
   const virtualizer = useVirtualizer({
     count: rowCount,
@@ -1325,14 +1259,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             })}
           </div>
         )}
-        {tipsInList && tipPlacement.tail.length > 0 && !isExplorer && emailListGrouping !== 'sender' && (
-          <div data-testid="lifecycle-list-tail">
-            {tipPlacement.tail.map(row => (
-              <LifecycleListRow key={row.id} row={row} height={ROW_HEIGHT} compact={isCompact} dense={listDensity === 'compact'}
-                threadSlot={threadMode === 'expandable' && !searchActive} />
-            ))}
-          </div>
-        )}
+        {tipTail}
       </div>
       {showScrubber && !skeletonOn && !viewLoading && (
         <DateScrubber scrollRef={scrollContainerRef} virtualizer={virtualizer} buckets={monthList}

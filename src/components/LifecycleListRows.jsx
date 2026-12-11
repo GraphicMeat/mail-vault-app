@@ -40,6 +40,18 @@ export function useListTips() {
 }
 
 /**
+ * The daily tips older than every row the inbox list holds, drawn after its last row
+ * (useListTipBands). `rows`: those tips; the rest: each row's LifecycleListRow props.
+ */
+export function LifecycleListTail({ rows, ...rowProps }) {
+  return (
+    <div data-testid="lifecycle-list-tail">
+      {rows.map(row => <LifecycleListRow key={row.id} row={row} {...rowProps} />)}
+    </div>
+  );
+}
+
+/**
  * A daily tip as a row of the inbox list, at its delivery time among the mail (EmailList places it,
  * utils/tipPlacement.js). It reads as a mail from MailVault: bold while unread, plain once read, and
  * it stays until its own Delete removes it. It is NOT a row of the list: no `.virtual-row` (the
