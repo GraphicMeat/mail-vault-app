@@ -24,6 +24,13 @@ const { useSettingsStore } = await import('../../stores/settingsStore');
 const { useLifecycleStore } = await import('../../stores/lifecycleStore');
 const { LifecycleListRow } = await import('../LifecycleListRows');
 const { LifecyclePinnedRows } = await import('../LifecyclePinnedRows');
+const { useKeyboardShortcuts } = await import('../../hooks/useKeyboardShortcuts');
+
+// The app's own shortcut layer, with a delete that would delete the selected email.
+function WithShortcuts({ onDelete, children }) {
+  useKeyboardShortcuts({ delete: onDelete });
+  return children;
+}
 
 const TIP = { id: 'tip:1', kind: 'tip', atMs: Date.UTC(2026, 11, 9, 9), seen: false, dismissed: false };
 const NOTE = { id: 'free-nudge', kind: 'free-nudge', atMs: Date.UTC(2026, 11, 1), seen: false, dismissed: false };
@@ -84,20 +91,28 @@ describe('a tip in the list', () => {
     expect(useMailStore.getState().selectedEmailId).toBe('acct|INBOX|7');
   });
 
-  it('the Delete key on it deletes the tip, and the app\'s delete shortcut never sees it', () => {
-    const seen = [];
-    const onKey = (event) => seen.push(event.defaultPrevented);
-    window.addEventListener('keydown', onKey);
-    try {
-      draw();
-      fireEvent.keyDown(rowEl(), { key: 'Delete' });
-      // A keydown that reaches the window at all comes marked handled: the shortcut skips it.
-      expect(seen.every(Boolean)).toBe(true);
-      expect(api.lifecycleDismiss).toHaveBeenCalledWith('tip:1');
-      expect(useMailStore.getState().selectedEmailId).toBe('acct|INBOX|7');
-    } finally {
-      window.removeEventListener('keydown', onKey);
-    }
+  it('the Delete key on it, or on its own Delete button, deletes the tip and never runs the app\'s delete', () => {
+    const onDelete = vi.fn();
+    const keys = (props = {}) => render(<WithShortcuts onDelete={onDelete}><LifecycleListRow row={TIP} height={52} compact {...props} /></WithShortcuts>);
+    // The control: the same shortcut layer deletes on a Delete pressed elsewhere.
+    keys();
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    onDelete.mockClear();
+    fireEvent.keyDown(rowEl(), { key: 'Delete' });
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(api.lifecycleDismiss).toHaveBeenCalledWith('tip:1');
+    cleanup();
+    api.lifecycleDismiss.mockClear();
+    useLifecycleStore.setState({ rows: [TIP, NOTE] });
+    keys();
+    const button = screen.getByTestId('lifecycle-list-delete');
+    button.focus();
+    fireEvent.keyDown(button, { key: 'Backspace' });
+    fireEvent.keyDown(button, { key: 'Delete' });
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(api.lifecycleDismiss).toHaveBeenCalledWith('tip:1');
+    expect(useMailStore.getState().selectedEmailId).toBe('acct|INBOX|7');
   });
 
   it('is no list row: not a .virtual-row, not draggable, marked as a lifecycle row', () => {

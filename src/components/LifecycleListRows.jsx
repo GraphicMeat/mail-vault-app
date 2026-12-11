@@ -53,14 +53,16 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
   const weight = unread ? 'font-semibold text-mail-text' : 'text-mail-text';
   const remove = () => useLifecycleStore.getState().dismiss(row.id);
   const onKeyDown = (event) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLifecycleRow(row); return; }
-    // The app's Delete shortcut deletes the selected email: on a tip, Delete is the tip's own.
+    // The app's Delete shortcut deletes the selected email: on a tip (its own Delete button
+    // included), Delete and Backspace are the tip's own.
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       event.stopPropagation();
       remove();
+      return;
     }
+    if (event.target !== event.currentTarget) return;
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLifecycleRow(row); }
   };
   const icon = <Sparkles size={14} aria-hidden="true" className={unread ? 'text-mail-accent-text' : 'text-mail-text-muted'} />;
   // The list row's gutter (EmailRow's RowGutter), the mark in the checkbox's place.

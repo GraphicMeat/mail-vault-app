@@ -3450,6 +3450,9 @@ describe('daily tips sit in the inbox list among the mail', () => {
   });
 
   it('its Delete and the Delete key remove the tip only', async () => {
+    // A keydown on the tip either never reaches the window or reaches it marked handled, so the
+    // app's delete shortcut (it skips a handled key) cannot act; LifecycleListRow.test.jsx runs the
+    // real shortcut layer against it.
     const seen = [];
     const onKey = (event) => seen.push(event.defaultPrevented);
     window.addEventListener('keydown', onKey);
@@ -3467,6 +3470,26 @@ describe('daily tips sit in the inbox list among the mail', () => {
       for (const fn of ['deleteEmailFromServer', 'removeLocalEmail', 'setEmailsSelected', 'selectEmail']) expect(mail[fn], fn).not.toHaveBeenCalled();
     } finally {
       window.removeEventListener('keydown', onKey);
+    }
+  });
+
+  it('select all counts the mail alone, and a bulk delete of it carries no tip', async () => {
+    lifecycle.setState({ rows: [tip(1, 4), tip(2, 0.5)] });
+    mail.selectedEmailIds = new Set(MAIL.map((e) => e.uid));
+    bulkManager.start.mockImplementation(async () => { bulkManager.operation = { status: 'complete', skipped: 0 }; });
+    try {
+      await drawList();
+      // Every mail ticked is "all selected": the tips are not rows to tick.
+      expect(screen.getByTitle('Clear selection')).toBeTruthy();
+      await act(() => bulkModal.props.onConfirm({ action: 'delete', uids: MAIL.map((e) => e.uid) }));
+      const [{ scope }] = bulkManager.start.mock.calls.at(-1);
+      expect(scope.keys).toEqual(MAIL.map((e) => e.uid));
+      expect(JSON.stringify(bulkManager.start.mock.calls)).not.toContain('tip:');
+      // The tips are still there, untouched.
+      expect(lifecycle.getState().rows.map((r) => r.id)).toEqual(['tip:1', 'tip:2']);
+    } finally {
+      bulkManager.start.mockReset();
+      bulkManager.operation = null;
     }
   });
 

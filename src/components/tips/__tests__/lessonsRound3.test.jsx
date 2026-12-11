@@ -333,6 +333,10 @@ describe('9: the quiz\'s samples never jump', () => {
     expect(region.style.overflow).toBe('hidden');
     const fit = present(region.querySelector('[data-testid="quiz-fit"]'), 'fit box');
     expect(fit.style.transformOrigin).toBe('top center');
+    // Every answer's window is drawn as tall as the tallest (styles/tips.css reads the variable),
+    // so moving between answers moves no frame edge.
+    expect(fit.classList.contains('quiz-fit')).toBe(true);
+    expect(fit.style.getPropertyValue('--quiz-window-h')).toMatch(/^\d+px$/);
   });
 });
 

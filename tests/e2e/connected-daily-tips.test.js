@@ -58,10 +58,11 @@ describe('Daily tips', function () {
       return {
         inSlot: !!row?.closest('[data-index]'),
         unread: row?.dataset.unread,
-        pinned: document.querySelectorAll('[data-testid="lifecycle-pinned-row"]').length,
+        // Notes about Premium may be pinned; the tip never is.
+        pinnedTip: [...document.querySelectorAll('[data-testid="lifecycle-pinned-row"]')].some((r) => r.innerText.includes('Your mail, in two places')),
       };
     });
-    expect(placed).toEqual({ inSlot: true, unread: 'true', pinned: 0 });
+    expect(placed).toEqual({ inSlot: true, unread: 'true', pinnedTip: false });
   });
 
   it('opens tip 1 with the three places mail lives, and Show me my vault switches to the vault', async function () {

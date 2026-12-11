@@ -3,6 +3,7 @@ import { Check, Undo2 } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
+import '../../styles/tips.css';
 import { QUIZ_ART, TIPS } from '../../data/tips.js';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
@@ -156,13 +157,15 @@ function Choice({ option, on, disabled = false, onPick, onFocusAnswer }) {
 }
 
 // Samples a person can play in are not hidden from assistive technology (SettingTip's LIVE).
-const LIVE = new Set(['quickActions']);
+const LIVE = new Set(['quickActions', 'sidebar']);
 // The sample region's height, the same on every question: a taller sample is scaled down to it.
 export const QUIZ_PREVIEW_PX = 340;
 
 /**
  * Scales what it holds down to `height` when it is taller (never up), from its top centre. A
- * transform: the region never reflows, whatever the sample does inside.
+ * transform: the region never reflows, whatever the sample does inside. Every app window in it is
+ * made as tall as the tallest (`--quiz-window-h`, styles/tips.css), so the answers of one question
+ * draw one frame and a hover moves no edge.
  */
 function FitBox({ height, children }) {
   const inner = useRef(null);
@@ -172,6 +175,10 @@ function FitBox({ height, children }) {
     if (!el) return undefined;
     // Layout sizes are unscaled: offsetHeight is the samples' own height.
     const measure = () => {
+      // The windows' own heights first, without the shared one, then the tallest for all of them.
+      el.style.removeProperty('--quiz-window-h');
+      const tallest = Math.max(0, ...[...el.querySelectorAll('[data-testid="mini-workspace"]')].map((win) => win.offsetHeight));
+      el.style.setProperty('--quiz-window-h', `${tallest}px`);
       const natural = el.offsetHeight;
       setScale(natural > height ? height / natural : 1);
     };
@@ -182,7 +189,7 @@ function FitBox({ height, children }) {
     return () => observer.disconnect();
   }, [height]);
   return (
-    <div ref={inner} data-testid="quiz-fit" className="grid" style={{ transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: 'top center' }}>
+    <div ref={inner} data-testid="quiz-fit" className="quiz-fit grid" style={{ transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: 'top center' }}>
       {children}
     </div>
   );
