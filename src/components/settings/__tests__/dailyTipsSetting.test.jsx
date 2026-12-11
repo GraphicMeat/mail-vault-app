@@ -10,6 +10,7 @@ import { setLocale } from '../../../i18n/index.js';
 vi.mock('../DefaultMailApp', () => ({ DefaultMailApp: () => null }));
 
 const { useSettingsStore } = await import('../../../stores/settingsStore');
+const { useMailStore } = await import('../../../stores/mailStore');
 const { BehaviorSettings } = await import('../BehaviorSettings');
 const { RegularMail } = await import('../regular/RegularSettings');
 const { RegularMailView } = await import('../views/RegularViews');
@@ -46,6 +47,32 @@ describe('the Daily tips switch', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle());
     expect(useSettingsStore.getState()).toMatchObject({ tipMessages: true, tipsDone: false });
+  });
+
+  it('turned on where accounts are already set up, starts the tips so tip 1 comes tomorrow', () => {
+    useMailStore.setState({ accounts: [{ id: 'acct-1', email: 'ann@example.com' }] });
+    useSettingsStore.setState({ tipMessages: false, tipsStartedAt: null });
+    render(<BehaviorSettings />);
+    const before = Date.now();
+    fireEvent.click(toggle());
+    expect(useSettingsStore.getState().tipMessages).toBe(true);
+    expect(useSettingsStore.getState().tipsStartedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  it('turned on with no account yet leaves the start to the first account', () => {
+    useMailStore.setState({ accounts: [] });
+    useSettingsStore.setState({ tipMessages: false, tipsStartedAt: null });
+    render(<BehaviorSettings />);
+    fireEvent.click(toggle());
+    expect(useSettingsStore.getState()).toMatchObject({ tipMessages: true, tipsStartedAt: null });
+  });
+
+  it('turned on again keeps the day the tips first started', () => {
+    useMailStore.setState({ accounts: [{ id: 'acct-1', email: 'ann@example.com' }] });
+    useSettingsStore.setState({ tipMessages: false, tipsStartedAt: 123 });
+    render(<BehaviorSettings />);
+    fireEvent.click(toggle());
+    expect(useSettingsStore.getState().tipsStartedAt).toBe(123);
   });
 
   it('is not on the phone\'s Regular Mail', () => {

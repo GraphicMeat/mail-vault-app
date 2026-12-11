@@ -330,6 +330,9 @@ export async function applyImport(bundle, { selectedIds, applyAppSettings }) {
   }
 
   const importedMap = Object.fromEntries(Object.entries(idMap).filter(([id]) => importedIds.has(id)));
+  // Accounts brought in start the daily tips as an added account does. Before
+  // applySettings: its flush is what reaches disk ahead of the reload.
+  if (importedIds.size) useSettingsStore.getState().noteAccountAdded();
   const { settingsError } = await applySettings(bundle, importedMap, { applyGlobal: applyAppSettings, existingIds: existing.map(a => a.id) });
 
   let aiKeyError = false;

@@ -59,7 +59,7 @@ beforeEach(() => {
   h.status = 'empty';
   h.existing = [];
   for (const k of Object.keys(h.settings)) delete h.settings[k];
-  Object.assign(h.settings, { signatures: {}, accountOrder: [], notificationSettings: { accounts: {} } });
+  Object.assign(h.settings, { signatures: {}, accountOrder: [], notificationSettings: { accounts: {} }, noteAccountAdded: vi.fn() });
 });
 
 describe('applyImport', () => {
@@ -118,6 +118,20 @@ describe('applyImport', () => {
     expect(res).toEqual({ imported: 1, aiKeyError: true, contactsError: false, settingsError: false });
     expect(mockDaemonCall.mock.calls[0][1].accountMap).toEqual({ b: 'b' });
     expect(mockDaemonCall.mock.calls[0][1].aiEndpointKey).toBe('sk-test');
+  });
+});
+
+describe('applyImport starts the daily tips', () => {
+  it('as an added account does, before the settings reach disk', async () => {
+    await applyImport(bundleOf([acct('a', 'a@x.test')]), { selectedIds: ['a'], applyAppSettings: false });
+    expect(h.settings.noteAccountAdded).toHaveBeenCalledTimes(1);
+    expect(h.settings.noteAccountAdded.mock.invocationCallOrder.at(-1)).toBeLessThan(mockFlush.mock.invocationCallOrder.at(-1));
+  });
+
+  it('not when every account in the file was already here', async () => {
+    h.existing = [acct('a', 'a@x.test')];
+    await applyImport(bundleOf([acct('a', 'a@x.test')]), { selectedIds: ['a'], applyAppSettings: false });
+    expect(h.settings.noteAccountAdded).not.toHaveBeenCalled();
   });
 });
 

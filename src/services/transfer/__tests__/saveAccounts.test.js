@@ -28,7 +28,7 @@ beforeEach(()=>{
   const daemon=fakeAccountsDaemon({read:()=>h.file,write:text=>{if(h.failMetadata)throw new Error('errors.accountsWriteFailed');h.file=text;},credentials:{read:()=>{if(!['granted','empty'].includes(h.status))throw new Error('errors.keychainUnavailable');return {...h.stored};},write:next=>{if(h.failCredential)throw new Error('errors.keychainWriteFailed');h.stored=next;h.version+=1;},version:()=>h.version}});
   h.handler=(cmd,args)=>cmd==='maildir_migrate_json_to_eml'?{}:daemon.call(cmd,args);
   h.configCalls=[];
-  h.settings={signatures:{},accountOrder:[],notificationSettings:{accounts:{}},fetchModes:{}};
+  h.settings={signatures:{},accountOrder:[],notificationSettings:{accounts:{}},fetchModes:{},noteAccountAdded:()=>{}};
 });
 afterEach(()=>vi.unstubAllGlobals());
 describe('native saveAccounts import',()=>{
