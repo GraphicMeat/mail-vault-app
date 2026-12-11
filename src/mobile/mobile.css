@@ -2141,3 +2141,12 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-notes__url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--mail-accent); }
 .mv-notes__go { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: var(--mail-text-muted); }
 .mv-notes__actions { display: flex; justify-content: flex-end; gap: 4px; }
+
+/* Insights (Insights.jsx). */
+.mv-insights__tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px; }
+.mv-insights__tools select { min-height: 36px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); padding: 0 8px; }
+.mv-insights__body { display: flex; flex-direction: column; gap: 8px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 16px); overflow-y: auto; }
+.mv-insights__total { font-size: 1.25rem; font-weight: 600; }
+.mv-insights__bars { display: flex; align-items: flex-end; gap: 1px; height: 80px; padding: 4px 0; border-bottom: 1px solid var(--mail-border); }
+.mv-insights__bars > span { flex: 1; min-height: 1px; background: var(--mail-accent); }
+.mv-insights__senders { display: flex; flex-direction: column; }

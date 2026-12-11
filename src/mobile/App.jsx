@@ -62,6 +62,7 @@ import ThreadView from './ThreadView.jsx';
 import ChatView from './ChatView.jsx';
 import Explorer from './Explorer.jsx';
 import NotesBoard from './NotesBoard.jsx';
+import Insights from './Insights.jsx';
 import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
@@ -791,6 +792,12 @@ function App() {
   const onNotes = useCallback(() => { setPanel(null); setNotesOpen(true); }, []);
   const closeNotes = useCallback(() => setNotesOpen(false), []);
   useBackLayer(notesOpen, closeNotes);
+  // Insights (Insights.jsx), from the drawer; a message opens as a notification tap does.
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const onInsights = useCallback(() => { setPanel(null); setInsightsOpen(true); }, []);
+  const closeInsights = useCallback(() => setInsightsOpen(false), []);
+  useBackLayer(insightsOpen, closeInsights);
+  const onOpenInsight = useCallback((place) => { setInsightsOpen(false); setTap(place); }, []);
   const onOpenNote = useCallback((row) => { if (row) setOpen({ row, ...useMobileStore.getState().placeOf(row) }); }, []);
   // A saved view from the drawer: its mail in a layer of its own (ViewResults.jsx).
   const [openView, setOpenView] = useState(null);
@@ -1220,6 +1227,7 @@ function App() {
           onNewView={onNewView}
           onFocus={onFocus}
           onNotes={onNotes}
+          onInsights={onInsights}
         />
       )}
       {panel === 'switcher' && (
@@ -1257,6 +1265,7 @@ function App() {
         />
       )}
       {notesOpen && <NotesBoard onOpen={onOpenNote} onClose={closeNotes} />}
+      {insightsOpen && <Insights onOpen={onOpenInsight} onClose={closeInsights} />}
       {open && (
         <Viewer
           key={`${open.accountId}/${open.folder}/${open.row.uid}`}

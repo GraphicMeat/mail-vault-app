@@ -54,6 +54,7 @@ mod transfer;
 mod usage;
 mod views;
 mod explorer;
+mod insights;
 mod notes;
 mod export_file;
 mod transfer_export;

@@ -261,9 +261,10 @@ export const FEATURES = Object.freeze({
     why: 'Large desktop workspace (merge, review queue, VIP, activity). The phone has system Contacts.',
   },
   insights: {
-    status: 'todo', approved: false, label: 'insights.coverage', title: 'Insights (activity calendar, sender map, timeline)',
+    status: 'on', approved: false, title: 'Insights (activity calendar, sender map, timeline)',
     desktop: C('insights/'),
-    why: 'Charts and a map built for a large screen; little value at 390pt wide.',
+    phone: ['src/mobile/Insights.jsx'],
+    why: 'Drawer opens it: core\'s model over the phone\'s headers (engine insights.rs); totals, activity, senders, messages.',
   },
   explorer: {
     status: 'on', approved: false, title: 'Explorer (browse by sender, date, conversation)',

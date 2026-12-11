@@ -31,7 +31,7 @@ import React, { useCallback, useState } from 'react';
 import { PrivacyToggle } from './privacy.jsx';
 import DrawerCustomize from './drawer/DrawerCustomize.jsx';
 import { visibleFolderPaths } from '../utils/folderModes.js';
-import { SlidersHorizontal, StickyNote, Timer } from 'lucide-react';
+import { BarChart3, SlidersHorizontal, StickyNote, Timer } from 'lucide-react';
 import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
@@ -81,7 +81,7 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, still = false }) {
+export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
@@ -249,6 +249,12 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               <button type="button" className="mv-folder" data-mv-notes-open onClick={onNotes}>
                 <span className="mv-folder__icon"><StickyNote size={16} aria-hidden="true" /></span>
                 <span className="mv-folder__name">{t('notes.title')}</span>
+              </button>
+            )}
+            {onInsights && (
+              <button type="button" className="mv-folder" data-mv-insights-open onClick={onInsights}>
+                <span className="mv-folder__icon"><BarChart3 size={16} aria-hidden="true" /></span>
+                <span className="mv-folder__name">{t('insights.title')}</span>
               </button>
             )}
             <PrivacyToggle />
