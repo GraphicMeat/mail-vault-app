@@ -29,7 +29,9 @@
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
 import { PrivacyToggle } from './privacy.jsx';
-import { Timer } from 'lucide-react';
+import DrawerCustomize from './drawer/DrawerCustomize.jsx';
+import { visibleFolderPaths } from '../utils/folderModes.js';
+import { SlidersHorizontal, Timer } from 'lucide-react';
 import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
@@ -122,8 +124,16 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
   }), []);
   const isFolded = !allInboxes && account?.id != null && folded[account.id] === true;
   const pins = (account && pinned[account.id]) || [];
-  const keep = isFolded ? foldedFolderPaths({ mailboxes: folders, pinned: pins, activePath: activeFolder }) : null;
+  // Desktop's Pinned only folder mode: Inbox, the pins and the open folder, the rest behind More folders.
+  const pinnedOnly = useMobileStore((s) => s.prefs.sidebarFolders) === 'pinned';
+  const [showAll, setShowAll] = useState(false);
+  const plan = pinnedOnly && !isFolded ? visibleFolderPaths({ mode: 'pinned', mailboxes: folders, pinned: pins, activePath: activeFolder }) : null;
+  const keep = isFolded ? foldedFolderPaths({ mailboxes: folders, pinned: pins, activePath: activeFolder }) : plan && !showAll ? plan.shown : null;
   const shownFolders = keep ? folders.filter((f) => keep.has(f.path)) : folders;
+  // Customize Sidebar (drawer/DrawerCustomize.jsx): desktop's hidden map; the views are the shortcut the drawer has.
+  const hidden = useMobileStore((s) => s.prefs.sidebarHidden) || {};
+  const [customizing, setCustomizing] = useState(false);
+  const shortcuts = onView ? ['views'] : [];
   const accountName = account?.displayName && account.displayName !== account.email ? account.displayName : account?.email;
   return (
     <>
@@ -161,9 +171,17 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
         ) : folders.length === 0 ? (
           <p className="mv-drawer__empty">{t('mobile.drawer.empty')}</p>
         ) : (
-          <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={activeFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
+          <>
+            <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={activeFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
+            {plan && plan.hiddenCount > 0 && (
+              <button type="button" className="mv-folder mv-drawer__more" aria-expanded={showAll} data-mv-more-folders onClick={() => setShowAll((v) => !v)}>
+                <span className="mv-folder__icon">{showAll ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</span>
+                <span className="mv-folder__name">{showAll ? t('sidebar.fewerFolders') : t('sidebar.moreFolders', { count: plan.hiddenCount })}</span>
+              </button>
+            )}
+          </>
         )}
-        {onView && (views.length > 0 || onEditViews || onNewView) && (
+        {onView && hidden.views !== true && (views.length > 0 || onEditViews || onNewView) && (
           <div className={`mv-drawer__local mv-drawer__views${hidingViews ? ' mv-drawer__views--hiding' : ''}`} data-mv-views>
             <div className="mv-drawer__heading-row">
               <h3 className="mv-drawer__heading">{t('views.section')}</h3>
@@ -228,10 +246,17 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               </button>
             )}
             <PrivacyToggle />
+            {shortcuts.length > 0 && (
+              <button type="button" className="mv-folder" data-mv-drawer-customize-open onClick={() => setCustomizing(true)}>
+                <span className="mv-folder__icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
+                <span className="mv-folder__name">{t('sidebar.customize.open')}</span>
+              </button>
+            )}
           </div>
         )}
       </Sheet>
       {coloring && <FolderColorSheet folder={coloring.folder} accountId={coloring.accountId} pinned={(pinned[coloring.accountId] || []).includes(coloring.folder.path)} onTogglePin={() => togglePin(coloring.accountId, coloring.folder.path)} inTrash={inTrash(coloring)} onFolderOp={(op) => { setFolderOp({ op, ...coloring }); setColoring(null); }} onClose={() => setColoring(null)} />}
+      {customizing && <DrawerCustomize hidden={hidden} available={shortcuts} onSave={(next) => useMobileStore.getState().setPrefs({ sidebarHidden: next })} onClose={() => setCustomizing(false)} />}
       {folderOp && <FolderOpSheet op={folderOp.op} accountId={folderOp.accountId} folder={folderOp.folder} onDone={() => setFolderOp(null)} onClose={() => setFolderOp(null)} />}
     </>
   );

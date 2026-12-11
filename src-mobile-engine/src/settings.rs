@@ -160,6 +160,11 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("hideViewMailViews", Kind::List(16 * 1024), "[]"),
     // MailVault's notes about Premium pinned in the inbox (lifecycle.rs), desktop's switch.
     ("lifecycleMessages", Kind::Bool, "true"),
+    // Desktop's folder mode and Customize Sidebar's hidden map (FolderTabs.jsx, FolderDrawer.jsx):
+    // every desktop value is kept, so an import carries it; the phone draws tabs and pinned, and
+    // the rest as all folders.
+    ("sidebarFolders", Kind::OneOf(&["shared", "separate", "nested", "pinned", "smart", "tabs", "tree"]), "\"shared\""),
+    ("sidebarHidden", Kind::Object(4 * 1024), "{}"),
     // Appearance: the page's text size and font (applyLook), list rows (MessageRow.jsx), the
     // signature fold (mailFrame.js) and the viewer toolbar's labels (Viewer.jsx).
     ("textScale", Kind::Num(TEXT_SCALES), "1"),

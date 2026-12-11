@@ -46,6 +46,9 @@ export const PREF_DEFAULTS = Object.freeze({
   hideViewMailViews: Object.freeze([]),
   // Desktop's notes about Premium pinned in the inbox (LifecycleNotes.jsx).
   lifecycleMessages: true,
+  // Desktop's folder mode (FolderTabs.jsx, FolderDrawer.jsx) and Customize Sidebar's hidden map.
+  sidebarFolders: 'shared',
+  sidebarHidden: Object.freeze({}),
   // Appearance: the page's text size and font (applyLook), list rows (rowHeight, MessageRow.jsx),
   // signatures in a message (mailFrame.js `foldSignatures`), the viewer toolbar (Viewer.jsx).
   textScale: 1,

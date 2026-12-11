@@ -511,13 +511,13 @@ const ENGINE_GAPS = {
   'engine: notification decision log (the background run decides and records nothing)': ['notifyPolicy.log.title'],
   'engine: playing the new-mail sound on demand (no shell call plays it)': ['settings.notifications.previewSound'],
   'engine: account groups (the phone keeps no group per account, and its switcher and drawer have no group sections)': ['settings.accounts.group', 'settings.accounts.groupColor', 'settings.groups.tabGroups', 'settings.groups.newGroup', 'settings.groups.changeIcon'],
-  'engine: folder modes Pinned only, Smart, Tabs and Account tree (the phone keeps no sidebarFolders preference, no per-folder newest-message date for Smart and no chip row for Tabs; fold and pin ship in the drawer, kept on the phone only and not imported from desktop)': ['workspace.sidebarFolders'],
   'engine: choosing the Google sign-in app (the phone keeps the client an account was signed in or imported with, and has no switch between them)': ['googleClient.settingsLabel'],
   'engine: switching a Microsoft account between Graph and IMAP (the phone keeps the transport it was added or imported with; a switch signs in again and re-files the mail)': ['account.msTransport'],
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],
   'engine: hiding auto-tagged mail from the Inbox (the phone list does not hide tagged mail; a rule keeps its Inbox action for desktop)': ['autoTag.inboxAction'],
 };
 const ON_PHONE = [
+  'workspace.sidebarFolders',
   'lifecycle.setting.label',
   'settings.appearance.theme', 'settings.colors.palette', 'settings.icons.title', 'settings.appearance.emailViewerTheme',
   'settings.text.size', 'settings.text.font',

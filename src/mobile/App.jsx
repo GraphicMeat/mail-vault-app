@@ -66,6 +66,7 @@ import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
 import LifecycleNotes from './LifecycleNotes.jsx';
 import { FocusLock, FocusSheet, useFocus } from './FocusSession.jsx';
+import FolderTabs from './FolderTabs.jsx';
 import { usePrivacyOn, loadPrivacyNames } from './privacy.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
@@ -809,6 +810,7 @@ function App() {
   useEffect(() => {
     if (privacyOn) loadPrivacyNames();
   }, [privacyOn, accounts, syncedAt]);
+  const folderTabs = useMobileStore((s) => s.prefs.sidebarFolders) === 'tabs';
   // Focus (FocusSession.jsx): the engine's session read at launch, the start sheet from the drawer.
   const [focusOpen, setFocusOpen] = useState(false);
   const closeFocus = useCallback(() => setFocusOpen(false), []);
@@ -1126,6 +1128,10 @@ function App() {
       {arrivalLayer}
       {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {hideOpen && <HideViewMailSheet views={savedViews} prefs={hidePrefs} onSave={onSaveHide} onClose={() => setHideOpen(false)} />}
+      {/* Desktop's Tabs folder mode: the account's chips above its list. */}
+      {folderTabs && !allInboxes && !searchOpen && folders.length > 0 && (
+        <FolderTabs folders={folders} accountId={activeAccountId} activeFolder={activeFolder} onSelect={onSelectFolder} onAll={openDrawer} />
+      )}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {/* Desktop's Premium notes, pinned where desktop pins them: an inbox or All Inboxes. */}
       {(allInboxes || activeFolder === 'INBOX') && !searchOpen && <LifecycleNotes />}

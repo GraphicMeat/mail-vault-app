@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Folding and pinning in the phone's folder drawer. Fold and pin are kept on the device (drawer/
-// folderState.js, localStorage like the open sections): the phone has no group store, no
-// `sidebarFolders` preference and no `folders.activity`, so Pinned only, Smart, Tabs and Account
-// tree are an engine gap (settingsManifest.js), asserted here so the gap stays written down.
+// folderState.js, localStorage like the open sections). Desktop's `sidebarFolders` is on the phone
+// (Settings > Appearance > Sidebar): All, Pinned only and Tabs (folderLayout.test.jsx); Smart and
+// Account tree read as All.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
@@ -136,8 +136,8 @@ describe('All Inboxes sections', () => {
   });
 });
 
-describe('the modes the phone does not have', () => {
-  it('Pinned only, Smart, Tabs and Account tree are a written engine gap', () => {
-    expect(MOBILE_SETTINGS['workspace.sidebarFolders']).toMatch(/^engine: .*Pinned only.*Smart.*Tabs/);
+describe('the folder modes', () => {
+  it('are a phone setting', () => {
+    expect(MOBILE_SETTINGS['workspace.sidebarFolders']).toBe(true);
   });
 });

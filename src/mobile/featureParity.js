@@ -321,9 +321,10 @@ export const FEATURES = Object.freeze({
     why: 'From the drawer Views heading; one pick for every folder, the engine leaves it out of the folder lists.',
   },
   folderLayout: {
-    status: 'todo', approved: false, label: 'sidebar.allFolders', title: 'Folder tabs, sidebar customize, resizer',
+    status: 'on', approved: false, title: 'Folder tabs, sidebar customize, resizer',
     desktop: C('FolderTabs.jsx', 'sidebar/SidebarCustomize.jsx', 'sidebar/FolderSectionResizer.jsx'),
-    why: 'Desktop window layout; the phone has the drawer.',
+    phone: ['src/mobile/FolderTabs.jsx', 'src/mobile/drawer/DrawerCustomize.jsx'],
+    why: 'Tabs chip row above the list, Pinned only drawer with More folders (desktop sidebarFolders), Customize hides drawer shortcuts (sidebarHidden). No resizer: the drawer has one list.',
   },
   originalSource: {
     status: 'skip', approved: true, title: 'Original message source and full view',

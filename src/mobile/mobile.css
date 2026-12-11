@@ -2071,3 +2071,19 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-focus__confirm h2 { margin: 0; font-size: 1.125rem; }
 .mv-focus__confirm p { margin: 0; font-size: 0.875rem; color: var(--mail-text-muted); }
 .mv-focus__actions { display: flex; gap: 8px; justify-content: center; }
+
+/* Desktop's Tabs folder mode (FolderTabs.jsx): one row of chips above the list, scrolling sideways. */
+.mv-folder-tabs {
+  flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  padding: 6px calc(var(--mv-safe-right, 0px) + 12px) 6px calc(var(--mv-safe-left, 0px) + 12px);
+  border-bottom: 1px solid var(--mail-border); background: var(--mail-surface);
+}
+.mv-folder-tabs::-webkit-scrollbar { display: none; }
+.mv-folder-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid var(--mail-border); background: var(--mail-bg); color: var(--mail-text); font-size: 0.8125rem; white-space: nowrap;
+}
+.mv-folder-tab[aria-current="true"] { border-color: var(--mail-accent); background: color-mix(in srgb, var(--mail-accent) 14%, var(--mail-bg)); font-weight: 600; }
+.mv-folder-tab__count { font-size: 0.75rem; color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
+.mv-folder-tab--more { padding: 0 10px; }
+.mv-customize { padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }

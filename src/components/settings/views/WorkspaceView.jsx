@@ -104,11 +104,12 @@ function SidebarItemsRow({ values, onChange }) {
 // Folders that sit under the accounts need the account list; a switcher has none.
 const needsList = value => value === 'nested' || value === 'tree';
 
-function SidebarPartRow({ part, values, onChange, choiceId }) {
+function SidebarPartRow({ part, values, onChange, choiceId, folderModes = SIDEBAR_FOLDERS }) {
   const t = useT();
   const accounts = values.sidebarAccounts === 'switcher' ? 'switcher' : 'list';
-  const folders = SIDEBAR_FOLDERS.includes(values.sidebarFolders) ? values.sidebarFolders : 'shared';
-  const options = part === 'sidebarAccounts' ? SIDEBAR_ACCOUNTS : SIDEBAR_FOLDERS;
+  // `folderModes`: the folder modes this app draws (the phone: all, pinned only, tabs); any other reads as the first.
+  const folders = folderModes.includes(values.sidebarFolders) ? values.sidebarFolders : folderModes[0];
+  const options = part === 'sidebarAccounts' ? SIDEBAR_ACCOUNTS : folderModes;
   const current = part === 'sidebarAccounts' ? accounts : needsList(folders) && accounts === 'switcher' ? 'separate' : folders;
   return <SettingRow label={t(`workspace.${part}`)} className="sidebar-layout-setting">
     <div role="group" className="sidebar-layout-choices">
@@ -139,7 +140,7 @@ function StableHint({ hints, current }) {
   </span>;
 }
 
-export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowIsNarrow = false, preview = {}, hintKeys = {} }) {
+export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowIsNarrow = false, preview = {}, hintKeys = {}, folderModes = SIDEBAR_FOLDERS }) {
   const t = useT();
   const choiceId = useId();
   const chat = values.viewStyle === 'chat';
@@ -170,7 +171,7 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
     </SettingRow>;
     if (key === 'sidebarItems') return <SidebarItemsRow key={key} values={values} onChange={onChange} />;
     return key === 'sidebarAccounts' || key === 'sidebarFolders' ? (
-      <SidebarPartRow key={key} part={key} values={values} onChange={onChange} choiceId={choiceId} />
+      <SidebarPartRow key={key} part={key} values={values} onChange={onChange} choiceId={choiceId} folderModes={folderModes} />
     ) : (
       <SettingRow key={key} label={t(titleKey)} description={
         key === 'layoutMode' && !chat && windowIsNarrow
