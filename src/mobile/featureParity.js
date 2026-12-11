@@ -301,9 +301,10 @@ export const FEATURES = Object.freeze({
     why: 'Touch first. Could come back for iPad with a keyboard.',
   },
   dateScrubber: {
-    status: 'todo', approved: false, label: 'list.timeline', title: 'Date scrubber on the list',
+    status: 'on', approved: false, title: 'Date scrubber on the list',
     desktop: C('email/DateScrubber.jsx'),
-    why: 'iOS scroll indicator drag does the same.',
+    phone: ['src/mobile/DateScrubber.jsx'],
+    why: 'A rail on the list trailing edge from the engine month counts; Up and Down step a month on iPad.',
   },
   viewBuilder: {
     status: 'todo', approved: false, label: 'viewBuilder.title', title: 'View builder panel and keyword hovercards',

@@ -9,6 +9,7 @@
 // so what the user was reading stays put. Pull-to-refresh watches touches only (passive
 // listeners, no `preventDefault`), never scroll events, so scrolling stays on the fast path.
 // An empty folder says so, unless `emptyNote` is false (local drafts are shown above it, App.jsx).
+// `scrubber` ({accountId, folder, threads}) adds desktop's date scrubber (DateScrubber.jsx).
 import React, { memo, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import MessageRow from './MessageRow.jsx';
@@ -19,6 +20,7 @@ import { rowHeight } from './prefs.js';
 import { pullMayStart } from './gestures/recognizers.js';
 import { useRowHold } from './quickActions/useRowHold.jsx';
 import SweepColumn from './selection/SweepColumn.jsx';
+import DateScrubber from './DateScrubber.jsx';
 import { useSelection } from './selection/selectionStore.js';
 
 const OVERSCAN = 8;
@@ -105,7 +107,7 @@ export const PullIndicator = memo(function PullIndicator({ scrollRef, onRefresh,
 });
 
 /** `accountOf(row)`: the row's account, in a list that spans accounts (All Inboxes); else null. */
-function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, demoSwipe = null, accountOf = null, emptyNote = true, wheel = null, active = null }) {
+function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, demoSwipe = null, accountOf = null, emptyNote = true, wheel = null, active = null, scrubber = null }) {
   const t = useT();
   const { hold, wheelNode } = useRowHold(wheel);
   const selecting = useSelection((s) => s.active);
@@ -180,6 +182,9 @@ function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, de
           </div>
         )}
       </div>
+      {scrubber && !selecting && total > 0 && (
+        <DateScrubber accountId={scrubber.accountId} folder={scrubber.folder} threads={scrubber.threads} total={total} rowHeight={height} scrollRef={scrollRef} version={total} />
+      )}
       {wheelNode}
     </div>
   );

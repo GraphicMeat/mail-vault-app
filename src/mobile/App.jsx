@@ -889,6 +889,7 @@ function App() {
   const allInboxes = activeFolder === ALL_INBOXES;
   // Mail view chat (`viewStyle`): the folder by person (ChatView.jsx). All Inboxes stays a list.
   const chatView = useMobileStore((s) => s.prefs.viewStyle) === 'chat' && !allInboxes;
+  const listThreads = useMobileStore((s) => s.prefs.threadMode) !== 'flat';
   // The account's Drafts folder is open: its local drafts are listed on top (read fresh on entry).
   const inDraftsFolder = !allInboxes && activeFolder != null && draftsFolder(folders)?.path === activeFolder;
   useEffect(() => { if (inDraftsFolder) useMobileStore.getState().loadDrafts(); }, [inDraftsFolder, activeAccountId]);
@@ -1106,6 +1107,7 @@ function App() {
           demoSwipe={DEMO_SWIPE}
           emptyNote={folderDrafts.length === 0}
           active={activeRow}
+          scrubber={allInboxes ? null : { accountId: activeAccountId, folder: activeFolder, threads: listThreads }}
         />
       )}
       {listState === 'loading' && <p className="mv-status">{t('explorer.loading')}</p>}

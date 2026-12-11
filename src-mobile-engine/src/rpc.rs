@@ -181,6 +181,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.message.body", crate::body::message_body),
     ("mobile.message.inlineImages", crate::attachments::inline_images),
     ("mobile.messages.page", messages_page),
+    ("mobile.messages.months", messages_months),
     ("mobile.messages.thread", messages_thread),
     ("mobile.netActivity.list", crate::net_activity::list),
     ("mobile.netActivity.setRetention", crate::net_activity::set_retention),
@@ -318,6 +319,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.message.body", crate::body::message_body),
     ("mobile.message.inlineImages", crate::attachments::inline_images),
     ("mobile.messages.page", messages_page),
+    ("mobile.messages.months", messages_months),
     ("mobile.messages.thread", messages_thread),
     ("mobile.netActivity.list", crate::net_activity::list),
     ("mobile.netActivity.setRetention", crate::net_activity::set_retention),
@@ -594,6 +596,64 @@ fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
             Ok(page_json(rows, limit, total, list_gen))
         })
         .map_err(|e| RpcError::Internal(e.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MonthsParams {
+    account_id: String,
+    folder: String,
+    /// Minutes east of UTC (the phone's zone now): a month is the phone's calendar month.
+    #[serde(default)]
+    tz_offset_minutes: i64,
+    #[serde(default)]
+    threads: bool,
+}
+
+/// `(year, month)` of `ms` at `offset_min` east of UTC (Howard Hinnant's civil_from_days).
+pub(crate) fn civil_month(ms: i64, offset_min: i64) -> (i64, i64) {
+    let days = (ms + offset_min * 60_000).div_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m)
+}
+
+/// `mobile.messages.months {accountId, folder, tzOffsetMinutes?, threads?}` -> `{months: [{year,
+/// month, count}]}`: desktop's date scrubber histogram, newest month first. `count` is the listed
+/// rows the month holds (conversations, by their newest message, with `threads`), so the list's
+/// row index of a month's first row is the sum of the counts before it. Hide view mail is not
+/// subtracted: the scrubber lands a few rows off at most.
+fn messages_months(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: MonthsParams = parse(params)?;
+    let list_gen = engine.shared().list_gen(&p.account_id, &p.folder).map_err(|e| RpcError::Internal(e.to_string()))?;
+    let dates: Vec<i64> = engine
+        .read(|c| {
+            if p.threads {
+                let f = crate::threads::folder_threads(engine.shared(), c, &p.account_id, &p.folder, list_gen)?;
+                return Ok(f.threads.iter().map(|t| t.head().date_ms).collect());
+            }
+            let mut st = c.prepare_cached(&format!("SELECT date_ms FROM messages WHERE {LISTED} ORDER BY date_ms DESC"))?;
+            let rows = st.query_map((&p.account_id, &p.folder), |r| r.get(0))?.collect();
+            rows
+        })
+        .map_err(|e| RpcError::Internal(e.to_string()))?;
+    let mut months: Vec<(i64, i64, u64)> = Vec::new();
+    let mut sorted = dates;
+    sorted.sort_unstable_by(|a, b| b.cmp(a));
+    for d in sorted {
+        let (y, m) = civil_month(d, p.tz_offset_minutes);
+        match months.last_mut() {
+            Some(last) if last.0 == y && last.1 == m => last.2 += 1,
+            _ => months.push((y, m, 1)),
+        }
+    }
+    let months: Vec<Value> = months.into_iter().map(|(year, month, count)| json!({ "year": year, "month": month, "count": count })).collect();
+    Ok(json!({ "months": months }))
 }
 
 /// [`crate::threads::heads_page`] with the list's cursors.

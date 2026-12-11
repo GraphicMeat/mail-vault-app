@@ -2002,3 +2002,10 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-hide-views__list { display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; }
 .mv-hide-views__view { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; }
 .mv-drawer__views--hiding .mv-drawer__heading::after { content: " \2022"; color: var(--mail-accent); }
+
+/* Date scrubber (DateScrubber.jsx): a touch strip on the list's trailing edge. */
+.mv-list-wrap { position: relative; }
+.mv-scrubber { position: absolute; top: 8px; bottom: 8px; inset-inline-end: calc(var(--mv-safe-right, 0px)); width: 24px; z-index: 3; touch-action: none; }
+.mv-scrubber__track { position: absolute; top: 0; bottom: 0; inset-inline-end: 4px; width: 3px; border-radius: 999px; background: var(--mail-border); opacity: 0.6; transition: opacity 150ms; }
+.mv-scrubber--active .mv-scrubber__track, .mv-scrubber:focus-visible .mv-scrubber__track { opacity: 1; background: var(--mail-accent); }
+.mv-scrubber__pill { position: absolute; inset-inline-end: 28px; transform: translateY(-50%); white-space: nowrap; padding: 6px 12px; border-radius: 999px; background: var(--mail-surface); border: 1px solid var(--mail-border); box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); font-size: 0.8125rem; font-weight: 600; }
