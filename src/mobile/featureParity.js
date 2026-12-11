@@ -342,9 +342,10 @@ export const FEATURES = Object.freeze({
     why: 'Engine decides (core lifecycle rules, phone facts); pinned on INBOX and All Inboxes; the note opens the store paywall, never a web price.',
   },
   signatureImages: {
-    status: 'todo', approved: false, label: 'editor.image.title', title: 'Signature image scale dialog',
+    status: 'on', approved: false, title: 'Signature image scale dialog',
     desktop: C('ImageScaleDialog.jsx'),
-    why: 'Signatures with images are set up on desktop.',
+    phone: ['src/mobile/SignaturePictures.jsx'],
+    why: 'Pictures under the signature in Settings > Accounts (slider instead of corner handles); the 3x offer as a sheet; compose sends the HTML in the signature block (engine Fields::html).',
   },
   graphImap: {
     status: 'on', approved: false, title: 'Outlook Graph to IMAP switch banner',

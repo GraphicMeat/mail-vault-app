@@ -125,6 +125,14 @@ pub(crate) struct Fields {
     /// goes out with an HTML part built from them (core `compose_markup`), the text part as typed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) formatted: bool,
+    /// A signature with pictures (Settings > Accounts, SignaturePictures.jsx): `signature_text` is
+    /// the block compose placed in `text` ("-- \n..."), `signature_html` its HTML. While the block
+    /// is still in the text the message goes out with an HTML part that has the HTML signature in
+    /// the block's place; the text part keeps the block as typed.
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
+    pub(crate) signature_text: String,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
+    pub(crate) signature_html: String,
 }
 
 impl Fields {
@@ -141,6 +149,34 @@ impl Fields {
         out
     }
 
+    /// The HTML part: the toolbar's marks, and a signature with pictures in its block's place.
+    fn html(&self) -> Option<String> {
+        use mailvault_core::compose_markup::{plain_to_html, to_html};
+        let render = |s: &str| if self.formatted { to_html(s) } else { plain_to_html(s) };
+        let block = self.signature_text.trim();
+        if !self.signature_html.trim().is_empty() && !block.is_empty() {
+            if let Some(at) = self.text.rfind(block) {
+                let (before, after) = (&self.text[..at], &self.text[at + block.len()..]);
+                let sep = if block.starts_with("-- \n") { "<div>-- </div>" } else { "" };
+                let before = before.trim_end_matches(['\n', '\r']);
+                let after = after.trim_start_matches(['\n', '\r']);
+                let mut out = String::new();
+                if !before.is_empty() {
+                    out.push_str(&render(before));
+                    out.push_str("<br>");
+                }
+                out.push_str(sep);
+                out.push_str(&format!("<div class=\"mv-signature\">{}</div>", self.signature_html.trim()));
+                if !after.is_empty() {
+                    out.push_str("<br>");
+                    out.push_str(&render(after));
+                }
+                return Some(out);
+            }
+        }
+        self.formatted.then(|| to_html(&self.text))
+    }
+
     /// Core's outgoing message, with `attachments` already read and base64-encoded.
     pub(crate) fn outgoing(&self, message_id: Option<String>, attachments: Vec<smtp::OutgoingAttachment>) -> OutgoingEmail {
         let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
@@ -148,7 +184,7 @@ impl Fields {
             to: self.to.clone(),
             subject: self.subject.clone(),
             text: Some(self.text.clone()),
-            html: self.formatted.then(|| mailvault_core::compose_markup::to_html(&self.text)),
+            html: self.html(),
             cc: opt(&self.cc),
             bcc: opt(&self.bcc),
             in_reply_to: opt(&self.in_reply_to),
@@ -668,6 +704,25 @@ mod tests {
         assert_eq!(rich.outgoing(None, vec![]).text.as_deref(), Some("**hi**"));
         let back: Fields = serde_json::from_value(serde_json::to_value(&rich).unwrap()).unwrap();
         assert!(back.formatted, "a draft keeps it");
+    }
+
+    #[test]
+    fn a_signature_with_pictures_goes_out_in_its_place_in_the_html_part() {
+        let pic = r#"<div>Ada</div><div><img src="data:image/png;base64,AA" width="40" height="40" alt=""></div>"#;
+        let f = Fields {
+            text: "Hi **you**\n\n-- \nAda\n\n> quoted <x>".into(),
+            signature_text: "-- \nAda".into(),
+            signature_html: pic.into(),
+            ..Fields::default()
+        };
+        let html = f.outgoing(None, vec![]).html.unwrap();
+        assert_eq!(html, format!("<div>Hi **you**</div><br><div>-- </div><div class=\"mv-signature\">{pic}</div><br><div>&gt; quoted &lt;x&gt;</div>"));
+        assert_eq!(f.outgoing(None, vec![]).text.as_deref(), Some("Hi **you**\n\n-- \nAda\n\n> quoted <x>"));
+        // The block edited away: no signature HTML, and a plain body has no HTML part.
+        let gone = Fields { text: "Hi".into(), ..f.clone() };
+        assert_eq!(gone.outgoing(None, vec![]).html, None);
+        let back: Fields = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert_eq!(back.signature_html, pic, "a draft keeps it");
     }
 
     use super::*;

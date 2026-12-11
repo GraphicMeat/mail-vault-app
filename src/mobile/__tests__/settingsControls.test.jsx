@@ -66,6 +66,8 @@ beforeEach(() => {
   errors = [];
   // A link leaves through a plain anchor (openExternal), a copy through the clipboard: both count.
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() { calls.push(`open:${this.href}`); });
+  // A file picker opens through its hidden input (signature pictures): opening it counts.
+  vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function click() { if (this.type === 'file') calls.push('pick:file'); });
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { calls.push('clipboard'); } } });
   vi.spyOn(console, 'error').mockImplementation((...args) => {
     const text = args.map(String).join(' ');
@@ -78,7 +80,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const CONTROLS = 'button, input, select, textarea, [role="switch"]:not(button), [role="radio"]:not(button):not(input)';
 /** The page's controls a person can use: enabled, not a tab, not inside a sample picture. */
 const controlsOf = (root) => [...root.querySelector('.mv-settings__body').querySelectorAll(CONTROLS)]
-  .filter((el) => !el.disabled && el.type !== 'hidden' && !el.closest('[role="tablist"], figure, [aria-hidden="true"], fieldset:disabled'));
+  // A hidden file input is the picker a visible button opens (that button is checked instead).
+  .filter((el) => !el.disabled && el.type !== 'hidden' && !el.hidden && !el.closest('[role="tablist"], figure, [aria-hidden="true"], fieldset:disabled'));
 const nameOf = (el) => (el.getAttribute('aria-label') || el.getAttribute('data-testid') || (el.labels?.[0]?.textContent) || el.textContent || el.getAttribute('placeholder') || el.name || el.type || '').trim().replace(/\s+/g, ' ').slice(0, 48);
 const storeJson = () => JSON.stringify(useMobileStore.getState(), (k, v) => (typeof v === 'function' ? undefined : v));
 

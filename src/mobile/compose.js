@@ -71,8 +71,10 @@ export function joinList(entries) {
 }
 
 /** The message fields a draft save or a send carries (without the account or draft id). */
-export function fieldsOf({ to, cc, bcc, subject, text, inReplyTo, references, attachments, from, formatted }) {
+export function fieldsOf({ to, cc, bcc, subject, text, inReplyTo, references, attachments, from, formatted, signatureText, signatureHtml }) {
   return {
+    // A signature with pictures and the block compose placed (engine compose.rs `Fields::html`).
+    ...(signatureHtml && signatureText ? { signatureText, signatureHtml } : {}),
     // The body carries the toolbar's marks: the engine adds an HTML part (core compose_markup.rs).
     ...(formatted ? { formatted: true } : {}),
     // The From picked in compose, only when the account has more than one (else its default).

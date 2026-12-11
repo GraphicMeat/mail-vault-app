@@ -142,9 +142,21 @@ pub fn to_html(text: &str) -> String {
     out
 }
 
+/// A body typed without marks as HTML: escaped, its line breaks kept, nothing read as a mark
+/// (a plain body next to a signature with pictures).
+pub fn plain_to_html(text: &str) -> String {
+    let lines: Vec<String> = text.replace("\r\n", "\n").split('\n').map(escape).collect();
+    format!("<div>{}</div>", lines.join("<br>"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_text_is_only_escaped() {
+        assert_eq!(plain_to_html("**a** <b>\nnext"), "<div>**a** &lt;b&gt;<br>next</div>");
+    }
 
     #[test]
     fn marks_become_html_and_the_rest_is_escaped() {

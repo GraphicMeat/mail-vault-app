@@ -38,6 +38,8 @@ import { ACCOUNT_COLORS, accountColor } from '../accountColor.js';
 import { initialOf } from '../AccountSwitcher.jsx';
 import { folderLabel } from '../folders.js';
 import { MobileViewEnv } from './MobileViewEnv.jsx';
+import SignaturePictures from '../SignaturePictures.jsx';
+import { picturesOf, signatureHtml } from '../signatureHtml.js';
 
 const SAVE_DELAY_MS = 400;
 const looksLikeEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
@@ -121,9 +123,11 @@ function Profile({ account, settings, write }) {
   const t = useT();
   const [name, setName] = useState(settings.displayName && settings.displayName !== account.email ? settings.displayName : '');
   const [text, setText] = useState(signatureText(settings.signature));
-  const latest = useRef({ name, text });
-  latest.current = { name, text };
-  const saved = useRef({ name, text });
+  // The pictures under the signature (SignaturePictures.jsx): kept in its html with the text.
+  const [pictures, setPictures] = useState(() => picturesOf(settings.signature?.html));
+  const latest = useRef({ name, text, pictures });
+  latest.current = { name, text, pictures };
+  const saved = useRef({ name, text, pictures });
   const timer = useRef(null);
   // The latest stored signature and writer: a flush late after a switch tap keeps the switch.
   const current = useRef({ signature: settings.signature, write });
@@ -136,11 +140,13 @@ function Profile({ account, settings, write }) {
     const before = saved.current;
     const values = {};
     if (now.name.trim() !== before.name.trim()) values.displayName = now.name.trim();
-    if (now.text.trim() !== before.text.trim()) {
+    if (now.text.trim() !== before.text.trim() || now.pictures !== before.pictures) {
       const sig = current.current.signature;
-      // A changed text replaces the html: compose sends plain text.
-      values.signature = now.text.trim()
-        ? { html: '', text: now.text.trim(), enabled: sig ? sig.enabled !== false : true }
+      // A change rebuilds the html from the text and the pictures ('' without pictures: compose
+      // sends plain text).
+      const html = signatureHtml(now.text, now.pictures);
+      values.signature = now.text.trim() || html
+        ? { html, text: now.text.trim(), enabled: sig ? sig.enabled !== false : true }
         : (sig ? { html: '', text: '', enabled: sig.enabled !== false } : null);
     }
     if (!Object.keys(values).length) return;
@@ -159,7 +165,8 @@ function Profile({ account, settings, write }) {
       displayName={name} onDisplayName={(v) => { setName(v.slice(0, 200)); later(); }}
       signatureEnabled={sig ? sig.enabled !== false : true}
       onSignatureEnabled={(enabled) => write({ signature: { html: sig?.html || '', text: sig?.text || signatureText(sig), enabled } })}
-      signatureText={text} onSignatureText={(v) => { setText(v); later(); }} />
+      signatureText={text} onSignatureText={(v) => { setText(v); later(); }}
+      signatureExtra={<SignaturePictures pictures={pictures} onChange={(next) => { setPictures(next); later(); }} />} />
   );
 }
 

@@ -71,6 +71,7 @@ import { ensureAttachmentEvents, watchJob } from './attachmentJobs.js';
 import { applyMark, defaultFrom, fieldsOf, identitiesOf, initialText, insertTemplate, isEmpty, isValidEntry, sendError, splitList } from './compose.js';
 import { missingAttachment } from '../utils/missingAttachment.js';
 import { signatureFor, withSignature } from './prefs.js';
+import { signatureHtmlFor } from './signatureHtml.js';
 import RecipientField, { commitText } from './RecipientField.jsx';
 import Sheet from './Sheet.jsx';
 import ContactsSheet from './ContactsSheet.jsx';
@@ -259,8 +260,17 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
     attachments: latest.current.attachments,
     ...(latest.current.formatted ? { formatted: true } : {}),
     ...(latest.current.identities.length > 1 && latest.current.from ? { from: latest.current.from } : {}),
+    ...sigPictures(),
     ...threading.current,
   });
+  // A signature with pictures goes out as HTML in its block's place while the block is still in
+  // the text (signatureHtml.js); the HTML is the account the message is from's.
+  const sigHtml = useRef({ accountId: null, html: '' });
+  const sigPictures = () => {
+    const block = sigBlock.current.trim();
+    const { accountId: owner, html } = sigHtml.current;
+    return html && block && owner === acctRef.current && latest.current.text.includes(block) ? { signatureText: block, signatureHtml: html } : {};
+  };
   const latest = useRef(null);
   latest.current = { to, cc, bcc, subject, text, attachments, from, identities, formatted };
 
@@ -403,6 +413,13 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
     });
     return () => { current = false; };
   }, [acct]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The signature HTML of the account the message is from (pictures only; sigPictures above).
+  useEffect(() => {
+    let on = true;
+    const id = acct;
+    settingsFor(id).then((s) => { if (on) sigHtml.current = { accountId: id, html: s ? signatureHtmlFor(s) : '' }; });
+    return () => { on = false; };
+  }, [acct, settingsFor]);
 
   /** A pick in the From sheet: an address of this account, or of another, which moves the compose. */
   const pickFrom = ({ accountId: id, address }) => {

@@ -286,11 +286,12 @@ export function AccountDetailView({ panelRef, identity, saved, status, section, 
  * Profile: the address (`emailLabel`, `email`), the name mail is sent with (`displayName`,
  * `onDisplayName`), `groupField` (desktop's account group), and the signature: on or off
  * (`signatureEnabled`, `onSignatureEnabled`) and its content, either `signatureEditor` (desktop's
- * rich editor with its hints) or a plain text field (`signatureText`, `onSignatureText`).
+ * rich editor with its hints) or a plain text field (`signatureText`, `onSignatureText`), with
+ * `signatureExtra` under it (the phone's signature pictures).
  */
 export function AccountProfileView({
   emailLabel, email, displayName, onDisplayName, groupField = null,
-  signatureEnabled, onSignatureEnabled, signatureEditor, signatureText, onSignatureText,
+  signatureEnabled, onSignatureEnabled, signatureEditor, signatureText, onSignatureText, signatureExtra = null,
 }) {
   const t = useT();
   const { privateAttr: pa, privateInputClass } = useViewEnv();
@@ -375,6 +376,7 @@ export function AccountProfileView({
                 className={`${FIELD} text-mail-text placeholder-mail-text-muted focus:border-mail-accent transition-all resize-y`}
               />
             )}
+            {signatureExtra}
           </div>
         </div>
       </div>
