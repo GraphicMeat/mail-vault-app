@@ -256,9 +256,10 @@ export const FEATURES = Object.freeze({
 
   // ---- Rokas's calls (2026-12-11): approved false = bring it (todo), true = stays off ----
   contacts: {
-    status: 'todo', approved: false, label: 'contacts.vip', title: 'Contacts and people workspace',
+    status: 'on', approved: false, title: 'Contacts and people workspace',
     desktop: C('contacts/'),
-    why: 'Large desktop workspace (merge, review queue, VIP, activity). The phone has system Contacts.',
+    phone: ['src/mobile/Contacts.jsx'],
+    why: 'Drawer opens it: core\'s people store (engine people.rs), favorites, contacts, senders, VIP, notes. Merge, review, vCard stay desktop.',
   },
   insights: {
     status: 'on', approved: false, title: 'Insights (activity calendar, sender map, timeline)',

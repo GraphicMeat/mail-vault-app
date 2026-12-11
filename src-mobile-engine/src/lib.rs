@@ -56,6 +56,7 @@ mod views;
 mod explorer;
 mod insights;
 mod notes;
+mod people;
 mod export_file;
 mod transfer_export;
 mod unsubscribe;

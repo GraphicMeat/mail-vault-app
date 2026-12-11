@@ -63,6 +63,7 @@ import ChatView from './ChatView.jsx';
 import Explorer from './Explorer.jsx';
 import NotesBoard from './NotesBoard.jsx';
 import Insights from './Insights.jsx';
+import Contacts from './Contacts.jsx';
 import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
@@ -798,6 +799,15 @@ function App() {
   const closeInsights = useCallback(() => setInsightsOpen(false), []);
   useBackLayer(insightsOpen, closeInsights);
   const onOpenInsight = useCallback((place) => { setInsightsOpen(false); setTap(place); }, []);
+  // Contacts (Contacts.jsx), from the drawer; an address starts a new message to it.
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const onContacts = useCallback(() => { setPanel(null); setContactsOpen(true); }, []);
+  const closeContacts = useCallback(() => setContactsOpen(false), []);
+  useBackLayer(contactsOpen, closeContacts);
+  const onEmailContact = useCallback((address) => {
+    const { activeAccountId: accountId } = useMobileStore.getState();
+    if (accountId) setCompose({ key: Date.now(), accountId, mode: 'new', prefill: { to: address } });
+  }, []);
   const onOpenNote = useCallback((row) => { if (row) setOpen({ row, ...useMobileStore.getState().placeOf(row) }); }, []);
   // A saved view from the drawer: its mail in a layer of its own (ViewResults.jsx).
   const [openView, setOpenView] = useState(null);
@@ -1228,6 +1238,7 @@ function App() {
           onFocus={onFocus}
           onNotes={onNotes}
           onInsights={onInsights}
+          onContacts={onContacts}
         />
       )}
       {panel === 'switcher' && (
@@ -1266,6 +1277,7 @@ function App() {
       )}
       {notesOpen && <NotesBoard onOpen={onOpenNote} onClose={closeNotes} />}
       {insightsOpen && <Insights onOpen={onOpenInsight} onClose={closeInsights} />}
+      {contactsOpen && <Contacts onEmail={onEmailContact} onClose={closeContacts} />}
       {open && (
         <Viewer
           key={`${open.accountId}/${open.folder}/${open.row.uid}`}

@@ -2150,3 +2150,14 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-insights__bars { display: flex; align-items: flex-end; gap: 1px; height: 80px; padding: 4px 0; border-bottom: 1px solid var(--mail-border); }
 .mv-insights__bars > span { flex: 1; min-height: 1px; background: var(--mail-accent); }
 .mv-insights__senders { display: flex; flex-direction: column; }
+
+/* Contacts (Contacts.jsx). */
+.mv-people__new { display: flex; flex-direction: column; gap: 8px; padding: 8px 16px; }
+.mv-people__new input, .mv-people__notes textarea { min-height: 40px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); padding: 8px 12px; }
+.mv-people__sheet { display: flex; flex-direction: column; gap: 12px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }
+.mv-people__emails { display: flex; flex-direction: column; }
+.mv-people__email { min-height: 44px; width: 100%; text-align: start; color: var(--mail-accent); }
+.mv-people__row { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.mv-people__notes { display: flex; flex-direction: column; gap: 6px; }
+.mv-people__sender { display: flex; align-items: center; }
+.mv-people__sender .mv-explorer__group { flex: 1; min-width: 0; }
