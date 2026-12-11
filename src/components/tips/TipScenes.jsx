@@ -329,7 +329,9 @@ export function UndoSendSample({ data, ctx, value }) {
     </RealRow>
   ));
   const sending = left > 0;
-  const subject = newest ? `Re: ${displayText(newest.subject, t('common.noSubject'))}` : '';
+  // A reply to a reply keeps one prefix, as compose does.
+  const base = newest ? displayText(newest.subject, t('common.noSubject')) : '';
+  const subject = newest ? (/^re:/i.test(base.trim()) ? base : `Re: ${base}`) : '';
   const recipient = newest ? getSenderName(newest) : '';
   const toast = (
     <div data-testid="undo-send-sample" role="img" aria-label={sending ? `${t('undoSend.sendingIn')} ${formatCountdown(left)}` : t('undoSend.sent')}

@@ -563,6 +563,14 @@ describe('details', () => {
     expect(S().markAsReadDelay).toBe(5);
   });
 
+  it('tip 9: a reply to a reply keeps one "Re:" on the toast', () => {
+    useMailStore.setState({ sortedEmails: [{ ...OWN[0], subject: 'Re: Quarterly numbers' }, ...OWN.slice(1)] });
+    openTip(9);
+    const text = previewOf('sendDelay', 15).querySelector('[data-testid="undo-send-sample"]').textContent;
+    expect(text).toContain('Re: Quarterly numbers');
+    expect(text).not.toMatch(/Re:\s*Re:/i);
+  });
+
   it('tip 9: the delay goes through the send setting, with undo send on with it', () => {
     openTip(9);
     pick('sendDelay', '30');
