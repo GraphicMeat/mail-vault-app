@@ -311,9 +311,10 @@ export const FEATURES = Object.freeze({
     why: 'Hover-driven; the phone edits views in Settings > Views.',
   },
   hideViewMail: {
-    status: 'todo', approved: false, label: 'list.hideViewMail', title: 'Hide view mail from the list',
+    status: 'on', approved: false, title: 'Hide view mail from the list',
     desktop: C('HideViewMailButton.jsx'),
-    why: 'A list toolbar tool; rare on a phone.',
+    phone: ['src/mobile/HideViewMailSheet.jsx'],
+    why: 'From the drawer Views heading; one pick for every folder, the engine leaves it out of the folder lists.',
   },
   folderLayout: {
     status: 'todo', approved: false, label: 'sidebar.allFolders', title: 'Folder tabs, sidebar customize, resizer',

@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::fmt;
 
 const MAX_PAGE: u64 = 200;
@@ -241,6 +242,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.views.list", crate::views::list),
     ("mobile.views.reorder", crate::views::reorder),
     ("mobile.views.save", crate::views::save),
+    ("mobile.views.setHidden", crate::views::set_hidden),
     ("mobile.views.suggestSenders", crate::views::suggest_senders),
     ("mobile.views.suggestTerms", crate::views::suggest_terms),
 ];
@@ -376,6 +378,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.views.list", crate::views::list),
     ("mobile.views.reorder", crate::views::reorder),
     ("mobile.views.save", crate::views::save),
+    ("mobile.views.setHidden", crate::views::set_hidden),
     ("mobile.views.suggestSenders", crate::views::suggest_senders),
     ("mobile.views.suggestTerms", crate::views::suggest_terms),
 ];
@@ -497,6 +500,30 @@ pub(crate) fn count_listed(c: &rusqlite::Connection, account: &str, folder: &str
     c.query_row(&format!("SELECT count(*) FROM messages WHERE {LISTED}"), (account, folder), |r| r.get(0))
 }
 
+/// [`listed_page`] without the rows Hide view mail leaves out: it reads on past them until it has
+/// `limit` rows or the folder ends.
+fn unhidden_page(
+    c: &rusqlite::Connection,
+    account: &str,
+    folder: &str,
+    mut bound: Option<(i64, i64)>,
+    limit: i64,
+    hidden: Option<&HashSet<i64>>,
+) -> rusqlite::Result<Vec<(Cursor, Value)>> {
+    let Some(hidden) = hidden.filter(|h| !h.is_empty()) else { return listed_page(c, account, folder, bound, limit) };
+    let mut out = Vec::new();
+    loop {
+        let rows = listed_page(c, account, folder, bound, limit)?;
+        let ended = (rows.len() as i64) < limit;
+        bound = rows.last().map(|(k, _)| (k.date_ms, k.uid));
+        out.extend(rows.into_iter().filter(|(k, _)| !hidden.contains(&k.uid)));
+        if ended || out.len() as i64 >= limit {
+            out.truncate(limit as usize);
+            return Ok(out);
+        }
+    }
+}
+
 /// Up to `limit` listed rows of one folder in `(date_ms DESC, uid DESC)` order, those strictly
 /// below `bound` when there is one, each with the cursor that follows it.
 fn listed_page(
@@ -550,14 +577,19 @@ fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         (None, ..) => return Err(RpcError::Invalid("accountId and folder are required".into())),
     };
     let list_gen = engine.shared().list_gen(&account_id, &folder).map_err(|e| RpcError::Internal(e.to_string()))?;
+    // Hide view mail (`views.rs` `set_hidden`): this folder's hidden messages, if any.
+    let hide = crate::db::lock(&engine.shared().view_hide).clone();
+    let hidden = hide.as_ref().and_then(|h| h.get(&(account_id.clone(), folder.clone())));
     engine
         .read(|c| {
             let bound = p.cursor.map(|k| (k.date_ms, k.uid));
             let (total, rows) = if p.threads {
                 let f = crate::threads::folder_threads(engine.shared(), c, &account_id, &folder, list_gen)?;
-                (f.threads.len() as i64, thread_heads(c, &f, &account_id, &folder, bound, limit + 1)?)
+                let gone = hidden.map_or(0, |h| f.threads.iter().filter(|t| t.members.iter().all(|m| h.contains(&m.uid))).count()) as i64;
+                (f.threads.len() as i64 - gone, thread_heads(c, &f, &account_id, &folder, bound, limit + 1, hidden)?)
             } else {
-                (count_listed(c, &account_id, &folder)?, listed_page(c, &account_id, &folder, bound, limit + 1)?)
+                let total = count_listed(c, &account_id, &folder)? - hidden.map_or(0, |h| h.len() as i64);
+                (total.max(0), unhidden_page(c, &account_id, &folder, bound, limit + 1, hidden)?)
             };
             Ok(page_json(rows, limit, total, list_gen))
         })
@@ -572,8 +604,11 @@ fn thread_heads(
     folder: &str,
     bound: Option<(i64, i64)>,
     limit: i64,
+    hidden: Option<&HashSet<i64>>,
 ) -> rusqlite::Result<Vec<(Cursor, Value)>> {
-    Ok(crate::threads::heads_page(c, f, account, folder, bound, limit)?
+    // Hide view mail: a conversation goes once every message of it is hidden.
+    let skip = |t: &crate::threads::Thread| hidden.is_some_and(|h| t.members.iter().all(|m| h.contains(&m.uid)));
+    Ok(crate::threads::heads_page(c, f, account, folder, bound, limit, &skip)?
         .into_iter()
         .map(|((date_ms, uid), row)| (Cursor { date_ms, uid, account_id: None }, row))
         .collect())
@@ -667,7 +702,7 @@ fn all_inboxes_page(engine: &Engine, cursor: Option<Cursor>, limit: i64, threads
                     let gen = list_gens.get(account).and_then(Value::as_i64).unwrap_or(0);
                     let f = crate::threads::folder_threads(engine.shared(), c, account, folder, gen)?;
                     total += f.threads.len() as i64;
-                    thread_heads(c, &f, account, folder, bound, limit + 1)?
+                    thread_heads(c, &f, account, folder, bound, limit + 1, None)?
                 } else {
                     total += count_listed(c, account, folder)?;
                     listed_page(c, account, folder, bound, limit + 1)?

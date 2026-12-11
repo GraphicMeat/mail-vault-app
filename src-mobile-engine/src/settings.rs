@@ -155,6 +155,9 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("searchIndexAttachments", Kind::Bool, "true"),
     ("importantSenders", Kind::List(64 * 1024), "[]"),
     ("templates", Kind::List(512 * 1024), "[]"),
+    // Hide view mail (desktop's names, so a desktop import carries them): on, and the views picked.
+    ("hideViewMail", Kind::Bool, "false"),
+    ("hideViewMailViews", Kind::List(16 * 1024), "[]"),
     // Appearance: the page's text size and font (applyLook), list rows (MessageRow.jsx), the
     // signature fold (mailFrame.js) and the viewer toolbar's labels (Viewer.jsx).
     ("textScale", Kind::Num(TEXT_SCALES), "1"),

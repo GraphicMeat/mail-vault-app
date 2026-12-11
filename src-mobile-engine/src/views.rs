@@ -17,7 +17,9 @@
 //!   answered, as on desktop.
 //! - The editor's suggestions read the phone's index, which keeps no display names: a sender is
 //!   offered by its address.
-//! - No attachment export, no keyword builder, no "hide view mail".
+//! - No attachment export, no keyword builder.
+//! - Hide view mail is one pick for every folder (desktop's all-accounts layer; its per-account
+//!   and per-folder picks are not on the phone), and leaves All Inboxes as it is.
 //!
 //! # API
 //!
@@ -33,6 +35,11 @@
 //!   rows (plus `accountId` and `folder`), newest first across accounts, [`PAGE`] index hits a page;
 //!   `cursor` is null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
 //!   the phone has no search index this run.
+//! - `mobile.views.setHidden {viewIds: [id] | null}` -> `{available, members: {accountId: {folder:
+//!   {uids, unread}}}}`: desktop's Hide view mail (`views.hidden_members`). Every message the
+//!   picked views find is left out of the folder lists (`mobile.messages.page`, flat and threaded)
+//!   until it is called again; `null` (or no index) turns the hide off. The page calls it when the
+//!   pick changes and after each sync, so new mail in a view leaves the list too.
 //! - `mobile.views.counts {}` -> `{counts: {viewId: total}}`; `{}` without an index.
 //! - `mobile.views.suggestSenders {prefix, accounts?, limit?}` -> `{senders: [{address, name,
 //!   count}]}` and `mobile.views.suggestTerms {prefix, accounts?, offset?, limit?}` -> `{terms:
@@ -51,7 +58,7 @@ use mailvault_core::search_index::{self, query, text::vault_dir_name};
 use mailvault_core::view_eval::{self, ViewAccount};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Index hits a page of a view reads (as `mobile.search.local`).
 const PAGE: usize = 50;
@@ -350,4 +357,116 @@ pub(crate) fn suggest_terms(engine: &Engine, params: Value) -> Result<Value, Rpc
     let Some(c) = guard.as_ref() else { return Ok(json!({ "terms": [] })) };
     let found = query::suggest_terms(c, &p.accounts, &p.prefix, p.offset, p.limit.unwrap_or(20).min(50)).map_err(internal)?;
     Ok(json!({ "terms": found }))
+}
+
+/// The messages Hide view mail leaves out, per `(account, folder)`.
+pub(crate) type Hidden = HashMap<(String, String), HashSet<i64>>;
+
+/// Whether the hide leaves `uid` of `account`'s `folder` out.
+pub(crate) fn is_hidden(hidden: Option<&Hidden>, account: &str, folder: &str, uid: i64) -> bool {
+    hidden.is_some_and(|h| h.get(&(account.to_string(), folder.to_string())).is_some_and(|s| s.contains(&uid)))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetHiddenParams {
+    view_ids: Option<Vec<String>>,
+}
+
+pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: SetHiddenParams = parse(params)?;
+    let shared = engine.shared();
+    let Some(ids) = p.view_ids else {
+        apply_hide(shared, None);
+        return Ok(json!({ "available": true, "members": {} }));
+    };
+    let accounts = accounts(engine)?;
+    let views: Vec<(String, ViewDef, HashMap<String, Vec<String>>)> = shared
+        .app_db
+        .with(|c| {
+            store::ensure_starters(c)?;
+            let mut out = Vec::new();
+            for v in store::list(c)? {
+                if ids.contains(&v.id) {
+                    let keys = view_eval::filter_keys(c, &v.def, &accounts)?;
+                    out.push((v.id, v.def, keys));
+                }
+            }
+            Ok(out)
+        })
+        .map_err(internal)?;
+    let folders = crate::search::folder_paths(engine)?;
+    let mut by_dir: HashMap<(String, String), Vec<String>> = HashMap::new();
+    for (a, path) in &folders {
+        by_dir.entry((a.clone(), vault_dir_name(path))).or_default().push(path.clone());
+    }
+    let mut hidden: Hidden = HashMap::new();
+    for (_, def, keys) in &views {
+        for request in requests(engine, def, &accounts, keys)? {
+            let hits = {
+                let guard = search_index::lock(&shared.search.conn);
+                let Some(c) = guard.as_ref() else {
+                    drop(guard);
+                    apply_hide(shared, None);
+                    return Ok(json!({ "available": false, "members": {} }));
+                };
+                query::member_keys(c, &request).map_err(internal)?
+            };
+            for (account, dir, uid) in hits {
+                // A name two folders share is ambiguous: neither list hides it.
+                let Some([folder]) = by_dir.get(&(account.clone(), dir)).map(Vec::as_slice) else { continue };
+                hidden.entry((account, folder.clone())).or_default().insert(i64::from(uid));
+            }
+        }
+    }
+    // Only what the lists hold, with how much of it is unread.
+    let mut members = serde_json::Map::new();
+    let mut kept: Hidden = HashMap::new();
+    engine
+        .read(|c| {
+            let mut st = c.prepare_cached(&format!("SELECT COALESCE(local_seen, seen) FROM messages WHERE {} AND uid = ?3", crate::rpc::LISTED))?;
+            for ((account, folder), uids) in &hidden {
+                let mut listed: Vec<i64> = Vec::new();
+                let mut unread = 0;
+                for uid in uids {
+                    if let Some(seen) = st.query_row((account, folder, uid), |r| r.get::<_, bool>(0)).ok() {
+                        listed.push(*uid);
+                        unread += usize::from(!seen);
+                    }
+                }
+                if listed.is_empty() {
+                    continue;
+                }
+                listed.sort_unstable();
+                let entry = members.entry(account.clone()).or_insert_with(|| json!({}));
+                entry[folder.as_str()] = json!({ "uids": listed, "unread": unread });
+                kept.insert((account.clone(), folder.clone()), listed.into_iter().collect());
+            }
+            Ok(())
+        })
+        .map_err(internal)?;
+    apply_hide(shared, Some(kept));
+    Ok(json!({ "available": true, "members": members }))
+}
+
+/// Puts `next` in place and tells the lists of every folder whose hidden set changed to load
+/// again (a new list generation and `mobile.folder.changed`, as a sync does).
+fn apply_hide(shared: &Shared, next: Option<Hidden>) {
+    let next = next.map(std::sync::Arc::new);
+    let old = std::mem::replace(&mut *crate::db::lock(&shared.view_hide), next.clone());
+    let empty = HashSet::new();
+    let get = |h: &Option<std::sync::Arc<Hidden>>, k: &(String, String)| h.as_ref().and_then(|h| h.get(k).cloned()).unwrap_or_else(|| empty.clone());
+    let mut keys: HashSet<(String, String)> = HashSet::new();
+    keys.extend(old.iter().flat_map(|h| h.keys().cloned()));
+    keys.extend(next.iter().flat_map(|h| h.keys().cloned()));
+    for key in keys {
+        if get(&old, &key) == get(&next, &key) {
+            continue;
+        }
+        let gen = shared.publish_list_gen(&key.0, &key.1, 0);
+        shared.emit(
+            crate::events::FOLDER_CHANGED,
+            json!({ "accountId": key.0, "folder": key.1, "added": 0, "removed": 0, "updated": 0, "listGen": gen }),
+        );
+    }
 }

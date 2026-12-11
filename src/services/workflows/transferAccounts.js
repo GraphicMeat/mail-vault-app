@@ -112,7 +112,7 @@ export function phoneGroups(s, orderedAccounts) {
 // does not have yet is left out there, so a phone that gains it takes it from the next code.
 const PHONE_SHARED_PREF_KEYS = [
   'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarFolders', 'sidebarItems', 'sidebarGroupStyle', 'rowHighlight',
-  'emailListView', 'viewCountMode', 'viewFolderMode',
+  'emailListView', 'viewCountMode', 'viewFolderMode', 'hideViewMail', 'hideViewMailViews',
 ];
 
 // The desktop settings the phone takes (the phone applies them on its first import that carries

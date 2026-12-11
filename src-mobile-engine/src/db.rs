@@ -618,6 +618,9 @@ pub(crate) struct Shared {
     pub(crate) offline: crate::offline::State,
     /// Each folder's conversations, for the threaded list (`threads.rs`).
     pub(crate) threads: crate::threads::Cache,
+    /// Hide view mail: the picked views' messages the folder lists leave out (`views.rs`
+    /// `set_hidden`); `None` while the hide is off.
+    pub(crate) view_hide: Mutex<Option<Arc<crate::views::Hidden>>>,
     /// The log file Settings > Logs reads (`logs.rs`), shared by every live engine of this data
     /// dir so they write one file at one detail.
     pub(crate) logs: Arc<crate::logs::Logs>,
@@ -852,6 +855,7 @@ impl Engine {
                 followup: crate::followup::Worker::default(),
                 offline: crate::offline::State::default(),
                 threads: crate::threads::Cache::default(),
+                view_hide: Mutex::new(None),
                 logs: crate::logs::shared(data_dir),
                 launched: Mutex::new(std::collections::HashSet::new()),
                 pgp_keys: Mutex::new(()),

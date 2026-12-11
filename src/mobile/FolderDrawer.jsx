@@ -28,7 +28,7 @@
 // > Views, the second on a new view), shown with no view as on desktop.
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
-import { Bell, ChevronDown, ChevronRight, File, Pencil, Plus, Settings } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
 import { useMobileStore } from './store.js';
@@ -77,7 +77,7 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, still = false }) {
+export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
@@ -162,9 +162,14 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
           <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={activeFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
         )}
         {onView && (views.length > 0 || onEditViews || onNewView) && (
-          <div className="mv-drawer__local mv-drawer__views" data-mv-views>
+          <div className={`mv-drawer__local mv-drawer__views${hidingViews ? ' mv-drawer__views--hiding' : ''}`} data-mv-views>
             <div className="mv-drawer__heading-row">
               <h3 className="mv-drawer__heading">{t('views.section')}</h3>
+              {onHideViews && views.length > 0 && (
+                <Button variant="ghost" size="touch" icon data-mv-views-hide aria-pressed={hidingViews} aria-label={t('list.hideViewMail')} title={t(hidingViews ? 'list.hideViewMailOn' : 'list.hideViewMailOff')} onClick={onHideViews}>
+                  <EyeOff size={16} aria-hidden="true" />
+                </Button>
+              )}
               {onEditViews && (
                 <Button variant="ghost" size="touch" icon data-mv-views-edit aria-label={t('views.edit')} title={t('views.edit')} onClick={onEditViews}>
                   <Pencil size={16} aria-hidden="true" />

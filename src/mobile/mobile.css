@@ -1996,3 +1996,9 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-mail-arrival { padding: var(--mv-safe-top, 0px) var(--mv-safe-right, 0px) var(--mv-safe-bottom, 0px) var(--mv-safe-left, 0px); }
 .mv-mail-arrival .mail-arrival-close { top: calc(var(--mv-safe-top, 0px) + 12px); min-width: 44px; min-height: 44px; }
 .mv-mail-arrival .mail-arrival-continue { min-height: 44px; }
+
+/* Hide view mail (HideViewMailSheet.jsx). */
+.mv-hide-views__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 8px; font-weight: 500; }
+.mv-hide-views__list { display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; }
+.mv-hide-views__view { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; }
+.mv-drawer__views--hiding .mv-drawer__heading::after { content: " \2022"; color: var(--mail-accent); }

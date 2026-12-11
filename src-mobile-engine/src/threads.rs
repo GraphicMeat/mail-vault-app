@@ -209,6 +209,7 @@ pub(crate) fn heads_page(
     folder: &str,
     bound: Option<(i64, i64)>,
     limit: i64,
+    skip: &dyn Fn(&Thread) -> bool,
 ) -> rusqlite::Result<Vec<((i64, i64), Value)>> {
     let start = match bound {
         Some(b) => f.threads.partition_point(|t| (t.head().date_ms, t.head().uid) >= b),
@@ -218,6 +219,9 @@ pub(crate) fn heads_page(
     for t in f.threads[start..].iter() {
         if out.len() as i64 >= limit {
             break;
+        }
+        if skip(t) {
+            continue;
         }
         let head = t.head();
         let Some(mut row) = row_of(c, account, folder, head.uid)? else { continue };

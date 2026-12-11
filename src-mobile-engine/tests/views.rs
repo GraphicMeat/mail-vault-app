@@ -271,3 +271,37 @@ fn the_editor_suggests_senders_and_words_from_the_phones_index() {
     assert_eq!(terms[0]["count"], 3);
     assert!(e.rpc("mobile.views.suggestTerms", json!({ "prefix": "i" })).unwrap()["terms"].as_array().unwrap().is_empty(), "two letters first");
 }
+
+/// Desktop's "Hide view mail": the picked views' messages leave the folder lists (flat and
+/// threaded) until the hide is turned off.
+#[test]
+fn hide_view_mail_leaves_the_picked_views_messages_out_of_the_folder_list() {
+    let (_tmp, e) = seeded(
+        &[("a", "imap")],
+        &[("a", "INBOX", None)],
+        &[
+            ("a", "INBOX", 1, "Starred one", "x@example.test", 1, true, true, false, "<1@x>"),
+            ("a", "INBOX", 2, "Plain", "y@example.test", 2, true, false, false, "<2@x>"),
+            ("a", "INBOX", 3, "Starred two", "z@example.test", 3, false, true, false, "<3@x>"),
+        ],
+    );
+    let page = |threads: bool| e.rpc("mobile.messages.page", json!({ "accountId": "a", "folder": "INBOX", "limit": 50, "threads": threads })).unwrap();
+    let listed = |v: &Value| v["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(listed(&page(false)), [1, 2, 3]);
+
+    let set = e.rpc("mobile.views.setHidden", json!({ "viewIds": ["builtin-starred"] })).unwrap();
+    assert_eq!(set["available"], true, "{set}");
+    assert_eq!(set["members"]["a"]["INBOX"]["uids"], json!([1, 3]), "{set}");
+    assert_eq!(set["members"]["a"]["INBOX"]["unread"], 1, "{set}");
+    let flat = page(false);
+    assert_eq!((listed(&flat), flat["total"].as_i64()), (vec![2], Some(1)));
+    assert_eq!(listed(&page(true)), [2], "threaded too");
+
+    // A page cut short by hidden rows still pages on to the rest.
+    let first = e.rpc("mobile.messages.page", json!({ "accountId": "a", "folder": "INBOX", "limit": 1 })).unwrap();
+    assert_eq!(listed(&first), [2]);
+    assert!(first["nextCursor"].is_null(), "nothing unhidden after it: {first}");
+
+    e.rpc("mobile.views.setHidden", json!({ "viewIds": null })).unwrap();
+    assert_eq!(listed(&page(false)), [1, 2, 3], "off: everything again");
+}

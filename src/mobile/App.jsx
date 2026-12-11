@@ -66,6 +66,7 @@ import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
+import HideViewMailSheet, { hiddenViewIds } from './HideViewMailSheet.jsx';
 import StatusLine from './issues/StatusLine.jsx';
 import FolderDrawer from './FolderDrawer.jsx';
 import { folderLabel, draftsFolder } from './folders.js';
@@ -784,6 +785,23 @@ function App() {
   }, []);
   const closeView = useCallback(() => setOpenView(null), []);
   const savedViews = useViewStore((s) => s.views);
+  // Hide view mail: the engine leaves the picked views' mail out of the folder lists. Told when the
+  // pick changes, and again after each sync (new mail may sit in a view).
+  const [hideOpen, setHideOpen] = useState(false);
+  const hidePrefs = useMobileStore((s) => s.prefs);
+  const hiddenIds = hiddenViewIds(hidePrefs, savedViews);
+  const hiddenKey = hiddenIds ? hiddenIds.join('\n') : '';
+  const syncedAt = Object.values(syncState || {}).reduce((n, v) => (v?.state === 'idle' && v.at > n ? v.at : n), 0);
+  useEffect(() => {
+    const viewIds = hiddenKey ? hiddenKey.split('\n') : null;
+    const timer = setTimeout(() => { daemonCall('mobile.views.setHidden', { viewIds }).catch(() => {}); }, viewIds ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [hiddenKey, syncedAt]);
+  const onHideViews = useCallback(() => {
+    setPanel(null);
+    setHideOpen(true);
+  }, []);
+  const onSaveHide = useCallback((patch) => useMobileStore.getState().setPrefs(patch), []);
   // Each account's custom fields, once (fields.js): the viewer's strip only reads them.
   const fieldAccounts = useMobileStore((s) => s.accounts);
   useEffect(() => { for (const a of fieldAccounts) requestFields(a.id); }, [fieldAccounts]);
@@ -1061,6 +1079,7 @@ function App() {
       <GraphImapBanner accounts={shownAccounts} onSwitch={onSwitchToImap} />
       {tourChecked && !arrival && <TourPrompts onTour={onReplayTour} />}
       {arrivalLayer}
+      {hideOpen && <HideViewMailSheet views={savedViews} prefs={hidePrefs} onSave={onSaveHide} onClose={() => setHideOpen(false)} />}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {folderDrafts.length > 0 && (
         <DraftRows
@@ -1124,6 +1143,8 @@ function App() {
           viewUnread={viewUnread}
           onView={onView}
           onEditViews={onEditViews}
+          onHideViews={onHideViews}
+          hidingViews={Boolean(hiddenIds)}
           onNewView={onNewView}
         />
       )}

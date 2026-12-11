@@ -41,6 +41,9 @@ export const PREF_DEFAULTS = Object.freeze({
   searchIndexAttachments: true,
   // Compose's "Templates": `[{name, body}]` (Settings > Mail preferences).
   templates: Object.freeze([]),
+  // Hide view mail (HideViewMailSheet.jsx): the picked views' mail leaves the folder lists.
+  hideViewMail: false,
+  hideViewMailViews: Object.freeze([]),
   // Appearance: the page's text size and font (applyLook), list rows (rowHeight, MessageRow.jsx),
   // signatures in a message (mailFrame.js `foldSignatures`), the viewer toolbar (Viewer.jsx).
   textScale: 1,
