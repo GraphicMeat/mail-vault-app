@@ -5207,6 +5207,7 @@
   "tips.t12.pending": "保存しました。Premium が有効になるとすぐ、このスケジュールでバックアップが始まります。",
   "tips.seePremium": "Premium を見る",
   "tips.premiumFeature": "Premium の機能",
+  "tips.premiumPlansIntro": "Premium と表示されたオプションを使うには、プランを選んでください。",
   "settings.lessons.title": "レッスン",
   "settings.lessons.hint": "毎日のヒントのすべてです。開くともう一度見られます。",
   "settings.lessons.restart": "レッスンを最初から",

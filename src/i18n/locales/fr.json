@@ -5207,6 +5207,7 @@
   "tips.t12.pending": "Enregistré. Les sauvegardes démarrent à cette fréquence dès que Premium est actif.",
   "tips.seePremium": "Voir Premium",
   "tips.premiumFeature": "Fonction Premium",
+  "tips.premiumPlansIntro": "Choisissez une formule pour utiliser les options marquées Premium.",
   "settings.lessons.title": "Leçons",
   "settings.lessons.hint": "Tous les conseils du jour. Ouvrez-en un pour le revoir.",
   "settings.lessons.restart": "Recommencer les leçons",

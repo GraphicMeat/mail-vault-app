@@ -5207,6 +5207,7 @@
   "tips.t12.pending": "Saved. Backups start on this schedule as soon as Premium is active.",
   "tips.seePremium": "See Premium",
   "tips.premiumFeature": "Premium feature",
+  "tips.premiumPlansIntro": "Pick a plan to use the options marked Premium.",
   "settings.lessons.title": "Lessons",
   "settings.lessons.hint": "Every daily tip. Open one to look at it again.",
   "settings.lessons.restart": "Start the lessons again",

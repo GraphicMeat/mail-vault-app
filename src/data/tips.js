@@ -8,8 +8,10 @@
 // tabKey?, columns?, options }` (`columns: 2` or `3`: its options that many to
 // a row), `setting` a key of components/tips/tipSettings.js (how it is
 // read, set, reset to a new install's and refused) and each option `{ value,
-// labelKey | label, hintKey?, preview? }`, `preview` the kind of sample
-// components/tips/TipPreview.jsx draws for it (none: a plain choice). Reset
+// labelKey | label, hintKey?, preview?, premium? }`, `preview` the kind of sample
+// components/tips/TipPreview.jsx draws for it (none: a plain choice), `premium:
+// true` an option that needs Premium (SettingTip: its badge for a free user, and
+// the lesson's "Premium feature" line and plans for a free user). Reset
 // puts every group back to a new install's. `introKey`: the line above the
 // options; `settingsAt`: the Settings page that holds more like it. `tabs`:
 // the groups one at a time under a tab row, each group's `tabKey` its tab.
@@ -18,10 +20,11 @@
 // (a group's `hint`: its first sample points at where to start). `whatKey`,
 // `remind: { n, labelKey }`, `premiumNudgeKey`: what the tip is about, a link to
 // tip n's preview, and a gentle Premium line for a free user (SettingTip).
-// `premium`: the tip's setting is a Premium feature. It says so at the top, and a
-// free user gets the plans in the tip (`plansKey` above them); a choice made
-// before buying is kept in `pendingSetting` (its line: `pendingKey`) and the
-// settings store switches it on once billing reports Premium.
+// `premium`: for a setting Premium gates, `plansKey` (the line above the plans,
+// else tips.premiumPlansIntro); a choice made before buying is kept in
+// `pendingSetting` (its line: `pendingKey`) and the settings store switches it
+// on once billing reports Premium. Whether the plans show comes from the
+// options' `premium` flags, not from this.
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
 import tip02 from '../assets/tips/tip-02-folders.webp';
@@ -263,9 +266,9 @@ export const TIPS = Object.freeze([
       setting: 'backupSchedule',
       options: [
         { value: 'off', labelKey: 'tips.t12.off', hintKey: 'tips.t12.offHint', preview: 'backup' },
-        { value: 'daily', labelKey: 'settings.backup.schedule.onceADayIdle', preview: 'backup' },
-        { value: 'weekly', labelKey: 'settings.backup.schedule.onceAWeekIdle', preview: 'backup' },
-        { value: 'hourly', labelKey: 'settings.backup.schedule.everyHourIdle', preview: 'backup' },
+        { value: 'daily', labelKey: 'settings.backup.schedule.onceADayIdle', preview: 'backup', premium: true },
+        { value: 'weekly', labelKey: 'settings.backup.schedule.onceAWeekIdle', preview: 'backup', premium: true },
+        { value: 'hourly', labelKey: 'settings.backup.schedule.everyHourIdle', preview: 'backup', premium: true },
       ],
     }],
   },

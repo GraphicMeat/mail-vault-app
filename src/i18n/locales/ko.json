@@ -5207,6 +5207,7 @@
   "tips.t12.pending": "저장했습니다. Premium이 활성화되면 바로 이 일정으로 백업이 시작됩니다.",
   "tips.seePremium": "Premium 보기",
   "tips.premiumFeature": "Premium 기능",
+  "tips.premiumPlansIntro": "프리미엄 표시가 있는 옵션을 쓰려면 플랜을 고르세요.",
   "settings.lessons.title": "레슨",
   "settings.lessons.hint": "모든 데일리 팁입니다. 하나를 열어 다시 볼 수 있습니다.",
   "settings.lessons.restart": "레슨 다시 시작",

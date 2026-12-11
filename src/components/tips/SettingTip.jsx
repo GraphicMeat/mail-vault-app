@@ -33,6 +33,9 @@ function run(action, onDone, onFail) {
 
 const labelOf = (t, option) => (option.labelKey ? t(option.labelKey) : option.label);
 
+/** Whether a lesson has an option that needs Premium (`premium: true`): that decides its plans. */
+export const hasPremiumOption = (tip) => !!tip.groups?.some((group) => group.options.some((option) => option.premium));
+
 /**
  * One group of a tip: its line above, and its options, each a full-width sample (`columns`: that
  * many to a row). `failed`: its last change could not be made (the setting's `errorKey` says so).
@@ -74,6 +77,12 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
                 className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent disabled:cursor-default">
                 <span className="flex items-baseline gap-2 px-3.5 py-2.5">
                   <b className="text-sm text-mail-text">{labelOf(t, option)}</b>
+                  {option.premium && !ctx.premium && (
+                    <span data-testid="tip-option-premium"
+                      className="self-center inline-flex items-center gap-1 px-1.5 py-px rounded-full border border-mail-accent/40 bg-mail-accent-tint text-mail-accent-text text-[11px] font-semibold">
+                      <Sparkles size={11} aria-hidden="true" />{t('common.premium')}
+                    </span>
+                  )}
                   {(refusal || option.hintKey) && (
                     <span className="text-xs text-mail-text-muted">{refusal ? t(refusal) : t(option.hintKey, hintVars)}</span>
                   )}
@@ -105,9 +114,11 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * tip (TipPeekView), whose options and Reset change nothing. Above the options,
  * as the registry asks: what the tip is about (`whatKey`), a link to an earlier
  * tip's preview (`remind`), a gentle Premium line for a free user
- * (`premiumNudgeKey`) and a "try it" card (`tryKey`). A Premium feature (`premium`) says so at the
- * top, and a free user gets the plans under the options; a choice made before buying waits in
- * `premium.pendingSetting` and turns on when billing reports Premium (settingsStore).
+ * (`premiumNudgeKey`) and a "try it" card (`tryKey`). A lesson with an option that needs Premium
+ * (an option's `premium: true`) says "Premium feature" at the top; for a free user that option
+ * carries a Premium badge and the plans sit under the options (Billing in the App Store build).
+ * A choice made before buying waits in `premium.pendingSetting` and turns on when billing
+ * reports Premium (settingsStore).
  */
 export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = null }) {
   const t = useT();
@@ -159,8 +170,10 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
     setTab(id);
   };
   const pending = useSettingsStore((s) => (tip.premium?.pendingSetting ? s[tip.premium.pendingSetting] : null));
-  // The plans sell in place everywhere but the App Store build, which sells through the store.
-  const plans = !!tip.premium && !ctx.premium && !IS_APPSTORE_BUILD;
+  // The option flags decide: a lesson with a Premium option sells it in place to a free user,
+  // everywhere but the App Store build, which sells through the store.
+  const premiumOption = hasPremiumOption(tip);
+  const plans = premiumOption && !ctx.premium && !IS_APPSTORE_BUILD;
   const choosePlan = (planId) => {
     if (readOnly) return;
     useSettingsStore.getState().chooseBillingPlan(planId);
@@ -168,7 +181,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
   };
   return (
     <div data-testid="tip-options" className="text-sm text-mail-text leading-relaxed">
-      {tip.premium && (
+      {premiumOption && (
         <div className="mb-3">
           <span data-testid="tip-premium-badge"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-mail-accent/40 bg-mail-accent-tint text-mail-accent-text text-[12px] font-semibold">
@@ -222,8 +235,16 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
       )}
       {plans && (
         <div data-testid="tip-premium-plans" className="mb-4">
-          <p className="mb-2 text-[13px] font-semibold">{t(tip.premium.plansKey)}</p>
+          <p className="mb-2 text-[13px] font-semibold">{t(tip.premium?.plansKey || 'tips.premiumPlansIntro')}</p>
           <PremiumOffer className="" onChoose={choosePlan} />
+        </div>
+      )}
+      {/* The App Store build sells through the store: Billing, unless the nudge already leads there. */}
+      {premiumOption && !ctx.premium && IS_APPSTORE_BUILD && !tip.premiumNudgeKey && (
+        <div className="mb-4">
+          <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => onOpenSettings?.({ tab: 'billing' })}>
+            {t('tips.seePremium')}
+          </Button>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2.5 mt-2 mb-1 text-[12.5px]">
