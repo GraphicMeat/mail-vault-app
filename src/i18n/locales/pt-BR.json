@@ -4034,6 +4034,7 @@
   "undo.snoozed_one": "{{count}} mensagem adiada",
   "undo.snoozed_other": "{{count}} mensagens adiadas",
   "snooze.unavailable": "Estas mensagens não podem ser adiadas.",
+  "snooze.notifyTitle": "E-mail adiado de volta",
   "settings.behavior.swipe.title": "Gestos de deslizar",
   "settings.behavior.swipe.enabled": "Deslizar no trackpad",
   "settings.behavior.swipe.enabledDesc": "Deslize dois dedos para a esquerda ou a direita sobre uma mensagem para agir nela.",

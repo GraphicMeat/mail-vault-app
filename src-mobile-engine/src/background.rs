@@ -474,13 +474,15 @@ struct Candidate {
 
 impl Engine {
     /// Whether the OS should keep giving the app background runs (plan Ruling 13): notifications
-    /// are on, a scheduled message waits to be sent, or a follow-up reminder waits for its check.
+    /// are on, a scheduled message waits to be sent, a follow-up reminder waits for its check, or
+    /// a snoozed message waits to be woken.
     /// The shell re-applies its schedule from this after every RPC that can change it. Each
     /// reason is one `||` term.
     pub fn wants_background(&self) -> bool {
         self.notifications_on()
             || crate::outbox::has_scheduled(self.shared())
             || crate::followup::waiting(self.shared())
+            || crate::snooze::waiting(self.shared())
             || (self.background_download_on() && self.has_reachable_account())
     }
 
@@ -521,8 +523,14 @@ impl Engine {
             && self.has_reachable_account();
         let due = crate::outbox::due_accounts(self.shared(), now_ms());
         let checks = crate::followup::has_due(self.shared(), now_ms());
-        if !notifications && !download && due.is_empty() && !checks {
+        let wakes = crate::snooze::has_due(self.shared(), now_ms());
+        if !notifications && !download && due.is_empty() && !checks && !wakes {
             return Ok(BackgroundRun::default());
+        }
+        // Snoozed mail whose time came goes back first, so the INBOX pass lists it.
+        if wakes {
+            let woke = crate::snooze::wake_due(self.shared(), now_ms());
+            self.shared().log(&format!("[background] woke {woke} snoozed"));
         }
         let deadline = start + budget;
         // Sends and follow-up checks beside the INBOX passes, each on its own worker thread.

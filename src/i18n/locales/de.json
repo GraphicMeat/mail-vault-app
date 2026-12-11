@@ -4034,6 +4034,7 @@
   "undo.snoozed_one": "{{count}} Nachricht zurückgestellt",
   "undo.snoozed_other": "{{count}} Nachrichten zurückgestellt",
   "snooze.unavailable": "Diese Nachrichten können nicht zurückgestellt werden.",
+  "snooze.notifyTitle": "Zurückgestellte Mail ist zurück",
   "settings.behavior.swipe.title": "Wischgesten",
   "settings.behavior.swipe.enabled": "Wischen auf dem Trackpad",
   "settings.behavior.swipe.enabledDesc": "Wische mit zwei Fingern über eine Nachricht nach links oder rechts, um sie zu bearbeiten.",

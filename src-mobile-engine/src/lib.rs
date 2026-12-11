@@ -58,6 +58,7 @@ pub mod seed;
 pub use background::{BackgroundRun, NewMail};
 pub use db::{Engine, EngineError, SCHEMA_VERSION};
 pub use followup::FollowUpDue;
+pub use snooze::SnoozeReminder;
 pub use outgoing::resolve_outgoing;
 pub use premium::apple_account_token;
 pub use rpc::{methods, RpcError};

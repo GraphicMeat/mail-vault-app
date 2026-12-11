@@ -34,6 +34,13 @@
 // download, cellular (`isExpensive`) holds attachments back. The offline attachments directory is
 // excluded from the iCloud backup (re-downloadable; `mobile.db` with drafts and accounts is not).
 //
+// Snoozed mail: iOS gives no background run at a chosen time, so each sleeping message gets its
+// own local notification at its wake time (`mv_snooze_reminders`, a calendar trigger, id prefix
+// `snooze:`). The whole set is replaced each time the app leaves the front and after each run, so
+// a woken, cancelled or moved snooze loses its reminder. The move back happens in the engine: at
+// the next background run (a sleeping message keeps runs asked for) or on launch, which a tap on
+// the reminder brings; the tap opens the folder it goes back to.
+//
 // The shell's exports are declared in C (`ShellC/include/mv_shell.h`), so they are called with the
 // C calling convention.
 
@@ -52,6 +59,21 @@ struct BackgroundNote: Decodable {
   let accountId: String
   let folder: String
   let uid: UInt32?
+}
+
+/// One snoozed message's reminder, posted by iOS at `at` (Unix ms).
+struct SnoozeNote: Decodable {
+  let id: String
+  let at: Int64
+  let title: String
+  let body: String
+  let accountId: String
+  let folder: String
+}
+
+struct SnoozeReply: Decodable {
+  let reminders: [SnoozeNote]
+  let sound: Bool?
 }
 
 struct BackgroundReply: Decodable {
@@ -126,8 +148,9 @@ enum MvBackground {
   }
 
   /// Asks iOS for the next runs, replacing pending requests; cancels them when the engine wants
-  /// none.
+  /// none. Re-schedules the snooze reminders either way.
   static func schedule() {
+    scheduleSnoozes()
     guard enabled else {
       BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskId)
       BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingId)
@@ -146,6 +169,54 @@ enum MvBackground {
       } catch {
         NSLog("MV_MOBILE {\"backgroundScheduleError\":\"%@\"}", String(describing: error))
       }
+    }
+  }
+
+  static let snoozePrefix = "snooze:"
+  /// One replacement of the reminder set at a time, in call order.
+  private static let snoozeQueue = DispatchQueue(label: "mv.snooze-reminders", qos: .utility)
+
+  /// Replaces the pending snooze reminders with the engine's current set: each sleeping message
+  /// gets a notification at its wake time (none for a time already past). Off the main
+  /// thread (the engine reads its database).
+  static func scheduleSnoozes() {
+    snoozeQueue.async {
+      let raw = mv_snooze_reminders()
+      defer { mv_free_string(raw) }
+      guard let raw = raw, let data = String(cString: raw).data(using: .utf8),
+        let reply = try? JSONDecoder().decode(SnoozeReply.self, from: data)
+      else { return }
+      let center = UNUserNotificationCenter.current()
+      let wait = DispatchSemaphore(value: 0)
+      center.getPendingNotificationRequests { pending in
+        let stale = pending.map(\.identifier).filter { $0.hasPrefix(snoozePrefix) }
+        center.removePendingNotificationRequests(withIdentifiers: stale)
+        wait.signal()
+      }
+      wait.wait()
+      let sound = reply.sound ?? true
+      for note in reply.reminders {
+        let content = UNMutableNotificationContent()
+        content.title = note.title
+        content.body = note.body
+        content.sound = sound ? UNNotificationSound.default : nil
+        content.threadIdentifier = note.accountId
+        content.userInfo = ["mv": ["accountId": note.accountId, "folder": note.folder]]
+        let when = Date(timeIntervalSince1970: TimeInterval(note.at) / 1000)
+        // A time already past was announced when it came; the engine wakes it at its next pass.
+        guard when.timeIntervalSinceNow > 1 else { continue }
+        let trigger = UNCalendarNotificationTrigger(
+          dateMatching: Calendar.current.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second], from: when),
+          repeats: false)
+        center.add(UNNotificationRequest(identifier: note.id, content: content, trigger: trigger)) { error in
+          if let error = error {
+            NSLog("MV_MOBILE {\"snoozeReminderError\":\"%@\"}", String(describing: error))
+          }
+        }
+      }
+      // Counts only, for the platform log.
+      NSLog("MV_MOBILE {\"snoozeReminders\":%d}", reply.reminders.count)
     }
   }
 

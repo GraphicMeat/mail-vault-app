@@ -13,6 +13,7 @@ const KEYS: &[&str] = &[
     "mobile.notify.summary_other",
     "mobile.notify.channel",
     "followUp.notifyTitle",
+    "snooze.notifyTitle",
     "common.noSubject",
 ];
 

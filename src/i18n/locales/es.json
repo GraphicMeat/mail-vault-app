@@ -4034,6 +4034,7 @@
   "undo.snoozed_one": "{{count}} mensaje pospuesto",
   "undo.snoozed_other": "{{count}} mensajes pospuestos",
   "snooze.unavailable": "Estos mensajes no se pueden posponer.",
+  "snooze.notifyTitle": "Correo pospuesto de vuelta",
   "settings.behavior.swipe.title": "Gestos de deslizar",
   "settings.behavior.swipe.enabled": "Deslizar en el trackpad",
   "settings.behavior.swipe.enabledDesc": "Desliza dos dedos a la izquierda o a la derecha sobre un mensaje para actuar sobre él.",

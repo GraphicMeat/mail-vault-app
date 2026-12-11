@@ -11,7 +11,7 @@
 //! announced to the page as `mobile.notification.open`, and taken by the page with
 //! `mobile_notification_take`, which also covers a cold launch whose tap came before the page.
 
-use mailvault_mobile_engine::{events::NOTIFICATION_OPEN, Engine, FollowUpDue, NewMail};
+use mailvault_mobile_engine::{events::NOTIFICATION_OPEN, Engine, FollowUpDue, NewMail, SnoozeReminder};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -367,6 +367,62 @@ pub(crate) fn render_followups(due: &[FollowUpDue], preview: bool, locale: &str)
         .collect()
 }
 
+/// A reminder the native side schedules for a time (`at`, Unix ms) rather than posting now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TimedNote {
+    pub id: String,
+    pub at: i64,
+    pub title: String,
+    pub body: String,
+    pub account_id: String,
+    pub folder: String,
+}
+
+/// What the native side schedules for snoozed mail: one reminder per message at its wake time,
+/// "Snoozed mail is back" over the sender and subject (the account with previews off), whose tap
+/// opens the folder it goes back to. The id has the `snooze:` prefix, so the native side can
+/// replace the whole set each time.
+pub(crate) fn render_snoozes(rows: &[SnoozeReminder], preview: bool, locale: &str) -> Vec<TimedNote> {
+    rows.iter()
+        .map(|r| {
+            let body = if !preview {
+                r.account_email.clone()
+            } else {
+                let subject = if r.subject.trim().is_empty() { text(locale, "common.noSubject") } else { r.subject.as_str() };
+                if r.from.trim().is_empty() { subject.to_string() } else { format!("{}: {subject}", r.from) }
+            };
+            TimedNote {
+                id: format!("snooze:{}", r.id),
+                at: r.wake_at,
+                title: text(locale, "snooze.notifyTitle").to_string(),
+                body,
+                account_id: r.account_id.clone(),
+                folder: r.folder.clone(),
+            }
+        })
+        .collect()
+}
+
+/// `{reminders: [TimedNote], sound}` for the process's engine (opened for this if need be):
+/// none while notifications are off or the engine cannot open.
+pub(crate) fn snooze_json(data: &Path, cache: &Path) -> String {
+    let system_languages = LANGUAGES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (reminders, sound) = match engine_for_background(data, cache) {
+        Ok(engine) if engine.notifications_on() => {
+            let stored = engine.setting("language").ok().flatten();
+            let locale = notify_locale(stored.as_deref(), &system_languages);
+            (render_snoozes(&engine.snooze_reminders(), engine.notification_preview(), locale), engine.notification_sound())
+        }
+        Ok(_) => (Vec::new(), true),
+        Err(reason) => {
+            crate::log_line(&format!("MV_MOBILE {}", json!({ "snoozeRemindersError": reason })));
+            (Vec::new(), true)
+        }
+    };
+    json!({ "reminders": reminders, "sound": sound }).to_string()
+}
+
 /// The system languages the native side last reported, most preferred first.
 static LANGUAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -649,6 +705,16 @@ pub extern "C" fn mv_set_device_check_runner(runner: Option<extern "C" fn()>) {
 #[cfg(feature = "perf-gate")]
 static RUNNER: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
 
+/// iOS: the snoozed mail's reminders to schedule ([`snooze_json`]), freed with
+/// [`mv_free_string`]. Reads the database: call it off the main thread.
+#[no_mangle]
+pub extern "C" fn mv_snooze_reminders() -> *mut std::ffi::c_char {
+    c_string(guarded(r#"{"reminders":[]}"#.to_string(), || match ios_dirs() {
+        Some((data, cache)) => snooze_json(&data, &cache),
+        None => r#"{"reminders":[]}"#.to_string(),
+    }))
+}
+
 /// Frees a string [`mv_background_fetch`] returned.
 ///
 /// # Safety
@@ -758,6 +824,27 @@ mod tests {
 
     /// A failed open is not kept: the next caller (setup after a failed background launch)
     /// opens it, and only one engine is ever kept.
+    #[test]
+    fn a_snooze_reminder_fires_at_its_wake_time_and_opens_the_folder() {
+        let r = SnoozeReminder {
+            id: "snz_1".into(),
+            account_id: "a".into(),
+            account_email: "u@example.test".into(),
+            folder: "INBOX".into(),
+            wake_at: 1_700_000_000_000,
+            subject: "Quote".into(),
+            from: "Ann".into(),
+        };
+        let out = render_snoozes(std::slice::from_ref(&r), true, "en");
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].id.as_str(), out[0].at, out[0].folder.as_str()), ("snooze:snz_1", 1_700_000_000_000, "INBOX"));
+        assert_eq!((out[0].title.as_str(), out[0].body.as_str()), ("Snoozed mail is back", "Ann: Quote"));
+        let hidden = render_snoozes(&[r], false, "en");
+        assert_eq!(hidden[0].body, "u@example.test", "previews off: the account only");
+        let json = serde_json::to_value(&hidden[0]).unwrap();
+        assert_eq!(json["accountId"], "a");
+    }
+
     #[test]
     fn a_failed_open_is_not_cached_and_the_next_caller_opens() {
         let cell = EngineCell::new();
@@ -996,7 +1083,7 @@ mod tests {
         assert_eq!(l(&[]), "en");
         assert_eq!(l(&["KO"]), "ko");
         for (locale, keys) in NOTIFY_STRINGS {
-            assert_eq!(keys.len(), 6, "{locale} lacks a notification string");
+            assert_eq!(keys.len(), 7, "{locale} lacks a notification string");
         }
     }
 

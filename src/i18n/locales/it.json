@@ -4034,6 +4034,7 @@
   "undo.snoozed_one": "{{count}} messaggio posticipato",
   "undo.snoozed_other": "{{count}} messaggi posticipati",
   "snooze.unavailable": "Questi messaggi non possono essere posticipati.",
+  "snooze.notifyTitle": "Messaggio posticipato di nuovo qui",
   "settings.behavior.swipe.title": "Gesti di scorrimento",
   "settings.behavior.swipe.enabled": "Scorrimento sul trackpad",
   "settings.behavior.swipe.enabledDesc": "Scorri con due dita a sinistra o a destra su un messaggio per agire su di esso.",

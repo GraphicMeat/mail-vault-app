@@ -52,13 +52,15 @@ async fn daemon_rpc(app: tauri::AppHandle, method: String, params: Value, daemon
 /// or an import), a send held back for later, a scheduled message moved, sent
 /// now or cancelled, an account (and its outbox) removed, a send that asks for a follow-up
 /// reminder (its row is written once the send goes out; leaving the front re-applies too), a
-/// reminder dismissed.
+/// reminder dismissed, a message snoozed.
 fn changes_background(method: &str, params: &Value) -> bool {
     let set = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
     match method {
         "mobile.settings.set" => params.get("notifications").is_some() || params.get("backgroundDownload").is_some(),
         "mobile.compose.send" => set("sendAtMs") || set("remindAfterDays"),
         "mobile.outbox.reschedule" | "mobile.outbox.retry" | "mobile.outbox.discard" | "mobile.accounts.remove" | "mobile.followup.dismiss" => true,
+        // A sleeping message wants runs to wake it.
+        "mobile.snooze.create" => true,
         // A first account gives a background download someone to dial.
         "mobile.accounts.add" | "mobile.oauth.finish" | "mobile.transfer.import" => true,
         _ => false,
@@ -660,6 +662,7 @@ mod tests {
             ("mobile.accounts.add", json!({ "email": "a@example.test" })),
             ("mobile.oauth.finish", json!({ "flowId": "f" })),
             ("mobile.transfer.import", json!({})),
+            ("mobile.snooze.create", json!({ "accountId": "a", "folder": "INBOX", "uids": [1], "wakeAt": 1 })),
         ] {
             assert!(changes_background(method, &params), "{method} {params}");
         }

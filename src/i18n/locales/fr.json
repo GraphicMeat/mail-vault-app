@@ -4034,6 +4034,7 @@
   "undo.snoozed_one": "{{count}} message reporté",
   "undo.snoozed_other": "{{count}} messages reportés",
   "snooze.unavailable": "Ces messages ne peuvent pas être reportés.",
+  "snooze.notifyTitle": "Message reporté de retour",
   "settings.behavior.swipe.title": "Gestes de balayage",
   "settings.behavior.swipe.enabled": "Balayage sur le trackpad",
   "settings.behavior.swipe.enabledDesc": "Balayez un message à deux doigts vers la gauche ou la droite pour agir dessus.",

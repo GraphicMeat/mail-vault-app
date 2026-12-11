@@ -24,6 +24,10 @@ void mv_set_network(_Bool constrained, _Bool expensive);
 // Whether the engine still has offline mail to download (the processing task is asked for again
 // at once). False when no engine is open.
 _Bool mv_offline_pending(void);
+// The snoozed mail's reminders to schedule: {reminders: [{id, at, title, body, accountId, folder}],
+// sound} JSON (`at` in Unix ms; none while notifications are off); free it with mv_free_string.
+// Reads the database: call it off the main thread.
+char *mv_snooze_reminders(void);
 // Frees a string an mv_* call answered (mv_background_fetch, mv_store_verify, mv_store_account_token).
 void mv_free_string(char *s);
 // A notification was tapped; `json` is its payload {accountId, folder, uid?}.

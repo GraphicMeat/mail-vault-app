@@ -14,6 +14,12 @@
 //! travel with a move) and moved back where it came from. Gone from the Snoozed folder (moved
 //! or deleted elsewhere) ends the row quietly; a failure backs off (`record_outcome`). A woken
 //! message shows in its folder with the next sync of that folder.
+//!
+//! Away from the app: a sleeping row keeps the OS's background runs asked for
+//! (`Engine::wants_background`), and a run wakes the due rows before its INBOX passes. Runs come
+//! when the OS allows, so the phone also schedules its own reminder at each wake time
+//! ([`Engine::snooze_reminders`], one local notification per row on iOS): the user hears of it
+//! on time, and the move back follows at the next run or launch.
 
 use crate::actions::Kind;
 use crate::backend::{self, Found, FolderRow};
@@ -22,7 +28,8 @@ use crate::rpc::{parse, RpcError};
 use crate::sync::Fail;
 use mailvault_core::app_db::snooze::{self as store, WakeOutcome};
 use mailvault_core::clock::now_ms;
-use serde::Deserialize;
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -80,14 +87,18 @@ pub(crate) fn create(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     if snoozed == p.folder {
         return Err(RpcError::Invalid("already snoozed".into()));
     }
-    let ids: Vec<(u32, String)> = engine
+    // (uid, Message-ID, subject, sender) of each message that has a Message-ID.
+    let ids: Vec<(u32, String, String, String)> = engine
         .read(|c| {
-            let mut st = c.prepare_cached("SELECT message_id FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3")?;
+            let mut st = c.prepare_cached(
+                "SELECT message_id, subject, from_name, from_address FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3",
+            )?;
             let mut out = Vec::new();
             for uid in &p.uids {
-                let mid: Option<String> = st.query_row((&p.account_id, &p.folder, uid), |r| r.get(0)).ok();
-                if let Some(m) = mid.filter(|m| !m.trim().is_empty()) {
-                    out.push((*uid, m));
+                let row: Option<(String, String, String, String)> =
+                    st.query_row((&p.account_id, &p.folder, uid), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).ok();
+                if let Some((m, subject, name, address)) = row.filter(|r| !r.0.trim().is_empty()) {
+                    out.push((*uid, m, subject, if name.trim().is_empty() { address } else { name }));
                 }
             }
             Ok(out)
@@ -97,13 +108,17 @@ pub(crate) fn create(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     if ids.is_empty() {
         return Ok(json!({ "snoozed": 0, "skipped": skipped }));
     }
-    let uids: Vec<u32> = ids.iter().map(|(u, _)| *u).collect();
+    let uids: Vec<u32> = ids.iter().map(|(u, ..)| *u).collect();
     crate::actions::apply(engine, json!({ "accountId": p.account_id, "folder": p.folder, "uids": uids, "kind": "move", "target": snoozed }))?;
     shared
         .net_log
         .read(|c| {
-            for (_, mid) in &ids {
-                store::insert(c, &new_id(), &p.account_id, &p.folder, &snoozed, None, mid, p.wake_at)?;
+            notes_table(c)?;
+            for (_, mid, subject, from) in &ids {
+                let id = new_id();
+                store::insert(c, &id, &p.account_id, &p.folder, &snoozed, None, mid, p.wake_at)?;
+                c.execute("INSERT OR REPLACE INTO snooze_notes (id, subject, sender) VALUES (?1, ?2, ?3)", (&id, subject, from))
+                    .map_err(|e| e.to_string())?;
             }
             Ok(())
         })
@@ -137,8 +152,102 @@ fn fail_text(e: &Fail) -> String {
     }
 }
 
+/// One wake pass at a time: the worker and a background run never wake the same row twice.
+static WAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A snoozed message, for the phone's own reminder at its wake time (iOS schedules one local
+/// notification per row, so the user hears of it on time even when the OS gives the app no
+/// background run then; the move back happens at the next run or launch).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnoozeReminder {
+    pub id: String,
+    pub account_id: String,
+    pub account_email: String,
+    /// Where it goes back to, as the list stores folders.
+    pub folder: String,
+    /// Unix ms.
+    pub wake_at: i64,
+    pub subject: String,
+    /// The sender's name, else address.
+    pub from: String,
+}
+
+fn exists(shared: &Shared, sql: &str, params: impl rusqlite::Params) -> bool {
+    shared
+        .net_log
+        .read(|c| c.query_row(sql, params, |r| r.get(0)).map_err(|e| e.to_string()))
+        .unwrap_or_else(|e| {
+            shared.log(&format!("[snooze] read: {e}"));
+            false
+        })
+}
+
+/// Some message sleeps: the OS should keep giving the app background runs.
+pub(crate) fn waiting(shared: &Shared) -> bool {
+    exists(shared, "SELECT EXISTS(SELECT 1 FROM snoozes WHERE state = 'snoozed')", [])
+}
+
+/// Some row is due at `now`.
+pub(crate) fn has_due(shared: &Shared, now: i64) -> bool {
+    exists(shared, "SELECT EXISTS(SELECT 1 FROM snoozes WHERE state = 'snoozed' AND MAX(wake_at, retry_at) <= ?1)", [now])
+}
+
+/// The phone's own side table beside core's `snoozes` in `app.db`: each row's subject and sender
+/// as the list showed them when snoozed (the list drops the message as it moves), for the
+/// reminder. Rows whose snooze ended are dropped as reminders are read.
+fn notes_table(c: &rusqlite::Connection) -> Result<(), String> {
+    c.execute_batch("CREATE TABLE IF NOT EXISTS snooze_notes (id TEXT PRIMARY KEY, subject TEXT NOT NULL, sender TEXT NOT NULL) WITHOUT ROWID;")
+        .map_err(|e| e.to_string())
+}
+
+/// Every sleeping row's reminder, soonest first, with the subject and sender kept when it was
+/// snoozed.
+pub(crate) fn reminders(shared: &Shared) -> Vec<SnoozeReminder> {
+    let rows = shared.net_log.read(|c| {
+        notes_table(c)?;
+        c.execute("DELETE FROM snooze_notes WHERE id NOT IN (SELECT id FROM snoozes WHERE state = 'snoozed')", [])
+            .map_err(|e| e.to_string())?;
+        let rows = store::list(c, None)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows.into_iter().filter(|r| r.state == "snoozed") {
+            let note: Option<(String, String)> = c
+                .query_row("SELECT subject, sender FROM snooze_notes WHERE id = ?1", [&r.id], |x| Ok((x.get(0)?, x.get(1)?)))
+                .optional()
+                .map_err(|e| e.to_string())?;
+            out.push((r, note.unwrap_or_default()));
+        }
+        Ok(out)
+    });
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(e) => {
+            shared.log(&format!("[snooze] read: {e}"));
+            return Vec::new();
+        }
+    };
+    rows.into_iter()
+        .map(|(r, (subject, from))| {
+            let email: String = shared
+                .read(|c| c.query_row("SELECT email FROM accounts WHERE id = ?1", [&r.account_id], |x| x.get(0)).optional())
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            SnoozeReminder { id: r.id, account_id: r.account_id, account_email: email, folder: r.from_mailbox, wake_at: r.wake_at, subject, from }
+        })
+        .collect()
+}
+
+impl Engine {
+    /// What the phone schedules for each sleeping message ([`SnoozeReminder`]).
+    pub fn snooze_reminders(&self) -> Vec<SnoozeReminder> {
+        reminders(self.shared())
+    }
+}
+
 /// Wakes every row due at `now`; how many woke.
 pub(crate) fn wake_due(shared: &Shared, now: i64) -> usize {
+    let _turn = WAKING.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(rows) = shared.net_log.read(|c| store::due(c, now)) else { return 0 };
     let mut woke = 0;
     let mut by_account: std::collections::BTreeMap<String, Vec<store::Snooze>> = Default::default();
@@ -249,14 +358,56 @@ mod tests {
         while crate::actions::has_pending(e.shared(), Some(&a)) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
+        let r = e.snooze_reminders();
+        assert_eq!(r.len(), 1, "one reminder per snoozed message");
+        assert_eq!((r[0].account_id.as_str(), r[0].folder.as_str(), r[0].wake_at), (a.as_str(), "INBOX", now + 60_000));
+        assert_eq!((r[0].subject.as_str(), r[0].from.as_str(), r[0].account_email.as_str()), ("later", "a@example.test", "u@example.test"));
+        assert!(e.wants_background(), "a waiting snooze asks the OS for runs");
+        assert!(!has_due(e.shared(), now) && has_due(e.shared(), now + 61_000));
         assert_eq!(wake_due(e.shared(), now), 0, "not due yet");
         assert_eq!(wake_due(e.shared(), now + 61_000), 1);
         assert_eq!(wake_due(e.shared(), now + 62_000), 0, "woken once");
+        assert!(e.snooze_reminders().is_empty(), "a woken row has no reminder left");
+        assert!(!waiting(e.shared()));
 
         crate::sync::sync_now_for_test(e.shared(), &a, Some("INBOX"));
         let back = e.read(|c| {
             c.query_row("SELECT seen FROM messages WHERE account_id = ?1 AND folder = 'INBOX' AND message_id = '<z1@x>'", [&a], |r| r.get::<_, i64>(0))
         });
         assert_eq!(back.unwrap(), 0, "back in INBOX, unread");
+    }
+
+    #[test]
+    fn a_background_run_wakes_a_due_snooze() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let now = now_ms();
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(Message::new(1, "From: a@example.test\r\nSubject: bg\r\nMessage-ID: <bg1@x>\r\n\r\nhi\r\n".to_string()).with_internal_ms(now - 1000));
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let a = added["account"]["id"].as_str().unwrap().to_string();
+        crate::sync::sync_now_for_test(e.shared(), &a, None);
+        e.rpc("mobile.settings.set", json!({ "backgroundDownload": false })).unwrap();
+        e.rpc("mobile.snooze.create", json!({ "accountId": a, "folder": "INBOX", "uids": [1], "wakeAt": now + 60_000 })).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while crate::actions::has_pending(e.shared(), Some(&a)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The time came while the app was away.
+        e.shared().net_log.read(|c| c.execute("UPDATE snoozes SET wake_at = ?1", [now - 1]).map(|_| ()).map_err(|e| e.to_string())).unwrap();
+        assert!(has_due(e.shared(), now_ms()));
+        e.background_fetch(Duration::from_secs(20)).unwrap();
+        assert!(!waiting(e.shared()), "the run woke it");
+        crate::sync::sync_now_for_test(e.shared(), &a, Some("INBOX"));
+        let back = e.read(|c| c.query_row("SELECT count(*) FROM messages WHERE account_id = ?1 AND folder = 'INBOX' AND message_id = '<bg1@x>'", [&a], |r| r.get::<_, i64>(0)));
+        assert_eq!(back.unwrap(), 1, "back in INBOX");
     }
 }
