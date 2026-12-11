@@ -8,6 +8,22 @@ import { SettingTip } from './SettingTip';
 import { TipArt } from './TipArt';
 
 /**
+ * A tip's own part, from its registry entry alone: its art and the tip itself
+ * (tip 1's explainer, or a customization tip's options). Rendered by
+ * TipMessageView, and by itself for a tip that is not delivered yet (a preview
+ * of tip n for its approval). `onDone`: tip 1's "Got it".
+ */
+export function TipBody({ tip, onOpenSettings, onDone }) {
+  return (
+    <>
+      <TipArt art={tip.art} still={tip.still} />
+      {tip.id === 'archive-vault' && <ArchiveVaultTip onDone={onDone} />}
+      {tip.groups && <SettingTip tip={tip} onOpenSettings={onOpenSettings} />}
+    </>
+  );
+}
+
+/**
  * One daily tip in the reader (src/data/tips.js), in the lifecycle note's
  * frame: its art, the tip itself, and a footer that says what comes tomorrow
  * and offers the quiz (every setting at once) or an end to the tips.
@@ -33,9 +49,7 @@ export function TipMessageView({ row, tip, onOpenSettings }) {
   );
   return (
     <NoteChrome row={row} title={t(tip.titleKey)} meta={meta} footer={footer}>
-      <TipArt art={tip.art} still={tip.still} />
-      {tip.id === 'archive-vault' && <ArchiveVaultTip onDone={() => useLifecycleStore.getState().close()} />}
-      {tip.setting && <SettingTip tip={tip} onOpenSettings={onOpenSettings} />}
+      <TipBody tip={tip} onOpenSettings={onOpenSettings} onDone={() => useLifecycleStore.getState().close()} />
     </NoteChrome>
   );
 }

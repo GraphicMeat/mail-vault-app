@@ -4,11 +4,14 @@
 // daemon delivers only the leading run of ready tips (`TIPS_READY`), so an
 // unapproved tip in the middle holds back every tip after it.
 //
-// `setting`, `options`, `defaultValue`: a customization tip's one setting,
-// each option a value of it, `defaultValue` what Reset restores (a new
-// install's default). `introKey`: the line above the options; `settingsAt`: the
-// Settings page that holds more like it. `teaserKey`: how the tip before it
-// announces it ("Tomorrow: ...").
+// `groups`: a customization tip's settings, each `{ setting, introKey?,
+// options }`, `setting` a key of components/tips/tipSettings.js (how it is
+// read, set, reset to a new install's and refused) and each option `{ value,
+// labelKey | label, hintKey?, preview? }`, `preview` the kind of sample
+// components/tips/TipPreview.jsx draws for it (none: a plain choice). Reset
+// puts every group back to a new install's. `introKey`: the line above the
+// options; `settingsAt`: the Settings page that holds more like it.
+// `teaserKey`: how the tip before it announces it ("Tomorrow: ...").
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
 import tip02 from '../assets/tips/tip-02-folders.webp';
@@ -44,23 +47,197 @@ export const TIPS = Object.freeze([
   {
     n: 2, id: 'folders', art: tip02, still: tip02Still, titleKey: 'tips.t2.title', teaserKey: 'tips.t2.teaser', ready: true,
     introKey: 'tips.t2.intro', settingsAt: { tab: 'appearance', section: 'sidebar' },
-    setting: 'sidebarFolders', defaultValue: 'tabs',
-    options: [
-      { value: 'tabs', labelKey: 'tips.t2.tabs', hintKey: 'tips.t2.tabsHint' },
-      { value: 'shared', labelKey: 'tips.t2.list', hintKey: 'tips.t2.listHint' },
-      { value: 'tree', labelKey: 'tips.t2.tree', hintKey: 'tips.t2.treeHint' },
+    groups: [{
+      setting: 'sidebarFolders',
+      options: [
+        { value: 'tabs', labelKey: 'tips.t2.tabs', hintKey: 'tips.t2.tabsHint', preview: 'sidebar' },
+        { value: 'shared', labelKey: 'tips.t2.list', hintKey: 'tips.t2.listHint', preview: 'sidebar' },
+        { value: 'tree', labelKey: 'tips.t2.tree', hintKey: 'tips.t2.treeHint', preview: 'sidebar' },
+      ],
+    }],
+  },
+  {
+    n: 3, id: 'reading-pane', art: tip03, still: tip03Still, titleKey: 'tips.t3.title', teaserKey: 'tips.t3.teaser', ready: false,
+    introKey: 'tips.t3.intro', settingsAt: { tab: 'appearance', section: 'window' },
+    groups: [{
+      setting: 'layoutMode',
+      options: [
+        { value: 'three-column', labelKey: 'tips.quiz.reading.beside', hintKey: 'tips.quiz.reading.besideHint', preview: 'pane' },
+        { value: 'two-column', labelKey: 'tips.quiz.reading.below', hintKey: 'tips.quiz.reading.belowHint', preview: 'pane' },
+      ],
+    }],
+  },
+  {
+    n: 4, id: 'conversations', art: tip04, still: tip04Still, titleKey: 'tips.t4.title', teaserKey: 'tips.t4.teaser', ready: false,
+    introKey: 'tips.t4.intro', settingsAt: { tab: 'appearance', section: 'reading' },
+    groups: [{
+      setting: 'threadMode',
+      options: [
+        { value: 'grouped', labelKey: 'settings.appearance.threadModeGrouped', hintKey: 'settings.appearance.threadModeGroupedHint', preview: 'thread' },
+        { value: 'expandable', labelKey: 'settings.appearance.threadModeExpandable', hintKey: 'settings.appearance.threadModeExpandableHint', preview: 'thread' },
+        { value: 'flat', labelKey: 'tips.t4.flat', hintKey: 'tips.t4.flatHint', preview: 'thread' },
+      ],
+    }],
+  },
+  {
+    // Light and dark only: the desktop theme has no "follow the system". The Custom palette needs
+    // its colour editor, so it stays in Settings.
+    n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', teaserKey: 'tips.t5.teaser', ready: false,
+    introKey: 'tips.t5.intro', settingsAt: { tab: 'appearance', section: 'colors' },
+    groups: [
+      {
+        setting: 'theme', introKey: 'tips.t5.themeIntro',
+        options: [
+          { value: 'light', labelKey: 'settings.colors.light', preview: 'theme' },
+          { value: 'dark', labelKey: 'settings.colors.dark', preview: 'theme' },
+        ],
+      },
+      {
+        setting: 'palette', introKey: 'tips.t5.paletteIntro',
+        options: [
+          { value: 'indigo', labelKey: 'settings.colors.indigo', hintKey: 'settings.colors.indigoDescription', preview: 'palette' },
+          { value: 'graphite', labelKey: 'settings.colors.graphite', hintKey: 'settings.colors.graphiteDescription', preview: 'palette' },
+          { value: 'teal', labelKey: 'settings.colors.teal', hintKey: 'settings.colors.tealDescription', preview: 'palette' },
+          { value: 'mono', labelKey: 'settings.colors.mono', hintKey: 'settings.colors.monoDescription', preview: 'palette' },
+          { value: 'slate', labelKey: 'settings.colors.slate', hintKey: 'settings.colors.slateDescription', preview: 'palette' },
+          { value: 'stone', labelKey: 'settings.colors.stone', hintKey: 'settings.colors.stoneDescription', preview: 'palette' },
+          { value: 'sage', labelKey: 'settings.colors.sage', hintKey: 'settings.colors.sageDescription', preview: 'palette' },
+          { value: 'clay', labelKey: 'settings.colors.clay', hintKey: 'settings.colors.clayDescription', preview: 'palette' },
+        ],
+      },
     ],
   },
-  { n: 3, id: 'reading-pane', art: tip03, still: tip03Still, titleKey: 'tips.t3.title', ready: false },
-  { n: 4, id: 'conversations', art: tip04, still: tip04Still, titleKey: 'tips.t4.title', ready: false },
-  { n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', ready: false },
-  { n: 6, id: 'buttons', art: tip06, still: tip06Still, titleKey: 'tips.t6.title', ready: false },
-  { n: 7, id: 'swipes', art: tip07, still: tip07Still, titleKey: 'tips.t7.title', ready: false },
-  { n: 8, id: 'mark-read', art: tip08, still: tip08Still, titleKey: 'tips.t8.title', ready: false },
-  { n: 9, id: 'undo-send', art: tip09, still: tip09Still, titleKey: 'tips.t9.title', ready: false },
-  { n: 10, id: 'notifications', art: tip10, still: tip10Still, titleKey: 'tips.t10.title', ready: false },
-  { n: 11, id: 'message-list', art: tip11, still: tip11Still, titleKey: 'tips.t11.title', ready: false },
-  { n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', ready: false },
+  {
+    // The quick action presets that exist (utils/quickActionPresets.js): there is no Apple Mail one.
+    n: 6, id: 'buttons', art: tip06, still: tip06Still, titleKey: 'tips.t6.title', teaserKey: 'tips.t6.teaser', ready: false,
+    introKey: 'tips.t6.intro', settingsAt: { tab: 'appearance', section: 'quick-actions' },
+    groups: [{
+      setting: 'quickActionPreset',
+      options: [
+        { value: 'mailvault', labelKey: 'quickActions.preset.mailvault', hintKey: 'tips.t6.mailvaultHint', preview: 'quickActions' },
+        { value: 'gmail', labelKey: 'quickActions.preset.gmail', hintKey: 'tips.t6.gmailHint', preview: 'quickActions' },
+        { value: 'outlook', labelKey: 'quickActions.preset.outlook', hintKey: 'tips.t6.outlookHint', preview: 'quickActions' },
+        { value: 'thunderbird', labelKey: 'quickActions.preset.thunderbird', hintKey: 'tips.t6.thunderbirdHint', preview: 'quickActions' },
+      ],
+    }],
+  },
+  {
+    n: 7, id: 'swipes', art: tip07, still: tip07Still, titleKey: 'tips.t7.title', teaserKey: 'tips.t7.teaser', ready: false,
+    introKey: 'tips.t7.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior' },
+    groups: [
+      {
+        setting: 'swipeLeftAction', introKey: 'tips.t7.leftIntro',
+        options: [
+          { value: 'archive', labelKey: 'common.archive', preview: 'swipe' },
+          { value: 'delete', labelKey: 'common.delete', preview: 'swipe' },
+          { value: 'snooze', labelKey: 'snooze.action', preview: 'swipe' },
+        ],
+      },
+      {
+        setting: 'swipeRightAction', introKey: 'tips.t7.rightIntro',
+        options: [
+          { value: 'toggleRead', labelKey: 'settings.behavior.swipe.toggleRead', preview: 'swipe' },
+          { value: 'star', labelKey: 'settings.behavior.swipe.star', preview: 'swipe' },
+        ],
+      },
+    ],
+  },
+  {
+    n: 8, id: 'mark-read', art: tip08, still: tip08Still, titleKey: 'tips.t8.title', teaserKey: 'tips.t8.teaser', ready: false,
+    introKey: 'tips.t8.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior' },
+    groups: [{
+      setting: 'markAsReadMode',
+      options: [
+        { value: 'auto', labelKey: 'settings.behavior.immediatelyWhenOpened', hintKey: 'tips.t8.autoHint', preview: 'markRead' },
+        { value: 'delay', labelKey: 'settings.behavior.afterShortDelay', hintKey: 'tips.t8.delayHint', preview: 'markRead' },
+        { value: 'manual', labelKey: 'settings.behavior.manuallyOnly', hintKey: 'tips.t8.manualHint', preview: 'markRead' },
+      ],
+    }],
+  },
+  {
+    // Undo send is the send delay; the shortest Settings offers is 15 seconds.
+    n: 9, id: 'undo-send', art: tip09, still: tip09Still, titleKey: 'tips.t9.title', teaserKey: 'tips.t9.teaser', ready: false,
+    introKey: 'tips.t9.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior' },
+    groups: [{
+      setting: 'sendDelay',
+      options: [
+        { value: 0, labelKey: 'settings.behavior.offSendImmediately', hintKey: 'tips.t9.offHint' },
+        { value: 15, labelKey: 'settings.behavior.seconds15', hintKey: 'tips.t9.delayHint' },
+        { value: 30, labelKey: 'settings.behavior.seconds30', hintKey: 'tips.t9.delayHint' },
+        { value: 60, labelKey: 'settings.behavior.minute1', hintKey: 'tips.t9.delayHint' },
+      ],
+    }],
+  },
+  {
+    // The sound picker is a Mac's only, as in Settings; there is no "important senders only".
+    n: 10, id: 'notifications', art: tip10, still: tip10Still, titleKey: 'tips.t10.title', teaserKey: 'tips.t10.teaser', ready: false,
+    introKey: 'tips.t10.intro', settingsAt: { tab: 'mail-preferences', section: 'notifications' },
+    groups: [
+      {
+        setting: 'notifications',
+        options: [
+          { value: 'on', labelKey: 'tips.quiz.notify.on', hintKey: 'tips.quiz.notify.onHint' },
+          { value: 'off', labelKey: 'tips.quiz.notify.off', hintKey: 'tips.quiz.notify.offHint' },
+        ],
+      },
+      {
+        // The macOS sounds keep their own names, as Settings shows them.
+        setting: 'notificationSound', introKey: 'tips.t10.soundIntro',
+        options: [
+          { value: 'Glass', label: 'Glass' },
+          { value: 'Ping', label: 'Ping' },
+          { value: 'Pop', label: 'Pop' },
+          { value: 'Purr', label: 'Purr' },
+          { value: 'Tink', label: 'Tink' },
+          { value: 'none', labelKey: 'settings.notifications.soundOff' },
+        ],
+      },
+    ],
+  },
+  {
+    n: 11, id: 'message-list', art: tip11, still: tip11Still, titleKey: 'tips.t11.title', teaserKey: 'tips.t11.teaser', ready: false,
+    introKey: 'tips.t11.intro', settingsAt: { tab: 'appearance', section: 'message-list' },
+    groups: [
+      {
+        setting: 'emailListStyle', introKey: 'tips.t11.rowsIntro',
+        options: [
+          { value: 'compact', labelKey: 'workspace.twoLineRows', hintKey: 'tips.t11.twoLinesHint', preview: 'list' },
+          { value: 'default', labelKey: 'workspace.singleLineRows', hintKey: 'tips.t11.oneLineHint', preview: 'list' },
+        ],
+      },
+      {
+        setting: 'listDensity', introKey: 'tips.t11.densityIntro',
+        options: [
+          { value: 'comfortable', labelKey: 'workspace.sidebarDensityComfortable', hintKey: 'tips.t11.comfortableHint', preview: 'list' },
+          { value: 'compact', labelKey: 'workspace.sidebarDensityCompact', hintKey: 'tips.t11.compactHint', preview: 'list' },
+        ],
+      },
+      {
+        setting: 'listPreviewLines', introKey: 'tips.t11.linesIntro',
+        options: [
+          { value: 0, labelKey: 'listPreview.off', hintKey: 'listPreview.offHint', preview: 'list' },
+          { value: 1, labelKey: 'listPreview.one', preview: 'list' },
+          { value: 2, labelKey: 'listPreview.two', preview: 'list' },
+          { value: 3, labelKey: 'listPreview.three', preview: 'list' },
+        ],
+      },
+    ],
+  },
+  {
+    // Automatic backup and how often, as one choice (Settings > Backup > Schedule). "At set hours"
+    // needs its hour picker and the backup folder a native folder grant: both stay in Settings.
+    n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: false,
+    introKey: 'tips.t12.intro', settingsAt: { tab: 'backup', section: 'schedule' },
+    groups: [{
+      setting: 'backupSchedule',
+      options: [
+        { value: 'off', labelKey: 'tips.t12.off', hintKey: 'tips.t12.offHint' },
+        { value: 'daily', labelKey: 'settings.backup.schedule.onceADayIdle' },
+        { value: 'weekly', labelKey: 'settings.backup.schedule.onceAWeekIdle' },
+        { value: 'hourly', labelKey: 'settings.backup.schedule.everyHourIdle' },
+      ],
+    }],
+  },
 ]);
 
 /** The quiz's art: its first screen and its summary. */

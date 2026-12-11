@@ -1,0 +1,148 @@
+// The sample under a customization tip's option: one function from the
+// option's `preview` kind (src/data/tips.js) to the app's own preview of it,
+// the one Settings draws (settings/views/PreviewViews.jsx, the quick actions'
+// card sample, the list's swipe backdrop), filled with the person's own
+// accounts, folders and newest messages, masked as the list masks them.
+import React, { useMemo } from 'react';
+import { useT } from '../../i18n/index.js';
+import { useMailStore } from '../../stores/mailStore';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';
+import { getRowParties } from '../../utils/emailParser';
+import { displayText } from '../../utils/bidiText';
+import { cleanPreviewText } from '../../utils/previewText';
+import { applyQuickActionPreset } from '../../utils/quickActionPresets';
+import { resolveQuickActions } from '../../utils/quickActions';
+import { castRows } from '../../hooks/useQuickActionSamples';
+import {
+  ColorOptionPreview, ListSample, PanePreview, SAMPLE_SIDEBAR_DATA, SampleRows, SidebarLayoutPreview, ThreadSample,
+} from '../settings/views/PreviewViews';
+import { CardSample } from '../settings/QuickActionSamples';
+import { SwipeBackdrop } from '../SwipeBackdrop';
+import { PartyNames } from '../EmailRow';
+import { Private } from '../privacy/Private';
+
+// System folders by their special use, as the samples name and draw them.
+const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
+const isInbox = (box) => String(box?.path ?? '').toLowerCase() === 'inbox' || box?.specialUse === '\\Inbox';
+
+/**
+ * The person's own mail for the samples: their accounts (names and colours),
+ * the open account's folders, the inbox's three newest messages (`messages`,
+ * masked like the list in privacy mode; `emails`, the rows themselves, for the
+ * samples drawn by the list's own row). A part with nothing in it yet keeps the
+ * sample, so a sample is never empty.
+ */
+export function useOwnPreviewData() {
+  const accounts = useMailStore((s) => s.accounts);
+  const mailboxes = useMailStore((s) => s.mailboxes);
+  const sortedEmails = useMailStore((s) => s.sortedEmails);
+  const accountColors = useSettingsStore((s) => s.accountColors);
+  const displayNames = useSettingsStore((s) => s.displayNames);
+  const hiddenAccounts = useSettingsStore((s) => s.hiddenAccounts);
+  return useMemo(() => {
+    const ordered = useSettingsStore.getState().getOrderedAccounts?.(accounts || []) || accounts || [];
+    const own = ordered.filter((account) => !hiddenAccounts?.[account.id]).slice(0, 4).map((account) => {
+      const name = displayNames?.[account.id] || account.name || account.email || '';
+      return {
+        id: account.id,
+        name: <Private kind="name">{name}</Private>,
+        initial: getAccountInitial(account, displayNames?.[account.id]).slice(0, 1),
+        color: getAccountColor(accountColors || {}, account),
+      };
+    });
+    const boxes = (mailboxes || []).filter((box) => box && !(box.flags || []).includes('\\Noselect'));
+    const folders = [
+      ...boxes.filter(isInbox).slice(0, 1).map(() => ({ id: 'inbox', key: 'sidebar.inbox' })),
+      ...boxes.filter((box) => !isInbox(box)).map((box) => {
+        const role = ROLES[box.specialUse];
+        return role ? { id: role[0], key: role[1] } : { id: box.path, name: box.name || box.path };
+      }),
+    ].slice(0, 6);
+    // The list is newest first already: its first three rows are the newest.
+    const emails = (sortedEmails || []).filter(Boolean).slice(0, 3);
+    const messages = emails.map((email, index) => {
+      const snippet = cleanPreviewText(email.previewText || email.snippet);
+      const date = email.date ? new Date(email.date) : null;
+      return {
+        id: `${index}-${email.uid}`,
+        sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
+        subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, '(No subject)')),
+        snippet: snippet ? React.createElement(Private, { kind: 'text' }, snippet) : undefined,
+        date: date && !Number.isNaN(date.getTime()) ? date : undefined,
+        unread: !email.flags?.includes('\\Seen'),
+      };
+    });
+    return {
+      accounts: own.length ? own : SAMPLE_SIDEBAR_DATA.accounts,
+      folders: folders.length ? folders : SAMPLE_SIDEBAR_DATA.folders,
+      messages: messages.length ? messages : SAMPLE_SIDEBAR_DATA.messages,
+      emails: emails.length ? emails : castRows(own[0]?.id || 'sample').slice(0, 3),
+    };
+  }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts]);
+}
+
+// A sample drawn in Settings' example frame, without its "Example" caption: here it is the person's mail.
+const Framed = ({ children }) => (
+  <span className="preference-preview block"><span className="preference-preview-content block">{children}</span></span>
+);
+
+const SWIPE_SIDE = { swipeLeftAction: 'left', swipeRightAction: 'right' };
+const SWIPE_ROW_HEIGHT = 46;
+
+/**
+ * The sample of `value` for a tip setting, as its `kind` draws it. `disabled`:
+ * the option is off now and is drawn as it would look. `ctx`: useTipContext.
+ */
+export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
+  const t = useT();
+  const subject = (message) => (message.subjectKey ? t(message.subjectKey) : message.subject);
+  const messages = data.messages;
+  switch (kind) {
+    case 'sidebar':
+      return <SidebarLayoutPreview accounts={disabled ? 'list' : ctx.accountsMode} folders={value} data={data} />;
+    case 'pane':
+      return <Framed><PanePreview below={value === 'two-column'} messages={messages} /></Framed>;
+    case 'thread':
+      return <Framed><ThreadSample value={value} messages={messages} /></Framed>;
+    case 'theme':
+    case 'palette': {
+      const color = { title: messages[0].sender, subject: subject(messages[0]), second: (messages[1] || messages[0]).sender };
+      return kind === 'theme'
+        ? <ColorOptionPreview theme={value} palette={ctx.palette} data={color} />
+        : <ColorOptionPreview theme={ctx.theme} palette={value} data={color} />;
+    }
+    case 'quickActions': {
+      // The preset as it would land on All views, each surface drawn by the quick actions' own card sample.
+      const preset = applyQuickActionPreset(ctx.quickActions, null, value);
+      return <span className="flex flex-col gap-1.5">
+        {['row', 'reader'].map((surface) => (
+          <CardSample key={surface} surface={surface} config={resolveQuickActions(preset, surface).config} rows={data.emails} />
+        ))}
+      </span>;
+    }
+    case 'swipe': {
+      // The newest message pulled aside, uncovering what the swipe does, as the list draws it.
+      const side = SWIPE_SIDE[setting];
+      return <Framed>
+        <span className="relative block overflow-hidden" style={{ height: SWIPE_ROW_HEIGHT }}>
+          <SwipeBackdrop side={side} action={value} height={SWIPE_ROW_HEIGHT} />
+          <span className="absolute inset-0 block bg-mail-bg" style={{ transform: `translateX(${side === 'left' ? '-' : ''}38%)` }}>
+            <SampleRows singleLine messages={messages.slice(0, 1)} />
+          </span>
+        </span>
+      </Framed>;
+    }
+    case 'markRead':
+      // The opened message as the list shows it a moment later: read, or still unread.
+      return <Framed><SampleRows singleLine messages={[{ ...messages[0], read: value !== 'manual' }]} /></Framed>;
+    case 'list': {
+      const style = setting === 'emailListStyle' ? value : ctx.emailListStyle;
+      const density = (setting === 'listDensity' ? value : ctx.listDensity) === 'compact' ? 'compact' : 'comfortable';
+      const lines = setting === 'listPreviewLines' ? value : ctx.listPreviewLines;
+      return <Framed><ListSample singleLine={style === 'default'} density={density} previewLines={lines} messages={messages} /></Framed>;
+    }
+    default:
+      return null;
+  }
+}

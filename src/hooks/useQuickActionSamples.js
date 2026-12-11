@@ -14,9 +14,9 @@ let last = null;
 export function _resetQuickActionSamples() { last = null; }
 
 // previewMail's cast as message rows, for someone with no mail on this
-// computer yet (onboarding's first run, an empty vault). Negative uids: no
-// message anywhere has one.
-function castRows(accountId) {
+// computer yet (onboarding's first run, an empty vault; the daily tips too).
+// Negative uids: no message anywhere has one.
+export function castRows(accountId) {
   return previewRows().slice(0, COUNT).map((row, index) => ({
     uid: -1 - index,
     subject: row.subject,

@@ -1,128 +1,102 @@
-import React, { useMemo } from 'react';
+import React, { useState } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
-import { useMailStore } from '../../stores/mailStore';
-import { useSettingsStore } from '../../stores/settingsStore';
-import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';
-import { getRowParties } from '../../utils/emailParser';
-import { displayText } from '../../utils/bidiText';
-import { SidebarLayoutPreview } from '../settings/PreferencePreview';
-import { SAMPLE_SIDEBAR_DATA } from '../settings/views/PreviewViews';
-import { PartyNames } from '../EmailRow';
-import { Private } from '../privacy/Private';
+import { DesktopViewEnv } from '../settings/DesktopViewEnv';
 import { Button } from '../ui/Button';
+import { TIP_SETTINGS, useTipContext, useTipValue } from './tipSettings';
+import { TipPreview, useOwnPreviewData } from './TipPreview';
 
-// The store setter of each setting a tip changes.
-const SETTERS = {
-  sidebarFolders: (value) => useSettingsStore.getState().setSidebarFolders(value),
-};
+// A sample that holds controls of its own (the quick actions' row and reader bar) sits under the
+// option's button rather than in it, so no button nests in another; a click on it picks the option too.
+const OUTSIDE_THE_BUTTON = new Set(['quickActions']);
 
-// System folders by their special use, as the samples name and draw them.
-const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
-const isInbox = (box) => String(box?.path ?? '').toLowerCase() === 'inbox' || box?.specialUse === '\\Inbox';
+const labelOf = (t, option) => (option.labelKey ? t(option.labelKey) : option.label);
 
-/**
- * The person's own sidebar for SidebarLayoutPreview: their accounts (names
- * and colours), the open account's folders and the inbox's three newest
- * messages, masked like the list in privacy mode. A part with nothing in it
- * yet keeps the sample, so a sample is never empty.
- */
-function useOwnSidebarData() {
-  const accounts = useMailStore((s) => s.accounts);
-  const mailboxes = useMailStore((s) => s.mailboxes);
-  const sortedEmails = useMailStore((s) => s.sortedEmails);
-  const accountColors = useSettingsStore((s) => s.accountColors);
-  const displayNames = useSettingsStore((s) => s.displayNames);
-  const hiddenAccounts = useSettingsStore((s) => s.hiddenAccounts);
-  return useMemo(() => {
-    const ordered = useSettingsStore.getState().getOrderedAccounts?.(accounts || []) || accounts || [];
-    const own = ordered.filter((account) => !hiddenAccounts?.[account.id]).slice(0, 4).map((account) => {
-      const name = displayNames?.[account.id] || account.name || account.email || '';
-      return {
-        id: account.id,
-        name: <Private kind="name">{name}</Private>,
-        initial: getAccountInitial(account, displayNames?.[account.id]).slice(0, 1),
-        color: getAccountColor(accountColors || {}, account),
-      };
-    });
-    const boxes = (mailboxes || []).filter((box) => box && !(box.flags || []).includes('\\Noselect'));
-    const folders = [
-      ...boxes.filter(isInbox).slice(0, 1).map(() => ({ id: 'inbox', key: 'sidebar.inbox' })),
-      ...boxes.filter((box) => !isInbox(box)).map((box) => {
-        const role = ROLES[box.specialUse];
-        return role ? { id: role[0], key: role[1] } : { id: box.path, name: box.name || box.path };
-      }),
-    ].slice(0, 6);
-    // The list is newest first already: its first three rows are the newest.
-    const messages = (sortedEmails || []).filter(Boolean).slice(0, 3)
-      .map((email, index) => ({
-        id: `${index}-${email.uid}`,
-        sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
-        subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, '(No subject)')),
-        unread: !email.flags?.includes('\\Seen'),
-      }));
-    return {
-      accounts: own.length ? own : SAMPLE_SIDEBAR_DATA.accounts,
-      folders: folders.length ? folders : SAMPLE_SIDEBAR_DATA.folders,
-      messages: messages.length ? messages : SAMPLE_SIDEBAR_DATA.messages,
-    };
-  }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts]);
-}
-
-/**
- * Whether `option` of a tip's setting cannot be chosen now: folders under the
- * account (the tree) need the account list, so it is off while the switcher is
- * on, as in Settings (WorkspaceView's SidebarPartRow) and the store refuses it.
- */
-export function sidebarOptionNeedsList(setting, value, accountsMode) {
-  return setting === 'sidebarFolders' && (value === 'nested' || value === 'tree') && accountsMode === 'switcher';
-}
-
-/**
- * A customization tip: each option a full-width sample drawn by the app's own
- * preview, over the person's own sidebar. A click applies it at once; Reset
- * puts back a new install's default. An option the sidebar cannot take now is
- * off and says why, its sample drawn as it would look (Settings does the same).
- */
-export function SettingTip({ tip, onOpenSettings }) {
+/** One group of a tip: its line above, and its options, each a full-width sample. */
+function TipGroup({ group, ctx, data, onApplied }) {
   const t = useT();
-  const value = useSettingsStore((s) => s[tip.setting]);
-  const accountsMode = useSettingsStore((s) => s.sidebarAccounts) === 'switcher' ? 'switcher' : 'list';
-  const data = useOwnSidebarData();
-  const apply = SETTERS[tip.setting];
-  const current = tip.options.find((option) => option.value === value);
+  const entry = TIP_SETTINGS[group.setting];
+  const value = useTipValue(group.setting);
+  const hintVars = entry.hintVars?.(ctx, t);
+  const apply = (option) => {
+    entry.write(option.value);
+    onApplied(option);
+  };
   return (
-    <div data-testid="tip-options" className="text-sm text-mail-text leading-relaxed">
-      {tip.introKey && <p className="mb-3">{t(tip.introKey)}</p>}
+    <div data-testid="tip-group" data-setting={group.setting} className="mb-4">
+      {group.introKey && <p className="mb-2 text-[13px] font-semibold text-mail-text">{t(group.introKey)}</p>}
       <div className="flex flex-col gap-3">
-        {tip.options.map((option) => {
+        {group.options.map((option) => {
           const on = option.value === value;
-          const disabled = sidebarOptionNeedsList(tip.setting, option.value, accountsMode);
+          const refusal = entry.refusal?.(option.value, ctx) || null;
+          const disabled = !!refusal;
+          const outside = OUTSIDE_THE_BUTTON.has(option.preview);
+          const preview = option.preview && (
+            <span data-testid="tip-preview" data-kind={option.preview} aria-hidden="true"
+              className={`block px-1 pb-1 ${outside && !disabled ? 'cursor-pointer' : ''}`}
+              onClick={outside && !disabled ? () => apply(option) : undefined}>
+              <TipPreview kind={option.preview} setting={group.setting} value={option.value} disabled={disabled} data={data} ctx={ctx} />
+            </span>
+          );
           return (
-            <button key={option.value} type="button" data-testid="tip-option" data-value={option.value}
-              aria-pressed={on} disabled={disabled} onClick={() => apply(option.value)}
-              className={`block w-full text-left rounded-[14px] border bg-mail-surface overflow-hidden transition-colors
-                focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent disabled:opacity-50 disabled:cursor-default
-                ${on ? 'border-mail-accent ring-1 ring-mail-accent' : `border-mail-border ${disabled ? '' : 'hover:border-mail-border-strong'}`}`}>
-              <span className="flex items-baseline gap-2 px-3.5 py-2.5">
-                <b className="text-sm text-mail-text">{t(option.labelKey)}</b>
-                <span className="text-xs text-mail-text-muted">{t(disabled ? 'workspace.sidebarFoldersNeedsList' : option.hintKey)}</span>
-                {on && <Check size={15} aria-hidden="true" className="ml-auto self-center text-mail-accent-text" />}
-              </span>
-              <span className="block px-1 pb-1">
-                <SidebarLayoutPreview accounts={disabled ? 'list' : accountsMode} folders={option.value} data={data} />
-              </span>
-            </button>
+            <div key={String(option.value)} data-testid="tip-card"
+              className={`rounded-[14px] border bg-mail-surface overflow-hidden transition-colors
+                ${on ? 'border-mail-accent ring-1 ring-mail-accent' : `border-mail-border ${disabled ? 'opacity-50' : 'hover:border-mail-border-strong'}`}`}>
+              <button type="button" data-testid="tip-option" data-setting={group.setting} data-value={String(option.value)}
+                aria-pressed={on} disabled={disabled} onClick={() => apply(option)}
+                className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent disabled:cursor-default">
+                <span className="flex items-baseline gap-2 px-3.5 py-2.5">
+                  <b className="text-sm text-mail-text">{labelOf(t, option)}</b>
+                  {(refusal || option.hintKey) && (
+                    <span className="text-xs text-mail-text-muted">{refusal ? t(refusal) : t(option.hintKey, hintVars)}</span>
+                  )}
+                  {on && <Check size={15} aria-hidden="true" className="ml-auto self-center shrink-0 text-mail-accent-text" />}
+                </span>
+                {!outside && preview}
+              </button>
+              {outside && preview}
+            </div>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A customization tip: one or more groups of options (src/data/tips.js
+ * `groups`), each option a full-width sample drawn by the app's own preview
+ * over the person's own mail. A click applies it at once; Reset puts every
+ * setting the tip touches back to a new install's. An option the app cannot
+ * take now is off and says why, its sample drawn as it would look (Settings
+ * does the same).
+ */
+export function SettingTip({ tip, onOpenSettings }) {
+  const t = useT();
+  const ctx = useTipContext();
+  const data = useOwnPreviewData();
+  const [applied, setApplied] = useState(null);
+  const groups = tip.groups.filter((group) => TIP_SETTINGS[group.setting].available?.(ctx) ?? true);
+  // With one setting, the option it has now; with several, the one last picked here.
+  const first = useTipValue(tip.groups[0].setting);
+  const named = tip.groups.length === 1 ? tip.groups[0].options.find((option) => option.value === first) : applied;
+  const reset = () => {
+    for (const group of tip.groups) TIP_SETTINGS[group.setting].reset();
+    setApplied(null);
+  };
+  return (
+    <div data-testid="tip-options" className="text-sm text-mail-text leading-relaxed">
+      {tip.introKey && <p className="mb-3">{t(tip.introKey)}</p>}
+      <DesktopViewEnv>
+        {groups.map((group) => <TipGroup key={group.setting} group={group} ctx={ctx} data={data} onApplied={setApplied} />)}
+      </DesktopViewEnv>
       <div className="flex flex-wrap items-center gap-2.5 mt-2 mb-1 text-[12.5px]">
-        {current && (
+        {named && (
           <span data-testid="tip-applied" className="inline-flex items-center gap-1.5 text-mail-success">
-            <Check size={14} aria-hidden="true" />{t('tips.isOn', { name: t(current.labelKey) })}
+            <Check size={14} aria-hidden="true" />{t('tips.isOn', { name: labelOf(t, named) })}
           </span>
         )}
-        <Button variant="secondary" size="sm" data-testid="tip-reset" onClick={() => apply(tip.defaultValue)}>
+        <Button variant="secondary" size="sm" data-testid="tip-reset" onClick={reset}>
           <Undo2 size={14} aria-hidden="true" />{t('common.reset')}
         </Button>
         {tip.settingsAt && (

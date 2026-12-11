@@ -7,7 +7,7 @@ import { QUIZ_ART, TIPS } from '../../data/tips.js';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { TipArt } from './TipArt';
-import { sidebarOptionNeedsList } from './SettingTip';
+import { sidebarOptionNeedsList } from './tipSettings';
 
 const settings = () => useSettingsStore.getState();
 
@@ -28,7 +28,7 @@ const FROM = {
  */
 const QUESTIONS = [
   {
-    id: 'folders', options: TIPS.find((tip) => tip.setting === 'sidebarFolders').options,
+    id: 'folders', options: TIPS.flatMap((tip) => tip.groups || []).find((group) => group.setting === 'sidebarFolders').options,
     read: () => settings().sidebarFolders,
     // Tree needs the account list: off while the switcher is on, as in Settings.
     disabled: (value) => sidebarOptionNeedsList('sidebarFolders', value, settings().sidebarAccounts),
