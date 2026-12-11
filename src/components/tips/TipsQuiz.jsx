@@ -6,8 +6,10 @@ import { useThemeStore } from '../../stores/themeStore';
 import { QUIZ_ART, TIPS } from '../../data/tips.js';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
+import { DesktopViewEnv } from '../settings/DesktopViewEnv';
 import { TipArt } from './TipArt';
-import { sidebarOptionNeedsList } from './tipSettings';
+import { sidebarOptionNeedsList, useTipContext } from './tipSettings';
+import { TipPreview, useOwnPreviewData } from './TipPreview';
 
 const settings = () => useSettingsStore.getState();
 
@@ -24,7 +26,9 @@ const FROM = {
 /**
  * The six questions, in order: `read` is the answer the settings give now
  * (preselected), `apply` sets an answer, `watch` the values that answer
- * changes (to list what the quiz changed).
+ * changes (to list what the quiz changed), `preview` the tips' own sample of
+ * an answer (TipPreview's `kind`, for `setting`; `value`: the sample's value
+ * for an answer, when it is not the answer itself).
  */
 const QUESTIONS = [
   {
@@ -34,6 +38,7 @@ const QUESTIONS = [
     disabled: (value) => sidebarOptionNeedsList('sidebarFolders', value, settings().sidebarAccounts),
     apply: (value) => settings().setSidebarFolders(value),
     watch: ['sidebarFolders'],
+    preview: { kind: 'sidebar', setting: 'sidebarFolders' },
   },
   {
     id: 'from',
@@ -54,6 +59,8 @@ const QUESTIONS = [
       s.setSwipeAction('right', from.swipeRight);
     },
     watch: ['quickActions', 'threadMode', 'swipeLeftAction', 'swipeRightAction'],
+    // Tip 6's playground with that app's buttons; Apple Mail has none of its own, so the ones set now.
+    preview: { kind: 'quickActions', setting: 'quickActionPreset', value: (value) => FROM[value]?.preset ?? null },
   },
   {
     id: 'reading',
@@ -64,6 +71,7 @@ const QUESTIONS = [
     read: () => settings().layoutMode,
     apply: (value) => settings().setLayoutMode(value),
     watch: ['layoutMode'],
+    preview: { kind: 'pane', setting: 'layoutMode' },
   },
   {
     // Light and dark only: the desktop theme has no "follow the system".
@@ -75,6 +83,7 @@ const QUESTIONS = [
     read: () => useThemeStore.getState().theme,
     apply: (value) => useThemeStore.getState().setTheme(value),
     watch: ['theme'],
+    preview: { kind: 'theme', setting: 'theme' },
   },
   {
     id: 'read',
@@ -91,6 +100,7 @@ const QUESTIONS = [
       if (value === 'delay' && was !== 'delay') settings().setMarkAsReadDelay(3);
     },
     watch: ['markAsReadMode', 'markAsReadDelay'],
+    preview: { kind: 'markRead', setting: 'markAsReadMode' },
   },
   {
     id: 'notify',
@@ -101,6 +111,7 @@ const QUESTIONS = [
     read: () => (settings().notificationSettings?.enabled === false ? 'off' : 'on'),
     apply: (value) => settings().setNotificationEnabled(value === 'on'),
     watch: ['notifications'],
+    preview: { kind: 'notification', setting: 'notifications' },
   },
 ];
 
@@ -122,13 +133,16 @@ function restore(before) {
   useThemeStore.getState().setTheme(before.theme);
 }
 
-/** One answer. `disabled`: the settings cannot take it now; it says why instead of its hint. */
-function Choice({ option, on, disabled = false, onPick }) {
+/**
+ * One answer. `disabled`: the settings cannot take it now; it says why instead of its hint.
+ * `onFocusAnswer(value | null)`: keyboard focus came to it or left it.
+ */
+function Choice({ option, on, disabled = false, onPick, onFocusAnswer }) {
   const t = useT();
   const hintKey = disabled ? 'workspace.sidebarFoldersNeedsList' : option.hintKey;
   return (
     <button type="button" data-testid="quiz-choice" data-value={option.value} aria-pressed={on} disabled={disabled}
-      onClick={() => onPick(option.value)}
+      onClick={() => onPick(option.value)} onFocus={() => onFocusAnswer(option.value)} onBlur={() => onFocusAnswer(null)}
       className={`flex items-start gap-3 w-full text-left rounded-xl border px-3.5 py-3 transition-colors
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent disabled:opacity-50 disabled:cursor-default
         ${on ? 'border-mail-accent bg-mail-accent-tint' : `border-mail-border bg-mail-bg ${disabled ? '' : 'hover:border-mail-border-strong'}`}`}>
@@ -141,19 +155,48 @@ function Choice({ option, on, disabled = false, onPick }) {
   );
 }
 
+// Samples a person can play in are not hidden from assistive technology (SettingTip's LIVE).
+const LIVE = new Set(['quickActions']);
+
+/**
+ * The sample of one answer, the tip's own (TipPreview) over the person's own mail: an answer the
+ * settings cannot take now is drawn as it would look. What happens in it stays in it.
+ */
+function QuizPreview({ question, value, ctx, data }) {
+  const { kind, setting, value: sampleOf } = question.preview;
+  return (
+    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)}
+      aria-hidden={LIVE.has(kind) ? undefined : 'true'} className="mt-1">
+      <DesktopViewEnv>
+        <TipPreview key={`${question.id}:${value}`} kind={kind} setting={setting} value={sampleOf ? sampleOf(value) : value}
+          disabled={!!question.disabled?.(value)} data={data} ctx={ctx} />
+      </DesktopViewEnv>
+    </div>
+  );
+}
+
 /**
  * "Set it all up now": the customization tips as six questions, one a screen,
- * each a big choice. Nothing changes until Finish, which applies every answer
- * at once and ends the daily tips (`tipsDone`); the summary lists what
- * changed, with one Reset all that puts back the values from before.
+ * each a big choice with the tips' own sample under the answers: the answer
+ * pointed at or focused, else the one picked. Nothing changes until Finish,
+ * which applies every answer at once and ends the daily tips (`tipsDone`); the
+ * summary lists what changed, with one Reset all that puts back the values
+ * from before.
  */
 export function TipsQuiz({ onClose }) {
   const t = useT();
-  const [step, setStep] = useState(0);
+  const ctx = useTipContext();
+  const data = useOwnPreviewData();
+  const [step, setStepNow] = useState(0);
   const [answers, setAnswers] = useState(() => Object.fromEntries(QUESTIONS.map((q) => [q.id, q.read()])));
+  const [hovered, setHovered] = useState(null);
+  const [focused, setFocused] = useState(null);
   const [result, setResult] = useState(null);
   const total = QUESTIONS.length;
   const question = QUESTIONS[step];
+  // Each question starts on its own answer.
+  const setStep = (next) => { setHovered(null); setFocused(null); setStepNow(next); };
+  const shown = hovered ?? focused ?? answers[question.id];
 
   const finish = () => {
     const before = snapshot();
@@ -175,7 +218,7 @@ export function TipsQuiz({ onClose }) {
   })), [result, answers, t]);
 
   return (
-    <Dialog open onClose={onClose} title={t('tips.quiz.title')} size="lg" data-testid="tips-quiz">
+    <Dialog open onClose={onClose} title={t('tips.quiz.title')} size="xl" data-testid="tips-quiz">
       {result ? (
         <div data-testid="quiz-summary">
           <TipArt art={QUIZ_ART.done.art} still={QUIZ_ART.done.still} testId="quiz-done-art" />
@@ -207,24 +250,32 @@ export function TipsQuiz({ onClose }) {
         </div>
       ) : (
         <div>
-          {step === 0 && <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />}
-          <div data-testid="quiz-progress" className="flex gap-1 mb-4" aria-hidden="true">
-            {QUESTIONS.map((q, i) => (
-              <i key={q.id} data-done={i <= step ? 'true' : 'false'}
-                className={`flex-1 h-1 rounded ${i <= step ? 'bg-mail-accent-fill' : 'bg-mail-surface-hover'}`} />
-            ))}
+          {/* The answers and the sample scroll; Back and Next stay in sight. */}
+          <div data-testid="quiz-body" className="overflow-y-auto max-h-[calc(100vh-15rem)] -mx-1 px-1">
+            {step === 0 && <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />}
+            <div data-testid="quiz-progress" className="flex gap-1 mb-4" aria-hidden="true">
+              {QUESTIONS.map((q, i) => (
+                <i key={q.id} data-done={i <= step ? 'true' : 'false'}
+                  className={`flex-1 h-1 rounded ${i <= step ? 'bg-mail-accent-fill' : 'bg-mail-surface-hover'}`} />
+              ))}
+            </div>
+            <div data-testid="quiz-step" className="text-xs text-mail-text-muted">{t('tips.quiz.step', { n: step + 1, total })}</div>
+            <h4 data-testid="quiz-question" data-question={question.id} className="mt-1 text-lg font-semibold text-mail-text">
+              {t(`tips.quiz.${question.id}.q`)}
+            </h4>
+            <div role="group" aria-label={t(`tips.quiz.${question.id}.q`)} className="grid gap-2 my-4">
+              {question.options.map((option) => (
+                // The pointer on an answer shows it, even one that cannot be picked now (a disabled button has no hover).
+                <div key={option.value} onMouseEnter={() => setHovered(option.value)} onMouseLeave={() => setHovered(null)}>
+                  <Choice option={option} on={answers[question.id] === option.value}
+                    disabled={!!question.disabled?.(option.value)} onPick={(value) => setAnswers({ ...answers, [question.id]: value })}
+                    onFocusAnswer={setFocused} />
+                </div>
+              ))}
+            </div>
+            <QuizPreview question={question} value={shown} ctx={ctx} data={data} />
           </div>
-          <div data-testid="quiz-step" className="text-xs text-mail-text-muted">{t('tips.quiz.step', { n: step + 1, total })}</div>
-          <h4 data-testid="quiz-question" data-question={question.id} className="mt-1 text-lg font-semibold text-mail-text">
-            {t(`tips.quiz.${question.id}.q`)}
-          </h4>
-          <div role="group" aria-label={t(`tips.quiz.${question.id}.q`)} className="grid gap-2 my-4">
-            {question.options.map((option) => (
-              <Choice key={option.value} option={option} on={answers[question.id] === option.value}
-                disabled={!!question.disabled?.(option.value)} onPick={(value) => setAnswers({ ...answers, [question.id]: value })} />
-            ))}
-          </div>
-          <div className="flex justify-between">
+          <div className="flex justify-between mt-4">
             <Button variant="secondary" size="md" data-testid="quiz-back" disabled={step === 0} onClick={() => setStep(step - 1)}>
               {t('common.back')}
             </Button>
