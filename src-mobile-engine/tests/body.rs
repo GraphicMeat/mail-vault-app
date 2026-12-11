@@ -235,7 +235,13 @@ fn gone_message_says_gone() {
     server.mutate(|s| s.find_mut("INBOX").unwrap().expunge(&[1], false));
 
     let body = f.body(1);
-    assert_eq!(body, json!({ "html": null, "text": null, "attachments": [], "remoteImages": 0, "trackers": 0, "gone": true }));
+    assert_eq!(
+        body,
+        json!({
+            "html": null, "text": null, "attachments": [], "remoteImages": 0, "trackers": 0, "gone": true,
+            "cc": [], "code": null, "listId": null, "replyToMismatch": null, "senderAlert": null, "authenticationResults": null
+        })
+    );
     // Nothing was cached: once it is back under the same uid (a test-only trick), it is fetched.
     server.mutate(|s| {
         s.find_mut("INBOX").unwrap().add(html_only(1, "<p>back</p>"));
