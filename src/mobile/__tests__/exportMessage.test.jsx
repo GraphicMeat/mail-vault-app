@@ -44,7 +44,7 @@ async function openExport() {
 
 describe('export message', () => {
   it('the page has the header card, the cleaned body and the mark', () => {
-    const html = exportDocument({ prepared: prepareMailBody({ html: '<p>Hello<script>x()</script></p>' }), row, tr: t });
+    const html = exportDocument({ prepared: prepareMailBody({ html: '<p>Hello<script>x()</script></p>' }), row });
     expect(html).toContain('Invoice: May/June');
     expect(html).toContain('Ada &lt;ada@example.test&gt;');
     expect(html).toContain('Grace &lt;grace@example.test&gt;');

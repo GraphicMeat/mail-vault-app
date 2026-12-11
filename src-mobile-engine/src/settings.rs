@@ -165,6 +165,10 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // the rest as all folders.
     ("sidebarFolders", Kind::OneOf(&["shared", "separate", "nested", "pinned", "smart", "tabs", "tree"]), "\"shared\""),
     ("sidebarHidden", Kind::Object(4 * 1024), "{}"),
+    // Desktop's Explorer (explorer.rs, Explorer.jsx): the list or the Explorer, and how it groups.
+    ("emailListView", Kind::OneOf(&["list", "explorer"]), "\"list\""),
+    ("explorerGrouping", Kind::OneOf(&["date", "sender", "conversation"]), "\"date\""),
+    ("explorerDateDepth", Kind::OneOf(&["month", "day"]), "\"month\""),
     // Appearance: the page's text size and font (applyLook), list rows (MessageRow.jsx), the
     // signature fold (mailFrame.js) and the viewer toolbar's labels (Viewer.jsx).
     ("textScale", Kind::Num(TEXT_SCALES), "1"),

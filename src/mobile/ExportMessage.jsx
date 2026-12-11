@@ -8,7 +8,7 @@
 import React, { useState } from 'react';
 import { ImageDown, FileCode2 } from 'lucide-react';
 import Sheet from './Sheet.jsx';
-import { useT } from './i18n.js';
+import { useT, t as tr } from './i18n.js';
 import { daemonCall, shareFile } from './transport.js';
 import { usePremium, openPaywall } from './premium.js';
 import { useBackLayer } from './backStack.js';
@@ -30,9 +30,9 @@ const who = (p) => (p ? (p.name ? `${p.name} <${p.address || ''}>` : p.address |
 /**
  * The exported page: the cleaned body (`prepared`, mailFrame.js) in the viewer's light frame, with
  * desktop's header card (subject, From, To, Cc, Date) on top and "Exported from MailVault" below.
- * `tr` translates; `mask` is privacy mode's (identity when off).
+ * `mask` is privacy mode's (identity when off).
  */
-export function exportDocument({ prepared, row, cc = [], tr, mask = (v) => v, date = new Date(row.dateMs) }) {
+export function exportDocument({ prepared, row, cc = [], mask = (v) => v, date = new Date(row.dateMs) }) {
   const doc = assembleMailFrame(prepared, { allowRemote: false, theme: 'light' });
   const line = (label, value) => (value ? `<tr><td style="color:#6b7280;padding:2px 12px 2px 0;vertical-align:top">${esc(label)}</td><td style="padding:2px 0">${esc(value)}</td></tr>` : '');
   const list = (people, kind) => (people || []).map((p) => mask(who(p), kind)).filter(Boolean).join(', ');
@@ -97,7 +97,7 @@ export default function ExportMessage({ row, cc, prepared, mask, onClose }) {
     if (phase === 'busy' || !prepared) return;
     setPhase('busy');
     try {
-      const html = exportDocument({ prepared, row, cc, tr: t, mask });
+      const html = exportDocument({ prepared, row, cc, mask });
       const png = format === 'image';
       const file = await daemonCall('mobile.export.file', {
         name: exportName(mask ? mask(row.subject) : row.subject, png ? 'png' : 'html', title),

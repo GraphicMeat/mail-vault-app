@@ -60,6 +60,7 @@ import MessageList from './MessageList.jsx';
 import Viewer from './Viewer.jsx';
 import ThreadView from './ThreadView.jsx';
 import ChatView from './ChatView.jsx';
+import Explorer from './Explorer.jsx';
 import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
@@ -100,7 +101,7 @@ import { startPremiumSync } from './premium.js';
 import MovePicker from './MovePicker.jsx';
 import Sheet from './Sheet.jsx';
 import { rowUids } from './prefs.js';
-import { CheckSquare } from 'lucide-react';
+import { CheckSquare, Network } from 'lucide-react';
 import SelectionHeader from './selection/SelectionHeader.jsx';
 import SelectionBar from './selection/SelectionBar.jsx';
 import { useSelection } from './selection/selectionStore.js';
@@ -936,6 +937,9 @@ function App() {
   // Mail view chat (`viewStyle`): the folder by person (ChatView.jsx). All Inboxes stays a list.
   const chatView = useMobileStore((s) => s.prefs.viewStyle) === 'chat' && !allInboxes;
   const listThreads = useMobileStore((s) => s.prefs.threadMode) !== 'flat';
+  // Desktop's Explorer (`emailListView`): the folder as a tree (Explorer.jsx). Not in chat or All Inboxes.
+  const explorerOn = useMobileStore((s) => s.prefs.emailListView) === 'explorer';
+  const explorer = explorerOn && !chatView && !allInboxes;
   // The account's Drafts folder is open: its local drafts are listed on top (read fresh on entry).
   const inDraftsFolder = !allInboxes && activeFolder != null && draftsFolder(folders)?.path === activeFolder;
   useEffect(() => { if (inDraftsFolder) useMobileStore.getState().loadDrafts(); }, [inDraftsFolder, activeAccountId]);
@@ -1109,7 +1113,13 @@ function App() {
             <StatusLine sync={sync} pending={pending} accountCount={allInboxes ? shownAccounts.length : 1} onRetry={onRefresh} />
           </div>
         </div>
-        {listState === 'ready' && !chatView && (
+        {!chatView && !allInboxes && (
+          <Button variant="ghost" size="touch" icon data-mv-explorer-switch aria-pressed={explorer}
+            aria-label={t('explorer.name')} onClick={() => useMobileStore.getState().setPrefs({ emailListView: explorer ? 'list' : 'explorer' })}>
+            <Network size={22} aria-hidden="true" />
+          </Button>
+        )}
+        {listState === 'ready' && !chatView && !explorer && (
           <Button variant="ghost" size="touch" icon data-mv-select-open aria-label={t('mobile.quickActions.select')} onClick={beginSelect}>
             <CheckSquare size={22} aria-hidden="true" />
           </Button>
@@ -1144,7 +1154,10 @@ function App() {
       {listState === 'ready' && list && chatView && (
         <ChatView key={listKey} accountId={activeAccountId} folder={activeFolder} list={list} onOpen={onOpen} onSwipe={onSwipe} emptyNote={folderDrafts.length === 0} wheel={listWheel} />
       )}
-      {listState === 'ready' && list && !chatView && (
+      {listState === 'ready' && list && explorer && (
+        <Explorer key={listKey} accountId={activeAccountId} folder={activeFolder} list={list} onOpen={onOpen} onSwipe={onSwipe} wheel={listWheel} />
+      )}
+      {listState === 'ready' && list && !chatView && !explorer && (
         <MessageList
           key={listKey}
           cache={list}

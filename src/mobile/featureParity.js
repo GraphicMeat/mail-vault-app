@@ -266,9 +266,10 @@ export const FEATURES = Object.freeze({
     why: 'Charts and a map built for a large screen; little value at 390pt wide.',
   },
   explorer: {
-    status: 'todo', approved: false, label: 'explorer.name', title: 'Explorer (browse by sender, date, conversation)',
+    status: 'on', approved: false, title: 'Explorer (browse by sender, date, conversation)',
     desktop: C('ExplorerView.jsx'),
-    why: 'Saved views and search cover it on the phone; a three-column browser does not fit.',
+    phone: ['src/mobile/Explorer.jsx'],
+    why: 'Header switch shows the folder as a tree (date, sender, conversation) from the engine.',
   },
   notes: {
     status: 'todo', approved: false, label: 'notes.markDone', title: 'Notes board',

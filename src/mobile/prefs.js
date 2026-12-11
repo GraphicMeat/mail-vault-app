@@ -49,6 +49,10 @@ export const PREF_DEFAULTS = Object.freeze({
   // Desktop's folder mode (FolderTabs.jsx, FolderDrawer.jsx) and Customize Sidebar's hidden map.
   sidebarFolders: 'shared',
   sidebarHidden: Object.freeze({}),
+  // Desktop's Explorer (Explorer.jsx): the folder as the list or the Explorer, and how it groups.
+  emailListView: 'list',
+  explorerGrouping: 'date',
+  explorerDateDepth: 'month',
   // Appearance: the page's text size and font (applyLook), list rows (rowHeight, MessageRow.jsx),
   // signatures in a message (mailFrame.js `foldSignatures`), the viewer toolbar (Viewer.jsx).
   textScale: 1,

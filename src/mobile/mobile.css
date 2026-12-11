@@ -2111,3 +2111,17 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-export__format--on { border-color: var(--mail-accent); background: color-mix(in srgb, var(--mail-accent) 10%, transparent); }
 .mv-export__label { font-weight: 600; font-size: 0.9375rem; }
 .mv-export__hint { font-size: 0.8125rem; color: var(--mail-text-muted); }
+
+/* Explorer (Explorer.jsx): the folder as a tree. */
+.mv-explorer { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.mv-explorer__bar { display: flex; align-items: center; gap: 8px; padding: 4px 16px; min-height: 44px; border-bottom: 1px solid var(--mail-border); }
+.mv-explorer__path { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-explorer__pick select { min-height: 36px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); padding: 0 8px; font-size: 0.875rem; }
+.mv-explorer__groups { display: flex; flex-direction: column; }
+.mv-explorer__group { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px; text-align: start; border-bottom: 1px solid var(--mail-border); color: var(--mail-text); }
+.mv-explorer__group--unread .mv-explorer__name { font-weight: 600; }
+.mv-explorer__name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.mv-explorer__name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-explorer__detail { font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-explorer__meta { display: flex; flex-direction: column; align-items: flex-end; font-size: 0.75rem; color: var(--mail-text-muted); }
+.mv-explorer__unread { color: var(--mail-accent); }

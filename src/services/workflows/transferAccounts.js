@@ -113,6 +113,7 @@ export function phoneGroups(s, orderedAccounts) {
 const PHONE_SHARED_PREF_KEYS = [
   'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarFolders', 'sidebarItems', 'sidebarGroupStyle', 'rowHighlight',
   'emailListView', 'viewCountMode', 'viewFolderMode', 'hideViewMail', 'hideViewMailViews', 'lifecycleMessages', 'sidebarHidden',
+  'explorerGrouping', 'explorerDateDepth',
 ];
 
 // The desktop settings the phone takes (the phone applies them on its first import that carries

@@ -112,7 +112,7 @@ struct DetailParams {
 }
 
 /// A subject without its reply and forward prefixes (`Re: Fwd: re:`).
-fn base_subject(subject: &str) -> &str {
+pub(crate) fn base_subject(subject: &str) -> &str {
     let mut rest = subject.trim();
     loop {
         let Some(colon) = rest.find(':').filter(|&at| at <= 4) else { return rest };
