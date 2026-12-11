@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { waitForApp } from './helpers.js';
-import { dismissOnboardingNotice } from './insightsHelpers.js';
 
 const wait = (predicate, message) => browser.waitUntil(predicate, { timeout: 60000, interval: 200, timeoutMsg: message });
 const out = resolve(process.env.HARNESS_SHOTS_OUT || '.artifacts');
@@ -21,7 +20,6 @@ describe('Group inbox capture', function () {
 
   it('captures group list and folded sidebar', async () => {
     assert.equal(await waitForApp(), 'ready');
-    await dismissOnboardingNotice();
     assert.ok(browser.mockAccounts.length >= 3, 'Three mock accounts required');
     const [personal, workOne, workTwo] = browser.mockAccounts;
     await browser.execute((a, b, c) => window.__SETTINGS_STORE__.setState({
@@ -62,7 +60,6 @@ describe('Group inbox capture', function () {
     }
     mkdirSync(out, { recursive: true });
     writeFileSync(resolve(out, 'group-inbox-list.reached'), '[role="group"][aria-label="Work"] [aria-current="true"]\n');
-    await dismissOnboardingNotice();
     process.env.SHOTS_APP_BINARY = resolve('target/debug/mailvault');
     process.env.SHOTS_OUT = out;
     const { capture } = await import('../../scripts/screenshots/capture.js');

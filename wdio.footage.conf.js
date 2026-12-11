@@ -78,7 +78,6 @@ function seedFrontendSettings() {
         onboardingComplete: true,
         searchIndexReindexOffer: false,
         sidebarCollapsed: false,
-        appearanceOnboardingPromptSeen: true,
         searchOperatorsHintSeen: true,
         language: LOCALE,
         viewStyle: 'list',

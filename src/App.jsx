@@ -28,7 +28,6 @@ import { AbdPill } from './components/abd/AbdPill';
 import { SelectionActionBar } from './components/SelectionActionBar';
 import { Onboarding } from './components/Onboarding';
 import { MailArrivalCelebration } from './components/MailArrivalCelebration';
-import { OnboardingRefreshPrompt } from './components/onboarding/OnboardingRefreshPrompt';
 import { OnboardingResumePrompt } from './components/onboarding/OnboardingResumePrompt';
 import { ChatViewWrapper } from './components/ChatViewWrapper';
 import { UndoSendToast } from './components/UndoSendToast';
@@ -939,7 +938,6 @@ function App() {
       />
       <KeychainUnlockCard />
       <PortableUnlockCard />
-      <OnboardingRefreshPrompt ready={onboardingPromptReady} />
       <OnboardingResumePrompt ready={onboardingPromptReady} />
       <UndoSendToast onUndo={(cs) => openCompose(cs)} />
       <UndoToast />

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { waitForApp, waitForEmails } from './helpers.js';
 import { trackMailbox, MOCK_PASSWORD } from './mockImap.js';
-import { clickReachable, nativeDaemonInvoke, dismissOnboardingNotice } from './insightsHelpers.js';
+import { clickReachable, nativeDaemonInvoke } from './insightsHelpers.js';
 import { raiseWindow } from '../../scripts/screenshots/window.js';
 
 const VADER = 1;
@@ -96,7 +96,6 @@ describe('Notes delete capture', function () {
   });
 
   it('captures the board after both server copies leave', async () => {
-    await dismissOnboardingNotice();
     await clickReachable('[data-testid="open-notes"]');
     await browser.waitUntil(() => browser.execute(() =>
       document.querySelector('[data-testid="notes-board"]')?.dataset.status === 'ready'),

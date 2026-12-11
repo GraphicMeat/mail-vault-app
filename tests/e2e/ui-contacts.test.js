@@ -10,7 +10,7 @@
 
 import assert from 'node:assert/strict';
 import { waitForApp } from './helpers.js';
-import { clickReachable, setControl, dismissOnboardingNotice } from './insightsHelpers.js';
+import { clickReachable, setControl } from './insightsHelpers.js';
 
 const TAG = Date.now().toString(36);
 const ADA = { name: `E2E Ada ${TAG}`, email: `ada.${TAG}@e2e-contacts.test` };
@@ -118,7 +118,6 @@ async function openPersonTab(index) {
 
 async function openContacts() {
   await waitForApp();
-  await dismissOnboardingNotice();
   await clickReachable(tid('open-contacts'));
   await waitShown(tid('contacts-view'), 30000);
 }
@@ -249,7 +248,6 @@ describe('Contacts', function () {
   });
 
   it('opens the review queue and leaves its contents alone', async () => {
-    await dismissOnboardingNotice();
     await clickReachableOrExplain(tid('contacts-review-tab'));
     await waitShown(tid('review-queue'), 15000);
     const rows = await browser.execute(() => document.querySelectorAll('[data-testid^="review-row-"]').length);
@@ -258,7 +256,6 @@ describe('Contacts', function () {
     } else {
       assert.ok(await present(tid('review-add-all')), 'A non-empty queue offers a bulk add');
     }
-    await dismissOnboardingNotice();
     await clickReachableOrExplain(tid('contacts-tab-contacts'));
     await waitShown(tid('contacts-new'), 10000);
     assert.equal(await present(tid('review-queue')), false, 'The Contacts tab returns to the people list');

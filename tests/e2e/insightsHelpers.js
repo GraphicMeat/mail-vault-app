@@ -77,15 +77,8 @@ export async function waitForInsights() {
     native: window.__INSIGHTS_NATIVE_PROBE__?.outcomes }));
   assert.equal(state.status, 'ready', `Insights failed: ${JSON.stringify(state)}`);
 }
-export async function dismissOnboardingNotice() {
-  if (await browser.execute(() => !!document.querySelector('[data-testid="onboarding-refresh-prompt"]'))) {
-    await clickReachable('[data-testid="onboarding-refresh-prompt"] button[aria-label="Close"]');
-    await browser.waitUntil(() => browser.execute(() => !document.querySelector('[data-testid="onboarding-refresh-prompt"]')), { timeout: 5000 });
-  }
-}
 export async function openInsights() {
   await waitForApp();
-  await dismissOnboardingNotice();
   await clickReachable('[data-testid="open-insights"]');
   await waitForInsights();
 }

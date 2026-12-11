@@ -30,7 +30,7 @@ import { join } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { waitForApp, waitForEmails, reloadApp } from './helpers.js';
 import { appDataDir, trackMailbox, MOCK_PASSWORD } from './mockImap.js';
-import { clickReachable, nativeDaemonInvoke, dismissOnboardingNotice } from './insightsHelpers.js';
+import { clickReachable, nativeDaemonInvoke } from './insightsHelpers.js';
 
 const LUKE = 0, VADER = 1;
 const NOTE = {
@@ -155,9 +155,6 @@ async function tap(selector) {
     }, selector);
     if (cover && cover !== last) console.log(`[notes e2e] ${selector} is covered by ${cover}`);
     last = cover;
-    // The harness's own "Restart onboarding" notice lands top right, over
-    // the board's Refresh, a minute into the run.
-    if (cover?.includes('onboarding-refresh-prompt')) await dismissOnboardingNotice();
     return !cover;
   }, { timeout: 30_000, interval: 250 }).catch(() => {});
   await clickReachable(selector);
@@ -178,7 +175,6 @@ const boardReady = () => browser.waitUntil(() => browser.execute(() =>
 
 async function openNotes() {
   await waitForApp();
-  await dismissOnboardingNotice();
   if (!await browser.execute(() => !!document.querySelector('[data-testid="notes-board"]'))) {
     await tap('[data-testid="open-notes"]');
   }

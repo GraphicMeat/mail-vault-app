@@ -346,8 +346,8 @@ export const FEATURES = Object.freeze({
     why: 'Account protocol is set on desktop and copied by the QR import.',
   },
   onboardingPrompts: {
-    status: 'skip', approved: null, title: 'Onboarding resume and refresh prompts',
-    desktop: C('onboarding/OnboardingResumePrompt.jsx', 'onboarding/OnboardingRefreshPrompt.jsx'),
+    status: 'skip', approved: null, title: 'Onboarding resume prompt',
+    desktop: C('onboarding/OnboardingResumePrompt.jsx'),
     why: 'The phone tour is short and replayable from Settings.',
   },
 

@@ -98,7 +98,6 @@ function seedFrontendSettings(accounts) {
         // top-right on first launch and photobombs whatever is under it. It is
         // gated on this flag, so seeding it is cheaper and steadier than
         // clicking it away in every shot that follows.
-        appearanceOnboardingPromptSeen: true,
         // The tracker panel derives its whole "found" summary from this map;
         // without it the shot is a working feature reporting that it has never
         // found anything.

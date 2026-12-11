@@ -11,7 +11,7 @@
 
 import assert from 'node:assert/strict';
 import { waitForApp, waitForEmails } from '../../tests/e2e/helpers.js';
-import { clickReachable, dismissOnboardingNotice } from '../../tests/e2e/insightsHelpers.js';
+import { clickReachable } from '../../tests/e2e/insightsHelpers.js';
 import { capture } from './capture.js';
 import { raiseWindow } from './window.js';
 import { makeLabels } from './labels.js';
@@ -72,7 +72,6 @@ describe('Contacts shots', function () {
     assert.equal(await waitForApp(), 'ready', 'Contacts shots need the seeded accounts, not the onboarding screen');
     await waitForEmails();
     await raiseWindow(1440, 900);
-    await dismissOnboardingNotice();
   });
 
   it('This email lists the sender and recipients of the open message', async () => {

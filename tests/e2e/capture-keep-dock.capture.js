@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects } from './helpers.js';
 import { trackMailbox, MOCK_PASSWORD } from './mockImap.js';
-import { clickReachable, setControl, waitForInsights, nativeDaemonInvoke, dismissOnboardingNotice, openInsights, setInsightsRange } from './insightsHelpers.js';
+import { clickReachable, setControl, waitForInsights, nativeDaemonInvoke, openInsights, setInsightsRange } from './insightsHelpers.js';
 
 const ACCOUNT = 1;
 const SAM = { name: 'Sam Rivera', address: 'sam.rivera@mock.test' };
@@ -111,7 +111,6 @@ async function shoot(name, selector) {
     const el = document.querySelector(sel);
     return !!el && el.getBoundingClientRect().height > 0;
   }, selector), `${name}: ${selector} not reached`);
-  await dismissOnboardingNotice();
   process.env.SHOTS_APP_BINARY = resolve('target/debug/mailvault');
   process.env.SHOTS_OUT = out;
   const { capture, activateAppWindow } = await import('../../scripts/screenshots/capture.js');
@@ -164,7 +163,6 @@ describe('Keep in bubble capture', function () {
     await waitForEmails();
     mkdirSync(out, { recursive: true });
     await browser.setWindowRect(0, 0, 1280, 1000);
-    await dismissOnboardingNotice();
     await wait(async () => (await browser.execute(() => window.__DB_PROBE__?.daemonHealth?.().alive)) === true, 'the daemon never came up', 180_000);
     await browser.execute(() => {
       window.__SETTINGS_STORE__.setState({ language: 'en', threadMode: 'grouped' });

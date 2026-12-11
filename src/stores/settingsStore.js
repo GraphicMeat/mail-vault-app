@@ -732,9 +732,6 @@ export const useSettingsStore = create(
       // When onboarding last finished (ms). null on installs that finished it
       // before this was recorded; the Product Hunt launch page waits after it.
       onboardingCompletedAt: null,
-      // One invitation for installs that completed onboarding before the
-      // appearance update. Completing today's flow opts new users out too.
-      appearanceOnboardingPromptSeen: false,
       // The step "Skip tour" left from, so the resume prompt can offer to
       // carry on there. Null once the tour is finished.
       onboardingSkippedAt: null,
@@ -1689,17 +1686,15 @@ export const useSettingsStore = create(
       setOnboardingComplete: (complete) => set({
         onboardingComplete: complete,
         onboardingSkippedAt: null,
-        ...(complete ? { appearanceOnboardingPromptSeen: true, onboardingCompletedAt: Date.now() } : {}),
+        ...(complete ? { onboardingCompletedAt: Date.now() } : {}),
       }),
       skipOnboarding: (step) => set({
         onboardingComplete: true,
         onboardingCompletedAt: Date.now(),
-        appearanceOnboardingPromptSeen: true,
         onboardingSkippedAt: step || 'splash',
       }),
       resumeOnboarding: () => set({ onboardingComplete: false }),
       dismissOnboardingResume: () => set({ onboardingResumeDismissed: true }),
-      markAppearanceOnboardingPromptSeen: () => set({ appearanceOnboardingPromptSeen: true }),
       markSearchOperatorsHintSeen: () => set({ searchOperatorsHintSeen: true }),
 
       // Search settings

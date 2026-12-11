@@ -37,8 +37,6 @@ describe('skipping onboarding', () => {
     fireEvent.click(screen.getByTestId('onboarding-skip'));
     expect(state().onboardingComplete).toBe(true);
     expect(state().onboardingSkippedAt).toBe('storage');
-    // Skipping must not also queue the "new appearance options" invitation.
-    expect(state().appearanceOnboardingPromptSeen).toBe(true);
   });
 
   it('resumes at the skipped step, and finishing clears it', () => {

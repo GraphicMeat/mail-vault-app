@@ -26,7 +26,7 @@ export function OnboardingResumePrompt({ ready = true }) {
 
   useEffect(() => keychainSession.subscribe(setKeychainStatus), []);
 
-  // Same gate as OnboardingRefreshPrompt: credential access comes first.
+  // Credential access comes first: no invitation while the keychain needs the user.
   const visible = ready && complete && !!skippedAt && !dismissed && !closed
     && ['idle', 'granted', 'empty'].includes(keychainStatus);
 

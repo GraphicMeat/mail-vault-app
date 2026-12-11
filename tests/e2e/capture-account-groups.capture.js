@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
-import { dismissOnboardingNotice } from './insightsHelpers.js';
 
 const wait = (predicate, message) => browser.waitUntil(predicate, { timeout: 15000, interval: 100, timeoutMsg: message });
 
@@ -35,7 +34,6 @@ async function captureScreen(name, selector, capture, activateAppWindow) {
     const element = document.querySelector(value);
     return !!element && element.getBoundingClientRect().height > 0;
   }, selector), `${name}: ${selector} not reached`);
-  await dismissOnboardingNotice();
   await browser.execute(() => {
     document.querySelectorAll('[data-capture-exclude][role="alert"] button[aria-label]').forEach(button => button.click());
   });
@@ -50,7 +48,6 @@ describe('Account groups capture', function () {
 
   it('captures grouped sidebar, settings, and collapsed rail', async () => {
     assert.equal(await waitForApp(), 'ready');
-    await dismissOnboardingNotice();
     assert.ok(browser.mockAccounts.length >= 3, 'Three mock accounts required');
     await browser.setWindowRect(0, 0, 1280, 1000);
     const [personal, workOne, workTwo] = browser.mockAccounts;
