@@ -70,6 +70,19 @@ describe('skipping onboarding', () => {
   });
 });
 
+// Help > Reset onboarding (setOnboardingComplete(false)) is a fresh start, not
+// a resume: a tour skipped earlier must not pull it to the skipped step, nor
+// bring the resume invitation back after it.
+describe('resetting onboarding after a skip', () => {
+  it('forgets the skipped step and starts on the first screen', () => {
+    act(() => state().skipOnboarding('storage'));
+    act(() => state().setOnboardingComplete(false));
+    expect(state().onboardingSkippedAt).toBe(null);
+    render(<Onboarding />);
+    expect(currentStep()).toBe('splash');
+  });
+});
+
 describe('OnboardingResumePrompt', () => {
   it('stays away for a finished tour', () => {
     act(() => state().setOnboardingComplete(true));

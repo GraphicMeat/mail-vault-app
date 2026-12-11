@@ -1683,9 +1683,13 @@ export const useSettingsStore = create(
       setViewerPaneSize: (size) => set({ viewerPaneSize: size }),
 
       // Onboarding
+      // Finishing clears the skipped step; so does a reset (Help > Reset
+      // onboarding), which starts over on the first screen. Only
+      // `resumeOnboarding` carries on from where the tour was skipped.
       setOnboardingComplete: (complete) => set({
         onboardingComplete: complete,
-        ...(complete ? { appearanceOnboardingPromptSeen: true, onboardingSkippedAt: null, onboardingCompletedAt: Date.now() } : {}),
+        onboardingSkippedAt: null,
+        ...(complete ? { appearanceOnboardingPromptSeen: true, onboardingCompletedAt: Date.now() } : {}),
       }),
       skipOnboarding: (step) => set({
         onboardingComplete: true,
