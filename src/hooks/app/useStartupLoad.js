@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useMailStore } from '../../stores/mailStore';
 import { bulkOperationManager, isDeleteBulkType } from '../../services/BulkOperationManager';
 import { tErr } from '../../i18n/index.js';
 import { startNotificationDeleteBridge, startNotificationOpenBridge } from '../../utils/notificationOpen';
 import { useCodeBubbleStore } from '../../stores/codeBubbleStore';
+import { useStartupKeychain } from './useStartupKeychain';
 
 // Debug: log to Rust side via invoke
 const debugLog = (...args) => {
@@ -17,6 +18,15 @@ export function useStartupLoad({ setPendingOperation, openMailTarget }) {
   // Track if quick load is done
   const [quickLoadDone, setQuickLoadDone] = useState(false);
   const quickLoadHadAccountsRef = useRef(false);
+  const settingsHydrated = useSyncExternalStore(
+    useSettingsStore.persist.onFinishHydration,
+    useSettingsStore.persist.hasHydrated,
+  );
+  const startupKeychainPhase = useStartupKeychain({
+    enabled: !!window.__TAURI_INTERNALS__ && /Mac/i.test(navigator.platform || navigator.userAgent || ''),
+    settingsHydrated,
+    quickLoadDone,
+  });
 
   // Quick load: get accounts from disk ASAP, then activateAccount handles all email loading.
   useEffect(() => {
@@ -131,5 +141,5 @@ export function useStartupLoad({ setPendingOperation, openMailTarget }) {
     return () => { active = false; stops.forEach(stop => stop()); };
   }, [quickLoadDone, openMailTarget]);
 
-  return { quickLoadDone, quickLoadHadAccountsRef };
+  return { quickLoadDone, quickLoadHadAccountsRef, startupKeychainPhase };
 }

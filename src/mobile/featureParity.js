@@ -369,7 +369,8 @@ export const FEATURES = Object.freeze({
   },
   keychainAndPortable: {
     status: 'platform', title: 'macOS keychain and portable drive',
-    desktop: C('KeychainToast.jsx', 'KeychainUnlockCard.jsx', 'PortableIndicators.jsx', 'PortableUnlockCard.jsx'),
+    desktop: C('KeychainToast.jsx', 'KeychainUnlockCard.jsx', 'StartupKeychainScreen.jsx',
+      'PortableIndicators.jsx', 'PortableUnlockCard.jsx'),
     why: 'Desktop OS integration; the phone uses its own secure store.',
   },
   desktopShell: {

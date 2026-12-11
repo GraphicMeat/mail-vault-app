@@ -49,6 +49,7 @@ import { SearchIndexReindexPrompt } from './components/SearchIndexReindexPrompt'
 import { UpdateInstallFailedPrompt } from './components/UpdateInstallFailedPrompt';
 import { KeychainToast } from './components/KeychainToast';
 import { KeychainUnlockCard } from './components/KeychainUnlockCard';
+import { StartupKeychainScreen } from './components/StartupKeychainScreen';
 import { PortableUnlockCard } from './components/PortableUnlockCard';
 import { VaultAlertBanner } from './components/VaultAlertBanner';
 import { PortableDriveBanner } from './components/PortableIndicators';
@@ -511,7 +512,7 @@ function App() {
 
   useNativeBridges({ setMailtoError, openSettings, setShowShortcutsModal, setComposeState, showSettings, settingsMinimized, minimizeSettings, openMailFromSidebar, handleReportBug });
 
-  const { quickLoadDone, quickLoadHadAccountsRef } = useStartupLoad({ setPendingOperation, openMailTarget });
+  const { quickLoadDone, quickLoadHadAccountsRef, startupKeychainPhase } = useStartupLoad({ setPendingOperation, openMailTarget });
 
   // Full initialization with delay (includes keychain access)
   // Gated on shouldStartFullInit(): fires once quick load has run and either
@@ -599,19 +600,21 @@ function App() {
     </ChunkErrorBoundary>
   );
 
-  // Show onboarding if user hasn't dismissed it
-  if (!onboardingComplete) {
+  // Resolve startup before showing onboarding based on the saved settings.
+  if (startupKeychainPhase || !onboardingComplete) {
     return (
       <>
-        <Onboarding
-          onComplete={({ openBilling } = {}) => {
-            if (!openBilling) { setMailArrivalKind('onboarding'); return; }
-            // See Premium: Billing first, the arrival once Settings closes.
-            afterSettingsClose(() => setMailArrivalKind('onboarding'));
-            openSettings({ tab: 'billing' });
-          }}
-          onOpenFaq={() => { openInBrowser(faqUrl(language, 'onboarding')).catch(() => {}); }}
-        />
+        {startupKeychainPhase ? <StartupKeychainScreen phase={startupKeychainPhase} /> : (
+          <Onboarding
+            onComplete={({ openBilling } = {}) => {
+              if (!openBilling) { setMailArrivalKind('onboarding'); return; }
+              // See Premium: Billing first, the arrival once Settings closes.
+              afterSettingsClose(() => setMailArrivalKind('onboarding'));
+              openSettings({ tab: 'billing' });
+            }}
+            onOpenFaq={() => { openInBrowser(faqUrl(language, 'onboarding')).catch(() => {}); }}
+          />
+        )}
         {settingsLayer}
         {mailArrival}
       </>

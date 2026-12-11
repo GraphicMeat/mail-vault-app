@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: on macOS, while MailVault waits for the keychain at launch, it shows a vault door that opens once the keychain is unlocked, instead of a blank window; the app appears when the door is open.
 - Changed: the Add account button beside the sidebar's Accounts heading is now the size of a two-digit unread count, so it no longer looks larger than the counts beside it.
 - Fixed: on the iPhone Duo, folded or open, Back, an open email's close and the compose button now always sit in the right edge strip by the clock (folded, the phone could report no strip and they stayed in the bars); an email's body stops short of it.
 - Changed: on the folded iPhone Duo, Back and an open email's close are the same pill as unfolded, in the right edge under the clock, wherever the phone keeps that edge free; nothing else sits there.
