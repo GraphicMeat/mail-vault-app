@@ -159,17 +159,27 @@ function Choice({ option, on, disabled = false, onPick, onFocusAnswer }) {
 const LIVE = new Set(['quickActions']);
 
 /**
- * The sample of one answer, the tip's own (TipPreview) over the person's own mail: an answer the
- * settings cannot take now is drawn as it would look. What happens in it stays in it.
+ * The samples of a question's answers, the tip's own (TipPreview) over the person's own mail, one
+ * shown (`value`): an answer the settings cannot take now is drawn as it would look. Every answer's
+ * sample is drawn, the others hidden in the same place, so the region is as tall as the tallest and
+ * a hover only swaps which shows: the dialog never jumps. What happens in a sample stays in it.
  */
 function QuizPreview({ question, value, ctx, data }) {
   const { kind, setting, value: sampleOf } = question.preview;
   return (
-    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)}
-      aria-hidden={LIVE.has(kind) ? undefined : 'true'} className="mt-1">
+    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)} className="mt-1 grid">
       <DesktopViewEnv>
-        <TipPreview key={`${question.id}:${value}`} kind={kind} setting={setting} value={sampleOf ? sampleOf(value) : value}
-          disabled={!!question.disabled?.(value)} data={data} ctx={ctx} />
+        {question.options.map((option) => {
+          const shown = option.value === value;
+          return (
+            <div key={`${question.id}:${option.value}`} data-testid="quiz-sample" data-value={String(option.value)} data-shown={String(shown)}
+              aria-hidden={shown && LIVE.has(kind) ? undefined : 'true'} inert={shown ? undefined : ''}
+              style={{ gridArea: '1 / 1', visibility: shown ? 'visible' : 'hidden' }}>
+              <TipPreview kind={kind} setting={setting} value={sampleOf ? sampleOf(option.value) : option.value}
+                disabled={!!question.disabled?.(option.value)} data={data} ctx={ctx} />
+            </div>
+          );
+        })}
       </DesktopViewEnv>
     </div>
   );
@@ -250,8 +260,9 @@ export function TipsQuiz({ onClose }) {
         </div>
       ) : (
         <div>
-          {/* The answers and the sample scroll; Back and Next stay in sight. */}
-          <div data-testid="quiz-body" className="overflow-y-auto max-h-[calc(100vh-15rem)] -mx-1 px-1">
+          {/* The answers and the sample scroll; Back and Next stay in sight. One height on every
+              question, so Next never resizes the dialog. */}
+          <div data-testid="quiz-body" className="overflow-y-auto h-[min(760px,calc(100vh-15rem))] -mx-1 px-1">
             {step === 0 && <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />}
             <div data-testid="quiz-progress" className="flex gap-1 mb-4" aria-hidden="true">
               {QUESTIONS.map((q, i) => (

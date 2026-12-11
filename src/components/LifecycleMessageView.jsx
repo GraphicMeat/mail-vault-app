@@ -11,8 +11,8 @@ import backupsArt from '../assets/lifecycle/backups.webp';
 import cleanupArt from '../assets/lifecycle/cleanup.webp';
 import privacyArt from '../assets/lifecycle/privacy.webp';
 import archiveArt from '../assets/lifecycle/archive.webp';
-import { tipForRow } from '../data/tips.js';
-import { TipMessageView } from './tips/TipMessageView';
+import { TIPS, tipForRow } from '../data/tips.js';
+import { TipMessageView, TipPeekView } from './tips/TipMessageView';
 import { NoteChrome } from './NoteChrome';
 
 const GITHUB_URL = 'https://github.com/GraphicMeat/mail-vault-app';
@@ -117,13 +117,17 @@ function Offer({ onChoose }) {
 /**
  * The reader's view of one lifecycle message, labelled as what it is. It was
  * written by the app on this computer; nothing was sent. A tip is drawn by
- * TipMessageView in the same frame. `onOpenSettings({ tab, section })`: a
- * tip's "More like this in Settings".
+ * TipMessageView in the same frame, and a tip's read-only preview (the store's
+ * `peek`) by TipPeekView. `onOpenSettings({ tab, section })`: a tip's "More like
+ * this in Settings".
  */
 export function LifecycleMessageView({ onOpenBilling, onOpenSettings }) {
   const t = useT();
   const row = useLifecycleStore((s) => s.rows.find((r) => r.id === s.openId));
+  const peek = useLifecycleStore((s) => s.peek);
   const periodEnd = useSettingsStore((s) => s.billingProfile?.currentPeriodEnd);
+  // A tip's preview shows over whatever is open; Back (or closing) leaves it.
+  if (peek != null && TIPS[peek - 1]) return <TipPeekView key={peek} tip={TIPS[peek - 1]} onOpenSettings={onOpenSettings} />;
   if (row?.kind === 'tip') {
     const tip = tipForRow(row);
     return tip ? <TipMessageView row={row} tip={tip} onOpenSettings={onOpenSettings} /> : null;

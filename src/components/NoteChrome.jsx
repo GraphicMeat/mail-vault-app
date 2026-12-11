@@ -7,7 +7,8 @@ import { formatEmailDate } from '../utils/dateFormat';
 /**
  * A note's frame, laid out like a mail (from, subject, date, then the text and
  * a footer) so it reads as a note from MailVault. `meta`: more of the from
- * line (a tip's number); `footer`: the line under the hairline.
+ * line (a tip's number); `footer`: the line under the hairline. A row with no
+ * `atMs` (a tip's preview, never delivered) has no date.
  */
 export function NoteChrome({ row, title, meta = null, footer, children }) {
   const t = useT();
@@ -23,9 +24,11 @@ export function NoteChrome({ row, title, meta = null, footer, children }) {
             <div className="mt-0.5 flex items-center gap-2 text-xs text-mail-text-muted">
               <span data-testid="lifecycle-message-from" className="font-medium text-mail-text">{t('lifecycle.from')}</span>
               {meta}
-              <span data-testid="lifecycle-message-date" className="ml-auto whitespace-nowrap">
-                {formatEmailDate(new Date(row.atMs).toISOString())}
-              </span>
+              {row.atMs != null && (
+                <span data-testid="lifecycle-message-date" className="ml-auto whitespace-nowrap">
+                  {formatEmailDate(new Date(row.atMs).toISOString())}
+                </span>
+              )}
             </div>
           </div>
           <button type="button" data-testid="lifecycle-message-close"

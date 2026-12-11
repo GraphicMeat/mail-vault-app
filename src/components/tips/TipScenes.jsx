@@ -6,7 +6,8 @@
 // server, and a control in it never picks the option (the option's own button
 // does). Only the sound's play button reaches the app, to play that sound.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BellOff, Mail, Undo2, Volume2 } from 'lucide-react';
+import { BellOff, Mail, MousePointer2, RotateCcw, Undo2, Volume2 } from 'lucide-react';
+import '../../styles/tips.css';
 import { useT } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -23,7 +24,11 @@ import { ReadDelayBar } from '../ReadDelayProgress';
 import { formatCountdown } from '../UndoSendToast';
 import { BackupStatusBadge } from '../sidebar/AccountRows';
 import { Private } from '../privacy/Private';
-import { MiniWindow, RealRow, Reader, openOf, rowLook, sampleRowProps } from './MiniWorkspace';
+import { QUICK_ACTION_ENTRY_LABELS as QUICK_ACTION_LABELS } from '../settings/views/QuickActionsEditorView';
+import { quickActionColorFor } from '../../utils/quickActionColors';
+import { idleSwipe, swipeStep, SWIPE_RELEASE_MS, SWIPE_QUIET_MS } from '../../utils/swipeGesture';
+import { FocusRing, MINI_HEADER_PX, MiniWindow, RealRow, Reader, openOf, rowLook, sampleRowProps } from './MiniWorkspace';
+import { TIP_SETTINGS, buttonColours, withButtonColours } from './tipSettings';
 
 const ROWS = 3;
 const SEEN = '\\Seen';
@@ -72,7 +77,8 @@ const READER_HANDLERS = Object.fromEntries([
   'onToggleRead', 'onToggleFlag', 'onSpam', 'onApplyLocalLabel', 'onReplyTemplate', 'onOpenInWindow',
   'onViewSource', 'onExport', 'onToggleEmailTheme',
 ].map((name) => [name, noop]));
-const READER_PX = 190;
+// The open email under the playground: tall enough for its buttons, subject and a few lines.
+const READER_PX = 260;
 
 /**
  * Tip 6: a window to play in. The person's five newest messages, each row with the preset's row
@@ -82,9 +88,13 @@ const READER_PX = 190;
  * once that no mail is changed. The rows' quick actions are in their preview mode, so none reaches a
  * message: the sample reads which one was pressed and does it to its copy.
  */
-export function ActionsPlayground({ data, ctx, preset }) {
+export function ActionsPlayground({ data, ctx, preset, hint = false }) {
   const t = useT();
-  const quick = useMemo(() => applyQuickActionPreset(ctx.quickActions, null, preset), [ctx.quickActions, preset]);
+  // The preset's buttons in the colours the person has (tip 6's colour group sets them).
+  const quick = useMemo(() => withButtonColours(applyQuickActionPreset(ctx.quickActions, null, preset), buttonColours(ctx.quickActions)),
+    [ctx.quickActions, preset]);
+  const reduced = useReducedMotion();
+  const [pointed, setPointed] = useState(false);
   const rowConfig = resolveQuickActions(quick, 'row').config;
   const readerConfig = resolveQuickActions(quick, 'reader').config;
   // The list is the subject here: the whole width, so the row buttons do not cover the subject.
@@ -176,10 +186,17 @@ export function ActionsPlayground({ data, ctx, preset }) {
     )
     : null;
 
+  // Where to start, until the pointer comes in: a pointer that goes over the open row's buttons.
+  const pointer = hint && !pointed && staying.length > 0 ? (
+    <span data-testid="actions-hint" aria-hidden="true" className={`tip-pointer-hint${reduced ? ' is-still' : ''}`}
+      style={{ top: MINI_HEADER_OFFSET + look.height / 2 }}>
+      <MousePointer2 size={22} fill="currentColor" />
+    </span>
+  ) : null;
   return (
-    <div data-testid="actions-playground" onClick={stop}>
+    <div data-testid="actions-playground" onClick={stop} onMouseEnter={() => setPointed(true)}>
       <MiniWindow data={data} layout="below" look={look} rowsPx={data.emails.length * look.height} count={staying.length}
-        readerPx={READER_PX} live reader={reader} onDoubleClickCapture={stopAll}>
+        readerPx={READER_PX} live reader={reader} onDoubleClickCapture={stopAll} noSidebar overlay={pointer}>
         {list}
         {!staying.length && <p className="m-0 px-3 py-2 text-mail-text-muted">{t('tips.t6.empty')}</p>}
       </MiniWindow>
@@ -191,15 +208,131 @@ export function ActionsPlayground({ data, ctx, preset }) {
   );
 }
 
+// Where the first row sits in a window: under the window's top border and the list's header.
+const MINI_HEADER_OFFSET = MINI_HEADER_PX + 1;
+
+/**
+ * Tip 6's button colours: the newest message open with the reader's buttons (the preset the person
+ * has) in that colour style. Custom colors adds a colour well per button, as Settings' editor has
+ * them; a colour picked there sets Custom colors with it. The bar's buttons do nothing.
+ */
+const READER_TOOLS = new Set(['open', 'source', 'theme', 'keep']);
+
+export function ButtonColoursSample({ data, ctx, palette }) {
+  const t = useT();
+  const quick = useMemo(() => withButtonColours(ctx.quickActions, { ...buttonColours(ctx.quickActions), palette }), [ctx.quickActions, palette]);
+  const readerConfig = resolveQuickActions(quick, 'reader').config;
+  const newest = data.emails[0];
+  // A colour for each button the sample shows (the reader's own, less its tools: dark mode, more).
+  const entries = readerConfig.entries.filter((entry) => QUICK_ACTION_LABELS[entry.action] && !READER_TOOLS.has(entry.action));
+  return (
+    <div data-testid="button-colours-sample" onClick={stop}>
+      <div className="rounded-[10px] border border-mail-border bg-mail-bg overflow-hidden" inert="">
+        {newest && (
+          <Reader open={openOf(newest)} lines={1}
+            toolbar={(
+              <div className="mb-1.5 -mx-1">
+                <EmailActionBar email={newest} variant="single" configOverride={readerConfig} preview onActionPreview={noop} {...READER_HANDLERS}
+                  isArchived={false} isRead isLocalOnly={false} isSentEmail={false} singleRecipient={false} />
+              </div>
+            )} />
+        )}
+      </div>
+      {palette === 'custom' && (
+        <ul className="m-0 mt-2 p-0 list-none flex flex-wrap gap-1.5" aria-label={t('quickActions.color')}>
+          {entries.map((entry) => {
+            const label = t(QUICK_ACTION_LABELS[entry.action]);
+            const colour = quickActionColorFor(entry, 'custom');
+            return (
+              <li key={entry.action} className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border border-mail-border text-xs text-mail-text">
+                <input type="color" data-testid="button-colour" data-action={entry.action} aria-label={`${t('quickActions.color')} ${label}`}
+                  value={entry.color || '#a0a0b6'} className="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"
+                  onChange={(event) => TIP_SETTINGS.quickActionPalette.colour(entry.action, event.target.value.toLowerCase())} />
+                <span style={entry.color ? { color: colour } : undefined}>{label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ── Tip 7: swipes ──────────────────────────────────────────────────────────────────────────────
 
 const SWIPE_SIDE = { swipeLeftAction: 'left', swipeRightAction: 'right' };
 const SLIDE = '38%';
 const REPLAY_MS = 260;
+const SNAP = 'transform 180ms ease-out';
+
+/**
+ * The sample row's own swipe: a two-finger trackpad swipe read as the list reads it (wheel deltaX
+ * through utils/swipeGesture.js, released after a quiet moment) or a mouse drag, the row following
+ * the fingers on this sample's side only, and snapping back when let go. Nothing runs: a swipe here
+ * moves the sample. Answers the row's offset in px (null: not being swiped) and the handlers.
+ */
+function useSampleSwipe(side) {
+  const [offset, setOffset] = useState(null);
+  const surface = useRef(null);
+  const state = useRef(idleSwipe);
+  const timer = useRef(null);
+  const drag = useRef(null);
+  const sided = (x) => (side === 'left' ? Math.min(0, x) : Math.max(0, x));
+  useEffect(() => {
+    const el = surface.current;
+    if (!el) return undefined;
+    const arm = () => {
+      clearTimeout(timer.current);
+      const swallowing = state.current.phase === 'swallow';
+      timer.current = setTimeout(() => {
+        state.current = swipeStep(state.current, { type: swallowing ? 'quiet' : 'release' }, { width: el.offsetWidth });
+        if (state.current.outcome || state.current.phase === 'idle') setOffset(0);
+        if (state.current.phase !== 'idle') arm();
+      }, swallowing ? SWIPE_QUIET_MS : SWIPE_RELEASE_MS);
+    };
+    // Not passive: a sideways swipe that is ours must not also scroll the page or go back.
+    const onWheel = (event) => {
+      if (event.ctrlKey) return;
+      state.current = swipeStep(state.current, { type: 'wheel', deltaX: event.deltaX, deltaY: event.deltaY }, { width: el.offsetWidth });
+      if (state.current.phase === 'tracking') setOffset(sided(state.current.offset));
+      if (state.current.preventDefault) event.preventDefault();
+      arm();
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => { el.removeEventListener('wheel', onWheel); clearTimeout(timer.current); };
+  }, [side]);
+  useEffect(() => () => { drag.current?.end(); }, []);
+  const onMouseDown = (event) => {
+    if (event.button !== 0) return;
+    const from = event.clientX;
+    const move = (e) => {
+      const x = e.clientX - from;
+      if (Math.abs(x) > 3) drag.current.moved = true;
+      setOffset(sided(x));
+    };
+    const end = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', end);
+      setOffset(0);
+      drag.current = drag.current?.moved ? { moved: true, end: noop } : null;
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+    drag.current = { moved: false, end };
+  };
+  // A click that ended a drag is the drag's, not a replay.
+  const dragged = () => {
+    const was = !!drag.current?.moved;
+    drag.current = null;
+    return was;
+  };
+  return { offset, surface, onMouseDown, dragged, rest: () => setOffset(null) };
+}
 
 /**
  * Tip 7: the app window with the open row slid aside, uncovering what that swipe does (the list's
- * own swipe backdrop). A click or a sideways scroll on the row plays the slide again.
+ * own swipe backdrop). Two fingers on the trackpad or a mouse drag slide the row for real, with the
+ * fingers, and it snaps back; a click plays the slide again. Only the sample moves.
  */
 export function SwipeSample({ data, ctx, setting, value }) {
   const t = useT();
@@ -208,27 +341,37 @@ export function SwipeSample({ data, ctx, setting, value }) {
   const { Row, props } = useRowFrame(look);
   const [slid, setSlid] = useState(true);
   const timer = useRef(null);
+  const swipe = useSampleSwipe(side);
   useEffect(() => () => clearTimeout(timer.current), []);
   const play = (event) => {
     event?.stopPropagation();
+    if (swipe.dragged()) return;
+    swipe.rest();
     clearTimeout(timer.current);
     setSlid(false);
     timer.current = setTimeout(() => setSlid(true), REPLAY_MS);
   };
+  // Being swiped (or just let go): the fingers' offset; else the demonstration's slide.
+  const live = swipe.offset != null;
+  const transform = live ? `translateX(${swipe.offset}px)` : `translateX(${slid ? `${side === 'left' ? '-' : ''}${SLIDE}` : '0'})`;
+  const transition = live ? (swipe.offset === 0 ? SNAP : 'none') : (slid ? 'transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none');
   const emails = data.emails.slice(0, ROWS);
   const [first, ...rest] = emails;
   const rows = [
+    // The row clips its slide; its outline sits on a frame around it, its label in the header above.
     first && (
-      <RealRow key="swiped" height={look.height} selected style={{ position: 'relative', height: look.height, overflow: 'hidden' }}>
+      <div key="swiped" className="relative flex-none">
+      <RealRow height={look.height} selected style={{ position: 'relative', height: look.height, overflow: 'hidden' }}>
         <SwipeBackdrop side={side} action={value} height={look.height} />
-        <div data-testid="swipe-row" inert="" className="absolute inset-0"
-          style={{ transform: `translateX(${slid ? `${side === 'left' ? '-' : ''}${SLIDE}` : '0'})`, transition: slid ? 'transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none' }}>
+        <div data-testid="swipe-row" inert="" className="absolute inset-0 bg-mail-surface" style={{ transform, transition }}>
           <Row rowId={`tip7:${first.uid}`} email={first} isSelected threadSlot={false} {...props} />
         </div>
-        <button type="button" data-testid="swipe-play" aria-label={t('tips.t7.play')} title={t('tips.t7.play')}
-          className="absolute inset-0 w-full h-full cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent"
-          onClick={play} onWheel={(event) => { if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) play(event); }} />
+        <button type="button" ref={swipe.surface} data-testid="swipe-play" aria-label={t('tips.t7.play')} title={t('tips.t7.play')}
+          className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent"
+          onClick={play} onMouseDown={swipe.onMouseDown} />
       </RealRow>
+      <FocusRing part="row" at="above" />
+      </div>
     ),
     ...rest.map((email) => (
       <div key={keyOf(email)} inert="">
@@ -293,9 +436,11 @@ export function MarkReadSample({ data, ctx, value }) {
   const read = value !== 'manual' && (reduced || opened);
   const emails = data.emails.slice(0, ROWS);
   const first = emails[0] && withFlag(emails[0], SEEN, read);
+  // The open row is what changes (bold, then not): it is outlined.
   const rows = [first, ...emails.slice(1)].filter(Boolean).map((email, index) => (
     <RealRow key={keyOf(email)} height={look.height} selected={index === 0}>
       <Row rowId={`tip8:${email.uid}`} email={email} isSelected={index === 0} {...props} />
+      {index === 0 && <FocusRing part="row" at="above" />}
     </RealRow>
   ));
   const still = reduced && value !== 'manual'
@@ -322,7 +467,8 @@ const SENT_HOLD_MS = 2500;
 /**
  * Tip 9: the app window with the send toast at its foot, as the app shows it after Send: a reply to
  * the newest message counting the option's seconds down with Undo, then Sent and again. Off sends
- * at once: Sent, no Undo.
+ * at once: Sent, no Undo. Undo here stops the sample's send ("Not sent"), nothing else; Reset sample
+ * starts it over. The rows and the reader take no clicks: only the toast's Undo and Reset sample do.
  */
 export function UndoSendSample({ data, ctx, value }) {
   const t = useT();
@@ -330,8 +476,12 @@ export function UndoSendSample({ data, ctx, value }) {
   const { layout, look } = ownWindow(ctx);
   const { Row, props } = useRowFrame(look);
   const [left, setLeft] = useState(value);
+  const [undone, setUndone] = useState(false);
+  const [round, setRound] = useState(0);
+  const stopRef = useRef(noop);
   useEffect(() => {
     setLeft(value);
+    setUndone(false);
     if (!value) return undefined;
     let timer;
     const tick = (now) => {
@@ -342,8 +492,10 @@ export function UndoSendSample({ data, ctx, value }) {
       }, 1000);
     };
     tick(value);
+    stopRef.current = () => clearTimeout(timer);
     return () => clearTimeout(timer);
-  }, [value]);
+  }, [value, round]);
+  const undo = (event) => { event.stopPropagation(); stopRef.current(); setUndone(true); };
   const emails = data.emails.slice(0, ROWS);
   const newest = emails[0];
   const rows = emails.map((email, index) => (
@@ -351,38 +503,49 @@ export function UndoSendSample({ data, ctx, value }) {
       <Row rowId={`tip9:${email.uid}`} email={email} isSelected={index === 0} {...props} />
     </RealRow>
   ));
-  const sending = left > 0;
+  const sending = !undone && left > 0;
   // A reply to a reply keeps one prefix, as compose does.
   const base = newest ? displayText(newest.subject, t('common.noSubject')) : '';
   const subject = newest ? (/^re:/i.test(base.trim()) ? base : `Re: ${base}`) : '';
   const recipient = newest ? getSenderName(newest) : '';
+  const status = undone ? t('tips.t9.notSent') : sending ? `${t('undoSend.sendingIn')} ${formatCountdown(left)}` : t('undoSend.sent');
   const toast = (
-    <div data-testid="undo-send-sample" role="img" aria-label={sending ? `${t('undoSend.sendingIn')} ${formatCountdown(left)}` : t('undoSend.sent')}
+    <div data-testid="undo-send-sample" role="group" aria-label={status}
       className="absolute left-1/2 -translate-x-1/2 bottom-3 flex items-center gap-3 px-4 py-2.5 w-[min(340px,90%)] bg-mail-surface border border-mail-border rounded-xl shadow-lg">
       <div className="w-8 h-8 rounded-full bg-mail-accent/20 flex items-center justify-center flex-shrink-0">
         <Mail size={14} className="text-mail-accent-text" aria-hidden="true" />
       </div>
       <div className="flex-1 min-w-0">
         {subject && <p className="m-0 text-xs font-medium text-mail-text truncate"><Private kind="text">{subject}</Private></p>}
-        <p className="m-0 text-xs text-mail-text-muted">
-          {sending
+        <p className="m-0 text-xs text-mail-text-muted" aria-live="polite">
+          {undone ? t('tips.t9.notSent') : sending
             ? <>{recipient ? t('undoSend.to', { recipient: pa(recipient, 'name') }) : ''}{t('undoSend.sendingIn')}{' '}
               <span className="font-semibold tabular-nums text-mail-text">{formatCountdown(left)}</span></>
             : t('undoSend.sent')}
         </p>
       </div>
       {sending && (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-mail-accent-text flex-shrink-0">
+        <button type="button" data-testid="undo-send-undo" onClick={undo}
+          className="inline-flex items-center gap-1 text-xs font-medium text-mail-accent-text flex-shrink-0 rounded hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">
           <Undo2 size={14} aria-hidden="true" />{t('undoSend.undo')}
-        </span>
+        </button>
       )}
     </div>
   );
   return (
-    <MiniWindow data={data} layout={layout} look={look} rowsPx={rows.length * look.height} count={data.emails.length} overlay={toast}
-      reader={newest ? (height) => <Reader open={openOf(newest)} height={height} lines={layout === 'below' ? 2 : 4} /> : null}>
-      {rows}
-    </MiniWindow>
+    <div data-testid="undo-send-window">
+      <MiniWindow data={data} layout={layout} look={look} rowsPx={rows.length * look.height} count={data.emails.length} overlay={toast} live
+        reader={newest ? (height) => <Reader open={openOf(newest)} height={height} lines={layout === 'below' ? 2 : 4} inert="" /> : null}>
+        <div inert="" className="flex flex-col">{rows}</div>
+      </MiniWindow>
+      <div className="flex items-center mt-1.5 px-0.5 text-[12px] min-h-[20px]">
+        <span className="ml-auto">
+          <SampleButton testId="sample-reset" onClick={() => setRound((n) => n + 1)}>
+            <RotateCcw size={12} aria-hidden="true" />{t('tips.t6.resetSample')}
+          </SampleButton>
+        </span>
+      </div>
+    </div>
   );
 }
 

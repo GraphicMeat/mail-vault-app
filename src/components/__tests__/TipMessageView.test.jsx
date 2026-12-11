@@ -494,7 +494,9 @@ describe('tip 2: how your folders look', () => {
     expect(strip, 'chip row in the list').toBeTruthy();
     expect(strip.classList.contains('folder-tabs')).toBe(true);
     const chips = [...strip.querySelectorAll('.folder-tab')];
-    expect(names(chips)).toEqual(expect.arrayContaining([t('sidebar.inbox'), t('list.sent'), 'Clients']));
+    // As many chips as fit, Inbox first; the rest behind "More folders".
+    expect(names(chips)).toEqual([t('sidebar.inbox'), t('list.sent')]);
+    expect(strip.querySelector('[data-testid="mini-folder-more"]').textContent).toBe(t('sidebar.moreFolders', { count: 1 }));
     expect(chips.find((c) => c.textContent.includes(t('sidebar.inbox'))).getAttribute('aria-current')).toBe('true');
     // Under the list's header, above its first row.
     const header = win.querySelector('[data-testid="mini-list-header"]');
@@ -582,9 +584,9 @@ describe('tip 2: how your folders look', () => {
     expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'appearance', section: 'sidebar' });
   });
 
-  it('promises no tomorrow while tip 3 is not ready', () => {
+  it('names tomorrow\'s tip 3 though it is not ready yet, as a link to its preview', () => {
     openTip(2);
-    expect(screen.queryByTestId('tip-tomorrow')).toBeNull();
+    expect(screen.getByTestId('tip-tomorrow').textContent).toBe(t('tips.tomorrow', { what: t('tips.t3.teaser') }));
     expect(screen.getByTestId('tip-stop')).toBeTruthy();
   });
 });

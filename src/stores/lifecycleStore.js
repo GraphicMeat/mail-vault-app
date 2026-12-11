@@ -3,7 +3,7 @@ import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss } from '../services/
 import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
-import { TIPS_READY, tipForRow } from '../data/tips.js';
+import { TIPS, TIPS_READY, tipForRow } from '../data/tips.js';
 
 /**
  * In-app lifecycle messages: short notes from MailVault about Premium, and the
@@ -78,6 +78,10 @@ export const useLifecycleStore = create((set, get) => ({
   lastSyncAt: 0,
   // The tips quiz (TipsQuiz), opened from any tip's footer.
   quizOpen: false,
+  // A tip shown as a read-only preview in the reader (its number), opened from a tip's
+  // "Tomorrow" line or Settings > Help's lessons. App state only: nothing is delivered or
+  // marked read, and it never reaches the daemon. It shows over an open tip; Back leaves it.
+  peek: null,
 
   /**
    * Ask the daemon what is due and show what it answers. One request at a
@@ -134,7 +138,17 @@ export const useLifecycleStore = create((set, get) => ({
   },
 
   close() {
-    if (get().openId) set({ openId: null });
+    if (get().openId || get().peek != null) set({ openId: null, peek: null });
+  },
+
+  /** Show tip `n` as a read-only preview in the reader, delivered or not. */
+  peekTip(n) {
+    if (Number.isInteger(n) && n >= 1 && n <= TIPS.length) set({ peek: n });
+  },
+
+  /** Leave the preview: the tip it was opened from (if any) shows again. */
+  closePeek() {
+    if (get().peek != null) set({ peek: null });
   },
 
   openQuiz() { set({ quizOpen: true }); },

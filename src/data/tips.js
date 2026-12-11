@@ -13,7 +13,11 @@
 // puts every group back to a new install's. `introKey`: the line above the
 // options; `settingsAt`: the Settings page that holds more like it. `tabs`:
 // the groups one at a time under a tab row, each group's `tabKey` its tab.
-// `teaserKey`: how the tip before it announces it ("Tomorrow: ...").
+// `teaserKey`: how the tip before it announces it ("Tomorrow: ..."). `tryKey`: a
+// "try it" card above the options, for a tip whose samples are to be played with
+// (a group's `hint`: its first sample points at where to start). `whatKey`,
+// `remind: { n, labelKey }`, `premiumNudgeKey`: what the tip is about, a link to
+// tip n's preview, and a gentle Premium line for a free user (SettingTip).
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
 import tip02 from '../assets/tips/tip-02-folders.webp';
@@ -83,8 +87,8 @@ export const TIPS = Object.freeze([
     }],
   },
   {
-    // Light and dark only: the desktop theme has no "follow the system". The Custom palette needs
-    // its colour editor, so it stays in Settings. The app icons are the ones Settings offers.
+    // Light and dark only: the desktop theme has no "follow the system". "Your own" is the Custom
+    // palette, its card holding Settings' own colour editor. The app icons are the ones Settings offers.
     n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', teaserKey: 'tips.t5.teaser', ready: false,
     introKey: 'tips.t5.intro', settingsAt: { tab: 'appearance', section: 'colors' },
     groups: [
@@ -106,6 +110,7 @@ export const TIPS = Object.freeze([
           { value: 'stone', labelKey: 'settings.colors.stone', hintKey: 'settings.colors.stoneDescription', preview: 'palette' },
           { value: 'sage', labelKey: 'settings.colors.sage', hintKey: 'settings.colors.sageDescription', preview: 'palette' },
           { value: 'clay', labelKey: 'settings.colors.clay', hintKey: 'settings.colors.clayDescription', preview: 'palette' },
+          { value: 'custom', labelKey: 'tips.t5.yourOwn', hintKey: 'settings.colors.customDescription', preview: 'customPalette' },
         ],
       },
       {
@@ -116,15 +121,23 @@ export const TIPS = Object.freeze([
   },
   {
     // The quick action presets that exist (utils/quickActionPresets.js): there is no Apple Mail one.
+    // Then the buttons' colours, the three colour styles Settings offers.
     n: 6, id: 'buttons', art: tip06, still: tip06Still, titleKey: 'tips.t6.title', teaserKey: 'tips.t6.teaser', ready: false,
-    introKey: 'tips.t6.intro', settingsAt: { tab: 'appearance', section: 'quick-actions' },
+    introKey: 'tips.t6.intro', tryKey: 'tips.t6.try', settingsAt: { tab: 'appearance', section: 'quick-actions' },
     groups: [{
-      setting: 'quickActionPreset',
+      setting: 'quickActionPreset', introKey: 'tips.t6.presetIntro', hint: true,
       options: [
         { value: 'mailvault', labelKey: 'quickActions.preset.mailvault', hintKey: 'tips.t6.mailvaultHint', preview: 'quickActions' },
         { value: 'gmail', labelKey: 'quickActions.preset.gmail', hintKey: 'tips.t6.gmailHint', preview: 'quickActions' },
         { value: 'outlook', labelKey: 'quickActions.preset.outlook', hintKey: 'tips.t6.outlookHint', preview: 'quickActions' },
         { value: 'thunderbird', labelKey: 'quickActions.preset.thunderbird', hintKey: 'tips.t6.thunderbirdHint', preview: 'quickActions' },
+      ],
+    }, {
+      setting: 'quickActionPalette', introKey: 'tips.t6.coloursIntro',
+      options: [
+        { value: 'neutral', labelKey: 'quickActions.palette.neutral', hintKey: 'tips.t6.neutralHint', preview: 'buttonColours' },
+        { value: 'semantic', labelKey: 'quickActions.palette.semantic', hintKey: 'tips.t6.semanticHint', preview: 'buttonColours' },
+        { value: 'custom', labelKey: 'quickActions.palette.custom', hintKey: 'tips.t6.customHint', preview: 'buttonColours' },
       ],
     }],
   },
@@ -235,8 +248,11 @@ export const TIPS = Object.freeze([
   {
     // Automatic backup and how often, as one choice (Settings > Backup > Schedule). "At set hours"
     // needs its hour picker and the backup folder a native folder grant: both stay in Settings.
+    // First what a backup is, a link back to tip 1 (where mail lives), and for a free user a gentle
+    // line about Premium, which the schedule needs.
     n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: false,
-    introKey: 'tips.t12.intro', settingsAt: { tab: 'backup', section: 'schedule' },
+    whatKey: 'tips.t12.what', introKey: 'tips.t12.intro', remind: { n: 1, labelKey: 'tips.t12.remind' },
+    premiumNudgeKey: 'tips.t12.premiumNudge', settingsAt: { tab: 'backup', section: 'schedule' },
     groups: [{
       setting: 'backupSchedule',
       options: [
@@ -271,4 +287,12 @@ export function tipForRow(row) {
 /** The tip that follows tip `n`, when it is ready to come tomorrow. */
 export function nextTip(n) {
   return n < TIPS_READY ? TIPS[n] : null;
+}
+
+/**
+ * The tip after tip `n` in the registry, ready or not (a tip's footer names it and opens its
+ * preview); null after the last.
+ */
+export function followingTip(n) {
+  return TIPS[n] ?? null;
 }

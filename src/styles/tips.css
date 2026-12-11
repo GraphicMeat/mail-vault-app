@@ -1,0 +1,30 @@
+/* The daily tips' own motion (components/tips): the pointer that shows where tip 6's playground
+   starts, and the "try it" card's pointer. Reduced motion: still, pointing at the buttons. */
+.tip-pointer-hint {
+  position: absolute;
+  right: 18px;
+  z-index: 4;
+  pointer-events: none;
+  color: var(--mail-accent-text);
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6));
+  animation: tip-pointer-hint 3.6s ease-in-out infinite;
+}
+.tip-pointer-hint.is-still { animation: none; transform: translate(-36px, 2px); }
+@keyframes tip-pointer-hint {
+  0% { transform: translate(-170px, 10px); opacity: 0; }
+  12% { opacity: 1; }
+  45% { transform: translate(-100px, 2px); }
+  70% { transform: translate(-36px, 2px); }
+  78% { transform: translate(-36px, 2px) scale(0.86); }
+  86% { transform: translate(-36px, 2px) scale(1); opacity: 1; }
+  100% { transform: translate(-36px, 2px); opacity: 0; }
+}
+.tip-try-pointer { animation: tip-try-pointer 1.8s ease-in-out infinite; }
+@keyframes tip-try-pointer {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(3px, 3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tip-pointer-hint { animation: none; transform: translate(-36px, 2px); }
+  .tip-try-pointer { animation: none; }
+}

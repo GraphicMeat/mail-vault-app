@@ -172,7 +172,8 @@ describe('the sample under the answers', () => {
   const shown = () => preview().dataset.value;
   const choice = (value) => document.querySelector(`[data-testid="quiz-choice"][data-value="${value}"]`);
   const goTo = (id) => { while (question() !== id) next(); };
-  const win = () => preview().querySelector('[data-testid="mini-workspace"]');
+  // Every answer's sample is drawn, one shown (the others hold the place): the shown one's window.
+  const win = () => preview().querySelector('[data-testid="quiz-sample"][data-shown="true"] [data-testid="mini-workspace"]');
 
   it('every question has one, under its answers, showing the answer it has now', () => {
     const expected = { folders: 'tabs', from: 'other', reading: 'three-column', colors: 'dark', read: useSettingsStore.getState().markAsReadMode, notify: 'on' };

@@ -38,6 +38,9 @@ const { activeQuickActionPreset } = await import('../../../utils/quickActionPres
 const { APP_ICON_NAMES } = await import('../../../utils/appIconOptions');
 const { APP_ICONS } = await import('../../../utils/appIconImages');
 const { PALETTE_TOKENS } = await import('../../../utils/paletteTokens');
+const { customTokens } = await import('../../../utils/customPalette');
+const { normalizeQuickActions } = await import('../../../utils/quickActions');
+const { TIP_SETTINGS } = await import('../tipSettings');
 const { TIPS, TIPS_READY, tipForRow } = await import('../../../data/tips.js');
 const api = await import('../../../services/api');
 const TipMessageViewModule = await import('../TipMessageView');
@@ -51,9 +54,10 @@ const EXPECT = {
   3: { at: { tab: 'appearance', section: 'window' }, groups: { layoutMode: ['three-column', 'two-column'] } },
   4: { at: { tab: 'appearance', section: 'reading' }, groups: { threadMode: ['grouped', 'expandable', 'flat'] } },
   5: { at: { tab: 'appearance', section: 'colors' }, groups: {
-    theme: ['light', 'dark'], palette: ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay'],
+    theme: ['light', 'dark'], palette: ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'],
     appIcon: ['purple', 'teal', 'red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone'] } },
-  6: { at: { tab: 'appearance', section: 'quick-actions' }, groups: { quickActionPreset: ['mailvault', 'gmail', 'outlook', 'thunderbird'] } },
+  6: { at: { tab: 'appearance', section: 'quick-actions' }, groups: {
+    quickActionPreset: ['mailvault', 'gmail', 'outlook', 'thunderbird'], quickActionPalette: ['neutral', 'semantic', 'custom'] } },
   7: { at: { tab: 'mail-preferences', section: 'behavior' }, groups: {
     swipeLeftAction: ['archive', 'delete', 'snooze'], swipeRightAction: ['toggleRead', 'star'] } },
   8: { at: { tab: 'mail-preferences', section: 'behavior' }, groups: { markAsReadMode: ['auto', 'delay', 'manual'] } },
@@ -72,7 +76,9 @@ const READ = {
   theme: () => useThemeStore.getState().theme,
   palette: () => useThemeStore.getState().palette,
   appIcon: () => S().appIcon,
-  quickActionPreset: () => activeQuickActionPreset(S().quickActions),
+  // The preset as the tip reads it: its buttons, whatever their colours (the colours are a group of their own).
+  quickActionPreset: () => TIP_SETTINGS.quickActionPreset.read(S()),
+  quickActionPalette: () => normalizeQuickActions(S().quickActions).defaults.row.palette,
   swipeLeftAction: () => S().swipeLeftAction,
   swipeRightAction: () => S().swipeRightAction,
   markAsReadMode: () => S().markAsReadMode,
@@ -184,7 +190,7 @@ describe('the registry', () => {
 
   it('shows tip 11\'s three groups as tabs, Rows, Spacing and Preview, and no other tip\'s', () => {
     for (let n = 2; n <= 12; n++) expect(!!TIPS[n - 1].tabs, `tip ${n}`).toBe(n === 11);
-    expect(TIPS[10].groups.map((g) => en[g.tabKey])).toEqual(['Rows', 'Spacing', 'Preview']);
+    expect(TIPS[10].groups.map((g) => en[g.tabKey])).toEqual(['Rows', 'Spacing', 'Message preview']);
   });
 
   it('has plain English copy for every tip: title, teaser, intro and each option', () => {
@@ -600,7 +606,8 @@ describe('each sample shows its option', () => {
       expect(each.map((sw) => sw.dataset.token), `${setting}=${value}`).toEqual(['accent', 'bg', 'surface', 'text']);
       expect(each.map((sw) => sw.textContent.trim()), `${setting}=${value}`).toEqual(names);
       expect(each.map((sw) => sw.dataset.hex), `${setting}=${value}`)
-        .toEqual(['accent', 'bg', 'surface', 'text'].map((token) => PALETTE_TOKENS[palette][theme][token]));
+        .toEqual(['accent', 'bg', 'surface', 'text'].map((token) => (palette === 'custom'
+          ? customTokens(useThemeStore.getState().customPalette, theme)[token] : PALETTE_TOKENS[palette][theme][token])));
     };
     for (const palette of EXPECT[5].groups.palette) check('palette', palette, palette, 'light');
     // Light or dark: the current colour set in each.
@@ -733,8 +740,9 @@ describe('details', () => {
     expect(S().backupGlobalEnabled).toBe(false);
   });
 
-  it('tip 6: picking a preset is the same as picking it in Settings', () => {
+  it('tip 6: picking a preset is the same as picking it in Settings, its buttons in the colours picked here', () => {
     openTip(6);
+    pick('quickActionPalette', 'neutral');
     pick('quickActionPreset', 'gmail');
     expect(activeQuickActionPreset(S().quickActions)).toBe('gmail');
   });
@@ -742,7 +750,7 @@ describe('details', () => {
 
 describe('tip 11: three tabs, one section at a time', () => {
   const tab = (name) => present(screen.queryByRole('tab', { name }), name);
-  const [ROWS, SPACING, PREVIEW] = ['Rows', 'Spacing', 'Preview'];
+  const [ROWS, SPACING, PREVIEW] = ['Rows', 'Spacing', 'Message preview'];
 
   it('a tab strip, the app\'s settings tabs, with Rows open and only its options', () => {
     openTip(11);

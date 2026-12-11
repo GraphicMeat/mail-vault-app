@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Undo2 } from 'lucide-react';
+import { Check, MousePointer2, Sparkles, Undo2 } from 'lucide-react';
+import '../../styles/tips.css';
+import { useLifecycleStore } from '../../stores/lifecycleStore';
 import { useT } from '../../i18n/index.js';
 import { DesktopViewEnv } from '../settings/DesktopViewEnv';
 import { Button } from '../ui/Button';
@@ -10,11 +12,11 @@ import { TipPreview, useOwnPreviewData } from './TipPreview';
 // A sample that holds controls of its own (the real list rows of the app window samples, the play
 // and replay buttons, the backup check) sits under the option's button rather than in it, so no
 // button nests in another; a click on it picks the option too, save on a control of the sample.
-const OUTSIDE_THE_BUTTON = new Set(['sidebar', 'quickActions', 'pane', 'thread', 'theme', 'palette', 'list',
-  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup']);
-// The samples a person can use (play with the buttons, replay a swipe, play a sound): they are not
-// hidden from assistive technology as a picture is.
-const LIVE = new Set(['quickActions', 'swipe', 'sound']);
+const OUTSIDE_THE_BUTTON = new Set(['sidebar', 'quickActions', 'pane', 'thread', 'theme', 'palette', 'customPalette', 'list',
+  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup', 'buttonColours']);
+// The samples a person can use (play with the buttons, swipe a row, undo a send, play a sound, edit
+// colours): they are not hidden from assistive technology as a picture is.
+const LIVE = new Set(['quickActions', 'swipe', 'sound', 'undoSend', 'customPalette', 'buttonColours']);
 const GRID = { 2: 'grid grid-cols-2 gap-3', 3: 'grid grid-cols-3 gap-3' };
 
 /** Sets a tip setting; a write that answers with a promise is done when it settles (the app icon). */
@@ -30,12 +32,14 @@ const labelOf = (t, option) => (option.labelKey ? t(option.labelKey) : option.la
  * One group of a tip: its line above, and its options, each a full-width sample (`columns`: that
  * many to a row). `failed`: its last change could not be made (the setting's `errorKey` says so).
  */
-function TipGroup({ group, ctx, data, onApplied, failed, onFailed }) {
+function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
   const t = useT();
   const entry = TIP_SETTINGS[group.setting];
   const value = useTipValue(group.setting);
   const hintVars = entry.hintVars?.(ctx, t);
   const apply = (option) => {
+    // A preview of a tip shows its options; they change nothing.
+    if (readOnly) return;
     onFailed(null);
     run(() => entry.write(option.value), () => onApplied(option), () => onFailed(group.setting));
   };
@@ -43,7 +47,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed }) {
     <div data-testid="tip-group" data-setting={group.setting} className="mb-4">
       {group.introKey && <p className="mb-2 text-[13px] font-semibold text-mail-text">{t(group.introKey)}</p>}
       <div data-testid="tip-cards" className={GRID[group.columns] || 'flex flex-col gap-3'}>
-        {group.options.map((option) => {
+        {group.options.map((option, index) => {
           const on = option.value === value;
           const refusal = entry.refusal?.(option.value, ctx) || null;
           const disabled = !!refusal;
@@ -52,7 +56,8 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed }) {
             <span data-testid="tip-preview" data-kind={option.preview} aria-hidden={LIVE.has(option.preview) ? undefined : 'true'}
               className={`block px-1 pb-1 ${outside && !disabled ? 'cursor-pointer' : ''}`}
               onClick={outside && !disabled ? () => apply(option) : undefined}>
-              <TipPreview kind={option.preview} setting={group.setting} value={option.value} disabled={disabled} data={data} ctx={ctx} />
+              <TipPreview kind={option.preview} setting={group.setting} value={option.value} disabled={disabled} data={data} ctx={ctx}
+                hint={!!group.hint && index === 0} />
             </span>
           );
           return (
@@ -88,9 +93,13 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed }) {
  * setting the tip touches back to a new install's. An option the app cannot
  * take now is off and says why, its sample drawn as it would look (Settings
  * does the same). A tip with `tabs` shows its groups one at a time under the
- * settings tab row, each group's `tabKey` its tab.
+ * settings tab row, each group's `tabKey` its tab. `readOnly`: a preview of the
+ * tip (TipPeekView), whose options and Reset change nothing. Above the options,
+ * as the registry asks: what the tip is about (`whatKey`), a link to an earlier
+ * tip's preview (`remind`), a gentle Premium line for a free user
+ * (`premiumNudgeKey`) and a "try it" card (`tryKey`).
  */
-export function SettingTip({ tip, onOpenSettings }) {
+export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
   const t = useT();
   const ctx = useTipContext();
   const data = useOwnPreviewData();
@@ -102,18 +111,43 @@ export function SettingTip({ tip, onOpenSettings }) {
   const first = useTipValue(tip.groups[0].setting);
   const named = tip.groups.length === 1 ? tip.groups[0].options.find((option) => option.value === first) : applied;
   const reset = () => {
+    if (readOnly) return;
     setFailed(null);
     for (const group of tip.groups) run(() => TIP_SETTINGS[group.setting].reset(), () => {}, () => setFailed(group.setting));
     setApplied(null);
   };
   const groupOf = (group) => (
     <TipGroup key={group.setting} group={group} ctx={ctx} data={data} onApplied={setApplied}
-      failed={failed === group.setting} onFailed={setFailed} />
+      failed={failed === group.setting} onFailed={setFailed} readOnly={readOnly} />
   );
   const open = groups.find((group) => group.setting === tab) || groups[0];
   return (
     <div data-testid="tip-options" className="text-sm text-mail-text leading-relaxed">
+      {tip.whatKey && <p data-testid="tip-backup-what" className="mb-2">{t(tip.whatKey)}</p>}
       {tip.introKey && <p className="mb-3">{t(tip.introKey)}</p>}
+      {tip.remind && (
+        <p className="mb-3 -mt-1">
+          <button type="button" data-testid={`tip-remind-tip${tip.remind.n}`} onClick={() => useLifecycleStore.getState().peekTip(tip.remind.n)}
+            className="text-[13px] text-mail-accent-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent rounded">
+            {t(tip.remind.labelKey)}
+          </button>
+        </p>
+      )}
+      {tip.premiumNudgeKey && !ctx.premium && (
+        <div data-testid="tip-premium-nudge" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-mail-accent/30 bg-mail-accent-tint/40 px-3.5 py-2.5 text-[13px]">
+          <Sparkles size={15} aria-hidden="true" className="flex-none text-mail-accent-text" />
+          <span className="flex-1 min-w-[12rem]">{t(tip.premiumNudgeKey)}</span>
+          <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => onOpenSettings?.({ tab: 'billing' })}>
+            {t('tips.seePremium')}
+          </Button>
+        </div>
+      )}
+      {tip.tryKey && (
+        <div data-testid="tip-try" className="mb-4 flex items-center gap-2.5 rounded-xl border border-dashed border-mail-accent/50 bg-mail-surface px-3.5 py-2.5 text-[13px]">
+          <MousePointer2 data-testid="tip-try-pointer" size={16} aria-hidden="true" className="tip-try-pointer flex-none text-mail-accent-text" />
+          <span>{t(tip.tryKey)}</span>
+        </div>
+      )}
       <DesktopViewEnv>
         {tip.tabs && open ? (
           <div className="tip-tabs">

@@ -7,7 +7,7 @@
 // (TipScenes.jsx). All of them are filled with the person's own accounts,
 // folders and newest messages, masked as the list masks them. The app icons
 // are the icon pictures Settings offers.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useT } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -19,11 +19,14 @@ import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { castRows } from '../../hooks/useQuickActionSamples';
 import { APP_ICONS } from '../../utils/appIconImages';
 import { PALETTE_TOKENS } from '../../utils/paletteTokens';
+import { applyCustomPalette, customTokens } from '../../utils/customPalette';
+import { useThemeStore } from '../../stores/themeStore';
 import { SAMPLE_SIDEBAR_DATA } from '../settings/views/PreviewViews';
 import { PartyNames } from '../EmailRow';
 import { Private } from '../privacy/Private';
 import { MiniWorkspace } from './MiniWorkspace';
-import { ActionsPlayground, BackupSample, MarkReadSample, NotificationSample, SoundPlay, SwipeSample, UndoSendSample } from './TipScenes';
+import { ActionsPlayground, BackupSample, ButtonColoursSample, MarkReadSample, NotificationSample, SoundPlay, SwipeSample, UndoSendSample } from './TipScenes';
+import { CustomPaletteEditor } from '../settings/views/CustomPaletteEditor';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -38,6 +41,28 @@ const isArchive = (box) => box?.specialUse === '\\Archive' || ARCHIVE_NAME_RE.te
 const WINDOW_FOLDERS = [['inbox', 'sidebar.inbox', isInbox], ['sent', 'list.sent', isSent], ['archive', 'common.archive', isArchive]];
 // The newest messages the samples draw: the app window samples three, the list's and the buttons' five.
 const NEWEST = 5;
+// Tip 11 draws text under its rows: it looks this far down the list for the messages with the most
+// text, and takes one with at least this much (about three lines of a sample row) before a shorter one.
+const WORDY_WALK = 200;
+const WORDY_CHARS = 160;
+const textOf = (email) => {
+  const a = cleanPreviewText(email?.previewText) || '';
+  const b = cleanPreviewText(email?.snippet) || '';
+  return a.length >= b.length ? a : b;
+};
+
+/**
+ * Tip 11's rows: the five messages with the most text among the list's newest, in list order, each
+ * a sample copy whose preview text is its longest (the preview or the snippet). Never text a
+ * message does not have: one with a short snippet shows that, one with none shows none.
+ */
+function wordiest(rows) {
+  const walked = rows.slice(0, WORDY_WALK).map((email, index) => ({ email, index, text: textOf(email) }));
+  const rich = walked.filter((row) => row.text.length >= WORDY_CHARS);
+  const rest = walked.filter((row) => row.text.length < WORDY_CHARS).sort((a, b) => b.text.length - a.text.length || a.index - b.index);
+  return [...rich.slice(0, NEWEST), ...rest].slice(0, NEWEST).sort((a, b) => a.index - b.index)
+    .map(({ email, text }) => (text && text !== email.previewText ? { ...email, previewText: text } : email));
+}
 
 /**
  * The person's own mail for the samples: their accounts (names and colours),
@@ -88,12 +113,14 @@ export function useOwnPreviewData() {
         unread: !email.flags?.includes('\\Seen'),
       };
     });
+    const sample = emails.length ? emails : castRows(own[0]?.id || 'sample').slice(0, NEWEST);
     return {
+      wordy: emails.length ? wordiest((sortedEmails || []).filter(Boolean)) : sample,
       accounts: own.length ? own : SAMPLE_SIDEBAR_DATA.accounts,
       folders: folders.length ? folders : SAMPLE_SIDEBAR_DATA.folders,
       windowFolders,
       messages: messages.length ? messages : SAMPLE_SIDEBAR_DATA.messages,
-      emails: emails.length ? emails : castRows(own[0]?.id || 'sample').slice(0, NEWEST),
+      emails: sample,
     };
   }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts]);
 }
@@ -104,12 +131,14 @@ const SWATCHES = [['accent', 'settings.colors.seedAccent'], ['bg', 'settings.col
 
 /**
  * A colour set's own colours in a theme, each a swatch with its name: the palette's variables as the
- * stylesheet sets them (utils/paletteTokens.js, held to styles/palettes.css). None for a set with no
- * fixed colours (Custom).
+ * stylesheet sets them (utils/paletteTokens.js, held to styles/palettes.css), Custom's from the
+ * person's own colours as they are now.
  */
 function PaletteSwatches({ theme, palette }) {
   const t = useT();
-  const tokens = PALETTE_TOKENS[palette]?.[theme === 'light' ? 'light' : 'dark'];
+  const custom = useThemeStore((s) => (palette === 'custom' ? s.customPalette : null));
+  const mode = theme === 'light' ? 'light' : 'dark';
+  const tokens = custom ? customTokens(custom, mode) : PALETTE_TOKENS[palette]?.[mode];
   if (!tokens) return null;
   return (
     <ul data-testid="palette-swatches" className="m-0 p-0 list-none flex-none w-[118px] flex flex-col gap-1.5 text-xs text-mail-text">
@@ -134,10 +163,37 @@ function Colored({ theme, palette, children }) {
 }
 
 /**
+ * "Your own" colours (tip 5): the window in the person's Custom colours, their swatches beside it,
+ * and under them the colour editor Settings has, on the same store: an edit is drawn at once, here
+ * and (it picks Custom) in the whole app. The editor's stylesheet is written when the card shows,
+ * so the window has the colours before Custom is picked (it is scoped to Custom: nothing else moves).
+ */
+function CustomPaletteSample({ own, theme }) {
+  const customPalette = useThemeStore((s) => s.customPalette);
+  useEffect(() => { applyCustomPalette(useThemeStore.getState().customPalette); }, []);
+  const edit = (mode, entry) => {
+    const store = useThemeStore.getState();
+    store.setCustomPalette(mode, entry);
+    if (store.palette !== 'custom') store.setPalette('custom');
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <Colored theme={theme} palette="custom">
+        <MiniWorkspace {...own} layout="below" listStyle="compact" theme={theme} palette="custom" small />
+      </Colored>
+      <div onClick={(event) => event.stopPropagation()}>
+        <CustomPaletteEditor value={customPalette} mode={theme === 'light' ? 'light' : 'dark'} onChange={edit} />
+      </div>
+    </div>
+  );
+}
+
+/**
  * The sample of `value` for a tip setting, as its `kind` draws it. `disabled`:
  * the option is off now and is drawn as it would look. `ctx`: useTipContext.
+ * `hint`: the first sample of a tip with a "try it" card shows where to start.
  */
-export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
+export function TipPreview({ kind, setting, value, disabled, data, ctx, hint = false }) {
   // The app window as the person has it; each kind swaps in its option. A list beside the reader
   // is too narrow for one line, so it draws two-line rows, as the real list does under 480px.
   const beside = ctx.layoutMode !== 'two-column';
@@ -148,14 +204,16 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
   switch (kind) {
     case 'sidebar':
       // An option that cannot be picked now (Tree beside the switcher) is drawn as it would look.
-      return <MiniWorkspace {...own} sidebarFolders={value} sidebarAccounts={disabled ? 'list' : ctx.accountsMode} />;
+      // The folders are what changes: the chip row for Tabs, the sidebar for the others.
+      return <MiniWorkspace {...own} sidebarFolders={value} sidebarAccounts={disabled ? 'list' : ctx.accountsMode}
+        focus={value === 'tabs' ? 'folders' : 'sidebar'} />;
     case 'pane':
       // Under the list the rows are one line each, as the stacked list draws them.
       return value === 'two-column'
-        ? <MiniWorkspace {...own} layout="below" listStyle="default" />
-        : <MiniWorkspace {...own} layout="beside" listStyle="compact" />;
+        ? <MiniWorkspace {...own} layout="below" listStyle="default" focus="reader" />
+        : <MiniWorkspace {...own} layout="beside" listStyle="compact" focus="reader" />;
     case 'thread':
-      return <MiniWorkspace {...own} threadMode={value} />;
+      return <MiniWorkspace {...own} threadMode={value} focus="rows" />;
     case 'theme':
       return <Colored theme={value} palette={ctx.palette}><MiniWorkspace {...own} theme={value} palette={ctx.palette} /></Colored>;
     case 'palette':
@@ -165,10 +223,14 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
           <MiniWorkspace {...own} layout="below" listStyle="compact" theme={ctx.theme} palette={value} small />
         </Colored>
       );
+    case 'customPalette':
+      return <CustomPaletteSample own={own} theme={ctx.theme} />;
+    case 'buttonColours':
+      return <ButtonColoursSample data={data} ctx={ctx} palette={value} />;
     case 'appIcon':
       return <img src={APP_ICONS[value]} width={64} height={64} alt="" className="block mx-auto mb-2" />;
     case 'quickActions':
-      return <ActionsPlayground data={data} ctx={ctx} preset={value} />;
+      return <ActionsPlayground data={data} ctx={ctx} preset={value} hint={hint} />;
     case 'swipe':
       return <SwipeSample data={data} ctx={ctx} setting={setting} value={value} />;
     case 'markRead':
@@ -183,7 +245,7 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
       return <BackupSample data={data} value={value} />;
     case 'list':
       // The list is the subject: the list alone, the whole window wide, with the five newest.
-      return <MiniWorkspace {...own} layout="list" rows={NEWEST}
+      return <MiniWorkspace {...own} layout="list" rows={NEWEST} emails={data.wordy} focus="list"
         listStyle={setting === 'emailListStyle' ? value : ctx.emailListStyle}
         density={(setting === 'listDensity' ? value : ctx.listDensity) === 'compact' ? 'compact' : 'comfortable'}
         previewLines={setting === 'listPreviewLines' ? value : ctx.listPreviewLines} />;

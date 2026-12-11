@@ -31,6 +31,7 @@ const { usePrivacyStore } = await import('../../../stores/privacyStore');
 const { setPrivacyDictionary } = await import('../../../utils/privacy/privacyDictionary');
 const { buildNameDictionary } = await import('../../../utils/privacy/piiDetector');
 const { listRowHeight } = await import('../../EmailRow');
+const { customPaletteCss } = await import('../../../utils/customPalette');
 const MiniWorkspaceModule = await import('../MiniWorkspace');
 const { TIPS } = await import('../../../data/tips.js');
 const { TipMessageView } = await import('../TipMessageView');
@@ -363,7 +364,8 @@ describe('the window as it is drawn', () => {
       for (const value of ['tabs', 'shared', 'tree']) {
         const sample = sampleOf('sidebarFolders', value);
         const side = present(sample.querySelector('[data-testid="mini-sidebar"]'), `${value} sidebar`);
-        const kids = [...side.children];
+        // Its rows; the outline on the part that changes is drawn over them and takes no room.
+        const kids = [...side.children].filter((el) => el.dataset.testid !== 'mini-focus');
         expect(kids.every((el) => px(el) > 0), `${accounts} ${layoutMode} ${value}: every sidebar row has its height`).toBe(true);
         const need = kids.reduce((sum, el) => sum + px(el), 0)
           + (kids.length - 1) * Number.parseFloat(side.style.rowGap) + 2 * Number.parseFloat(side.style.paddingTop);
@@ -431,8 +433,10 @@ describe('tip 5: the colours, on the sample only', () => {
       const root = sampleOf('palette', palette);
       expect(root.dataset).toMatchObject({ theme: 'light', palette });
       // The palette's variables are the ones its selector sets on that element.
+      // Custom's are written from the person's own colours (utils/customPalette.js).
       const selector = palette === 'indigo' ? '[data-theme="light"] {' : `[data-theme="light"][data-palette="${palette}"]`;
-      expect((palette === 'indigo' ? tokens : css).includes(selector), palette).toBe(true);
+      const sheet = palette === 'indigo' ? tokens : palette === 'custom' ? customPaletteCss(useThemeStore.getState().customPalette) : css;
+      expect(sheet.includes(selector), palette).toBe(true);
     }
     // One colour set a row, its swatches beside its window; the app icons three to a row.
     const grid = (setting) => document.querySelector(`[data-testid="tip-group"][data-setting="${setting}"] [data-testid="tip-cards"]`);

@@ -9,7 +9,8 @@
 import { useMemo } from 'react';
 import { hasPremiumAccess, normalizeListPreviewLines, useSettingsStore } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
-import { activeQuickActionPreset } from '../../utils/quickActionPresets';
+import { QUICK_ACTION_PRESETS, applyQuickActionPreset } from '../../utils/quickActionPresets';
+import { QUICK_ACTION_SURFACES, normalizeQuickActions } from '../../utils/quickActions';
 import { normalizeNotificationSound } from '../../utils/notificationSounds';
 import { applyAppIcon, normalizeAppIcon } from '../../utils/appIcon';
 
@@ -17,6 +18,46 @@ const settings = () => useSettingsStore.getState();
 const theme = () => useThemeStore.getState();
 const fresh = () => useSettingsStore.getInitialState();
 const freshTheme = () => useThemeStore.getInitialState();
+
+/**
+ * The buttons' colours in a quick actions setting, as tip 6 offers them: the colour style (the
+ * row's, which the tip sets on every surface) and each action's own colour (Custom colors).
+ */
+export function buttonColours(quickActions) {
+  const { defaults } = normalizeQuickActions(quickActions);
+  const colours = {};
+  for (const surface of QUICK_ACTION_SURFACES) {
+    for (const entry of defaults[surface].entries) if (entry.color && !colours[entry.action]) colours[entry.action] = entry.color;
+  }
+  return { palette: defaults.row.palette, colours };
+}
+
+/** `quickActions` with every surface in the colour style `palette`, each action in its colour of `colours`. */
+export function withButtonColours(quickActions, { palette, colours }) {
+  const normalized = normalizeQuickActions(quickActions);
+  return normalizeQuickActions({
+    ...normalized,
+    defaults: Object.fromEntries(QUICK_ACTION_SURFACES.map((surface) => [surface, {
+      ...normalized.defaults[surface],
+      palette,
+      entries: normalized.defaults[surface].entries.map(({ color, ...entry }) => (colours[entry.action] ? { ...entry, color: colours[entry.action] } : entry)),
+    }])),
+  });
+}
+
+const PLAIN = { palette: 'neutral', colours: {} };
+const buttonsOnly = (quickActions) => JSON.stringify(withButtonColours(quickActions, PLAIN).defaults);
+
+/** The preset whose buttons All views shows, whatever their colours (the tip sets those apart), or null. */
+function presetOf(quickActions) {
+  const mine = buttonsOnly(quickActions);
+  return QUICK_ACTION_PRESETS.find(({ id }) => buttonsOnly(applyQuickActionPreset(quickActions, null, id)) === mine)?.id ?? null;
+}
+
+/** Writes All views' quick actions, one surface at a time, as Settings' editor does. */
+function writeQuickActions(next) {
+  for (const surface of QUICK_ACTION_SURFACES) settings().setQuickActionSurface(surface, null, next.defaults[surface]);
+}
 
 /**
  * Whether `value` of a tip's setting cannot be chosen now: folders under the
@@ -66,11 +107,36 @@ export const TIP_SETTINGS = {
     },
     errorKey: 'settings.icons.error',
   },
-  // The preset the quick actions show exactly; a new install's set is the store's own reset.
+  // The preset whose buttons the quick actions show, whatever their colours: the colours are tip 6's
+  // other group, and a preset picked here keeps them. A new install's set is the store's own reset.
   quickActionPreset: {
-    read: (s) => activeQuickActionPreset(s.quickActions),
-    write: (value) => settings().applyQuickActionPreset(value),
+    read: (s) => presetOf(s.quickActions),
+    write: (value) => {
+      const colours = buttonColours(settings().quickActions);
+      settings().applyQuickActionPreset(value);
+      writeQuickActions(withButtonColours(settings().quickActions, colours));
+    },
     reset: () => settings().resetQuickActions(),
+  },
+  // The buttons' colour style on every surface (Settings sets it per surface): Neutral, Action
+  // colors, or Custom colors with each action's own (`colour(action, hex)`, the Custom card's pickers).
+  quickActionPalette: {
+    read: (s) => buttonColours(s.quickActions).palette,
+    write: (value) => {
+      const now = buttonColours(settings().quickActions);
+      writeQuickActions(withButtonColours(settings().quickActions, { ...now, palette: value }));
+    },
+    colour: (action, hex) => {
+      const now = buttonColours(settings().quickActions);
+      writeQuickActions(withButtonColours(settings().quickActions, { palette: 'custom', colours: { ...now.colours, [action]: hex } }));
+    },
+    reset: () => {
+      const initial = normalizeQuickActions(fresh().quickActions).defaults;
+      const now = normalizeQuickActions(settings().quickActions).defaults;
+      if (QUICK_ACTION_SURFACES.some((surface) => now[surface].palette !== initial[surface].palette)) {
+        for (const surface of QUICK_ACTION_SURFACES) settings().setQuickActionStyle(surface, null, { palette: initial[surface].palette });
+      }
+    },
   },
   swipeLeftAction: {
     read: (s) => s.swipeLeftAction,

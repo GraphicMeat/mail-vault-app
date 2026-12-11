@@ -13,6 +13,11 @@
 // Tip 2 lays the folders out as each of its options does (`sidebarFolders`):
 // Tabs as the list's chip row above the rows, List under every account, Tree
 // under the open account in the account list.
+//
+// `focus` outlines the part of the window the option changes, with a small
+// "Changes here" label (FocusRing): the folders, the reader, the
+// conversation's rows, the list or one row. Nothing else is outlined, the open
+// email included, so the eye goes to what the option changes.
 import React from 'react';
 import { Archive, ChevronDown, ChevronRight, ChevronsUpDown, FileText, Folder, Inbox, MoreHorizontal, Send } from 'lucide-react';
 import '../../styles/folder-tabs.css';
@@ -30,6 +35,20 @@ import { Private } from '../privacy/Private';
 import { SAMPLE_FICTION, fold, senderOf, subjectOf } from './ArchiveVaultTip';
 
 const ROWS = 3;
+
+const LABEL_AT = { top: 'top-1', bottom: 'bottom-1', above: 'bottom-full mb-1.5' };
+
+/** A conversation's rows held together, outlined when they are what the option changes (tip 4). */
+function ConversationRows({ focus, children }) {
+  return (
+    <div data-testid="mini-conversation" className="relative flex-none flex flex-col">
+      {children}
+      {focus && <FocusRing part="rows" at="above" />}
+    </div>
+  );
+}
+// How many rows a list of rows and conversation groups holds.
+const rowCountOf = (rows) => rows.reduce((n, row) => n + (row?.type === ConversationRows ? React.Children.count(row.props.children) : 1), 0);
 // A conversation is looked for in this many of the list's newest rows: threading the whole list is
 // the slow work the list itself defers.
 const THREAD_WALK = 300;
@@ -42,11 +61,13 @@ const noop = () => {};
 export const MINI_HEADER_PX = 30;
 /** The folder chip row's height (styles/folder-tabs.css: 28px chips, 6px around them, the border). */
 export const MINI_TABS_PX = 41;
-// The chips the Tabs sample shows before its "all folders" button.
-const CHIPS = 4;
+// The chips the Tabs sample shows before its "More folders" button: as many as fit a sample list.
+const CHIPS = 2;
 const FOLDER_ICONS = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive };
 // Tip 2's sidebar rows, in px: the window is made tall enough for all of them (folderSidebarPx).
 const SIDE = { pad: 8, gap: 2, account: 24, folder: 20, heading: 20, switcher: 28 };
+// The room the "Changes here" label takes at the foot of an outlined sidebar.
+const FOCUS_LABEL_PX = 22;
 // The window's own border, top and bottom.
 const FRAME_PX = 2;
 // The open email: beside the list it is at least this tall, under it this tall.
@@ -86,6 +107,23 @@ function exampleConversation(shown) {
       { sender: first, subject: reply, date: ago(2) },
     ],
   };
+}
+
+/**
+ * The outline on the part of a sample the option changes, with its "Changes here" label (`at`:
+ * 'top' or 'bottom' right inside it, or 'above' it: in the list's header, for rows at the top of
+ * the list). Drawn over its parent, which is `relative`; it takes no room and no clicks.
+ */
+export function FocusRing({ part, at = 'top' }) {
+  const t = useT();
+  return (
+    <span data-testid="mini-focus" data-part={part} aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-[3] rounded-[inherit] ring-2 ring-inset ring-mail-accent">
+      <span className={`absolute right-1 ${LABEL_AT[at]} px-1.5 rounded-full bg-mail-accent-fill text-white text-[10px] leading-4 font-semibold whitespace-nowrap shadow-sm`}>
+        {t('tips.changesHere')}
+      </span>
+    </span>
+  );
 }
 
 /** A real message or conversation, drawn by the list's own row in its anchor (the row is a virtual row). */
@@ -160,15 +198,16 @@ function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, 
 /**
  * The reader with a message open: an "Open email" line, then its subject, sender, date and first
  * lines. `toolbar`: the reader's buttons above them; `height`: the reader's height; `lines`: how
- * many lines of text show.
+ * many lines of text show; `focus`: the reader is what the option changes (outlined).
  */
-export function Reader({ open, toolbar = null, height, lines = 4, children, ...rest }) {
+export function Reader({ open, toolbar = null, height, lines = 4, focus = false, children, ...rest }) {
   const t = useT();
   return (
     <div data-testid="mini-reader" className="flex-1 min-w-0 min-h-0 p-1 flex" style={{ height }} {...rest}>
-      <div className="flex-1 min-w-0 rounded-lg ring-2 ring-inset ring-mail-accent px-3 py-2 overflow-hidden">
+      <div className="relative flex-1 min-w-0 rounded-lg px-3 py-2 overflow-hidden">
+        {focus && <FocusRing part="reader" />}
         {toolbar}
-        <span data-testid="mini-open-label" className="inline-block mb-1.5 px-2 rounded-full bg-mail-accent-fill text-white text-[10.5px] leading-[18px] font-semibold">
+        <span data-testid="mini-open-label" className="inline-block mb-1.5 px-2 rounded-full bg-mail-surface-hover text-mail-text-muted text-[10.5px] leading-[18px] font-semibold">
           {t('tips.openEmail')}
         </span>
         <h4 data-testid="mini-subject" dir="auto" className="m-0 mb-0.5 text-[13.5px] leading-snug font-semibold text-mail-text line-clamp-2">
@@ -270,7 +309,7 @@ function MiniFolder({ folder, indent = false }) {
  * account folded but the open one, its folders indented under it). `switcher`: one account picked
  * from a menu instead of the list, as the person may have it.
  */
-function FolderSidebar({ data, mode, switcher, selectedAccount }) {
+function FolderSidebar({ data, mode, switcher, selectedAccount, focus = false }) {
   const t = useT();
   const heading = (key) => (
     <div className="flex-none flex items-end px-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-mail-text-muted"
@@ -316,20 +355,26 @@ function FolderSidebar({ data, mode, switcher, selectedAccount }) {
   }
   return (
     <div data-testid="mini-sidebar" data-folders={mode} data-accounts={switcher ? 'switcher' : 'list'} inert=""
-      className="w-[136px] flex-none flex flex-col bg-mail-surface border-r border-mail-border overflow-hidden"
+      className="relative w-[136px] flex-none flex flex-col bg-mail-surface border-r border-mail-border overflow-hidden"
       style={{ padding: SIDE.pad, rowGap: SIDE.gap }}>
       {body}
+      {focus && <FocusRing part="sidebar" at="bottom" />}
     </div>
   );
 }
 
-/** The Tabs folder mode's chip row over the list (FolderTabs' look): Inbox on, the rest, and "all folders". */
+/**
+ * The Tabs folder mode's chip row over the list (FolderTabs' look): Inbox on, as many chips as fit,
+ * and the button that holds the rest, named "More folders" with how many there are.
+ */
 function FolderChips({ folders }) {
   const t = useT();
+  const all = folders || [];
+  const rest = Math.max(0, all.length - CHIPS);
   return (
     <div data-testid="mini-folder-tabs" className="folder-tabs flex-none overflow-hidden" style={{ height: MINI_TABS_PX }}>
       <div className="folder-tabs-scroll">
-        {(folders || []).slice(0, CHIPS).map((folder) => {
+        {all.slice(0, CHIPS).map((folder) => {
           const Icon = FOLDER_ICONS[folder.id] || Folder;
           return (
             <span key={folder.id} className="folder-tab" aria-current={folder.id === 'inbox' ? 'true' : undefined}>
@@ -338,7 +383,12 @@ function FolderChips({ folders }) {
           );
         })}
       </div>
-      <span className="folder-tabs-more" aria-hidden="true"><MoreHorizontal size={16} /></span>
+      {rest > 0 ? (
+        <span data-testid="mini-folder-more"
+          className="flex-none inline-flex items-center gap-1 min-h-[28px] px-[11px] rounded-full border border-mail-border text-[12px] text-mail-text-muted whitespace-nowrap">
+          <MoreHorizontal size={14} aria-hidden="true" className="flex-none" />{t('sidebar.moreFolders', { count: rest })}
+        </span>
+      ) : <span className="folder-tabs-more" aria-hidden="true"><MoreHorizontal size={16} /></span>}
     </div>
   );
 }
@@ -354,7 +404,7 @@ function FolderChips({ folders }) {
  * Inbox, Sent and Archive under it), `sidebarAccounts`: 'list' | 'switcher'.
  */
 export function MiniWindow({ data, layout, look, rowsPx, count, children, reader, readerPx, theme, palette, small = false, live = false,
-  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', ...rest }) {
+  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', focus = null, noSidebar = false, ...rest }) {
   const t = useT();
   const activeAccountId = useMailStore((s) => s.activeAccountId);
   const chips = sidebarFolders === 'tabs';
@@ -362,7 +412,9 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
   const alone = layout === 'list';
   const below = layout === 'below';
   // Tip 2's sidebar is the subject: the window grows to show every account and folder in it.
-  const sidePx = !alone && sidebarFolders ? folderSidebarPx(data, sidebarFolders, sidebarAccounts === 'switcher') : 0;
+  // Outlined, it has room at its foot for the "Changes here" label, clear of the last folder.
+  const sidePx = !alone && sidebarFolders
+    ? folderSidebarPx(data, sidebarFolders, sidebarAccounts === 'switcher') + (focus === 'sidebar' ? FOCUS_LABEL_PX : 0) : 0;
   let readerPx2 = alone ? 0 : readerHeight(layout, small, readerPx);
   if (below) readerPx2 = Math.max(readerPx2, sidePx - listPx);
   const inner = below ? listPx + readerPx2 : alone ? listPx : Math.max(listPx, readerPx2, sidePx);
@@ -373,9 +425,10 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
       className="relative flex rounded-[10px] border border-mail-border overflow-hidden bg-mail-bg text-mail-text text-xs text-left"
       style={{ height: inner + FRAME_PX }} {...rest}>
       {!alone && sidebarFolders && (
-        <FolderSidebar data={data} mode={sidebarFolders} switcher={sidebarAccounts === 'switcher'} selectedAccount={selectedAccount} />
+        <FolderSidebar data={data} mode={sidebarFolders} switcher={sidebarAccounts === 'switcher'} selectedAccount={selectedAccount}
+          focus={focus === 'sidebar'} />
       )}
-      {!alone && !sidebarFolders && (
+      {!alone && !sidebarFolders && !noSidebar && (
         <div data-testid="mini-sidebar" inert=""
           className={`${small ? 'w-[76px]' : 'w-[120px]'} flex-none flex flex-col gap-0.5 p-2 bg-mail-surface border-r border-mail-border overflow-hidden`}>
           {data.accounts.map((account) => {
@@ -401,14 +454,19 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
       )}
       <RowLookContext.Provider value={{ previewLines: look.previewLines, density: look.density }}>
         <div className={`flex-1 min-w-0 flex ${below || alone ? 'flex-col' : ''}`}>
-          <div data-testid="mini-list" className={`flex flex-col min-w-0 overflow-hidden flex-none ${below ? 'border-b' : alone ? '' : 'w-[48%] border-r'} border-mail-border`}
+          <div data-testid="mini-list" className={`relative flex flex-col min-w-0 overflow-hidden flex-none ${below ? 'border-b' : alone ? '' : `${chips ? 'w-[62%]' : 'w-[48%]'} border-r`} border-mail-border`}
             style={{ height: listPx }}>
-            <div data-testid="mini-list-header" className="flex-none flex items-center gap-1.5 px-2.5 border-b border-mail-border bg-mail-surface font-semibold text-[12.5px]"
-              style={{ height: MINI_HEADER_PX }}>
-              {t('sidebar.inbox')}<small className="font-normal text-mail-text-muted">{count}</small>
+            {/* The chips with the header over them: the folders' outline has its label in the header. */}
+            <div className="relative flex-none flex flex-col">
+              <div data-testid="mini-list-header" className="flex-none flex items-center gap-1.5 px-2.5 border-b border-mail-border bg-mail-surface font-semibold text-[12.5px]"
+                style={{ height: MINI_HEADER_PX }}>
+                {t('sidebar.inbox')}<small className="font-normal text-mail-text-muted">{count}</small>
+              </div>
+              {chips && <FolderChips folders={data.folders} />}
+              {chips && focus === 'folders' && <FocusRing part="folders" />}
             </div>
-            {chips && <FolderChips folders={data.folders} />}
             {children}
+            {focus === 'list' && <FocusRing part="list" />}
           </div>
           {!alone && reader?.(below ? readerPx2 : inner)}
         </div>
@@ -425,11 +483,13 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
  * draw the list's newest conversation that way (none: the newest rows as they are); `theme`,
  * `palette`: the colours of this sample only, set on its root as the palettes are
  * (styles/palettes.css); `small`: a smaller window, for a grid; `sidebarFolders`, `sidebarAccounts`:
- * the folders laid out as that mode (MiniWindow). The rows keep a disclosure column only beside an
- * expandable conversation.
+ * the folders laid out as that mode (MiniWindow); `focus`: the part outlined as the one the option
+ * changes ('folders' | 'sidebar' | 'reader' | 'rows', the conversation's | 'list'); `emails`: the
+ * rows to list instead of the newest (tip 11's, the ones with the most text). The rows keep a
+ * disclosure column only beside an expandable conversation.
  */
 export function MiniWorkspace({ data, layout, listStyle, density, previewLines, rows: rowCount, threadMode = null, theme, palette, small = false,
-  sidebarFolders = null, sidebarAccounts = 'list' }) {
+  sidebarFolders = null, sidebarAccounts = 'list', focus = null, emails: listed = null }) {
   const sortedEmails = useMailStore((s) => s.sortedEmails);
   const unifiedInbox = useMailStore((s) => s.unifiedInbox);
   const accountColors = useSettingsStore((s) => s.accountColors);
@@ -467,7 +527,7 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
           </RealRow>,
           ...(expandable ? members.map((email) => message(email, false, { member: true, slot: true })) : []),
         ];
-      rows.push(...after);
+      rows = [<ConversationRows key="conversation" focus={focus === 'rows'}>{rows}</ConversationRows>, ...after];
       open = openOf(thread.lastEmail);
     } else {
       const { names, messages: made } = exampleConversation(others);
@@ -484,20 +544,20 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
           }),
           ...(expandable ? members.map((m, i) => example(m, i, { selected: false, threadSlot: true, member: true })) : []),
         ];
-      rows.push(...after);
+      rows = [<ConversationRows key="conversation" focus={focus === 'rows'}>{rows}</ConversationRows>, ...after];
       const newest = made[made.length - 1];
       open = { subject: newest.subject, sender: newest.sender, date: formatDateTime(newest.date), snippet: null };
     }
   } else {
-    const emails = data.emails.slice(0, shownRows);
+    const emails = (listed || data.emails).slice(0, shownRows);
     rows = emails.map((email, index) => message(email, index === 0 && layout !== 'list'));
     open = emails[0] ? openOf(emails[0]) : null;
   }
 
   return (
-    <MiniWindow data={data} layout={layout} look={look} rowsPx={rows.length * height} theme={theme} palette={palette} small={small}
-      count={sortedEmails?.length || data.emails.length} sidebarFolders={sidebarFolders} sidebarAccounts={sidebarAccounts}
-      reader={open ? (readerPx) => <Reader open={open} height={readerPx} lines={layout === 'below' ? 2 : 4} /> : null}>
+    <MiniWindow data={data} layout={layout} look={look} rowsPx={rowCountOf(rows) * height} theme={theme} palette={palette} small={small}
+      count={sortedEmails?.length || data.emails.length} sidebarFolders={sidebarFolders} sidebarAccounts={sidebarAccounts} focus={focus}
+      reader={open ? (readerPx) => <Reader open={open} height={readerPx} lines={layout === 'below' ? 2 : 4} focus={focus === 'reader'} /> : null}>
       {rows}
     </MiniWindow>
   );

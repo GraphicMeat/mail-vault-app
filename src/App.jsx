@@ -344,7 +344,8 @@ function App() {
   // the reader takes the larger share and the list keeps a scannable strip, so
   // moving to the next message never costs a trip back.
   // A lifecycle note open in the reader counts as an open message too.
-  const lifecycleOpen = useLifecycleStore(s => !!s.openId);
+  // A delivered note, or a tip's read-only preview (lifecycleStore `peek`).
+  const lifecycleOpen = useLifecycleStore(s => !!s.openId || s.peek != null);
   // The tips quiz lives here, not in the tip: finishing it ends the tips, which
   // takes the tip (and anything mounted in it) off the screen.
   const tipsQuizOpen = useLifecycleStore(s => s.quizOpen);

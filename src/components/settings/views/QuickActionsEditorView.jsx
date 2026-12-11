@@ -65,6 +65,8 @@ const LABELS = {
   goToMailbox: "rowMenu.goToMailbox",
   keep: "keep.add",
 };
+/** Each action's name in the editor (catalog keys), for whoever lists the actions the same way. */
+export { LABELS as QUICK_ACTION_ENTRY_LABELS };
 const EMPTY_ARRAY = Object.freeze([]);
 // Literal keys, so a build that renders this names them.
 const SURFACE_LABELS = {
