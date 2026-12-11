@@ -243,11 +243,13 @@ export function useTipContext() {
   const threadMode = useSettingsStore((s) => s.threadMode);
   const currentTheme = useThemeStore((s) => s.theme);
   const palette = useThemeStore((s) => s.palette);
+  // Custom colours change while the palette stays `custom`: the samples rebuild on them too.
+  const customKey = useThemeStore((s) => (s.palette === 'custom' ? s.customPalette : null));
   // Read at render, not at import: jsdom has no platform (as NotificationSettings).
   const isMac = typeof navigator !== 'undefined' && !!navigator.platform?.startsWith('Mac');
   return useMemo(() => ({
     viewStyle, accountsMode, swipes, notifications, premium, markAsReadMode, markAsReadDelay,
-    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, theme: currentTheme, palette, isMac,
+    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, theme: currentTheme, palette, customKey, isMac,
   }), [viewStyle, accountsMode, swipes, notifications, premium, markAsReadMode, markAsReadDelay,
-    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, currentTheme, palette, isMac]);
+    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, currentTheme, palette, customKey, isMac]);
 }

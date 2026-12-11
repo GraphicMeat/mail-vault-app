@@ -221,9 +221,10 @@ const MINI_HEADER_OFFSET = MINI_HEADER_PX + 1;
  */
 const READER_TOOLS = new Set(['open', 'source', 'theme', 'keep']);
 
-export function ButtonColoursSample({ data, ctx, palette }) {
+// `palette`: the buttons' colour style (neutral / semantic / custom), not the app's colour set.
+export function ButtonColoursSample({ data, ctx, palette: buttonStyle }) {
   const t = useT();
-  const quick = useMemo(() => withButtonColours(ctx.quickActions, { ...buttonColours(ctx.quickActions), palette }), [ctx.quickActions, palette]);
+  const quick = useMemo(() => withButtonColours(ctx.quickActions, { ...buttonColours(ctx.quickActions), palette: buttonStyle }), [ctx.quickActions, buttonStyle]);
   const readerConfig = resolveQuickActions(quick, 'reader').config;
   const newest = data.emails[0];
   // A colour for each button the sample shows (the reader's own, less its tools: dark mode, more).
@@ -241,7 +242,7 @@ export function ButtonColoursSample({ data, ctx, palette }) {
             )} />
         )}
       </div>
-      {palette === 'custom' && (
+      {buttonStyle === 'custom' && (
         <ul className="m-0 mt-2 p-0 list-none flex flex-wrap gap-1.5" aria-label={t('quickActions.color')}>
           {entries.map((entry) => {
             const label = t(QUICK_ACTION_LABELS[entry.action]);

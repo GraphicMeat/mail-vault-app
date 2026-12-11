@@ -15,8 +15,9 @@ import { TipPreview, useOwnPreviewData } from './TipPreview';
 // A sample that holds controls of its own (the real list rows of the app window samples, the play
 // and replay buttons, the backup check) sits under the option's button rather than in it, so no
 // button nests in another; a click on it picks the option too, save on a control of the sample.
-const OUTSIDE_THE_BUTTON = new Set(['sidebar', 'quickActions', 'pane', 'thread', 'theme', 'palette', 'customPalette', 'list',
-  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup', 'buttonColours']);
+const OUTSIDE_KINDS = ['sidebar', 'quickActions', 'pane', 'thread', 'theme', 'palette', 'customPalette', 'list',
+  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup', 'buttonColours'];
+const OUTSIDE_THE_BUTTON = new Set(OUTSIDE_KINDS);
 // The samples a person can use (play with the buttons, swipe a row, undo a send, play a sound, edit
 // colours, open the folder panel, fold a conversation): they are not hidden from assistive
 // technology as a picture is (their rows stay inert all the same).
