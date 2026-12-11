@@ -192,20 +192,24 @@ describe('the preview in a row', () => {
     }
   });
 
-  // The two-line layout hangs the preview out under the checkbox. The pull is
-  // the gutter cell (20px) plus the row's gap: change either and it must move.
-  it('hangs out over the two-line layout gutter by exactly the gutter cell and the row gap', async () => {
+  // The preview starts where the sender and the subject start, in every layout and density: it is
+  // drawn in their column, and nothing pulls it out under the checkbox and the custody chip.
+  it('starts the preview at the sender and subject column, never under the gutter', async () => {
     const { dirname, join } = await import('node:path');
     const { fileURLToPath } = await import('node:url');
     const css = readStyleSheet(join(dirname(fileURLToPath(import.meta.url)), '../../styles/index.css'));
-    act(() => useSettingsStore.setState({ listPreviewLines: 2 }));
-    for (const renderRow of [rows.CompactEmailRow, rows.CompactThreadRow]) {
-      const row = render(renderRow(email())).container.querySelector('[data-testid="email-row"]');
-      expect(row.className).toMatch(/\bgap-2\b/);
-      expect(row.className).toContain('row-compact');
-      cleanup();
+    for (const density of ['comfortable', 'compact']) {
+      for (const lines of [1, 2, 3]) {
+        act(() => useSettingsStore.setState({ listPreviewLines: lines, listDensity: density }));
+        for (const [name, renderRow] of Object.entries(rows)) {
+          const row = render(renderRow(email({ previewText: 'Uploaded the last batch to the shared album.' }))).container;
+          const snippet = row.querySelector('[data-testid="row-snippet"]');
+          const column = row.querySelector('[data-testid="row-sender"]').closest('.flex-1.min-w-0');
+          expect(column?.contains(snippet), `${name} ${density} ${lines}`).toBe(true);
+          cleanup();
+        }
+      }
     }
-    expect(css).toMatch(/\.row-compact \.row-snippet\s*\{\s*margin-left:\s*-28px;/);
-    expect(css).toMatch(/\.row-gutter-slot\s*\{[^}]*width:\s*20px/);
+    expect(css).not.toMatch(/\.row-snippet\s*\{[^}]*margin-(left|inline-start):\s*-/);
   });
 });
