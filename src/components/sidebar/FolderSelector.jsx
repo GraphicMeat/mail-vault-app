@@ -21,14 +21,22 @@ const SOURCES = [
  * button's accessible name, its tooltip the source's hint.
  */
 export function MailSourceFilter({ onOpenMail }) {
-  const t = useT();
   const viewMode = useUiStore(s => s.viewMode);
   const setViewMode = useUiStore(s => s.setViewMode);
+  return <MailSourceSwitch value={viewMode} onChange={(id) => { onOpenMail?.(); setViewMode(id); }} />;
+}
+
+/**
+ * The switch itself, bound to nothing: the list's filter above, and tip 1's sample, which picks
+ * only what its own rows show. One component, so the two can never look different.
+ */
+export function MailSourceSwitch({ value, onChange }) {
+  const t = useT();
   return (
     <div className="mail-source-switch" role="group" aria-label={t('sidebar.mailSource')}>
       {SOURCES.map(mode => (
-        <button key={mode.id} type="button" data-source={mode.id} onClick={() => { onOpenMail?.(); setViewMode(mode.id); }}
-          aria-pressed={viewMode === mode.id} aria-label={t(mode.label)} title={t(`workspace.sourceHint.${mode.id}`)}>
+        <button key={mode.id} type="button" data-source={mode.id} onClick={() => onChange(mode.id)}
+          aria-pressed={value === mode.id} aria-label={t(mode.label)} title={t(`workspace.sourceHint.${mode.id}`)}>
           <mode.icon size={13} aria-hidden="true" /><span className="mail-source-label">{t(mode.label)}</span>
         </button>
       ))}

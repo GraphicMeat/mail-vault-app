@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Cloud, CloudOff, HardDrive } from 'lucide-react';
 import { useT, t as translate } from '../../i18n/index.js';
 import { T } from '../../i18n/T.jsx';
@@ -16,6 +16,7 @@ import { EmailRow, CompactEmailRow, PartyNames, listRowHeight } from '../EmailRo
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Button } from '../ui/Button';
+import { MailSourceSwitch } from '../sidebar/FolderSelector';
 
 // The three places a message can be, as describeMessageState names them
 // (its `tone`), each on its own solid tint (DESIGN.md, The Solid Tint Rule).
@@ -32,6 +33,26 @@ const FICTIONAL = {
   local: () => ({ sender: 'Lena Ortiz', subject: translate('tips.t1.sample.local'), date: today(9, 42) }),
   'only-copy': () => ({ sender: 'Sam Patel', subject: translate('tips.t1.sample.onlyCopy'), date: new Date(Date.now() - 864e5).toISOString() }),
 };
+const BY_TONE = Object.fromEntries(STATES.map((state) => [state.tone, state]));
+
+// The sample under the states: ten rows a filter, three of them only copies in All mail and Vault.
+const SAMPLE_ROWS = 10;
+const SAMPLE_GOLD = 3;
+// The walk reads at most this many list rows, and keeps the first DONORS for Examples.
+const WALK_CAP = 2000;
+const DONORS = 30;
+const SAMPLE_NOTES = { all: 'tips.t1.demo.note.all', server: 'tips.t1.demo.note.server', local: 'tips.t1.demo.note.local' };
+// Ten made-up rows for a sample the mailbox cannot fill, each different, never anyone's message.
+const SAMPLE_FICTION = [
+  ['Northwind Bank', 'tips.t1.sample.server'], ['Lena Ortiz', 'tips.t1.sample.local'], ['Sam Patel', 'tips.t1.sample.onlyCopy'],
+  ['Ravi Mehta', 'tips.t1.demo.sample.1'], ['Studio Nine', 'tips.t1.demo.sample.2'], ['Mara Lind', 'tips.t1.demo.sample.3'],
+  ['Olu Ade', 'tips.t1.demo.sample.4'], ['Pia Novak', 'tips.t1.demo.sample.5'], ['Theo Grant', 'tips.t1.demo.sample.6'],
+  ['Ana Cruz', 'tips.t1.demo.sample.7'],
+];
+const fiction = (i) => {
+  const [sender, key] = SAMPLE_FICTION[i % SAMPLE_FICTION.length];
+  return { sender, subject: translate(key), date: new Date(Date.now() - (i + 1) * 3 * 36e5).toISOString() };
+};
 
 const NO_ACTIONS = {};
 const noop = () => {};
@@ -45,36 +66,88 @@ function StateChip({ state }) {
   );
 }
 
+/** Two lists of walk entries, each in list order, as one list in list order. */
+function merge(a, b) {
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && a[i].at < b[j].at) ? a[i++] : b[j++]);
+  return out;
+}
+
+/**
+ * One filter of the sample: its real rows in list order, then Examples to make
+ * ten. `gold` only copies are owed (All mail and Vault show three); any the
+ * mailbox cannot prove are Examples, the rest of the shortfall Examples in
+ * `fill`'s tones. An Example borrows the sender, subject and date of a list row
+ * this filter does not show (a donor), and is made up when none is left.
+ */
+function sampleFilter(real, { gold = 0, fill, donors }) {
+  const shown = new Set(real.map((entry) => entry.at));
+  const free = donors.filter((entry) => !shown.has(entry.at));
+  const owedGold = Math.max(0, gold - real.filter((entry) => entry.tone === 'only-copy').length);
+  const examples = [];
+  for (let i = 0; real.length + examples.length < SAMPLE_ROWS; i++) {
+    const tone = i < owedGold ? 'only-copy' : fill[(i - owedGold) % fill.length];
+    examples.push(free[i] ? { tone, from: free[i].email } : { tone, fiction: i });
+  }
+  return { real, examples };
+}
+
 /**
  * The list's own mail, sorted by where each message lives: the rows the list
  * shows (`sortedEmails`, so never a message it holds out), read the way its
  * row reads custody (describeMessageState over withArchivedState; DESIGN.md,
  * The One Claim Rule), so gold only ever means a proven only copy (The Proof
- * Rule). The list is newest first: the first row of each tone is its newest,
- * the walk stops once all three are found, and the newest of all is row one.
+ * Rule). One walk, newest first, feeds both the state blocks (the first row of
+ * each tone) and the sample's three filters; it stops once every bucket is
+ * full, and never reads past WALK_CAP rows, so a long list costs nothing more.
  */
-function useMailByState() {
+function useTipMail() {
   const sortedEmails = useMailStore((s) => s.sortedEmails);
   const archivedEmailIds = useMailStore((s) => s.archivedEmailIds);
   const serverKnown = useMailStore((s) => !!s.serverUids?.complete);
   return useMemo(() => {
     const state = useMailStore.getState();
     const rows = sortedEmails || [];
-    const byTone = {};
-    let found = 0;
-    for (const email of rows) {
+    const server = [];
+    const local = [];
+    const gold = [];
+    const plain = [];
+    const donors = [];
+    const plainRows = SAMPLE_ROWS - SAMPLE_GOLD;
+    const limit = Math.min(rows.length, WALK_CAP);
+    for (let at = 0; at < limit; at++) {
+      const email = rows[at];
       if (!email) continue;
       const tone = describeMessageState(withArchivedState(email, state, archivedEmailIds), { serverKnown }).tone;
-      if (byTone[tone]) continue;
-      byTone[tone] = email;
-      if (++found === STATES.length) break;
+      const entry = { email, at, tone };
+      if (donors.length < DONORS) donors.push(entry);
+      if (tone === 'only-copy') {
+        if (gold.length < SAMPLE_ROWS) gold.push(entry);
+      } else {
+        if (plain.length < plainRows) plain.push(entry);
+        if (tone === 'server' && server.length < SAMPLE_ROWS) server.push(entry);
+        if (tone === 'local' && local.length < plainRows) local.push(entry);
+      }
+      if (server.length >= SAMPLE_ROWS && local.length >= plainRows && plain.length >= plainRows && gold.length >= SAMPLE_GOLD) break;
     }
-    return { byTone, newest: rows.find(Boolean) ?? null };
+    // The ten newest: `plain` and `local` hold at most seven, so at least three only copies get in.
+    const withGold = (others) => merge(others, gold).slice(0, SAMPLE_ROWS);
+    return {
+      byTone: { server: server[0]?.email, local: local[0]?.email, 'only-copy': gold[0]?.email },
+      newest: donors[0]?.email ?? null,
+      sample: {
+        all: sampleFilter(withGold(plain), { gold: SAMPLE_GOLD, fill: ['server', 'local'], donors }),
+        server: sampleFilter(server, { fill: ['server'], donors }),
+        local: sampleFilter(withGold(local), { gold: SAMPLE_GOLD, fill: ['local'], donors }),
+      },
+    };
   }, [sortedEmails, archivedEmailIds, serverKnown]);
 }
 
 /** A real message, drawn by the list's row: read-only, a click opens it. */
-function RealRow({ email }) {
+function RealRow({ email, testId = 'tip-state-row' }) {
   const compact = useSettingsStore((s) => s.emailListStyle) === 'compact';
   const previewLines = useSettingsStore((s) => normalizeListPreviewLines(s.listPreviewLines));
   const density = useSettingsStore((s) => s.listDensity);
@@ -85,7 +158,7 @@ function RealRow({ email }) {
   const height = listRowHeight(compact, previewLines, density);
   // The list's row is a virtual row (`.virtual-row`: absolute, top 0): this box is its anchor and keeps its height.
   return (
-    <div data-testid="tip-state-row" data-example="false" className="bg-mail-surface" style={{ position: 'relative', height }}>
+    <div data-testid={testId} data-example="false" className="bg-mail-surface" style={{ position: 'relative', height }}>
       <Row rowId={email.uid} email={email} isSelected={false} isChecked={false} onSelect={open} onToggleSelection={noop}
         style={{ height }} actions={NO_ACTIONS} preview
         unifiedInbox={unifiedInbox} accountColors={accountColors} isSaving={false} onStartSaving={noop} onStopSaving={noop}
@@ -96,18 +169,20 @@ function RealRow({ email }) {
 
 /**
  * A state the mailbox has no message in, shown on an example: only the
- * sender, subject and date of `from` (the newest inbox message), never its
- * identity, so no row, selection or custody claim can reach that message.
- * Static and inert: no click, no tooltip, read out as an example.
+ * sender, subject and date of `from` (a list row: the newest for a state
+ * block, a donor for the sample), never its identity, so no row, selection or
+ * custody claim can reach that message; `made` (or the state's FICTIONAL row)
+ * when there is none. Static and inert: no click, no tooltip, read out as an
+ * example.
  */
-function ExampleRow({ state, from }) {
+function ExampleRow({ state, from, made, testId = 'tip-state-row' }) {
   const t = useT();
   const pa = usePrivateAttr();
   const sample = from
     ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: displayText(from.subject, '(No subject)'), date: from.date }
-    : FICTIONAL[state.tone]();
+    : made ?? FICTIONAL[state.tone]();
   return (
-    <div data-testid="tip-state-row" data-example="true" role="img" inert=""
+    <div data-testid={testId} data-example="true" data-tone={state.tone} role="img" inert=""
       aria-label={t('tips.t1.exampleLabel', {
         // Masked in privacy mode as the list masks them; the made-up rows name no one.
         sender: from ? pa(sample.sender, 'name') : sample.sender,
@@ -132,13 +207,41 @@ function ExampleRow({ state, from }) {
 }
 
 /**
+ * The All mail / Server / Vault switch on a sample Inbox: the list's own switch
+ * and rows, but the pick is this sample's state only, never the list's mail
+ * source (viewMode) or its rows. Each filter is ten rows (useTipMail).
+ */
+function SourceSample({ sample }) {
+  const t = useT();
+  const [source, setSource] = useState('all');
+  const { real, examples } = sample[source];
+  return (
+    <div data-testid="tip-demo" data-source={source} className="mb-4 rounded-xl border border-mail-border overflow-hidden bg-mail-bg">
+      <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-mail-border bg-mail-surface">
+        <b className="text-[15px] text-mail-text">{t('sidebar.inbox')}</b>
+        <span data-testid="tip-demo-count" className="text-xs text-mail-text-muted">{t('tips.t1.demo.count', { n: real.length + examples.length })}</span>
+        <span className="ml-auto"><MailSourceSwitch value={source} onChange={setSource} /></span>
+      </div>
+      {real.map((entry) => <RealRow key={`r${entry.at}`} email={entry.email} testId="tip-demo-row" />)}
+      {examples.map((example, i) => (
+        <ExampleRow key={`e${i}`} testId="tip-demo-row" state={BY_TONE[example.tone]} from={example.from}
+          made={example.from ? null : fiction(example.fiction)} />
+      ))}
+      <div data-testid="tip-demo-note" className="px-3.5 py-2 text-xs text-mail-text-muted border-t border-mail-border bg-mail-surface">
+        {t(SAMPLE_NOTES[source])}
+      </div>
+    </div>
+  );
+}
+
+/**
  * Tip 1: where mail lives, told with the user's own mail. Each state has one
  * real row from the mailbox, or an Example where it has none (a new user
  * rarely has an only copy).
  */
 export function ArchiveVaultTip({ onDone }) {
   const t = useT();
-  const { byTone, newest } = useMailByState();
+  const { byTone, newest, sample } = useTipMail();
 
   const showVault = () => {
     const mail = useMailStore.getState();
@@ -164,8 +267,12 @@ export function ArchiveVaultTip({ onDone }) {
         </section>
       ))}
       <p className="mt-3.5 mb-3">
-        <T k="tips.t1.archive" parts={[(s) => <b>{s}</b>, (s) => <b>{s}</b>]} />
+        <T k="tips.t1.archive" parts={[(s) => <b>{s}</b>]} />
       </p>
+      <p data-testid="tip-demo-intro" className="mb-3">
+        <T k="tips.t1.demo.intro" parts={[(s) => <b>{s}</b>]} />
+      </p>
+      <SourceSample sample={sample} />
       <div className="flex gap-2">
         <Button variant="primary" size="md" data-testid="tip-show-vault" onClick={showVault}>{t('tips.t1.showVault')}</Button>
         <Button variant="secondary" size="md" data-testid="tip-got-it" onClick={onDone}>{t('tips.t1.gotIt')}</Button>

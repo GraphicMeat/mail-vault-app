@@ -51,6 +51,12 @@ const SERVER = mail(1);
 const VAULT_UNPROVEN = mail(2, { isArchived: true, source: 'local' });
 // As the list derives it: proven gone (this app deleted the server copy).
 const ONLY_COPY = mail(3, { isArchived: true, source: 'local-only', serverDeleted: true });
+const vaulted = (uid, extra) => mail(uid, { isArchived: true, source: 'local', ...extra });
+const gold = (uid, extra) => mail(uid, { isArchived: true, source: 'local-only', serverDeleted: true, ...extra });
+// 30 rows, newest first: server on even places, vault on odd, only copies at 3, 12 and 25.
+const GOLD_AT = [3, 12, 25];
+const mixed = ({ golds = true } = {}) => Array.from({ length: 30 }, (_, i) =>
+  golds && GOLD_AT.includes(i) ? gold(200 + i) : i % 2 ? vaulted(200 + i) : mail(200 + i));
 
 function openTip(n, props = {}) {
   useLifecycleStore.setState({ rows: [tipRow(n)], openId: `tip:${n}` });
@@ -138,8 +144,9 @@ describe('tip 1: your mail, in two places', () => {
   });
 
   it('takes the first row of each state in list order and stops reading once it has all three', () => {
-    const rest = Array.from({ length: 50_000 }, (_, i) => mail(100 + i));
-    useMailStore.setState({ sortedEmails: [ONLY_COPY, VAULT_UNPROVEN, SERVER, ...rest] });
+    // The sample below the states fills from the same walk: its buckets fill near the top here.
+    const rest = Array.from({ length: 50_000 }, (_, i) => mail(1000 + i));
+    useMailStore.setState({ sortedEmails: [ONLY_COPY, VAULT_UNPROVEN, SERVER, ...mixed(), ...rest] });
     custody.calls = 0;
     openTip(1);
     // Three readings to find the states, plus the three list rows' own.
@@ -208,6 +215,182 @@ describe('tip 1: your mail, in two places', () => {
     fireEvent.click(screen.getByTestId('tip-stop'));
     expect(useSettingsStore.getState().tipMessages).toBe(false);
     expect(useLifecycleStore.getState()).toMatchObject({ rows: [], openId: null });
+  });
+});
+
+// The sample under tip 1: an Inbox with its own All mail / Server / Vault switch that
+// changes only the sample. Ten rows per filter, the list's own rows where the mailbox
+// has them, tagged Examples where it does not.
+describe('tip 1: the All mail / Server / Vault sample', () => {
+  const demo = () => screen.getByTestId('tip-demo');
+  const demoRows = () => within(demo()).getAllByTestId('tip-demo-row');
+  const pick = (label) => fireEvent.click(within(demo()).getByRole('button', { name: t(label) }));
+  const uids = (rows) => rows.map((row) => Number(within(row).getByTestId('email-row').dataset.uid));
+  // A real row's tone is the row's own claim (its custody chip); an Example's is its tag's chip.
+  const toneOf = (row) => (row.dataset.example === 'false'
+    ? row.querySelector('.custody-chip').dataset.tone
+    : row.dataset.tone);
+  const at = (...places) => places.map((i) => 200 + i);
+
+  it('says what the switch does above a sample Inbox', () => {
+    openTip(1);
+    const tip = screen.getByTestId('tip-archive-vault');
+    expect(screen.getByTestId('tip-demo-intro').textContent).toBe(t('tips.t1.demo.intro').replace(/<\/?\d>/g, ''));
+    expect(tip.textContent).not.toContain('Above the list');
+    expect(within(demo()).getByText(t('sidebar.inbox'))).toBeTruthy();
+  });
+
+  it('draws the switch like the list\'s own, All mail picked', () => {
+    openTip(1);
+    const sw = demo().querySelector('.mail-source-switch');
+    expect(sw.getAttribute('role')).toBe('group');
+    expect([...sw.querySelectorAll('button')].map((b) => [b.dataset.source, b.getAttribute('aria-pressed')]))
+      .toEqual([['all', 'true'], ['server', 'false'], ['local', 'false']]);
+    pick('sidebar.viewServer');
+    expect(sw.querySelector('[data-source="server"]').getAttribute('aria-pressed')).toBe('true');
+    expect(sw.querySelector('[data-source="all"]').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('All mail shows the ten newest, three of them only copies, in list order', () => {
+    useMailStore.setState({ sortedEmails: mixed() });
+    openTip(1);
+    const rows = demoRows();
+    expect(rows).toHaveLength(10);
+    expect(rows.every((row) => row.dataset.example === 'false')).toBe(true);
+    expect(uids(rows)).toEqual(at(0, 1, 2, 3, 4, 5, 6, 7, 12, 25));
+    expect(rows.filter((row) => toneOf(row) === 'only-copy')).toHaveLength(3);
+    expect(screen.getByTestId('tip-demo-count').textContent).toBe(t('tips.t1.demo.count', { n: 10 }));
+    expect(screen.getByTestId('tip-demo-note').textContent).toBe(t('tips.t1.demo.note.all'));
+  });
+
+  it('All mail and Vault keep every only copy among the ten newest, not just three', () => {
+    useMailStore.setState({ sortedEmails: [gold(1), gold(2), gold(3), gold(4), gold(5), ...mixed({ golds: false })] });
+    openTip(1);
+    let rows = demoRows();
+    expect(uids(rows)).toEqual([1, 2, 3, 4, 5, ...at(0, 1, 2, 3, 4)]);
+    expect(rows.filter((row) => toneOf(row) === 'only-copy')).toHaveLength(5);
+    pick('sidebar.viewVault');
+    rows = demoRows();
+    expect(uids(rows)).toEqual([1, 2, 3, 4, 5, ...at(1, 3, 5, 7, 9)]);
+    expect(rows.filter((row) => toneOf(row) === 'only-copy')).toHaveLength(5);
+  });
+
+  it('Server shows only what is on the server', () => {
+    useMailStore.setState({ sortedEmails: mixed() });
+    openTip(1);
+    pick('sidebar.viewServer');
+    const rows = demoRows();
+    expect(rows).toHaveLength(10);
+    expect(rows.map(toneOf)).toEqual(Array(10).fill('server'));
+    expect(uids(rows)).toEqual(at(0, 2, 4, 6, 8, 10, 14, 16, 18, 20));
+    expect(screen.getByTestId('tip-demo-note').textContent).toBe(t('tips.t1.demo.note.server'));
+  });
+
+  it('Vault shows only what the vault holds, its three only copies among them', () => {
+    useMailStore.setState({ sortedEmails: mixed() });
+    openTip(1);
+    pick('sidebar.viewVault');
+    const rows = demoRows();
+    expect(rows).toHaveLength(10);
+    expect(rows.every((row) => ['local', 'only-copy'].includes(toneOf(row)))).toBe(true);
+    expect(rows.filter((row) => toneOf(row) === 'only-copy')).toHaveLength(3);
+    expect(uids(rows)).toEqual(at(1, 3, 5, 7, 9, 11, 12, 13, 15, 25));
+    expect(screen.getByTestId('tip-demo-note').textContent).toBe(t('tips.t1.demo.note.local'));
+  });
+
+  it('switching changes only the sample, never the list\'s mail source', () => {
+    const emails = mixed();
+    useMailStore.setState({ sortedEmails: emails });
+    openTip(1);
+    pick('sidebar.viewServer');
+    pick('sidebar.viewVault');
+    pick('sidebar.allMail');
+    expect(useMailStore.getState().setViewMode).not.toHaveBeenCalled();
+    expect(useMailStore.getState().viewMode).toBe('all');
+    expect(useMailStore.getState().sortedEmails).toBe(emails);
+  });
+
+  it('tops a short filter up with Examples: two server messages, eight Examples', () => {
+    useMailStore.setState({ sortedEmails: [mail(1), mail(2)] });
+    openTip(1);
+    pick('sidebar.viewServer');
+    const rows = demoRows();
+    expect(rows).toHaveLength(10);
+    expect(rows.map((row) => row.dataset.example)).toEqual(['false', 'false', ...Array(8).fill('true')]);
+    expect(uids(rows.slice(0, 2))).toEqual([1, 2]);
+    expect(rows.map(toneOf)).toEqual(Array(10).fill('server'));
+  });
+
+  it('with no proven only copy, All mail and Vault each show three Example only copies that claim nothing', () => {
+    useMailStore.setState({ sortedEmails: mixed({ golds: false }) });
+    openTip(1);
+    for (const label of ['sidebar.allMail', 'sidebar.viewVault']) {
+      pick(label);
+      const rows = demoRows();
+      expect(rows).toHaveLength(10);
+      const golds = rows.filter((row) => toneOf(row) === 'only-copy');
+      expect(golds).toHaveLength(3);
+      for (const row of golds) {
+        expect(row.dataset.example).toBe('true');
+        expect(row.hasAttribute('inert')).toBe(true);
+        expect(row.textContent).toContain(t('tips.t1.example'));
+        expect(row.querySelector('[data-uid]')).toBeNull();
+        expect(row.querySelector('[data-testid="msg-state-icon"]')).toBeNull();
+      }
+      expect(rows.filter((row) => row.dataset.example === 'false')).toHaveLength(7);
+    }
+  });
+
+  it('with no mail at all, every filter is ten different made-up Examples', () => {
+    openTip(1);
+    for (const label of ['sidebar.allMail', 'sidebar.viewServer', 'sidebar.viewVault']) {
+      pick(label);
+      const rows = demoRows();
+      expect(rows).toHaveLength(10);
+      expect(rows.every((row) => row.dataset.example === 'true')).toBe(true);
+      expect(new Set(rows.map((row) => row.getAttribute('aria-label'))).size).toBe(10);
+    }
+  });
+
+  it('masks an Example\'s spoken name and subject in privacy mode', () => {
+    const hydrated = vi.spyOn(usePrivacyStore.persist, 'hasHydrated').mockReturnValue(true);
+    usePrivacyStore.setState({ enabled: true, peek: false, captureMask: false });
+    setPrivacyDictionary(buildNameDictionary({ names: ['Joanna Kim', 'Nell Okafor'] }), { ready: true });
+    try {
+      useMailStore.setState({ sortedEmails: [mail(1, { subject: 'Lunch with Nell Okafor', from: { name: 'Joanna Kim', address: 'jk@example.com' } })] });
+      openTip(1);
+      pick('sidebar.viewVault');
+      const labels = demoRows().map((row) => row.getAttribute('aria-label'));
+      expect(labels.every(Boolean)).toBe(true);
+      for (const label of labels) expect(label).not.toMatch(/Joanna|Kim|Nell|Okafor/);
+    } finally {
+      usePrivacyStore.setState({ enabled: false });
+      setPrivacyDictionary(null, { ready: false });
+      hydrated.mockRestore();
+    }
+  });
+
+  it('draws real rows with the list\'s row, anchored in their box, and a click opens the message', () => {
+    useMailStore.setState({ sortedEmails: mixed() });
+    openTip(1);
+    const wrapper = demoRows()[0];
+    const row = within(wrapper).getByTestId('email-row');
+    expect(wrapper.style.position).toBe('relative');
+    expect(wrapper.style.height).toBe(row.style.height);
+    fireEvent.click(row);
+    expect(useMailStore.getState().selectEmail.mock.calls[0][4]).toMatchObject({ uid: 200 });
+  });
+
+  it('reads the list once, at most 2000 rows, however long it is', () => {
+    useMailStore.setState({ sortedEmails: Array.from({ length: 50_000 }, (_, i) => mail(1000 + i)) });
+    custody.calls = 0;
+    openTip(1);
+    // The walk's 2000 readings at most, plus the rows on screen reading their own.
+    expect(custody.calls).toBeLessThan(2100);
+    custody.calls = 0;
+    pick('sidebar.viewServer');
+    pick('sidebar.viewVault');
+    expect(custody.calls).toBeLessThan(100);
   });
 });
 
