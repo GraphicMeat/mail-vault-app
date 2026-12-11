@@ -61,6 +61,7 @@ import Viewer from './Viewer.jsx';
 import ThreadView from './ThreadView.jsx';
 import ChatView from './ChatView.jsx';
 import Explorer from './Explorer.jsx';
+import NotesBoard from './NotesBoard.jsx';
 import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
@@ -785,6 +786,12 @@ function App() {
     setFollowUpsOpen(true);
   }, []);
   const closeFollowUps = useCallback(() => setFollowUpsOpen(false), []);
+  // Notes to Self (NotesBoard.jsx), from the drawer; a card opens its message over it.
+  const [notesOpen, setNotesOpen] = useState(false);
+  const onNotes = useCallback(() => { setPanel(null); setNotesOpen(true); }, []);
+  const closeNotes = useCallback(() => setNotesOpen(false), []);
+  useBackLayer(notesOpen, closeNotes);
+  const onOpenNote = useCallback((row) => { if (row) setOpen({ row, ...useMobileStore.getState().placeOf(row) }); }, []);
   // A saved view from the drawer: its mail in a layer of its own (ViewResults.jsx).
   const [openView, setOpenView] = useState(null);
   const onView = useCallback((view) => {
@@ -1212,6 +1219,7 @@ function App() {
           hidingViews={Boolean(hiddenIds)}
           onNewView={onNewView}
           onFocus={onFocus}
+          onNotes={onNotes}
         />
       )}
       {panel === 'switcher' && (
@@ -1248,6 +1256,7 @@ function App() {
           wheel={listWheel}
         />
       )}
+      {notesOpen && <NotesBoard onOpen={onOpenNote} onClose={closeNotes} />}
       {open && (
         <Viewer
           key={`${open.accountId}/${open.folder}/${open.row.uid}`}

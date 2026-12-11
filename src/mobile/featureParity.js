@@ -272,9 +272,10 @@ export const FEATURES = Object.freeze({
     why: 'Header switch shows the folder as a tree (date, sender, conversation) from the engine.',
   },
   notes: {
-    status: 'todo', approved: false, label: 'notes.markDone', title: 'Notes board',
+    status: 'on', approved: false, title: 'Notes board',
     desktop: C('notes/'),
-    why: 'A board of cards across accounts, a desktop workspace.',
+    phone: ['src/mobile/NotesBoard.jsx'],
+    why: 'Drawer opens the board: one column at a time, open, star, link, Done (engine notes.rs).',
   },
   focus: {
     status: 'on', approved: false, title: 'Focus timer and lock',

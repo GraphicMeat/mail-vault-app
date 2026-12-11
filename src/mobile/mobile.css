@@ -2125,3 +2125,19 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-explorer__detail { font-size: 0.8125rem; color: var(--mail-text-muted); }
 .mv-explorer__meta { display: flex; flex-direction: column; align-items: flex-end; font-size: 0.75rem; color: var(--mail-text-muted); }
 .mv-explorer__unread { color: var(--mail-accent); }
+
+/* Notes to Self (NotesBoard.jsx): one column at a time under its chips. */
+.mv-notes__tools { padding: 8px 16px 0; }
+.mv-notes__filter { width: 100%; min-height: 40px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); padding: 0 12px; }
+.mv-notes__columns { display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; }
+.mv-notes__columns .mv-vb__chip { flex: none; gap: 6px; }
+.mv-notes__cards { display: flex; flex-direction: column; gap: 8px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 16px); overflow-y: auto; }
+.mv-notes__card { border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-surface); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.mv-notes__open { display: flex; flex-direction: column; gap: 4px; text-align: start; color: var(--mail-text); }
+.mv-notes__subject { font-weight: 600; }
+.mv-notes__snippet { font-size: 0.875rem; color: var(--mail-text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mv-notes__date { font-size: 0.75rem; color: var(--mail-text-muted); }
+.mv-notes__link { display: flex; align-items: center; gap: 4px; }
+.mv-notes__url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--mail-accent); }
+.mv-notes__go { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: var(--mail-text-muted); }
+.mv-notes__actions { display: flex; justify-content: flex-end; gap: 4px; }

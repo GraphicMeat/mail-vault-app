@@ -50,7 +50,7 @@ struct Row {
 }
 
 /// The account's own addresses, folded: its login, `sendAs` and aliases.
-fn own_addresses(c: &Connection, account: &str) -> rusqlite::Result<HashSet<String>> {
+pub(crate) fn own_addresses(c: &Connection, account: &str) -> rusqlite::Result<HashSet<String>> {
     use rusqlite::OptionalExtension;
     let mut out = HashSet::new();
     if let Some(login) = c.query_row("SELECT email FROM accounts WHERE id = ?1", [account], |r| r.get::<_, String>(0)).optional()? {
