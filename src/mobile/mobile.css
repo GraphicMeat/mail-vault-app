@@ -2009,3 +2009,11 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-scrubber__track { position: absolute; top: 0; bottom: 0; inset-inline-end: 4px; width: 3px; border-radius: 999px; background: var(--mail-border); opacity: 0.6; transition: opacity 150ms; }
 .mv-scrubber--active .mv-scrubber__track, .mv-scrubber:focus-visible .mv-scrubber__track { opacity: 1; background: var(--mail-accent); }
 .mv-scrubber__pill { position: absolute; inset-inline-end: 28px; transform: translateY(-50%); white-space: nowrap; padding: 6px 12px; border-radius: 999px; background: var(--mail-surface); border: 1px solid var(--mail-border); box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); font-size: 0.8125rem; font-weight: 600; }
+
+/* Keyboard shortcuts (ShortcutsSheet.jsx). */
+.mv-shortcuts { max-height: 65vh; overflow-y: auto; padding: 0 8px 12px; }
+.mv-shortcuts__group { margin-bottom: 12px; }
+.mv-shortcuts__title { margin: 4px 0; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mail-text-muted); }
+.mv-shortcuts__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 0.875rem; }
+.mv-shortcuts__keys { display: flex; gap: 4px; }
+.mv-shortcuts kbd { min-width: 24px; padding: 2px 6px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); font: 600 0.75rem/1.4 var(--font-mono, ui-monospace, monospace); text-align: center; }

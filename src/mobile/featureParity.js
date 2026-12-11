@@ -296,9 +296,10 @@ export const FEATURES = Object.freeze({
     why: 'Browses the vault at a past date; the vault lives on desktop.',
   },
   shortcuts: {
-    status: 'todo', approved: false, label: 'shortcuts.keyboardShortcuts', title: 'Keyboard shortcuts',
+    status: 'on', approved: false, title: 'Keyboard shortcuts',
     desktop: C('ShortcutsModal.jsx'),
-    why: 'Touch first. Could come back for iPad with a keyboard.',
+    phone: ['src/mobile/ShortcutsSheet.jsx', 'src/mobile/shortcuts.js'],
+    why: 'Desktop bindings for an iPad or phone keyboard; ? lists them. Archive and undo have no phone counterpart yet.',
   },
   dateScrubber: {
     status: 'on', approved: false, title: 'Date scrubber on the list',

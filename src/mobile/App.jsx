@@ -67,6 +67,9 @@ import GraphImapBanner from './GraphImapBanner.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
 import HideViewMailSheet, { hiddenViewIds } from './HideViewMailSheet.jsx';
+import ShortcutsSheet from './ShortcutsSheet.jsx';
+import { useShortcuts, READER_SHORTCUTS } from './shortcuts.js';
+import { popTopLayer } from './backStack.js';
 import StatusLine from './issues/StatusLine.jsx';
 import FolderDrawer from './FolderDrawer.jsx';
 import { folderLabel, draftsFolder } from './folders.js';
@@ -887,6 +890,32 @@ function App() {
   }, []);
   // All Inboxes marks each row with its account (desktop's account dot).
   const allInboxes = activeFolder === ALL_INBOXES;
+  // Desktop's keyboard shortcuts (an iPad keyboard, shortcuts.js): the app's own here, the
+  // reader's handed to the open Viewer.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutRef = useRef(null);
+  shortcutRef.current = (action) => {
+    const s = useMobileStore.getState();
+    const special = (use) => (s.folders || []).find((f) => String(f.specialUse || '').toLowerCase() === use)?.path;
+    if (READER_SHORTCUTS.includes(action)) {
+      if (open) window.dispatchEvent(new CustomEvent('mv-shortcut', { detail: { action } }));
+      return;
+    }
+    switch (action) {
+      case 'compose': onNewMessage(); break;
+      case 'focusSearch': setSearchOpen(true); break;
+      case 'showShortcuts': setShortcutsOpen((v) => !v); break;
+      case 'openSettings': onSettings(); break;
+      case 'escape': popTopLayer(); break;
+      case 'nextEmail': stepOpen('next'); break;
+      case 'prevEmail': stepOpen('prev'); break;
+      case 'goToInbox': if (!allInboxes) onSelectFolder('INBOX'); break;
+      case 'goToSent': { const p = special('\\sent'); if (p && !allInboxes) onSelectFolder(p); break; }
+      case 'goToDrafts': { const p = special('\\drafts'); if (p && !allInboxes) onSelectFolder(p); break; }
+      default: break;
+    }
+  };
+  useShortcuts(useCallback((action) => shortcutRef.current?.(action), []));
   // Mail view chat (`viewStyle`): the folder by person (ChatView.jsx). All Inboxes stays a list.
   const chatView = useMobileStore((s) => s.prefs.viewStyle) === 'chat' && !allInboxes;
   const listThreads = useMobileStore((s) => s.prefs.threadMode) !== 'flat';
@@ -1080,6 +1109,7 @@ function App() {
       <GraphImapBanner accounts={shownAccounts} onSwitch={onSwitchToImap} />
       {tourChecked && !arrival && <TourPrompts onTour={onReplayTour} />}
       {arrivalLayer}
+      {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {hideOpen && <HideViewMailSheet views={savedViews} prefs={hidePrefs} onSave={onSaveHide} onClose={() => setHideOpen(false)} />}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {folderDrafts.length > 0 && (

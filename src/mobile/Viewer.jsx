@@ -443,6 +443,15 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
     else if (action === 'spam' && junk) onMove(junk.path);
     else if (action === 'snooze') setSnoozing(true);
   };
+  // Desktop's keyboard shortcuts for the reader (App.jsx hands them here, shortcuts.js).
+  const runRef = useRef(run);
+  runRef.current = run;
+  useEffect(() => {
+    const map = { reply: 'reply', replyAll: 'replyAll', forward: 'forward', toggleStar: 'flag', delete: 'delete', moveToFolder: 'move', snooze: 'snooze' };
+    const onShortcut = (e) => { const a = map[e.detail?.action]; if (a) runRef.current(a); };
+    window.addEventListener('mv-shortcut', onShortcut);
+    return () => window.removeEventListener('mv-shortcut', onShortcut);
+  }, []);
   const theme = useAppTheme();
   const [state, setState] = useState({ phase: 'loading' }); // loading | ready | gone | failed
   const [allowRemote, setAllowRemote] = useState(false);

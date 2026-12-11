@@ -1,3 +1,4 @@
+import { DEFAULT_SHORTCUTS } from '../utils/defaultShortcuts.js';
 import { APP_ICON_NAMES, normalizeAppIcon } from '../utils/appIconOptions';
 import { create } from 'zustand';
 import { legacySidebarLayout, normalizeSidebarParts } from '../utils/sidebarLayouts';
@@ -42,30 +43,7 @@ import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../servic
 export { AVATAR_COLORS, hashColor, getAccountInitial, getAccountColor } from '../utils/accountAvatar';
 
 // Default keyboard shortcuts — extracted so resetKeyboardShortcuts can reference it
-export const DEFAULT_SHORTCUTS = {
-  nextEmail: 'j',
-  prevEmail: 'k',
-  goToInbox: 'g i',
-  goToSent: 'g s',
-  goToDrafts: 'g d',
-  reply: 'r',
-  replyAll: 'a',
-  forward: 'f',
-  archive: 'e',
-  toggleStar: 's',
-  delete: '#',
-  moveToFolder: 'm',
-  snooze: 'b',
-  compose: 'c',
-  toggleSelect: 'x',
-  escape: 'Escape',
-  focusSearch: '/',
-  showShortcuts: '?',
-  openSettings: 'Meta+,',
-  undo: 'Meta+z',
-  // Shift is implicit for a letter key: the hook's encoder only names it for named keys, so this is the capital.
-  togglePrivacyMode: 'Meta+P',
-};
+export { DEFAULT_SHORTCUTS } from '../utils/defaultShortcuts.js';
 
 // Persisted preferences override defaults; sidebar layouts reject invalid values.
 // Merge the shortcut map: a persisted object otherwise replaces the default
