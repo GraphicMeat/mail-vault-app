@@ -291,11 +291,13 @@ pub(crate) const PREMIUM_CLOCK_HIGH: &str = "premium.clockHigh";
 pub(crate) const PREMIUM_WEB_REGISTER: &str = "premium.webRegister";
 /// The lifecycle notes delivered on this phone (core `lifecycle_mail::Store` as JSON; lifecycle.rs).
 pub(crate) const PREMIUM_LIFECYCLE: &str = "premium.lifecycle";
+/// The Focus session and the last one chosen (focus.rs).
+pub(crate) const FOCUS_SESSION: &str = "focus.session";
 
 /// A key the engine keeps for itself (`premium.*`, and `ai.*`: the endpoint the user reviewed a
 /// send to, the dismissed quick replies): [`Engine::set_setting`] refuses it.
 pub(crate) fn is_internal(key: &str) -> bool {
-    key.starts_with("premium.") || key.starts_with("ai.")
+    key.starts_with("premium.") || key.starts_with("ai.") || key.starts_with("focus.")
 }
 
 pub(crate) fn get_in(c: &Connection, key: &str) -> rusqlite::Result<Option<String>> {

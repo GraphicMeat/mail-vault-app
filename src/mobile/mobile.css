@@ -2042,3 +2042,32 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-sigpics__hint { font-size: 0.75rem; color: var(--mail-text-muted); margin: 0 0 4px; }
 .mv-sigpics__preview { display: flex; align-items: center; justify-content: center; padding: 12px; background: #fff; border: 1px solid var(--mail-border); border-radius: 8px; }
 .mv-sigpics__actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+/* Focus (FocusSession.jsx): the start sheet's chips, and the lock over everything. */
+.mv-focus__sheet { padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); display: flex; flex-direction: column; gap: 12px; }
+.mv-focus__sheet .mv-sheet__title { display: flex; align-items: center; gap: 8px; }
+.mv-focus__lead, .mv-focus__hint, .mv-focus__label { margin: 0; font-size: 0.875rem; color: var(--mail-text-muted); }
+.mv-focus__hint { font-size: 0.75rem; }
+.mv-focus__chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.mv-focus__chip { flex: 1 1 0; min-width: 64px; min-height: 44px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); font-size: 0.875rem; }
+.mv-focus__chip[aria-checked="true"] { border-color: var(--mail-accent); background: color-mix(in srgb, var(--mail-accent) 14%, var(--mail-surface)); font-weight: 600; }
+.mv-focus__custom { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; }
+.mv-focus__custom input { width: 88px; min-height: 44px; padding: 0 8px; text-align: right; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-bg); color: var(--mail-text); font-variant-numeric: tabular-nums; }
+.mv-focus {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: var(--mv-safe-top, 0px) var(--mv-safe-right, 0px) var(--mv-safe-bottom, 0px) var(--mv-safe-left, 0px);
+  background: var(--mail-bg); color: var(--mail-text); text-align: center; overflow: hidden;
+}
+.mv-focus--scene { background: #141018; justify-content: flex-start; }
+.mv-focus__text { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; }
+.mv-focus__text h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.mv-focus__icon { color: var(--mail-accent); }
+.mv-focus__time { margin: 0; font-size: 4rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.mv-focus__sub { margin: 0; font-size: 0.875rem; color: var(--mail-text-muted); }
+.mv-focus--scene .mv-focus__sub { color: inherit; opacity: 0.8; }
+.mv-focus__link { min-height: 44px; padding: 0 12px; background: none; border: 0; color: inherit; text-decoration: underline; font-size: 0.875rem; opacity: 0.85; }
+.mv-focus__confirm { position: relative; max-width: 360px; margin: auto 16px; padding: 24px; border-radius: 12px; border: 1px solid var(--mail-border); background: var(--mail-bg); color: var(--mail-text); display: flex; flex-direction: column; gap: 12px; }
+.mv-focus__confirm h2 { margin: 0; font-size: 1.125rem; }
+.mv-focus__confirm p { margin: 0; font-size: 0.875rem; color: var(--mail-text-muted); }
+.mv-focus__actions { display: flex; gap: 8px; justify-content: center; }

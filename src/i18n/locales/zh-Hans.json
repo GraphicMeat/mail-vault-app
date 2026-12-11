@@ -4758,6 +4758,8 @@
   "mobile.premium.feature.trackerBlocking.blurb": "移除追踪像素，发件人无法得知你是否打开了邮件。",
   "mobile.premium.feature.privacyMode.title": "隐私模式",
   "mobile.premium.feature.privacyMode.blurb": "录制屏幕或在公共场所阅读邮件时，不会暴露你在给谁写信。",
+  "mobile.premium.feature.focus.title": "专注时段",
+  "mobile.premium.feature.focus.blurb": "专注时段属于 Premium 功能。计时器会在你选择的分钟数内覆盖 MailVault，并在结束前保留所有通知。",
   "mobile.premium.free": "免费",
   "mobile.premium.active": "Premium：有效期至 {{date}}（{{source}}）",
   "mobile.premium.source.apple": "App Store",

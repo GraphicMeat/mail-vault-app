@@ -4758,6 +4758,8 @@
   "mobile.premium.feature.trackerBlocking.blurb": "Remove pixels de rastreamento, para que os remetentes não saibam que você abriu o e-mail.",
   "mobile.premium.feature.privacyMode.title": "Modo privacidade",
   "mobile.premium.feature.privacyMode.blurb": "Grave sua tela ou leia e-mails em público sem mostrar para quem você escreve.",
+  "mobile.premium.feature.focus.title": "Sessão de foco",
+  "mobile.premium.feature.focus.blurb": "As sessões de foco fazem parte do Premium. Um cronômetro cobre o MailVault pelos minutos que você escolher e segura todas as notificações até o fim.",
   "mobile.premium.free": "Grátis",
   "mobile.premium.active": "Premium: ativo até {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

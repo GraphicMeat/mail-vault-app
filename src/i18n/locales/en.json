@@ -4758,6 +4758,8 @@
   "mobile.premium.feature.trackerBlocking.blurb": "Removes tracking pixels, so senders can't tell you opened their mail.",
   "mobile.premium.feature.privacyMode.title": "Privacy mode",
   "mobile.premium.feature.privacyMode.blurb": "Record your screen or read mail in public without showing who you write to.",
+  "mobile.premium.feature.focus.title": "Focus session",
+  "mobile.premium.feature.focus.blurb": "Focus sessions are part of Premium. A timer covers MailVault for the minutes you choose and holds every notification until it ends.",
   "mobile.premium.free": "Free",
   "mobile.premium.active": "Premium: active until {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

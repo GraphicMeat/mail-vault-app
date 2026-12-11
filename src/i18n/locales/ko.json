@@ -4758,6 +4758,8 @@
   "mobile.premium.feature.trackerBlocking.blurb": "추적 픽셀을 제거해서, 보낸 사람이 메일을 열었는지 알 수 없게 합니다.",
   "mobile.premium.feature.privacyMode.title": "개인정보 보호 모드",
   "mobile.premium.feature.privacyMode.blurb": "화면을 녹화하거나 공공장소에서 메일을 읽어도 누구에게 쓰는지 드러나지 않습니다.",
+  "mobile.premium.feature.focus.title": "집중 세션",
+  "mobile.premium.feature.focus.blurb": "집중 세션은 Premium 기능입니다. 선택한 시간 동안 타이머가 MailVault를 덮고, 끝날 때까지 모든 알림을 붙잡아 둡니다.",
   "mobile.premium.free": "무료",
   "mobile.premium.active": "Premium: {{date}}까지 사용 ({{source}})",
   "mobile.premium.source.apple": "App Store",

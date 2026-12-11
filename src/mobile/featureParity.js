@@ -276,9 +276,10 @@ export const FEATURES = Object.freeze({
     why: 'A board of cards across accounts, a desktop workspace.',
   },
   focus: {
-    status: 'todo', approved: false, label: 'focus.startHint', title: 'Focus timer and lock',
+    status: 'on', approved: false, title: 'Focus timer and lock',
     desktop: C('FocusTimerButton.jsx', 'FocusLock.jsx', 'focus/'),
-    why: 'iOS Focus modes do this on the phone.',
+    phone: ['src/mobile/FocusSession.jsx'],
+    why: 'Drawer Focus row (Premium to start); lock over the app with the scene; engine keeps the session and holds new-mail notifications (focus.rs).',
   },
   exportMessage: {
     status: 'todo', approved: false, label: 'export.dialog.exportMessageTitle', title: 'Export message as image, PDF, files, social card',

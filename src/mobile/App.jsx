@@ -65,6 +65,7 @@ import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
 import LifecycleNotes from './LifecycleNotes.jsx';
+import { FocusLock, FocusSheet, useFocus } from './FocusSession.jsx';
 import { usePrivacyOn, loadPrivacyNames } from './privacy.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
@@ -808,6 +809,12 @@ function App() {
   useEffect(() => {
     if (privacyOn) loadPrivacyNames();
   }, [privacyOn, accounts, syncedAt]);
+  // Focus (FocusSession.jsx): the engine's session read at launch, the start sheet from the drawer.
+  const [focusOpen, setFocusOpen] = useState(false);
+  const closeFocus = useCallback(() => setFocusOpen(false), []);
+  useBackLayer(focusOpen, closeFocus);
+  const onFocus = useCallback(() => { setPanel(null); setFocusOpen(true); }, []);
+  useEffect(() => { useFocus.getState().load(); }, []);
   const onHideViews = useCallback(() => {
     setPanel(null);
     setHideOpen(true);
@@ -1188,6 +1195,7 @@ function App() {
           onHideViews={onHideViews}
           hidingViews={Boolean(hiddenIds)}
           onNewView={onNewView}
+          onFocus={onFocus}
         />
       )}
       {panel === 'switcher' && (
@@ -1289,6 +1297,9 @@ function App() {
       )}
       {selecting && <SelectionBar confirm={confirmBulk} />}
       <Toasts lifted={fabShown || selecting} />
+      {focusOpen && <FocusSheet onClose={closeFocus} />}
+      {/* Desktop's Focus lock covers everything, last in the tree. */}
+      <FocusLock />
     </div>
   );
 }

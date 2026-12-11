@@ -29,6 +29,7 @@
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
 import { PrivacyToggle } from './privacy.jsx';
+import { Timer } from 'lucide-react';
 import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
@@ -78,7 +79,7 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, still = false }) {
+export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
@@ -219,7 +220,13 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               <span className="mv-folder__icon"><Settings size={16} aria-hidden="true" /></span>
               <span className="mv-folder__name">{t('mobile.settings.title')}</span>
             </button>
-            {/* Desktop's sidebar footer privacy switch (privacy.jsx). */}
+            {/* Desktop's sidebar footer: Focus (FocusSession.jsx) and the privacy switch (privacy.jsx). */}
+            {onFocus && (
+              <button type="button" className="mv-folder" data-mv-focus-open onClick={onFocus}>
+                <span className="mv-folder__icon"><Timer size={16} aria-hidden="true" /></span>
+                <span className="mv-folder__name">{t('focus.title')}</span>
+              </button>
+            )}
             <PrivacyToggle />
           </div>
         )}

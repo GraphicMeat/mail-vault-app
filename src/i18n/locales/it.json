@@ -4758,6 +4758,8 @@
   "mobile.premium.feature.trackerBlocking.blurb": "Rimuove i pixel di tracciamento, così i mittenti non sanno che hai aperto la loro email.",
   "mobile.premium.feature.privacyMode.title": "Modalità privacy",
   "mobile.premium.feature.privacyMode.blurb": "Registra lo schermo o leggi la posta in pubblico senza mostrare a chi scrivi.",
+  "mobile.premium.feature.focus.title": "Sessione di concentrazione",
+  "mobile.premium.feature.focus.blurb": "Le sessioni di concentrazione fanno parte di Premium. Un timer copre MailVault per i minuti che scegli e trattiene ogni notifica fino alla fine.",
   "mobile.premium.free": "Gratis",
   "mobile.premium.active": "Premium: attivo fino al {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

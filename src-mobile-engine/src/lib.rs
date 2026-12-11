@@ -18,6 +18,7 @@ mod chat;
 mod compose;
 mod db;
 mod fields;
+mod focus;
 mod followup;
 mod hold;
 mod lifecycle;

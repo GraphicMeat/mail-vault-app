@@ -4758,6 +4758,8 @@
   "mobile.premium.feature.trackerBlocking.blurb": "Entfernt Tracking-Pixel, sodass Absender nicht erfahren, dass du ihre Mail geöffnet hast.",
   "mobile.premium.feature.privacyMode.title": "Datenschutzmodus",
   "mobile.premium.feature.privacyMode.blurb": "Nimm deinen Bildschirm auf oder lies Mails in der Öffentlichkeit, ohne zu zeigen, wem du schreibst.",
+  "mobile.premium.feature.focus.title": "Fokussitzung",
+  "mobile.premium.feature.focus.blurb": "Fokussitzungen gehören zu Premium. Ein Timer deckt MailVault für die von dir gewählten Minuten ab und hält jede Mitteilung zurück, bis er endet.",
   "mobile.premium.free": "Kostenlos",
   "mobile.premium.active": "Premium: aktiv bis {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

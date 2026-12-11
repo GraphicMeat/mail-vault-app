@@ -373,6 +373,11 @@ pub(crate) fn notify_folders(shared: &Shared, account: &str) -> Result<Vec<Strin
 /// when its generation changed since it was taken; moves the watermark at once when there is
 /// nothing to post.
 pub(crate) fn collect(shared: &Shared, account: &str) -> Result<Vec<Collected>, EngineError> {
+    // A Focus session holds new mail (focus.rs): nothing posted and no watermark moved, so the
+    // first run after it announces what arrived meanwhile.
+    if crate::focus::holding(shared) {
+        return Ok(Vec::new());
+    }
     let policy = policy(shared, account)?;
     let minutes = notify_policy::local_minutes_now();
     let mut out = Vec::new();
