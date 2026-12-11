@@ -384,8 +384,17 @@ Soft-but-not-rounded rectangles, with a pill reserved for anything that is a pie
 - **Sidebar folder rows:** 8px corners, `8px 6px` padding, 16px glyph + 14px label at `gap-2`. Rest is `text` on transparent; hover fills `surface-hover`; **active is `accent/10` fill with `accent-text`** — the accent tint plus the readable accent, not a solid fill, so the list stays quiet and the label still clears 4.5:1.
 - **Accounts:** aligned rows use a colored identity avatar, optional secondary address, and the shared accent tint for selection. Collapsed accounts retain the same avatar and selected state. Backup controls remain separate from account activation.
 
+### Tabs
+- **One tab element:** the tab bar (`TabBar` in `ui/SettingsTabs.jsx`; `SettingsTabs` is the bar over one `tabpanel`). Every strip of tabs in the app is this bar, desktop and phone: Settings pages, a lesson, Insights, Contacts, Compose's Send later, the phone's contacts, contact picker and notes columns. No surface draws its own `role="tablist"`.
+- **Look:** one rounded-full capsule on the hover ground with a 1px hairline and 3px inset; each tab a rounded-full pill, 13.5px/500, `text-muted`; the open tab a lighter raised pill (the text colour mixed 15% into the hover ground with a soft shadow in dark, the surface with a hairline shadow in light). A label may carry an icon or a count. Focus is the 2px accent outline inside the pill.
+- **Placement:** centred horizontally in its container. A bar wider than its container scrolls sideways from its first tab (the scroller is centred, never its content), keeps the open tab in sight and fades at the side that has more. On a settings page the bar sits pinned at the top on a full-width band of the page ground with a bottom hairline; inside a page (a lesson, Quick actions' surfaces, onboarding) it is not pinned. On the phone each pill is 40px tall.
+- **Keys and roles:** `tablist`/`tab` (and `tabpanel` where there is one), roving tabindex, arrows, Home and End. A strip keeps its own tab ids, `aria-controls` and test ids.
+- **Called out:** `highlight` puts a 2px accent ring on the bar, pulsing (2s) unless motion is reduced, where it stays a still ring.
+- **Not a tab:** a one-of-a-few choice (`SegmentedChoice`) keeps its underlined segments; it chooses a value, it does not switch a view.
+
 ### Message rows
 - Flex row at fixed height, 16px side padding, `gap-3` (comfortable) or `gap-2` (compact), separated by a bottom hairline.
+- **Preview lines** start where the sender and the subject start, in every layout, density and line count: they sit in the text column and never hang out under the checkbox and the custody chip.
 - **Unread:** `surface` fill against the `bg` ground, plus heavier weight. No dot, no size change.
 - **Selected:** 2px indigo left border with padding compensated to 14px so text does not shift.
 - **Hover:** `surface-hover` fill, suppressed while the row is selected.
@@ -407,12 +416,13 @@ The one claim the whole palette exists to make, at three scales.
 
 ### Primitives (`src/components/ui/`)
 
-Five files own the chrome that used to be copied by hand. Reach for these before writing a `<button>`, a scrim, or a floating panel; a surface that needs something they cannot express is a reason to widen the primitive, not to fork it.
+Six files own the chrome that used to be copied by hand. Reach for these before writing a `<button>`, a scrim, or a floating panel; a surface that needs something they cannot express is a reason to widen the primitive, not to fork it.
 
 - **`Button`** — `variant` × `size`, plus `icon`, `pill`, `loading`, `fullWidth`. Variants are the families that already existed: `primary` (indigo fill, 14px/600), `secondary` (surface + hairline, the Cancel side of every dialog), `danger`, `subtle`, `accentTint`, `dangerTint`, `ghost` (row and toolbar actions), `link`. Sizes `xs|sm|md|lg` map to the padding steps, and `touch` is the phone's: md's padding at a 44px minimum; `icon` swaps them for square hit-areas. It sets no focus styles — `index.css` already gives every `button:focus-visible` the 2px accent outline. In dev it warns when an `icon` button carries neither `aria-label` nor `title`.
 - **`Dialog`** — scrim, panel, `role`/`aria-modal`/`aria-labelledby`, focus trap and Escape (via `useDialogA11y`), entrance motion, and the close button. `size` is `sm|md|lg|xl|full|custom`; `padded` defaults on for the sized dialogs and **off** for `full`/`custom`, which lay themselves out. `dismissable={false}` withholds the backdrop, Escape and the X while an operation is in flight. `portal` renders into `<body>` for a dialog raised from a virtualized row, whose ancestor `transform` would otherwise be its containing block.
 - **`Popover` / `MenuItem`** — portal, transparent outside-click catcher, Escape, and the panel itself in two shapes: `menu` (ground ink, 8px, `py-1`) and `panel` (surface ink, 12px, `p-4`). The anchor maths stays with the caller, because a row menu clamping to a viewport edge and a submenu opening beside its parent are genuinely different sums.
 - **`ToastShell`** — the fixed card a transient message lives in: position preset, entrance from the edge it is pinned to, `role="status"` (or `alert`), and the surface chrome. `bare` for a toast that draws its own.
+- **`SettingsTabs` / `TabBar`**: the app's one tab element (see "Tabs" above): `TabBar` is the bar alone (`tabs` of `{ id, label, tabId?, panelId?, testId? }`, `highlight`), `SettingsTabs` the bar over one panel. Any new strip of tabs uses it.
 - **`layers.js`** — the named z-scale, bottom to top: `hud` → `surface` → `popover` → `toast` → `dialog` → `alert` → `tooltip` → `fatal`. The numbers are the ones the app already used; what is new is that they have names and a documented order, so a new overlay is a choice rather than a guess.
 
 ### Settings and working dialogs
@@ -469,7 +479,7 @@ Top to bottom, always in this order:
 4. **Options.** Full width, one under another (a `columns: 2 | 3` grid only for small pictures such as the app icons; `tabs` when its groups one under another would be a long scroll, as in lessons 5, 6 and 11). Each option is a card: its name, a one-line hint, a check when it is on, and under it a **live sample** drawn by the app's own components (the list's real row, the reader's action bar, the swipe backdrop, the send toast) over the person's own mail. One click applies at once, as Settings would. An option the app would refuse now is off and says why in place of its hint, its sample drawn as it would look.
 5. **What changes, highlighted.** In a sample window (`MiniWorkspace`) the accent outline and a small "Changes here" label sit on the part the option changes: the sidebar or folder chips for folders, the conversation rows for replies, the reader for where an email opens, the list for its look, the one row for a swipe or marking read. The reader carries no accent outline unless it is the subject. The outline is inset and the label floats, so neither changes the window's height. **The outline follows the corners it sits in**: 2px inside its part, rounded on every corner (5px), and where its part meets one of the window's rounded corners it takes that curve (7px: the window's 10px less its border and the inset; `FocusRing corners`, e.g. the sidebar's left two). It never meets a rounded edge squarely and is never cut by one.
 6. **Reset and More.** Under the options: "{name} is on", **Reset** (puts every setting the lesson touches back to a new install's) and **More like this in Settings** (`settingsAt`, the exact page and section).
-7. **Footer.** Under a hairline: **Tomorrow: {next lesson's teaser}** as a link that opens a read-only preview of that lesson in the reader (`lifecycleStore.peekTip(n)`: nothing is delivered, marked or changed, its options are inert); the last lesson says it is the last one. Then the 1-minute quiz link and **Stop these tips**.
+7. **Footer.** Under a hairline: **Tomorrow: {next lesson's teaser}** as a link that opens a read-only preview of that lesson in the reader (`lifecycleStore.peekTip(n)`: nothing is delivered, marked or changed, its options are inert); the last lesson says it is the last one. Then the 1-minute quiz link (the quiz opens in the reader, see "The quiz") and **Stop these tips**.
 
 Lesson 1 (Archive and Vault) is the one explainer without options; it ends with "Show me my vault" and "Got it".
 
@@ -485,7 +495,10 @@ Lesson 1 (Archive and Vault) is the one explainer without options; it ends with 
 
 ### Tabs
 
-A lesson's tabs (`tabs: true`, each group's `tabKey` its tab) are the capsule variant of the settings tab row (`SettingsTabs variant="capsule"`): one rounded-full bar on the hover ground with a 1px border, each tab a rounded-full pill with a 13.5px medium label, the open one a lighter raised pill (a mix of the text colour into the hover ground in dark, the surface in light, with a soft shadow). The keys, roles and panel are Settings' (arrows, Home, End, `tablist`/`tab`/`tabpanel`); Settings' own pages keep their underlined row. Lesson 5 is Light or dark / Color set / App icon ("Your own" in Color set), lesson 6 Buttons / Button colors, lesson 11 Rows / Spacing / Message preview.
+A lesson's tabs (`tabs: true`, each group's `tabKey` its tab) are the app's tab bar (see Components, "Tabs"), centred above the open group, with the keys, roles and panel of every tab bar. Lesson 5 is Light or dark / Color set / App icon ("Your own" in Color set), lesson 6 Buttons / Button colors, lesson 11 Rows / Spacing / Message preview.
+
+- **Try them.** A short muted line, centred above the tab bar, invites a person to try each tab (`tips.tryTabs`: "Each tab has more to change. Try them all."). A preview shows it too.
+- **The leave question.** A delivered lesson with tabs, open in the reader, tells the lifecycle store whether a tab was switched since it opened (`watchLessonTabs`, `noteLessonTab`). Every way out of it goes through `leaveLesson`: closing the reader, opening another lesson row, an email or a thread (the store's `selectEmail` and `selectThread`, so a click, a key or a notification alike), the quiz link. If no tab was switched and it was never asked before, it asks once, ever (`lessonLeaveAsked`, saved when the question shows): "Leave this lesson? It has more to try in the other tabs." with **Stay** (primary, and what Escape, the backdrop and the X do) and **Leave**, which goes where they were going. From the question on, the tab bar is called out (`highlight`: the accent ring, pulsing unless motion is reduced) and scrolled into view, until a tab is switched. Never asked for a preview (its tabs are inert), the quiz, a lesson without tabs, after a tab was switched, or a second time. Switching folder is not a way out: the lesson stays in the reader. Its own state, not the Settings unsaved-changes guard, which is one slot for a Save/Discard editor.
 
 ### Premium lessons
 
@@ -497,7 +510,7 @@ A delivered lesson behaves like a mail, not a pinned note. It is drawn in the IN
 
 ### The quiz
 
-The quiz's sample region is one fixed height for the whole quiz (`QUIZ_PREVIEW_PX`), each question's samples scaled together to fit it (a transform: nothing reflows) and every answer's window as tall as the tallest (`--quiz-window-h`), and its scroll area keeps the scrollbar's room (`scrollbar-gutter: stable`): neither a hover, a focus nor Next moves anything around it.
+"Set it all up now" (a lesson's footer, Settings > Help > Lessons) opens the quiz as an email in the reader, never a dialog: `NoteChrome` like a lesson, titled "Set it all up", from MailVault, with no date (`lifecycleStore.quizOpen`, drawn by `LifecycleMessageView` over whatever was open; Done goes back there, the reader's close puts both away). One question a step: the quiz-intro art, the progress bar, "Question n of 6", the question, its answers as option cards, and under them the lessons' own sample of the answer pointed at or focused (else the one picked), full size as in a lesson, with no scroll region or fixed height of its own: the reader scrolls, as for any email. Every answer's sample is drawn in one place, one shown, so a hover only swaps which shows and Back / Next under it never move. Back and Next (Finish on the last) sit at the bottom under a hairline; each step starts at the top of the reader. Finish applies every answer at once and ends the daily tips (`tipsDone`); the last step is the summary with the quiz-done art, what changed, **Reset all** and **Done**. It is drawn from its own flag, so Finish taking the lesson rows (and the open one) away leaves the summary on screen.
 
 ### Copy rules
 
@@ -515,7 +528,7 @@ A lesson ships with `ready: false`. The daemon delivers only the leading run of 
 
 ### Lessons in Settings
 
-Settings > Help has a **Lessons** card: all 12 lessons as rows (the still art as a small thumbnail, the number, the title). A row opens that lesson's read-only preview in the reader, the same path as the Tomorrow link, delivered or not. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
+Settings > Help has a **Lessons** card: all 12 lessons as rows (the still art as a small thumbnail, the number, the title). A row opens that lesson's read-only preview in the reader, the same path as the Tomorrow link, delivered or not. Under the rows, the quiz link opens the quiz in the reader, as from a lesson's footer. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
 
 ### How to add a lesson
 
