@@ -96,9 +96,11 @@ const SWIPE_ROW_HEIGHT = 46;
  */
 export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
   const messages = data.messages;
-  // The app window as the person has it; each kind swaps in its option.
+  // The app window as the person has it; each kind swaps in its option. A list beside the reader
+  // is too narrow for one line, so it draws two-line rows, as the real list does under 480px.
+  const beside = ctx.layoutMode !== 'two-column';
   const own = {
-    data, layout: ctx.layoutMode === 'two-column' ? 'below' : 'beside', listStyle: ctx.emailListStyle,
+    data, layout: beside ? 'beside' : 'below', listStyle: beside ? 'compact' : ctx.emailListStyle,
     density: ctx.listDensity, previewLines: ctx.listPreviewLines, threadSlot: ctx.threadMode === 'expandable',
   };
   switch (kind) {
@@ -108,13 +110,14 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
       // Under the list the rows are one line each, as the stacked list draws them.
       return value === 'two-column'
         ? <MiniWorkspace {...own} layout="below" listStyle="default" />
-        : <MiniWorkspace {...own} layout="beside" />;
+        : <MiniWorkspace {...own} layout="beside" listStyle="compact" />;
     case 'thread':
       return <MiniWorkspace {...own} threadMode={value} />;
     case 'theme':
       return <MiniWorkspace {...own} theme={value} palette={ctx.palette} />;
     case 'palette':
-      return <MiniWorkspace {...own} theme={ctx.theme} palette={value} small />;
+      // Two to a row: a window that narrow stacks the reader under the list, as the app does.
+      return <MiniWorkspace {...own} layout="below" listStyle="compact" theme={ctx.theme} palette={value} small />;
     case 'quickActions': {
       // The preset as it would land on All views, each surface drawn by the quick actions' own card sample.
       const preset = applyQuickActionPreset(ctx.quickActions, null, value);
@@ -141,7 +144,7 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
       return <Framed><SampleRows singleLine messages={[{ ...messages[0], read: value !== 'manual' }]} /></Framed>;
     case 'list':
       return <MiniWorkspace {...own}
-        listStyle={setting === 'emailListStyle' ? value : ctx.emailListStyle}
+        listStyle={setting === 'emailListStyle' ? value : own.listStyle}
         density={(setting === 'listDensity' ? value : ctx.listDensity) === 'compact' ? 'compact' : 'comfortable'}
         previewLines={setting === 'listPreviewLines' ? value : ctx.listPreviewLines} />;
     default:

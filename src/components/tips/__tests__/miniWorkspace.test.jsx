@@ -180,6 +180,23 @@ describe('tip 3: where the open email shows', () => {
   });
 });
 
+describe('a list too narrow for one line', () => {
+  it('draws two-line rows beside the reader and in the colour grid, as the real narrow list does', () => {
+    useSettingsStore.setState({ emailListStyle: 'default' });
+    openTip(3);
+    for (const row of rowsOf(sampleOf('layoutMode', 'three-column'))) expect(row.classList.contains('row-compact')).toBe(true);
+    cleanup();
+    openTip(5);
+    const grid = sampleOf('palette', 'teal');
+    expect(grid.dataset.layout).toBe('below');
+    for (const row of rowsOf(grid)) expect(row.classList.contains('row-compact')).toBe(true);
+    cleanup();
+    // Unless one line is the very option shown.
+    openTip(11);
+    for (const row of rowsOf(sampleOf('emailListStyle', 'default'))) expect(row.classList.contains('row-compact')).toBe(false);
+  });
+});
+
 describe('tip 4: a real conversation, drawn the way each mode draws it', () => {
   it('grouped: one row with its count; expandable: the row and its messages; flat: one row per message', () => {
     useMailStore.setState({ sortedEmails: THREADED });
