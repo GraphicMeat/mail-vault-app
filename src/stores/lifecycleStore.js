@@ -105,11 +105,19 @@ export const useLifecycleStore = create((set, get) => ({
         inflightKey = JSON.stringify(state);
         queued = false;
         set({ lastSyncAt: Date.now() });
+        // A switch can go off while the daemon answers (Stop, the quiz's
+        // Finish): what lands is checked against the switches as they are now.
+        const show = (rows) => {
+          const shown = rows.filter(shownBy(lifecycleState(useSettingsStore.getState())));
+          if (shown.length === get().rows.length && shown.every((r, i) => r === get().rows[i])) return;
+          set({ rows: shown, openId: shown.some((r) => r.id === get().openId) ? get().openId : null });
+        };
         try {
           const res = await lifecycleSync(state);
-          const rows = Array.isArray(res?.rows) ? res.rows : [];
-          set({ rows, openId: rows.some((r) => r.id === get().openId) ? get().openId : null });
-        } catch { /* no daemon: keep what is shown */ }
+          show(Array.isArray(res?.rows) ? res.rows : []);
+        } catch {
+          show(get().rows); // no daemon: keep what is shown, less a channel switched off since
+        }
         if (!queued) return;
       }
     };

@@ -109,6 +109,43 @@ describe('sync', () => {
   });
 });
 
+describe('an answer that arrives after the tips went off', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const held = () => {
+    const out = {};
+    out.promise = new Promise((resolve, reject) => { out.resolve = resolve; out.reject = reject; });
+    return out;
+  };
+
+  it('brings no tip row back when the request was sent with tips on', async () => {
+    const first = held();
+    const second = held();
+    api.lifecycleSync.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const done = useLifecycleStore.getState().sync();
+    useLifecycleStore.getState().stopTips();
+    try {
+      first.resolve({ rows: [TIP, NOTE] });
+      await settle();
+      expect(useLifecycleStore.getState().rows).toEqual([NOTE]);
+    } finally {
+      // The store asks one at a time: a request left hanging would hold every later test.
+      second.resolve({ rows: [NOTE] });
+      await done;
+    }
+  });
+
+  it('keeps no tip row when the daemon fails after the quiz ended them', async () => {
+    useLifecycleStore.setState({ rows: [TIP, NOTE], openId: TIP.id });
+    const answer = held();
+    api.lifecycleSync.mockReturnValueOnce(answer.promise);
+    const done = useLifecycleStore.getState().sync();
+    useSettingsStore.setState({ tipsDone: true });
+    answer.reject(new Error('no daemon'));
+    await done;
+    expect(useLifecycleStore.getState()).toMatchObject({ rows: [NOTE], openId: null });
+  });
+});
+
 describe('useLifecycleMail', () => {
   function Probe() { useLifecycleMail(); return null; }
 
