@@ -12,7 +12,8 @@ import { withArchivedState } from '../../utils/quickActionFacts';
 import { getRowParties, partyDisplayName } from '../../utils/emailParser';
 import { displayText } from '../../utils/bidiText';
 import { formatEmailDate } from '../../utils/dateFormat';
-import { EmailRow, CompactEmailRow, PartyNames, listRowHeight } from '../EmailRow';
+import { EmailRow, CompactEmailRow, PartyNames, RowGutter, WithSnippet, listRowHeight } from '../EmailRow';
+import { listRowGround } from '../../utils/listRowGround';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Button } from '../ui/Button';
@@ -55,9 +56,11 @@ const fiction = (i) => {
 };
 
 const NO_ACTIONS = {};
+// An Example has no body text: WithSnippet keeps the preview lines' layout and draws none.
+const NO_SNIPPET = {};
 const noop = () => {};
 
-/** The state's glyph on its tint, 16px: the header's and an example row's. */
+/** The state's glyph on its tint, 16px: each state block's header. */
 function StateChip({ state }) {
   return (
     <span aria-hidden="true" className={`flex-none w-[22px] h-[22px] rounded-md grid place-items-center ${state.ground}`}>
@@ -75,21 +78,63 @@ function merge(a, b) {
   return out;
 }
 
+// What a row reads as: its sender and its subject, compared without case.
+const fold = (text) => (text || '').trim().toLowerCase();
+const senderOf = (email) => fold(partyDisplayName(getRowParties(email)[0]));
+const subjectOf = (email) => fold(displayText(email.subject, ''));
+const messageKey = (email) => `${email._accountId}|${email._mailbox}|${email.uid}`;
+
 /**
  * One filter of the sample: its real rows in list order, then Examples to make
  * ten. `gold` only copies are owed (All mail and Vault show three); any the
  * mailbox cannot prove are Examples, the rest of the shortfall Examples in
  * `fill`'s tones. An Example borrows the sender, subject and date of a list row
- * this filter does not show (a donor), and is made up when none is left.
+ * this view does not show yet (a donor), and is made up when none is left. No
+ * message, and no made-up row, appears twice in one view: a donor is never a
+ * shown message nor a copy of one, and a made-up row never shares a sender or a
+ * subject with a row already there (a real mailbox can hold those very names).
  */
 function sampleFilter(real, { gold = 0, fill, donors }) {
-  const shown = new Set(real.map((entry) => entry.at));
-  const free = donors.filter((entry) => !shown.has(entry.at));
+  const keys = new Set();
+  const looks = new Set();
+  const senders = new Set();
+  const subjects = new Set();
+  const see = (email) => {
+    keys.add(messageKey(email));
+    looks.add(`${senderOf(email)}\n${subjectOf(email)}`);
+    senders.add(senderOf(email));
+    subjects.add(subjectOf(email));
+  };
+  for (const entry of real) see(entry.email);
+  let d = 0;
+  const nextDonor = () => {
+    while (d < donors.length) {
+      const email = donors[d++].email;
+      if (keys.has(messageKey(email)) || looks.has(`${senderOf(email)}\n${subjectOf(email)}`)) continue;
+      see(email);
+      return email;
+    }
+    return null;
+  };
+  let f = 0;
+  let spare = 0;
+  const nextFiction = () => {
+    while (f < SAMPLE_FICTION.length) {
+      const [sender, key] = SAMPLE_FICTION[f++];
+      if (senders.has(fold(sender)) || subjects.has(fold(translate(key)))) continue;
+      senders.add(fold(sender));
+      subjects.add(fold(translate(key)));
+      return f - 1;
+    }
+    // Only a mailbox holding nearly every made-up name gets here: repeat rather than show fewer rows.
+    return spare++;
+  };
   const owedGold = Math.max(0, gold - real.filter((entry) => entry.tone === 'only-copy').length);
   const examples = [];
   for (let i = 0; real.length + examples.length < SAMPLE_ROWS; i++) {
     const tone = i < owedGold ? 'only-copy' : fill[(i - owedGold) % fill.length];
-    examples.push(free[i] ? { tone, from: free[i].email } : { tone, fiction: i });
+    const from = nextDonor();
+    examples.push(from ? { tone, from } : { tone, fiction: nextFiction() });
   }
   return { real, examples };
 }
@@ -178,9 +223,39 @@ function RealRow({ email, testId = 'tip-state-row' }) {
 function ExampleRow({ state, from, made, testId = 'tip-state-row' }) {
   const t = useT();
   const pa = usePrivateAttr();
+  const compact = useSettingsStore((s) => s.emailListStyle) === 'compact';
+  const previewLines = useSettingsStore((s) => normalizeListPreviewLines(s.listPreviewLines));
+  const density = useSettingsStore((s) => s.listDensity);
+  const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const sample = from
     ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: displayText(from.subject, '(No subject)'), date: from.date }
     : made ?? FICTIONAL[state.tone]();
+  const height = listRowHeight(compact, previewLines, density);
+  const dense = density === 'compact';
+  // The list row's own frame and classes (EmailRow / CompactEmailRow, a read
+  // message), minus its pointer: same height, columns, type and chip slot. The
+  // chip is the glyph alone, without the row's tooltip or custody reading.
+  const ground = listRowGround({ highlight, selected: false, related: false, unread: false });
+  const chip = (
+    <span className="inline-flex items-center justify-center relative rounded">
+      <span className="custody-chip" data-tone={state.tone}>
+        <span className="custody-glyph"><state.Glyph size={compact ? 13 : 14} className={state.ink} /></span>
+      </span>
+    </span>
+  );
+  const gutter = <RowGutter stacked={compact || previewLines > 0} checked={false} onToggle={noop} state={chip} />;
+  const sender = (
+    <span data-testid="row-sender" dir="auto" className={compact ? 'truncate min-w-0 text-xs text-mail-text' : 'truncate min-w-0'}>
+      {sample.parties ? <PartyNames parties={sample.parties} /> : sample.sender}
+    </span>
+  );
+  const tag = (
+    <span className="flex-none px-1.5 rounded-full border border-mail-border-strong text-[10.5px] leading-4 font-semibold text-mail-text-muted">
+      {t('tips.t1.example')}
+    </span>
+  );
+  const subject = <Private kind="text">{sample.subject}</Private>;
+  const date = formatEmailDate(sample.date);
   return (
     <div data-testid={testId} data-example="true" data-tone={state.tone} role="img" inert=""
       aria-label={t('tips.t1.exampleLabel', {
@@ -188,20 +263,32 @@ function ExampleRow({ state, from, made, testId = 'tip-state-row' }) {
         sender: from ? pa(sample.sender, 'name') : sample.sender,
         subject: pa(sample.subject, 'text'),
       })}
-      className="flex gap-2.5 px-3 py-2.5 bg-mail-surface">
-      <StateChip state={state} />
-      <div className="flex-1 min-w-0 leading-snug">
-        <div className="flex items-center gap-2">
-          <span className="truncate min-w-0 text-[13px] font-semibold text-mail-text">
-            {sample.parties ? <PartyNames parties={sample.parties} /> : sample.sender}
-          </span>
-          <span className="flex-none px-1.5 rounded-full border border-mail-border-strong text-[10.5px] font-semibold text-mail-text-muted">
-            {t('tips.t1.example')}
-          </span>
-          <span className="ml-auto flex-none text-[11.5px] text-mail-text-muted">{formatEmailDate(sample.date)}</span>
+      className="bg-mail-surface" style={{ position: 'relative', height }}>
+      {compact ? (
+        <div className={`virtual-row row-compact row-top${dense ? ' row-dense' : ''} group relative flex gap-2 px-4 border-b border-mail-border ${ground}`} style={{ height }}>
+          {gutter}
+          <div className={`flex-1 min-w-0 ${dense ? 'py-0.5' : 'py-1.5'}`}>
+            <div className="flex items-center gap-1.5">
+              {sender}{tag}
+              <span className="text-xs text-mail-text-muted whitespace-nowrap ml-auto">{date}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span data-testid="row-subject" dir="auto" className="flex-1 min-w-0 truncate text-sm leading-snug text-mail-text">{subject}</span>
+            </div>
+          </div>
         </div>
-        <div className="truncate text-[12.5px] text-mail-text"><Private kind="text">{sample.subject}</Private></div>
-      </div>
+      ) : (
+        <div className={`virtual-row group relative flex ${previewLines > 0 ? 'row-top' : 'items-center'}${dense ? ' row-dense' : ''} gap-3 px-4 border-b border-mail-border ${ground}`} style={{ height }}>
+          {gutter}
+          <WithSnippet email={NO_SNIPPET}>
+            <div className="w-[32%] max-w-48 min-w-[80px] flex-shrink flex items-center gap-1.5 text-mail-text">{sender}{tag}</div>
+            <div className="flex-1 min-w-[120px] flex items-center gap-2">
+              <span data-testid="row-subject" dir="auto" className="flex-1 min-w-0 truncate text-mail-text">{subject}</span>
+              <span className="ml-auto text-xs text-mail-text-muted whitespace-nowrap flex-shrink-0">{date}</span>
+            </div>
+          </WithSnippet>
+        </div>
+      )}
     </div>
   );
 }

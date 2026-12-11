@@ -381,6 +381,66 @@ describe('tip 1: the All mail / Server / Vault sample', () => {
     expect(useMailStore.getState().selectEmail.mock.calls[0][4]).toMatchObject({ uid: 200 });
   });
 
+  it('never repeats a message or a made-up row within one view', () => {
+    // The made-up rows' own names and subjects, as a real mailbox could hold them.
+    const who = (name, key) => ({ from: { name, address: `${name.split(' ')[0].toLowerCase()}@example.com` }, subject: t(key) });
+    useMailStore.setState({ sortedEmails: [
+      vaulted(1, who('Lena Ortiz', 'tips.t1.sample.local')),
+      mail(2, who('Northwind Bank', 'tips.t1.sample.server')),
+      mail(3, who('Sam Patel', 'tips.t1.sample.onlyCopy')),
+    ] });
+    openTip(1);
+    for (const label of ['sidebar.allMail', 'sidebar.viewServer', 'sidebar.viewVault']) {
+      pick(label);
+      const rows = demoRows();
+      expect(rows).toHaveLength(10);
+      const examples = rows.filter((row) => row.dataset.example === 'true').map((row) => row.getAttribute('aria-label'));
+      expect(new Set(examples).size).toBe(examples.length);
+      const shown = rows.filter((row) => row.dataset.example === 'false')
+        .flatMap((row) => [within(row).getByTestId('row-sender').textContent, within(row).getByTestId('row-subject').textContent]);
+      for (const label of examples) for (const text of shown) expect(label).not.toContain(text);
+    }
+  });
+
+  it('never borrows a shown message for an Example, nor one message twice', () => {
+    useMailStore.setState({ sortedEmails: [mail(1), mail(2), vaulted(3), vaulted(4)] });
+    openTip(1);
+    pick('sidebar.viewServer');
+    const examples = demoRows().filter((row) => row.dataset.example === 'true').map((row) => row.getAttribute('aria-label'));
+    expect(examples).toHaveLength(8);
+    expect(examples.filter((label) => /Sender [12]\b/.test(label))).toEqual([]);
+    expect(examples.filter((label) => /Sender 3\b/.test(label))).toHaveLength(1);
+    expect(examples.filter((label) => /Sender 4\b/.test(label))).toHaveLength(1);
+  });
+
+  for (const [style, density, lines] of [['compact', 'comfortable', 0], ['default', 'comfortable', 0], ['default', 'compact', 2], ['compact', 'compact', 1]]) {
+    it(`draws an Example exactly as the list draws a row (${style}, ${density}, ${lines} preview lines)`, () => {
+      useSettingsStore.setState({ emailListStyle: style, listDensity: density, listPreviewLines: lines });
+      useMailStore.setState({ sortedEmails: [mail(1)] });
+      openTip(1);
+      pick('sidebar.viewServer');
+      const [real, example] = demoRows();
+      expect(example.dataset.example).toBe('true');
+      expect(example.style.position).toBe('relative');
+      expect(example.style.height).toBe(real.style.height);
+      const realRow = within(real).getByTestId('email-row');
+      const exampleRow = example.firstElementChild;
+      // The same classes, but no pointer: an Example opens nothing.
+      const cls = (el) => [...el.classList].filter((c) => c !== 'cursor-pointer').sort().join(' ');
+      expect(cls(exampleRow)).toBe(cls(realRow));
+      expect(exampleRow.classList.contains('cursor-pointer')).toBe(false);
+      expect(exampleRow.style.height).toBe(realRow.style.height);
+      for (const id of ['row-sender', 'row-subject', 'row-gutter']) {
+        expect(cls(within(example).getByTestId(id))).toBe(cls(within(real).getByTestId(id)));
+      }
+      // The tag sits right after the sender; the chip in the gutter, as the real row's.
+      expect(within(example).getByTestId('row-sender').nextElementSibling.textContent).toBe(t('tips.t1.example'));
+      expect(within(example).getByTestId('row-state-slot').querySelector('.custody-chip').dataset.tone).toBe('server');
+      expect(example.querySelector('[data-testid="msg-state-icon"]')).toBeNull();
+      expect(example.querySelector('[data-uid]')).toBeNull();
+    });
+  }
+
   it('reads the list once, at most 2000 rows, however long it is', () => {
     useMailStore.setState({ sortedEmails: Array.from({ length: 50_000 }, (_, i) => mail(1000 + i)) });
     custody.calls = 0;
