@@ -192,10 +192,12 @@ async function applyCheckoutCompleted({ db, stripe, session, log = console }) {
 }
 
 /**
- * Files which ad a subscription came from: one row per subscription, first writer
+ * Files where a subscription came from: one row per subscription, first writer
  * wins, and the same tags on the Stripe subscription so the dashboard shows them.
- * Returns true only for the call that wrote the row. A subscription with no
- * utm_source is not attributed at all, so organic buyers leave no row.
+ * The source is an ad's campaign tags, or for an unpaid visit the linking site
+ * (utm_medium organic, referral or direct). Returns true only for the call that
+ * wrote the row. With no utm_source nothing is filed: a browser that remembered
+ * nothing leaves no row.
  */
 async function recordAttribution({ db, stripe, session, attribution, log = console }) {
   const tags = attributionMetadata(attribution);
@@ -215,7 +217,7 @@ async function recordAttribution({ db, stripe, session, attribution, log = conso
 }
 
 /**
- * The page Stripe returns to hands over the ad tags this browser remembered,
+ * The page Stripe returns to hands over the source this browser remembered,
  * with the checkout session id as its authority. Same bounds as the activation
  * mint: a completed subscription checkout under a day old. It can only add a
  * source to a subscription that has none, so a replayed or forged call changes nothing.

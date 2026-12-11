@@ -24,13 +24,16 @@
     try { localStorage.setItem('mv-language', link.hreflang); } catch { /* optional preference */ }
   }));
   const query = new URLSearchParams(location.search);
-  // Ad source memory: a visit that arrives from a paid ad (a paid utm_medium, or an ad click
-  // id) keeps its campaign tags in this browser for 90 days, first touch wins, so a trial
-  // started later can be traced to the campaign. Every other visit stores nothing. The tags
-  // stay on this site: they leave the browser only with a checkout (web-checkout.js, and the
-  // page Stripe returns to, below). No consent bar: nothing here reaches a third party.
-  // A browser sending Global Privacy Control, or one that used the privacy page's
-  // "forget" button, is never remembered.
+  // Source memory: the first visit keeps where it came from in this browser for 90 days, so
+  // a trial started later (often days later, from inside the app) can be traced to it. A
+  // visit from a paid ad (a paid utm_medium, or an ad click id) keeps its campaign tags;
+  // any other keeps the tags of its link, else the name of the site that linked here (the
+  // host only, never the page or a search query), else "direct". First touch wins, except
+  // that a paid ad replaces an unpaid source: the ad is what we pay for and must measure.
+  // The source stays on this site: it leaves the browser only with a checkout
+  // (web-checkout.js, and the page Stripe returns to, below). No consent bar: nothing here
+  // reaches a third party. A browser sending Global Privacy Control, or one that used the
+  // privacy page's "forget" button, is never remembered.
   try {
     const AD_SOURCE_KEY = 'mv-ad-source';
     const AD_SOURCE_MS = 90 * 864e5;
@@ -42,18 +45,29 @@
       } catch { /* unreadable: same as nothing remembered */ }
       return null;
     };
-    const paidMedium = /^(cpc|ppc|paid|paid[-_ ]?social|ads?)$/.test(tag('utm_medium').toLowerCase());
+    const isPaid = medium => /^(cpc|ppc|paid|paid[-_ ]?social|ads?)$/.test(String(medium || '').toLowerCase());
+    const paidVisit = isPaid(tag('utm_medium')) || query.has('rdt_cid');
+    // The site that linked here: its host alone. Our own pages and Stripe's checkout are not a source.
+    let referrer = '';
+    try { referrer = new URL(document.referrer).hostname.replace(/^www\./, '').slice(0, 200); } catch { /* no referrer */ }
+    if (referrer === location.hostname.replace(/^www\./, '')) referrer = '';
+    const searchEngine = /(^|\.)(google|bing|duckduckgo|yahoo|ecosia|brave|kagi|baidu|yandex|startpage|qwant)\./.test(referrer);
+    // Back from Stripe: `session_id` after a web checkout, `cs` after one started in the app.
+    const checkout = query.get('cs') || query.get('session_id') || '';
+    const returning = Boolean(checkout) || referrer === 'checkout.stripe.com';
     const optedOut = navigator.globalPrivacyControl === true || localStorage.getItem(AD_SOURCE_KEY) === 'off';
     if (optedOut && localStorage.getItem(AD_SOURCE_KEY) !== 'off') localStorage.removeItem(AD_SOURCE_KEY);
     document.querySelectorAll('[data-ad-source-forget]').forEach(button => button.addEventListener('click', () => {
       try { localStorage.setItem(AD_SOURCE_KEY, 'off'); } catch { /* nothing was kept either */ }
       const status = document.querySelector('[data-ad-source-status]');
-      if (status) status.textContent = 'Done. This browser no longer remembers an ad, and will not in future.';
+      if (status) status.textContent = 'Done. This browser no longer remembers where it came from, and will not in future.';
     }));
-    if ((paidMedium || query.has('rdt_cid')) && !optedOut && !remembered()) {
+    const held = remembered();
+    if (!optedOut && !returning && (!held || (paidVisit && !isPaid(held.utm_medium)))) {
+      const unpaidMedium = referrer ? (searchEngine ? 'organic' : 'referral') : 'direct';
       localStorage.setItem(AD_SOURCE_KEY, JSON.stringify({
-        utm_source: tag('utm_source') || (query.has('rdt_cid') ? 'reddit' : 'ad'),
-        utm_medium: tag('utm_medium') || 'paid',
+        utm_source: tag('utm_source') || (query.has('rdt_cid') ? 'reddit' : paidVisit ? 'ad' : referrer || 'direct'),
+        utm_medium: tag('utm_medium') || (paidVisit ? 'paid' : tag('utm_source') ? 'referral' : unpaidMedium),
         utm_campaign: tag('utm_campaign'),
         utm_content: tag('utm_content'),
         utm_term: tag('utm_term'),
@@ -62,10 +76,8 @@
         at: Date.now(),
       }));
     }
-    // Back from Stripe: `session_id` after a web checkout, `cs` after one started in the app.
-    // The id is a credential, so `cs` leaves the address bar before any other script runs
-    // (welcome.js does the same for `session_id`).
-    const checkout = query.get('cs') || query.get('session_id') || '';
+    // The checkout id is a credential, so `cs` leaves the address bar before any other script
+    // runs (welcome.js does the same for `session_id`).
     if (query.has('cs')) {
       query.delete('cs');
       const rest = query.toString();

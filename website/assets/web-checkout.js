@@ -7,9 +7,10 @@
   if (!forms.length) return;
   const query = new URLSearchParams(location.search);
   const tags = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
-  // The ad this browser first arrived from (english-site.js keeps it for 90 days) wins over
+  // Where this browser first arrived from (english-site.js keeps it for 90 days) wins over
   // tags in the address: first touch is what gets credited, and the app's own upgrade link
-  // carries tags too. With no ad remembered, the address counts as before.
+  // carries tags too. With nothing remembered (no storage, or a browser that objected),
+  // the address counts.
   let remembered = null;
   try {
     const saved = JSON.parse(localStorage.getItem('mv-ad-source') || 'null');

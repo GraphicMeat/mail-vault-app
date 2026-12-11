@@ -160,8 +160,9 @@ async function initDatabase() {
     )
   `);
 
-  // Which ad a subscription came from, when its buyer first arrived through one.
-  // One row per subscription, written once (INSERT IGNORE); organic buyers have none.
+  // Where a subscription came from: the ad its buyer first arrived through, or for an
+  // unpaid visit the linking site (utm_medium organic, referral or direct). One row per
+  // subscription, written once (INSERT IGNORE); a browser that remembered nothing has none.
   await db.execute(`
     CREATE TABLE IF NOT EXISTS billing_attribution (
       stripe_subscription_id VARCHAR(255) PRIMARY KEY,
