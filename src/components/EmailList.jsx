@@ -56,6 +56,7 @@ import { BulkOperationsModal } from './BulkOperationsModal';
 import { HideViewMailButton } from './HideViewMailButton';
 import { FollowUpPinnedRows } from './FollowUpPinnedRows';
 import { LifecyclePinnedRows } from './LifecyclePinnedRows';
+import { useListTipBands } from './LifecycleListRows';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { BulkSelectionBubble } from './BulkSelectionBubble';
 import { BulkOperationProgress } from './BulkOperationProgress';
@@ -86,7 +87,6 @@ import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
 import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
 import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
 import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
-import { useListTipBands } from '../hooks/emailList/useListTipBands';
 
 // Labels describe what the list shows; users choose a mode directly.
 const THREAD_MODE_LABEL = {
@@ -624,7 +624,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // The daily tips among the mail of a time-ordered inbox list, or pinned above it (useListTipBands).
   const { pinTips, tipPlacement, tipBandPx, tipBandsAt, tail: tipTail } = useListTipBands({ threadedDisplay, rowCount, unreadOnly,
     isExplorer, emailListGrouping, activeViewId, searchActive, showSkeleton, loading, viewLoading, hasMoreEmails, monthHeaders,
-    rowHeight: ROW_HEIGHT, isCompact, listDensity, threadMode });
+    monthHeaderHeight: MONTH_HEADER_H, rowHeight: ROW_HEIGHT, isCompact, listDensity, threadMode });
 
   const virtualizer = useVirtualizer({
     count: rowCount,
