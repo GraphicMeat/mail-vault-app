@@ -455,6 +455,56 @@ Two curves only: `--mv-ease` (`cubic-bezier(0.16, 1, 0.3, 1)`) for anything that
 
 Framer Motion under `<MotionConfig reducedMotion="user">`, used sparingly and always short. Fades 150–200ms; dialogs scale `0.95 → 1` with opacity; trays and panels use `spring, damping 25, stiffness 300`; spinners are 1s linear infinite; the ambient `pulse-soft` is 2s ease-in-out. `@media (prefers-reduced-motion: reduce)` collapses every CSS animation and transition to 0.01ms — **except spinners, which keep turning at 1.5s**, because a frozen spinner reads as a hung operation, which is worse than a slow one. Motion never gates an interaction; a click lands on the first frame.
 
+## Lessons (daily tips)
+
+A lesson is a short note from MailVault, one a day, that teaches one thing and lets the person change it on the spot. It reads like a mail in the reader (`NoteChrome`: the Sparkles avatar, "MailVault", "Tip n of 12", the date (a preview has none), a close button) and is drawn by `components/tips/TipMessageView.jsx` from its entry in `src/data/tips.js`. Desktop only: the phone has no lessons.
+
+### Anatomy of a lesson
+
+Top to bottom, always in this order:
+
+1. **Art.** 180px tall, centred (`TipArt`): an animated WebP, and its first frame as a PNG still under `prefers-reduced-motion`. Decorative (`alt=""`).
+2. **Title.** The note's subject: a question or a plain promise ("How should your folders look?").
+3. **Intro.** One line that says what to do ("Pick one. It changes right away.").
+4. **Options.** Full width, one under another (a `columns: 2 | 3` grid only for small pictures such as the app icons; `tabs` when a lesson has three or more groups). Each option is a card: its name, a one-line hint, a check when it is on, and under it a **live sample** drawn by the app's own components (the list's real row, the reader's action bar, the swipe backdrop, the send toast) over the person's own mail. One click applies at once, as Settings would. An option the app would refuse now is off and says why in place of its hint, its sample drawn as it would look.
+5. **What changes, highlighted.** In a sample window (`MiniWorkspace`) the accent outline and a small "Changes here" label sit on the part the option changes: the sidebar or folder chips for folders, the conversation rows for replies, the reader for where an email opens, the list for its look, the one row for a swipe or marking read. The reader carries no accent outline unless it is the subject. The outline is inset and the label floats, so neither changes the window's height.
+6. **Reset and More.** Under the options: "{name} is on", **Reset** (puts every setting the lesson touches back to a new install's) and **More like this in Settings** (`settingsAt`, the exact page and section).
+7. **Footer.** Under a hairline: **Tomorrow: {next lesson's teaser}** as a link that opens a read-only preview of that lesson in the reader (`lifecycleStore.peekTip(n)`: nothing is delivered, marked or changed, its options are inert); the last lesson says it is the last one. Then the 1-minute quiz link and **Stop these tips**.
+
+Lesson 1 (Archive and Vault) is the one explainer without options; it ends with "Show me my vault" and "Got it".
+
+### Sample rules
+
+- **The person's own mail.** Their accounts, colours and folders, their newest messages in list order, their own row look (density, one or two lines, preview lines) and layout. The fictional cast appears only for a mailbox with nothing to show.
+- **Masked as the list masks.** Names, subjects and text go through `Private` and `PartyNames`, so privacy mode hides them in a sample exactly as in the list.
+- **Examples claim nothing.** A made-up row is tagged "Example", is inert, carries no uid, no custody chip and no tooltip, and never borrows a name or subject a real row beside it shows.
+- **Never invent text for a real message.** A real row shows the text it has (`previewText` or `snippet`, the longest available) and nothing more; a message with no text shows "(no preview)".
+- **What a sample does stays in the sample.** It acts on its own copy of the rows: no store action, no daemon call, no server, no compose or window. Only the option's own button sets the setting. A sample that plays (buttons, swipes, the send countdown) has **Reset sample**; a looping sample shows its end state under reduced motion.
+- **Live samples are reachable.** A sample a person can use (buttons, swipe, play a sound, Undo) sits outside the option's button and is not hidden from assistive technology; a picture-only sample is `aria-hidden`.
+
+### Copy rules
+
+Plain, short, second person, one idea a sentence. No em dashes. Name things as the app names them (reuse a `settings.*` or `common.*` key where one fits). Every string in all 9 locales (en, de, es, fr, it, ja, ko, pt-BR, zh-Hans), keys under `tips.t{n}.*` (`title`, `teaser`, `intro`, per option `label`/`hint`). The teaser completes "Tomorrow: ..." in lower case.
+
+### Art brief
+
+Pixel art, 1672 x 941 (16:9), the subject inside the middle 1672 x 730 band; animated WebP plus a PNG still of its first frame, in `src/assets/tips/tip-{nn}-{id}.webp` and `-still.png`. One object scene per lesson that shows the idea, never a screenshot. Prepend this style block to every prompt:
+
+> Pixel art illustration, crisp hard-edged pixels, no anti-aliasing, no text, no letters, no logos. Flat near-black background #141018, no gradient. Palette: royal purple metal (#7c4dbe to #a77ad8) with darker purple shading, cream envelopes (#f3e6c8) with a red-brown flap line (#b8403a), orange-gold brass accents (#f0a030), small mint-green check accents (#5fd59a). Server things are a soft blue (#5a8de0), vault things purple, "last copy" things gold (#f5c04a). Chunky readable shapes, centered composition, generous empty space around the subject, same look as a cozy 16-bit game item illustration.
+
+### Approval flow
+
+A lesson ships with `ready: false`. The daemon delivers only the leading run of ready lessons (`TIPS_READY`), so an unready lesson holds back every one after it. The owner reviews each lesson on `docs/tips-review.html` (served by the worktree's vite dev server over a sample mailbox, dark and light, privacy on and off; gitignored, never committed) and approves it; only then does `ready` flip to `true`.
+
+### How to add a lesson
+
+1. **Registry.** An entry in `src/data/tips.js`: `n`, `id`, `art`, `still`, `titleKey`, `teaserKey`, `introKey`, `settingsAt`, `groups` (each `{ setting, introKey?, tabKey?, columns?, hint?, options }`, each option `{ value, labelKey, hintKey?, preview }`), `ready: false`. Optional, above the options: `whatKey` (what the lesson is about), `remind: { n, labelKey }` (a link to an earlier lesson's preview), `premiumNudgeKey` (a gentle Premium line for a free user, with See Premium) and `tryKey` (a "try it" card for samples to play with; a group's `hint` points the first sample at where to start).
+2. **Setting.** A `TIP_SETTINGS` entry in `components/tips/tipSettings.js`: `read`, `write` (the store's own setter), `reset` (a new install's value), `refusal(value, ctx)` and `available(ctx)` where the app would refuse or hide it.
+3. **Sample.** A `TipPreview` kind: a `MiniWorkspace` with its focus on the part that changes, or a scene in `TipScenes.jsx`. Follow the sample rules above.
+4. **Copy.** The `tips.t{n}.*` keys in all 9 locales, no em dashes.
+5. **Tests first.** Extend `components/tips/__tests__` (`customizationTips`, `miniWorkspace`) and `components/__tests__/TipMessageView.test.jsx`; see them fail on the build box before writing the code, then pass.
+6. **Review.** Check the lesson on the review page with headless Chrome in dark and light, then hand it to the owner, who flips `ready`.
+
 ## Do's and Don'ts
 
 ### Do:
