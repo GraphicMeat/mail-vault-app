@@ -5030,6 +5030,8 @@
   "tips.stop": "Basta suggerimenti",
   "tips.isOn": "{{name}} è attivo",
   "tips.moreInSettings": "Altre opzioni simili in Impostazioni",
+  "tips.noPreview": "(nessuna anteprima)",
+  "tips.openEmail": "Email aperta",
   "tips.t1.title": "La tua posta, in due posti",
   "tips.t1.intro": "Ogni email ha casa sul server del tuo provider. MailVault può tenerne una propria copia su questo computer, nella tua cassaforte. La piccola icona su ogni riga ti dice dove si trova un messaggio. Ecco la tua posta:",
   "tips.t1.server.title": "Sul server",

@@ -5030,6 +5030,8 @@
   "tips.stop": "Arrêter ces astuces",
   "tips.isOn": "{{name}} est activé",
   "tips.moreInSettings": "Plus d'options de ce genre dans Réglages",
+  "tips.noPreview": "(aucun aperçu)",
+  "tips.openEmail": "E-mail ouvert",
   "tips.t1.title": "Vos e-mails, à deux endroits",
   "tips.t1.intro": "Chaque e-mail a sa place sur le serveur de votre fournisseur. MailVault peut garder sa propre copie sur cet ordinateur, dans votre coffre. La petite icône de chaque ligne indique où se trouve un message. Voici vos propres e-mails :",
   "tips.t1.server.title": "Sur le serveur",

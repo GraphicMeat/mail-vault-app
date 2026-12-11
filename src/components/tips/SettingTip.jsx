@@ -6,9 +6,10 @@ import { Button } from '../ui/Button';
 import { TIP_SETTINGS, useTipContext, useTipValue } from './tipSettings';
 import { TipPreview, useOwnPreviewData } from './TipPreview';
 
-// A sample that holds controls of its own (the quick actions' row and reader bar) sits under the
-// option's button rather than in it, so no button nests in another; a click on it picks the option too.
-const OUTSIDE_THE_BUTTON = new Set(['quickActions']);
+// A sample that holds controls of its own (the quick actions' row and reader bar, the real list rows
+// of the app window samples) sits under the option's button rather than in it, so no button nests in
+// another; a click on it picks the option too.
+const OUTSIDE_THE_BUTTON = new Set(['quickActions', 'pane', 'thread', 'theme', 'palette', 'list']);
 
 const labelOf = (t, option) => (option.labelKey ? t(option.labelKey) : option.label);
 
@@ -25,7 +26,7 @@ function TipGroup({ group, ctx, data, onApplied }) {
   return (
     <div data-testid="tip-group" data-setting={group.setting} className="mb-4">
       {group.introKey && <p className="mb-2 text-[13px] font-semibold text-mail-text">{t(group.introKey)}</p>}
-      <div className="flex flex-col gap-3">
+      <div data-testid="tip-cards" className={group.columns === 2 ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-3'}>
         {group.options.map((option) => {
           const on = option.value === value;
           const refusal = entry.refusal?.(option.value, ctx) || null;

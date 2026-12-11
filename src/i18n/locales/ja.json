@@ -5030,6 +5030,8 @@
   "tips.stop": "ヒントを停止",
   "tips.isOn": "{{name}} がオン",
   "tips.moreInSettings": "設定でほかの項目も見る",
+  "tips.noPreview": "(プレビューなし)",
+  "tips.openEmail": "開いたメール",
   "tips.t1.title": "メールは2つの場所に",
   "tips.t1.intro": "すべてのメールはプロバイダのサーバーにあります。MailVault はこのコンピュータの保管庫に独自のコピーを保存できます。各行の小さなアイコンは、メッセージがどこにあるかを示します。あなた自身のメールで見てみましょう:",
   "tips.t1.server.title": "サーバー上",

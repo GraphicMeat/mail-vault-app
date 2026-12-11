@@ -5030,6 +5030,8 @@
   "tips.stop": "No mostrar más consejos",
   "tips.isOn": "{{name}} está activado",
   "tips.moreInSettings": "Más opciones así en Ajustes",
+  "tips.noPreview": "(sin vista previa)",
+  "tips.openEmail": "Correo abierto",
   "tips.t1.title": "Tu correo, en dos sitios",
   "tips.t1.intro": "Cada correo vive en el servidor de tu proveedor. MailVault puede guardar su propia copia en este ordenador, en tu bóveda. El pequeño icono de cada fila te dice dónde está un mensaje. Este es tu propio correo:",
   "tips.t1.server.title": "En el servidor",

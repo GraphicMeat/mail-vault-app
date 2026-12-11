@@ -5030,6 +5030,8 @@
   "tips.stop": "Stop these tips",
   "tips.isOn": "{{name}} is on",
   "tips.moreInSettings": "More like this in Settings",
+  "tips.noPreview": "(no preview)",
+  "tips.openEmail": "Open email",
   "tips.t1.title": "Your mail, in two places",
   "tips.t1.intro": "Every email has a home on your provider's server. MailVault can keep its own copy on this computer, in your vault. The small icon on each row tells you where a message lives. Here is your own mail:",
   "tips.t1.server.title": "On the server",

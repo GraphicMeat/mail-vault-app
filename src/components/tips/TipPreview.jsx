@@ -1,10 +1,11 @@
 // The sample under a customization tip's option: one function from the
 // option's `preview` kind (src/data/tips.js) to the app's own preview of it,
 // the one Settings draws (settings/views/PreviewViews.jsx, the quick actions'
-// card sample, the list's swipe backdrop), filled with the person's own
-// accounts, folders and newest messages, masked as the list masks them.
+// card sample, the list's swipe backdrop) or, for the reading pane, the
+// conversations, the colours and the list's look, a small app window
+// (MiniWorkspace), filled with the person's own accounts, folders and newest
+// messages, masked as the list masks them.
 import React, { useMemo } from 'react';
-import { useT } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';
@@ -14,13 +15,12 @@ import { cleanPreviewText } from '../../utils/previewText';
 import { applyQuickActionPreset } from '../../utils/quickActionPresets';
 import { resolveQuickActions } from '../../utils/quickActions';
 import { castRows } from '../../hooks/useQuickActionSamples';
-import {
-  ColorOptionPreview, ListSample, PanePreview, SAMPLE_SIDEBAR_DATA, SampleRows, SidebarLayoutPreview, ThreadSample,
-} from '../settings/views/PreviewViews';
+import { SAMPLE_SIDEBAR_DATA, SampleRows, SidebarLayoutPreview } from '../settings/views/PreviewViews';
 import { CardSample } from '../settings/QuickActionSamples';
 import { SwipeBackdrop } from '../SwipeBackdrop';
 import { PartyNames } from '../EmailRow';
 import { Private } from '../privacy/Private';
+import { MiniWorkspace } from './MiniWorkspace';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -95,23 +95,26 @@ const SWIPE_ROW_HEIGHT = 46;
  * the option is off now and is drawn as it would look. `ctx`: useTipContext.
  */
 export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
-  const t = useT();
-  const subject = (message) => (message.subjectKey ? t(message.subjectKey) : message.subject);
   const messages = data.messages;
+  // The app window as the person has it; each kind swaps in its option.
+  const own = {
+    data, layout: ctx.layoutMode === 'two-column' ? 'below' : 'beside', listStyle: ctx.emailListStyle,
+    density: ctx.listDensity, previewLines: ctx.listPreviewLines, threadSlot: ctx.threadMode === 'expandable',
+  };
   switch (kind) {
     case 'sidebar':
       return <SidebarLayoutPreview accounts={disabled ? 'list' : ctx.accountsMode} folders={value} data={data} />;
     case 'pane':
-      return <Framed><PanePreview below={value === 'two-column'} messages={messages} /></Framed>;
+      // Under the list the rows are one line each, as the stacked list draws them.
+      return value === 'two-column'
+        ? <MiniWorkspace {...own} layout="below" listStyle="default" />
+        : <MiniWorkspace {...own} layout="beside" />;
     case 'thread':
-      return <Framed><ThreadSample value={value} messages={messages} /></Framed>;
+      return <MiniWorkspace {...own} threadMode={value} />;
     case 'theme':
-    case 'palette': {
-      const color = { title: messages[0].sender, subject: subject(messages[0]), second: (messages[1] || messages[0]).sender };
-      return kind === 'theme'
-        ? <ColorOptionPreview theme={value} palette={ctx.palette} data={color} />
-        : <ColorOptionPreview theme={ctx.theme} palette={value} data={color} />;
-    }
+      return <MiniWorkspace {...own} theme={value} palette={ctx.palette} />;
+    case 'palette':
+      return <MiniWorkspace {...own} theme={ctx.theme} palette={value} small />;
     case 'quickActions': {
       // The preset as it would land on All views, each surface drawn by the quick actions' own card sample.
       const preset = applyQuickActionPreset(ctx.quickActions, null, value);
@@ -136,12 +139,11 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
     case 'markRead':
       // The opened message as the list shows it a moment later: read, or still unread.
       return <Framed><SampleRows singleLine messages={[{ ...messages[0], read: value !== 'manual' }]} /></Framed>;
-    case 'list': {
-      const style = setting === 'emailListStyle' ? value : ctx.emailListStyle;
-      const density = (setting === 'listDensity' ? value : ctx.listDensity) === 'compact' ? 'compact' : 'comfortable';
-      const lines = setting === 'listPreviewLines' ? value : ctx.listPreviewLines;
-      return <Framed><ListSample singleLine={style === 'default'} density={density} previewLines={lines} messages={messages} /></Framed>;
-    }
+    case 'list':
+      return <MiniWorkspace {...own}
+        listStyle={setting === 'emailListStyle' ? value : ctx.emailListStyle}
+        density={(setting === 'listDensity' ? value : ctx.listDensity) === 'compact' ? 'compact' : 'comfortable'}
+        previewLines={setting === 'listPreviewLines' ? value : ctx.listPreviewLines} />;
     default:
       return null;
   }

@@ -9,7 +9,7 @@ import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon, getSenderAlertLevel } from './SenderAlertIcon';
 import { ReplyToAlertIcon, getThreadReplyToMismatch } from './ReplyToAlertIcon';
 import { TrackerAlertIcon, getThreadTrackerInfo } from './TrackerAlertIcon';
-import { useSettingsStore, isTrackerBlockingActive, normalizeListPreviewLines } from '../stores/settingsStore';
+import { useSettingsStore, isTrackerBlockingActive } from '../stores/settingsStore';
 import { RowQuickActions } from './RowQuickActions';
 import { useMenuAtPointer } from '../hooks/useMenuAtPointer';
 import { TagChips } from './TagChips';
@@ -18,7 +18,7 @@ import { ConnectedStateIcon, describeMessageState } from './email/MessageStateIc
 import { emailScopeKey } from '../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../utils/quickActionFacts';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
-import { RowGutter, RowSnippet, WithSnippet, PartyNames } from './EmailRow';
+import { RowGutter, RowSnippet, WithSnippet, PartyNames, useRowDense, useRowPreviewLines } from './EmailRow';
 import { AccountBadge, useAccountHover } from './AccountBadge';
 import {
   Paperclip,
@@ -57,8 +57,8 @@ function participantsLabel(emails, outgoing) {
 export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelected, onSelectThread, onSetSelection, anyChecked, style, actions, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, expandable, expanded, onToggleExpand }) {
   const t = useT();
   // Preview lines make this a row of several lines: its gutter stacks.
-  const stacked = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines)) > 0;
-  const dense = useSettingsStore(s => s.listDensity) === 'compact';
+  const stacked = useRowPreviewLines() > 0;
+  const dense = useRowDense();
 
   // Hooks stay above the early return: a row that loses its lastEmail must not
   // shift the hook order underneath it. A thread's custody is its newest
@@ -192,7 +192,7 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
 // Compact thread row for compact layout
 export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, thread, isSelected, onSelectThread, onSetSelection, anyChecked, style, actions, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, expandable, expanded, onToggleExpand }) {
   const t = useT();
-  const dense = useSettingsStore(s => s.listDensity) === 'compact';
+  const dense = useRowDense();
 
   // Hooks stay above the early return: a row that loses its lastEmail must not
   // shift the hook order underneath it. A thread's custody is its newest

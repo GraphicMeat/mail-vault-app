@@ -287,28 +287,30 @@ describe('samples of the person\'s own mail', () => {
 });
 
 describe('each sample shows its option', () => {
+  // The mini app window of each option (more in miniWorkspace.test.jsx).
+  const mini = (setting, value) => present(previewOf(setting, value).querySelector('[data-testid="mini-workspace"]'), `${setting}=${value}`);
+
   it('tip 3: the reading pane beside or below the list', () => {
     openTip(3);
-    expect(previewOf('layoutMode', 'three-column').querySelector('.preview-mail-layout:not(.preview-mail-below)')).not.toBeNull();
-    expect(previewOf('layoutMode', 'two-column').querySelector('.preview-mail-below')).not.toBeNull();
+    expect(mini('layoutMode', 'three-column').dataset.layout).toBe('beside');
+    expect(mini('layoutMode', 'two-column').dataset.layout).toBe('below');
   });
 
   it('tip 4: grouped, expandable and one row per message', () => {
     openTip(4);
-    expect(previewOf('threadMode', 'grouped').querySelector('.preview-thread-members')).toBeNull();
-    expect(previewOf('threadMode', 'expandable').querySelector('.preview-thread-members')).not.toBeNull();
-    expect(previewOf('threadMode', 'flat').querySelector('.preview-thread-summary')).toBeNull();
+    expect(mini('threadMode', 'grouped').querySelector('[data-testid="thread-member-row"]')).toBeNull();
+    expect(mini('threadMode', 'expandable').querySelector('[data-testid="thread-member-row"]')).not.toBeNull();
+    expect(mini('threadMode', 'flat').querySelector('[data-testid="mini-count"]')).toBeNull();
   });
 
   it('tip 5: each theme in the current palette, each palette in the current theme', () => {
     useThemeStore.setState({ theme: 'light', palette: 'teal' });
     openTip(5);
     for (const theme of ['light', 'dark']) {
-      const sample = previewOf('theme', theme).querySelector('.color-option-preview');
-      expect(sample.dataset).toMatchObject({ theme, palette: 'teal' });
+      expect(mini('theme', theme).dataset).toMatchObject({ theme, palette: 'teal' });
     }
     for (const palette of EXPECT[5].groups.palette) {
-      expect(previewOf('palette', palette).querySelector('.color-option-preview').dataset).toMatchObject({ theme: 'light', palette });
+      expect(mini('palette', palette).dataset).toMatchObject({ theme: 'light', palette });
     }
   });
 
@@ -339,13 +341,12 @@ describe('each sample shows its option', () => {
 
   it('tip 11: rows in one line or two, their density and preview lines', () => {
     openTip(11);
-    const rows = (setting, value) => previewOf(setting, value).querySelector('.preview-message-rows');
-    expect(rows('emailListStyle', 'default').classList.contains('preview-single-line')).toBe(true);
-    expect(rows('emailListStyle', 'compact').classList.contains('preview-single-line')).toBe(false);
-    expect(rows('listDensity', 'compact').dataset.listDensity).toBe('compact');
-    // The first rows are the shown ones; the hidden copy under them holds the tallest state's height.
-    expect(rows('listPreviewLines', 0).querySelector('.preview-message-snippet')).toBeNull();
-    expect(rows('listPreviewLines', 2).querySelector('.preview-message-snippet').style.WebkitLineClamp).toBe('2');
+    const row = (setting, value) => mini(setting, value).querySelector('[data-testid="email-row"]');
+    expect(row('emailListStyle', 'default').classList.contains('row-compact')).toBe(false);
+    expect(row('emailListStyle', 'compact').classList.contains('row-compact')).toBe(true);
+    expect(row('listDensity', 'compact').classList.contains('row-dense')).toBe(true);
+    expect(mini('listPreviewLines', 0).querySelector('[data-testid="row-snippet"]')).toBeNull();
+    expect(mini('listPreviewLines', 2).querySelector('[data-testid="row-snippet"]').style.WebkitLineClamp).toBe('2');
   });
 });
 

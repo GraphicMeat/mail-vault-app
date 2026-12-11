@@ -5030,6 +5030,8 @@
   "tips.stop": "Keine Tipps mehr",
   "tips.isOn": "{{name}} ist aktiv",
   "tips.moreInSettings": "Mehr davon in den Einstellungen",
+  "tips.noPreview": "(keine Vorschau)",
+  "tips.openEmail": "Geöffnete E-Mail",
   "tips.t1.title": "Deine Mails, an zwei Orten",
   "tips.t1.intro": "Jede E-Mail hat ihr Zuhause auf dem Server deines Anbieters. MailVault kann eine eigene Kopie auf diesem Computer behalten, in deinem Tresor. Das kleine Symbol in jeder Zeile zeigt, wo eine Nachricht liegt. Hier sind deine eigenen Mails:",
   "tips.t1.server.title": "Auf dem Server",

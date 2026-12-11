@@ -98,6 +98,27 @@ const ROW_BASE_PX = { compact: 52, default: 56 };
 // lines with less air around them, `.row-dense` in index.css.
 const DENSE_ROW_BASE_PX = { compact: 44, default: 40 };
 
+/**
+ * A sample's own look for the rows under it (`{ previewLines?, density? }`):
+ * the daily tips draw an option's rows with the option's value while the
+ * setting keeps the person's. Absent, as in the list, the rows read the store.
+ */
+export const RowLookContext = React.createContext(null);
+
+/** The preview lines the rows under it draw: a sample's own, else the setting. */
+export function useRowPreviewLines() {
+  const own = React.useContext(RowLookContext);
+  const lines = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines));
+  return own?.previewLines ?? lines;
+}
+
+/** Whether the rows under it are dense: a sample's own density, else the setting. */
+export function useRowDense() {
+  const own = React.useContext(RowLookContext);
+  const density = useSettingsStore(s => s.listDensity);
+  return (own?.density ?? density) === 'compact';
+}
+
 export function listRowHeight(compact, previewLines = 0, density = 'comfortable') {
   const base = density === 'compact' ? DENSE_ROW_BASE_PX : ROW_BASE_PX;
   return (compact ? base.compact : base.default) + previewLines * SNIPPET_LINE_PX;
@@ -110,7 +131,7 @@ export function listRowHeight(compact, previewLines = 0, density = 'comfortable'
  * read shows nothing here: no placeholder.
  */
 export function RowSnippet({ email }) {
-  const lines = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines));
+  const lines = useRowPreviewLines();
   const text = cleanPreviewText(email?.previewText || email?.snippet);
   if (!lines || !text) return null;
   return (
@@ -128,7 +149,7 @@ export function RowSnippet({ email }) {
  * container, and a subject must start at the same x on every row.
  */
 export function WithSnippet({ email, children }) {
-  const lines = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines));
+  const lines = useRowPreviewLines();
   if (!lines) return children;
   return (
     <div className="flex-1 min-w-0 flex flex-col justify-center">
@@ -228,8 +249,8 @@ function openRowInWindow(email, onSelect) {
 export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, pinActions = false, preview = false, configOverride }) {
   const t = useT();
   // Preview lines make this a row of several lines: its gutter stacks.
-  const stacked = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines)) > 0;
-  const dense = useSettingsStore(s => s.listDensity) === 'compact';
+  const stacked = useRowPreviewLines() > 0;
+  const dense = useRowDense();
   // Scan results are cached per `accountId-mailbox-uid`; a bare uid would pull
   // another account's links into this row's tooltip. The handoff below keys off
   // the same string, for the same reason.
@@ -349,7 +370,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
 
 export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, pinActions = false, preview = false, configOverride }) {
   const t = useT();
-  const dense = useSettingsStore(s => s.listDensity) === 'compact';
+  const dense = useRowDense();
   // Scan results are cached per `accountId-mailbox-uid`; a bare uid would pull
   // another account's links into this row's tooltip. The handoff below keys off
   // the same string, for the same reason.

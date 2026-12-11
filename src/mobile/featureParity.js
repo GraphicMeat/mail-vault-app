@@ -351,7 +351,7 @@ export const FEATURES = Object.freeze({
   },
   dailyTips: {
     status: 'skip', approved: null, title: 'Daily tips and the setup quiz',
-    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx'),
+    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx'),
     why: 'The tips teach the desktop app (its sidebar, reading pane and settings); the phone has no tips.',
   },
   signatureImages: {

@@ -153,13 +153,15 @@ export function useTipContext() {
   const listDensity = useSettingsStore((s) => s.listDensity);
   const listPreviewLines = useSettingsStore((s) => normalizeListPreviewLines(s.listPreviewLines));
   const quickActions = useSettingsStore((s) => s.quickActions);
+  const layoutMode = useSettingsStore((s) => s.layoutMode);
+  const threadMode = useSettingsStore((s) => s.threadMode);
   const currentTheme = useThemeStore((s) => s.theme);
   const palette = useThemeStore((s) => s.palette);
   // Read at render, not at import: jsdom has no platform (as NotificationSettings).
   const isMac = typeof navigator !== 'undefined' && !!navigator.platform?.startsWith('Mac');
   return useMemo(() => ({
     viewStyle, accountsMode, swipes, notifications, premium, markAsReadMode, markAsReadDelay,
-    emailListStyle, listDensity, listPreviewLines, quickActions, theme: currentTheme, palette, isMac,
+    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, theme: currentTheme, palette, isMac,
   }), [viewStyle, accountsMode, swipes, notifications, premium, markAsReadMode, markAsReadDelay,
-    emailListStyle, listDensity, listPreviewLines, quickActions, currentTheme, palette, isMac]);
+    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, currentTheme, palette, isMac]);
 }

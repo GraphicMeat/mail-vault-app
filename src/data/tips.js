@@ -5,7 +5,7 @@
 // unapproved tip in the middle holds back every tip after it.
 //
 // `groups`: a customization tip's settings, each `{ setting, introKey?,
-// options }`, `setting` a key of components/tips/tipSettings.js (how it is
+// columns?, options }` (`columns: 2`: its options two to a row), `setting` a key of components/tips/tipSettings.js (how it is
 // read, set, reset to a new install's and refused) and each option `{ value,
 // labelKey | label, hintKey?, preview? }`, `preview` the kind of sample
 // components/tips/TipPreview.jsx draws for it (none: a plain choice). Reset
@@ -93,7 +93,7 @@ export const TIPS = Object.freeze([
         ],
       },
       {
-        setting: 'palette', introKey: 'tips.t5.paletteIntro',
+        setting: 'palette', introKey: 'tips.t5.paletteIntro', columns: 2,
         options: [
           { value: 'indigo', labelKey: 'settings.colors.indigo', hintKey: 'settings.colors.indigoDescription', preview: 'palette' },
           { value: 'graphite', labelKey: 'settings.colors.graphite', hintKey: 'settings.colors.graphiteDescription', preview: 'palette' },
