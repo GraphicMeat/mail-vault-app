@@ -31,6 +31,7 @@ const { usePrivacyStore } = await import('../../../stores/privacyStore');
 const { setPrivacyDictionary } = await import('../../../utils/privacy/privacyDictionary');
 const { buildNameDictionary } = await import('../../../utils/privacy/piiDetector');
 const { listRowHeight } = await import('../../EmailRow');
+const MiniWorkspaceModule = await import('../MiniWorkspace');
 const { TIPS } = await import('../../../data/tips.js');
 const { TipMessageView } = await import('../TipMessageView');
 
@@ -274,6 +275,105 @@ describe('tip 11: the rows in each look', () => {
     expect(rowsOf(sample)[0].classList.contains('row-dense')).toBe(true);
     expect(sample.querySelector('[data-testid="row-snippet"]').style.WebkitLineClamp).toBe('1');
     expect(S()).toMatchObject({ listPreviewLines: 1, listDensity: 'compact', emailListStyle: 'default' });
+  });
+});
+
+// What an orchestrator's look at tips 3, 4, 5 and 11 found wrong.
+describe('the window as it is drawn', () => {
+  const px = (el) => Number.parseFloat(el?.style?.height);
+  const MORE = [...OWN, mail(9, { subject: 'Fifth one', from: { name: 'Ivo Berg', address: 'ivo@example.com' } }),
+    mail(10, { subject: 'Sixth one', from: { name: 'Uma Roy', address: 'uma@example.com' } })];
+
+  it('lists the open account\'s Inbox, Sent and Archive found by name, however many folders come first', () => {
+    useMailStore.setState({
+      mailboxes: [{ path: 'INBOX', name: 'INBOX' }, ...['Clients', 'Receipts', 'Family', 'Travel', 'School', 'Projects', 'Old'].map((n) => ({ path: n, name: n })),
+        { path: 'Sent', name: 'Sent' }, { path: 'ARCHIVE', name: 'ARCHIVE' }, { path: 'Spam', name: 'Spam' }],
+    });
+    openTip(3);
+    const folders = [...sampleOf('layoutMode', 'three-column').querySelectorAll('[data-testid="mini-folder"]')].map((f) => f.textContent);
+    expect(folders).toEqual([t('sidebar.inbox'), t('list.sent'), t('common.archive')]);
+  });
+
+  it('keeps no empty thread column ahead of the checkbox, except beside an expandable conversation', () => {
+    useSettingsStore.setState({ threadMode: 'expandable' });
+    useMailStore.setState({ sortedEmails: THREADED });
+    for (const [n, setting, values] of [[3, 'layoutMode', ['three-column', 'two-column']], [5, 'theme', ['light', 'dark']],
+      [11, 'emailListStyle', ['compact', 'default']], [4, 'threadMode', ['grouped', 'flat']]]) {
+      openTip(n);
+      for (const value of values) {
+        expect(sampleOf(setting, value).querySelector('[data-testid="row-disclosure-slot"]'), `tip ${n} ${value}`).toBeNull();
+      }
+      cleanup();
+    }
+    openTip(4);
+    expect(sampleOf('threadMode', 'expandable').querySelector('[data-testid="row-disclosure-slot"]')).not.toBeNull();
+  });
+
+  it('is tall enough for every row it lists and the open email, never cutting a row', () => {
+    const { MINI_HEADER_PX } = MiniWorkspaceModule;
+    expect(MINI_HEADER_PX, 'the list header has a fixed height').toBeGreaterThan(0);
+    useMailStore.setState({ sortedEmails: MORE });
+    for (const n of [3, 4, 5, 11]) {
+      for (const layoutMode of ['three-column', 'two-column']) {
+        useSettingsStore.setState({ layoutMode });
+        openTip(n);
+        const samples = [...document.querySelectorAll('[data-testid="mini-workspace"]')];
+        expect(samples.length, `tip ${n}`).toBeGreaterThan(0);
+        for (const sample of samples) {
+          const list = present(sample.querySelector('[data-testid="mini-list"]'), `tip ${n} list`);
+          const header = list.querySelector('[data-testid="mini-list-header"]');
+          expect(px(header), `tip ${n} header`).toBe(MINI_HEADER_PX);
+          const rows = anchors(sample).reduce((sum, a) => sum + px(a), 0);
+          expect(px(list), `tip ${n} list ${sample.dataset.layout}`).toBe(MINI_HEADER_PX + rows);
+          expect(list.className, `tip ${n}`).not.toMatch(/max-h-/);
+          const inner = px(sample) - 2;
+          expect(inner, `tip ${n} window ${sample.dataset.layout}`).toBeGreaterThanOrEqual(px(list));
+          const reader = sample.querySelector('[data-testid="mini-reader"]');
+          if (sample.dataset.layout === 'below') expect(inner, `tip ${n} below`).toBe(px(list) + px(reader));
+          if (sample.dataset.layout === 'beside') expect(px(reader), `tip ${n} beside`).toBe(inner);
+        }
+        cleanup();
+      }
+    }
+  });
+
+  it('makes up a conversation from names and subjects none of the shown rows has', () => {
+    useMailStore.setState({
+      sortedEmails: [
+        mail(21, { subject: t('tips.t1.sample.local'), from: { name: 'Lena Ortiz', address: 'lena@example.com' } }),
+        mail(22, { subject: t('tips.t1.sample.onlyCopy'), from: { name: 'Sam Patel', address: 'sam@example.com' } }),
+      ],
+    });
+    openTip(4);
+    for (const mode of ['grouped', 'expandable', 'flat']) {
+      const sample = sampleOf('threadMode', mode);
+      const real = anchors(sample).filter((a) => a.dataset.example === 'false');
+      expect(real.length, mode).toBe(2);
+      const made = anchors(sample).filter((a) => a.dataset.example === 'true');
+      expect(made.length, mode).toBeGreaterThan(0);
+      for (const a of made) {
+        for (const taken of ['Lena Ortiz', 'Sam Patel', t('tips.t1.sample.local'), 'quarterly numbers']) {
+          expect(a.textContent, `${mode}: ${taken}`).not.toContain(taken);
+        }
+      }
+      expect(sample.querySelector('[data-testid="mini-reader"]').textContent).not.toMatch(/Lena Ortiz|Sam Patel/);
+    }
+  });
+
+  it('tip 11 is the list alone, the whole window wide, with the five newest messages', () => {
+    useMailStore.setState({ sortedEmails: MORE });
+    openTip(11);
+    for (const [setting, value] of [['emailListStyle', 'default'], ['emailListStyle', 'compact'], ['listDensity', 'compact'], ['listPreviewLines', 2]]) {
+      const sample = sampleOf(setting, value);
+      expect(sample.dataset.layout, `${setting}=${value}`).toBe('list');
+      expect(sample.querySelector('[data-testid="mini-reader"]'), `${setting}=${value}`).toBeNull();
+      expect(sample.querySelector('[data-testid="mini-sidebar"]'), `${setting}=${value}`).toBeNull();
+      expect(rowsOf(sample).map((r) => r.dataset.uid), `${setting}=${value}`).toEqual(['1', '2', '3', '4', '9']);
+    }
+    // Tips 3, 4 and 5 keep three rows.
+    cleanup();
+    openTip(3);
+    expect(anchors(sampleOf('layoutMode', 'two-column'))).toHaveLength(3);
   });
 });
 

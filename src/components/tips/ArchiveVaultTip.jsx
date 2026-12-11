@@ -43,8 +43,9 @@ const SAMPLE_GOLD = 3;
 const WALK_CAP = 2000;
 const DONORS = 30;
 const SAMPLE_NOTES = { all: 'tips.t1.demo.note.all', server: 'tips.t1.demo.note.server', local: 'tips.t1.demo.note.local' };
-// Ten made-up rows for a sample the mailbox cannot fill, each different, never anyone's message.
-const SAMPLE_FICTION = [
+// Ten made-up rows for a sample the mailbox cannot fill, each different, never anyone's message
+// (the other tips' Examples draw on them too: MiniWorkspace).
+export const SAMPLE_FICTION = [
   ['Northwind Bank', 'tips.t1.sample.server'], ['Lena Ortiz', 'tips.t1.sample.local'], ['Sam Patel', 'tips.t1.sample.onlyCopy'],
   ['Ravi Mehta', 'tips.t1.demo.sample.1'], ['Studio Nine', 'tips.t1.demo.sample.2'], ['Mara Lind', 'tips.t1.demo.sample.3'],
   ['Olu Ade', 'tips.t1.demo.sample.4'], ['Pia Novak', 'tips.t1.demo.sample.5'], ['Theo Grant', 'tips.t1.demo.sample.6'],
@@ -79,9 +80,9 @@ function merge(a, b) {
 }
 
 // What a row reads as: its sender and its subject, compared without case.
-const fold = (text) => (text || '').trim().toLowerCase();
-const senderOf = (email) => fold(partyDisplayName(getRowParties(email)[0]));
-const subjectOf = (email) => fold(displayText(email.subject, ''));
+export const fold = (text) => (text || '').trim().toLowerCase();
+export const senderOf = (email) => fold(partyDisplayName(getRowParties(email)[0]));
+export const subjectOf = (email) => fold(displayText(email.subject, ''));
 const messageKey = (email) => `${email._accountId}|${email._mailbox}|${email.uid}`;
 
 /**
