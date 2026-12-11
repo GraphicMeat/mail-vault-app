@@ -254,100 +254,100 @@ export const FEATURES = Object.freeze({
     why: 'Same sign-in trap on the phone; shown when an Outlook IMAP login fails.',
   },
 
-  // ---- left off the phone: Rokas approves ----
+  // ---- Rokas's calls (2026-12-11): approved false = bring it (todo), true = stays off ----
   contacts: {
-    status: 'skip', approved: null, title: 'Contacts and people workspace',
+    status: 'todo', approved: false, label: 'contacts.vip', title: 'Contacts and people workspace',
     desktop: C('contacts/'),
     why: 'Large desktop workspace (merge, review queue, VIP, activity). The phone has system Contacts.',
   },
   insights: {
-    status: 'skip', approved: null, title: 'Insights (activity calendar, sender map, timeline)',
+    status: 'todo', approved: false, label: 'insights.coverage', title: 'Insights (activity calendar, sender map, timeline)',
     desktop: C('insights/'),
     why: 'Charts and a map built for a large screen; little value at 390pt wide.',
   },
   explorer: {
-    status: 'skip', approved: null, title: 'Explorer (browse by sender, date, conversation)',
+    status: 'todo', approved: false, label: 'explorer.name', title: 'Explorer (browse by sender, date, conversation)',
     desktop: C('ExplorerView.jsx'),
     why: 'Saved views and search cover it on the phone; a three-column browser does not fit.',
   },
   notes: {
-    status: 'skip', approved: null, title: 'Notes board',
+    status: 'todo', approved: false, label: 'notes.markDone', title: 'Notes board',
     desktop: C('notes/'),
     why: 'A board of cards across accounts, a desktop workspace.',
   },
   focus: {
-    status: 'skip', approved: null, title: 'Focus timer and lock',
+    status: 'todo', approved: false, label: 'focus.startHint', title: 'Focus timer and lock',
     desktop: C('FocusTimerButton.jsx', 'FocusLock.jsx', 'focus/'),
     why: 'iOS Focus modes do this on the phone.',
   },
   exportMessage: {
-    status: 'skip', approved: null, title: 'Export message as image, PDF, files, social card',
+    status: 'todo', approved: false, label: 'export.dialog.exportMessageTitle', title: 'Export message as image, PDF, files, social card',
     desktop: C('export/', 'ViewAttachmentsDownload.jsx'),
     why: 'Heavy renderer and folder access. The phone share sheet covers the common case.',
   },
   privacyMode: {
-    status: 'skip', approved: null, title: 'Privacy mode (mask names for screen sharing)',
+    status: 'todo', approved: false, label: 'privacy.title', title: 'Privacy mode (mask names for screen sharing)',
     desktop: C('privacy/'),
     why: 'Built for screen sharing and recording on desktop.',
   },
   timeCapsule: {
-    status: 'skip', approved: null, title: 'Time capsule',
+    status: 'skip', approved: true, title: 'Time capsule',
     desktop: C('TimeCapsule.jsx'),
     why: 'Browses the vault at a past date; the vault lives on desktop.',
   },
   shortcuts: {
-    status: 'skip', approved: null, title: 'Keyboard shortcuts',
+    status: 'todo', approved: false, label: 'shortcuts.keyboardShortcuts', title: 'Keyboard shortcuts',
     desktop: C('ShortcutsModal.jsx'),
     why: 'Touch first. Could come back for iPad with a keyboard.',
   },
   dateScrubber: {
-    status: 'skip', approved: null, title: 'Date scrubber on the list',
+    status: 'todo', approved: false, label: 'list.timeline', title: 'Date scrubber on the list',
     desktop: C('email/DateScrubber.jsx'),
     why: 'iOS scroll indicator drag does the same.',
   },
   viewBuilder: {
-    status: 'skip', approved: null, title: 'View builder panel and keyword hovercards',
+    status: 'todo', approved: false, label: 'viewBuilder.title', title: 'View builder panel and keyword hovercards',
     desktop: C('email/ViewBuilderPanel.jsx', 'email/KeywordHovercard.jsx'),
     why: 'Hover-driven; the phone edits views in Settings > Views.',
   },
   hideViewMail: {
-    status: 'skip', approved: null, title: 'Hide view mail from the list',
+    status: 'todo', approved: false, label: 'list.hideViewMail', title: 'Hide view mail from the list',
     desktop: C('HideViewMailButton.jsx'),
     why: 'A list toolbar tool; rare on a phone.',
   },
   folderLayout: {
-    status: 'skip', approved: null, title: 'Folder tabs, sidebar customize, resizer',
+    status: 'todo', approved: false, label: 'sidebar.allFolders', title: 'Folder tabs, sidebar customize, resizer',
     desktop: C('FolderTabs.jsx', 'sidebar/SidebarCustomize.jsx', 'sidebar/FolderSectionResizer.jsx'),
     why: 'Desktop window layout; the phone has the drawer.',
   },
   originalSource: {
-    status: 'skip', approved: null, title: 'Original message source and full view',
+    status: 'skip', approved: true, title: 'Original message source and full view',
     desktop: C('email/OriginalEmailModal.jsx', 'email/FullViewEmailModal.jsx'),
     why: 'Raw source is a debugging tool; the phone viewer is already full screen.',
   },
   mailArrival: {
-    status: 'skip', approved: null, title: 'Mail arrival celebration',
+    status: 'todo', approved: false, label: 'celebration.heading', title: 'Mail arrival celebration',
     desktop: C('MailArrivalCelebration.jsx'),
     why: 'First-sync animation over the desktop sidebar.',
   },
   lifecycleNudges: {
-    status: 'skip', approved: null, title: 'Premium nudges pinned in the list',
+    status: 'todo', approved: false, label: 'lifecycle.listTitle', title: 'Premium nudges pinned in the list',
     desktop: C('LifecycleMessageView.jsx', 'LifecyclePinnedRows.jsx', 'BackupUpsellModal.jsx'),
     why: 'App Store rules on in-list ads; the phone shows the paywall from features instead.',
   },
   signatureImages: {
-    status: 'skip', approved: null, title: 'Signature image scale dialog',
+    status: 'todo', approved: false, label: 'editor.image.title', title: 'Signature image scale dialog',
     desktop: C('ImageScaleDialog.jsx'),
     why: 'Signatures with images are set up on desktop.',
   },
   graphImap: {
-    status: 'skip', approved: null, title: 'Outlook Graph to IMAP switch banner',
+    status: 'todo', approved: false, label: 'graphImapBanner.title', title: 'Outlook Graph to IMAP switch banner',
     desktop: C('GraphImapBanner.jsx'),
     why: 'Account protocol is set on desktop and copied by the QR import.',
   },
   onboardingPrompts: {
-    status: 'skip', approved: null, title: 'Onboarding resume prompt',
-    desktop: C('onboarding/OnboardingResumePrompt.jsx'),
+    status: 'todo', approved: false, label: 'onboarding.resumeTitle', title: 'Onboarding resume and refresh prompts',
+    desktop: C('onboarding/OnboardingResumePrompt.jsx', 'onboarding/OnboardingRefreshPrompt.jsx'),
     why: 'The phone tour is short and replayable from Settings.',
   },
 
