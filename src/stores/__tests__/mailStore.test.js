@@ -431,6 +431,23 @@ describe('account cache restore (PERF-02)', () => {
     // IMAP fetch should NOT have been called (first paint from descriptor)
     expect(mockFetchEmailLight).not.toHaveBeenCalled();
   });
+
+  // Tip 1's "Show me my vault" turns on the vault view, then opens the inbox:
+  // opening a folder must leave the view mode as it is.
+  it('opening a folder keeps the vault view the list is on', async () => {
+    mockGetRestoreDescriptor.mockReturnValue({
+      accountId: 'acc2', mailbox: 'INBOX', viewMode: 'local', totalEmails: 1, topVisibleIndex: 0, selectedUid: null,
+      mailboxes: [{ name: 'INBOX', path: 'INBOX', specialUse: null, children: [] }], mailboxesFetchedAt: Date.now(),
+      firstWindow: [fakeEmail(10)], firstWindowSavedUids: [], firstWindowArchivedUids: [], timestamp: Date.now(),
+    });
+    useMailStore.setState({ viewMode: 'local' });
+    try {
+      await useMailStore.getState().activateAccount('acc2', 'INBOX');
+      expect(useMailStore.getState()).toMatchObject({ activeAccountId: 'acc2', activeMailbox: 'INBOX', viewMode: 'local' });
+    } finally {
+      useMailStore.setState({ viewMode: 'all' });
+    }
+  });
 });
 
 describe('stale generation guard (PERF-04)', () => {
