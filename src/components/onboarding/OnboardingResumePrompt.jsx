@@ -2,6 +2,8 @@ import React, { useEffect, useId, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useAccountStore } from '../../stores/accountStore';
+import { onboardingSteps } from './steps.js';
 import * as keychainSession from '../../services/keychainSession';
 import { useT } from '../../i18n/index.js';
 import { Button } from '../ui/Button';
@@ -18,6 +20,7 @@ export function OnboardingResumePrompt({ ready = true }) {
   const complete = useSettingsStore(s => s.onboardingComplete);
   const skippedAt = useSettingsStore(s => s.onboardingSkippedAt);
   const dismissed = useSettingsStore(s => s.onboardingResumeDismissed);
+  const accountCount = useAccountStore(s => s.accounts?.length || 0);
   const resume = useSettingsStore(s => s.resumeOnboarding);
   const dismissForever = useSettingsStore(s => s.dismissOnboardingResume);
   const [closed, setClosed] = useState(false);
@@ -27,7 +30,10 @@ export function OnboardingResumePrompt({ ready = true }) {
   useEffect(() => keychainSession.subscribe(setKeychainStatus), []);
 
   // Credential access comes first: no invitation while the keychain needs the user.
-  const visible = ready && complete && !!skippedAt && !dismissed && !closed
+  // Only a step today's tour still has: one skipped on an older, longer tour, or a tour that is the
+  // language screen alone once accounts exist, has nothing left to finish.
+  const resumable = !!skippedAt && onboardingSteps(accountCount).includes(skippedAt) && accountCount === 0;
+  const visible = ready && complete && resumable && !dismissed && !closed
     && ['idle', 'granted', 'empty'].includes(keychainStatus);
 
   const close = () => {

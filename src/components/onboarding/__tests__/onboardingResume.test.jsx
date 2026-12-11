@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useSettingsStore } from '../../../stores/settingsStore';
+import { useMailStore } from '../../../stores/mailStore';
 import { setLocale } from '../../../i18n/index.js';
 import * as keychainSession from '../../../services/keychainSession';
 import { onboardingSteps } from '../steps.js';
@@ -88,6 +89,21 @@ describe('OnboardingResumePrompt', () => {
     expect(prompt()).toBeNull();
   });
 
+  it('stays away for a tour skipped at a step the tour no longer has', () => {
+    // Skipped on an older version at its Appearance step: resuming would only replay the language screen.
+    act(() => state().skipOnboarding('appearance'));
+    render(<OnboardingResumePrompt />);
+    expect(prompt()).toBeNull();
+  });
+
+  it('stays away once accounts exist, where the tour is the language screen alone', () => {
+    act(() => state().skipOnboarding('storage'));
+    useMailStore.setState({ accounts: [{ id: 'a1', email: 'a@example.test' }] });
+    render(<OnboardingResumePrompt />);
+    expect(prompt()).toBeNull();
+    useMailStore.setState({ accounts: [] });
+  });
+
   it('waits for the workspace', () => {
     act(() => state().skipOnboarding('storage'));
     const view = render(<OnboardingResumePrompt ready={false} />);
@@ -105,7 +121,7 @@ describe('OnboardingResumePrompt', () => {
   });
 
   it('comes back next launch when closed, never again when told so', async () => {
-    act(() => state().skipOnboarding('appearance'));
+    act(() => state().skipOnboarding('storage'));
     const first = render(<OnboardingResumePrompt />);
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(prompt()).toBeNull());
