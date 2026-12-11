@@ -356,10 +356,10 @@ export const FEATURES = Object.freeze({
     why: 'Phone Microsoft accounts start on Graph; the banner switches them to IMAP in place (mobile.accounts.switchTransport).',
   },
   onboardingPrompts: {
-    status: 'on', approved: false, title: 'Onboarding resume and refresh prompts',
-    desktop: C('onboarding/OnboardingResumePrompt.jsx', 'onboarding/OnboardingRefreshPrompt.jsx'),
+    status: 'on', approved: false, title: 'Onboarding resume prompt',
+    desktop: C('onboarding/OnboardingResumePrompt.jsx'),
     phone: ['src/mobile/onboarding/TourPrompts.jsx'],
-    why: 'A skipped tour is offered again; an install that never saw it is offered it once.',
+    why: 'A skipped tour is offered again. Desktop dropped its refresh prompt, so the phone has none.',
   },
 
   // ---- cannot exist on the phone ----

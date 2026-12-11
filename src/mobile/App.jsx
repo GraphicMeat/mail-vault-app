@@ -68,7 +68,7 @@ import LifecycleNotes from './LifecycleNotes.jsx';
 import { FocusLock, FocusSheet, useFocus } from './FocusSession.jsx';
 import FolderTabs from './FolderTabs.jsx';
 import { usePrivacyOn, loadPrivacyNames } from './privacy.jsx';
-import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
+import TourPrompts from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
 import HideViewMailSheet, { hiddenViewIds } from './HideViewMailSheet.jsx';
 import ShortcutsSheet from './ShortcutsSheet.jsx';
@@ -1020,10 +1020,7 @@ function App() {
         if (!live) return;
         const gate = onboardingGate(settings, accountCount);
         if (gate === 'show') setTour({ steps: mobileOnboardingSteps(0) });
-        if (gate === 'markComplete') {
-          markTourAutoCompleted();
-          daemonCall('mobile.settings.set', { onboardingComplete: true }).catch(() => {});
-        }
+        if (gate === 'markComplete') daemonCall('mobile.settings.set', { onboardingComplete: true }).catch(() => {});
         setTourChecked(true);
       },
       () => { if (live) setTourChecked(true); },
