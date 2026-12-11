@@ -27,7 +27,8 @@ fn inputs(shared: &Shared) -> Result<Inputs, RpcError> {
         .map_err(|e| RpcError::Internal(e.to_string()))?;
     let premium = crate::premium::active(shared);
     Ok(Inputs {
-        enabled: enabled.as_deref() != Some("false"),
+        // The Premium notes; daily tips are desktop only, so `tips` stays off here.
+        billing_notes: enabled.as_deref() != Some("false"),
         onboarding_complete: onboarded.as_deref() == Some("true"),
         premium_access: premium,
         has_subscription: premium,
@@ -60,7 +61,7 @@ pub(crate) fn sync(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
     let now = crate::premium::now(shared);
     change(shared, |store| {
         lifecycle_mail::evaluate(&inputs, store, now);
-        let rows = if inputs.enabled { store.visible_for(&inputs) } else { Vec::new() };
+        let rows = store.visible_for(&inputs);
         json!({ "rows": rows.iter().map(|r| json!({ "id": r.id, "kind": r.kind, "atMs": r.at_ms, "seen": r.seen })).collect::<Vec<_>>() })
     })
 }
