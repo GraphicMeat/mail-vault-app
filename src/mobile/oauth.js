@@ -100,3 +100,8 @@ export function oauthSignIn(provider) {
 export function oauthReauth(accountId) {
   return run(() => daemonCall('mobile.oauth.reauth', { accountId }));
 }
+
+/** Moves a Microsoft account from Graph to IMAP in place (desktop's banner switch). Same answer as `oauthSignIn`. */
+export function oauthSwitchToImap(accountId) {
+  return run(() => daemonCall('mobile.accounts.switchTransport', { accountId }));
+}

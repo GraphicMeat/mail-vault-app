@@ -90,6 +90,16 @@ struct Servers {
     smtp: (String, u16, String),
 }
 
+impl Servers {
+    /// Outlook's IMAP and SMTP (desktop's Microsoft IMAP preset).
+    fn microsoft() -> Servers {
+        Servers {
+            imap: ("outlook.office365.com".into(), 993, "ssl".into()),
+            smtp: ("smtp.office365.com".into(), 587, "starttls".into()),
+        }
+    }
+}
+
 impl Default for Servers {
     fn default() -> Self {
         let (i, s) = (mailvault_core::presets::GMAIL.imap, mailvault_core::presets::GMAIL.smtp);
@@ -103,6 +113,8 @@ struct Flow {
     provider: Provider,
     /// The account a `reauth` flow signs in again.
     reauth: Option<String>,
+    /// A reauth that moves a Microsoft account from Graph to IMAP (`mobile.accounts.switchTransport`).
+    to_imap: bool,
     /// Set by `cancel`, so `finish` reads the failure it causes as `CANCELLED`.
     cancelled: AtomicBool,
     /// A `finish` is waiting on it (that wait has its own timeout, so it is never pruned).
@@ -123,6 +135,8 @@ pub(crate) struct OAuth {
     refresh_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     finish_timeout: Mutex<Duration>,
     google_servers: Mutex<Servers>,
+    /// Where a Microsoft account switched to IMAP connects (Outlook's, or a test's mock).
+    microsoft_servers: Mutex<Servers>,
     /// Per account: the fresh tokens the server refused in a row (hashes, never the tokens) and
     /// when the first was refused. At [`MAX_FRESH_REFUSALS`] over [`REFUSAL_SPAN`] the account is
     /// parked like a refused grant.
@@ -147,6 +161,7 @@ impl Default for OAuth {
             refresh_locks: Mutex::new(HashMap::new()),
             finish_timeout: Mutex::new(FINISH_TIMEOUT),
             google_servers: Mutex::new(Servers::default()),
+            microsoft_servers: Mutex::new(Servers::microsoft()),
             fresh_refusals: Mutex::new(HashMap::new()),
             refusal_span: Mutex::new(REFUSAL_SPAN),
         }
@@ -424,18 +439,24 @@ struct ReauthParams {
 
 /// Starts the listener and a flow; `{flowId, url}`.
 fn start(shared: &Shared, provider: Provider, login_hint: Option<String>, reauth: Option<String>) -> Result<Value, RpcError> {
+    start_with(shared, provider, login_hint, reauth, false)
+}
+
+/// [`start`]; `to_imap`: the flow asks for Microsoft's IMAP and SMTP scopes, not Graph's.
+fn start_with(shared: &Shared, provider: Provider, login_hint: Option<String>, reauth: Option<String>, to_imap: bool) -> Result<Value, RpcError> {
+    let use_graph = provider.use_graph() && !to_imap;
     let oauth = &shared.oauth;
     let _gate = lock(&oauth.listener);
     oauth.prune();
     block_on(oauth.manager.start_callback_server()).map_err(|e| internal(format!("sign-in listener: {e}")))?;
     oauth.listening.store(true, Ordering::SeqCst);
-    let extra = (provider == Provider::Microsoft).then_some(MICROSOFT_EXTRA_SCOPE);
+    let extra = (provider == Provider::Microsoft && use_graph).then_some(MICROSOFT_EXTRA_SCOPE);
     let built = block_on(oauth.manager.generate_auth_url_scoped(
         login_hint.clone(),
         Some(provider.as_str().to_string()),
         None,
         None,
-        provider.use_graph(),
+        use_graph,
         None,
         extra,
     ));
@@ -453,6 +474,7 @@ fn start(shared: &Shared, provider: Provider, login_hint: Option<String>, reauth
         state: url.state,
         provider,
         reauth,
+        to_imap,
         cancelled: AtomicBool::new(false),
         finishing: AtomicBool::new(false),
         started: Instant::now(),
@@ -481,6 +503,63 @@ pub(crate) fn reauth(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         .filter(|_| acct.auth == "oauth2")
         .ok_or_else(|| RpcError::Invalid("the account does not sign in through a provider".into()))?;
     start(engine.shared(), provider, Some(acct.email), Some(p.account_id))
+}
+
+/// `mobile.accounts.switchTransport {accountId}` -> `{flowId, url}`: desktop's Graph to IMAP
+/// switch (its banner, Settings > Accounts > Connection) for a Microsoft account on Graph. A
+/// sign-in with Microsoft's IMAP and SMTP scopes, then `mobile.oauth.finish` moves the account to
+/// IMAP in place ([`switch_to_imap`]). Refused while the account has changes waiting to reach the
+/// server: they name messages by the Graph numbering the switch drops.
+pub(crate) fn switch_transport(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: ReauthParams = parse(params)?;
+    let acct = load_account(engine.shared(), &p.account_id).map_err(internal)?.ok_or_else(|| RpcError::Invalid("unknown account".into()))?;
+    if acct.kind != "graph" || acct.provider.as_deref() != Some("microsoft") {
+        return Err(RpcError::Invalid("only a Microsoft account on Graph switches to IMAP".into()));
+    }
+    if crate::actions::has_pending(engine.shared(), Some(&p.account_id)) {
+        return Err(RpcError::Invalid("changes are still waiting to reach the server".into()));
+    }
+    start_with(engine.shared(), Provider::Microsoft, Some(acct.email), Some(p.account_id), true)
+}
+
+/// The switch's end: the account over IMAP at Outlook's servers, with the new grant; what the
+/// list held under Graph's numbering (rows, bodies, folders, uid ledger, delta tokens, the
+/// notification watermarks, the search index, offline files) goes, and a sync lists it again.
+/// Drafts, the outbox, settings, tags and follow-ups stay.
+fn switch_to_imap(engine: &Engine, id: &str, acct: &AccountRow, cred: &Credential) -> Result<AccountRow, Refusal> {
+    let shared = engine.shared();
+    let s = lock(&shared.oauth.microsoft_servers).clone();
+    let mut row = acct.clone();
+    row.kind = "imap".into();
+    row.imap_host = s.imap.0;
+    row.imap_port = s.imap.1;
+    row.security = s.imap.2;
+    row.smtp_host = Some(s.smtp.0);
+    row.smtp_port = Some(s.smtp.1);
+    row.smtp_security = Some(s.smtp.2);
+    verify(&row, cred)?;
+    let gate = shared.oauth.refresh_lock(id);
+    let _one = lock(&gate);
+    let secret = cred.to_secret();
+    shared.secrets().set(id, &secret).map_err(|e| (Code::Invalid, format!("secret store: {}", scrub(&e, &[&secret]))))?;
+    shared
+        .write(|c| {
+            c.execute(
+                "UPDATE accounts SET kind = 'imap', imap_host = ?2, imap_port = ?3, security = ?4, smtp_host = ?5, smtp_port = ?6,
+                 smtp_security = ?7, needs_auth = 0 WHERE id = ?1",
+                rusqlite::params![id, row.imap_host, row.imap_port, row.security, row.smtp_host, row.smtp_port, row.smtp_security],
+            )?;
+            for t in ["attachments", "bodies", "messages", "folders", "remote_ids", "uid_seq", "sync_state", "body_retry"] {
+                c.execute(&format!("DELETE FROM {t} WHERE account_id = ?1"), [id])?;
+            }
+            crate::background::forget(c, id)?;
+            Ok(())
+        })
+        .map_err(|e| (Code::Invalid, e.to_string()))?;
+    crate::search::forget_account(shared, id);
+    crate::offline::forget_account(shared, id);
+    shared.log(&format!("[oauth] {id}: switched from Graph to IMAP"));
+    Ok(row)
 }
 
 /// `mobile.oauth.cancel {flowId}` -> `{cancelled}`: a `finish` waiting on it returns `CANCELLED`.
@@ -619,7 +698,14 @@ fn verify(row: &AccountRow, cred: &Credential) -> Result<(), Refusal> {
 }
 
 fn complete(engine: &Engine, flow: &Flow, tokens: &TokenResponse) -> Result<Value, Refusal> {
-    let address = signed_in_address(flow, tokens)?;
+    // A switch to IMAP signs in to the account's own address: the IMAP login proves the grant
+    // reaches that mailbox (its scopes do not reach Graph's /me).
+    let address = if flow.to_imap {
+        let id = flow.reauth.as_deref().unwrap_or_default();
+        load_account(engine.shared(), id).map_err(|e| (Code::Invalid, e.to_string()))?.map(|a| a.email).unwrap_or_default()
+    } else {
+        signed_in_address(flow, tokens)?
+    };
     let mut cred = Credential {
         refresh: tokens.refresh_token.clone().filter(|r| !r.is_empty()),
         access: Some(tokens.access_token.clone()),
@@ -642,6 +728,15 @@ fn complete(engine: &Engine, flow: &Flow, tokens: &TokenResponse) -> Result<Valu
             }
             if cred.refresh.is_none() {
                 return Err((Code::AuthFailed, "the provider gave no refresh token".into()));
+            }
+            if flow.to_imap {
+                let row = switch_to_imap(engine, id, &acct, &cred)?;
+                lock(&shared.oauth.fresh_refusals).remove(id);
+                engine.outbox().wake(shared, Some(id));
+                if let Err(e) = crate::sync::refresh(engine, json!({ "accountId": id })) {
+                    shared.log(&format!("[oauth] {id}: sync after the switch: {e}"));
+                }
+                return Ok(json!({ "ok": true, "account": reply_account(id, &row) }));
             }
             verify(&acct, &cred)?;
             {
@@ -709,6 +804,15 @@ impl Engine {
     #[doc(hidden)]
     pub fn set_oauth_token_endpoint(&self, origin: &str) {
         self.shared().oauth.manager.set_token_endpoint_for_tests(Some(origin.to_string()));
+    }
+
+    /// Tests: a Microsoft account switched to IMAP uses these servers `(host, port, security)`.
+    #[doc(hidden)]
+    pub fn set_oauth_microsoft_servers(&self, imap: (&str, u16, &str), smtp: (&str, u16, &str)) {
+        *lock(&self.shared().oauth.microsoft_servers) = Servers {
+            imap: (imap.0.into(), imap.1, imap.2.into()),
+            smtp: (smtp.0.into(), smtp.1, smtp.2.into()),
+        };
     }
 
     /// Tests: new Google accounts use these IMAP and SMTP servers `(host, port, security)`.

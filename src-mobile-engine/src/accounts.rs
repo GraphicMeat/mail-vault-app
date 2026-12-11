@@ -111,6 +111,7 @@ pub(crate) fn failure(code: Code, message: impl Into<String>) -> Value {
 
 /// What signing in to an account needs from its row. `auth` is `password`, `oauth2` or `bearer`;
 /// `security` and `smtp_security` are `ssl`, `starttls` or `none`.
+#[derive(Clone)]
 pub(crate) struct AccountRow {
     pub(crate) email: String,
     /// `imap`, `graph` or `jmap`: the backend the account talks through.

@@ -823,3 +823,54 @@ fn fresh_token_refusals_park_only_when_they_span_time() {
     assert_eq!(f.needs_auth(&id), 1);
     f.assert_no_secret_leaked(&[]);
 }
+
+/// The Graph to IMAP banner's switch (desktop's Settings > Accounts > Connection): a new sign-in
+/// with IMAP scopes, then the same account over IMAP, its Graph numbering dropped and its mail
+/// listed again from the server.
+#[test]
+fn a_graph_account_switches_to_imap_in_place() {
+    let _port = port();
+    let f = setup();
+    f.engine.set_oauth_microsoft_servers((&f.imap.host(), f.imap.port(), "none"), (&f.imap.host(), f.imap.smtp_port(), "starttls"));
+    let id = "acc_00000000000000bb";
+    f.db()
+        .execute(
+            "INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, kind, auth, provider, needs_auth, created_ms)
+             VALUES (?1, 'owner@outlook.com', 'owner@outlook.com', 'outlook.office365.com', 993, 'ssl', 'graph', 'oauth2', 'microsoft', 0, 1)",
+            [id],
+        )
+        .unwrap();
+    f.db().execute("INSERT INTO remote_ids (account_id, folder, uid, remote_id) VALUES (?1, 'INBOX', 7, 'graph-7')", [id]).unwrap();
+    f.db().execute("INSERT INTO uid_seq (account_id, next) VALUES (?1, 8)", [id]).unwrap();
+    f.secrets.set(id, &Credential::from_tokens("old-rt-graph", "old-at-graph", 1).to_secret()).unwrap();
+
+    // Only a Graph account switches.
+    let imap_id = f.sign_in();
+    assert!(f.engine.rpc("mobile.accounts.switchTransport", json!({ "accountId": imap_id })).is_err());
+
+    let begun = f.rpc("mobile.accounts.switchTransport", json!({ "accountId": id }));
+    let url = begun["url"].as_str().unwrap();
+    assert!(url.contains("IMAP.AccessAsUser.All"), "IMAP scopes: {url}");
+    let flow = begun["flowId"].as_str().unwrap().to_string();
+    f.tokens.expect_code("authcode-switch-0001", "owner@outlook.com");
+    assert!(f.engine.oauth_deliver_code(&flow, "authcode-switch-0001"));
+    let r = f.rpc("mobile.oauth.finish", json!({ "flowId": flow }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["account"]["kind"], "imap");
+
+    let (kind, host, smtp): (String, String, Option<String>) = f
+        .db()
+        .query_row("SELECT kind, imap_host, smtp_host FROM accounts WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    assert_eq!((kind.as_str(), host.as_str(), smtp.as_deref()), ("imap", f.imap.host().as_str(), Some(f.imap.host().as_str())));
+    let left: i64 = f.db().query_row("SELECT (SELECT count(*) FROM remote_ids WHERE account_id = ?1) + (SELECT count(*) FROM uid_seq WHERE account_id = ?1)", [id], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "the Graph numbering is gone");
+    assert_ne!(f.cred(id).refresh.as_deref(), Some("old-rt-graph"), "the IMAP grant replaced the Graph one");
+
+    let end = f.sync(id);
+    assert_eq!(end["state"], "idle", "{end}");
+    let listed: i64 = f.db().query_row("SELECT count(*) FROM messages WHERE account_id = ?1 AND folder = 'INBOX'", [id], |r| r.get(0)).unwrap();
+    assert_eq!(listed, 2, "listed again over IMAP");
+    assert!(port_is_free());
+    f.assert_no_secret_leaked(&["authcode-switch-0001"]);
+}

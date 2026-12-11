@@ -26,7 +26,7 @@ import { daemonCall, listen } from './transport.js';
 import { createPageCache, PAGE_SIZE } from './messagePages.js';
 import { ALL_INBOXES } from './folders.js';
 import { errorCodeOf, errorKey } from './errors.js';
-import { oauthSignIn, oauthReauth, cancelOAuth } from './oauth.js';
+import { oauthSignIn, oauthReauth, oauthSwitchToImap, cancelOAuth } from './oauth.js';
 import { PREF_DEFAULTS, readPrefs, applyLook, threadedList, visibleAccounts } from './prefs.js';
 import { followAppIcon } from './appIcon.js';
 import { loadMobileLocale } from './i18n.js';
@@ -918,6 +918,21 @@ export function createMobileStore() {
           if (get().autoSync) get().appState();
           await get().refresh();
         }
+        return { ok: true };
+      },
+
+      /**
+       * Moves a Microsoft account from Graph to IMAP (the Graph to IMAP banner). On success the
+       * row is replaced and the open account lists its mail again over IMAP.
+       */
+      async switchToImap(accountId) {
+        const result = await oauthSwitchToImap(accountId);
+        if (!result.ok) return result;
+        set((s) => {
+          const { [accountId]: _state, ...syncState } = s.syncState;
+          return { accounts: s.accounts.map((a) => (a.id === accountId ? { ...a, ...result.account } : a)), syncState };
+        });
+        if (get().activeAccountId === accountId) await get().refresh();
         return { ok: true };
       },
 

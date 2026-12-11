@@ -341,9 +341,10 @@ export const FEATURES = Object.freeze({
     why: 'Signatures with images are set up on desktop.',
   },
   graphImap: {
-    status: 'todo', approved: false, label: 'graphImapBanner.title', title: 'Outlook Graph to IMAP switch banner',
+    status: 'on', approved: false, title: 'Outlook Graph to IMAP switch banner',
     desktop: C('GraphImapBanner.jsx'),
-    why: 'Account protocol is set on desktop and copied by the QR import.',
+    phone: ['src/mobile/GraphImapBanner.jsx'],
+    why: 'Phone Microsoft accounts start on Graph; the banner switches them to IMAP in place (mobile.accounts.switchTransport).',
   },
   onboardingPrompts: {
     status: 'todo', approved: false, label: 'onboarding.resumeTitle', title: 'Onboarding resume and refresh prompts',

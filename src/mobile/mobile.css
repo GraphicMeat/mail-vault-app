@@ -1981,3 +1981,9 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-settings__page-head { padding: 16px 22px 0; }
 .mv-settings__page-head h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; color: var(--mail-text); }
 .mv-settings__menu .settings-nav-item[aria-current="page"] { color: var(--mail-accent-text); background: var(--mail-accent-tint); }
+
+/* Graph to IMAP banner (GraphImapBanner.jsx): the issue row's shape, in the accent. */
+.mv-graph-imap { align-items: flex-start; background: color-mix(in srgb, var(--mail-accent) 10%, var(--mail-surface)); }
+.mv-graph-imap__icon { flex: none; color: var(--mail-accent); margin-top: 2px; }
+.mv-graph-imap .mv-issue__text span { white-space: normal; }
+.mv-graph-imap__error { color: var(--mail-danger) !important; }

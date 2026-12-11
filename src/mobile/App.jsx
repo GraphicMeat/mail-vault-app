@@ -63,6 +63,7 @@ import ChatView from './ChatView.jsx';
 import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
+import GraphImapBanner from './GraphImapBanner.jsx';
 import StatusLine from './issues/StatusLine.jsx';
 import FolderDrawer from './FolderDrawer.jsx';
 import { folderLabel, draftsFolder } from './folders.js';
@@ -920,6 +921,7 @@ function App() {
     await store.reauth(id);
   }, []);
   const onOAuthCancel = useCallback(() => useMobileStore.getState().cancelSignIn(), []);
+  const onSwitchToImap = useCallback((id) => useMobileStore.getState().switchToImap(id), []);
   useEffect(() => {
     if (DEMO_SIGNIN && status === 'ready') setPanel('add');
   }, [status]);
@@ -1033,6 +1035,7 @@ function App() {
       </header>
       )}
       <IssuesHost accounts={shownAccounts} onUpdatePassword={onUpdatePassword} />
+      <GraphImapBanner accounts={shownAccounts} onSwitch={onSwitchToImap} />
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {folderDrafts.length > 0 && (
         <DraftRows
