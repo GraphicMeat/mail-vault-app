@@ -14,6 +14,7 @@
 
 import { useMailStore } from '../../stores/mailStore';
 import { bindWorkflowPorts } from '../../stores/workflowPorts';
+import { leaveLesson } from '../../stores/lifecycleStore';
 import { createManualRefreshThrottle } from '../../utils/manualRefreshThrottle';
 import {
   activateAccount as _activateAccount,
@@ -116,10 +117,12 @@ export function storeActions() {
     retryKeychainAccess: () => _retryKeychainAccess(),
     // selection
     _prefetchAdjacentEmails: (currentUid) => _prefetchAdjacentEmails(currentUid),
-    selectEmail: (uid, source, mailboxOverride, locationOverride, clickedRow) => {
+    // A lesson left with its tabs untried asks first (lifecycleStore `leaveLesson`): the message
+    // opens once they say Leave, or not at all.
+    selectEmail: (uid, source, mailboxOverride, locationOverride, clickedRow) => leaveLesson(() => {
       useMailStore.setState({ followReply: null });
       return _selectEmail(uid, source, mailboxOverride, locationOverride, clickedRow);
-    },
+    }) ?? Promise.resolve(),
     // Called from inside selectThread and closeEmail (through get()).
     _cancelSelection: (...args) => _cancelSelection(...args),
     markSelectedAsRead: () => _markSelectedAsRead(),
@@ -167,7 +170,14 @@ function hasRealStore() {
 export function bindStoreActions() {
   if (_bound) return;
   _bound = true;
-  if (hasRealStore()) useMailStore.setState(storeActions());
+  if (hasRealStore()) {
+    // The slice's own selectThread, behind the same question as selectEmail.
+    const sliceSelectThread = useMailStore.getState().selectThread;
+    useMailStore.setState({
+      ...storeActions(),
+      ...(typeof sliceSelectThread === 'function' ? { selectThread: (...args) => leaveLesson(() => sliceSelectThread(...args)) } : {}),
+    });
+  }
   // Workflows the other stores start (stores/workflowPorts.js).
   bindWorkflowPorts({
     retryKeychainAccess: () => _retryKeychainAccess(),

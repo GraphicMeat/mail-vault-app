@@ -3,17 +3,24 @@ import { Sparkles, Trash2 } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 
 const NONE = [];
 
-/** Show a lifecycle row in the reader, in place of the email that was open. */
+/**
+ * Show a lifecycle row in the reader, in place of the email that was open. Another row than the
+ * open one leaves the open lesson, which may ask first (`leaveLesson`).
+ */
 export function openLifecycleRow(row) {
-  // The reader shows one thing: leave the selected email so the note replaces it.
-  useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
-  useLifecycleStore.getState().open(row.id);
+  const go = () => {
+    // The reader shows one thing: leave the selected email so the note replaces it.
+    useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
+    useLifecycleStore.getState().open(row.id);
+  };
+  if (useLifecycleStore.getState().openId === row.id) go();
+  else leaveLesson(go);
 }
 
 /**

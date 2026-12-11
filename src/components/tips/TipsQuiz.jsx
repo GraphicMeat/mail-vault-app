@@ -1,11 +1,11 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import '../../styles/tips.css';
 import { QUIZ_ART, TIPS } from '../../data/tips.js';
-import { Dialog } from '../ui/Dialog';
+import { NoteChrome } from '../NoteChrome';
 import { Button } from '../ui/Button';
 import { DesktopViewEnv } from '../settings/DesktopViewEnv';
 import { TipArt } from './TipArt';
@@ -158,56 +158,19 @@ function Choice({ option, on, disabled = false, onPick, onFocusAnswer }) {
 
 // Samples a person can play in are not hidden from assistive technology (SettingTip's LIVE).
 const LIVE = new Set(['quickActions', 'sidebar']);
-// The sample region's height, the same on every question: a taller sample is scaled down to it.
-export const QUIZ_PREVIEW_PX = 340;
 
 /**
- * Scales what it holds down to `height` when it is taller (never up), from its top centre. A
- * transform: the region never reflows, whatever the sample does inside. Every app window in it is
- * made as tall as the tallest (`--quiz-window-h`, styles/tips.css), so the answers of one question
- * draw one frame and a hover moves no edge.
- */
-function FitBox({ height, children }) {
-  const inner = useRef(null);
-  const [scale, setScale] = useState(1);
-  useLayoutEffect(() => {
-    const el = inner.current;
-    if (!el) return undefined;
-    // Layout sizes are unscaled: offsetHeight is the samples' own height.
-    const measure = () => {
-      // The windows' own heights first, without the shared one, then the tallest for all of them.
-      el.style.removeProperty('--quiz-window-h');
-      const tallest = Math.max(0, ...[...el.querySelectorAll('[data-testid="mini-workspace"]')].map((win) => win.offsetHeight));
-      el.style.setProperty('--quiz-window-h', `${tallest}px`);
-      const natural = el.offsetHeight;
-      setScale(natural > height ? height / natural : 1);
-    };
-    measure();
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [height]);
-  return (
-    <div ref={inner} data-testid="quiz-fit" className="quiz-fit grid" style={{ transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: 'top center' }}>
-      {children}
-    </div>
-  );
-}
-
-/**
- * The samples of a question's answers, the tip's own (TipPreview) over the person's own mail, one
- * shown (`value`): an answer the settings cannot take now is drawn as it would look. Every answer's
- * sample is drawn, the others hidden in the same place, so a hover only swaps which shows. The region
- * is one height for the whole quiz (QUIZ_PREVIEW_PX), each question's samples scaled together to fit
- * it: neither a hover nor Next moves anything around it. What happens in a sample stays in it.
+ * The samples of a question's answers, full size, as a lesson draws them: the tip's own
+ * (TipPreview) over the person's own mail, one shown (`value`): an answer the settings cannot take
+ * now is drawn as it would look. Every answer's sample is drawn, the others hidden in the same
+ * place, so the region is as tall as the tallest of them and a hover only swaps which shows: Back
+ * and Next under it stay where they are. No scroll region and no fixed height: the reader scrolls,
+ * as for any email. What happens in a sample stays in it.
  */
 function QuizPreview({ question, value, ctx, data }) {
   const { kind, setting, value: sampleOf } = question.preview;
   return (
-    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)} className="mt-1"
-      style={{ height: `${QUIZ_PREVIEW_PX}px`, overflow: 'hidden' }}>
-      <FitBox key={question.id} height={QUIZ_PREVIEW_PX}>
+    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)} className="grid">
       <DesktopViewEnv>
         {question.options.map((option) => {
           const shown = option.value === value;
@@ -221,23 +184,28 @@ function QuizPreview({ question, value, ctx, data }) {
           );
         })}
       </DesktopViewEnv>
-      </FitBox>
     </div>
   );
 }
 
+const QUIZ_ROW = { id: 'quiz', kind: 'quiz', atMs: null };
+const FOOTER = 'mt-8 pt-4 border-t border-mail-border flex justify-between gap-2';
+
 /**
- * "Set it all up now": the customization tips as six questions, one a screen,
- * each a big choice with the tips' own sample under the answers: the answer
- * pointed at or focused, else the one picked. Nothing changes until Finish,
- * which applies every answer at once and ends the daily tips (`tipsDone`); the
- * summary lists what changed, with one Reset all that puts back the values
- * from before.
+ * "Set it all up now": the customization tips as six questions, an email in
+ * the reader (NoteChrome, like a lesson) rather than a dialog. One question a
+ * step: the quiz art, the progress, the question, its answers as cards, and
+ * under them the tips' own full-size sample of the answer pointed at or
+ * focused, else the one picked; Back and Next at the bottom. Nothing changes
+ * until Finish, which applies every answer at once and ends the daily tips
+ * (`tipsDone`); the last step, the summary, lists what changed, with one Reset
+ * all that puts back the values from before. `onClose`: Done.
  */
 export function TipsQuiz({ onClose }) {
   const t = useT();
   const ctx = useTipContext();
   const data = useOwnPreviewData();
+  const top = useRef(null);
   const [step, setStepNow] = useState(0);
   const [answers, setAnswers] = useState(() => Object.fromEntries(QUESTIONS.map((q) => [q.id, q.read()])));
   const [hovered, setHovered] = useState(null);
@@ -245,8 +213,12 @@ export function TipsQuiz({ onClose }) {
   const [result, setResult] = useState(null);
   const total = QUESTIONS.length;
   const question = QUESTIONS[step];
-  // Each question starts on its own answer.
-  const setStep = (next) => { setHovered(null); setFocused(null); setStepNow(next); };
+  // Each step starts at the top of the reader, on its own answer: Next sits at the bottom.
+  const toTop = () => {
+    const reader = top.current?.closest('[data-testid="lifecycle-message"]');
+    if (reader) reader.scrollTop = 0;
+  };
+  const setStep = (next) => { setHovered(null); setFocused(null); setStepNow(next); toTop(); };
   const shown = hovered ?? focused ?? answers[question.id];
 
   const finish = () => {
@@ -258,6 +230,7 @@ export function TipsQuiz({ onClose }) {
     const after = snapshot();
     const changed = QUESTIONS.filter((q) => q.watch.some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])));
     setResult({ before, changed, undone: false });
+    toTop();
   };
 
   const changes = useMemo(() => (result?.changed || []).map((q) => ({
@@ -268,44 +241,53 @@ export function TipsQuiz({ onClose }) {
     }),
   })), [result, answers, t]);
 
+  const footer = result ? (
+    <div data-testid="lifecycle-message-footer" className={FOOTER}>
+      {changes.length ? (
+        <Button variant="secondary" size="md" data-testid="quiz-reset-all"
+          onClick={() => { restore(result.before); setResult({ ...result, changed: [], undone: true }); }}>
+          <Undo2 size={14} aria-hidden="true" />{t('tips.quiz.resetAll')}
+        </Button>
+      ) : <span />}
+      <Button variant="primary" size="md" data-testid="quiz-close" onClick={onClose}>{t('common.done')}</Button>
+    </div>
+  ) : (
+    <div data-testid="lifecycle-message-footer" className={FOOTER}>
+      <Button variant="secondary" size="md" data-testid="quiz-back" disabled={step === 0} onClick={() => setStep(step - 1)}>
+        {t('common.back')}
+      </Button>
+      <Button variant="primary" size="md" data-testid="quiz-next" onClick={() => (step < total - 1 ? setStep(step + 1) : finish())}>
+        {step < total - 1 ? t('common.next') : t('tips.quiz.finish')}
+      </Button>
+    </div>
+  );
+
   return (
-    <Dialog open onClose={onClose} title={t('tips.quiz.title')} size="xl" data-testid="tips-quiz">
-      {result ? (
-        <div data-testid="quiz-summary">
-          <TipArt art={QUIZ_ART.done.art} still={QUIZ_ART.done.still} testId="quiz-done-art" />
-          <h4 className="text-base font-semibold text-mail-text">{t('tips.quiz.done.title')}</h4>
-          {changes.length ? (
-            <>
-              <p className="mt-1 text-sm text-mail-text-muted">{t('tips.quiz.done.changed')}</p>
-              <ul className="mt-2 space-y-1">
-                {changes.map((change) => (
-                  <li key={change.id} data-testid="quiz-change" className="flex items-center gap-2 text-sm text-mail-text">
-                    <Check size={14} aria-hidden="true" className="flex-none text-mail-success" />{change.text}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="mt-1 text-sm text-mail-text-muted">{t(result.undone ? 'tips.quiz.resetDone' : 'tips.quiz.done.nothing')}</p>
-          )}
-          <p className="mt-3 text-xs text-mail-text-muted">{t('tips.quiz.done.tipsEnd')}</p>
-          <div className="mt-5 flex justify-between gap-2">
+    <NoteChrome row={QUIZ_ROW} title={t('tips.quiz.title')} footer={footer}>
+      <div ref={top} data-testid="tips-quiz">
+        {result ? (
+          <div data-testid="quiz-summary">
+            <TipArt art={QUIZ_ART.done.art} still={QUIZ_ART.done.still} testId="quiz-done-art" />
+            <h3 className="text-base font-semibold text-mail-text">{t('tips.quiz.done.title')}</h3>
             {changes.length ? (
-              <Button variant="secondary" size="md" data-testid="quiz-reset-all"
-                onClick={() => { restore(result.before); setResult({ ...result, changed: [], undone: true }); }}>
-                <Undo2 size={14} aria-hidden="true" />{t('tips.quiz.resetAll')}
-              </Button>
-            ) : <span />}
-            <Button variant="primary" size="md" data-testid="quiz-close" onClick={onClose}>{t('common.done')}</Button>
+              <>
+                <p className="mt-1 text-sm text-mail-text-muted">{t('tips.quiz.done.changed')}</p>
+                <ul className="mt-2 space-y-1">
+                  {changes.map((change) => (
+                    <li key={change.id} data-testid="quiz-change" className="flex items-center gap-2 text-sm text-mail-text">
+                      <Check size={14} aria-hidden="true" className="flex-none text-mail-success" />{change.text}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-mail-text-muted">{t(result.undone ? 'tips.quiz.resetDone' : 'tips.quiz.done.nothing')}</p>
+            )}
+            <p className="mt-3 text-xs text-mail-text-muted">{t('tips.quiz.done.tipsEnd')}</p>
           </div>
-        </div>
-      ) : (
-        <div>
-          {/* The answers and the sample scroll; Back and Next stay in sight. One height on every
-              question, so Next never resizes the dialog, and the scrollbar's room is kept whether it
-              shows or not, so nothing narrows when it comes. */}
-          <div data-testid="quiz-body" className="overflow-y-auto [scrollbar-gutter:stable] h-[min(760px,calc(100vh-15rem))] -mx-1 px-1">
-            {step === 0 && <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />}
+        ) : (
+          <>
+            <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />
             <div data-testid="quiz-progress" className="flex gap-1 mb-4" aria-hidden="true">
               {QUESTIONS.map((q, i) => (
                 <i key={q.id} data-done={i <= step ? 'true' : 'false'}
@@ -313,9 +295,9 @@ export function TipsQuiz({ onClose }) {
               ))}
             </div>
             <div data-testid="quiz-step" className="text-xs text-mail-text-muted">{t('tips.quiz.step', { n: step + 1, total })}</div>
-            <h4 data-testid="quiz-question" data-question={question.id} className="mt-1 text-lg font-semibold text-mail-text">
+            <h3 data-testid="quiz-question" data-question={question.id} className="mt-1 text-lg font-semibold text-mail-text">
               {t(`tips.quiz.${question.id}.q`)}
-            </h4>
+            </h3>
             <div role="group" aria-label={t(`tips.quiz.${question.id}.q`)} className="grid gap-2 my-4">
               {question.options.map((option) => (
                 // The pointer on an answer shows it, even one that cannot be picked now (a disabled button has no hover).
@@ -327,17 +309,9 @@ export function TipsQuiz({ onClose }) {
               ))}
             </div>
             <QuizPreview question={question} value={shown} ctx={ctx} data={data} />
-          </div>
-          <div className="flex justify-between mt-4">
-            <Button variant="secondary" size="md" data-testid="quiz-back" disabled={step === 0} onClick={() => setStep(step - 1)}>
-              {t('common.back')}
-            </Button>
-            <Button variant="primary" size="md" data-testid="quiz-next" onClick={() => (step < total - 1 ? setStep(step + 1) : finish())}>
-              {step < total - 1 ? t('common.next') : t('tips.quiz.finish')}
-            </Button>
-          </div>
-        </div>
-      )}
-    </Dialog>
+          </>
+        )}
+      </div>
+    </NoteChrome>
   );
 }

@@ -21,7 +21,6 @@ import { Sidebar } from './components/Sidebar';
 import { EmailList } from './components/EmailList';
 import { EmailViewer } from './components/EmailViewer';
 import { LifecycleMessageView } from './components/LifecycleMessageView';
-import { TipsQuiz } from './components/tips/TipsQuiz';
 import { Toast } from './components/Toast';
 import { BulkSaveProgress } from './components/BulkSaveProgress';
 import { AbdProgressPanel } from './components/abd/AbdProgressPanel';
@@ -344,11 +343,10 @@ function App() {
   // the reader takes the larger share and the list keeps a scannable strip, so
   // moving to the next message never costs a trip back.
   // A lifecycle note open in the reader counts as an open message too.
-  // A delivered note, or a tip's read-only preview (lifecycleStore `peek`).
-  const lifecycleOpen = useLifecycleStore(s => !!s.openId || s.peek != null);
-  // The tips quiz lives here, not in the tip: finishing it ends the tips, which
-  // takes the tip (and anything mounted in it) off the screen.
-  const tipsQuizOpen = useLifecycleStore(s => s.quizOpen);
+  // A delivered note, a tip's read-only preview (lifecycleStore `peek`) or the
+  // quiz, which the reader shows from its own flag: finishing it ends the tips,
+  // which takes the tip rows (and the open one) away, and the summary stays.
+  const lifecycleOpen = useLifecycleStore(s => !!s.openId || s.peek != null || s.quizOpen);
   const hasOpenMessage = useMailStore(s => !!s.selectedEmail || !!s.selectedThread) || lifecycleOpen;
   const stackedSolo = layoutMode === 'two-column' && !hasOpenMessage;
   const clampedListHeight = clampListPaneHeight(listPaneHeight, windowHeight);
@@ -795,7 +793,6 @@ function App() {
         <ContactsView onClose={closeContacts} onOpenMail={openMailFromSidebar} />
       </Suspense></ChunkErrorBoundary>}
 
-      {tipsQuizOpen && <TipsQuiz onClose={() => useLifecycleStore.getState().closeQuiz()} />}
 
       <ChunkErrorBoundary name="Add account">
       <Suspense fallback={null}>

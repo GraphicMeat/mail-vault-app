@@ -199,6 +199,44 @@ describe('selection actions that cancel a pending selection', () => {
   });
 });
 
+// A lesson with tabs left untried asks once before the reader moves on (lifecycleStore
+// `leaveLesson`): every way a message opens goes through it, so the selection waits for the answer.
+describe('opening a message while a lesson with untried tabs is open', () => {
+  const thread = (id) => ({ threadId: id, lastEmail: { uid: 1, _accountId: 'a1', _mailbox: 'INBOX' }, emails: [] });
+  const lesson = async () => {
+    const { useLifecycleStore } = await import('../../../stores/lifecycleStore');
+    const { useSettingsStore } = await import('../../../stores/settingsStore');
+    useSettingsStore.setState({ lessonLeaveAsked: false });
+    useLifecycleStore.setState({ rows: [{ id: 'tip:11', kind: 'tip', atMs: 1, seen: true }], openId: 'tip:11', peek: null, quizOpen: false });
+    useLifecycleStore.getState().watchLessonTabs('tip:11');
+    return useLifecycleStore;
+  };
+
+  it('selectEmail waits for the answer, and Leave opens the message it was asked for', async () => {
+    const store = await lesson();
+    state().selectEmail(7, 'server', 'Archive', null, { uid: 7 });
+    expect(h.fns.selectEmail).not.toHaveBeenCalled();
+    expect(store.getState().leaveAsk).toBeTruthy();
+    store.getState().answerLeave('leave');
+    expect(h.fns.selectEmail).toHaveBeenCalledWith(7, 'server', 'Archive', null, { uid: 7 });
+    store.getState().unwatchLessonTabs('tip:11');
+  });
+
+  it('selectThread waits too, and Stay leaves the reader on the lesson', async () => {
+    const store = await lesson();
+    useMailStore.setState({ selectedThread: null });
+    state().selectThread(thread('t1'));
+    expect(state().selectedThread).toBeNull();
+    store.getState().answerLeave('stay');
+    expect(state().selectedThread).toBeNull();
+    expect(store.getState().openId).toBe('tip:11');
+    store.getState().unwatchLessonTabs('tip:11');
+    // Nothing to ask: it opens at once.
+    state().selectThread(thread('t2'));
+    expect(state().selectedThread.threadId).toBe('t2');
+  });
+});
+
 describe('manual refresh throttle', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.now() + 1_000_000_000); });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });

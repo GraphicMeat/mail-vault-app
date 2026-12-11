@@ -28,6 +28,3 @@
   .tip-pointer-hint { animation: none; transform: translate(-36px, 2px); }
   .tip-try-pointer { animation: none; }
 }
-/* The quiz (TipsQuiz FitBox): every answer's window of one question is as tall as the tallest, so
-   the frame never moves when the pointer goes from one answer to the next. */
-.quiz-fit [data-testid="mini-workspace"] { min-height: var(--quiz-window-h, 0px); }

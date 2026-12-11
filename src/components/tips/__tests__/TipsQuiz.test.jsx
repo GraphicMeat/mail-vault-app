@@ -270,12 +270,13 @@ describe('the sample under the answers', () => {
     expect(win().querySelector('[data-testid="mini-sidebar"]').dataset).toMatchObject({ folders: 'tree', accounts: 'list' });
   });
 
-  it('keeps the dialog inside the window: the answers and the sample scroll', () => {
-    const body = screen.getByTestId('quiz-body');
-    expect(body.contains(preview())).toBe(true);
-    expect(body.contains(choice('tabs'))).toBe(true);
-    expect(body.className).toMatch(/overflow-y-auto/);
-    expect(body.contains(screen.getByTestId('quiz-next'))).toBe(false);
+  it('is an email, not a dialog: no scroll region of its own, Back and Next under the sample', () => {
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(screen.getByTestId('lifecycle-message').dataset.kind).toBe('quiz');
+    expect(document.querySelector('[data-testid="quiz-body"]')).toBeNull();
+    expect(preview().style.height).toBe('');
+    const next = screen.getByTestId('quiz-next');
+    expect(preview().compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('masks names and subjects in privacy mode, as the list does', () => {

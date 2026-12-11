@@ -118,14 +118,18 @@ describe('Daily tips', function () {
     });
   });
 
-  it('the quiz applies every answer, shows the summary and ends the tips', async function () {
+  it('the quiz opens as an email in the reader, applies every answer, shows the summary and ends the tips', async function () {
     await $('[data-testid="tip-quiz"]').click();
     await $('[data-testid="quiz-question"]').waitForExist({ timeout: 10_000 });
+    // An email in the reader, in a note's frame: not a dialog.
+    expect(await $('[data-testid="lifecycle-message"][data-kind="quiz"] [data-testid="tips-quiz"]').isExisting()).toBe(true);
+    expect(await $('[role="dialog"]').isExisting()).toBe(false);
     for (const value of ['tree', 'gmail', 'two-column', 'light', 'manual', 'off']) {
       await $(`[data-testid="quiz-choice"][data-value="${value}"]`).click();
       await $('[data-testid="quiz-next"]').click();
     }
     await $('[data-testid="quiz-summary"]').waitForExist({ timeout: 10_000 });
+    expect(await $('[data-testid="lifecycle-message"][data-kind="quiz"] [data-testid="quiz-done-art"]').isExisting()).toBe(true);
     expect((await $$('[data-testid="quiz-change"]')).length).toBeGreaterThan(0);
     expect(await setting('tipsDone')).toBe(true);
     expect(await setting('sidebarFolders')).toBe('tree');
@@ -139,7 +143,12 @@ describe('Daily tips', function () {
     await browser.waitUntil(async () => (await setting('sidebarFolders')) === 'tabs', {
       timeout: 5_000, timeoutMsg: 'Reset all did not put the folders back',
     });
+    // The summary stays in the reader though Finish took the lessons out of the list.
+    expect(await $('[data-testid="quiz-summary"]').isExisting()).toBe(true);
     await $('[data-testid="quiz-close"]').click();
+    await browser.waitUntil(async () => !(await $('[data-testid="lifecycle-message"][data-kind="quiz"]').isExisting()), {
+      timeout: 5_000, timeoutMsg: 'Done did not put the quiz away',
+    });
     expect(await setting('tipsDone')).toBe(true);
   });
 });

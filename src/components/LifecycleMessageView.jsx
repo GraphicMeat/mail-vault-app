@@ -12,6 +12,8 @@ import privacyArt from '../assets/lifecycle/privacy.webp';
 import archiveArt from '../assets/lifecycle/archive.webp';
 import { TIPS, tipForRow } from '../data/tips.js';
 import { TipMessageView, TipPeekView } from './tips/TipMessageView';
+import { TipsQuiz } from './tips/TipsQuiz';
+import { LessonLeaveDialog } from './tips/LessonLeaveDialog';
 import { NoteChrome } from './NoteChrome';
 
 const GITHUB_URL = 'https://github.com/GraphicMeat/mail-vault-app';
@@ -42,11 +44,25 @@ function Scene({ id, art, hero }) {
 /**
  * The reader's view of one lifecycle message, labelled as what it is. It was
  * written by the app on this computer; nothing was sent. A tip is drawn by
- * TipMessageView in the same frame, and a tip's read-only preview (the store's
- * `peek`) by TipPeekView. `onOpenSettings({ tab, section })`: a tip's "More like
+ * TipMessageView in the same frame, a tip's read-only preview (the store's
+ * `peek`) by TipPeekView, and the quiz (`quizOpen`) by TipsQuiz, over whatever
+ * else is open. "Leave this lesson?" (LessonLeaveDialog) lives here, with the
+ * lessons it asks about. `onOpenSettings({ tab, section })`: a tip's "More like
  * this in Settings".
  */
 export function LifecycleMessageView({ onOpenBilling, onOpenSettings }) {
+  const quizOpen = useLifecycleStore((s) => s.quizOpen);
+  return (
+    <>
+      {quizOpen
+        ? <TipsQuiz onClose={() => useLifecycleStore.getState().closeQuiz()} />
+        : <LifecycleNote onOpenBilling={onOpenBilling} onOpenSettings={onOpenSettings} />}
+      <LessonLeaveDialog />
+    </>
+  );
+}
+
+function LifecycleNote({ onOpenBilling, onOpenSettings }) {
   const t = useT();
   const row = useLifecycleStore((s) => s.rows.find((r) => r.id === s.openId));
   const peek = useLifecycleStore((s) => s.peek);

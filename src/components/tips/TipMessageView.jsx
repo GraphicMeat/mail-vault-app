@@ -1,7 +1,7 @@
 import React from 'react';
 import { Eye } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
-import { useLifecycleStore } from '../../stores/lifecycleStore';
+import { useLifecycleStore, leaveLesson } from '../../stores/lifecycleStore';
 import { TIPS, followingTip } from '../../data/tips.js';
 import { NoteChrome } from '../NoteChrome';
 import { ArchiveVaultTip } from './ArchiveVaultTip';
@@ -15,14 +15,15 @@ const LINK = 'text-mail-accent-text hover:underline focus-visible:outline-none f
  * A tip's own part, from its registry entry alone: its art and the tip itself
  * (tip 1's explainer, or a customization tip's options). Rendered by
  * TipMessageView, and by TipPeekView for a tip shown as a preview. `onDone`:
- * tip 1's "Got it". `readOnly`: a preview, whose options change nothing.
+ * tip 1's "Got it". `readOnly`: a preview, whose options change nothing. `lessonId`: the row of a
+ * delivered tip open in the reader (SettingTip's tabs tell the leave question about it).
  */
-export function TipBody({ tip, onOpenSettings, onDone, readOnly = false }) {
+export function TipBody({ tip, onOpenSettings, onDone, readOnly = false, lessonId = null }) {
   return (
     <>
       <TipArt art={tip.art} still={tip.still} />
       {tip.id === 'archive-vault' && <ArchiveVaultTip onDone={onDone} />}
-      {tip.groups && <SettingTip tip={tip} onOpenSettings={onOpenSettings} readOnly={readOnly} />}
+      {tip.groups && <SettingTip tip={tip} onOpenSettings={onOpenSettings} readOnly={readOnly} lessonId={lessonId} />}
     </>
   );
 }
@@ -57,21 +58,21 @@ const FOOTER = 'mt-8 pt-4 border-t border-mail-border flex flex-wrap items-cente
 /**
  * One daily tip in the reader (src/data/tips.js), in the lifecycle note's
  * frame: its art, the tip itself, and a footer that says what comes tomorrow
- * (a link to its preview) and offers the quiz (every setting at once) or an
- * end to the tips.
+ * (a link to its preview) and offers the quiz (every setting at once, in the
+ * reader; leaving a lesson for it asks as any way out does) or an end to the tips.
  */
 export function TipMessageView({ row, tip, onOpenSettings }) {
   const t = useT();
   const footer = (
     <div data-testid="lifecycle-message-footer" className={FOOTER}>
       <Tomorrow tip={tip} />
-      <button type="button" data-testid="tip-quiz" onClick={() => lifecycle().openQuiz()} className={LINK}>{t('tips.quizLink')}</button>
+      <button type="button" data-testid="tip-quiz" onClick={() => leaveLesson(() => lifecycle().openQuiz())} className={LINK}>{t('tips.quizLink')}</button>
       <button type="button" data-testid="tip-stop" onClick={() => lifecycle().stopTips()} className={LINK}>{t('tips.stop')}</button>
     </div>
   );
   return (
     <NoteChrome row={row} title={t(tip.titleKey)} meta={<Counter tip={tip} />} footer={footer}>
-      <TipBody tip={tip} onOpenSettings={onOpenSettings} onDone={() => lifecycle().close()} />
+      <TipBody tip={tip} onOpenSettings={onOpenSettings} onDone={() => lifecycle().close()} lessonId={row.id} />
     </NoteChrome>
   );
 }

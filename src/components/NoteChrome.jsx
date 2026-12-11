@@ -1,7 +1,7 @@
 import React from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useT } from '../i18n/index.js';
-import { useLifecycleStore } from '../stores/lifecycleStore';
+import { useLifecycleStore, leaveLesson } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 
 /**
@@ -33,7 +33,7 @@ export function NoteChrome({ row, title, meta = null, footer, children }) {
           </div>
           <button type="button" data-testid="lifecycle-message-close"
             aria-label={t('common.close')} title={t('common.close')}
-            onClick={() => useLifecycleStore.getState().close()}
+            onClick={() => leaveLesson(() => useLifecycleStore.getState().close())}
             className="flex-shrink-0 p-1 rounded text-mail-text-muted hover:text-mail-text hover:bg-mail-border">
             <X size={16} aria-hidden="true" />
           </button>

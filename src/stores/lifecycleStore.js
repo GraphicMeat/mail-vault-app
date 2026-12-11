@@ -71,6 +71,25 @@ export function lifecycleInView(view, rows) {
   return showsFollowUps(view) ? rows : [];
 }
 
+/**
+ * Every way out of an open lesson goes through here: closing the reader, opening another row,
+ * an email or a thread (bindStoreActions), the quiz. `action` runs now, unless the lesson in the
+ * reader has tabs none of which was tried, and it was never asked before (`lessonLeaveAsked`):
+ * then it waits on "Leave this lesson?" (LessonLeaveDialog), asked this once ever, and the tab
+ * bar is called out. Returns what `action` returns, or undefined while it waits. Never asked for a
+ * preview (its tabs are inert), the quiz, or a lesson without tabs.
+ */
+export function leaveLesson(action) {
+  const s = useLifecycleStore.getState();
+  const watched = s.lessonTabs;
+  const asks = !!watched && !watched.switched && s.openId === watched.id && s.peek == null && !s.quizOpen
+    && !useSettingsStore.getState().lessonLeaveAsked;
+  if (!asks) return action();
+  useSettingsStore.getState().setLessonLeaveAsked(true);
+  useLifecycleStore.setState({ leaveAsk: action, tabsCalled: true });
+  return undefined;
+}
+
 let inflight = null;
 let inflightKey = null;
 let queued = false;
@@ -79,8 +98,18 @@ export const useLifecycleStore = create((set, get) => ({
   rows: [],
   openId: null,
   lastSyncAt: 0,
-  // The tips quiz (TipsQuiz), opened from any tip's footer.
+  // The quiz ("Set it all up", TipsQuiz), shown in the reader as a note of its own, opened from any
+  // tip's footer or Settings > Help > Lessons. It shows over whatever was open: closing it (Done)
+  // goes back there; the reader's close puts both away. It is drawn from this flag alone, so
+  // Finish, which ends the tips and takes the tip rows (and the open one) away, keeps it on screen.
   quizOpen: false,
+  // The lesson with tabs open in the reader (TipMessageView, `{ id, switched }`): whether a tab was
+  // switched in it since it opened. Leaving it untried asks once (`leaveLesson`): `leaveAsk` is the
+  // way out that waits on the answer (LessonLeaveDialog), and `tabsCalled` calls out its tab bar
+  // from the question on, until a tab is switched.
+  lessonTabs: null,
+  leaveAsk: null,
+  tabsCalled: false,
   // A tip shown as a read-only preview in the reader (its number), opened from a tip's
   // "Tomorrow" line or Settings > Help's lessons. App state only: nothing is delivered or
   // marked read, and it never reaches the daemon. It shows over an open tip; Back leaves it.
@@ -136,17 +165,17 @@ export const useLifecycleStore = create((set, get) => ({
   open(id) {
     const row = get().rows.find((r) => r.id === id);
     if (!row) return;
-    set({ openId: id, rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
+    set({ openId: id, quizOpen: false, rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
     if (!row.seen) lifecycleMarkSeen(id).catch(() => {});
   },
 
   close() {
-    if (get().openId || get().peek != null) set({ openId: null, peek: null });
+    if (get().openId || get().peek != null || get().quizOpen) set({ openId: null, peek: null, quizOpen: false });
   },
 
   /** Show tip `n` as a read-only preview in the reader, delivered or not. */
   peekTip(n) {
-    if (Number.isInteger(n) && n >= 1 && n <= TIPS.length) set({ peek: n });
+    if (Number.isInteger(n) && n >= 1 && n <= TIPS.length) set({ peek: n, quizOpen: false });
   },
 
   /** Leave the preview: the tip it was opened from (if any) shows again. */
@@ -166,8 +195,26 @@ export const useLifecycleStore = create((set, get) => ({
     return get().sync();
   },
 
-  openQuiz() { set({ quizOpen: true }); },
+  openQuiz() { set({ quizOpen: true, peek: null }); },
   closeQuiz() { set({ quizOpen: false }); },
+
+  /** A lesson with tabs (`id`, its row) is open in the reader; none of its tabs is tried yet. */
+  watchLessonTabs(id) { set({ lessonTabs: { id, switched: false }, tabsCalled: false }); },
+  /** It left the reader: nothing is asked for it any more. */
+  unwatchLessonTabs(id) {
+    if (get().lessonTabs?.id === id) set({ lessonTabs: null, leaveAsk: null, tabsCalled: false });
+  },
+  /** A tab was switched in the open lesson: leaving it never asks. */
+  noteLessonTab() {
+    const watched = get().lessonTabs;
+    if (watched && !watched.switched) set({ lessonTabs: { ...watched, switched: true }, tabsCalled: false });
+  },
+  /** The answer to "Leave this lesson?": 'leave' takes the way out that waited, 'stay' drops it. */
+  answerLeave(choice) {
+    const pending = get().leaveAsk;
+    set({ leaveAsk: null });
+    if (choice === 'leave' && pending) pending();
+  },
 
   /** "Stop these tips": the switch goes off and the tip rows leave now. */
   stopTips() {

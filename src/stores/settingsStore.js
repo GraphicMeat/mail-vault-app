@@ -786,6 +786,10 @@ export const useSettingsStore = create(
       tipsDone: false,
       setTipMessages: (on) => set({ tipMessages: !!on }),
       setTipsDone: (done) => set({ tipsDone: !!done }),
+      // A lesson with tabs left before any tab was tried asks whether to leave once, ever
+      // (lifecycleStore `leaveLesson`): after that, every way out of a lesson just goes.
+      lessonLeaveAsked: false,
+      setLessonLeaveAsked: (asked) => set({ lessonLeaveAsked: !!asked }),
       noteAccountAdded: (at = Date.now()) => set(s => (s.tipMessages !== false && s.tipsStartedAt == null ? { tipsStartedAt: at } : {})),
 
       // Server-resolved premium pricing, shared by every paywall so the Billing

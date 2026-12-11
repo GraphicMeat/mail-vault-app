@@ -69,7 +69,7 @@ beforeEach(async () => {
   await setLocale('en');
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
-  useLifecycleStore.setState({ rows: [], openId: null });
+  useLifecycleStore.setState({ rows: [], openId: null, peek: null, quizOpen: false });
   useMailStore.setState({
     accounts: [{ id: 'acct-1', email: 'ann@example.com', name: 'Ann Lee' }],
     activeAccountId: 'acct-1', activeMailbox: 'INBOX', unifiedInbox: false, viewMode: 'all',

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, MousePointer2, Sparkles, Undo2 } from 'lucide-react';
 import '../../styles/tips.css';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
@@ -97,7 +97,10 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * setting the tip touches back to a new install's. An option the app cannot
  * take now is off and says why, its sample drawn as it would look (Settings
  * does the same). A tip with `tabs` shows its groups one at a time under the
- * capsule tab row (SettingsTabs `variant="capsule"`), each group's `tabKey` its tab. `readOnly`: a preview of the
+ * tab bar (SettingsTabs), each group's `tabKey` its tab, with a line above it that invites a person
+ * to try each tab. Open in the reader (`lessonId`, its row), the lesson tells the lifecycle store
+ * whether a tab was switched yet, so leaving it untried asks once (`leaveLesson`), and the tab bar
+ * is called out from then on until a tab is switched. `readOnly`: a preview of the
  * tip (TipPeekView), whose options and Reset change nothing. Above the options,
  * as the registry asks: what the tip is about (`whatKey`), a link to an earlier
  * tip's preview (`remind`), a gentle Premium line for a free user
@@ -105,7 +108,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * top, and a free user gets the plans under the options; a choice made before buying waits in
  * `premium.pendingSetting` and turns on when billing reports Premium (settingsStore).
  */
-export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
+export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = null }) {
   const t = useT();
   const ctx = useTipContext();
   const data = useOwnPreviewData();
@@ -127,6 +130,23 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
       failed={failed === group.setting} onFailed={setFailed} readOnly={readOnly} />
   );
   const open = groups.find((group) => group.setting === tab) || groups[0];
+  // A delivered lesson with tabs, open in the reader: the leave question watches its tabs.
+  const watching = !!(tip.tabs && lessonId && !readOnly);
+  useEffect(() => {
+    if (!watching) return undefined;
+    useLifecycleStore.getState().watchLessonTabs(lessonId);
+    return () => useLifecycleStore.getState().unwatchLessonTabs(lessonId);
+  }, [watching, lessonId]);
+  const called = useLifecycleStore((s) => watching && s.tabsCalled);
+  const bar = useRef(null);
+  // Called out where it cannot be seen helps nobody: it comes into view with the question.
+  useEffect(() => {
+    if (called) bar.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [called]);
+  const pickTab = (id) => {
+    if (id !== open?.setting && watching) useLifecycleStore.getState().noteLessonTab();
+    setTab(id);
+  };
   const pending = useSettingsStore((s) => (tip.premium?.pendingSetting ? s[tip.premium.pendingSetting] : null));
   // The plans sell in place everywhere but the App Store build, which sells through the store.
   const plans = !!tip.premium && !ctx.premium && !IS_APPSTORE_BUILD;
@@ -176,8 +196,9 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
       <DesktopViewEnv>
         {tip.tabs && open ? (
           <div className="tip-tabs">
+            <p data-testid="tip-tabs-try" className="mb-2 text-center text-[13px] text-mail-text-muted">{t('tips.tryTabs')}</p>
             <SettingsTabs tabs={groups.map((group) => ({ id: group.setting, label: t(group.tabKey) }))} value={open.setting}
-              onChange={setTab} label={t(tip.titleKey)} variant="capsule">
+              onChange={pickTab} label={t(tip.titleKey)} highlight={called} barRef={bar}>
               {groupOf(open)}
             </SettingsTabs>
           </div>

@@ -1,11 +1,12 @@
 // Settings > Help > Lessons (desktop only: the phone has no daily tips). Every lesson (daily tip,
 // src/data/tips.js) as a row: its still, its number and title. A row opens that lesson in the
 // reader as a read-only preview (lifecycleStore `peekTip`, the same as a tip's "Tomorrow" link),
-// delivered or not, and closes Settings. Under the list, `children` (Replay the tour) and "Start
-// the lessons again", which asks inline and then restarts the daily delivery: lesson 1 tomorrow,
-// then one a day. The settings the lessons changed stay as they are.
+// delivered or not, and closes Settings. Under the list, the quiz ("Set it all up now", in the
+// reader as from a lesson's footer), `children` (Replay the tour) and "Start the lessons again",
+// which asks inline and then restarts the daily delivery: lesson 1 tomorrow, then one a day. The
+// settings the lessons changed stay as they are.
 import React, { useState } from 'react';
-import { BookOpen, Check, RotateCcw } from 'lucide-react';
+import { BookOpen, Check, RotateCcw, Sparkles } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
 import { TIPS } from '../../data/tips.js';
@@ -18,6 +19,10 @@ export function LessonsCard({ onClose, children }) {
   const [done, setDone] = useState(false);
   const open = (n) => {
     useLifecycleStore.getState().peekTip(n);
+    onClose?.();
+  };
+  const quiz = () => {
+    useLifecycleStore.getState().openQuiz();
     onClose?.();
   };
   const restart = async () => {
@@ -42,6 +47,10 @@ export function LessonsCard({ onClose, children }) {
           </li>
         ))}
       </ol>
+      <button type="button" data-testid="lessons-quiz" onClick={quiz}
+        className="mt-2 inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm font-medium text-mail-accent-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">
+        <Sparkles size={14} aria-hidden="true" />{t('tips.quizLink')}
+      </button>
       <div className="mt-4 pt-3 border-t border-mail-border space-y-3">
         {children}
         <div className="flex items-center justify-between gap-3 py-2">

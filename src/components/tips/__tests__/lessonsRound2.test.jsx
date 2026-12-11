@@ -487,16 +487,4 @@ describe('I: the quiz never jumps', () => {
     expect(visible()).toEqual(['tabs']);
   });
 
-  it('keeps the dialog one height on every question', () => {
-    render(<TipsQuiz onClose={vi.fn()} />);
-    const heights = [];
-    for (let i = 0; i < 6; i++) {
-      const body = screen.getByTestId('quiz-body');
-      // A fixed height (`h-[...]`), not a cap (`max-h-[...]`).
-      heights.push(body.className.split(/\s+/).find((c) => c.startsWith('h-[')));
-      if (i < 5) fireEvent.click(screen.getByTestId('quiz-next'));
-    }
-    expect(heights[0]).toBeTruthy();
-    expect(new Set(heights).size).toBe(1);
-  });
 });

@@ -5,7 +5,7 @@
 // "Changes here" outline follows the rounded corners it sits in; tip 4's sample
 // folds and unfolds its conversation; tips 5 and 6 are tabs; tip 6's wheel
 // closes on any click; tip 11's list is as narrow as a real one, so three lines
-// of text show; the quiz's sample region keeps one height.
+// of text show. (Its quiz part, one fixed sample height, gave way in round 4: the quiz is an email.)
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -31,8 +31,6 @@ const { useMailStore } = await import('../../../stores/mailStore');
 const { useLifecycleStore } = await import('../../../stores/lifecycleStore');
 const { TIPS } = await import('../../../data/tips.js');
 const { TipMessageView } = await import('../TipMessageView');
-const { TipsQuiz } = await import('../TipsQuiz');
-const { SettingsTabs } = await import('../../ui/SettingsTabs');
 
 const S = () => useSettingsStore.getState();
 const PREMIUM = { hasSubscription: true, premiumAccess: true, status: 'active' };
@@ -84,14 +82,14 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 // ── 1: the capsule tabs ─────────────────────────────────────────────────────────────────────────
 
 describe('1: a lesson\'s tabs are a capsule', () => {
+  // Round 4 made the capsule the app's one tab bar (lessonsRound4.test.jsx).
   it('draws the tab row as one capsule with a raised pill on the open tab', () => {
     openTip(11);
     const list = screen.getByRole('tablist');
-    expect(list.dataset.variant).toBe('capsule');
-    expect(list.className).toContain('settings-tabs-capsule');
+    expect(list.className).toContain('tab-bar');
     const tabs = within(list).getAllByRole('tab');
     expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-    for (const tab of tabs) expect(tab.className).toContain('settings-tab-pill');
+    for (const tab of tabs) expect(tab.className).toContain('tab-bar-tab');
   });
 
   it('moves with the arrows, Home and End, as Settings\' tabs do', () => {
@@ -112,12 +110,6 @@ describe('1: a lesson\'s tabs are a capsule', () => {
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tabs()[0].id);
   });
 
-  it('leaves Settings\' own tab row as it is', () => {
-    render(<SettingsTabs tabs={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} value="a" onChange={vi.fn()} label="x"><p>x</p></SettingsTabs>);
-    const list = screen.getByRole('tablist');
-    expect(list.className).toBe('settings-tabs');
-    expect(list.dataset.variant).toBeUndefined();
-  });
 });
 
 // ── 2: tip 2's folder panel and the rounded outline ─────────────────────────────────────────────
@@ -298,45 +290,6 @@ describe('6: tip 11\'s list is as narrow as the real one, so three lines of text
     for (const snippet of win.querySelectorAll('[data-testid="row-snippet"]')) expect(snippet.style.WebkitLineClamp).toBe('3');
     // The list is what changes: its outline.
     expect(list.querySelector(':scope > [data-testid="mini-focus"]')).not.toBeNull();
-  });
-});
-
-// ── 9: the quiz's sample region keeps one height ────────────────────────────────────────────────
-
-describe('9: the quiz\'s samples never jump', () => {
-  it('keeps the sample region one pixel height on every question and every hover, with a steady scrollbar', () => {
-    render(<TipsQuiz onClose={vi.fn()} />);
-    const heights = new Set();
-    for (let step = 0; step < 6; step++) {
-      const body = screen.getByTestId('quiz-body');
-      expect(body.className).toContain('[scrollbar-gutter:stable]');
-      const region = () => screen.getByTestId('quiz-preview');
-      heights.add(region().style.height);
-      for (const choice of screen.getAllByTestId('quiz-choice')) {
-        fireEvent.mouseEnter(choice.parentElement);
-        heights.add(region().style.height);
-        fireEvent.focus(choice);
-        heights.add(region().style.height);
-        fireEvent.blur(choice);
-        fireEvent.mouseLeave(choice.parentElement);
-        heights.add(region().style.height);
-      }
-      if (step < 5) fireEvent.click(screen.getByTestId('quiz-next'));
-    }
-    expect(heights.size).toBe(1);
-    expect([...heights][0]).toMatch(/^\d+px$/);
-  });
-
-  it('each sample sits in that height, scaled to fit, never reflowing the region', () => {
-    render(<TipsQuiz onClose={vi.fn()} />);
-    const region = screen.getByTestId('quiz-preview');
-    expect(region.style.overflow).toBe('hidden');
-    const fit = present(region.querySelector('[data-testid="quiz-fit"]'), 'fit box');
-    expect(fit.style.transformOrigin).toBe('top center');
-    // Every answer's window is drawn as tall as the tallest (styles/tips.css reads the variable),
-    // so moving between answers moves no frame edge.
-    expect(fit.classList.contains('quiz-fit')).toBe(true);
-    expect(fit.style.getPropertyValue('--quiz-window-h')).toMatch(/^\d+px$/);
   });
 });
 
