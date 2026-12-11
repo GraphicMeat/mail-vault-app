@@ -454,19 +454,86 @@ describe('tip 1: the All mail / Server / Vault sample', () => {
   });
 });
 
+// Tip 2 draws each option as tip 4 draws its own: the app window with the person's newest mail as
+// real rows and the first open, its sidebar (or the strip above the list) laid out as the option.
 describe('tip 2: how your folders look', () => {
   const option = (value) => document.querySelector(`[data-testid="tip-option"][data-value="${value}"]`);
+  const sample = (value) => {
+    const card = option(value)?.closest('[data-testid="tip-card"]');
+    const found = card?.querySelector('[data-testid="tip-preview"] [data-testid="mini-workspace"]');
+    expect(found, `app window of ${value}`).toBeTruthy();
+    return found;
+  };
+  const sidebar = (value) => sample(value).querySelector('[data-testid="mini-sidebar"]');
+  const names = (els) => els.map((el) => el.textContent.trim());
+  const twoAccounts = () => useMailStore.setState({
+    accounts: [{ id: 'acct-1', email: 'ann@example.com', name: 'Ann Lee' }, { id: 'acct-2', email: 'bo@example.com', name: 'Bo Chen' }],
+  });
 
-  it('offers Tabs, List and Tree as full samples of the user\'s own sidebar', () => {
+  it('offers Tabs, List and Tree, each an app window of the user\'s own mail, not the old small sidebar', () => {
     useMailStore.setState({ sortedEmails: [SERVER] });
     openTip(2);
     expect([...document.querySelectorAll('[data-testid="tip-option"]')].map(o => o.dataset.value)).toEqual(['tabs', 'shared', 'tree']);
-    const sample = option('shared').querySelector('[data-sidebar-preview-folders]');
-    expect(sample.dataset.sidebarPreviewFolders).toBe('shared');
-    expect(sample.textContent).toContain('Ann Lee');
-    expect(sample.textContent).toContain('Clients');
-    expect(sample.textContent).toContain('Sender 1');
-    expect(sample.textContent).not.toContain('Prime Cut Studio');
+    expect(document.querySelector('[data-sidebar-preview-folders]')).toBeNull();
+    for (const value of ['tabs', 'shared', 'tree']) {
+      const win = sample(value);
+      expect(sidebar(value).dataset.folders, value).toBe(value);
+      expect(win.textContent, value).toContain('Ann Lee');
+      expect(win.querySelector('[data-testid="email-row"]').dataset.uid, value).toBe(String(SERVER.uid));
+      expect(win.querySelector('[data-testid="mini-reader"]'), value).not.toBeNull();
+      expect(win.textContent, value).not.toContain('Prime Cut Studio');
+      // Real rows hold buttons of their own: the window sits outside the option's button.
+      expect(win.closest('button'), value).toBeNull();
+    }
+  });
+
+  it('Tabs: the folders as the list\'s chip row above the rows, Inbox on, none in the sidebar', () => {
+    openTip(2);
+    const win = sample('tabs');
+    const strip = win.querySelector('[data-testid="mini-list"] [data-testid="mini-folder-tabs"]');
+    expect(strip, 'chip row in the list').toBeTruthy();
+    expect(strip.classList.contains('folder-tabs')).toBe(true);
+    const chips = [...strip.querySelectorAll('.folder-tab')];
+    expect(names(chips)).toEqual(expect.arrayContaining([t('sidebar.inbox'), t('list.sent'), 'Clients']));
+    expect(chips.find((c) => c.textContent.includes(t('sidebar.inbox'))).getAttribute('aria-current')).toBe('true');
+    // Under the list's header, above its first row.
+    const header = win.querySelector('[data-testid="mini-list-header"]');
+    const firstRow = win.querySelector('[data-testid="mini-row"]');
+    expect(header.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (firstRow) expect(strip.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sidebar('tabs').querySelectorAll('[data-testid="mini-folder"]')).toHaveLength(0);
+    for (const value of ['shared', 'tree']) expect(sample(value).querySelector('[data-testid="mini-folder-tabs"]'), value).toBeNull();
+  });
+
+  it('List: every account, then the open account\'s folders under them', () => {
+    twoAccounts();
+    openTip(2);
+    const side = sidebar('shared');
+    const items = [...side.querySelectorAll('[data-testid="mini-account"], [data-testid="mini-folder"]')];
+    expect(items.map((el) => el.dataset.testid)).toEqual(['mini-account', 'mini-account', 'mini-folder', 'mini-folder', 'mini-folder']);
+    expect(names(items.filter((el) => el.dataset.testid === 'mini-folder'))).toEqual([t('sidebar.inbox'), t('list.sent'), 'Clients']);
+    for (const folder of side.querySelectorAll('[data-testid="mini-folder"]')) expect(folder.dataset.indent).not.toBe('true');
+  });
+
+  it('Tree: each account with its folders indented under it, the others folded', () => {
+    twoAccounts();
+    openTip(2);
+    const side = sidebar('tree');
+    const items = [...side.querySelectorAll('[data-testid="mini-account"], [data-testid="mini-folder"]')];
+    expect(items.map((el) => el.dataset.testid)).toEqual(['mini-account', 'mini-folder', 'mini-folder', 'mini-folder', 'mini-account']);
+    expect(items[0].textContent).toContain('Ann Lee');
+    expect(items[0].dataset.open).toBe('true');
+    expect(items[4].dataset.open).toBe('false');
+    for (const folder of side.querySelectorAll('[data-testid="mini-folder"]')) expect(folder.dataset.indent).toBe('true');
+  });
+
+  it('draws the list\'s first three messages in the list\'s order, without sorting them again', () => {
+    useMailStore.setState({ sortedEmails: [mail(1), mail(5), mail(3), mail(9)] });
+    openTip(2);
+    for (const value of ['tabs', 'shared', 'tree']) {
+      const uids = [...sample(value).querySelectorAll('[data-testid="mini-row"] [data-testid="email-row"]')].map((row) => row.dataset.uid);
+      expect(uids, value).toEqual(['1', '5', '3']);
+    }
   });
 
   it('applies a click at once, marks the chosen one, and Reset puts the default back', () => {
@@ -481,12 +548,13 @@ describe('tip 2: how your folders look', () => {
     expect(useSettingsStore.getState().sidebarFolders).toBe('tabs');
   });
 
-  it('draws the list\'s first three messages in the list\'s order, without sorting them again', () => {
-    useMailStore.setState({ sortedEmails: [mail(1), mail(5), mail(3), mail(9)] });
+  it('a click on a sample picks its option and opens no message', () => {
+    useMailStore.setState({ sortedEmails: [SERVER] });
+    useSettingsStore.setState({ sidebarFolders: 'tabs' });
     openTip(2);
-    const sample = option('shared').querySelector('[data-sidebar-preview-folders]');
-    const senders = [...sample.querySelectorAll('.sidebar-layout-sample-message b')].map((b) => b.textContent);
-    expect(senders).toEqual(['Sender 1', 'Sender 5', 'Sender 3']);
+    fireEvent.click(sample('tree').closest('[data-testid="tip-preview"]'));
+    expect(useSettingsStore.getState().sidebarFolders).toBe('tree');
+    expect(useMailStore.getState().selectEmail).not.toHaveBeenCalled();
   });
 
   it('offers Tree switched off while the account switcher is on, as Settings does', () => {
@@ -496,11 +564,14 @@ describe('tip 2: how your folders look', () => {
     expect(tree.disabled).toBe(true);
     expect(tree.textContent).toContain(t('workspace.sidebarFoldersNeedsList'));
     expect(tree.textContent).not.toContain(t('tips.t2.treeHint'));
-    const sample = tree.querySelector('[data-sidebar-preview-folders]');
-    expect(sample.dataset.sidebarPreviewFolders).toBe('tree');
-    expect(sample.dataset.sidebarPreviewAccounts).toBe('list');
+    // Drawn as it would look: with the account list it needs.
+    expect(sidebar('tree').dataset).toMatchObject({ folders: 'tree', accounts: 'list' });
+    // The others as the person has them: one account picked from the switcher.
+    expect(sidebar('shared').dataset).toMatchObject({ folders: 'shared', accounts: 'switcher' });
+    expect(sidebar('shared').querySelector('[data-testid="mini-switcher"]')).not.toBeNull();
     expect(option('shared').disabled).toBe(false);
     fireEvent.click(tree);
+    fireEvent.click(sample('tree').closest('[data-testid="tip-preview"]'));
     expect(useSettingsStore.getState().sidebarFolders).toBe('tabs');
   });
 

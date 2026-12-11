@@ -50,7 +50,7 @@ function useRowFrame(look) {
   return { Row: look.compact ? CompactEmailRow : EmailRow, props: sampleRowProps(look.height, { unifiedInbox, accountColors }) };
 }
 
-/** A small text button under a sample (Replay, Reset sample): it acts on the sample, never picks the option. */
+/** A small text button under a sample (Reset sample): it acts on the sample, never picks the option. */
 function SampleButton({ testId, onClick, children }) {
   return (
     <button type="button" data-testid={testId} onClick={(event) => { event.stopPropagation(); onClick(); }}
@@ -249,26 +249,48 @@ export function SwipeSample({ data, ctx, setting, value }) {
 // ── Tip 8: marking read ────────────────────────────────────────────────────────────────────────
 
 const AT_ONCE_MS = 600;
+// How long a read row is held before the sample opens it unread again.
+const HOLD_MS = 1500;
+const REDUCE = '(prefers-reduced-motion: reduce)';
+
+/** Whether the person asked for reduced motion (matchMedia is absent in some test environments). */
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(REDUCE)?.matches);
+  useEffect(() => {
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.(REDUCE) : null;
+    if (!mq?.addEventListener) return undefined;
+    const change = () => setReduced(mq.matches);
+    mq.addEventListener('change', change);
+    return () => mq.removeEventListener('change', change);
+  }, []);
+  return reduced;
+}
 
 /**
- * Tip 8: the app window with the newest message just opened, unread (bold), then read as the
- * option reads it: at once, after the delay with the reader's progress bar, or never. Replay plays
- * it again. The row is the sample's own copy.
+ * Tip 8: the app window with the newest message open, unread (bold), then read as the option reads
+ * it, over and over: at once, or after the delay with the reader's progress bar; held read a moment,
+ * then opened unread again. Manually stays unread. With reduced motion nothing loops: the end state,
+ * with a line that says what happened. The row is the sample's own copy.
  */
 export function MarkReadSample({ data, ctx, value }) {
   const t = useT();
   const { layout, look } = ownWindow(ctx);
   const { Row, props } = useRowFrame(look);
+  const reduced = useReducedMotion();
   // A delay not picked yet is shown at the 3 seconds picking it sets (tipSettings).
   const seconds = ctx.markAsReadMode === 'delay' ? ctx.markAsReadDelay : 3;
-  const [read, setRead] = useState(false);
-  const [run, setRun] = useState(0);
+  const loops = value !== 'manual' && !reduced;
+  const [opened, setOpened] = useState(false);
+  const [cycle, setCycle] = useState(0);
   useEffect(() => {
-    setRead(false);
-    if (value === 'manual') return undefined;
-    const timer = setTimeout(() => setRead(true), value === 'delay' ? seconds * 1000 : AT_ONCE_MS);
-    return () => clearTimeout(timer);
-  }, [value, seconds, run]);
+    setOpened(false);
+    if (!loops) return undefined;
+    const readMs = value === 'delay' ? seconds * 1000 : AT_ONCE_MS;
+    const read = setTimeout(() => setOpened(true), readMs);
+    const again = setTimeout(() => setCycle((n) => n + 1), readMs + HOLD_MS);
+    return () => { clearTimeout(read); clearTimeout(again); };
+  }, [loops, value, seconds, cycle]);
+  const read = value !== 'manual' && (reduced || opened);
   const emails = data.emails.slice(0, ROWS);
   const first = emails[0] && withFlag(emails[0], SEEN, read);
   const rows = [first, ...emails.slice(1)].filter(Boolean).map((email, index) => (
@@ -276,18 +298,19 @@ export function MarkReadSample({ data, ctx, value }) {
       <Row rowId={`tip8:${email.uid}`} email={email} isSelected={index === 0} {...props} />
     </RealRow>
   ));
+  const still = reduced && value !== 'manual'
+    ? (value === 'delay' ? t('tips.t8.stillDelay', { seconds: t('common.secondCount', { count: seconds }) }) : t('tips.t8.stillAuto'))
+    : null;
   return (
     <div data-testid="mark-read-sample" data-read={String(read)}>
       <MiniWindow data={data} layout={layout} look={look} rowsPx={rows.length * look.height} count={data.emails.length}
         reader={first ? (height) => (
           <Reader open={openOf(first)} height={height} lines={layout === 'below' ? 2 : 4}
-            toolbar={value === 'delay' && !read ? <div className="-mx-3 -mt-2 mb-1.5"><ReadDelayBar key={run} durationMs={seconds * 1000} /></div> : null} />
+            toolbar={value === 'delay' && loops && !read ? <div className="-mx-3 -mt-2 mb-1.5"><ReadDelayBar key={cycle} durationMs={seconds * 1000} /></div> : null} />
         ) : null}>
         {rows}
       </MiniWindow>
-      <div className="mt-1.5 px-0.5 text-[12px]">
-        <SampleButton testId="tip-replay" onClick={() => setRun((n) => n + 1)}>{t('tips.replay')}</SampleButton>
-      </div>
+      {still && <p data-testid="mark-read-still" className="m-0 mt-1.5 px-0.5 text-[12px] text-mail-text-muted">{still}</p>}
     </div>
   );
 }

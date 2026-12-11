@@ -5,12 +5,14 @@
 // unapproved tip in the middle holds back every tip after it.
 //
 // `groups`: a customization tip's settings, each `{ setting, introKey?,
-// columns?, options }` (`columns: 2`: its options two to a row), `setting` a key of components/tips/tipSettings.js (how it is
+// tabKey?, columns?, options }` (`columns: 2` or `3`: its options that many to
+// a row), `setting` a key of components/tips/tipSettings.js (how it is
 // read, set, reset to a new install's and refused) and each option `{ value,
 // labelKey | label, hintKey?, preview? }`, `preview` the kind of sample
 // components/tips/TipPreview.jsx draws for it (none: a plain choice). Reset
 // puts every group back to a new install's. `introKey`: the line above the
-// options; `settingsAt`: the Settings page that holds more like it.
+// options; `settingsAt`: the Settings page that holds more like it. `tabs`:
+// the groups one at a time under a tab row, each group's `tabKey` its tab.
 // `teaserKey`: how the tip before it announces it ("Tomorrow: ...").
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
@@ -40,6 +42,7 @@ import quizIntro from '../assets/tips/quiz-intro.webp';
 import quizIntroStill from '../assets/tips/quiz-intro-still.png';
 import quizDone from '../assets/tips/quiz-done.webp';
 import quizDoneStill from '../assets/tips/quiz-done-still.png';
+import { APP_ICON_NAMES } from '../utils/appIconOptions';
 
 // `art` is an animated WebP; `still` its first frame, shown under reduced motion (TipArt).
 export const TIPS = Object.freeze([
@@ -81,7 +84,7 @@ export const TIPS = Object.freeze([
   },
   {
     // Light and dark only: the desktop theme has no "follow the system". The Custom palette needs
-    // its colour editor, so it stays in Settings.
+    // its colour editor, so it stays in Settings. The app icons are the ones Settings offers.
     n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', teaserKey: 'tips.t5.teaser', ready: false,
     introKey: 'tips.t5.intro', settingsAt: { tab: 'appearance', section: 'colors' },
     groups: [
@@ -93,7 +96,7 @@ export const TIPS = Object.freeze([
         ],
       },
       {
-        setting: 'palette', introKey: 'tips.t5.paletteIntro', columns: 2,
+        setting: 'palette', introKey: 'tips.t5.paletteIntro',
         options: [
           { value: 'indigo', labelKey: 'settings.colors.indigo', hintKey: 'settings.colors.indigoDescription', preview: 'palette' },
           { value: 'graphite', labelKey: 'settings.colors.graphite', hintKey: 'settings.colors.graphiteDescription', preview: 'palette' },
@@ -104,6 +107,10 @@ export const TIPS = Object.freeze([
           { value: 'sage', labelKey: 'settings.colors.sage', hintKey: 'settings.colors.sageDescription', preview: 'palette' },
           { value: 'clay', labelKey: 'settings.colors.clay', hintKey: 'settings.colors.clayDescription', preview: 'palette' },
         ],
+      },
+      {
+        setting: 'appIcon', introKey: 'settings.icons.title', columns: 3,
+        options: APP_ICON_NAMES.map((name) => ({ value: name, labelKey: `settings.icons.${name}`, preview: 'appIcon' })),
       },
     ],
   },
@@ -196,25 +203,26 @@ export const TIPS = Object.freeze([
     ],
   },
   {
+    // Three settings one under another read as too much: one tab each.
     n: 11, id: 'message-list', art: tip11, still: tip11Still, titleKey: 'tips.t11.title', teaserKey: 'tips.t11.teaser', ready: false,
-    introKey: 'tips.t11.intro', settingsAt: { tab: 'appearance', section: 'message-list' },
+    introKey: 'tips.t11.intro', settingsAt: { tab: 'appearance', section: 'message-list' }, tabs: true,
     groups: [
       {
-        setting: 'emailListStyle', introKey: 'tips.t11.rowsIntro',
+        setting: 'emailListStyle', tabKey: 'tips.t11.rowsIntro',
         options: [
           { value: 'compact', labelKey: 'workspace.twoLineRows', hintKey: 'tips.t11.twoLinesHint', preview: 'list' },
           { value: 'default', labelKey: 'workspace.singleLineRows', hintKey: 'tips.t11.oneLineHint', preview: 'list' },
         ],
       },
       {
-        setting: 'listDensity', introKey: 'tips.t11.densityIntro',
+        setting: 'listDensity', tabKey: 'tips.t11.densityIntro',
         options: [
           { value: 'comfortable', labelKey: 'workspace.sidebarDensityComfortable', hintKey: 'tips.t11.comfortableHint', preview: 'list' },
           { value: 'compact', labelKey: 'workspace.sidebarDensityCompact', hintKey: 'tips.t11.compactHint', preview: 'list' },
         ],
       },
       {
-        setting: 'listPreviewLines', introKey: 'tips.t11.linesIntro',
+        setting: 'listPreviewLines', tabKey: 'tips.t11.previewTab', introKey: 'tips.t11.linesIntro',
         options: [
           { value: 0, labelKey: 'listPreview.off', hintKey: 'listPreview.offHint', preview: 'list' },
           { value: 1, labelKey: 'listPreview.one', preview: 'list' },

@@ -204,6 +204,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--mail-accent-fi
 .onboarding-appearance .settings-tabbed-page > .settings-tabs > [role="tab"][aria-selected="true"] { background: var(--mail-surface-hover); color: var(--mail-text); box-shadow: none; }
 .onboarding-appearance .settings-tabbed-page > .settings-tabs > [role="tab"]::after { display: none; }
 .onboarding-appearance .settings-tabbed-page > .settings-form { flex: 1; min-height: 0; max-width: none; padding: 14px 0 0; display: flex; }
+/* A daily tip's groups as tabs (SettingTip `tabs`): the settings tab row inside the tip, not pinned
+   to a page, and the open group under it at the tip's own width. */
+.tip-tabs .settings-tabbed-page > .settings-tabs { position: static; padding: 0; background: transparent; margin-bottom: 12px; }
+.tip-tabs .settings-tabbed-page > .settings-form { max-width: none; padding: 0; }
 .onboarding-appearance-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; }
 .onboarding-appearance-controls { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; overflow: hidden; padding: 4px; margin: -4px; }
 .onboarding-appearance-controls fieldset { min-width: 0; }

@@ -4,11 +4,14 @@
 // store's own setters), how Reset puts it back to a new install's (`reset`),
 // and when the app would refuse an option now (`refusal(value, ctx)`: the
 // catalog key of why, or null). `available(ctx)`: whether the group shows here.
+// A `write` (and `reset`) may answer with a promise: the setting is set when it
+// settles, and `errorKey` says so when it fails.
 import { useMemo } from 'react';
 import { hasPremiumAccess, normalizeListPreviewLines, useSettingsStore } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { activeQuickActionPreset } from '../../utils/quickActionPresets';
 import { normalizeNotificationSound } from '../../utils/notificationSounds';
+import { applyAppIcon, normalizeAppIcon } from '../../utils/appIcon';
 
 const settings = () => useSettingsStore.getState();
 const theme = () => useThemeStore.getState();
@@ -51,6 +54,17 @@ export const TIP_SETTINGS = {
     read: (s) => s.palette,
     write: (value) => theme().setPalette(value),
     reset: () => theme().setPalette(freshTheme().palette),
+  },
+  // As Settings switches it (AppIconSettings): the app's icon first, then the stored choice, so a
+  // switch that fails keeps the old one. Settings offers every icon on every desktop platform.
+  appIcon: {
+    read: (s) => normalizeAppIcon(s.appIcon),
+    write: (value) => applyAppIcon(value).then(() => settings().setAppIcon(value)),
+    reset: () => {
+      const initial = fresh().appIcon;
+      return applyAppIcon(initial).then(() => settings().setAppIcon(initial));
+    },
+    errorKey: 'settings.icons.error',
   },
   // The preset the quick actions show exactly; a new install's set is the store's own reset.
   quickActionPreset: {

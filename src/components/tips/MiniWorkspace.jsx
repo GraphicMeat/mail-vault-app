@@ -9,8 +9,13 @@
 // The window is as tall as what it lists: every row whole and the open email
 // under or beside them, never a row cut at the bottom. MiniWindow is the frame
 // alone, for the samples that draw rows of their own (TipScenes.jsx).
+//
+// Tip 2 lays the folders out as each of its options does (`sidebarFolders`):
+// Tabs as the list's chip row above the rows, List under every account, Tree
+// under the open account in the account list.
 import React from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, ChevronsUpDown, FileText, Folder, Inbox, MoreHorizontal, Send } from 'lucide-react';
+import '../../styles/folder-tabs.css';
 import { useT, t as translate } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -35,6 +40,11 @@ const noop = () => {};
 
 /** The list header's height: the window's height is the header, the rows and the reader, added up. */
 export const MINI_HEADER_PX = 30;
+/** The folder chip row's height (styles/folder-tabs.css: 28px chips, 6px around them, the border). */
+export const MINI_TABS_PX = 41;
+// The chips the Tabs sample shows before its "all folders" button.
+const CHIPS = 4;
+const FOLDER_ICONS = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive };
 // The window's own border, top and bottom.
 const FRAME_PX = 2;
 // The open email: beside the list it is at least this tall, under it this tall.
@@ -205,18 +215,125 @@ export function rowLook(listStyle, density, previewLines) {
 /** How tall the reader is for a layout: beside the list it fills the window, under it a fixed height. */
 const readerHeight = (layout, small, own) => own ?? (layout === 'below' ? (small ? MINI_READER_PX.small : MINI_READER_PX.below) : MINI_READER_PX.beside);
 
+const folderName = (t, folder) => (folder.key ? t(folder.key) : folder.name);
+
+/** An account as the sidebar draws it: its colour and initial, its name; `chevron`: 'open' | 'closed' in the tree. */
+function MiniAccount({ account, on, chevron = null }) {
+  const Chevron = chevron === 'open' ? ChevronDown : ChevronRight;
+  return (
+    <div data-testid="mini-account" data-selected={String(on)} data-open={chevron ? String(chevron === 'open') : undefined}
+      className={`flex items-center gap-1.5 px-1.5 py-1 rounded-md min-w-0 ${on ? 'bg-mail-accent-tint text-mail-accent-text' : 'text-mail-text'}`}>
+      {chevron && <Chevron size={11} aria-hidden="true" className="flex-none -mr-0.5 text-mail-text-muted" />}
+      <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
+        style={{ background: account.color }}>{account.initial}</span>
+      <span className="truncate min-w-0">{account.name}</span>
+    </div>
+  );
+}
+
+/** A folder row: its icon and name, Inbox the open one; `indent`: under its account, as the tree draws it. */
+function MiniFolder({ folder, indent = false }) {
+  const t = useT();
+  const Icon = FOLDER_ICONS[folder.id] || Folder;
+  return (
+    <div data-testid="mini-folder" data-indent={String(indent)}
+      className={`flex items-center gap-1.5 py-0.5 rounded-md min-w-0 ${indent ? 'pl-6 pr-2' : 'px-2'} ${folder.id === 'inbox' ? 'bg-mail-surface-hover text-mail-text' : 'text-mail-text-muted'}`}>
+      <Icon size={12} aria-hidden="true" className="flex-none" />
+      <span className="truncate min-w-0">{folderName(t, folder)}</span>
+    </div>
+  );
+}
+
+/**
+ * Tip 2's sidebar, laid out as its option: `mode` 'tabs' (the accounts only; the folders are the
+ * list's chips), 'shared' (every account, then the open account's folders) or 'tree' (each
+ * account folded but the open one, its folders indented under it). `switcher`: one account picked
+ * from a menu instead of the list, as the person may have it.
+ */
+function FolderSidebar({ data, mode, switcher, selectedAccount }) {
+  const t = useT();
+  const heading = (key) => <div className="px-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-mail-text-muted">{t(key)}</div>;
+  const open = data.accounts.find((account) => account.id === selectedAccount) || data.accounts[0];
+  const folders = data.folders || [];
+  let body;
+  if (switcher) {
+    body = (
+      <>
+        <div data-testid="mini-switcher" className="flex items-center gap-1.5 px-1.5 py-1 rounded-md border border-mail-border min-w-0">
+          <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
+            style={{ background: open?.color }}>{open?.initial}</span>
+          <span className="truncate min-w-0 flex-1">{open?.name}</span>
+          <ChevronsUpDown size={11} aria-hidden="true" className="flex-none text-mail-text-muted" />
+        </div>
+        {mode !== 'tabs' && <>{heading('sidebar.folders')}{folders.map((folder) => <MiniFolder key={folder.id} folder={folder} />)}</>}
+      </>
+    );
+  } else if (mode === 'tree') {
+    body = data.accounts.map((account) => {
+      const on = account.id === open?.id;
+      return (
+        <React.Fragment key={account.id}>
+          <MiniAccount account={account} on={on} chevron={on ? 'open' : 'closed'} />
+          {on && folders.map((folder) => <MiniFolder key={folder.id} folder={folder} indent />)}
+        </React.Fragment>
+      );
+    });
+  } else if (mode === 'tabs') {
+    body = data.accounts.map((account) => <MiniAccount key={account.id} account={account} on={account.id === open?.id} />);
+  } else {
+    body = (
+      <>
+        {heading('workspace.accounts')}
+        {data.accounts.map((account) => <MiniAccount key={account.id} account={account} on={account.id === open?.id} />)}
+        {heading('sidebar.folders')}
+        {folders.map((folder) => <MiniFolder key={folder.id} folder={folder} />)}
+      </>
+    );
+  }
+  return (
+    <div data-testid="mini-sidebar" data-folders={mode} data-accounts={switcher ? 'switcher' : 'list'} inert=""
+      className="w-[136px] flex-none flex flex-col gap-0.5 p-2 bg-mail-surface border-r border-mail-border overflow-hidden">
+      {body}
+    </div>
+  );
+}
+
+/** The Tabs folder mode's chip row over the list (FolderTabs' look): Inbox on, the rest, and "all folders". */
+function FolderChips({ folders }) {
+  const t = useT();
+  return (
+    <div data-testid="mini-folder-tabs" className="folder-tabs flex-none overflow-hidden" style={{ height: MINI_TABS_PX }}>
+      <div className="folder-tabs-scroll">
+        {(folders || []).slice(0, CHIPS).map((folder) => {
+          const Icon = FOLDER_ICONS[folder.id] || Folder;
+          return (
+            <span key={folder.id} className="folder-tab" aria-current={folder.id === 'inbox' ? 'true' : undefined}>
+              <Icon size={14} aria-hidden="true" className="folder-tab-icon" />{folderName(t, folder)}
+            </span>
+          );
+        })}
+      </div>
+      <span className="folder-tabs-more" aria-hidden="true"><MoreHorizontal size={16} /></span>
+    </div>
+  );
+}
+
 /**
  * The window's frame. `data`: useOwnPreviewData's; `layout`: 'beside' | 'below' | 'list' (the
  * list alone, the whole window wide); `look`: rowLook's; `rowsPx`: the rows' heights added up
  * (the list is the header and exactly them); `count`: the number by the list's name; `reader`:
  * a render function given the reader's height (none for 'list'); `readerPx`: the reader's own
  * height; `live`: the window takes clicks (its sidebar never does), else it is inert; `overlay`:
- * drawn over the window (a toast); `theme`, `palette`: this window's colours; `small`: for a grid.
+ * drawn over the window (a toast); `theme`, `palette`: this window's colours; `small`: for a grid;
+ * `sidebarFolders`: lay the folders out as that folder mode (FolderSidebar; none: the open account's
+ * Inbox, Sent and Archive under it), `sidebarAccounts`: 'list' | 'switcher'.
  */
-export function MiniWindow({ data, layout, look, rowsPx, count, children, reader, readerPx, theme, palette, small = false, live = false, overlay = null, ...rest }) {
+export function MiniWindow({ data, layout, look, rowsPx, count, children, reader, readerPx, theme, palette, small = false, live = false,
+  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', ...rest }) {
   const t = useT();
   const activeAccountId = useMailStore((s) => s.activeAccountId);
-  const listPx = MINI_HEADER_PX + rowsPx;
+  const chips = sidebarFolders === 'tabs';
+  const listPx = MINI_HEADER_PX + (chips ? MINI_TABS_PX : 0) + rowsPx;
   const alone = layout === 'list';
   const below = layout === 'below';
   const readerPx2 = alone ? 0 : readerHeight(layout, small, readerPx);
@@ -227,7 +344,10 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
     <div data-testid="mini-workspace" data-layout={layout} data-theme={theme} data-palette={palette} inert={live ? undefined : ''}
       className="relative flex rounded-[10px] border border-mail-border overflow-hidden bg-mail-bg text-mail-text text-xs text-left"
       style={{ height: inner + FRAME_PX }} {...rest}>
-      {!alone && (
+      {!alone && sidebarFolders && (
+        <FolderSidebar data={data} mode={sidebarFolders} switcher={sidebarAccounts === 'switcher'} selectedAccount={selectedAccount} />
+      )}
+      {!alone && !sidebarFolders && (
         <div data-testid="mini-sidebar" inert=""
           className={`${small ? 'w-[76px]' : 'w-[120px]'} flex-none flex flex-col gap-0.5 p-2 bg-mail-surface border-r border-mail-border overflow-hidden`}>
           {data.accounts.map((account) => {
@@ -259,6 +379,7 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
               style={{ height: MINI_HEADER_PX }}>
               {t('sidebar.inbox')}<small className="font-normal text-mail-text-muted">{count}</small>
             </div>
+            {chips && <FolderChips folders={data.folders} />}
             {children}
           </div>
           {!alone && reader?.(below ? readerPx2 : inner)}
@@ -275,10 +396,12 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
  * `density`, `previewLines`: the rows' look; `rows`: how many of the newest show; `threadMode`:
  * draw the list's newest conversation that way (none: the newest rows as they are); `theme`,
  * `palette`: the colours of this sample only, set on its root as the palettes are
- * (styles/palettes.css); `small`: a smaller window, for a grid. The rows keep a disclosure column
- * only beside an expandable conversation.
+ * (styles/palettes.css); `small`: a smaller window, for a grid; `sidebarFolders`, `sidebarAccounts`:
+ * the folders laid out as that mode (MiniWindow). The rows keep a disclosure column only beside an
+ * expandable conversation.
  */
-export function MiniWorkspace({ data, layout, listStyle, density, previewLines, rows: rowCount, threadMode = null, theme, palette, small = false }) {
+export function MiniWorkspace({ data, layout, listStyle, density, previewLines, rows: rowCount, threadMode = null, theme, palette, small = false,
+  sidebarFolders = null, sidebarAccounts = 'list' }) {
   const sortedEmails = useMailStore((s) => s.sortedEmails);
   const unifiedInbox = useMailStore((s) => s.unifiedInbox);
   const accountColors = useSettingsStore((s) => s.accountColors);
@@ -345,7 +468,7 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
 
   return (
     <MiniWindow data={data} layout={layout} look={look} rowsPx={rows.length * height} theme={theme} palette={palette} small={small}
-      count={sortedEmails?.length || data.emails.length}
+      count={sortedEmails?.length || data.emails.length} sidebarFolders={sidebarFolders} sidebarAccounts={sidebarAccounts}
       reader={open ? (readerPx) => <Reader open={open} height={readerPx} lines={layout === 'below' ? 2 : 4} /> : null}>
       {rows}
     </MiniWindow>

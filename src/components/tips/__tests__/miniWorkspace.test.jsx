@@ -11,7 +11,7 @@ import React from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { setLocale, t } from '../../../i18n/index.js';
 
 vi.mock('../../../services/api', async (importOriginal) => ({
@@ -59,7 +59,17 @@ const THREADED = [
 ];
 
 const openTip = (n) => render(<TipMessageView row={tipRow(n)} tip={TIPS[n - 1]} onOpenSettings={vi.fn()} />);
-const option = (setting, value) => document.querySelector(`[data-testid="tip-option"][data-setting="${setting}"][data-value="${value}"]`);
+// A tip with `tabs` shows one group at a time: its tab opens the group first.
+const showGroup = (setting) => {
+  if (document.querySelector(`[data-testid="tip-group"][data-setting="${setting}"]`)) return;
+  const group = TIPS.flatMap((tip) => tip.groups || []).find((g) => g.setting === setting);
+  const tab = group?.tabKey ? screen.queryByRole('tab', { name: t(group.tabKey) }) : null;
+  if (tab) fireEvent.click(tab);
+};
+const option = (setting, value) => {
+  showGroup(setting);
+  return document.querySelector(`[data-testid="tip-option"][data-setting="${setting}"][data-value="${value}"]`);
+};
 const present = (el, what) => { expect(el, what).toBeTruthy(); return el; };
 const sampleOf = (setting, value) => present(
   present(option(setting, value), `${setting}=${value}`).closest('[data-testid="tip-card"]').querySelector('[data-testid="mini-workspace"]'),
@@ -313,8 +323,8 @@ describe('the window as it is drawn', () => {
     const { MINI_HEADER_PX } = MiniWorkspaceModule;
     expect(MINI_HEADER_PX, 'the list header has a fixed height').toBeGreaterThan(0);
     useMailStore.setState({ sortedEmails: MORE });
-    // Tips 6-9 draw the same window under their own samples.
-    for (const n of [3, 4, 5, 6, 7, 8, 9, 11]) {
+    // Tips 6-9 draw the same window under their own samples; tip 2 its folder chips over the rows.
+    for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 11]) {
       for (const layoutMode of ['three-column', 'two-column']) {
         useSettingsStore.setState({ layoutMode });
         openTip(n);
@@ -325,7 +335,9 @@ describe('the window as it is drawn', () => {
           const header = list.querySelector('[data-testid="mini-list-header"]');
           expect(px(header), `tip ${n} header`).toBe(MINI_HEADER_PX);
           const rows = anchors(sample).reduce((sum, a) => sum + px(a), 0);
-          expect(px(list), `tip ${n} list ${sample.dataset.layout}`).toBe(MINI_HEADER_PX + rows);
+          const chips = list.querySelector('[data-testid="mini-folder-tabs"]');
+          if (chips) expect(px(chips), `tip ${n} chips`).toBeGreaterThan(0);
+          expect(px(list), `tip ${n} list ${sample.dataset.layout}`).toBe(MINI_HEADER_PX + (chips ? px(chips) : 0) + rows);
           expect(list.className, `tip ${n}`).not.toMatch(/max-h-/);
           const inner = px(sample) - 2;
           expect(inner, `tip ${n} window ${sample.dataset.layout}`).toBeGreaterThanOrEqual(px(list));
@@ -393,9 +405,11 @@ describe('tip 5: the colours, on the sample only', () => {
       const selector = palette === 'indigo' ? '[data-theme="light"] {' : `[data-theme="light"][data-palette="${palette}"]`;
       expect((palette === 'indigo' ? tokens : css).includes(selector), palette).toBe(true);
     }
+    // One colour set a row, its swatches beside its window; the app icons three to a row.
     const grid = (setting) => document.querySelector(`[data-testid="tip-group"][data-setting="${setting}"] [data-testid="tip-cards"]`);
-    expect(present(grid('palette'), 'palette cards').className).toMatch(/grid-cols-2/);
-    expect(present(grid('theme'), 'theme cards').className).not.toMatch(/grid-cols-2/);
+    expect(present(grid('palette'), 'palette cards').className).not.toMatch(/grid-cols-/);
+    expect(present(grid('theme'), 'theme cards').className).not.toMatch(/grid-cols-/);
+    expect(present(grid('appIcon'), 'icon cards').className).toMatch(/grid-cols-3/);
   });
 
   it('never changes the app\'s own colours until an option is clicked', () => {

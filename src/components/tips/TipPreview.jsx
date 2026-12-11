@@ -1,12 +1,14 @@
 // The sample under a customization tip's option: one function from the
-// option's `preview` kind (src/data/tips.js) to its sample. The folders draw
-// Settings' own preview (settings/views/PreviewViews.jsx); the reading pane,
-// the conversations, the colours and the list's look a small app window
-// (MiniWorkspace); the buttons, swipes, marking read and undo send that window
-// with the option playing in it, and the notifications and backups a small
-// scene (TipScenes.jsx). All of them are filled with the person's own
-// accounts, folders and newest messages, masked as the list masks them.
+// option's `preview` kind (src/data/tips.js) to its sample. The folders, the
+// reading pane, the conversations, the colours and the list's look draw a
+// small app window (MiniWorkspace), the colours with their swatches beside it;
+// the buttons, swipes, marking read and undo send that window with the option
+// playing in it, and the notifications and backups a small scene
+// (TipScenes.jsx). All of them are filled with the person's own accounts,
+// folders and newest messages, masked as the list masks them. The app icons
+// are the icon pictures Settings offers.
 import React, { useMemo } from 'react';
+import { useT } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';
@@ -15,7 +17,9 @@ import { displayText } from '../../utils/bidiText';
 import { cleanPreviewText } from '../../utils/previewText';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { castRows } from '../../hooks/useQuickActionSamples';
-import { SAMPLE_SIDEBAR_DATA, SidebarLayoutPreview } from '../settings/views/PreviewViews';
+import { APP_ICONS } from '../../utils/appIconImages';
+import { PALETTE_TOKENS } from '../../utils/paletteTokens';
+import { SAMPLE_SIDEBAR_DATA } from '../settings/views/PreviewViews';
 import { PartyNames } from '../EmailRow';
 import { Private } from '../privacy/Private';
 import { MiniWorkspace } from './MiniWorkspace';
@@ -94,6 +98,41 @@ export function useOwnPreviewData() {
   }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts]);
 }
 
+// A colour set's swatches, by the names Settings gives them where it has one (the Custom editor's).
+const SWATCHES = [['accent', 'settings.colors.seedAccent'], ['bg', 'settings.colors.seedBg'],
+  ['surface', 'tips.t5.swatchSurface'], ['text', 'settings.colors.seedText']];
+
+/**
+ * A colour set's own colours in a theme, each a swatch with its name: the palette's variables as the
+ * stylesheet sets them (utils/paletteTokens.js, held to styles/palettes.css). None for a set with no
+ * fixed colours (Custom).
+ */
+function PaletteSwatches({ theme, palette }) {
+  const t = useT();
+  const tokens = PALETTE_TOKENS[palette]?.[theme === 'light' ? 'light' : 'dark'];
+  if (!tokens) return null;
+  return (
+    <ul data-testid="palette-swatches" className="m-0 p-0 list-none flex-none w-[118px] flex flex-col gap-1.5 text-xs text-mail-text">
+      {SWATCHES.map(([token, key]) => (
+        <li key={token} data-testid="palette-swatch" data-token={token} data-hex={tokens[token]} className="flex items-center gap-2 min-w-0">
+          <span aria-hidden="true" className="flex-none w-5 h-5 rounded-md border border-mail-border" style={{ background: tokens[token] }} />
+          <span className="truncate">{t(key)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A colour sample: the window in those colours, their swatches beside it. */
+function Colored({ theme, palette, children }) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className="flex-1 min-w-0">{children}</div>
+      <PaletteSwatches theme={theme} palette={palette} />
+    </div>
+  );
+}
+
 /**
  * The sample of `value` for a tip setting, as its `kind` draws it. `disabled`:
  * the option is off now and is drawn as it would look. `ctx`: useTipContext.
@@ -108,7 +147,8 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
   };
   switch (kind) {
     case 'sidebar':
-      return <SidebarLayoutPreview accounts={disabled ? 'list' : ctx.accountsMode} folders={value} data={data} />;
+      // An option that cannot be picked now (Tree beside the switcher) is drawn as it would look.
+      return <MiniWorkspace {...own} sidebarFolders={value} sidebarAccounts={disabled ? 'list' : ctx.accountsMode} />;
     case 'pane':
       // Under the list the rows are one line each, as the stacked list draws them.
       return value === 'two-column'
@@ -117,10 +157,16 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
     case 'thread':
       return <MiniWorkspace {...own} threadMode={value} />;
     case 'theme':
-      return <MiniWorkspace {...own} theme={value} palette={ctx.palette} />;
+      return <Colored theme={value} palette={ctx.palette}><MiniWorkspace {...own} theme={value} palette={ctx.palette} /></Colored>;
     case 'palette':
-      // Two to a row: a window that narrow stacks the reader under the list, as the app does.
-      return <MiniWorkspace {...own} layout="below" listStyle="compact" theme={ctx.theme} palette={value} small />;
+      // Beside its swatches the window is narrow: it stacks the reader under the list, as the app does.
+      return (
+        <Colored theme={ctx.theme} palette={value}>
+          <MiniWorkspace {...own} layout="below" listStyle="compact" theme={ctx.theme} palette={value} small />
+        </Colored>
+      );
+    case 'appIcon':
+      return <img src={APP_ICONS[value]} width={64} height={64} alt="" className="block mx-auto mb-2" />;
     case 'quickActions':
       return <ActionsPlayground data={data} ctx={ctx} preset={value} />;
     case 'swipe':
