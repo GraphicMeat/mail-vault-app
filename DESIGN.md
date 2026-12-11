@@ -497,7 +497,7 @@ A delivered lesson behaves like a mail, not a pinned note. It is drawn in the IN
 
 ### The quiz
 
-The quiz's sample region is one fixed height for the whole quiz (`QUIZ_PREVIEW_PX`), each question's samples scaled together to fit it (a transform: nothing reflows), and its scroll area keeps the scrollbar's room (`scrollbar-gutter: stable`): neither a hover, a focus nor Next moves anything around it.
+The quiz's sample region is one fixed height for the whole quiz (`QUIZ_PREVIEW_PX`), each question's samples scaled together to fit it (a transform: nothing reflows) and every answer's window as tall as the tallest (`--quiz-window-h`), and its scroll area keeps the scrollbar's room (`scrollbar-gutter: stable`): neither a hover, a focus nor Next moves anything around it.
 
 ### Copy rules
 
