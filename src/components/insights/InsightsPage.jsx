@@ -4,6 +4,7 @@ import {useInsightsStore} from '../../stores/insightsStore';
 import {useMailStore} from '../../stores/mailStore';
 import {useSettingsStore} from '../../stores/settingsStore';
 import {Button} from '../ui/Button';
+import {TabBar} from '../ui/SettingsTabs';
 import {EmailSelector,useAccountSections} from '../ui/EmailSelector';
 import {useT,getLocale} from '../../i18n';
 import { Private } from '../privacy/Private';
@@ -31,7 +32,7 @@ export default function InsightsPage({onClose,onComposeReply}) {
   const {tab,query,preferences,status,result,coverage,progress,selection}=state;
   const [dates,setDates]=useState({startDate:query.startDate,endDate:query.endDate});
   const [dateError,setDateError]=useState(false);
-  const returnFocus=useRef(null), page=useRef(null), tabs=useRef(null);
+  const returnFocus=useRef(null), page=useRef(null);
   useEffect(()=>{setDates({startDate:query.startDate,endDate:query.endDate});},[query.startDate,query.endDate]);
   useEffect(()=>{page.current?.focus();},[]);
   const busy=status==='loading'||status==='querying';
@@ -40,13 +41,6 @@ export default function InsightsPage({onClose,onComposeReply}) {
   const applyDates=()=>{
     if(!dates.startDate || !dates.endDate || dates.startDate>dates.endDate){setDateError(true);return;}
     setDateError(false);void state.setQuery({range:'custom',...dates});
-  };
-  const switchTab=(event)=>{
-    const buttons=[...tabs.current.querySelectorAll('[role="tab"]')],index=buttons.indexOf(event.target);
-    const delta=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;
-    if(!delta && !['Home','End'].includes(event.key))return;
-    event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+delta+buttons.length)%buttons.length;
-    buttons[next].focus();buttons[next].click();
   };
   const total=result ? result.totals[query.direction] ?? result.totals.both : 0;
   return <section ref={page} tabIndex={-1} className="insights-page" data-testid="insights-page" data-status={status}
@@ -96,9 +90,8 @@ export default function InsightsPage({onClose,onComposeReply}) {
         {result?.uncertainIdentityCount>0 && <p>{t('insights.uncertainIdentity',{count:result.uncertainIdentityCount})}</p>}
       </div>
       {status==='error' && <p role="alert" className="insights-error">{t('insights.failed')}</p>}
-      <div className="insights-tabs" role="tablist" ref={tabs} aria-label={t('insights.views')} onKeyDown={switchTab}>
-        {['map','timeline','activity'].map(id=><button type="button" role="tab" id={`insights-tab-${id}`} aria-controls={`insights-panel-${id}`} aria-selected={tab===id} tabIndex={tab===id?0:-1} key={id} data-testid={`insights-tab-${id}`} onClick={()=>state.setTab(id)}>{t(`insights.${id}`)}</button>)}
-      </div>
+      <TabBar className="insights-tabs" label={t('insights.views')} value={tab} onChange={id=>state.setTab(id)}
+        tabs={['map','timeline','activity'].map(id=>({id,label:t(`insights.${id}`),tabId:`insights-tab-${id}`,panelId:`insights-panel-${id}`,testId:`insights-tab-${id}`}))}/>
       {query.senderAddress && <Button variant="subtle" size="sm" onClick={()=>state.selectSender(null)} data-testid="insights-clear-sender" title={t('insights.clearSender')}><Private kind="email">{query.senderAddress}</Private><X size={14}/>{t('insights.clearSender')}</Button>}
       <div role="tabpanel" id={`insights-panel-${tab}`} aria-labelledby={`insights-tab-${tab}`} className="insights-content" aria-busy={busy} inert={status!=='ready'?'':undefined}>
         {result && <>

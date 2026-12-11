@@ -21,9 +21,7 @@
 .insights-coverage details { margin:5px 0; }
 .insights-coverage summary { cursor:pointer; display:list-item; }
 .insights-coverage details p { margin:8px 0; }
-.insights-tabs { display:flex; gap:22px; border-bottom:1px solid var(--mail-border); margin-bottom:18px; }
-.insights-tabs button { font-size:14px; color:var(--mail-text-muted); border-bottom:2px solid transparent; padding:10px 0; }
-.insights-tabs button[aria-selected="true"] { color:var(--mail-text); border-bottom-color:var(--mail-accent); font-weight:600; }
+.insights-tabs { margin-bottom:18px; }
 .insights-content { min-width:0; margin-top:12px; }
 .insights-content[inert] { opacity:.6; }
 .insights-empty { padding:40px 10px; text-align:center; }
@@ -35,7 +33,6 @@
  .insights-scroll { padding:14px; }
  .insights-toolbar label { flex:1 1 130px; }
  .insights-toolbar .insights-checkbox { margin-top:2px; }
- .insights-tabs { gap:18px; }
 }
 .insights-messages { margin-top:24px; border:1px solid var(--mail-border); border-radius:8px; overflow:hidden; outline:none; }
 .insights-messages > header { padding:14px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--mail-border); }

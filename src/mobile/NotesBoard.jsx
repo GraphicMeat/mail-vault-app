@@ -13,6 +13,7 @@ import { useT } from './i18n.js';
 import { useMask } from './privacy.jsx';
 import { BackButton } from './icons.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { TabBar } from '../components/ui/SettingsTabs.jsx';
 
 const ORDER = ['Notes', 'Links', 'Files', 'Photos'];
 
@@ -68,16 +69,8 @@ export default function NotesBoard({ onOpen, onClose }) {
         <input type="search" className="mv-notes__filter" value={filter} placeholder={t('notes.filter')} aria-label={t('notes.filter')} onChange={(e) => setFilter(e.target.value)} />
       </div>
       {columns.length > 0 && (
-        <div className="mv-notes__columns" role="tablist" aria-label={t('notes.title')}>
-          {columns.map((c) => {
-            const count = state.cards.filter((x) => x.column === c).length;
-            return (
-              <button key={c} type="button" role="tab" aria-selected={c === shown} className={`mv-vb__chip${c === shown ? ' mv-vb__chip--on' : ''}`} onClick={() => setColumn(c)}>
-                <span dir="auto">{c}</span><span className="mv-vb__count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
+        <TabBar className="mv-notes__columns" label={t('notes.title')} value={shown} onChange={setColumn}
+          tabs={columns.map((c) => ({ id: c, label: <><span dir="auto">{c}</span><span className="mv-vb__count">{state.cards.filter((x) => x.column === c).length}</span></> }))} />
       )}
       {error && <p className="mv-drafts__empty" role="alert">{error}</p>}
       {state.status === 'loading' && <p className="mv-drafts__empty">{t('notes.loading')}</p>}

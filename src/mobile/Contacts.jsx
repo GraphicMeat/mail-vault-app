@@ -13,6 +13,7 @@ import { useMask } from './privacy.jsx';
 import { useBackLayer } from './backStack.js';
 import { BackButton } from './icons.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { TabBar } from '../components/ui/SettingsTabs.jsx';
 import { ToggleSwitch } from '../components/ui/ToggleSwitch.jsx';
 
 const SCOPES = [['favorites', 'contacts.scope.favorites'], ['contacts', 'contacts.scope.contacts'], ['senders', 'contacts.scope.senders']];
@@ -132,13 +133,8 @@ export default function Contacts({ onEmail, onClose }) {
           <Button type="submit" variant="primary" size="touch">{t('contacts.action.save')}</Button>
         </form>
       )}
-      <div className="mv-notes__columns" role="tablist" aria-label={t('contacts.title')}>
-        {SCOPES.map(([value, key]) => (
-          <button key={value} type="button" role="tab" aria-selected={scope === value} className={`mv-vb__chip${scope === value ? ' mv-vb__chip--on' : ''}`} onClick={() => setScope(value)}>
-            {t(key)}
-          </button>
-        ))}
-      </div>
+      <TabBar className="mv-notes__columns" label={t('contacts.title')} value={scope} onChange={setScope}
+        tabs={SCOPES.map(([value, key]) => ({ id: value, label: t(key) }))} />
       {scope !== 'senders' && people && people.length === 0 && <p className="mv-drafts__empty">{t(query ? 'contacts.empty' : 'contacts.noContactsYet')}</p>}
       {scope !== 'senders' && (
         <ul className="mv-insights__senders">

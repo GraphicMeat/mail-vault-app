@@ -56,28 +56,25 @@
 .settings-section :where(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea) { min-width: 0; }
 .settings-section :where(.flex.items-center.justify-between) { gap: 16px; }
 .settings-section .toggle-switch { flex-shrink: 0; }
-.settings-tabs {
-  position: sticky; top: 0; z-index: 1; display: flex; gap: 20px; overflow-x: auto;
-  padding: 0 28px; background: var(--mail-bg); border-bottom: 1px solid var(--mail-border);
+/* A settings page's tab bar (SettingsTabs) is pinned at the top of the page on a full-width band
+   of the page's ground, so the page scrolls under it, never beside it. A tab bar inside a page
+   (Quick actions' surfaces, a lesson, onboarding) is not pinned. */
+.settings-tabbed-page > .tab-bar-row {
+  position: sticky; top: 0; z-index: 1; padding: 12px 28px; background: var(--mail-bg);
+  border-bottom: 1px solid var(--mail-border);
 }
-/* A settings choice group (SegmentedChoice, SegmentedControl) wears the tab
-   row's look, so every one-of-a-few choice in Settings and onboarding reads
-   like the tabs above it. */
+/* A settings choice group (SegmentedChoice, SegmentedControl): a one-of-a-few choice, underlined. */
 .segmented-choice {
   display: inline-flex; flex-wrap: wrap; column-gap: 20px; max-width: 100%;
   border-bottom: 1px solid var(--mail-border);
 }
-.settings-tabs > button,
 .segmented-choice > button {
   flex-shrink: 0; min-height: 48px; padding: 12px 0; font-size: 13px; font-weight: 500;
   color: var(--mail-text-muted); border-bottom: 2px solid transparent;
 }
-.settings-tabs > button:hover,
 .segmented-choice > button:hover:not(:disabled) { color: var(--mail-text); }
-.settings-tabs > button[aria-selected="true"],
 .segmented-choice > button[aria-checked="true"],
 .segmented-choice > button[aria-pressed="true"] { color: var(--mail-accent-text); border-color: var(--mail-accent); }
-.settings-tabs > button:focus-visible,
 .segmented-choice > button:focus-visible { outline-offset: -3px; border-radius: 4px; }
 .segmented-choice > button:disabled { opacity: .48; cursor: not-allowed; }
 /* In a narrow field the group wraps onto more rows and a long label wraps
@@ -246,7 +243,7 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
   .settings-form { padding: 20px 16px; }
   .account-settings-detail > .settings-tabbed-page > [role="tabpanel"] { padding: 20px 16px; }
   .settings-section { padding: 16px; }
-  .settings-tabs { gap: 16px; padding: 0 16px; }
+  .settings-tabbed-page > .tab-bar-row { padding: 10px 16px; }
   .settings-section .grid-cols-3 { grid-template-columns: 1fr; }
 }
 /* A narrow desktop window swaps the sidebar for a page picker. Scoped to the window: the phone's
@@ -271,7 +268,7 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 @media (pointer: coarse) {
   .mv-shared-ui :is(.settings-nav-item, .settings-segments > button, .settings-visual-option-label, .choice-card-button,
     .setting-row-control > :is(select, input)) { min-height: 44px; }
-  .mv-shared-ui :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])):not(.toggle-switch):not(.view-query-key-remove):not(p button):not(button:empty):not(.local-mail-label button):not(.settings-tabs > button):not(.segmented-choice > button) { min-height: 44px; }
+  .mv-shared-ui :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])):not(.toggle-switch):not(.view-query-key-remove):not(p button):not(button:empty):not(.local-mail-label button):not(.tab-bar > button):not(.segmented-choice > button) { min-height: 44px; }
   .mv-shared-ui button:has(> svg:only-child) { min-width: 44px; }
   .mv-shared-ui .toggle-switch::before { content: ''; position: absolute; inset: -10px; }
   /* A round colour swatch (an empty button) keeps its circle and reaches 44px through the ring. */

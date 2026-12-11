@@ -4,6 +4,7 @@ import { useOriginalPictures } from '../hooks/useOriginalPictures';
 import { Dialog } from './ui/Dialog';
 import { EmailSelector, useAccountSections } from './ui/EmailSelector';
 import { Button } from './ui/Button';
+import { TabBar } from './ui/SettingsTabs';
 import { useAccountStore } from '../stores/accountStore';
 import { useMailStore } from '../stores/mailStore';
 import { resolveEmailLocation } from '../stores/slices/unifiedHelpers';
@@ -1504,19 +1505,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                     data-testid="compose-schedule-panel"
                     className="absolute bottom-full right-0 mb-1 w-[26rem] bg-mail-surface border border-mail-border
                                   rounded-lg z-50 p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-medium text-mail-text">{t('compose.later.title')}</div>
-                      <div role="tablist" aria-label={t('compose.later.title')} className="flex gap-0.5 p-0.5 rounded-lg bg-mail-bg border border-mail-border">
-                        {[['in', t('compose.later.tabIn')], ['at', t('compose.later.tabAt')]].map(([key, label]) => (
-                          <button key={key} type="button" role="tab" aria-selected={laterTab === key}
-                            data-testid={`compose-later-tab-${key}`} onClick={() => setLaterTab(key)}
-                            className={`px-2.5 py-1 text-xs rounded-md transition-colors ${laterTab === key
-                              ? 'bg-mail-surface-hover text-mail-text font-medium' : 'text-mail-text-muted hover:text-mail-text'}`}>
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <div className="text-sm font-medium text-mail-text">{t('compose.later.title')}</div>
+                    <TabBar label={t('compose.later.title')} value={laterTab} onChange={setLaterTab}
+                      tabs={[['in', t('compose.later.tabIn')], ['at', t('compose.later.tabAt')]].map(([key, label]) => ({ id: key, label, testId: `compose-later-tab-${key}` }))} />
                     {laterTab === 'in' ? <>
                       <DelayPicker minutes={delayMinutes} onChange={setDelayMinutes}
                         max={premium ? MAX_DELAY_MINUTES : FREE_DELAY_MINUTES} />

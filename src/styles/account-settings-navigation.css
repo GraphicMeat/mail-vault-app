@@ -12,7 +12,7 @@
   min-height: 0;
 }
 
-.account-settings-detail .settings-tabs { flex-shrink: 0; }
+.account-settings-detail .tab-bar-row { flex-shrink: 0; }
 .account-settings-detail [role="tabpanel"] { flex: 1; min-height: 0; overflow-y: auto; }
 .account-settings-detail .settings-section { background: transparent; border: 0; border-radius: 0; padding: 0; }
 .account-settings-detail .settings-section + .settings-section { padding-top: 24px; border-top: 1px solid var(--mail-border); }

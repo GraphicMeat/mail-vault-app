@@ -14,6 +14,7 @@ import { SenderCard } from './SenderCard';
 import { SendersList } from './SendersList';
 import { ExportButton } from './ExportButton';
 import { Button } from '../ui/Button';
+import { TabBar } from '../ui/SettingsTabs';
 
 export function ContactsView({ onClose, onOpenMail }) {
   const t = useT();
@@ -68,14 +69,8 @@ export function ContactsView({ onClose, onOpenMail }) {
       {!indexReady && indexing && <div className="px-4 py-1 text-xs text-mail-text-secondary" role="status">{t('contacts.indexing')}</div>}
       {imported && <div className="px-4 py-1 text-xs text-mail-text-secondary" role="status" data-testid="contacts-import-result">{t('contacts.import.done', { created: imported.created, linked: imported.linked, skipped: imported.skipped })}</div>}
       {error && <div className="px-4 py-1 text-xs text-red-600" role="alert">{tErr(error)}</div>}
-      <nav role="tablist" aria-label={t('contacts.title')} className="flex gap-1 px-4 border-b border-mail-border overflow-x-auto">
-        {tabs.map(({ scope: key, testId, label }) => (
-          <button key={key} type="button" role="tab" id={`contacts-tab-${key}`} data-testid={testId} aria-selected={scope === key} onClick={() => setScope(key)}
-            className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${scope === key ? 'border-mail-accent font-semibold' : 'border-transparent text-mail-text-secondary'}`}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <TabBar className="px-4 py-2.5 border-b border-mail-border" label={t('contacts.title')} value={scope} onChange={setScope}
+        tabs={tabs.map(({ scope: key, testId, label }) => ({ id: key, label, testId, tabId: `contacts-tab-${key}` }))} />
       {scope === 'review' ? (
         <ReviewQueue />
       ) : (

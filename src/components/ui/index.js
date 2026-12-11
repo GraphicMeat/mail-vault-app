@@ -28,7 +28,7 @@ export { InfoPopover } from './InfoPopover';
 export { Dialog } from './Dialog';
 export { ToastShell } from './ToastShell';
 export { SettingsCard, SettingsSection } from './SettingsForm';
-export { SettingsTabs } from './SettingsTabs';
+export { SettingsTabs, TabBar } from './SettingsTabs';
 
 // Templates — the page-level shell a settings page mounts into.
 export { SettingsPageLayout } from './SettingsForm';

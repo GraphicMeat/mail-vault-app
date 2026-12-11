@@ -757,10 +757,10 @@ describe('tip 11: three tabs, one section at a time', () => {
   const tab = (name) => present(screen.queryByRole('tab', { name }), name);
   const [ROWS, SPACING, PREVIEW] = ['Rows', 'Spacing', 'Message preview'];
 
-  it('a tab strip, the app\'s settings tabs, with Rows open and only its options', () => {
+  it('a tab strip, the app\'s tab bar, with Rows open and only its options', () => {
     openTip(11);
     const strip = present(document.querySelector('[role="tablist"]'), 'tablist');
-    expect(strip.classList.contains('settings-tabs')).toBe(true);
+    expect(strip.classList.contains('tab-bar')).toBe(true);
     expect(tabNames()).toEqual([ROWS, SPACING, PREVIEW]);
     expect(tab(ROWS).getAttribute('aria-selected')).toBe('true');
     expect(groupSettings()).toEqual(['emailListStyle']);

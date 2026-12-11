@@ -408,8 +408,8 @@
   outline-offset: 2px;
 }
 
-.quick-actions-settings > .settings-tabbed-page > .settings-tabs {
-  position: static;
+.quick-actions-settings > .settings-tabbed-page > .tab-bar-row {
+  position: static; padding: 0; background: transparent; border: 0;
 }
 
 .quick-actions-settings > .settings-tabbed-page > .settings-form {

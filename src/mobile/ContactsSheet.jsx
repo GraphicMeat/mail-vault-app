@@ -15,6 +15,7 @@ import { withoutRecipients } from '../shared/recipientTokens.js';
 import { displayText } from '../utils/bidiText.js';
 import Sheet from './Sheet.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { TabBar } from '../components/ui/SettingsTabs.jsx';
 
 const NONE = { latest: [], popular: [] };
 
@@ -57,16 +58,10 @@ export default function ContactsSheet({ field, accountId = null, exclude = [], o
             ))}
           </div>
         )}
-        <div className="mv-contacts__tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'latest'} className="mv-contacts__tab" onClick={() => setTab('latest')}>
-            <Clock size={14} aria-hidden="true" />
-            {t('contacts.latest')}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'popular'} className="mv-contacts__tab" onClick={() => setTab('popular')}>
-            <Star size={14} aria-hidden="true" />
-            {t('contacts.mostPopular')}
-          </button>
-        </div>
+        <TabBar className="mv-contacts__tabs" label={t('contacts.title')} value={tab} onChange={setTab} tabs={[
+          { id: 'latest', label: <><Clock size={14} aria-hidden="true" />{t('contacts.latest')}</> },
+          { id: 'popular', label: <><Star size={14} aria-hidden="true" />{t('contacts.mostPopular')}</> },
+        ]} />
         {list.length === 0 ? (
           <p className="mv-contacts__empty">{t('contacts.noContactsYet')}</p>
         ) : (

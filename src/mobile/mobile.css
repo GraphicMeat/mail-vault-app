@@ -1456,15 +1456,9 @@ body {
 
 /* Desktop's settings views at the phone's width (all under `.mv-shared-ui`, so desktop never sees
    these): the same controls and colours, laid out to fit 375pt and a finger. */
-/* A tab row wider than the screen fades at the side that has more (SettingsTabs marks it). */
-.mv-shared-ui .settings-tabs { scrollbar-width: none; }
-.mv-shared-ui .settings-tabs::-webkit-scrollbar { display: none; }
-.mv-shared-ui .settings-tabs[data-overflow="end"] { -webkit-mask-image: linear-gradient(to left, transparent, #000 40px); mask-image: linear-gradient(to left, transparent, #000 40px); }
-.mv-shared-ui .settings-tabs[data-overflow="start"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px); mask-image: linear-gradient(to right, transparent, #000 40px); }
-.mv-shared-ui .settings-tabs[data-overflow="start end"] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
-}
+/* The tab bar (TabBar) fades at the side that has more on every screen (app-tail.css); on the phone
+   its pills are a finger tall. */
+.tab-bar-tab { min-height: 40px; }
 /* A tick box with its label is one target, a full row tall. */
 .mv-shared-ui label:has(> input[type="checkbox"]) { min-height: 44px; }
 .mv-shared-ui input[type="checkbox"]:not(.custom-checkbox) { width: 20px; height: 20px; flex: none; accent-color: var(--mail-accent); }
@@ -1934,9 +1928,7 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-contacts__accounts { display: flex; gap: 6px; overflow-x: auto; }
 .mv-contacts__chip { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--mail-text); font: inherit; }
 .mv-contacts__chip[aria-pressed="true"] { background: var(--mail-surface-hover, rgba(127, 127, 127, 0.15)); }
-.mv-contacts__tabs { display: flex; border-bottom: 1px solid var(--mail-border); }
-.mv-contacts__tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 0; background: none; color: var(--mail-text-muted); font: inherit; }
-.mv-contacts__tab[aria-selected="true"] { color: var(--mail-accent); box-shadow: inset 0 -2px 0 var(--mail-accent); }
+.mv-contacts__tabs { padding: 8px 16px; border-bottom: 1px solid var(--mail-border); }
 .mv-contacts__empty { margin: 0; padding: 24px 0; text-align: center; color: var(--mail-text-muted); }
 .mv-contacts__list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .mv-contacts__row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; border: 0; background: none; color: var(--mail-text); font: inherit; text-align: start; }
@@ -2129,8 +2121,7 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 /* Notes to Self (NotesBoard.jsx): one column at a time under its chips. */
 .mv-notes__tools { padding: 8px 16px 0; }
 .mv-notes__filter { width: 100%; min-height: 40px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); padding: 0 12px; }
-.mv-notes__columns { display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; }
-.mv-notes__columns .mv-vb__chip { flex: none; gap: 6px; }
+.mv-notes__columns { padding: 8px 16px; }
 .mv-notes__cards { display: flex; flex-direction: column; gap: 8px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 16px); overflow-y: auto; }
 .mv-notes__card { border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-surface); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
 .mv-notes__open { display: flex; flex-direction: column; gap: 4px; text-align: start; color: var(--mail-text); }
