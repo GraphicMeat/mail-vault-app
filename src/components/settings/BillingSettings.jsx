@@ -757,7 +757,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       )}
       {/* Plans unreachable — never leave the user without a way to subscribe */}
       {!IS_APPSTORE_BUILD && !isPremium && !pricing && !pricingLoading && pricingError && (
-        <div className="settings-section">
+        <div className="settings-section" data-testid="billing-plans-unavailable">
           <h4 className="text-sm font-semibold text-mail-text mb-1">{t('settings.billing.plansCouldNotLoaded')}</h4>
           <p className="text-xs text-mail-text-muted mb-3">{pricingError}</p>
           <div className="flex gap-2">
@@ -766,6 +766,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
               <RefreshCw size={14} /> {t('common.retry')}
             </button>
             <button onClick={() => openInBrowser('https://mailvaultapp.com/pricing.html?utm_source=app&utm_medium=upgrade_button').catch(() => {})}
+              data-testid="billing-view-plans-browser"
               className="px-4 py-2 text-sm font-medium border border-mail-border rounded-lg hover:border-mail-accent transition-colors text-mail-text flex items-center gap-1.5">
               <ExternalLink size={14} /> {t('settings.billing.viewPlansBrowser')}
             </button>
