@@ -123,7 +123,7 @@ impl Premium {
     }
 }
 
-fn now(shared: &Shared) -> i64 {
+pub(crate) fn now(shared: &Shared) -> i64 {
     #[cfg(debug_assertions)]
     if let Some(t) = *lock(&shared.premium.clock) {
         return t;
@@ -276,6 +276,11 @@ fn secret_set(shared: &Shared, key: &str, value: &str) -> Result<(), RpcError> {
 
 fn secret_delete(shared: &Shared, key: &str) -> Result<(), RpcError> {
     shared.secrets().delete(key).map_err(|e| secret_err(shared, key, e))
+}
+
+/// Signed in to a web (Stripe) Premium account on this phone: the customer is on file.
+pub(crate) fn signed_in(shared: &Shared) -> bool {
+    matches!(secret_get(shared, CUSTOMER), Ok(Some(c)) if !c.is_empty())
 }
 
 /// This install's id: a random UUID made on first use (Ruling 2), once (`minting`). A secret store

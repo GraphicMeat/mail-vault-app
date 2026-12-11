@@ -2017,3 +2017,11 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-shortcuts__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 0.875rem; }
 .mv-shortcuts__keys { display: flex; gap: 4px; }
 .mv-shortcuts kbd { min-width: 24px; padding: 2px 6px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); font: 600 0.75rem/1.4 var(--font-mono, ui-monospace, monospace); text-align: center; }
+
+/* Premium notes (LifecycleNotes.jsx): pinned like the local drafts, an accent mark on the sender. */
+.mv-lifecycle__who { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-lifecycle .mv-drafts__item[data-unread] .mv-lifecycle__who { color: var(--mail-accent); font-weight: 600; }
+.mv-lifecycle .mv-drafts__item[data-unread] .mv-drafts__subject { font-weight: 600; }
+.mv-lifecycle__note { padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }
+.mv-lifecycle__from { margin: 4px 0 0; font-size: 0.8125rem; color: var(--mail-text-muted); }
+.mv-lifecycle__actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }

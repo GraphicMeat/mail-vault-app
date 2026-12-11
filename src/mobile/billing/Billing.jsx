@@ -59,6 +59,7 @@ export default function Billing({ feature = null }) {
   }, [signingOut]);
 
   const active = premium.premium === true;
+  const lifecycleMessages = useMobileStore((s) => s.prefs.lifecycleMessages !== false);
   const store = premium.source === 'apple' || premium.source === 'google' ? premium.source : null;
 
   return (
@@ -93,6 +94,14 @@ export default function Billing({ feature = null }) {
 
         {!active && <Plans source={premium.source} />}
         {active && <Devices />}
+
+        {/* Desktop's switch for the notes about Premium pinned in the inbox (LifecycleNotes.jsx). */}
+        <label className="settings-section flex items-start gap-3 cursor-pointer" data-mv-lifecycle-toggle>
+          <input type="checkbox" className="custom-checkbox mt-0.5"
+            checked={lifecycleMessages}
+            onChange={(e) => useMobileStore.getState().setPrefs({ lifecycleMessages: e.target.checked })} />
+          <span className="block text-sm font-semibold text-mail-text">{t('lifecycle.setting.label')}</span>
+        </label>
       </SettingsPageLayout>
     </MobileViewEnv>
   );

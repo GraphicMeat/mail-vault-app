@@ -158,6 +158,8 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Hide view mail (desktop's names, so a desktop import carries them): on, and the views picked.
     ("hideViewMail", Kind::Bool, "false"),
     ("hideViewMailViews", Kind::List(16 * 1024), "[]"),
+    // MailVault's notes about Premium pinned in the inbox (lifecycle.rs), desktop's switch.
+    ("lifecycleMessages", Kind::Bool, "true"),
     // Appearance: the page's text size and font (applyLook), list rows (MessageRow.jsx), the
     // signature fold (mailFrame.js) and the viewer toolbar's labels (Viewer.jsx).
     ("textScale", Kind::Num(TEXT_SCALES), "1"),
@@ -287,6 +289,8 @@ pub(crate) const PREMIUM_STATE: &str = "premium.state";
 pub(crate) const PREMIUM_CLOCK_HIGH: &str = "premium.clockHigh";
 /// Set while this install's web registration (`register=1`) has not had its answer.
 pub(crate) const PREMIUM_WEB_REGISTER: &str = "premium.webRegister";
+/// The lifecycle notes delivered on this phone (core `lifecycle_mail::Store` as JSON; lifecycle.rs).
+pub(crate) const PREMIUM_LIFECYCLE: &str = "premium.lifecycle";
 
 /// A key the engine keeps for itself (`premium.*`, and `ai.*`: the endpoint the user reviewed a
 /// send to, the dismissed quick replies): [`Engine::set_setting`] refuses it.

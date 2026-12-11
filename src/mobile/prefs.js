@@ -44,6 +44,8 @@ export const PREF_DEFAULTS = Object.freeze({
   // Hide view mail (HideViewMailSheet.jsx): the picked views' mail leaves the folder lists.
   hideViewMail: false,
   hideViewMailViews: Object.freeze([]),
+  // Desktop's notes about Premium pinned in the inbox (LifecycleNotes.jsx).
+  lifecycleMessages: true,
   // Appearance: the page's text size and font (applyLook), list rows (rowHeight, MessageRow.jsx),
   // signatures in a message (mailFrame.js `foldSignatures`), the viewer toolbar (Viewer.jsx).
   textScale: 1,

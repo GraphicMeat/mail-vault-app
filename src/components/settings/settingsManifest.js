@@ -515,10 +515,10 @@ const ENGINE_GAPS = {
   'engine: choosing the Google sign-in app (the phone keeps the client an account was signed in or imported with, and has no switch between them)': ['googleClient.settingsLabel'],
   'engine: switching a Microsoft account between Graph and IMAP (the phone keeps the transport it was added or imported with; a switch signs in again and re-files the mail)': ['account.msTransport'],
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],
-  'engine: lifecycle messages': ['lifecycle.setting.label'],
   'engine: hiding auto-tagged mail from the Inbox (the phone list does not hide tagged mail; a rule keeps its Inbox action for desktop)': ['autoTag.inboxAction'],
 };
 const ON_PHONE = [
+  'lifecycle.setting.label',
   'settings.appearance.theme', 'settings.colors.palette', 'settings.icons.title', 'settings.appearance.emailViewerTheme',
   'settings.text.size', 'settings.text.font',
   'workspace.mailExperience', 'workspace.listDensity', 'listPreview.title', 'workspace.folderIcons',

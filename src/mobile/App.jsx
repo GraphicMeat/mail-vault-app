@@ -64,6 +64,7 @@ import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
+import LifecycleNotes from './LifecycleNotes.jsx';
 import { usePrivacyOn, loadPrivacyNames } from './privacy.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
@@ -1119,6 +1120,8 @@ function App() {
       {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {hideOpen && <HideViewMailSheet views={savedViews} prefs={hidePrefs} onSave={onSaveHide} onClose={() => setHideOpen(false)} />}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
+      {/* Desktop's Premium notes, pinned where desktop pins them: an inbox or All Inboxes. */}
+      {(allInboxes || activeFolder === 'INBOX') && !searchOpen && <LifecycleNotes />}
       {folderDrafts.length > 0 && (
         <DraftRows
           drafts={folderDrafts}

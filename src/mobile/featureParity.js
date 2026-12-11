@@ -336,9 +336,10 @@ export const FEATURES = Object.freeze({
     why: 'Shown after the tour and after a new account, with the desktop pictures and styles.',
   },
   lifecycleNudges: {
-    status: 'todo', approved: false, label: 'lifecycle.listTitle', title: 'Premium nudges pinned in the list',
+    status: 'on', approved: false, title: 'Premium nudges pinned in the list',
     desktop: C('LifecycleMessageView.jsx', 'LifecyclePinnedRows.jsx', 'BackupUpsellModal.jsx'),
-    why: 'App Store rules on in-list ads; the phone shows the paywall from features instead.',
+    phone: ['src/mobile/LifecycleNotes.jsx'],
+    why: 'Engine decides (core lifecycle rules, phone facts); pinned on INBOX and All Inboxes; the note opens the store paywall, never a web price.',
   },
   signatureImages: {
     status: 'todo', approved: false, label: 'editor.image.title', title: 'Signature image scale dialog',

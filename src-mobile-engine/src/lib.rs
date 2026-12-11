@@ -20,6 +20,7 @@ mod db;
 mod fields;
 mod followup;
 mod hold;
+mod lifecycle;
 mod live;
 mod logs;
 mod net_activity;
