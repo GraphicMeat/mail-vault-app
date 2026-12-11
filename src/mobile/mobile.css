@@ -2087,3 +2087,19 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-folder-tab__count { font-size: 0.75rem; color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
 .mv-folder-tab--more { padding: 0 10px; }
 .mv-customize { padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }
+
+/* View builder (ViewBuilder.jsx): desktop's panel as a sheet. */
+.mv-vb { display: flex; flex-direction: column; gap: 12px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 8px); max-height: 70vh; overflow-y: auto; }
+.mv-vb__group { display: flex; flex-direction: column; gap: 6px; }
+.mv-vb__label { font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mail-text-muted); }
+.mv-vb__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mv-vb__chip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); font-size: 0.875rem; -webkit-touch-callout: none; user-select: none; }
+.mv-vb__chip--on { border-color: var(--mail-accent); color: var(--mail-accent); background: color-mix(in srgb, var(--mail-accent) 10%, transparent); }
+.mv-vb__target { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 0.875rem; color: var(--mail-text); }
+.mv-vb__target select { max-width: 60%; min-height: 36px; border-radius: 8px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); padding: 0 8px; }
+.mv-vb__check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 0.875rem; color: var(--mail-text-muted); }
+.mv-vb__warn { display: flex; flex-direction: column; gap: 8px; color: var(--mail-warning); font-size: 0.875rem; }
+.mv-vb__actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.mv-vb__list { display: flex; flex-direction: column; padding: 0 16px; }
+.mv-vb__list li { display: flex; justify-content: space-between; gap: 12px; min-height: 36px; align-items: center; font-size: 0.875rem; border-bottom: 1px solid var(--mail-border); }
+.mv-vb__count { color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }

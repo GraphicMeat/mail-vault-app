@@ -310,9 +310,10 @@ export const FEATURES = Object.freeze({
     why: 'A rail on the list trailing edge from the engine month counts; Up and Down step a month on iPad.',
   },
   viewBuilder: {
-    status: 'todo', approved: false, label: 'viewBuilder.title', title: 'View builder panel and keyword hovercards',
+    status: 'on', approved: false, title: 'View builder panel and keyword hovercards',
     desktop: C('email/ViewBuilderPanel.jsx', 'email/KeywordHovercard.jsx'),
-    why: 'Hover-driven; the phone edits views in Settings > Views.',
+    phone: ['src/mobile/ViewBuilder.jsx'],
+    why: 'Viewer More opens a sheet of the words and sender; long press a word for its card.',
   },
   hideViewMail: {
     status: 'on', approved: false, title: 'Hide view mail from the list',
