@@ -345,9 +345,14 @@ export const FEATURES = Object.freeze({
   },
   lifecycleNudges: {
     status: 'on', approved: false, title: 'Premium nudges pinned in the list',
-    desktop: C('LifecycleMessageView.jsx', 'LifecyclePinnedRows.jsx', 'BackupUpsellModal.jsx'),
+    desktop: C('LifecycleMessageView.jsx', 'LifecyclePinnedRows.jsx', 'NoteChrome.jsx', 'BackupUpsellModal.jsx'),
     phone: ['src/mobile/LifecycleNotes.jsx'],
     why: 'Engine decides (core lifecycle rules, phone facts); pinned on INBOX and All Inboxes; the note opens the store paywall, never a web price.',
+  },
+  dailyTips: {
+    status: 'skip', approved: null, title: 'Daily tips and the setup quiz',
+    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx'),
+    why: 'The tips teach the desktop app (its sidebar, reading pane and settings); the phone has no tips.',
   },
   signatureImages: {
     status: 'on', approved: false, title: 'Signature image scale dialog',

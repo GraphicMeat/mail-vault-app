@@ -217,6 +217,8 @@ describe('persist migration v3 → v4', () => {
       sidebarDensity: 'comfortable',
       sidebarFooter: true,
       sidebarHidden: normalizeSidebarHidden(null),
+      // v21: and no daily tips.
+      tipMessages: false,
     });
   });
 });
