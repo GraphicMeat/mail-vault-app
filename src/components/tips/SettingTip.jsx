@@ -53,9 +53,8 @@ function useOwnSidebarData() {
         return role ? { id: role[0], key: role[1] } : { id: box.path, name: box.name || box.path };
       }),
     ].slice(0, 6);
-    const messages = [...(sortedEmails || [])]
-      .sort((a, b) => (Date.parse(b?.date) || 0) - (Date.parse(a?.date) || 0))
-      .slice(0, 3)
+    // The list is newest first already: its first three rows are the newest.
+    const messages = (sortedEmails || []).filter(Boolean).slice(0, 3)
       .map((email, index) => ({
         id: `${index}-${email.uid}`,
         sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
@@ -71,9 +70,19 @@ function useOwnSidebarData() {
 }
 
 /**
+ * Whether `option` of a tip's setting cannot be chosen now: folders under the
+ * account (the tree) need the account list, so it is off while the switcher is
+ * on, as in Settings (WorkspaceView's SidebarPartRow) and the store refuses it.
+ */
+export function sidebarOptionNeedsList(setting, value, accountsMode) {
+  return setting === 'sidebarFolders' && (value === 'nested' || value === 'tree') && accountsMode === 'switcher';
+}
+
+/**
  * A customization tip: each option a full-width sample drawn by the app's own
  * preview, over the person's own sidebar. A click applies it at once; Reset
- * puts back a new install's default.
+ * puts back a new install's default. An option the sidebar cannot take now is
+ * off and says why, its sample drawn as it would look (Settings does the same).
  */
 export function SettingTip({ tip, onOpenSettings }) {
   const t = useT();
@@ -88,19 +97,20 @@ export function SettingTip({ tip, onOpenSettings }) {
       <div className="flex flex-col gap-3">
         {tip.options.map((option) => {
           const on = option.value === value;
+          const disabled = sidebarOptionNeedsList(tip.setting, option.value, accountsMode);
           return (
             <button key={option.value} type="button" data-testid="tip-option" data-value={option.value}
-              aria-pressed={on} onClick={() => apply(option.value)}
+              aria-pressed={on} disabled={disabled} onClick={() => apply(option.value)}
               className={`block w-full text-left rounded-[14px] border bg-mail-surface overflow-hidden transition-colors
-                focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent
-                ${on ? 'border-mail-accent ring-1 ring-mail-accent' : 'border-mail-border hover:border-mail-border-strong'}`}>
+                focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent disabled:opacity-50 disabled:cursor-default
+                ${on ? 'border-mail-accent ring-1 ring-mail-accent' : `border-mail-border ${disabled ? '' : 'hover:border-mail-border-strong'}`}`}>
               <span className="flex items-baseline gap-2 px-3.5 py-2.5">
                 <b className="text-sm text-mail-text">{t(option.labelKey)}</b>
-                <span className="text-xs text-mail-text-muted">{t(option.hintKey)}</span>
+                <span className="text-xs text-mail-text-muted">{t(disabled ? 'workspace.sidebarFoldersNeedsList' : option.hintKey)}</span>
                 {on && <Check size={15} aria-hidden="true" className="ml-auto self-center text-mail-accent-text" />}
               </span>
               <span className="block px-1 pb-1">
-                <SidebarLayoutPreview accounts={accountsMode} folders={option.value} data={data} />
+                <SidebarLayoutPreview accounts={disabled ? 'list' : accountsMode} folders={option.value} data={data} />
               </span>
             </button>
           );

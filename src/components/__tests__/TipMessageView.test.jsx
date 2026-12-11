@@ -15,6 +15,13 @@ vi.mock('../../services/api', async (importOriginal) => ({
   lifecycleMarkSeen: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleDismiss: vi.fn().mockResolvedValue({ rows: [] }),
 }));
+// Counts every custody reading, so a test can prove tip 1 stops reading the
+// list once it has found its three states.
+const custody = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('../email/MessageStateIcon', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, describeMessageState: (...args) => { custody.calls += 1; return actual.describeMessageState(...args); } };
+});
 vi.mock('../RowQuickActions', () => ({ RowQuickActions: () => null }));
 vi.mock('../TagChips', () => ({ TagChips: () => null }));
 vi.mock('../email/BimiLogo', () => ({ BimiLogo: () => null }));
@@ -29,6 +36,9 @@ const { useLifecycleStore } = await import('../../stores/lifecycleStore');
 const { useMailStore } = await import('../../stores/mailStore');
 const { LifecycleMessageView } = await import('../LifecycleMessageView');
 const { LifecyclePinnedRows } = await import('../LifecyclePinnedRows');
+const { usePrivacyStore } = await import('../../stores/privacyStore');
+const { setPrivacyDictionary } = await import('../../utils/privacy/privacyDictionary');
+const { buildNameDictionary } = await import('../../utils/privacy/piiDetector');
 
 const tipRow = (n) => ({ id: `tip:${n}`, kind: 'tip', atMs: Date.UTC(2026, 11, 10, 9), seen: false, dismissed: false });
 const mail = (uid, extra = {}) => ({
@@ -74,7 +84,7 @@ describe('tip 1: your mail, in two places', () => {
   });
 
   it('shows one of the user\'s own messages in each state it has, drawn by the list row', () => {
-    useMailStore.setState({ sortedEmails: [SERVER, VAULT_UNPROVEN, ONLY_COPY] });
+    useMailStore.setState({ sortedEmails: [ONLY_COPY, VAULT_UNPROVEN, SERVER] });
     openTip(1);
     for (const [state, email] of [['server', SERVER], ['local', VAULT_UNPROVEN], ['only-copy', ONLY_COPY]]) {
       const row = rowIn(state);
@@ -84,7 +94,7 @@ describe('tip 1: your mail, in two places', () => {
   });
 
   it('never shows gold for a message whose server copy is not proven gone', () => {
-    useMailStore.setState({ sortedEmails: [SERVER, VAULT_UNPROVEN] });
+    useMailStore.setState({ sortedEmails: [VAULT_UNPROVEN, SERVER] });
     openTip(1);
     expect(within(rowIn('local')).getByTestId('email-row').dataset.uid).toBe(String(VAULT_UNPROVEN.uid));
     const gold = rowIn('only-copy');
@@ -93,7 +103,7 @@ describe('tip 1: your mail, in two places', () => {
   });
 
   it('builds a missing state\'s Example from the newest inbox message without its identity or claim', () => {
-    useMailStore.setState({ sortedEmails: [SERVER, VAULT_UNPROVEN] });
+    useMailStore.setState({ sortedEmails: [VAULT_UNPROVEN, SERVER] });
     openTip(1);
     const example = rowIn('only-copy');
     expect(example.getAttribute('aria-label')).toBe(t('tips.t1.exampleLabel', { sender: 'Sender 2', subject: 'Subject 2' }));
@@ -104,6 +114,44 @@ describe('tip 1: your mail, in two places', () => {
     expect(example.querySelector('[data-testid="msg-state-icon"]')).toBeNull();
     fireEvent.click(example);
     expect(useMailStore.getState().selectEmail).not.toHaveBeenCalled();
+  });
+
+  it('picks rows from what the list shows, never a vault row the list holds out', () => {
+    // Snoozed, held by a view or deleted: still in localEmails, not in the list.
+    useMailStore.setState({ sortedEmails: [SERVER], localEmails: [ONLY_COPY, VAULT_UNPROVEN] });
+    openTip(1);
+    expect(within(rowIn('server')).getByTestId('email-row').dataset.uid).toBe(String(SERVER.uid));
+    expect(rowIn('local').dataset.example).toBe('true');
+    expect(rowIn('only-copy').dataset.example).toBe('true');
+  });
+
+  it('takes the first row of each state in list order and stops reading once it has all three', () => {
+    const rest = Array.from({ length: 50_000 }, (_, i) => mail(100 + i));
+    useMailStore.setState({ sortedEmails: [ONLY_COPY, VAULT_UNPROVEN, SERVER, ...rest] });
+    custody.calls = 0;
+    openTip(1);
+    // Three readings to find the states, plus the three list rows' own.
+    expect(custody.calls).toBeLessThan(100);
+    expect(within(rowIn('server')).getByTestId('email-row').dataset.uid).toBe(String(SERVER.uid));
+  });
+
+  it('masks the Example\'s spoken name and subject in privacy mode, as the list does', () => {
+    const hydrated = vi.spyOn(usePrivacyStore.persist, 'hasHydrated').mockReturnValue(true);
+    usePrivacyStore.setState({ enabled: true, peek: false, captureMask: false });
+    setPrivacyDictionary(buildNameDictionary({ names: ['Joanna Kim', 'Nell Okafor'] }), { ready: true });
+    try {
+      const vault = mail(2, { isArchived: true, source: 'local', subject: 'Lunch with Nell Okafor', from: { name: 'Joanna Kim', address: 'jk@example.com' } });
+      useMailStore.setState({ sortedEmails: [vault, SERVER] });
+      openTip(1);
+      const label = rowIn('only-copy').getAttribute('aria-label');
+      expect(label).toBeTruthy();
+      expect(label).not.toMatch(/Joanna|Kim/);
+      expect(label).not.toMatch(/Nell|Okafor/);
+    } finally {
+      usePrivacyStore.setState({ enabled: false });
+      setPrivacyDictionary(null, { ready: false });
+      hydrated.mockRestore();
+    }
   });
 
   it('with no inbox mail at all shows three fictional examples', () => {
@@ -175,6 +223,29 @@ describe('tip 2: how your folders look', () => {
     expect(option('shared').getAttribute('aria-pressed')).toBe('true');
     expect(option('tabs').getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(screen.getByTestId('tip-reset'));
+    expect(useSettingsStore.getState().sidebarFolders).toBe('tabs');
+  });
+
+  it('draws the list\'s first three messages in the list\'s order, without sorting them again', () => {
+    useMailStore.setState({ sortedEmails: [mail(1), mail(5), mail(3), mail(9)] });
+    openTip(2);
+    const sample = option('shared').querySelector('[data-sidebar-preview-folders]');
+    const senders = [...sample.querySelectorAll('.sidebar-layout-sample-message b')].map((b) => b.textContent);
+    expect(senders).toEqual(['Sender 1', 'Sender 5', 'Sender 3']);
+  });
+
+  it('offers Tree switched off while the account switcher is on, as Settings does', () => {
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'tabs' });
+    openTip(2);
+    const tree = option('tree');
+    expect(tree.disabled).toBe(true);
+    expect(tree.textContent).toContain(t('workspace.sidebarFoldersNeedsList'));
+    expect(tree.textContent).not.toContain(t('tips.t2.treeHint'));
+    const sample = tree.querySelector('[data-sidebar-preview-folders]');
+    expect(sample.dataset.sidebarPreviewFolders).toBe('tree');
+    expect(sample.dataset.sidebarPreviewAccounts).toBe('list');
+    expect(option('shared').disabled).toBe(false);
+    fireEvent.click(tree);
     expect(useSettingsStore.getState().sidebarFolders).toBe('tabs');
   });
 

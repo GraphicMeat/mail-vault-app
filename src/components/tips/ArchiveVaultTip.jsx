@@ -14,6 +14,7 @@ import { displayText } from '../../utils/bidiText';
 import { formatEmailDate } from '../../utils/dateFormat';
 import { EmailRow, CompactEmailRow, PartyNames, listRowHeight } from '../EmailRow';
 import { Private } from '../privacy/Private';
+import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Button } from '../ui/Button';
 
 // The three places a message can be, as describeMessageState names them
@@ -34,7 +35,6 @@ const FICTIONAL = {
 
 const NO_ACTIONS = {};
 const noop = () => {};
-const time = (email) => Date.parse(email?.date) || 0;
 
 /** The state's glyph on its tint, 16px: the header's and an example row's. */
 function StateChip({ state }) {
@@ -46,28 +46,31 @@ function StateChip({ state }) {
 }
 
 /**
- * The list's own mail, sorted by where each message lives. The tone is
- * describeMessageState's (DESIGN.md, The One Claim Rule) on the message as
- * the list's row reads it, so gold only ever means a proven only copy (The
- * Proof Rule). The newest message of each tone, and the newest of all.
+ * The list's own mail, sorted by where each message lives: the rows the list
+ * shows (`sortedEmails`, so never a message it holds out), read the way its
+ * row reads custody (describeMessageState over withArchivedState; DESIGN.md,
+ * The One Claim Rule), so gold only ever means a proven only copy (The Proof
+ * Rule). The list is newest first: the first row of each tone is its newest,
+ * the walk stops once all three are found, and the newest of all is row one.
  */
 function useMailByState() {
   const sortedEmails = useMailStore((s) => s.sortedEmails);
-  const localEmails = useMailStore((s) => s.localEmails);
   const archivedEmailIds = useMailStore((s) => s.archivedEmailIds);
   const serverKnown = useMailStore((s) => !!s.serverUids?.complete);
   return useMemo(() => {
     const state = useMailStore.getState();
+    const rows = sortedEmails || [];
     const byTone = {};
-    let newest = null;
-    for (const email of [...(sortedEmails || []), ...(localEmails || [])]) {
+    let found = 0;
+    for (const email of rows) {
       if (!email) continue;
       const tone = describeMessageState(withArchivedState(email, state, archivedEmailIds), { serverKnown }).tone;
-      if (!byTone[tone] || time(email) > time(byTone[tone])) byTone[tone] = email;
-      if (!newest || time(email) > time(newest)) newest = email;
+      if (byTone[tone]) continue;
+      byTone[tone] = email;
+      if (++found === STATES.length) break;
     }
-    return { byTone, newest };
-  }, [sortedEmails, localEmails, archivedEmailIds, serverKnown]);
+    return { byTone, newest: rows.find(Boolean) ?? null };
+  }, [sortedEmails, archivedEmailIds, serverKnown]);
 }
 
 /** A real message, drawn by the list's row: read-only, a click opens it. */
@@ -97,12 +100,17 @@ function RealRow({ email }) {
  */
 function ExampleRow({ state, from }) {
   const t = useT();
+  const pa = usePrivateAttr();
   const sample = from
     ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: displayText(from.subject, '(No subject)'), date: from.date }
     : FICTIONAL[state.tone]();
   return (
     <div data-testid="tip-state-row" data-example="true" role="img" inert=""
-      aria-label={t('tips.t1.exampleLabel', { sender: sample.sender, subject: sample.subject })}
+      aria-label={t('tips.t1.exampleLabel', {
+        // Masked in privacy mode as the list masks them; the made-up rows name no one.
+        sender: from ? pa(sample.sender, 'name') : sample.sender,
+        subject: pa(sample.subject, 'text'),
+      })}
       className="flex gap-2.5 px-3 py-2.5 bg-mail-surface">
       <StateChip state={state} />
       <div className="flex-1 min-w-0 leading-snug">
