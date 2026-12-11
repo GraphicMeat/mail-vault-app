@@ -94,7 +94,7 @@ describe('the settingsAdvanced preference', () => {
   });
 
   it('turns on for settings saved before it existed, and only for those', () => {
-    expect(useSettingsStore.persist.getOptions().version).toBe(19);
+    expect(useSettingsStore.persist.getOptions().version).toBeGreaterThanOrEqual(19);
     expect(migrateSettings({ theme: 'dark' }, 18).settingsAdvanced).toBe(true);
     expect(migrateSettings({}, 4).settingsAdvanced).toBe(true);
     expect(migrateSettings({ settingsAdvanced: false }, 19).settingsAdvanced).toBe(false);

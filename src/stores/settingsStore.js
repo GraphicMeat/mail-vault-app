@@ -1,7 +1,7 @@
 import { APP_ICON_NAMES, normalizeAppIcon } from '../utils/appIconOptions';
 import { create } from 'zustand';
 import { legacySidebarLayout, normalizeSidebarParts } from '../utils/sidebarLayouts';
-import { SIDEBAR_SHORTCUTS, SIDEBAR_ITEMS, normalizeSidebarHidden, normalizeShortcutsAt, normalizeProgressAt } from '../utils/sidebarCustomize';
+import { SIDEBAR_SHORTCUTS, SIDEBAR_ITEMS, NEW_INSTALL_SIDEBAR_HIDDEN, normalizeSidebarHidden, normalizeShortcutsAt, normalizeProgressAt } from '../utils/sidebarCustomize';
 
 // The own-section folders' height: a whole number of px from a usable floor up, or null (CSS default).
 const MIN_FOLDER_HEIGHT = 96;
@@ -411,6 +411,18 @@ export function migrateSettings(persisted, version) {
   // v18 -> v19: Settings opens in Regular now. Settings saved before then keep the full settings
   // they had (Advanced); a seed that asks for Regular (e2e, the demo) keeps it.
   if (version < 19 && next.settingsAdvanced !== false) next = { ...next, settingsAdvanced: true };
+  // v19 -> v20: a new install starts with a quieter sidebar (tabs, compact, no bottom bar, the
+  // extra shortcuts hidden). Settings saved before keep the sidebar they had: each of the four keys
+  // they lack gets the old default, and a saved one is never touched. A legacy `sidebarLayout`
+  // already names its folders (_mergePersistedSettings), so that blob gets no folders here.
+  if (version < 20) {
+    const fill = {};
+    if (next.sidebarFolders === undefined && next.sidebarLayout === undefined) fill.sidebarFolders = 'shared';
+    if (next.sidebarDensity === undefined) fill.sidebarDensity = 'comfortable';
+    if (next.sidebarFooter === undefined) fill.sidebarFooter = true;
+    if (next.sidebarHidden === undefined) fill.sidebarHidden = normalizeSidebarHidden(null);
+    next = { ...next, ...fill };
+  }
   return next;
 }
 
@@ -690,13 +702,15 @@ export const useSettingsStore = create(
       sidebarAccountsRatio: 0.4, // Maximum account share of the navigation area (0.1 - 0.85)
       sidebarStyle: 'list', // 'list' | 'tagcloud' — folder rows or wrapped bubble tags
       sidebarAccounts: 'list', // 'list' | 'switcher' — every account, or one picked from a menu
-      sidebarFolders: 'shared', // 'shared' | 'separate' | 'nested' | 'pinned' | 'smart' | 'tabs' | 'tree' — below the accounts, own scroll, under the account
-      sidebarDensity: 'comfortable', // 'comfortable' | 'compact' — independent of layout and folder style
+      // A new install's sidebar (v20): folders as tabs, compact, no bottom bar, the extra
+      // shortcuts hidden. Settings saved before keep their own (migrateSettings, v19 -> v20).
+      sidebarFolders: 'tabs', // 'shared' | 'separate' | 'nested' | 'pinned' | 'smart' | 'tabs' | 'tree' — below the accounts, own scroll, under the account
+      sidebarDensity: 'compact', // 'comfortable' | 'compact' — independent of layout and folder style
       // Customize Sidebar (utils/sidebarCustomize.js): shortcuts hidden, above or below the
-      // accounts, and the bottom bar. Defaults: the sidebar as it was.
-      sidebarHidden: normalizeSidebarHidden(null),
+      // accounts, and the bottom bar.
+      sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN },
       sidebarShortcutsAt: 'top', // 'top' | 'bottom'
-      sidebarFooter: true,
+      sidebarFooter: false,
       sidebarProgressAt: 'bottom', // 'bottom' | 'top' — the download progress in the bottom bar or under the header
       sidebarFolderHeight: null, // px of the own-section folders at the sidebar's bottom; null = the CSS default
       folderIconStyle: 'colorful', // 'colorful' | 'theme' — a colour per folder role, or the one theme accent
@@ -1927,11 +1941,11 @@ export const useSettingsStore = create(
           recentSearchesCollapsed: false,
           sidebarStyle: 'list',
           sidebarAccounts: 'list',
-          sidebarFolders: 'shared',
-          sidebarDensity: 'comfortable',
-          sidebarHidden: normalizeSidebarHidden(null),
+          sidebarFolders: 'tabs',
+          sidebarDensity: 'compact',
+          sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN },
           sidebarShortcutsAt: 'top',
-          sidebarFooter: true,
+          sidebarFooter: false,
           sidebarProgressAt: 'bottom',
           sidebarFolderHeight: null,
           folderIconStyle: 'colorful',
@@ -1985,7 +1999,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 19,
+      version: 20,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

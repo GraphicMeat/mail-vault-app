@@ -23,7 +23,9 @@ const {
   effectiveBackupMailboxConcurrency,
   normalizeBackupMailboxConcurrency,
   DEFAULT_AI_SETTINGS,
+  migrateSettings,
 } = await import('../settingsStore');
+const { normalizeSidebarHidden } = await import('../../utils/sidebarCustomize');
 
 describe('ask before loading external content', () => {
   const PREMIUM = { hasSubscription: true, status: 'active', premiumAccess: true };
@@ -210,6 +212,11 @@ describe('persist migration v3 → v4', () => {
       fetchMode: 'keepRecent',
       // v19: an existing install keeps today's full settings (Advanced).
       settingsAdvanced: true,
+      // v20: and the sidebar it had.
+      sidebarFolders: 'shared',
+      sidebarDensity: 'comfortable',
+      sidebarFooter: true,
+      sidebarHidden: normalizeSidebarHidden(null),
     });
   });
 });
@@ -471,13 +478,14 @@ describe('emailRenderer', () => {
 });
 
 describe('sidebar accounts and folders', () => {
-  it('keeps the account list with folders in one scroll as the default and reset layout', () => {
-    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
+  // A new install's sidebar (v20); settings saved before keep theirs (sidebarNewInstallDefaults.test.js).
+  it('keeps the account list with folders as tabs as the default and reset layout', () => {
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'tabs' });
     useSettingsStore.getState().setSidebarAccounts('switcher');
     useSettingsStore.getState().setSidebarFolders('separate');
     expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
     useSettingsStore.getState().resetSettings();
-    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'tabs' });
   });
 
   it('sets each part on its own, apart from folder style, and ignores unknown values', () => {
@@ -519,7 +527,7 @@ describe('sidebar accounts and folders', () => {
       expect(merged).toMatchObject({ sidebarAccounts, sidebarFolders });
       expect('sidebarLayout' in merged).toBe(false);
     }
-    expect(_mergePersistedSettings({}, current)).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'shared' });
+    expect(_mergePersistedSettings({}, current)).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'tabs' });
     expect(_mergePersistedSettings({ sidebarLayout: 'split', sidebarAccounts: 'switcher', sidebarFolders: 'shared' }, current))
       .toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
     expect(_mergePersistedSettings({ sidebarAccounts: 'switcher', sidebarFolders: 'nested' }, current))
@@ -528,20 +536,20 @@ describe('sidebar accounts and folders', () => {
 });
 
 describe('sidebar density persistence', () => {
-  it('saves compact density, restores it on hydration, and resets to comfortable', async () => {
+  it('saves comfortable density, restores it on hydration, and resets to compact', async () => {
     const { safeStorage } = await import('../safeStorage');
-    useSettingsStore.getState().setSidebarDensity('compact');
+    useSettingsStore.getState().setSidebarDensity('comfortable');
     const persisted = JSON.parse(safeStorage.getItem('mailvault-settings'));
-    expect(persisted.state.sidebarDensity).toBe('compact');
+    expect(persisted.state.sidebarDensity).toBe('comfortable');
     const current = useSettingsStore.getInitialState();
-    expect(_mergePersistedSettings(persisted.state, current).sidebarDensity).toBe('compact');
+    expect(_mergePersistedSettings(persisted.state, current).sidebarDensity).toBe('comfortable');
     useSettingsStore.getState().resetSettings();
-    expect(useSettingsStore.getState().sidebarDensity).toBe('comfortable');
+    expect(useSettingsStore.getState().sidebarDensity).toBe('compact');
   });
 
   it('uses comfortable spacing for old settings and invalid saved choices', () => {
     const current = useSettingsStore.getInitialState();
-    expect(_mergePersistedSettings({}, current).sidebarDensity).toBe('comfortable');
+    expect(_mergePersistedSettings(migrateSettings({}, 19), current).sidebarDensity).toBe('comfortable');
     expect(_mergePersistedSettings({ sidebarDensity: 'invalid' }, current).sidebarDensity).toBe('comfortable');
     useSettingsStore.getState().setSidebarDensity('invalid');
     expect(useSettingsStore.getState().sidebarDensity).toBe('comfortable');

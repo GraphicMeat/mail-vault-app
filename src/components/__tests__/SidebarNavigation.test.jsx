@@ -12,6 +12,7 @@ import { setHoveredAccount, clearHoveredAccount, useAccountHoverStore } from '..
 import { t } from '../../i18n';
 import '../../services/workflows/bindStoreActions';
 import { legacySidebarLayout } from '../../utils/sidebarLayouts';
+import { normalizeSidebarHidden } from '../../utils/sidebarCustomize';
 
 vi.mock('../../services/db', async importOriginal => ({
   ...await importOriginal(),
@@ -29,6 +30,8 @@ const VIEW = { id: 'v1', name: 'Receipts', icon: 'tag', position: 0, builtin: nu
 beforeEach(() => {
   useSettingsStore.setState({
     sidebarCollapsed: false, sidebarStyle: 'list', sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarBackupStatusLocation: 'avatar',
+    // The full sidebar (every shortcut, the bottom bar), not a new install's quieter one.
+    sidebarDensity: 'comfortable', sidebarFooter: true, sidebarHidden: normalizeSidebarHidden(null),
     backupGlobalEnabled: false, backupSchedules: {}, backupState: {}, displayNames: { studio: 'Design studio' },
     hiddenAccounts: {}, accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,

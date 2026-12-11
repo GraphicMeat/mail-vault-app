@@ -14,6 +14,7 @@ vi.mock('../safeStorage', () => {
 });
 
 const { useSettingsStore, migrateSettings, selectOwnAddresses, selectOwnAddressesByAccount } = await import('../settingsStore');
+const { normalizeSidebarHidden } = await import('../../utils/sidebarCustomize');
 
 const LOGIN = 'me@example.test';
 const store = () => useSettingsStore.getState();
@@ -120,8 +121,13 @@ describe('persist migration v13 -> v14', () => {
   });
 
   it('adds nothing when no default From was saved', () => {
-    // v19 turns Advanced on for every install from before it; nothing else is added.
-    expect(migrateSettings({ cacheLimitMB: 128 }, 13)).toEqual({ cacheLimitMB: 128, settingsAdvanced: true });
-    expect(migrateSettings({ sendAsAddresses: {} }, 13)).toEqual({ sendAsAddresses: {}, settingsAdvanced: true });
+    // v19 turns Advanced on for every install from before it, and v20 keeps its old sidebar;
+    // nothing else is added.
+    const later = {
+      settingsAdvanced: true,
+      sidebarFolders: 'shared', sidebarDensity: 'comfortable', sidebarFooter: true, sidebarHidden: normalizeSidebarHidden(null),
+    };
+    expect(migrateSettings({ cacheLimitMB: 128 }, 13)).toEqual({ cacheLimitMB: 128, ...later });
+    expect(migrateSettings({ sendAsAddresses: {} }, 13)).toEqual({ sendAsAddresses: {}, ...later });
   });
 });

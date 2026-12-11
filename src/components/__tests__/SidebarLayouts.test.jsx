@@ -11,6 +11,7 @@ import { t } from '../../i18n';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import '../../services/workflows/bindStoreActions';
 import { legacySidebarLayout } from '../../utils/sidebarLayouts';
+import { normalizeSidebarHidden } from '../../utils/sidebarCustomize';
 
 vi.mock('../../services/workflows/loadSubtree', () => ({ openFolder: vi.fn() }));
 const openInBrowser = vi.fn(() => Promise.resolve(true));
@@ -35,6 +36,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   useSettingsStore.setState({
     sidebarAccounts: 'list', sidebarFolders: 'shared', sidebarCollapsed: false, sidebarStyle: 'list', sidebarBackupStatusLocation: 'avatar',
+    // The full sidebar (every shortcut, the bottom bar), not a new install's quieter one.
+    sidebarDensity: 'comfortable', sidebarFooter: true, sidebarHidden: normalizeSidebarHidden(null),
     displayNames: { studio: 'Design studio' }, hiddenAccounts: { hidden: true },
     accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
     expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
