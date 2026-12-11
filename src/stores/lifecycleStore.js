@@ -6,12 +6,15 @@ import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { TIPS, TIPS_READY, tipForRow } from '../data/tips.js';
 
 /**
- * In-app lifecycle messages: short notes from MailVault about Premium, and the
- * daily tips, shown pinned above the inbox and opened in the reader. The daemon
+ * In-app lifecycle messages: short notes from MailVault about Premium, pinned
+ * above the inbox, and the daily tips, drawn in the inbox list among the mail
+ * at the time each came (LifecycleListRows); both open in the reader. The daemon
  * decides what is due and keeps what was delivered (`lifecycle.sync`,
  * src-core/src/lifecycle_mail.rs); this store holds the rows it answers and
- * which one is open. Nothing here is mail: a row is never in a list, so no
- * list action can reach it (see FollowUpPinnedRows for the same reason).
+ * which one is open. Nothing here is mail: a row is never one of the list's own
+ * rows (a tip is drawn in a row's slot, not as a row), so no list action can
+ * reach it (see FollowUpPinnedRows for the same reason). A tip stays until its
+ * own Delete (`dismiss`).
  */
 
 // Every kind the daemon delivers, as catalog keys. An unknown kind (a newer

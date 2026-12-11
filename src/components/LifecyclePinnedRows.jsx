@@ -6,19 +6,21 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
+import { openLifecycleRow } from './LifecycleListRows';
 
 // The two-line row's height, so a pin is as tall as the compact rows under it
 // (the same numbers FollowUpPinnedRows uses).
 const PIN_HEIGHT = { comfortable: 52, compact: 44 };
 
 /**
- * MailVault's own notes about Premium and its daily tips, pinned above an inbox list in the
- * views that pin follow-up reminders. Deliberately NOT rows of the list, for
- * the reason FollowUpPinnedRows gives: a list row is acted on by its
- * (account, folder, uid), and a note has none. A note has two actions: open
- * (the reader shows it) and dismiss.
+ * MailVault's own notes about Premium, pinned above an inbox list in the views that pin follow-up
+ * reminders. Deliberately NOT rows of the list, for the reason FollowUpPinnedRows gives: a list row
+ * is acted on by its (account, folder, uid), and a note has none. A note has two actions: open (the
+ * reader shows it) and dismiss. The daily tips are drawn in the list among the mail instead
+ * (LifecycleListRows); `tips` pins them here too, for a list that has no time order to place them in
+ * (grouped by sender, the explorer, an empty inbox).
  */
-export function LifecyclePinnedRows({ hidden = false }) {
+export function LifecyclePinnedRows({ hidden = false, tips = false }) {
   const t = useT();
   const rows = useLifecycleStore((s) => s.rows);
   const openId = useLifecycleStore((s) => s.openId);
@@ -28,14 +30,11 @@ export function LifecyclePinnedRows({ hidden = false }) {
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const dense = useSettingsStore((s) => s.listDensity) === 'compact';
   if (hidden) return null;
-  const pinned = lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows).filter((r) => lifecycleSubjectKey(r));
+  const pinned = lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
+    .filter((r) => lifecycleSubjectKey(r) && (tips || r.kind !== 'tip'));
   if (!pinned.length) return null;
 
-  const open = (row) => {
-    // The reader shows one thing: leave the selected email so the note replaces it.
-    useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
-    useLifecycleStore.getState().open(row.id);
-  };
+  const open = openLifecycleRow;
 
   return (
     <div data-testid="lifecycle-pinned" role="list" aria-label={t('lifecycle.listTitle')}

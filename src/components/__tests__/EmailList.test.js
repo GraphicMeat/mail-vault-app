@@ -3333,3 +3333,175 @@ describe('a change to one message repaints that row only', () => {
     expect([...new Set(stateIconRenders)]).toEqual([99]);
   });
 });
+
+// A daily tip is drawn in the inbox list at the time it was delivered, among the
+// mail, and sinks with it as new mail comes. It is never a row of the list: no
+// selection, bulk action, swipe, keyboard delete, count or search reaches it,
+// and it shows only where the notes from MailVault show (an INBOX, All inboxes).
+describe('daily tips sit in the inbox list among the mail', () => {
+  const H = 3600e3;
+  const NOW = Date.UTC(2026, 11, 10, 12);
+  // Newest first, as the store sorts them: 1h, 3h, 5h, 7h, 9h and 11h ago.
+  const MAIL = Array.from({ length: 6 }, (_, i) => ({
+    ...makeEmails(1)[0], uid: 100 + i, subject: `Mail ${i}`, date: new Date(NOW - (2 * i + 1) * H).toISOString(),
+  }));
+  const tip = (n, hoursAgo, seen = false) => ({ id: `tip:${n}`, kind: 'tip', atMs: NOW - hoursAgo * H, seen, dismissed: false });
+  const KEYS = ['sortedEmails', 'totalEmails', 'hasMoreEmails', 'activeMailbox', 'unifiedFolder', 'unifiedInbox', 'selectedEmailIds', 'selectedEmailId', 'unreadOnly'];
+  let previous;
+  let mail;
+  let lifecycle;
+  const tipRows = () => [...document.querySelectorAll('[data-testid="lifecycle-list-row"]')];
+  const wrapperOf = (el) => el.closest('[data-index]');
+  const emailRow = (uid) => document.querySelector(`[data-testid="email-row"][data-uid="${uid}"]`);
+  const drawList = async () => {
+    const { EmailList } = await import('../EmailList.jsx');
+    return render(React.createElement(EmailList));
+  };
+
+  beforeEach(async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    ({ useLifecycleStore: lifecycle } = await import('../../stores/lifecycleStore'));
+    mail = useMailStore.getState();
+    previous = Object.fromEntries(KEYS.map((key) => [key, mail[key]]));
+    Object.assign(mail, {
+      sortedEmails: MAIL, totalEmails: MAIL.length, hasMoreEmails: false, activeMailbox: 'INBOX', unifiedFolder: null,
+      unifiedInbox: false, selectedEmailIds: new Set(), selectedEmailId: null, unreadOnly: false,
+    });
+    for (const fn of ['setEmailsSelected', 'selectEmail', 'deleteEmailFromServer', 'removeLocalEmail', 'saveEmailLocally']) mail[fn].mockClear();
+    lifecycle.setState({ rows: [tip(1, 4)], openId: null });
+  });
+  afterEach(async () => {
+    cleanup();
+    Object.assign(mail, previous);
+    lifecycle.setState({ rows: [], openId: null });
+    const { useSearchStore } = await import('../../stores/searchStore');
+    Object.assign(useSearchStore.getState(), { searchActive: false, searchResults: [] });
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    useSettingsStore.setState({ emailListGrouping: 'chronological', trackpadSwipeEnabled: undefined });
+  });
+
+  it('draws the tip at its delivery time, above the first mail older than it, and not pinned above the list', async () => {
+    await drawList();
+    const [row] = tipRows();
+    expect(row).toBeTruthy();
+    expect(wrapperOf(row).dataset.index).toBe('2');
+    expect(row.compareDocumentPosition(emailRow(102)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[data-testid="lifecycle-pinned-row"]')).toBeNull();
+    // The virtualizer gives that slot one row more; the others keep theirs.
+    expect(lastVirtualizerConfig.estimateSize(2)).toBe(2 * lastVirtualizerConfig.estimateSize(1));
+    expect(lastVirtualizerConfig.estimateSize(3)).toBe(lastVirtualizerConfig.estimateSize(1));
+    expect(lastVirtualizerConfig.count).toBe(MAIL.length);
+  });
+
+  it('a newer tip goes on top; bold while unread, plain once read', async () => {
+    lifecycle.setState({ rows: [tip(2, 0.5), tip(1, 4, true)] });
+    await drawList();
+    const rows = tipRows();
+    expect(rows.map((r) => wrapperOf(r).dataset.index)).toEqual(['0', '2']);
+    expect(rows.map((r) => r.dataset.unread)).toEqual(['true', 'false']);
+  });
+
+  it('a tip older than all the mail follows the list once it is all loaded, and waits while more can load', async () => {
+    lifecycle.setState({ rows: [tip(1, 30)] });
+    const view = await drawList();
+    expect(present(document.querySelector('[data-testid="lifecycle-list-tail"] [data-testid="lifecycle-list-row"]'))).toBeTruthy();
+    view.unmount();
+    mail.hasMoreEmails = true;
+    await drawList();
+    expect(tipRows()).toHaveLength(0);
+  });
+
+  it('is not counted with the mail', async () => {
+    const view = await drawList();
+    const withTip = screen.getByTestId('email-list-count').textContent;
+    view.unmount();
+    lifecycle.setState({ rows: [] });
+    await drawList();
+    expect(screen.getByTestId('email-list-count').textContent).toBe(withTip);
+  });
+
+  it('shows in an INBOX and All inboxes only, and never in search results', async () => {
+    const { useSearchStore } = await import('../../stores/searchStore');
+    let view = await drawList();
+    expect(tipRows()).toHaveLength(1);
+    view.unmount();
+    Object.assign(mail, { activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX' });
+    view = await drawList();
+    expect(tipRows()).toHaveLength(1);
+    view.unmount();
+    Object.assign(mail, { activeMailbox: 'Sent', unifiedInbox: false, unifiedFolder: null });
+    view = await drawList();
+    expect(tipRows()).toHaveLength(0);
+    view.unmount();
+    mail.activeMailbox = 'INBOX';
+    Object.assign(useSearchStore.getState(), { searchActive: true, searchResults: MAIL });
+    await drawList();
+    expect(tipRows()).toHaveLength(0);
+  });
+
+  it('a click, a shift-click or a cmd-click opens the tip and selects no mail', async () => {
+    await drawList();
+    fireEvent.click(tipRows()[0], { shiftKey: true });
+    fireEvent.click(tipRows()[0], { metaKey: true });
+    fireEvent.click(tipRows()[0]);
+    expect(lifecycle.getState().openId).toBe('tip:1');
+    expect(mail.setEmailsSelected).not.toHaveBeenCalled();
+    expect(mail.selectEmail).not.toHaveBeenCalled();
+  });
+
+  it('its Delete and the Delete key remove the tip only', async () => {
+    const seen = [];
+    const onKey = (event) => seen.push(event.defaultPrevented);
+    window.addEventListener('keydown', onKey);
+    try {
+      lifecycle.setState({ rows: [tip(1, 4), tip(2, 0.5)] });
+      mail.selectedEmailId = 'acc1:101';
+      await drawList();
+      fireEvent.keyDown(tipRows()[0], { key: 'Delete' });
+      // A keydown that reaches the window at all comes marked handled: the shortcut skips it.
+      expect(seen.every(Boolean)).toBe(true);
+      expect(lifecycle.getState().rows.map((r) => r.id)).toEqual(['tip:1']);
+      fireEvent.click(tipRows()[0].querySelector('[data-testid="lifecycle-list-delete"]'));
+      expect(lifecycle.getState().rows).toEqual([]);
+      expect(tipRows()).toHaveLength(0);
+      for (const fn of ['deleteEmailFromServer', 'removeLocalEmail', 'setEmailsSelected', 'selectEmail']) expect(mail[fn], fn).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', onKey);
+    }
+  });
+
+  it('a swipe over the tip moves nothing; over a mail row it does', async () => {
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    useSettingsStore.setState({ trackpadSwipeEnabled: true });
+    vi.useFakeTimers();
+    try {
+      await drawList();
+      const swipeOver = (el) => {
+        for (let i = 0; i < 8; i++) fireEvent.wheel(el, { deltaX: -30, deltaY: 0 });
+      };
+      swipeOver(tipRows()[0]);
+      expect(emailRow(102).closest('.virtual-row').style.transform).toBe('');
+      expect(document.querySelector('[data-testid="swipe-backdrop"]')).toBeNull();
+      act(() => { vi.advanceTimersByTime(1000); });
+      // The control: the same swipe over a mail row moves it.
+      swipeOver(emailRow(103));
+      expect(emailRow(103).closest('.virtual-row').style.transform).not.toBe('');
+      act(() => { vi.advanceTimersByTime(1000); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('where the list has no time order (grouped by sender) the tip is pinned above it', async () => {
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    useSettingsStore.setState({ emailListGrouping: 'sender' });
+    await drawList();
+    expect(tipRows()).toHaveLength(0);
+    expect(document.querySelectorAll('[data-testid="lifecycle-pinned-row"]')).toHaveLength(1);
+  });
+});
+
+function present(el) {
+  expect(el).toBeTruthy();
+  return el;
+}

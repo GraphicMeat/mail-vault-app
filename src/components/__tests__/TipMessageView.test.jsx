@@ -592,9 +592,11 @@ describe('tip 2: how your folders look', () => {
 });
 
 describe('the pinned row', () => {
+  // A tip sits in the list among the mail (LifecycleListRows); it is pinned only where the list has
+  // no time order to place it in.
   it('is titled with the tip, and a tip this app cannot show is not pinned', () => {
     useLifecycleStore.setState({ rows: [tipRow(1), tipRow(7)], openId: null });
-    render(<LifecyclePinnedRows />);
+    render(<LifecyclePinnedRows tips />);
     const rows = screen.getAllByTestId('lifecycle-pinned-row');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain(t('tips.t1.title'));

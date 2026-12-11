@@ -75,6 +75,12 @@
   top: 26px;
 }
 
+/* A row with daily tips drawn above it in its slot (EmailList, utils/tipPlacement.js): it starts
+   under them and the month header, at the offset the slot names. After the month rule, so it wins. */
+.has-lifecycle-band > .virtual-row {
+  top: var(--row-offset, 0px);
+}
+
 /* The list's preview line (Settings > Workspace > Preview lines). Its line
    height is SNIPPET_LINE_PX in EmailRow.jsx: a row is its layout's height plus
    N of these, so the two must change together. */
