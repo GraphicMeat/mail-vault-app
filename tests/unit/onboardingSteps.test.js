@@ -2,10 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { onboardingSteps } from '../../src/components/onboarding/steps.js';
 
 describe('onboarding step list', () => {
-  it('walks a first run through all eight steps', () => {
-    expect(onboardingSteps(0)).toEqual(
-      ['splash', 'storage', 'account', 'appearance', 'defaultMail', 'free', 'premium', 'cta'],
-    );
+  it('walks a first run through language, storage and account', () => {
+    expect(onboardingSteps(0)).toEqual(['splash', 'storage', 'account']);
   });
 
   // Where the mail goes is asked before any account exists, so nothing is
@@ -19,10 +17,8 @@ describe('onboarding step list', () => {
   // credentials again would be nonsense.
   // Storage goes with it: the mail already lives somewhere, and moving it is
   // a Settings job, not a tour step.
-  it('skips credentials and storage on a replay', () => {
-    expect(onboardingSteps(2)).toEqual(
-      ['splash', 'appearance', 'defaultMail', 'free', 'premium', 'cta'],
-    );
+  it('is the language screen alone on a replay', () => {
+    expect(onboardingSteps(2)).toEqual(['splash']);
   });
 
   it('always starts at the splash, so a replay can change the language', () => {
