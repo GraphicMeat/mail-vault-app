@@ -5076,6 +5076,7 @@
   "tips.quiz.done.nothing": "変更は不要でした。MailVault はすでに選んだとおりに動作しています。",
   "tips.quiz.done.tipsEnd": "毎日のヒントはここで終わります。あとで設定からいつでも変更できます。",
   "tips.quiz.resetAll": "すべてリセット",
+  "tips.quiz.resetDone": "回答を取り消しました。すべてクイズの前の状態に戻っています。",
   "tips.quiz.folders.q": "フォルダの表示方法は?",
   "tips.quiz.folders.name": "フォルダ",
   "tips.quiz.from.q": "どのメールアプリから移ってきましたか?",

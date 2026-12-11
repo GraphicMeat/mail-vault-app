@@ -5076,6 +5076,7 @@
   "tips.quiz.done.nothing": "Rien à changer : MailVault fonctionne déjà comme vous l'avez choisi.",
   "tips.quiz.done.tipsEnd": "Les astuces du jour s'arrêtent ici. Vous pourrez tout modifier plus tard dans Réglages.",
   "tips.quiz.resetAll": "Tout réinitialiser",
+  "tips.quiz.resetDone": "Vos réponses ont été annulées : tout est revenu comme avant le quiz.",
   "tips.quiz.folders.q": "Comment afficher vos dossiers ?",
   "tips.quiz.folders.name": "Dossiers",
   "tips.quiz.from.q": "De quelle app de messagerie venez-vous ?",

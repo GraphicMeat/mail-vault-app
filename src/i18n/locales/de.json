@@ -5076,6 +5076,7 @@
   "tips.quiz.done.nothing": "Nichts zu ändern: MailVault arbeitet schon so, wie du es gewählt hast.",
   "tips.quiz.done.tipsEnd": "Die täglichen Tipps enden hier. Du kannst all das später in den Einstellungen ändern.",
   "tips.quiz.resetAll": "Alles zurücksetzen",
+  "tips.quiz.resetDone": "Deine Antworten wurden rückgängig gemacht: Alles ist wieder so wie vor dem Quiz.",
   "tips.quiz.folders.q": "Wie sollen deine Ordner aussehen?",
   "tips.quiz.folders.name": "Ordner",
   "tips.quiz.from.q": "Von welcher Mail-App kommst du?",

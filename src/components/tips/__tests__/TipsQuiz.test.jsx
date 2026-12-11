@@ -89,6 +89,45 @@ describe('TipsQuiz', () => {
     expect(settings()).toEqual(before);
   });
 
+  it('after Reset all says the answers were undone', () => {
+    answerAll(['shared', 'gmail', 'two-column', 'light', 'manual', 'off']);
+    fireEvent.click(screen.getByTestId('quiz-reset-all'));
+    const summary = screen.getByTestId('quiz-summary').textContent;
+    expect(summary).toContain(t('tips.quiz.resetDone'));
+    expect(summary).not.toContain(t('tips.quiz.done.nothing'));
+    expect(screen.queryAllByTestId('quiz-change')).toHaveLength(0);
+  });
+
+  it('keeps a custom marking-read delay, and lists nothing it did not change', () => {
+    cleanup();
+    useSettingsStore.setState({ markAsReadMode: 'delay', markAsReadDelay: 5 });
+    render(<TipsQuiz onClose={onClose} />);
+    answerAll(['tabs', 'other', 'three-column', 'dark', 'delay', 'on']);
+    expect(useSettingsStore.getState()).toMatchObject({ markAsReadMode: 'delay', markAsReadDelay: 5 });
+    expect(screen.queryAllByTestId('quiz-change')).toHaveLength(0);
+  });
+
+  it('a delay picked over another mode starts at 3 seconds', () => {
+    cleanup();
+    useSettingsStore.setState({ markAsReadMode: 'manual', markAsReadDelay: 7 });
+    render(<TipsQuiz onClose={onClose} />);
+    answerAll(['tabs', 'other', 'three-column', 'dark', 'delay', 'on']);
+    expect(useSettingsStore.getState()).toMatchObject({ markAsReadMode: 'delay', markAsReadDelay: 3 });
+    expect(screen.getAllByTestId('quiz-change')).toHaveLength(1);
+  });
+
+  it('offers Tree switched off while the account switcher is on, as Settings does', () => {
+    cleanup();
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'tabs' });
+    render(<TipsQuiz onClose={onClose} />);
+    const tree = document.querySelector('[data-testid="quiz-choice"][data-value="tree"]');
+    expect(tree.disabled).toBe(true);
+    expect(tree.textContent).toContain(t('workspace.sidebarFoldersNeedsList'));
+    expect(tree.textContent).not.toContain(t('tips.t2.treeHint'));
+    pick('tree');
+    expect(tree.getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('Something else keeps the quick actions and swipes as they are', () => {
     const before = settings();
     answerAll(['tabs', 'other', 'three-column', 'dark', 'delay', 'on']);

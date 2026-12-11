@@ -5076,6 +5076,7 @@
   "tips.quiz.done.nothing": "无需更改:MailVault 已经按你的选择运行。",
   "tips.quiz.done.tipsEnd": "每日提示到此结束。之后你可以随时在设置中更改这些选项。",
   "tips.quiz.resetAll": "全部重置",
+  "tips.quiz.resetDone": "你的回答已撤销:一切都恢复到测验之前的样子。",
   "tips.quiz.folders.q": "文件夹要怎么显示?",
   "tips.quiz.folders.name": "文件夹",
   "tips.quiz.from.q": "你之前用的是哪个邮件应用?",

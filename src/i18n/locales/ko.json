@@ -5076,6 +5076,7 @@
   "tips.quiz.done.nothing": "바꿀 것이 없었습니다. MailVault가 이미 선택한 대로 동작합니다.",
   "tips.quiz.done.tipsEnd": "매일 팁은 여기서 끝납니다. 나중에 설정에서 언제든 바꿀 수 있습니다.",
   "tips.quiz.resetAll": "모두 재설정",
+  "tips.quiz.resetDone": "답변을 되돌렸습니다. 모든 설정이 퀴즈 전으로 돌아갔습니다.",
   "tips.quiz.folders.q": "폴더를 어떻게 표시할까요?",
   "tips.quiz.folders.name": "폴더",
   "tips.quiz.from.q": "어떤 메일 앱을 쓰다 오셨나요?",

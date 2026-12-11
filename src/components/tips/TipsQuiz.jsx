@@ -7,6 +7,7 @@ import { QUIZ_ART, TIPS } from '../../data/tips.js';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { TipArt } from './TipArt';
+import { sidebarOptionNeedsList } from './SettingTip';
 
 const settings = () => useSettingsStore.getState();
 
@@ -29,6 +30,8 @@ const QUESTIONS = [
   {
     id: 'folders', options: TIPS.find((tip) => tip.setting === 'sidebarFolders').options,
     read: () => settings().sidebarFolders,
+    // Tree needs the account list: off while the switcher is on, as in Settings.
+    disabled: (value) => sidebarOptionNeedsList('sidebarFolders', value, settings().sidebarAccounts),
     apply: (value) => settings().setSidebarFolders(value),
     watch: ['sidebarFolders'],
   },
@@ -81,9 +84,11 @@ const QUESTIONS = [
       { value: 'manual', labelKey: 'tips.quiz.read.manual' },
     ],
     read: () => settings().markAsReadMode,
+    // A delay picked over another mode starts at 3 seconds; one already set keeps its own.
     apply: (value) => {
+      const was = settings().markAsReadMode;
       settings().setMarkAsReadMode(value);
-      if (value === 'delay') settings().setMarkAsReadDelay(3);
+      if (value === 'delay' && was !== 'delay') settings().setMarkAsReadDelay(3);
     },
     watch: ['markAsReadMode', 'markAsReadDelay'],
   },
@@ -117,16 +122,19 @@ function restore(before) {
   useThemeStore.getState().setTheme(before.theme);
 }
 
-function Choice({ option, on, onPick }) {
+/** One answer. `disabled`: the settings cannot take it now; it says why instead of its hint. */
+function Choice({ option, on, disabled = false, onPick }) {
   const t = useT();
+  const hintKey = disabled ? 'workspace.sidebarFoldersNeedsList' : option.hintKey;
   return (
-    <button type="button" data-testid="quiz-choice" data-value={option.value} aria-pressed={on} onClick={() => onPick(option.value)}
+    <button type="button" data-testid="quiz-choice" data-value={option.value} aria-pressed={on} disabled={disabled}
+      onClick={() => onPick(option.value)}
       className={`flex items-start gap-3 w-full text-left rounded-xl border px-3.5 py-3 transition-colors
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent
-        ${on ? 'border-mail-accent bg-mail-accent-tint' : 'border-mail-border bg-mail-bg hover:border-mail-border-strong'}`}>
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent disabled:opacity-50 disabled:cursor-default
+        ${on ? 'border-mail-accent bg-mail-accent-tint' : `border-mail-border bg-mail-bg ${disabled ? '' : 'hover:border-mail-border-strong'}`}`}>
       <span className="flex-1 min-w-0">
         <span className="block text-sm font-semibold text-mail-text">{t(option.labelKey)}</span>
-        {option.hintKey && <span className="block text-xs text-mail-text-muted">{t(option.hintKey)}</span>}
+        {hintKey && <span className="block text-xs text-mail-text-muted">{t(hintKey)}</span>}
       </span>
       {on && <Check size={16} aria-hidden="true" className="flex-none mt-0.5 text-mail-accent-text" />}
     </button>
@@ -155,7 +163,7 @@ export function TipsQuiz({ onClose }) {
     settings().setTipsDone(true);
     const after = snapshot();
     const changed = QUESTIONS.filter((q) => q.watch.some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])));
-    setResult({ before, changed });
+    setResult({ before, changed, undone: false });
   };
 
   const changes = useMemo(() => (result?.changed || []).map((q) => ({
@@ -184,13 +192,13 @@ export function TipsQuiz({ onClose }) {
               </ul>
             </>
           ) : (
-            <p className="mt-1 text-sm text-mail-text-muted">{t('tips.quiz.done.nothing')}</p>
+            <p className="mt-1 text-sm text-mail-text-muted">{t(result.undone ? 'tips.quiz.resetDone' : 'tips.quiz.done.nothing')}</p>
           )}
           <p className="mt-3 text-xs text-mail-text-muted">{t('tips.quiz.done.tipsEnd')}</p>
           <div className="mt-5 flex justify-between gap-2">
             {changes.length ? (
               <Button variant="secondary" size="md" data-testid="quiz-reset-all"
-                onClick={() => { restore(result.before); setResult({ ...result, changed: [] }); }}>
+                onClick={() => { restore(result.before); setResult({ ...result, changed: [], undone: true }); }}>
                 <Undo2 size={14} aria-hidden="true" />{t('tips.quiz.resetAll')}
               </Button>
             ) : <span />}
@@ -213,7 +221,7 @@ export function TipsQuiz({ onClose }) {
           <div role="group" aria-label={t(`tips.quiz.${question.id}.q`)} className="grid gap-2 my-4">
             {question.options.map((option) => (
               <Choice key={option.value} option={option} on={answers[question.id] === option.value}
-                onPick={(value) => setAnswers({ ...answers, [question.id]: value })} />
+                disabled={!!question.disabled?.(option.value)} onPick={(value) => setAnswers({ ...answers, [question.id]: value })} />
             ))}
           </div>
           <div className="flex justify-between">

@@ -5076,6 +5076,7 @@
   "tips.quiz.done.nothing": "No hacía falta cambiar nada: MailVault ya funciona como elegiste.",
   "tips.quiz.done.tipsEnd": "Los consejos diarios terminan aquí. Puedes cambiar todo esto más tarde en Ajustes.",
   "tips.quiz.resetAll": "Restablecer todo",
+  "tips.quiz.resetDone": "Se deshicieron tus respuestas: todo vuelve a estar como antes del cuestionario.",
   "tips.quiz.folders.q": "¿Cómo quieres ver tus carpetas?",
   "tips.quiz.folders.name": "Carpetas",
   "tips.quiz.from.q": "¿De qué app de correo vienes?",
