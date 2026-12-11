@@ -150,10 +150,10 @@ function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, 
  * lines. `toolbar`: the reader's buttons above them; `height`: the reader's height; `lines`: how
  * many lines of text show.
  */
-export function Reader({ open, toolbar = null, height, lines = 4, children }) {
+export function Reader({ open, toolbar = null, height, lines = 4, children, ...rest }) {
   const t = useT();
   return (
-    <div data-testid="mini-reader" className="flex-1 min-w-0 min-h-0 p-1 flex" style={{ height }}>
+    <div data-testid="mini-reader" className="flex-1 min-w-0 min-h-0 p-1 flex" style={{ height }} {...rest}>
       <div className="flex-1 min-w-0 rounded-lg ring-2 ring-inset ring-mail-accent px-3 py-2 overflow-hidden">
         {toolbar}
         <span data-testid="mini-open-label" className="inline-block mb-1.5 px-2 rounded-full bg-mail-accent-fill text-white text-[10.5px] leading-[18px] font-semibold">

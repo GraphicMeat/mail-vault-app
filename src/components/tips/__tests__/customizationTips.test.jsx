@@ -7,7 +7,7 @@
 // None of them is delivered yet: they render here from the registry directly.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { setLocale, t } from '../../../i18n/index.js';
 import en from '../../../i18n/locales/en.json';
 
@@ -16,6 +16,7 @@ vi.mock('../../../services/api', async (importOriginal) => ({
   lifecycleSync: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleMarkSeen: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleDismiss: vi.fn().mockResolvedValue({ rows: [] }),
+  previewNotificationSound: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../RowQuickActions', () => ({ RowQuickActions: () => null }));
 vi.mock('../../TagChips', () => ({ TagChips: () => null }));
@@ -29,6 +30,7 @@ const { setPrivacyDictionary } = await import('../../../utils/privacy/privacyDic
 const { buildNameDictionary } = await import('../../../utils/privacy/piiDetector');
 const { activeQuickActionPreset } = await import('../../../utils/quickActionPresets');
 const { TIPS, TIPS_READY, tipForRow } = await import('../../../data/tips.js');
+const api = await import('../../../services/api');
 const TipMessageViewModule = await import('../TipMessageView');
 const { TipMessageView } = TipMessageViewModule;
 
@@ -238,12 +240,23 @@ for (let n = 3; n <= 12; n++) {
   });
 }
 
-// The tips whose options have a sample: it is the app's own, over the person's mail.
-const WITH_PREVIEWS = [3, 4, 5, 6, 7, 8, 11];
-const PLAIN = [9, 10, 12];
+// The tips whose every sample is drawn over the person's newest mail.
+const OWN_MAIL = [3, 4, 5, 6, 7, 8, 9, 11];
 
 describe('samples of the person\'s own mail', () => {
-  for (const n of WITH_PREVIEWS) {
+  it('every option of tips 3-12 has a sample, save the silent sound', () => {
+    for (let n = 3; n <= 12; n++) {
+      openTip(n);
+      for (const card of document.querySelectorAll('[data-testid="tip-card"]')) {
+        const o = card.querySelector('[data-testid="tip-option"]');
+        const silent = o.dataset.setting === 'notificationSound' && o.dataset.value === 'none';
+        expect(!!card.querySelector('[data-testid="tip-preview"]'), `tip ${n} ${o.dataset.setting}=${o.dataset.value}`).toBe(!silent);
+      }
+      cleanup();
+    }
+  });
+
+  for (const n of OWN_MAIL) {
     it(`tip ${n} draws every option over the newest messages, not the sample cast`, () => {
       openTip(n);
       const cards = document.querySelectorAll('[data-testid="tip-card"]');
@@ -254,7 +267,9 @@ describe('samples of the person\'s own mail', () => {
       }
       expect(previews().some((p) => p.textContent.includes('Lunch with Joanna Kim'))).toBe(true);
     });
+  }
 
+  for (let n = 3; n <= 12; n++) {
     it(`tip ${n} masks names and subjects in privacy mode, as the list does`, () => {
       const hydrated = vi.spyOn(usePrivacyStore.persist, 'hasHydrated').mockReturnValue(true);
       usePrivacyStore.setState({ enabled: true, peek: false, captureMask: false });
@@ -277,13 +292,6 @@ describe('samples of the person\'s own mail', () => {
     expect(previews()).toHaveLength(2);
     for (const preview of previews()) expect(preview.textContent).toContain('Rack & Rind');
   });
-
-  for (const n of PLAIN) {
-    it(`tip ${n} has no sample in Settings, so its options are plain choices`, () => {
-      openTip(n);
-      expect(previews()).toHaveLength(0);
-    });
-  }
 });
 
 describe('each sample shows its option', () => {
@@ -314,29 +322,159 @@ describe('each sample shows its option', () => {
     }
   });
 
-  it('tip 6: each preset\'s row and reader bar, drawn by the quick actions samples', () => {
+  it('tip 6: each preset in a live app window of the newest messages, its reader open (more in tip6Playground.test.jsx)', () => {
     openTip(6);
     for (const preset of EXPECT[6].groups.quickActionPreset) {
-      const preview = previewOf('quickActionPreset', preset);
-      expect(preview.querySelectorAll('[data-quick-actions-preview]').length).toBeGreaterThanOrEqual(2);
-      expect(preview.querySelector('[data-testid="email-row"]')).not.toBeNull();
+      const sample = mini('quickActionPreset', preset);
+      expect(sample.hasAttribute('inert'), preset).toBe(false);
+      expect(sample.querySelectorAll('[data-testid="email-row"]'), preset).toHaveLength(OWN.length);
+      expect(sample.querySelector('[data-testid="mini-reader"]'), preset).not.toBeNull();
     }
   });
 
-  it('tip 7: the swiped row uncovers the side\'s action', () => {
+  it('tip 7: in the app window, the open row slid aside uncovers the side\'s action', () => {
     openTip(7);
-    for (const [setting, values] of [['swipeLeftAction', EXPECT[7].groups.swipeLeftAction], ['swipeRightAction', EXPECT[7].groups.swipeRightAction]]) {
-      for (const value of values) {
-        expect(within(previewOf(setting, value)).getByTestId('swipe-backdrop').dataset.action).toBe(value);
+    for (const [setting, side] of [['swipeLeftAction', 'left'], ['swipeRightAction', 'right']]) {
+      for (const value of EXPECT[7].groups[setting]) {
+        const sample = mini(setting, value);
+        expect(within(sample).getByTestId('swipe-backdrop').dataset.action).toBe(value);
+        const row = present(sample.querySelector('[data-testid="swipe-row"]'), `${setting}=${value} row`);
+        expect(row.querySelector('[data-testid="email-row"]').dataset.uid).toBe('1');
+        expect(row.style.transform, `${setting}=${value}`).toBe(`translateX(${side === 'left' ? '-' : ''}38%)`);
       }
     }
   });
 
-  it('tip 8: the opened message read at once, after the delay, or left unread', () => {
-    openTip(8);
-    const row = (value) => previewOf('markAsReadMode', value).querySelector('.preview-message-row');
-    expect(row('auto').dataset.read).toBe('true');
-    expect(row('manual').dataset.read).toBeUndefined();
+  it('tip 7: the sample row plays its swipe on a click, and leaves the setting alone', () => {
+    vi.useFakeTimers();
+    try {
+      openTip(7);
+      const before = S().swipeLeftAction;
+      const sample = mini('swipeLeftAction', 'delete');
+      expect(sample.hasAttribute('inert')).toBe(false);
+      const play = present(sample.querySelector('[data-testid="swipe-play"]'), 'play');
+      expect(play.closest('[inert]')).toBeNull();
+      fireEvent.click(play);
+      const row = sample.querySelector('[data-testid="swipe-row"]');
+      expect(row.style.transform).toBe('translateX(0)');
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(row.style.transform).toBe('translateX(-38%)');
+      expect(S().swipeLeftAction).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tip 8: the open row goes from unread to read at once, after the delay, or never; Replay plays it again', () => {
+    vi.useFakeTimers();
+    try {
+      useSettingsStore.setState({ markAsReadMode: 'manual', markAsReadDelay: 5 });
+      openTip(8);
+      const sample = (value) => present(previewOf('markAsReadMode', value).querySelector('[data-testid="mark-read-sample"]'), value);
+      const subject = (value) => mini('markAsReadMode', value).querySelector('[data-testid="mini-row"] [data-testid="row-subject"]');
+      for (const value of ['auto', 'delay', 'manual']) {
+        expect(sample(value).dataset.read, value).toBe('false');
+        expect(subject(value).className, value).toMatch(/font-semibold/);
+      }
+      // A delay not picked yet is shown at the 3 seconds picking it sets.
+      const bar = present(mini('markAsReadMode', 'delay').querySelector('[role="progressbar"].read-delay-progress'), 'progress');
+      expect(bar.style.getPropertyValue('--read-delay-duration')).toBe('3000ms');
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(sample('auto').dataset.read).toBe('true');
+      expect(subject('auto').className).not.toMatch(/font-semibold/);
+      expect(sample('delay').dataset.read).toBe('false');
+      act(() => { vi.advanceTimersByTime(2500); });
+      expect(sample('delay').dataset.read).toBe('true');
+      act(() => { vi.advanceTimersByTime(20000); });
+      expect(sample('manual').dataset.read).toBe('false');
+      // Replay: unread again, then read as before; the setting stays.
+      const replay = present(previewOf('markAsReadMode', 'auto').querySelector('[data-testid="tip-replay"]'), 'replay');
+      fireEvent.click(replay);
+      expect(sample('auto').dataset.read).toBe('false');
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(sample('auto').dataset.read).toBe('true');
+      expect(S().markAsReadMode).toBe('manual');
+      // The store's own row is never touched.
+      expect(OWN[0].flags).toEqual(['\\Seen']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tip 9: the app window with the send toast counting the option\'s time down, or Sent with no Undo', () => {
+    vi.useFakeTimers();
+    try {
+      openTip(9);
+      const toast = (value) => present(previewOf('sendDelay', value).querySelector('[data-testid="undo-send-sample"]'), `toast ${value}`);
+      expect(mini('sendDelay', 15)).toBeTruthy();
+      expect(toast(0).textContent).toContain(t('undoSend.sent'));
+      expect(toast(0).textContent).not.toContain(t('undoSend.undo'));
+      expect(toast(15).textContent).toContain(t('undoSend.sendingIn'));
+      expect(toast(15).textContent).toContain(t('common.secondCount', { count: 15 }));
+      expect(toast(15).textContent).toContain(t('undoSend.undo'));
+      expect(toast(15).textContent).toContain('Lunch with Joanna Kim');
+      expect(toast(60).textContent).toContain('1:00');
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(toast(15).textContent).toContain(t('common.secondCount', { count: 14 }));
+      expect(toast(60).textContent).toContain(t('common.secondCount', { count: 59 }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tip 10: a notification banner of the newest email for On, none for Off', () => {
+    openTip(10);
+    const on = previewOf('notifications', 'on');
+    const banner = present(on.querySelector('[data-testid="notification-banner"]'), 'banner');
+    expect(banner.querySelector('[data-testid="notification-title"]').textContent).toBe('Joanna Kim');
+    expect(banner.querySelector('[data-testid="notification-body"]').textContent).toBe('Lunch with Joanna Kim');
+    expect(banner.textContent).toContain('MailVault');
+    const off = previewOf('notifications', 'off');
+    expect(off.querySelector('[data-testid="notification-banner"]')).toBeNull();
+    expect(off.textContent).toContain(t('tips.t10.noBanners'));
+  });
+
+  it('tip 10: with previews hidden the banner names only the account, as the app sends it', () => {
+    useSettingsStore.getState().setNotificationShowPreview(false);
+    openTip(10);
+    const banner = present(previewOf('notifications', 'on').querySelector('[data-testid="notification-banner"]'), 'banner');
+    expect(banner.querySelector('[data-testid="notification-title"]').textContent).toBe(t('notify.arrival.newEmail'));
+    expect(banner.querySelector('[data-testid="notification-body"]').textContent).toBe(t('notify.arrival.singlePrivateBody', { accountEmail: 'ann@example.com' }));
+    expect(banner.textContent).not.toMatch(/Joanna|Lunch/);
+  });
+
+  it('tip 10: each sound plays on its own button, the silent one has none, and nothing is picked', () => {
+    api.previewNotificationSound.mockClear();
+    openTip(10);
+    const before = S().notificationSettings.sound;
+    for (const sound of ['Glass', 'Ping', 'Pop', 'Purr', 'Tink']) {
+      const card = option('notificationSound', sound).closest('[data-testid="tip-card"]');
+      const play = present(card.querySelector('[data-testid="sound-play"]'), sound);
+      expect(play.closest('button[data-testid="tip-option"]')).toBeNull();
+      expect(play.closest('[aria-hidden="true"]')).toBeNull();
+      expect(play.getAttribute('aria-label')).toBe(t('tips.t10.play', { sound }));
+    }
+    expect(option('notificationSound', 'none').closest('[data-testid="tip-card"]').querySelector('[data-testid="sound-play"]')).toBeNull();
+    const ping = option('notificationSound', 'Ping').closest('[data-testid="tip-card"]').querySelector('[data-testid="sound-play"]');
+    fireEvent.click(ping);
+    expect(api.previewNotificationSound).toHaveBeenCalledWith('Ping');
+    expect(S().notificationSettings.sound).toBe(before);
+  });
+
+  it('tip 12: the account row in the sidebar with its backup check and next run, or nothing when off', () => {
+    openTip(12);
+    const off = previewOf('backupSchedule', 'off');
+    expect(off.querySelector('[data-testid="backup-account-row"]').textContent).toContain('Ann Lee');
+    expect(off.querySelector('.sidebar-backup-status')).toBeNull();
+    expect(off.textContent).toContain(t('tips.t12.backupsOff'));
+    for (const interval of ['daily', 'weekly', 'hourly']) {
+      const preview = previewOf('backupSchedule', interval);
+      expect(preview.querySelector('[data-testid="backup-account-row"]').textContent, interval).toContain('Ann Lee');
+      const chip = present(preview.querySelector('.sidebar-backup-status'), `${interval} chip`);
+      expect(chip.dataset.health).toBe('success');
+      expect(chip.getAttribute('aria-label')).toBe(t('sidebar.backupUpDate'));
+      expect(preview.textContent, interval).toContain(t(`tips.t12.next.${interval}`));
+    }
   });
 
   it('tip 11: rows in one line or two, their density and preview lines', () => {

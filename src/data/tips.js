@@ -161,10 +161,10 @@ export const TIPS = Object.freeze([
     groups: [{
       setting: 'sendDelay',
       options: [
-        { value: 0, labelKey: 'settings.behavior.offSendImmediately', hintKey: 'tips.t9.offHint' },
-        { value: 15, labelKey: 'settings.behavior.seconds15', hintKey: 'tips.t9.delayHint' },
-        { value: 30, labelKey: 'settings.behavior.seconds30', hintKey: 'tips.t9.delayHint' },
-        { value: 60, labelKey: 'settings.behavior.minute1', hintKey: 'tips.t9.delayHint' },
+        { value: 0, labelKey: 'settings.behavior.offSendImmediately', hintKey: 'tips.t9.offHint', preview: 'undoSend' },
+        { value: 15, labelKey: 'settings.behavior.seconds15', hintKey: 'tips.t9.delayHint', preview: 'undoSend' },
+        { value: 30, labelKey: 'settings.behavior.seconds30', hintKey: 'tips.t9.delayHint', preview: 'undoSend' },
+        { value: 60, labelKey: 'settings.behavior.minute1', hintKey: 'tips.t9.delayHint', preview: 'undoSend' },
       ],
     }],
   },
@@ -176,19 +176,20 @@ export const TIPS = Object.freeze([
       {
         setting: 'notifications',
         options: [
-          { value: 'on', labelKey: 'tips.quiz.notify.on', hintKey: 'tips.quiz.notify.onHint' },
-          { value: 'off', labelKey: 'tips.quiz.notify.off', hintKey: 'tips.quiz.notify.offHint' },
+          { value: 'on', labelKey: 'tips.quiz.notify.on', hintKey: 'tips.quiz.notify.onHint', preview: 'notification' },
+          { value: 'off', labelKey: 'tips.quiz.notify.off', hintKey: 'tips.quiz.notify.offHint', preview: 'notification' },
         ],
       },
       {
         // The macOS sounds keep their own names, as Settings shows them.
         setting: 'notificationSound', introKey: 'tips.t10.soundIntro',
         options: [
-          { value: 'Glass', label: 'Glass' },
-          { value: 'Ping', label: 'Ping' },
-          { value: 'Pop', label: 'Pop' },
-          { value: 'Purr', label: 'Purr' },
-          { value: 'Tink', label: 'Tink' },
+          { value: 'Glass', label: 'Glass', preview: 'sound' },
+          { value: 'Ping', label: 'Ping', preview: 'sound' },
+          { value: 'Pop', label: 'Pop', preview: 'sound' },
+          { value: 'Purr', label: 'Purr', preview: 'sound' },
+          { value: 'Tink', label: 'Tink', preview: 'sound' },
+          // Silence has nothing to play.
           { value: 'none', labelKey: 'settings.notifications.soundOff' },
         ],
       },
@@ -231,10 +232,10 @@ export const TIPS = Object.freeze([
     groups: [{
       setting: 'backupSchedule',
       options: [
-        { value: 'off', labelKey: 'tips.t12.off', hintKey: 'tips.t12.offHint' },
-        { value: 'daily', labelKey: 'settings.backup.schedule.onceADayIdle' },
-        { value: 'weekly', labelKey: 'settings.backup.schedule.onceAWeekIdle' },
-        { value: 'hourly', labelKey: 'settings.backup.schedule.everyHourIdle' },
+        { value: 'off', labelKey: 'tips.t12.off', hintKey: 'tips.t12.offHint', preview: 'backup' },
+        { value: 'daily', labelKey: 'settings.backup.schedule.onceADayIdle', preview: 'backup' },
+        { value: 'weekly', labelKey: 'settings.backup.schedule.onceAWeekIdle', preview: 'backup' },
+        { value: 'hourly', labelKey: 'settings.backup.schedule.everyHourIdle', preview: 'backup' },
       ],
     }],
   },

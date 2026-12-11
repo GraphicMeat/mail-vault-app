@@ -313,7 +313,8 @@ describe('the window as it is drawn', () => {
     const { MINI_HEADER_PX } = MiniWorkspaceModule;
     expect(MINI_HEADER_PX, 'the list header has a fixed height').toBeGreaterThan(0);
     useMailStore.setState({ sortedEmails: MORE });
-    for (const n of [3, 4, 5, 11]) {
+    // Tips 6-9 draw the same window under their own samples.
+    for (const n of [3, 4, 5, 6, 7, 8, 9, 11]) {
       for (const layoutMode of ['three-column', 'two-column']) {
         useSettingsStore.setState({ layoutMode });
         openTip(n);

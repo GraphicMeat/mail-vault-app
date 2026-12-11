@@ -8,7 +8,8 @@ import { t as tr, useT  } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 
-function formatCountdown(seconds) {
+/** The time left as the toast counts it: "15 seconds", or "1:00" from a minute up. Also tip 9's sample. */
+export function formatCountdown(seconds) {
   if (seconds >= 60) {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;

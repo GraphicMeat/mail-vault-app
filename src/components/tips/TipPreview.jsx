@@ -1,10 +1,11 @@
 // The sample under a customization tip's option: one function from the
-// option's `preview` kind (src/data/tips.js) to the app's own preview of it,
-// the one Settings draws (settings/views/PreviewViews.jsx, the quick actions'
-// card sample, the list's swipe backdrop) or, for the reading pane, the
-// conversations, the colours and the list's look, a small app window
-// (MiniWorkspace), filled with the person's own accounts, folders and newest
-// messages, masked as the list masks them.
+// option's `preview` kind (src/data/tips.js) to its sample. The folders draw
+// Settings' own preview (settings/views/PreviewViews.jsx); the reading pane,
+// the conversations, the colours and the list's look a small app window
+// (MiniWorkspace); the buttons, swipes, marking read and undo send that window
+// with the option playing in it, and the notifications and backups a small
+// scene (TipScenes.jsx). All of them are filled with the person's own
+// accounts, folders and newest messages, masked as the list masks them.
 import React, { useMemo } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -13,15 +14,12 @@ import { getRowParties } from '../../utils/emailParser';
 import { displayText } from '../../utils/bidiText';
 import { cleanPreviewText } from '../../utils/previewText';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
-import { applyQuickActionPreset } from '../../utils/quickActionPresets';
-import { resolveQuickActions } from '../../utils/quickActions';
 import { castRows } from '../../hooks/useQuickActionSamples';
-import { SAMPLE_SIDEBAR_DATA, SampleRows, SidebarLayoutPreview } from '../settings/views/PreviewViews';
-import { CardSample } from '../settings/QuickActionSamples';
-import { SwipeBackdrop } from '../SwipeBackdrop';
+import { SAMPLE_SIDEBAR_DATA, SidebarLayoutPreview } from '../settings/views/PreviewViews';
 import { PartyNames } from '../EmailRow';
 import { Private } from '../privacy/Private';
 import { MiniWorkspace } from './MiniWorkspace';
+import { ActionsPlayground, BackupSample, MarkReadSample, NotificationSample, SoundPlay, SwipeSample, UndoSendSample } from './TipScenes';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -96,20 +94,11 @@ export function useOwnPreviewData() {
   }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts]);
 }
 
-// A sample drawn in Settings' example frame, without its "Example" caption: here it is the person's mail.
-const Framed = ({ children }) => (
-  <span className="preference-preview block"><span className="preference-preview-content block">{children}</span></span>
-);
-
-const SWIPE_SIDE = { swipeLeftAction: 'left', swipeRightAction: 'right' };
-const SWIPE_ROW_HEIGHT = 46;
-
 /**
  * The sample of `value` for a tip setting, as its `kind` draws it. `disabled`:
  * the option is off now and is drawn as it would look. `ctx`: useTipContext.
  */
 export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
-  const messages = data.messages;
   // The app window as the person has it; each kind swaps in its option. A list beside the reader
   // is too narrow for one line, so it draws two-line rows, as the real list does under 480px.
   const beside = ctx.layoutMode !== 'two-column';
@@ -132,30 +121,20 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx }) {
     case 'palette':
       // Two to a row: a window that narrow stacks the reader under the list, as the app does.
       return <MiniWorkspace {...own} layout="below" listStyle="compact" theme={ctx.theme} palette={value} small />;
-    case 'quickActions': {
-      // The preset as it would land on All views, each surface drawn by the quick actions' own card sample.
-      const preset = applyQuickActionPreset(ctx.quickActions, null, value);
-      return <span className="flex flex-col gap-1.5">
-        {['row', 'reader'].map((surface) => (
-          <CardSample key={surface} surface={surface} config={resolveQuickActions(preset, surface).config} rows={data.emails} />
-        ))}
-      </span>;
-    }
-    case 'swipe': {
-      // The newest message pulled aside, uncovering what the swipe does, as the list draws it.
-      const side = SWIPE_SIDE[setting];
-      return <Framed>
-        <span className="relative block overflow-hidden" style={{ height: SWIPE_ROW_HEIGHT }}>
-          <SwipeBackdrop side={side} action={value} height={SWIPE_ROW_HEIGHT} />
-          <span className="absolute inset-0 block bg-mail-bg" style={{ transform: `translateX(${side === 'left' ? '-' : ''}38%)` }}>
-            <SampleRows singleLine messages={messages.slice(0, 1)} />
-          </span>
-        </span>
-      </Framed>;
-    }
+    case 'quickActions':
+      return <ActionsPlayground data={data} ctx={ctx} preset={value} />;
+    case 'swipe':
+      return <SwipeSample data={data} ctx={ctx} setting={setting} value={value} />;
     case 'markRead':
-      // The opened message as the list shows it a moment later: read, or still unread.
-      return <Framed><SampleRows singleLine messages={[{ ...messages[0], read: value !== 'manual' }]} /></Framed>;
+      return <MarkReadSample data={data} ctx={ctx} value={value} />;
+    case 'undoSend':
+      return <UndoSendSample data={data} ctx={ctx} value={value} />;
+    case 'notification':
+      return <NotificationSample data={data} value={value} />;
+    case 'sound':
+      return <SoundPlay value={value} />;
+    case 'backup':
+      return <BackupSample data={data} value={value} />;
     case 'list':
       // The list is the subject: the list alone, the whole window wide, with the five newest.
       return <MiniWorkspace {...own} layout="list" rows={NEWEST}

@@ -6,10 +6,14 @@ import { Button } from '../ui/Button';
 import { TIP_SETTINGS, useTipContext, useTipValue } from './tipSettings';
 import { TipPreview, useOwnPreviewData } from './TipPreview';
 
-// A sample that holds controls of its own (the quick actions' row and reader bar, the real list rows
-// of the app window samples) sits under the option's button rather than in it, so no button nests in
-// another; a click on it picks the option too.
-const OUTSIDE_THE_BUTTON = new Set(['quickActions', 'pane', 'thread', 'theme', 'palette', 'list']);
+// A sample that holds controls of its own (the real list rows of the app window samples, the play
+// and replay buttons, the backup check) sits under the option's button rather than in it, so no
+// button nests in another; a click on it picks the option too, save on a control of the sample.
+const OUTSIDE_THE_BUTTON = new Set(['quickActions', 'pane', 'thread', 'theme', 'palette', 'list',
+  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup']);
+// The samples a person can use (play with the buttons, replay a swipe or a read, play a sound): they
+// are not hidden from assistive technology as a picture is.
+const LIVE = new Set(['quickActions', 'swipe', 'markRead', 'sound']);
 
 const labelOf = (t, option) => (option.labelKey ? t(option.labelKey) : option.label);
 
@@ -33,7 +37,7 @@ function TipGroup({ group, ctx, data, onApplied }) {
           const disabled = !!refusal;
           const outside = OUTSIDE_THE_BUTTON.has(option.preview);
           const preview = option.preview && (
-            <span data-testid="tip-preview" data-kind={option.preview} aria-hidden="true"
+            <span data-testid="tip-preview" data-kind={option.preview} aria-hidden={LIVE.has(option.preview) ? undefined : 'true'}
               className={`block px-1 pb-1 ${outside && !disabled ? 'cursor-pointer' : ''}`}
               onClick={outside && !disabled ? () => apply(option) : undefined}>
               <TipPreview kind={option.preview} setting={group.setting} value={option.value} disabled={disabled} data={data} ctx={ctx} />

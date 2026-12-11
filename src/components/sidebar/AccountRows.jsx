@@ -39,10 +39,6 @@ export function BackupStatusIcon({ accountId, onClick }) {
   // Show amber only for failures, never-backed-up, or overdue WITHOUT a success status.
   const showWarning = !isLimitPaused && (isFailed || isDegraded || neverBackedUp || (isOverdue && !isSuccess));
 
-  const icon = showWarning
-    ? <AlertCircle size={12} aria-hidden="true" />
-    : <CheckCircle2 size={12} aria-hidden="true" />;
-
   const title = isLimitPaused ? t('sidebar.backupPausedAtDailyLimit')
     : isFailed ? t('sidebar.backupFailedClickView')
     : isDegraded ? t('sidebar.backupIncompleteClickView')
@@ -50,18 +46,24 @@ export function BackupStatusIcon({ accountId, onClick }) {
     : isOverdue && !isSuccess ? t('sidebar.backupOverdueClickView')
     : t('sidebar.backupUpDate');
 
+  return <BackupStatusBadge health={showWarning ? 'warning' : 'success'} title={title} location={location}
+    onClick={(e) => { e.stopPropagation(); onClick?.(accountId); }} />;
+}
+
+/** The chip itself: a check when backups are healthy, a warning when not. Also drawn by tip 12's sample. */
+export function BackupStatusBadge({ health, title, location, onClick }) {
   return (
     <button
       type="button"
-      onClick={(e) => { e.stopPropagation(); onClick?.(accountId); }}
+      onClick={onClick}
       onDoubleClick={e => e.stopPropagation()}
       className="sidebar-backup-status hover:opacity-70 transition-opacity"
       data-location={location}
-      data-health={showWarning ? 'warning' : 'success'}
+      data-health={health}
       aria-label={title}
       title={title}
     >
-      {icon}
+      {health === 'warning' ? <AlertCircle size={12} aria-hidden="true" /> : <CheckCircle2 size={12} aria-hidden="true" />}
     </button>
   );
 }
