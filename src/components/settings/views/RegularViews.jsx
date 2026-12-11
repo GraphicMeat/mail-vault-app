@@ -122,7 +122,7 @@ export function RegularAppearanceView({ themes, theme, drawn = theme, onTheme, p
  * or null) and the send delay (`sendDelay`, `onSendDelay`). `notice`: under the notifications row;
  * `defaultMailApp`: desktop's row; `children`: under the card (MoreInAdvanced).
  */
-export function RegularMailView({ notifications, sound = null, sendDelay, onSendDelay, sendDelayHint, notice = null, defaultMailApp = null, children }) {
+export function RegularMailView({ notifications, sound = null, sendDelay, onSendDelay, sendDelayHint, notice = null, defaultMailApp = null, dailyTips = null, children }) {
   const t = useT();
   const delay = sendDelay ?? 0;
   return (
@@ -155,6 +155,7 @@ export function RegularMailView({ notifications, sound = null, sendDelay, onSend
         </SettingRow>
       </SettingsCard>
       {defaultMailApp}
+      {dailyTips}
       {children}
     </SettingsPageLayout>
   );

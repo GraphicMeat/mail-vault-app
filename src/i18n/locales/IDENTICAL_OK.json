@@ -243,6 +243,8 @@
   "timeCapsule.mb",
   "timeCapsule.snapshot",
   "timeCapsule.uid",
+  "tips.quiz.change",
+  "tips.quiz.from.apple",
   "update.commits",
   "util.escapeAction.appJsx",
   "util.exportSampleData.brisketSansLicenceRenews4",

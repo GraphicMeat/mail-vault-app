@@ -10,6 +10,7 @@ import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { afterDeleteRule } from '../../stores/slices/unifiedHelpers';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { BehaviorView } from './views/BehaviorView';
+import { DailyTipsSetting } from './DailyTipsSetting';
 
 const SWIPES = SWIPE_ACTIONS.map(value => ({ value, labelKey: SWIPE_ACTION_LABELS[value] }));
 
@@ -146,7 +147,7 @@ export function BehaviorSettings() {
         searchHistoryCount={searchHistory.length} filterUsageCount={filterUsageHistory.length}
         onClearSearchHistory={clearSearchHistory} onClearFilterHistory={clearFilterHistory}
         defaultMailApp={<DefaultMailApp />} composeOpenMode={<ComposeOpenMode />}
-        updateTrack={updateTrackSection} />
+        updateTrack={updateTrackSection} dailyTips={<DailyTipsSetting />} />
     </DesktopViewEnv>
   );
 }

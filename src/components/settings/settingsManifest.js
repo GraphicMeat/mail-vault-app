@@ -220,6 +220,7 @@ export const settingSearchGroups = [
     ['settings.behavior.updateTrackTitle', 'update updates software nightly stable beta channel track release check version upgrade auto-update sparkle'],
     ['settings.behavior.updateTrackLabel', 'update track nightly stable beta channel choose select'],
     ['settings.behavior.updateTrackCheckNow', 'check for updates now manual update version'],
+    ['tips.setting.label', 'daily tips one a day tip customize learn quiz setup new install turn off stop'],
   ] },
   { id: 'mail-preferences', section: 'fields', sectionKey: 'fields.section', settings: [
     ['fields.section', 'custom fields extra properties per account labels'],
@@ -478,6 +479,7 @@ const NOT_ON_PHONE = {
   'menu bar (Linux desktop window)': ['workspace.menuBar'],
   'setting up the mobile app: the phone is the mobile app, it brings accounts in by QR code': ['settings.phoneSetup.title'],
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
+  'daily tips: the phone has no tips, they teach the desktop app': ['tips.setting.label'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],
   'daemon always on: the phone has no background daemon to keep running': ['settings.daemon.alwaysOn.label'],
   'custom storage folder: the phone keeps mail in its app container': ['settings.storage.advancedCustomStorageFolder'],
@@ -628,7 +630,7 @@ const REGULAR_STAND_INS = { language: 'appearance' };
 export const REGULAR_SETTINGS = new Set([
   'settings.appearance.theme', 'settings.colors.palette', 'settings.text.size',
   'settings.notifications.enableDesktopNotifications', 'settings.notifications.newEmailSound',
-  'settings.behavior.sendDelay', 'settings.behavior.defaultMail.title',
+  'settings.behavior.sendDelay', 'settings.behavior.defaultMail.title', 'tips.setting.label',
   ...settingSearchGroups.filter(group => group.id === 'accounts' && REGULAR_SECTIONS.accounts.includes(group.section))
     .flatMap(group => group.settings.map(([key]) => key)),
   'settings.mailLocation.whereMailStored', 'settings.backup.schedule.automaticBackup',

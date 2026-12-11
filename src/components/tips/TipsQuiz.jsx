@@ -1,0 +1,231 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Undo2 } from 'lucide-react';
+import { useT } from '../../i18n/index.js';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { useThemeStore } from '../../stores/themeStore';
+import { QUIZ_ART, TIPS } from '../../data/tips.js';
+import { Dialog } from '../ui/Dialog';
+import { Button } from '../ui/Button';
+import { TipArt } from './TipArt';
+
+const settings = () => useSettingsStore.getState();
+
+// Where someone comes from sets what that app does the same way: its quick
+// actions (an existing preset), conversations and swipes. Apple Mail has no
+// preset, so only its threads and swipes; "something else" changes nothing.
+const FROM = {
+  gmail: { preset: 'gmail', threadMode: 'grouped', swipeLeft: 'archive', swipeRight: 'toggleRead' },
+  outlook: { preset: 'outlook', threadMode: 'expandable', swipeLeft: 'delete', swipeRight: 'toggleRead' },
+  apple: { threadMode: 'expandable', swipeLeft: 'delete', swipeRight: 'toggleRead' },
+  other: null,
+};
+
+/**
+ * The six questions, in order: `read` is the answer the settings give now
+ * (preselected), `apply` sets an answer, `watch` the values that answer
+ * changes (to list what the quiz changed).
+ */
+const QUESTIONS = [
+  {
+    id: 'folders', options: TIPS.find((tip) => tip.setting === 'sidebarFolders').options,
+    read: () => settings().sidebarFolders,
+    apply: (value) => settings().setSidebarFolders(value),
+    watch: ['sidebarFolders'],
+  },
+  {
+    id: 'from',
+    options: [
+      { value: 'gmail', labelKey: 'quickActions.preset.gmail', hintKey: 'tips.quiz.from.gmailHint' },
+      { value: 'outlook', labelKey: 'quickActions.preset.outlook', hintKey: 'tips.quiz.from.outlookHint' },
+      { value: 'apple', labelKey: 'tips.quiz.from.apple', hintKey: 'tips.quiz.from.appleHint' },
+      { value: 'other', labelKey: 'tips.quiz.from.other', hintKey: 'tips.quiz.from.otherHint' },
+    ],
+    read: () => 'other',
+    apply: (value) => {
+      const from = FROM[value];
+      if (!from) return;
+      const s = settings();
+      if (from.preset) s.applyQuickActionPreset(from.preset);
+      s.setThreadMode(from.threadMode);
+      s.setSwipeAction('left', from.swipeLeft);
+      s.setSwipeAction('right', from.swipeRight);
+    },
+    watch: ['quickActions', 'threadMode', 'swipeLeftAction', 'swipeRightAction'],
+  },
+  {
+    id: 'reading',
+    options: [
+      { value: 'three-column', labelKey: 'tips.quiz.reading.beside', hintKey: 'tips.quiz.reading.besideHint' },
+      { value: 'two-column', labelKey: 'tips.quiz.reading.below', hintKey: 'tips.quiz.reading.belowHint' },
+    ],
+    read: () => settings().layoutMode,
+    apply: (value) => settings().setLayoutMode(value),
+    watch: ['layoutMode'],
+  },
+  {
+    // Light and dark only: the desktop theme has no "follow the system".
+    id: 'colors',
+    options: [
+      { value: 'light', labelKey: 'settings.colors.light' },
+      { value: 'dark', labelKey: 'settings.colors.dark' },
+    ],
+    read: () => useThemeStore.getState().theme,
+    apply: (value) => useThemeStore.getState().setTheme(value),
+    watch: ['theme'],
+  },
+  {
+    id: 'read',
+    options: [
+      { value: 'auto', labelKey: 'tips.quiz.read.auto' },
+      { value: 'delay', labelKey: 'tips.quiz.read.delay' },
+      { value: 'manual', labelKey: 'tips.quiz.read.manual' },
+    ],
+    read: () => settings().markAsReadMode,
+    apply: (value) => {
+      settings().setMarkAsReadMode(value);
+      if (value === 'delay') settings().setMarkAsReadDelay(3);
+    },
+    watch: ['markAsReadMode', 'markAsReadDelay'],
+  },
+  {
+    id: 'notify',
+    options: [
+      { value: 'on', labelKey: 'tips.quiz.notify.on', hintKey: 'tips.quiz.notify.onHint' },
+      { value: 'off', labelKey: 'tips.quiz.notify.off', hintKey: 'tips.quiz.notify.offHint' },
+    ],
+    read: () => (settings().notificationSettings?.enabled === false ? 'off' : 'on'),
+    apply: (value) => settings().setNotificationEnabled(value === 'on'),
+    watch: ['notifications'],
+  },
+];
+
+const SETTING_KEYS = ['sidebarFolders', 'quickActions', 'threadMode', 'swipeLeftAction', 'swipeRightAction', 'layoutMode', 'markAsReadMode', 'markAsReadDelay'];
+
+/** Every value the quiz can change, to compare and to put back. */
+function snapshot() {
+  const s = settings();
+  return {
+    ...Object.fromEntries(SETTING_KEYS.map((key) => [key, s[key]])),
+    notifications: s.notificationSettings?.enabled !== false,
+    theme: useThemeStore.getState().theme,
+  };
+}
+
+function restore(before) {
+  useSettingsStore.setState(Object.fromEntries(SETTING_KEYS.map((key) => [key, before[key]])));
+  settings().setNotificationEnabled(before.notifications);
+  useThemeStore.getState().setTheme(before.theme);
+}
+
+function Choice({ option, on, onPick }) {
+  const t = useT();
+  return (
+    <button type="button" data-testid="quiz-choice" data-value={option.value} aria-pressed={on} onClick={() => onPick(option.value)}
+      className={`flex items-start gap-3 w-full text-left rounded-xl border px-3.5 py-3 transition-colors
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent
+        ${on ? 'border-mail-accent bg-mail-accent-tint' : 'border-mail-border bg-mail-bg hover:border-mail-border-strong'}`}>
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-semibold text-mail-text">{t(option.labelKey)}</span>
+        {option.hintKey && <span className="block text-xs text-mail-text-muted">{t(option.hintKey)}</span>}
+      </span>
+      {on && <Check size={16} aria-hidden="true" className="flex-none mt-0.5 text-mail-accent-text" />}
+    </button>
+  );
+}
+
+/**
+ * "Set it all up now": the customization tips as six questions, one a screen,
+ * each a big choice. Nothing changes until Finish, which applies every answer
+ * at once and ends the daily tips (`tipsDone`); the summary lists what
+ * changed, with one Reset all that puts back the values from before.
+ */
+export function TipsQuiz({ onClose }) {
+  const t = useT();
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState(() => Object.fromEntries(QUESTIONS.map((q) => [q.id, q.read()])));
+  const [result, setResult] = useState(null);
+  const total = QUESTIONS.length;
+  const question = QUESTIONS[step];
+
+  const finish = () => {
+    const before = snapshot();
+    for (const q of QUESTIONS) {
+      if (q.options.some((option) => option.value === answers[q.id])) q.apply(answers[q.id]);
+    }
+    settings().setTipsDone(true);
+    const after = snapshot();
+    const changed = QUESTIONS.filter((q) => q.watch.some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])));
+    setResult({ before, changed });
+  };
+
+  const changes = useMemo(() => (result?.changed || []).map((q) => ({
+    id: q.id,
+    text: t('tips.quiz.change', {
+      question: t(`tips.quiz.${q.id}.name`),
+      answer: t(q.options.find((option) => option.value === answers[q.id]).labelKey),
+    }),
+  })), [result, answers, t]);
+
+  return (
+    <Dialog open onClose={onClose} title={t('tips.quiz.title')} size="lg" data-testid="tips-quiz">
+      {result ? (
+        <div data-testid="quiz-summary">
+          <TipArt art={QUIZ_ART.done.art} still={QUIZ_ART.done.still} testId="quiz-done-art" />
+          <h4 className="text-base font-semibold text-mail-text">{t('tips.quiz.done.title')}</h4>
+          {changes.length ? (
+            <>
+              <p className="mt-1 text-sm text-mail-text-muted">{t('tips.quiz.done.changed')}</p>
+              <ul className="mt-2 space-y-1">
+                {changes.map((change) => (
+                  <li key={change.id} data-testid="quiz-change" className="flex items-center gap-2 text-sm text-mail-text">
+                    <Check size={14} aria-hidden="true" className="flex-none text-mail-success" />{change.text}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-1 text-sm text-mail-text-muted">{t('tips.quiz.done.nothing')}</p>
+          )}
+          <p className="mt-3 text-xs text-mail-text-muted">{t('tips.quiz.done.tipsEnd')}</p>
+          <div className="mt-5 flex justify-between gap-2">
+            {changes.length ? (
+              <Button variant="secondary" size="md" data-testid="quiz-reset-all"
+                onClick={() => { restore(result.before); setResult({ ...result, changed: [] }); }}>
+                <Undo2 size={14} aria-hidden="true" />{t('tips.quiz.resetAll')}
+              </Button>
+            ) : <span />}
+            <Button variant="primary" size="md" data-testid="quiz-close" onClick={onClose}>{t('tips.quiz.close')}</Button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          {step === 0 && <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />}
+          <div data-testid="quiz-progress" className="flex gap-1 mb-4" aria-hidden="true">
+            {QUESTIONS.map((q, i) => (
+              <i key={q.id} data-done={i <= step ? 'true' : 'false'}
+                className={`flex-1 h-1 rounded ${i <= step ? 'bg-mail-accent-fill' : 'bg-mail-surface-hover'}`} />
+            ))}
+          </div>
+          <div data-testid="quiz-step" className="text-xs text-mail-text-muted">{t('tips.quiz.step', { n: step + 1, total })}</div>
+          <h4 data-testid="quiz-question" data-question={question.id} className="mt-1 text-lg font-semibold text-mail-text">
+            {t(`tips.quiz.${question.id}.q`)}
+          </h4>
+          <div role="group" aria-label={t(`tips.quiz.${question.id}.q`)} className="grid gap-2 my-4">
+            {question.options.map((option) => (
+              <Choice key={option.value} option={option} on={answers[question.id] === option.value}
+                onPick={(value) => setAnswers({ ...answers, [question.id]: value })} />
+            ))}
+          </div>
+          <div className="flex justify-between">
+            <Button variant="secondary" size="md" data-testid="quiz-back" disabled={step === 0} onClick={() => setStep(step - 1)}>
+              {t('common.back')}
+            </Button>
+            <Button variant="primary" size="md" data-testid="quiz-next" onClick={() => (step < total - 1 ? setStep(step + 1) : finish())}>
+              {step < total - 1 ? t('common.next') : t('tips.quiz.finish')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}

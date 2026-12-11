@@ -353,6 +353,23 @@ function seedOnboardingComplete(home) {
   }));
 }
 
+/**
+ * A new install that added its first account two days ago: settings at the
+ * current version (v21), so the daily tips are on (an older seed migrates them
+ * off, as it does for an existing user), with the harness keys kept.
+ */
+function seedDailyTips(home) {
+  const path = join(appDataDir(home), 'frontend-settings.json');
+  const settings = JSON.parse(readFileSync(path, 'utf8'));
+  settings['mailvault-settings'].version = 21;
+  Object.assign(settings['mailvault-settings'].state, {
+    tipMessages: true,
+    tipsDone: false,
+    tipsStartedAt: Date.now() - 2 * 86_400_000 - 3_600_000,
+  });
+  writeFileSync(path, JSON.stringify(settings));
+}
+
 /** Add `showMenuBar: false` to the seeded settings (seedOnboardingComplete). */
 function seedMenuBarOff(home) {
   const path = join(appDataDir(home), 'frontend-settings.json');
@@ -711,6 +728,9 @@ export const config = {
       // reads the choice in setup(), before any page exists.
       if ((specs || []).some((s) => s.includes('ui-linux-menu-bar-off-at-launch'))) {
         seedMenuBarOff(testDataDir);
+      }
+      if ((specs || []).some((s) => s.includes('connected-daily-tips'))) {
+        seedDailyTips(testDataDir);
       }
       if ((specs || []).some((s) => s.includes('connected-custody-migration'))) {
         seedLegacyCustody(testDataDir, accounts[0].id);

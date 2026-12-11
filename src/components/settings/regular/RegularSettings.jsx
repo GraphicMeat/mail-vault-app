@@ -16,6 +16,7 @@ import { Button } from '../../ui/Button';
 import { SettingsCard, SettingsPageLayout } from '../../ui/SettingsForm';
 import { DesktopViewEnv } from '../DesktopViewEnv';
 import { DefaultMailApp } from '../DefaultMailApp';
+import { DailyTipsSetting } from '../DailyTipsSetting';
 import MailStorageLocation from '../MailStorageLocation';
 import { IS_APPSTORE_BUILD } from '../../../utils/buildFlags';
 import { MoreInAdvanced, RegularAppearanceView, RegularMailView } from '../views/RegularViews';
@@ -53,7 +54,7 @@ export function RegularMail({ onEnableAdvanced }) {
           kind: 'choice', value: normalizeNotificationSound(notificationSettings.sound), sounds: NOTIFICATION_SOUNDS, onChange: setNotificationSound,
         } : null}
         sendDelay={sendDelay} onSendDelay={setSendDelay}
-        defaultMailApp={<DefaultMailApp />}>
+        defaultMailApp={<DefaultMailApp />} dailyTips={<DailyTipsSetting />}>
         <MoreInAdvanced pageId="mail-preferences" onEnable={onEnableAdvanced} />
       </RegularMailView>
     </DesktopViewEnv>

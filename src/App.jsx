@@ -21,6 +21,7 @@ import { Sidebar } from './components/Sidebar';
 import { EmailList } from './components/EmailList';
 import { EmailViewer } from './components/EmailViewer';
 import { LifecycleMessageView } from './components/LifecycleMessageView';
+import { TipsQuiz } from './components/tips/TipsQuiz';
 import { Toast } from './components/Toast';
 import { BulkSaveProgress } from './components/BulkSaveProgress';
 import { AbdProgressPanel } from './components/abd/AbdProgressPanel';
@@ -344,6 +345,9 @@ function App() {
   // moving to the next message never costs a trip back.
   // A lifecycle note open in the reader counts as an open message too.
   const lifecycleOpen = useLifecycleStore(s => !!s.openId);
+  // The tips quiz lives here, not in the tip: finishing it ends the tips, which
+  // takes the tip (and anything mounted in it) off the screen.
+  const tipsQuizOpen = useLifecycleStore(s => s.quizOpen);
   const hasOpenMessage = useMailStore(s => !!s.selectedEmail || !!s.selectedThread) || lifecycleOpen;
   const stackedSolo = layoutMode === 'two-column' && !hasOpenMessage;
   const clampedListHeight = clampListPaneHeight(listPaneHeight, windowHeight);
@@ -789,6 +793,8 @@ function App() {
       {contactsOpen && <ChunkErrorBoundary name="Contacts"><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
         <ContactsView onClose={closeContacts} onOpenMail={openMailFromSidebar} />
       </Suspense></ChunkErrorBoundary>}
+
+      {tipsQuizOpen && <TipsQuiz onClose={() => useLifecycleStore.getState().closeQuiz()} />}
 
       <ChunkErrorBoundary name="Add account">
       <Suspense fallback={null}>
