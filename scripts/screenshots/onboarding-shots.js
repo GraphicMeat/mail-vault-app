@@ -6,8 +6,9 @@
  *
  * The marketing run (shots.js) seeds `onboardingComplete: true` and three
  * mailboxes, so it can never see this screen. This one seeds neither: no
- * account means `onboardingSteps()` returns all seven steps rather than the
- * shortened replay, which is the flow a new install actually gets.
+ * account means `onboardingSteps()` returns all three steps (language, where
+ * the mail lives, first account) rather than the language-only replay, which
+ * is the flow a new install actually gets.
  *
  * Same rule as shots.js — every shot asserts the step it is about to
  * photograph, because `screencapture` will happily write a stale frame.
@@ -24,7 +25,7 @@ const APP_LOCALE = appCode(LOCALE_DIR);
 const SETTLE = 1200; // the splash logo animates in over 0.7s + 0.5s delay
 
 /** The step names src/components/onboarding/steps.js can return. */
-const STEPS = ['splash', 'account', 'appearance', 'defaultMail', 'free', 'premium', 'cta'];
+const STEPS = ['splash', 'storage', 'account'];
 
 /**
  * Close-up crops, same shape and same `detailCropBox`/`cropDetail` math as
@@ -128,20 +129,8 @@ describe('MailVault onboarding screenshots', function () {
 
   it('captures the tour', async function () {
     await step('splash', 'onboarding-continue');
-    await step('account', 'onboarding-skip-account');
-    // Appearance's primary button is Next until the last tab; only Quick
-    // actions offers Continue.
-    await step('appearance', null);
-    for (let i = 0; i < 3; i++) {
-      if (!(await click('appearance-next'))) throw new Error('appearance: appearance-next not found');
-    }
-    if (!(await click('onboarding-continue'))) throw new Error('appearance: onboarding-continue not found');
-    // "Open mail links here", added between Appearance and Free. Same Continue
-    // control; before it was listed here the tour stalled on an unknown step
-    // and every locale reported `showing "null"`.
-    await step('defaultMail', 'onboarding-continue');
-    await step('free', 'onboarding-continue');
-    await step('premium', 'onboarding-continue');
-    await step('cta', null); // last screen: advancing it ends the tour
+    await step('storage', 'onboarding-continue');
+    // Last screen: "I'll do this later" or adding an account ends the tour.
+    await step('account', null);
   });
 });

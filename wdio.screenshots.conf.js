@@ -40,7 +40,7 @@ const APP_LOCALE = appCode(LOCALE_DIR);
 
 // SHOTS_ONBOARDING=1 photographs the first-run tour instead of the app: no
 // mailbox is seeded and `onboardingComplete` stays false, so the tour renders
-// all seven steps rather than the shortened replay someone with an account gets.
+// all three steps rather than the language-only replay someone with an account gets.
 const ONBOARDING = process.env.SHOTS_ONBOARDING === '1';
 
 // SHOTS_THEME picks light or dark. The website serves both, so a full reshoot
@@ -94,10 +94,6 @@ function seedFrontendSettings(accounts) {
         onboardingComplete: !ONBOARDING,
         searchIndexReindexOffer: false,
         sidebarCollapsed: false,
-        // "More ways to make MailVault yours" is a one-time toast that opens
-        // top-right on first launch and photobombs whatever is under it. It is
-        // gated on this flag, so seeding it is cheaper and steadier than
-        // clicking it away in every shot that follows.
         // The tracker panel derives its whole "found" summary from this map;
         // without it the shot is a working feature reporting that it has never
         // found anything.

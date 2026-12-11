@@ -20,7 +20,7 @@ LOCALES=("$@")
 #   SHOTS_THEMES=dark scripts/screenshots/run-all.sh en    # one theme only
 read -r -a THEMES <<< "${SHOTS_THEMES:-dark light}"
 
-# SHOTS_TOUR=0 skips the first-run tour pass (six `onboarding-*` shots).
+# SHOTS_TOUR=0 skips the first-run tour pass (three `onboarding-*` shots, plus the account close-up).
 ONBOARDING_PASS="${SHOTS_TOUR:-1}"
 
 # capture.js resolves the target window by owner name and windowid.swift returns
@@ -80,7 +80,7 @@ for loc in "${LOCALES[@]}"; do
     echo "══ $loc / $theme ══════════════════════════════════"
     run_pass app "$loc" "$theme" ''
     # The first-run tour is a second spec against a mailbox-free profile, so it
-    # cannot share a pass with the app set. Its six shots carry their own
+    # cannot share a pass with the app set. Its three shots carry their own
     # `onboarding-` prefix and land in the same directory.
     [ "$ONBOARDING_PASS" = "0" ] || run_pass tour "$loc" "$theme" 1
     # Convert once both passes have written their PNGs. English keeps its
