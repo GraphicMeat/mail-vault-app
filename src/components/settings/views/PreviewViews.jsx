@@ -27,15 +27,19 @@ export function PreviewFrame({ label, children, note }) {
   </figure>;
 }
 
-/** Both unselected and selected color choices show their own real tokens. */
-export function ColorOptionPreview({ theme, palette }) {
+/**
+ * Both unselected and selected color choices show their own real tokens. `data`: the message it
+ * draws (`{ title, subject, second }`, nodes allowed: the daily tips hand in the person's own,
+ * masked); the sample one without.
+ */
+export function ColorOptionPreview({ theme, palette, data = null }) {
   const t = useT();
   return <span className="color-option-preview" data-theme={theme} data-palette={palette} aria-hidden="true">
     <span className="color-preview-rail"><Inbox aria-hidden="true" size={14} /><Folder aria-hidden="true" size={14} /></span>
     <span className="color-preview-mail">
-      <span className="color-preview-title">Nell Okafor</span>
-      <span className="color-preview-subject">{t('settings.preview.subject')}</span>
-      <span className="color-preview-second">Priya Raines</span>
+      <span className="color-preview-title">{data ? data.title : 'Nell Okafor'}</span>
+      <span className="color-preview-subject">{data ? data.subject : t('settings.preview.subject')}</span>
+      <span className="color-preview-second">{data ? data.second : 'Priya Raines'}</span>
     </span>
   </span>;
 }
@@ -53,35 +57,69 @@ export function EmailThemePreviewView({ effectiveTheme, colors }) {
   </PreviewFrame>;
 }
 
+/** The two messages the samples draw when they are given none. */
+const SAMPLE_MESSAGES = Object.freeze([
+  { id: 'nell', sender: 'Nell Okafor', subjectKey: 'settings.preview.subject', date: SAMPLE_DATE },
+  { id: 'priya', sender: 'Priya Raines', subjectKey: 'preview.row4.subject', date: FIRST_REPLY },
+]);
+const subjectOf = (t, message) => (message.subjectKey ? t(message.subjectKey) : message.subject);
+
 // The list's row gutter in miniature (RowGutter in EmailRow.jsx): the same
 // classes, so the sample stacks and aligns exactly as the real rows do.
-export function SampleRows({ singleLine = false, previewLines = 0, density }) {
+// `messages`: up to two rows (`{ id?, sender, subject | subjectKey, snippet?, date?, read? }`,
+// names and text may be nodes), the person's own in the daily tips; Nell and Priya without. A row
+// with no text of its own shows the sample text under it; `read` draws it as read.
+export function SampleRows({ singleLine = false, previewLines = 0, density, messages = null }) {
   const t = useT();
   const { formatTime } = useViewEnv();
   const stacked = !singleLine || previewLines > 0;
   return <div className={`preview-message-rows ${singleLine ? 'preview-single-line' : ''}`} data-list-density={density}>
-    {['Nell Okafor', 'Priya Raines'].map((sender, index) => <div className="preview-message-row" key={sender}>
+    {(messages || SAMPLE_MESSAGES).slice(0, 2).map((message, index) => <div className="preview-message-row" key={message.id ?? index}
+      data-read={message.read ? 'true' : undefined}>
       <span className={`row-gutter${stacked ? ' row-gutter-stacked' : ''}`} aria-hidden="true">
         <span className="row-gutter-cell">
           <span className="row-gutter-check"><span className="custom-checkbox preview-checkbox" /></span>
           <span className="row-gutter-slot"><Cloud size={13} className="text-mail-server" /></span>
         </span>
       </span>
-      <span className="preview-message-copy"><strong>{sender}</strong><span>{t(index ? 'preview.row4.subject' : 'settings.preview.subject')}</span>
-        {previewLines > 0 && <span className="preview-message-snippet" style={{ WebkitLineClamp: previewLines }}>{t('listPreview.sample')}</span>}
+      <span className="preview-message-copy"><strong>{message.sender}</strong><span>{subjectOf(t, message)}</span>
+        {previewLines > 0 && <span className="preview-message-snippet" style={{ WebkitLineClamp: previewLines }}>{message.snippet || t('listPreview.sample')}</span>}
       </span>
-      <span className="preview-time">{formatTime(index ? FIRST_REPLY : SAMPLE_DATE)}</span>
+      <span className="preview-time">{message.date ? formatTime(message.date) : null}</span>
     </div>)}
   </div>;
 }
 
-/** `chatSample`: the sample conversation the chat view shows (the app draws it). */
-function PanePreview({ below = false, chat = false, chatSample = null }) {
+/**
+ * The list beside or below the reading pane. `chatSample`: the sample conversation the chat view
+ * shows (the app draws it). `messages`: SampleRows' rows; the first opens in the reader.
+ */
+export function PanePreview({ below = false, chat = false, chatSample = null, messages = null }) {
   const t = useT();
   if (chat) return chatSample;
+  const open = messages?.[0];
   return <div className={`preview-mail-layout ${below ? 'preview-mail-below' : ''}`}>
-    <div className="preview-mail-list"><span className="preview-pane-label">{t('workspace.messages')}</span><SampleRows singleLine={below} /></div>
-    <div className="preview-mail-reader"><span className="preview-pane-label">{t('workspace.readingPane')}</span><strong>{t('settings.preview.subject')}</strong><p>{t('settings.preview.question')}</p></div>
+    <div className="preview-mail-list"><span className="preview-pane-label">{t('workspace.messages')}</span><SampleRows singleLine={below} messages={messages} /></div>
+    <div className="preview-mail-reader"><span className="preview-pane-label">{t('workspace.readingPane')}</span>
+      <strong>{open ? subjectOf(t, open) : t('settings.preview.subject')}</strong>
+      {open ? open.snippet && <p>{open.snippet}</p> : <p>{t('settings.preview.question')}</p>}
+    </div>
+  </div>;
+}
+
+/**
+ * The message list sample in a row look (`singleLine`), `density` and `previewLines`, and under it
+ * (hidden) its tallest state, three lines and comfortable, which holds the sample's height while
+ * either changes. `listSample({ density, previewLines, singleLine })`: the app's own rows in place
+ * of SampleRows; `messages`: SampleRows' rows.
+ */
+export function ListSample({ singleLine, density, previewLines = 0, listSample = null, messages = null }) {
+  const rows = (rowDensity, lines) => (listSample
+    ? listSample({ density: rowDensity, previewLines: lines, singleLine })
+    : <SampleRows singleLine={singleLine} density={rowDensity} previewLines={lines} messages={messages} />);
+  return <div className="preview-list-sample">
+    {rows(density, previewLines)}
+    <div className="preview-list-sample-tallest" aria-hidden="true">{rows('comfortable', 3)}</div>
   </div>;
 }
 
@@ -102,11 +140,11 @@ const FOLDER_SAMPLE = [
  * rows over sample messages (SampleRows without it).
  */
 export function WorkspacePreviewView({ setting, value, label, disabled, layoutMode, sidebarDensity, emailListStyle,
-  listDensity, listPreviewLines, accounts = [], accountColor, groupIcon = null, chatSample, listSample }) {
+  listDensity, listPreviewLines, accounts = [], accountColor, groupIcon = null, chatSample, listSample, messages = null }) {
   const t = useT();
   let content;
   if (setting === 'viewStyle' || setting === 'layoutMode') {
-    content = <PanePreview chatSample={chatSample} chat={setting === 'viewStyle' && value === 'chat'} below={(setting === 'layoutMode' ? value : layoutMode) === 'two-column'} />;
+    content = <PanePreview chatSample={chatSample} chat={setting === 'viewStyle' && value === 'chat'} below={(setting === 'layoutMode' ? value : layoutMode) === 'two-column'} messages={messages} />;
   } else if (setting === 'sidebarDensity') {
     content = <div className="sidebar-density-preview" data-sidebar-density={value} aria-hidden="true">
       <div>
@@ -187,20 +225,12 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
       </span>)}
     </div>;
   } else if (setting === 'listPreviewLines' || setting === 'listDensity') {
-    // One sample for both, in the row layout the list is set to, and under it (hidden) its tallest
-    // state, three lines and comfortable, which holds the sample's height while either changes.
-    const singleLine = emailListStyle === 'default';
+    // One sample for both, in the row layout the list is set to.
     const lines = (setting === 'listPreviewLines' ? value : listPreviewLines) || 0;
     const density = (setting === 'listDensity' ? value : listDensity) === 'compact' ? 'compact' : 'comfortable';
-    const rows = (rowDensity, previewLines) => (listSample
-      ? listSample({ density: rowDensity, previewLines, singleLine })
-      : <SampleRows singleLine={singleLine} density={rowDensity} previewLines={previewLines} />);
-    content = <div className="preview-list-sample">
-      {rows(density, lines)}
-      <div className="preview-list-sample-tallest" aria-hidden="true">{rows('comfortable', 3)}</div>
-    </div>;
+    content = <ListSample singleLine={emailListStyle === 'default'} density={density} previewLines={lines} listSample={listSample} messages={messages} />;
   } else {
-    content = <SampleRows singleLine={value === 'default'} />;
+    content = <SampleRows singleLine={value === 'default'} messages={messages} />;
   }
   return <PreviewFrame label={label} note={disabled ? t('settings.preview.savedEmailLayout') : undefined}>{content}</PreviewFrame>;
 }
@@ -355,18 +385,34 @@ export function SidebarItemsPreview({ hidden = {}, at = 'top', footer = true }) 
   </span>;
 }
 
+/**
+ * A conversation of three in the list as `value` (a threadMode) draws it, and the next message.
+ * `messages`: the person's own (`{ sender, subject }`, nodes allowed): the first two take turns in
+ * the thread, under the first one's subject, and the third is the next row. Nell, Rowan and Priya
+ * without.
+ */
+export function ThreadSample({ value, messages = null }) {
+  const t = useT();
+  const [first, second = first, next = second] = messages || [];
+  const thread = messages
+    ? { names: <>{first.sender}, {second.sender}</>, senders: [first.sender, second.sender, first.sender], subject: subjectOf(t, first) }
+    : { names: 'Nell, Rowan', senders: ['Nell', 'Rowan', 'Nell'], subject: t('settings.preview.subject') };
+  const after = messages ? { sender: next.sender, subject: subjectOf(t, next) } : { sender: 'Priya', subject: t('preview.row4.subject') };
+  return <div className="preview-thread-list">
+    {value !== 'flat' && <div className="preview-thread-summary">{value === 'expandable' && <ChevronDown aria-hidden="true" size={14} />}<strong>{thread.names}</strong><span>{thread.subject}</span><span className="preview-count">3</span></div>}
+    {value !== 'grouped' && <div className={value === 'expandable' ? 'preview-thread-members' : ''}>
+      {thread.senders.map((sender, index) => <div className="preview-thread-message" key={index}><Cloud aria-hidden="true" size={13} className="text-mail-server" /><strong>{sender}</strong><span>{thread.subject}</span></div>)}
+    </div>}
+    {value === 'grouped' && <div className="preview-thread-message"><strong>{after.sender}</strong><span>{after.subject}</span></div>}
+  </div>;
+}
+
 export function ReadingPreview({ setting, value, label }) {
   const t = useT();
   const { formatTime } = useViewEnv();
   let content;
   if (setting === 'threadMode') {
-    content = <div className="preview-thread-list">
-      {value !== 'flat' && <div className="preview-thread-summary">{value === 'expandable' && <ChevronDown aria-hidden="true" size={14} />}<strong>Nell, Rowan</strong><span>{t('settings.preview.subject')}</span><span className="preview-count">3</span></div>}
-      {value !== 'grouped' && <div className={value === 'expandable' ? 'preview-thread-members' : ''}>
-        {['Nell', 'Rowan', 'Nell'].map((sender, index) => <div className="preview-thread-message" key={index}><Cloud aria-hidden="true" size={13} className="text-mail-server" /><strong>{sender}</strong><span>{t('settings.preview.subject')}</span></div>)}
-      </div>}
-      {value === 'grouped' && <div className="preview-thread-message"><strong>Priya</strong><span>{t('preview.row4.subject')}</span></div>}
-    </div>;
+    content = <ThreadSample value={value} />;
   } else if (setting === 'threadSortOrder') {
     const messages = [{ sender: 'Nell', text: 'question', date: FIRST_REPLY }, { sender: 'Rowan', text: 'answer', date: SAMPLE_DATE }];
     if (value === 'newest-first') messages.reverse();

@@ -153,6 +153,8 @@
 .preview-message-rows[data-list-density="compact"] .preview-message-row { padding-block: 3px; }
 .preview-checkbox { display: block; width: 16px; height: 16px; border-width: 1.5px; cursor: default; }
 .preview-message-row + .preview-message-row { border-top: 1px solid var(--mail-border); }
+/* A row drawn as read (the daily tips' marking-as-read sample): its sender in the regular weight. */
+.preview-message-row[data-read="true"] .preview-message-copy > strong { font-weight: 400; }
 .preview-message-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .preview-message-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-message-copy > span { color: var(--mail-text-muted); }
