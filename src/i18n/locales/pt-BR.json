@@ -5198,5 +5198,12 @@
   "tips.t12.what": "Um backup baixa seus e-mails do servidor para o seu cofre neste computador. Cada vez ele traz só o que é novo, então, se o servidor apagar uma mensagem ou você perder a conta, sua cópia fica. Adicione em Configurações uma pasta de backup em outra unidade e o MailVault guarda ali uma segunda cópia, segura mesmo se você perder este computador.",
   "tips.t12.remind": "Lembrar como funcionam Arquivar e o cofre",
   "tips.t12.premiumNudge": "Backups agendados fazem parte do Premium. Arquivar e o seu cofre continuam grátis.",
-  "tips.seePremium": "Ver Premium"
+  "tips.seePremium": "Ver Premium",
+  "settings.lessons.title": "Lições",
+  "settings.lessons.hint": "Todas as dicas diárias. Abra uma para ver de novo.",
+  "settings.lessons.restart": "Começar as lições de novo",
+  "settings.lessons.restartHint": "A lição 1 chega amanhã e depois uma por dia. Suas configurações ficam como estão.",
+  "settings.lessons.restartButton": "Começar de novo",
+  "settings.lessons.restartConfirm": "Recomeçar amanhã pela lição 1? Nada do que você mudou é desfeito.",
+  "settings.lessons.restarted": "Pronto. A lição 1 chega amanhã."
 }

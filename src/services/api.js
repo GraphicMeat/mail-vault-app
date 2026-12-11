@@ -995,7 +995,8 @@ export async function notifyDecision(ctx) {
 
 // In-app lifecycle messages (`lifecycle.*`, decided in the daemon by
 // src-core/src/lifecycle_mail.rs): `sync` takes the settings the decision reads
-// and answers the rows to show; the other two record what was read or dismissed.
+// and answers the rows to show; two record what was read or dismissed, and
+// `reset_tips` forgets the delivered tips so they start over.
 export async function lifecycleSync(state) {
   return tauriInvoke('lifecycle.sync', { state });
 }
@@ -1004,6 +1005,10 @@ export async function lifecycleMarkSeen(id) {
 }
 export async function lifecycleDismiss(id) {
   return tauriInvoke('lifecycle.dismiss', { id });
+}
+/** The daily tips start over: the daemon forgets the tips it delivered. */
+export async function lifecycleResetTips() {
+  return tauriInvoke('lifecycle.reset_tips', {});
 }
 
 export async function previewNotificationSound(sound) {

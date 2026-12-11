@@ -13,6 +13,9 @@
 //! - `lifecycle.mark_seen {id}` and `lifecycle.dismiss {id}` record what the
 //!   user did and answer `{ok}`. A dismissed message stays on file, so the same
 //!   occasion is never delivered again.
+//! - `lifecycle.reset_tips` forgets every delivered tip ("Start the lessons
+//!   again") and answers `{ok, removed}`; with the new `tipsStartedAt` the app
+//!   sends next, tip 1 comes again the day after. Billing notes stay on file.
 //!
 //! The facts come from the app's own call rather than the settings file: the
 //! app persists settings on its own schedule, and a decision made on a file
@@ -31,13 +34,14 @@ use std::sync::{Arc, Mutex};
 pub(crate) const SYNC: &str = "lifecycle.sync";
 pub(crate) const MARK_SEEN: &str = "lifecycle.mark_seen";
 pub(crate) const DISMISS: &str = "lifecycle.dismiss";
+pub(crate) const RESET_TIPS: &str = "lifecycle.reset_tips";
 
 /// Each call reads the store, changes it and writes it back; two at once
 /// (launch and a focus, say) must not lose each other's change.
 static STORE_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
-    if !matches!(method, SYNC | MARK_SEEN | DISMISS) {
+    if !matches!(method, SYNC | MARK_SEEN | DISMISS | RESET_TIPS) {
         return None;
     }
     let app_dir = state.app_dir.clone();
@@ -69,6 +73,7 @@ fn run(app_dir: &Path, method: &str, params: &Value, now_ms: i64) -> Value {
             }
             json!({ "ok": true })
         }
+        RESET_TIPS => json!({ "ok": true, "removed": store.reset_tips() }),
         _ => {
             if let Some(id) = params.get("id").and_then(Value::as_str) {
                 store.dismiss(id);
@@ -211,6 +216,26 @@ mod tests {
         let rows = run(dir.path(), SYNC, &json!({ "state": state }), t0)["rows"].clone();
         assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
         assert_eq!(rows[0]["kind"], "tip");
+    }
+
+    #[test]
+    fn reset_tips_takes_the_delivered_tips_away_and_tip_one_comes_again_the_next_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = 1_800_000_000_000_i64;
+        run(dir.path(), SYNC, &tips_state(t0), t0 + DAY_MS);
+        assert_eq!(run(dir.path(), SYNC, &tips_state(t0), t0 + 2 * DAY_MS)["rows"].as_array().unwrap().len(), 2);
+        let restarted = t0 + 3 * DAY_MS;
+        assert_eq!(run(dir.path(), RESET_TIPS, &Value::Null, restarted), json!({ "ok": true, "removed": 2 }));
+        assert_eq!(run(dir.path(), SYNC, &tips_state(restarted), restarted + 1)["rows"], json!([]));
+        let due = run(dir.path(), SYNC, &tips_state(restarted), restarted + DAY_MS);
+        assert_eq!(due["rows"][0]["id"], "tip:1");
+        assert_eq!(due["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn reset_tips_answers_through_the_route_chain() {
+        let (_dir, state) = rig();
+        assert_eq!(call(&state, RESET_TIPS, Value::Null).await, json!({ "ok": true, "removed": 0 }));
     }
 
     #[test]

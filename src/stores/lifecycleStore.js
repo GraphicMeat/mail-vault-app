@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss } from '../services/api';
+import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss, lifecycleResetTips } from '../services/api';
 import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
@@ -149,6 +149,18 @@ export const useLifecycleStore = create((set, get) => ({
   /** Leave the preview: the tip it was opened from (if any) shows again. */
   closePeek() {
     if (get().peek != null) set({ peek: null });
+  },
+
+  /**
+   * "Start the lessons again" (Settings > Help): the daily tips start over, tip 1 tomorrow and then
+   * one a day. The daemon forgets the tips it delivered (`lifecycle.reset_tips`); the tips switch
+   * goes on with a new start. The settings the tips changed stay as they are.
+   */
+  async restartTips() {
+    useSettingsStore.setState({ tipsStartedAt: Date.now(), tipMessages: true, tipsDone: false });
+    try { await lifecycleResetTips(); } catch { /* no daemon: the next sync after it is back starts over */ }
+    set({ rows: get().rows.filter((r) => r.kind !== 'tip'), openId: get().rows.some((r) => r.id === get().openId && r.kind === 'tip') ? null : get().openId, peek: null });
+    return get().sync();
   },
 
   openQuiz() { set({ quizOpen: true }); },

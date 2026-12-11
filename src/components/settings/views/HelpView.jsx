@@ -2,7 +2,8 @@
 // action, ruled off from the one before. `rows`: `[{ id, testid, title, subtitle, action }]`, the
 // app's own (both start with Report a Bug and desktop's links; desktop adds the Premium gallery
 // and onboarding reset, the phone its tour, version and source). `OpenLinkButton` is the rows'
-// "Open" button for a page outside the app (`onOpen(url)` opens it the app's way).
+// "Open" button for a page outside the app (`onOpen(url)` opens it the app's way). `children`: cards
+// under it (desktop's Lessons).
 import React from 'react';
 import { Mail, ExternalLink } from 'lucide-react';
 import { Button } from '../../ui/Button';
@@ -22,7 +23,7 @@ export function OpenLinkButton({ url, onOpen, icon: Icon = ExternalLink }) {
   );
 }
 
-export function HelpView({ rows }) {
+export function HelpView({ rows, children = null }) {
   const t = useT();
   return (
     <SettingsPageLayout>
@@ -42,6 +43,7 @@ export function HelpView({ rows }) {
           ))}
         </div>
       </SettingsCard>
+      {children}
     </SettingsPageLayout>
   );
 }

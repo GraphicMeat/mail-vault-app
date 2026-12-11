@@ -12,6 +12,7 @@ import { faqUrl } from '../../services/faqUrl';
 import { appLink } from '../../services/appLink.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { HelpView, OpenLinkButton } from './views/HelpView';
+import { LessonsCard } from './LessonsCard';
 import { DiscordLogo } from '../ui/BrandGlyphs';
 import { DISCORD_INVITE } from '../../utils/communityLinks';
 import { version } from '../../../package.json';
@@ -101,29 +102,36 @@ export function HelpSettings({ onClose, onReportBug }) {
       // The sidebar's bottom bar shows the version too, and can be hidden (Customize Sidebar).
       id: 'version', testid: 'settings-app-version', title: t('sidebar.mailvaultVersion', { version }), subtitle: null, action: null,
     },
-    {
-      id: 'reset', testid: 'settings-reset-onboarding', title: t('settings.help.resetOnboarding'), subtitle: t('settings.help.showWelcomeScreenAgainNext'),
-      action: (
-        <Button variant="subtle"
-          onClick={() => {
-            // No reload: `safeStorage` debounces the disk write 500ms, so a
-            // reload here throws it away and the reset silently does nothing.
-            // App.jsx already re-renders into <Onboarding/> on this flag.
-            setOnboardingComplete(false);
-            onClose();
-          }}
-        >
-          <RotateCcw size={16} />
-          {t('common.reset')}
-        </Button>
-      ),
-    },
   ];
+
+  // Replay the tour sits with the lessons, under their list.
+  const tour = (
+    <div className="flex items-center justify-between py-2" data-testid="settings-reset-onboarding">
+      <div>
+        <div className="font-medium text-mail-text">{t('settings.help.resetOnboarding')}</div>
+        <div className="text-sm text-mail-text-muted">{t('settings.help.showWelcomeScreenAgainNext')}</div>
+      </div>
+      <Button variant="subtle"
+        onClick={() => {
+          // No reload: `safeStorage` debounces the disk write 500ms, so a
+          // reload here throws it away and the reset silently does nothing.
+          // App.jsx already re-renders into <Onboarding/> on this flag.
+          setOnboardingComplete(false);
+          onClose();
+        }}
+      >
+        <RotateCcw size={16} />
+        {t('common.reset')}
+      </Button>
+    </div>
+  );
 
   return (
     <>
     <DesktopViewEnv>
-      <HelpView rows={rows} />
+      <HelpView rows={rows}>
+        <LessonsCard onClose={onClose}>{tour}</LessonsCard>
+      </HelpView>
     </DesktopViewEnv>
 
     <Dialog open={galleryOpen} onClose={() => setGalleryOpen(false)} z={Z.alert} portal size="lg"

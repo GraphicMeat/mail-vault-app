@@ -507,6 +507,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("learning.stats", Domain::Learning, LEGACY),
     row("lifecycle.dismiss", Domain::Lifecycle, LEGACY),
     row("lifecycle.mark_seen", Domain::Lifecycle, LEGACY),
+    row("lifecycle.reset_tips", Domain::Lifecycle, LEGACY),
     row("lifecycle.sync", Domain::Lifecycle, LEGACY),
     row("list_cached_uids", Domain::Cache, ONE_ROW),
     row("list_local_folders", Domain::Mbox, MBOX_OPTIONS),

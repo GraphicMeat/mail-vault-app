@@ -5198,5 +5198,12 @@
   "tips.t12.what": "备份会把服务器上的邮件下载到这台电脑上的保险库中。每次只获取新邮件，所以即使服务器删除了邮件或你失去了账户，你的副本仍然保留。在设置中添加一个位于其他磁盘上的备份文件夹，MailVault 还会在那里保留第二份副本，即使这台电脑丢失也安全。",
   "tips.t12.remind": "提醒我归档和保险库如何运作",
   "tips.t12.premiumNudge": "定时备份是 Premium 功能。归档和你的保险库仍然免费。",
-  "tips.seePremium": "查看 Premium"
+  "tips.seePremium": "查看 Premium",
+  "settings.lessons.title": "课程",
+  "settings.lessons.hint": "所有每日提示。打开任意一条即可再看一遍。",
+  "settings.lessons.restart": "重新开始课程",
+  "settings.lessons.restartHint": "第 1 课明天送达，之后每天一课。你的设置保持不变。",
+  "settings.lessons.restartButton": "重新开始",
+  "settings.lessons.restartConfirm": "明天从第 1 课重新开始吗？你更改过的设置不会被撤销。",
+  "settings.lessons.restarted": "完成。第 1 课明天送达。"
 }

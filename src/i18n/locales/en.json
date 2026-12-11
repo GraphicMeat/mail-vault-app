@@ -5198,5 +5198,12 @@
   "tips.t12.what": "A backup downloads your mail from the server into your vault on this computer. Each run fetches only what is new, so if the server deletes a message or you lose the account, your copy stays. Add a backup folder on another drive in Settings and MailVault keeps a second copy there too, safe if this computer is lost.",
   "tips.t12.remind": "Remind me how Archive and Vault work",
   "tips.t12.premiumNudge": "Backups on a schedule are part of Premium. Archive and your vault stay free.",
-  "tips.seePremium": "See Premium"
+  "tips.seePremium": "See Premium",
+  "settings.lessons.title": "Lessons",
+  "settings.lessons.hint": "Every daily tip. Open one to look at it again.",
+  "settings.lessons.restart": "Start the lessons again",
+  "settings.lessons.restartHint": "Lesson 1 comes tomorrow, then one a day. Your settings stay as they are.",
+  "settings.lessons.restartButton": "Start again",
+  "settings.lessons.restartConfirm": "Start over from lesson 1 tomorrow? Nothing you changed is undone.",
+  "settings.lessons.restarted": "Done. Lesson 1 comes tomorrow."
 }

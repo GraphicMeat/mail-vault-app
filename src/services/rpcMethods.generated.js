@@ -208,6 +208,7 @@ export const RPC_METHODS = Object.freeze([
   "learning.stats",
   "lifecycle.dismiss",
   "lifecycle.mark_seen",
+  "lifecycle.reset_tips",
   "lifecycle.sync",
   "list_cached_uids",
   "list_local_folders",

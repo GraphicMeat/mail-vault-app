@@ -330,6 +330,11 @@ export const settingSearchGroups = [
   { id: 'help', icon: SlidersHorizontal, settings: [
     ['settings.mode.showAdvanced', 'advanced settings show all every more full expert regular simple mode options menu hidden'],
   ] },
+  // Help's Lessons card: every daily tip to open again, and starting them over (desktop only).
+  { id: 'help', settings: [
+    ['settings.lessons.title', 'lessons lesson daily tips tip list open again start over restart replay learn tour'],
+    ['settings.lessons.restart', 'start the lessons again restart daily tips over from lesson one tomorrow'],
+  ] },
   { id: 'templates', settings: [
     ['settings.templates.templateName', 'email template name create new'],
     ['settings.templates.templateBody', 'email template body content text canned response'],
@@ -479,7 +484,7 @@ const NOT_ON_PHONE = {
   'menu bar (Linux desktop window)': ['workspace.menuBar'],
   'setting up the mobile app: the phone is the mobile app, it brings accounts in by QR code': ['settings.phoneSetup.title'],
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
-  'daily tips: the phone has no tips, they teach the desktop app': ['tips.setting.label'],
+  'daily tips: the phone has no tips, they teach the desktop app': ['tips.setting.label', 'settings.lessons.title', 'settings.lessons.restart'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],
   'daemon always on: the phone has no background daemon to keep running': ['settings.daemon.alwaysOn.label'],
   'custom storage folder: the phone keeps mail in its app container': ['settings.storage.advancedCustomStorageFolder'],

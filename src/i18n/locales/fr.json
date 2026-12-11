@@ -5198,5 +5198,12 @@
   "tips.t12.what": "Une sauvegarde télécharge vos e-mails du serveur vers votre coffre sur cet ordinateur. Chaque passage ne récupère que les nouveautés : si le serveur supprime un message ou si vous perdez le compte, votre copie reste. Ajoutez dans les Réglages un dossier de sauvegarde sur un autre disque et MailVault y garde aussi une deuxième copie, à l'abri même si cet ordinateur est perdu.",
   "tips.t12.remind": "Rappelez-moi comment fonctionnent Archiver et le coffre",
   "tips.t12.premiumNudge": "Les sauvegardes planifiées font partie de Premium. Archiver et votre coffre restent gratuits.",
-  "tips.seePremium": "Voir Premium"
+  "tips.seePremium": "Voir Premium",
+  "settings.lessons.title": "Leçons",
+  "settings.lessons.hint": "Tous les conseils du jour. Ouvrez-en un pour le revoir.",
+  "settings.lessons.restart": "Recommencer les leçons",
+  "settings.lessons.restartHint": "La leçon 1 arrive demain, puis une par jour. Vos réglages restent tels quels.",
+  "settings.lessons.restartButton": "Recommencer",
+  "settings.lessons.restartConfirm": "Recommencer demain à la leçon 1 ? Rien de ce que vous avez changé n'est annulé.",
+  "settings.lessons.restarted": "C’est fait. La leçon 1 arrive demain."
 }

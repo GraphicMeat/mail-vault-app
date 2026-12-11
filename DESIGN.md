@@ -496,6 +496,10 @@ Pixel art, 1672 x 941 (16:9), the subject inside the middle 1672 x 730 band; ani
 
 A lesson ships with `ready: false`. The daemon delivers only the leading run of ready lessons (`TIPS_READY`), so an unready lesson holds back every one after it. The owner reviews each lesson on `docs/tips-review.html` (served by the worktree's vite dev server over a sample mailbox, dark and light, privacy on and off; gitignored, never committed) and approves it; only then does `ready` flip to `true`.
 
+### Lessons in Settings
+
+Settings > Help has a **Lessons** card: all 12 lessons as rows (the still art as a small thumbnail, the number, the title). A row opens that lesson's read-only preview in the reader, the same path as the Tomorrow link, delivered or not. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
+
 ### How to add a lesson
 
 1. **Registry.** An entry in `src/data/tips.js`: `n`, `id`, `art`, `still`, `titleKey`, `teaserKey`, `introKey`, `settingsAt`, `groups` (each `{ setting, introKey?, tabKey?, columns?, hint?, options }`, each option `{ value, labelKey, hintKey?, preview }`), `ready: false`. Optional, above the options: `whatKey` (what the lesson is about), `remind: { n, labelKey }` (a link to an earlier lesson's preview), `premiumNudgeKey` (a gentle Premium line for a free user, with See Premium) and `tryKey` (a "try it" card for samples to play with; a group's `hint` points the first sample at where to start).

@@ -18,7 +18,8 @@
 //!   * `tip` (`tip:<n>`, a daily tip): tips are on, the first account was added
 //!     (`tipsStartedAt`), `n` is one more than the tips already delivered, the
 //!     app has `n` tips ready, and `n` days have passed since the start (tip 1
-//!     the day after the first account).
+//!     the day after the first account). `Store::reset_tips` forgets the
+//!     delivered tips, so with a new start they come again from tip 1.
 //!
 //! At most one message is delivered per call, and never within a day of the
 //! last one of any kind, so a user who returns after a month gets one note, not
@@ -195,6 +196,14 @@ impl Store {
             }
             None => false,
         }
+    }
+
+    /// Forgets every delivered tip, read, dismissed or not, so the tips start over from tip 1
+    /// ("Start the lessons again"). The other kinds stay on file. Answers how many went.
+    pub fn reset_tips(&mut self) -> usize {
+        let before = self.rows.len();
+        self.rows.retain(|r| r.kind != TIP);
+        before - self.rows.len()
     }
 
     /// True when `id` named a row that changed.
@@ -542,6 +551,23 @@ mod tests {
         let mut inputs = tipping(NOW, 2);
         inputs.tips_started_ms = None;
         assert!(evaluate(&inputs, &mut Store::default(), NOW + 10 * DAY_MS).is_none());
+    }
+
+    #[test]
+    fn reset_tips_clears_the_delivered_tips_and_starts_again_from_tip_one() {
+        let mut store = Store {
+            free_since_ms: Some(5),
+            rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS), row("tip:2", TIP, NOW - 2 * DAY_MS), row("a", PLAN_ENDED, 10)],
+        };
+        assert!(store.dismiss("tip:2"));
+        assert_eq!(store.reset_tips(), 2, "dismissed tips go too");
+        assert_eq!(ids(&store.rows), ["a"], "billing notes stay on file");
+        assert_eq!(store.free_since_ms, Some(5));
+        assert_eq!(store.reset_tips(), 0, "nothing left to clear");
+        // Restarted now: tip 1 again tomorrow, not today.
+        let inputs = tipping(NOW, 2);
+        assert!(evaluate(&inputs, &mut store, NOW + DAY_MS - 1).is_none());
+        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("tip 1 again").id, "tip:1");
     }
 
     #[test]

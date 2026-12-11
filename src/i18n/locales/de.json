@@ -5198,5 +5198,12 @@
   "tips.t12.what": "Eine Sicherung lädt deine E-Mails vom Server in deinen Tresor auf diesem Computer. Jeder Lauf holt nur Neues. Löscht der Server eine Nachricht oder verlierst du das Konto, bleibt deine Kopie. Lege in den Einstellungen einen Sicherungsordner auf einem anderen Laufwerk fest, dann hält MailVault dort eine zweite Kopie, sicher auch dann, wenn dieser Computer verloren geht.",
   "tips.t12.remind": "Erinnere mich, wie Archiv und Tresor funktionieren",
   "tips.t12.premiumNudge": "Geplante Sicherungen gehören zu Premium. Archiv und Tresor bleiben kostenlos.",
-  "tips.seePremium": "Premium ansehen"
+  "tips.seePremium": "Premium ansehen",
+  "settings.lessons.title": "Lektionen",
+  "settings.lessons.hint": "Alle täglichen Tipps. Öffne einen, um ihn noch einmal anzusehen.",
+  "settings.lessons.restart": "Lektionen neu starten",
+  "settings.lessons.restartHint": "Lektion 1 kommt morgen, dann eine pro Tag. Deine Einstellungen bleiben, wie sie sind.",
+  "settings.lessons.restartButton": "Neu starten",
+  "settings.lessons.restartConfirm": "Morgen wieder mit Lektion 1 beginnen? Nichts, was du geändert hast, wird zurückgesetzt.",
+  "settings.lessons.restarted": "Erledigt. Lektion 1 kommt morgen."
 }

@@ -5198,5 +5198,12 @@
   "tips.t12.what": "バックアップは、サーバーのメールをこのコンピュータの保管庫にダウンロードします。毎回新しいものだけを取得するので、サーバーがメッセージを削除しても、アカウントを失っても、あなたのコピーは残ります。設定で別のドライブにバックアップフォルダを追加すると、MailVault はそこにも 2 つ目のコピーを保ち、このコンピュータを失っても安心です。",
   "tips.t12.remind": "アーカイブと保管庫のしくみを確認する",
   "tips.t12.premiumNudge": "スケジュールによるバックアップは Premium の機能です。アーカイブと保管庫は引き続き無料です。",
-  "tips.seePremium": "Premium を見る"
+  "tips.seePremium": "Premium を見る",
+  "settings.lessons.title": "レッスン",
+  "settings.lessons.hint": "毎日のヒントのすべてです。開くともう一度見られます。",
+  "settings.lessons.restart": "レッスンを最初から",
+  "settings.lessons.restartHint": "明日レッスン 1 が届き、その後は 1 日に 1 つずつ届きます。設定はそのままです。",
+  "settings.lessons.restartButton": "最初から",
+  "settings.lessons.restartConfirm": "明日からレッスン 1 でやり直しますか? 変更した内容は元に戻りません。",
+  "settings.lessons.restarted": "完了しました。明日レッスン 1 が届きます。"
 }

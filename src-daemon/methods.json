@@ -207,6 +207,7 @@
   {"name": "learning.stats", "replySecs": null},
   {"name": "lifecycle.dismiss", "replySecs": null},
   {"name": "lifecycle.mark_seen", "replySecs": null},
+  {"name": "lifecycle.reset_tips", "replySecs": null},
   {"name": "lifecycle.sync", "replySecs": null},
   {"name": "list_cached_uids", "replySecs": 30},
   {"name": "list_local_folders", "replySecs": 30},
