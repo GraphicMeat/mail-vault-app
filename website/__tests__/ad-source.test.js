@@ -4,10 +4,11 @@ import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// Tracing a trial to the ad it came from. A visit from a paid ad leaves its
-// campaign tags in the browser; the pricing form and the page Stripe returns to
-// hand them to the server, which files them once per subscription. A purchase
-// started inside the app comes back through the same page, so it is traced too.
+// Tracing a trial to where its buyer came from. A first visit leaves its source in
+// the browser (the campaign tags of a paid ad, or the site that linked here); the
+// pricing form and the page Stripe returns to hand it to the server, which files it
+// once per subscription. A purchase started inside the app comes back through the
+// same page, so it is traced too.
 const require = createRequire(import.meta.url);
 const web = require('../api/web-billing.js');
 
@@ -19,8 +20,8 @@ const DAY = 864e5;
 const doms = [];
 afterEach(() => { doms.splice(0).forEach((d) => d.window.close()); });
 
-function page(file, search = '', { seed, gpc = false, extra = [], fetch = vi.fn().mockRejectedValue(new Error('offline')) } = {}) {
-  const dom = new JSDOM(read(file), { url: `https://mailvaultapp.com/${file}${search}`, runScripts: 'outside-only' });
+function page(file, search = '', { seed, gpc = false, referrer, extra = [], fetch = vi.fn().mockRejectedValue(new Error('offline')) } = {}) {
+  const dom = new JSDOM(read(file), { url: `https://mailvaultapp.com/${file}${search}`, referrer, runScripts: 'outside-only' });
   doms.push(dom);
   const w = dom.window;
   w.matchMedia = () => ({ matches: false });
@@ -45,10 +46,43 @@ describe('remembering the ad a visit came from', () => {
     expect(typeof stored().at).toBe('number');
   });
 
-  it('stores nothing for a visit that is not from a paid ad', () => {
-    expect(page('index.html').stored()).toBeNull();
-    expect(page('index.html', '?utm_source=newsletter&utm_medium=email').stored()).toBeNull();
-    expect(page('index.html', '?utm_source=app&utm_medium=upgrade_button').stored()).toBeNull();
+  it('keeps the site an unpaid visit came from, and never the page on it', () => {
+    const search = page('guides/mailstore-alternatives-compared.html', '', { referrer: 'https://www.google.com/search?q=private+words' });
+    expect(search.stored()).toMatchObject({
+      utm_source: 'google.com', utm_medium: 'organic', utm_campaign: '', first_landing: '/guides/mailstore-alternatives-compared.html',
+    });
+    expect(search.stored().first_touch).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(search.raw()).not.toMatch(/private/);
+    const post = page('index.html', '', { referrer: 'https://www.reddit.com/r/selfhosted/comments/abc/thread/' });
+    expect(post.stored()).toMatchObject({ utm_source: 'reddit.com', utm_medium: 'referral' });
+    expect(post.raw()).not.toMatch(/selfhosted/);
+    expect(page('index.html', '', { referrer: 'https://search.brave.com/' }).stored()).toMatchObject({ utm_source: 'search.brave.com', utm_medium: 'organic' });
+  });
+
+  it('calls a visit with no outside referrer direct', () => {
+    expect(page('index.html').stored()).toMatchObject({ utm_source: 'direct', utm_medium: 'direct', first_landing: '/index.html' });
+    expect(page('index.html', '', { referrer: 'https://mailvaultapp.com/pricing.html' }).stored()).toMatchObject({ utm_source: 'direct', utm_medium: 'direct' });
+  });
+
+  it('takes the tags of an unpaid link over its referrer', () => {
+    expect(page('index.html', '?utm_source=chatgpt.com', { referrer: 'https://chatgpt.com/' }).stored()).toMatchObject({ utm_source: 'chatgpt.com', utm_medium: 'referral' });
+    expect(page('index.html', '?utm_source=newsletter&utm_medium=email&utm_campaign=dec').stored()).toMatchObject({ utm_source: 'newsletter', utm_medium: 'email', utm_campaign: 'dec' });
+    expect(page('pricing.html', '?utm_source=app&utm_medium=upgrade_button').stored()).toMatchObject({ utm_source: 'app', utm_medium: 'upgrade_button' });
+  });
+
+  it('lets the first unpaid source win, but a paid ad replaces it', () => {
+    const first = remembered({ utm_source: 'google.com', utm_medium: 'organic', utm_campaign: '', first_landing: '/' });
+    expect(page('index.html', '', { seed: first, referrer: 'https://www.reddit.com/' }).stored().utm_source).toBe('google.com');
+    const ad = page('de/index.html', '?utm_source=reddit&utm_medium=paid&utm_campaign=de', { seed: first });
+    expect(ad.stored()).toMatchObject({ utm_source: 'reddit', utm_medium: 'paid', utm_campaign: 'de', first_landing: '/de/index.html' });
+    // And an ad is never replaced by a later unpaid visit.
+    expect(page('index.html', '', { seed: remembered(), referrer: 'https://www.google.com/' }).stored().utm_source).toBe('reddit');
+  });
+
+  it('does not start remembering on the way back from a checkout', () => {
+    expect(page('billing-success.html', `?cs=${SESSION}`).raw()).toBeNull();
+    expect(page('billing-success.html', `?session_id=${SESSION}`).raw()).toBeNull();
+    expect(page('billing-success.html', '', { referrer: 'https://checkout.stripe.com/c/pay/x' }).raw()).toBeNull();
   });
 
   it('counts an ad click id with no utm tags as a paid Reddit visit', () => {
@@ -65,6 +99,7 @@ describe('remembering the ad a visit came from', () => {
   it('never remembers a browser that sends Global Privacy Control, and forgets what it held', () => {
     expect(page('index.html', '?utm_source=reddit&utm_medium=paid', { gpc: true }).raw()).toBeNull();
     expect(page('index.html', '', { gpc: true, seed: remembered() }).raw()).toBeNull();
+    expect(page('index.html', '', { gpc: true, referrer: 'https://www.google.com/' }).raw()).toBeNull();
   });
 
   it('forgets on request from the privacy page, and stays forgetful', () => {
@@ -72,7 +107,8 @@ describe('remembering the ad a visit came from', () => {
     doc.querySelector('[data-ad-source-forget]').click();
     expect(raw()).toBe('off');
     expect(doc.querySelector('[data-ad-source-status]').textContent).toMatch(/no longer remembers/);
-    // A later ad visit in a browser that objected stores nothing, and nothing is reported.
+    // A later visit in a browser that objected stores nothing, and nothing is reported.
+    expect(page('index.html', '', { seed: 'off', referrer: 'https://www.google.com/' }).raw()).toBe('off');
     const later = page('billing-success.html', `?utm_source=reddit&utm_medium=paid&cs=${SESSION}`, { seed: 'off' });
     expect(later.raw()).toBe('off');
     expect(later.fetch.mock.calls.filter(([url]) => url === '/api/billing/attribution')).toHaveLength(0);
@@ -80,8 +116,10 @@ describe('remembering the ad a visit came from', () => {
 
   it('says so in the privacy policy', () => {
     const html = read('privacy.html');
-    expect(html).toMatch(/Which ad a subscription came from/);
+    expect(html).toMatch(/Where a subscription came from/);
     expect(html).toMatch(/local storage for up to 90 days/);
+    expect(html).toMatch(/only its name, never the page you were on/);
+    expect(html).not.toMatch(/did not begin on a paid ad store nothing/);
     expect(html).toMatch(/never sent to Reddit or any other advertiser/);
     expect(html).toContain('data-ad-source-forget');
   });
@@ -115,15 +153,31 @@ describe('pricing form', () => {
     expect(field(doc, 'utm_medium')[0].value).toBe('paid');
   });
 
-  it('uses the tags in the address when no ad is remembered', () => {
+  it('sends a first visit that lands on the form with the tags in its address', () => {
     const { doc } = page('pricing.html', '?utm_source=newsletter', { extra: ['assets/web-checkout.js'] });
+    expect(field(doc, 'utm_source')).toHaveLength(1);
     expect(field(doc, 'utm_source')[0].value).toBe('newsletter');
-    expect(field(doc, 'first_touch')).toHaveLength(0);
+    expect(field(doc, 'first_landing')[0].value).toBe('/pricing.html');
     expect(field(doc, 'landing')[0].value).toBe('pricing');
   });
 
-  it('ignores a remembered ad older than 90 days', () => {
+  it('sends an unpaid source the same way', () => {
+    const seed = remembered({ utm_source: 'google.com', utm_medium: 'organic', utm_campaign: '', first_landing: '/guides/x.html' });
+    const { doc } = page('pricing.html', '?utm_source=app&utm_medium=upgrade_button', { seed, extra: ['assets/web-checkout.js'] });
+    expect(field(doc, 'utm_source')[0].value).toBe('google.com');
+    expect(field(doc, 'utm_medium')[0].value).toBe('organic');
+    expect(field(doc, 'first_landing')[0].value).toBe('/guides/x.html');
+  });
+
+  it('forgets a source older than 90 days and starts again from this visit', () => {
     const { doc } = page('pricing.html', '', { seed: remembered({ at: Date.now() - 91 * DAY }), extra: ['assets/web-checkout.js'] });
+    expect(field(doc, 'utm_source')[0].value).toBe('direct');
+    expect(field(doc, 'utm_campaign')).toHaveLength(0);
+    expect(field(doc, 'landing')[0].value).toBe('pricing');
+  });
+
+  it('adds nothing but the page for a browser that objected', () => {
+    const { doc } = page('pricing.html', '', { seed: 'off', extra: ['assets/web-checkout.js'] });
     expect(field(doc, 'utm_source')).toHaveLength(0);
     expect(field(doc, 'landing')[0].value).toBe('pricing');
   });
@@ -153,7 +207,13 @@ describe('the page Stripe returns to', () => {
     expect(JSON.parse(sent(fetch)[0][1].body).sessionId).toBe(SESSION);
   });
 
-  it('sends nothing when no ad is remembered, or the id is not a checkout session', () => {
+  it('reports an unpaid source for a purchase started in the app', () => {
+    const seed = remembered({ utm_source: 'google.com', utm_medium: 'organic', utm_campaign: '', first_landing: '/guides/x.html' });
+    const { fetch } = welcome(`?cs=${SESSION}`, { seed });
+    expect(JSON.parse(sent(fetch)[0][1].body)).toMatchObject({ sessionId: SESSION, utm_source: 'google.com', utm_medium: 'organic', first_landing: '/guides/x.html' });
+  });
+
+  it('sends nothing when no source is remembered, or the id is not a checkout session', () => {
     expect(sent(welcome(`?cs=${SESSION}`).fetch)).toHaveLength(0);
     expect(sent(welcome('?cs=not-a-session', { seed: remembered() }).fetch)).toHaveLength(0);
     expect(sent(welcome('', { seed: remembered() }).fetch)).toHaveLength(0);
