@@ -3,11 +3,12 @@ import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss } from '../services/
 import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
+import { TIPS_READY } from '../data/tips.js';
 
 /**
- * In-app lifecycle messages: short notes from MailVault about Premium, shown
- * pinned above the inbox and opened in the reader. The daemon decides what is
- * due and keeps what was delivered (`lifecycle.sync`,
+ * In-app lifecycle messages: short notes from MailVault about Premium, and the
+ * daily tips, shown pinned above the inbox and opened in the reader. The daemon
+ * decides what is due and keeps what was delivered (`lifecycle.sync`,
  * src-core/src/lifecycle_mail.rs); this store holds the rows it answers and
  * which one is open. Nothing here is mail: a row is never in a list, so no
  * list action can reach it (see FollowUpPinnedRows for the same reason).
@@ -31,11 +32,18 @@ export function lifecycleKeys(kind) {
   return KEYS[kind] || null;
 }
 
-/** The facts the daemon decides on, and nothing else of the settings. */
+/**
+ * The facts the daemon decides on, and nothing else of the settings. Two
+ * switches: billing notes (never in the App Store build, which sells through
+ * the store) and tips (on until stopped or the quiz is done).
+ */
 export function lifecycleState(settings) {
   const p = settings.billingProfile;
   return {
-    lifecycleMessages: settings.lifecycleMessages !== false,
+    billingNotes: settings.lifecycleMessages !== false && !IS_APPSTORE_BUILD,
+    tips: settings.tipMessages !== false && !settings.tipsDone,
+    tipsStartedAt: settings.tipsStartedAt ?? null,
+    tipsReady: TIPS_READY,
     onboardingComplete: !!settings.onboardingComplete,
     lifecycleCheckoutAt: settings.lifecycleCheckoutAt ?? null,
     // Signed in to billing: a boolean, never the address.
@@ -45,6 +53,9 @@ export function lifecycleState(settings) {
       : null,
   };
 }
+
+/** Whether a row's channel is on in `state` (lifecycleState): tips by the tip switch, the rest by billing notes. */
+const shownBy = (state) => (row) => (row.kind === 'tip' ? state.tips : state.billingNotes);
 
 /** The rows pinned in a view: an account's INBOX or All inboxes, nothing else. */
 export function lifecycleInView(view, rows) {
@@ -66,14 +77,18 @@ export const useLifecycleStore = create((set, get) => ({
    * more after it, so a billing change never goes unasked.
    */
   sync() {
-    if (IS_APPSTORE_BUILD) return Promise.resolve();
-    const settings = useSettingsStore.getState();
-    if (settings.lifecycleMessages === false) {
+    const facts = lifecycleState(useSettingsStore.getState());
+    // A switched-off channel's rows leave at once, before the daemon answers.
+    const kept = get().rows.filter(shownBy(facts));
+    if (kept.length !== get().rows.length) {
+      set({ rows: kept, openId: kept.some((r) => r.id === get().openId) ? get().openId : null });
+    }
+    if (!facts.billingNotes && !facts.tips) {
       set({ rows: [], openId: null });
       return Promise.resolve();
     }
     if (inflight) {
-      if (JSON.stringify(lifecycleState(settings)) !== inflightKey) queued = true;
+      if (JSON.stringify(facts) !== inflightKey) queued = true;
       return inflight;
     }
     const run = async () => {
@@ -104,6 +119,12 @@ export const useLifecycleStore = create((set, get) => ({
 
   close() {
     if (get().openId) set({ openId: null });
+  },
+
+  /** "Stop these tips": the switch goes off and the tip rows leave now. */
+  stopTips() {
+    useSettingsStore.getState().setTipMessages(false);
+    return get().sync();
   },
 
   dismiss(id) {

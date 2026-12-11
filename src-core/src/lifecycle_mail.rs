@@ -15,10 +15,17 @@
 //!   * `free-nudge`: the user finished onboarding, is free, not signed in to
 //!     billing, never opened a checkout, and four days have passed since the daemon first saw that
 //!     (once ever).
+//!   * `tip` (`tip:<n>`, a daily tip): tips are on, the first account was added
+//!     (`tipsStartedAt`), `n` is one more than the tips already delivered, the
+//!     app has `n` tips ready, and `n` days have passed since the start (tip 1
+//!     the day after the first account).
 //!
 //! At most one message is delivered per call, and never within a day of the
-//! last one, so a user who returns after a month gets one note, not four.
-//! `lifecycleMessages: false` in the settings turns every kind off.
+//! last one of any kind, so a user who returns after a month gets one note, not
+//! four. A billing note due the same day as a tip goes first; the tip follows
+//! the next day. Two switches: billing notes (`billingNotes`, else
+//! `lifecycleMessages`) and tips (`tips`); a switched-off kind is neither
+//! delivered nor listed.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,9 +37,10 @@ pub const TRIAL_ENDING: &str = "trial-ending";
 pub const CHECKOUT_LEFT: &str = "checkout-left";
 pub const PLAN_ENDED: &str = "plan-ended";
 pub const FREE_NUDGE: &str = "free-nudge";
+pub const TIP: &str = "tip";
 
 /// Every kind `evaluate` can deliver (the app maps each to catalog keys).
-pub const KINDS: [&str; 4] = [TRIAL_ENDING, CHECKOUT_LEFT, PLAN_ENDED, FREE_NUDGE];
+pub const KINDS: [&str; 5] = [TRIAL_ENDING, CHECKOUT_LEFT, PLAN_ENDED, FREE_NUDGE, TIP];
 
 const TRIAL_WARNING_MS: i64 = 2 * DAY_MS;
 const CHECKOUT_WAIT_MS: i64 = DAY_MS;
@@ -63,7 +71,8 @@ fn parse_time_ms(v: &Value) -> Option<i64> {
 /// What the decision reads, taken from the app's persisted settings state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inputs {
-    pub enabled: bool,
+    /// The notes about Premium (every kind but `tip`) are on.
+    pub billing_notes: bool,
     pub onboarding_complete: bool,
     pub premium_access: bool,
     pub has_subscription: bool,
@@ -72,18 +81,29 @@ pub struct Inputs {
     pub checkout_started_ms: Option<i64>,
     /// The user is signed in to billing (`signedIn`, the app's billing email).
     pub signed_in: bool,
+    /// Daily tips are on: a new install that has not stopped them or done the quiz.
+    pub tips: bool,
+    /// When the first account was added; no tip before it.
+    pub tips_started_ms: Option<i64>,
+    /// How many tips, from tip 1, the app has ready to show.
+    pub tips_ready: u32,
 }
 
 impl Inputs {
-    /// The settings `state` as the app sends it (`lifecycleMessages`,
-    /// `onboardingComplete`, `lifecycleCheckoutAt`, `billingProfile`). A
-    /// missing or mistyped field reads as absent; only an explicit `false`
-    /// turns the messages off.
+    /// The settings `state` as the app sends it (`billingNotes`,
+    /// `lifecycleMessages`, `onboardingComplete`, `lifecycleCheckoutAt`,
+    /// `billingProfile`, `tips`, `tipsStartedAt`, `tipsReady`). A missing or
+    /// mistyped field reads as absent. Billing notes are on unless
+    /// `billingNotes` (or, from an app that does not send it,
+    /// `lifecycleMessages`) is `false`; tips are off unless `tips` is `true`.
     pub fn from_state(state: &Value) -> Inputs {
         let profile = state.get("billingProfile").filter(|p| p.is_object());
         let flag = |v: Option<&Value>| v.and_then(Value::as_bool).unwrap_or(false);
         Inputs {
-            enabled: state.get("lifecycleMessages").and_then(Value::as_bool) != Some(false),
+            billing_notes: state
+                .get("billingNotes")
+                .and_then(Value::as_bool)
+                .unwrap_or(state.get("lifecycleMessages").and_then(Value::as_bool) != Some(false)),
             onboarding_complete: flag(state.get("onboardingComplete")),
             premium_access: flag(profile.and_then(|p| p.get("premiumAccess"))),
             has_subscription: flag(profile.and_then(|p| p.get("hasSubscription"))),
@@ -91,6 +111,9 @@ impl Inputs {
             period_end_ms: profile.and_then(|p| p.get("currentPeriodEnd")).and_then(parse_time_ms),
             checkout_started_ms: state.get("lifecycleCheckoutAt").and_then(parse_time_ms),
             signed_in: flag(state.get("signedIn")),
+            tips: state.get("tips").and_then(Value::as_bool) == Some(true),
+            tips_started_ms: state.get("tipsStartedAt").and_then(parse_time_ms),
+            tips_ready: state.get("tipsReady").and_then(Value::as_u64).map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
         }
     }
 }
@@ -147,12 +170,20 @@ impl Store {
         rows
     }
 
-    /// The rows to list for these facts. The free note pitches Premium, so it
-    /// is withdrawn once Premium is on, a plan is on file or the user has
-    /// signed in to billing; the row stays on file, so it never comes back.
+    /// The rows to list for these facts: tips only while tips are on, the
+    /// other kinds only while billing notes are on. The free note pitches
+    /// Premium, so it is withdrawn once Premium is on, a plan is on file or the
+    /// user has signed in to billing. A withdrawn row stays on file, so it never
+    /// comes back as a new delivery.
     pub fn visible_for(&self, inputs: &Inputs) -> Vec<Row> {
         let pitched = inputs.premium_access || inputs.has_subscription || inputs.signed_in;
-        self.visible().into_iter().filter(|r| !(pitched && r.kind == FREE_NUDGE)).collect()
+        self.visible()
+            .into_iter()
+            .filter(|r| match r.kind.as_str() {
+                TIP => inputs.tips,
+                kind => inputs.billing_notes && !(pitched && kind == FREE_NUDGE),
+            })
+            .collect()
     }
 
     /// True when `id` named a row that changed.
@@ -181,19 +212,22 @@ impl Store {
 
 /// Decide whether a message is due at `now_ms`; deliver at most one by pushing
 /// it onto `store` and returning it. Also stamps `free_since_ms` the first time
-/// a finished onboarding with no subscription is seen.
+/// a finished onboarding with no subscription is seen (billing notes on).
 pub fn evaluate(inputs: &Inputs, store: &mut Store, now_ms: i64) -> Option<Row> {
-    if !inputs.enabled {
+    if !inputs.billing_notes && !inputs.tips {
         return None;
     }
     let free = !inputs.premium_access && !inputs.has_subscription;
-    if inputs.onboarding_complete && free && store.free_since_ms.is_none() {
+    if inputs.billing_notes && inputs.onboarding_complete && free && store.free_since_ms.is_none() {
         store.free_since_ms = Some(now_ms);
     }
+    // One note a day across every kind, tips included.
     if store.rows.iter().any(|r| now_ms - r.at_ms < MIN_GAP_MS) {
         return None;
     }
-    let (kind, id) = due(inputs, store, now_ms, free)?;
+    // A billing note due today goes before a tip; the tip waits a day.
+    let billing = if inputs.billing_notes { due(inputs, store, now_ms, free) } else { None };
+    let (kind, id) = billing.or_else(|| due_tip(inputs, store, now_ms))?;
     let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false };
     store.rows.push(row.clone());
     Some(row)
@@ -235,6 +269,19 @@ fn due(inputs: &Inputs, store: &Store, now_ms: i64, free: bool) -> Option<(&'sta
     candidates.into_iter().find(|(_, id)| !store.rows.iter().any(|r| &r.id == id))
 }
 
+/// The next daily tip, when it is due: tip `n` is one more than the tips
+/// already delivered (dismissed ones count), comes `n` days after the first
+/// account and only when the app has it ready.
+fn due_tip(inputs: &Inputs, store: &Store, now_ms: i64) -> Option<(&'static str, String)> {
+    let started = inputs.tips_started_ms.filter(|_| inputs.tips)?;
+    let n = store.rows.iter().filter(|r| r.kind == TIP).count() as i64 + 1;
+    if n > i64::from(inputs.tips_ready) || now_ms < started + n * DAY_MS {
+        return None;
+    }
+    let id = format!("{TIP}:{n}");
+    (!store.rows.iter().any(|r| r.id == id)).then_some((TIP, id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,12 +291,12 @@ mod tests {
     const NOW: i64 = 1_800_000_000_000;
 
     fn free() -> Inputs {
-        Inputs { enabled: true, onboarding_complete: true, ..Default::default() }
+        Inputs { billing_notes: true, onboarding_complete: true, ..Default::default() }
     }
 
     fn trialing(period_end_ms: i64) -> Inputs {
         Inputs {
-            enabled: true,
+            billing_notes: true,
             onboarding_complete: true,
             premium_access: true,
             has_subscription: true,
@@ -261,7 +308,7 @@ mod tests {
 
     fn ended(period_end_ms: i64) -> Inputs {
         Inputs {
-            enabled: true,
+            billing_notes: true,
             onboarding_complete: true,
             has_subscription: true,
             status: Some("canceled".into()),
@@ -427,10 +474,140 @@ mod tests {
     fn turned_off_means_nothing_is_delivered_and_no_clock_starts() {
         let mut store = Store::default();
         let mut inputs = free();
-        inputs.enabled = false;
+        inputs.billing_notes = false;
         assert!(evaluate(&inputs, &mut store, NOW).is_none());
         assert!(evaluate(&inputs, &mut store, NOW + 30 * DAY_MS).is_none());
         assert_eq!(store, Store::default());
+    }
+
+    // ── tips ──
+
+    /// Tips on, started at `started_ms`, the first `ready` tips approved; billing notes off.
+    fn tipping(started_ms: i64, ready: u32) -> Inputs {
+        Inputs { tips: true, tips_started_ms: Some(started_ms), tips_ready: ready, ..Default::default() }
+    }
+
+    fn ids(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    #[test]
+    fn tip_one_comes_the_day_after_the_first_account() {
+        let mut store = Store::default();
+        let inputs = tipping(NOW, 2);
+        assert!(evaluate(&inputs, &mut store, NOW).is_none(), "not on the day the account was added");
+        assert!(evaluate(&inputs, &mut store, NOW + DAY_MS - 1).is_none());
+        let tip = evaluate(&inputs, &mut store, NOW + DAY_MS).expect("the day after");
+        assert_eq!((tip.kind.as_str(), tip.id.as_str()), (TIP, "tip:1"));
+    }
+
+    #[test]
+    fn tips_come_in_order_one_a_day() {
+        let mut store = Store::default();
+        let inputs = tipping(NOW, 2);
+        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("tip 1").id, "tip:1");
+        assert!(evaluate(&inputs, &mut store, NOW + 2 * DAY_MS - 1).is_none(), "a day apart");
+        assert_eq!(evaluate(&inputs, &mut store, NOW + 2 * DAY_MS).expect("tip 2").id, "tip:2");
+        assert_eq!(ids(&store.visible()), ["tip:2", "tip:1"]);
+    }
+
+    #[test]
+    fn tip_n_is_not_due_before_n_days_from_the_start() {
+        // Tip 1 came a day late; tip 2 still waits for its own day, not just the gap.
+        let started = NOW - DAY_MS - 2 * HOUR_MS;
+        let mut store = Store { free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 25 * HOUR_MS)] };
+        let inputs = tipping(started, 2);
+        assert!(evaluate(&inputs, &mut store, NOW).is_none(), "a day after tip 1, but not two days after the start");
+        assert_eq!(evaluate(&inputs, &mut store, started + 2 * DAY_MS).expect("day two").id, "tip:2");
+    }
+
+    #[test]
+    fn only_ready_tips_are_delivered() {
+        let mut store = Store::default();
+        let inputs = tipping(NOW, 1);
+        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("tip 1").id, "tip:1");
+        assert!(evaluate(&inputs, &mut store, NOW + 30 * DAY_MS).is_none(), "tip 2 is not approved yet");
+        assert!(evaluate(&tipping(NOW, 0), &mut Store::default(), NOW + 5 * DAY_MS).is_none(), "none approved");
+    }
+
+    #[test]
+    fn a_dismissed_tip_still_counts_as_delivered() {
+        let mut store = Store { free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS)] };
+        assert!(store.dismiss("tip:1"));
+        assert_eq!(evaluate(&tipping(NOW - 5 * DAY_MS, 3), &mut store, NOW).expect("next").id, "tip:2");
+    }
+
+    #[test]
+    fn no_tip_before_the_first_account() {
+        let mut inputs = tipping(NOW, 2);
+        inputs.tips_started_ms = None;
+        assert!(evaluate(&inputs, &mut Store::default(), NOW + 10 * DAY_MS).is_none());
+    }
+
+    #[test]
+    fn stopped_tips_deliver_nothing_and_hide_the_delivered_ones() {
+        let mut store = Store { free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS), row("a", PLAN_ENDED, 10)] };
+        let mut inputs = tipping(NOW - 5 * DAY_MS, 2);
+        inputs.billing_notes = true;
+        assert_eq!(ids(&store.visible_for(&inputs)), ["tip:1", "a"]);
+
+        inputs.tips = false;
+        assert!(evaluate(&inputs, &mut store, NOW).is_none(), "no tip 2 once stopped");
+        assert_eq!(ids(&store.visible_for(&inputs)), ["a"], "tip rows disappear, billing notes stay");
+        assert_eq!(store.rows.len(), 2, "kept on file");
+    }
+
+    #[test]
+    fn a_billing_note_and_a_tip_on_the_same_day_send_the_note_first_and_the_tip_the_next_day() {
+        let mut store = Store::default();
+        let mut inputs = trialing(NOW + 36 * HOUR_MS);
+        inputs.tips = true;
+        inputs.tips_started_ms = Some(NOW - 2 * DAY_MS);
+        inputs.tips_ready = 2;
+        assert_eq!(evaluate(&inputs, &mut store, NOW).expect("one note").kind, TRIAL_ENDING);
+        assert!(evaluate(&inputs, &mut store, NOW + HOUR_MS).is_none(), "one note a day across kinds");
+        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("the next day").id, "tip:1");
+    }
+
+    #[test]
+    fn with_billing_notes_off_tips_still_arrive_and_billing_notes_do_not() {
+        // The App Store build: no billing notes, tips on.
+        let mut store = Store::default();
+        let mut inputs = trialing(NOW + 36 * HOUR_MS);
+        inputs.billing_notes = false;
+        inputs.tips = true;
+        inputs.tips_started_ms = Some(NOW - 2 * DAY_MS);
+        inputs.tips_ready = 2;
+        assert_eq!(evaluate(&inputs, &mut store, NOW).expect("a tip").kind, TIP);
+        assert!(evaluate(&inputs, &mut store, NOW + 3 * DAY_MS).is_some_and(|r| r.kind == TIP), "never the trial note");
+        assert_eq!(store.free_since_ms, None, "no free clock without billing notes");
+
+        let listed = Store { free_since_ms: None, rows: vec![row("trial-ending:1", TRIAL_ENDING, 20), row("tip:1", TIP, 10)] };
+        assert_eq!(ids(&listed.visible_for(&inputs)), ["tip:1"]);
+    }
+
+    #[test]
+    fn reads_the_tip_facts_the_app_sends() {
+        let inputs = Inputs::from_state(&json!({
+            "lifecycleMessages": true, "billingNotes": false,
+            "tips": true, "tipsStartedAt": 1_793_000_000_000_i64, "tipsReady": 2,
+        }));
+        assert!(!inputs.billing_notes, "billingNotes decides over lifecycleMessages");
+        assert!(inputs.tips);
+        assert_eq!(inputs.tips_started_ms, Some(1_793_000_000_000));
+        assert_eq!(inputs.tips_ready, 2);
+    }
+
+    #[test]
+    fn tips_are_off_unless_the_app_says_on() {
+        let none = Inputs::from_state(&json!({}));
+        assert!(!none.tips && none.tips_started_ms.is_none() && none.tips_ready == 0);
+        assert!(!Inputs::from_state(&json!({ "tips": "yes", "tipsReady": -3 })).tips);
+        assert_eq!(Inputs::from_state(&json!({ "tipsReady": -3 })).tips_ready, 0);
+        // An older app sends only lifecycleMessages: billing notes follow it.
+        assert!(Inputs::from_state(&json!({ "lifecycleMessages": true })).billing_notes);
+        assert!(!Inputs::from_state(&json!({ "lifecycleMessages": false })).billing_notes);
+        assert!(Inputs::from_state(&json!({ "lifecycleMessages": false, "billingNotes": true })).billing_notes);
     }
 
     // ── reading the settings state ──
@@ -448,7 +625,7 @@ mod tests {
             },
         }));
         assert_eq!(inputs, Inputs {
-            enabled: true,
+            billing_notes: true,
             onboarding_complete: true,
             premium_access: true,
             has_subscription: true,
@@ -456,6 +633,7 @@ mod tests {
             period_end_ms: Some(1_793_872_800_000),
             checkout_started_ms: Some(1_793_000_000_000),
             signed_in: true,
+            ..Default::default()
         });
     }
 
@@ -471,15 +649,15 @@ mod tests {
     #[test]
     fn a_missing_or_mistyped_field_is_absent_and_only_an_explicit_false_turns_it_off() {
         let on = Inputs::from_state(&json!({}));
-        assert!(on.enabled);
+        assert!(on.billing_notes);
         assert!(!on.onboarding_complete && !on.premium_access && !on.has_subscription);
         assert_eq!((on.status, on.period_end_ms, on.checkout_started_ms), (None, None, None));
 
         let odd = Inputs::from_state(&json!({ "lifecycleMessages": "no", "billingProfile": "x", "onboardingComplete": 1 }));
-        assert!(odd.enabled && !odd.onboarding_complete);
+        assert!(odd.billing_notes && !odd.onboarding_complete);
 
-        assert!(!Inputs::from_state(&json!({ "lifecycleMessages": false })).enabled);
-        assert!(Inputs::from_state(&Value::Null).enabled);
+        assert!(!Inputs::from_state(&json!({ "lifecycleMessages": false })).billing_notes);
+        assert!(Inputs::from_state(&Value::Null).billing_notes);
     }
 
     // ── the store ──

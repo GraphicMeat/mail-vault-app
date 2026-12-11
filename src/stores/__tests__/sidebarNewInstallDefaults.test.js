@@ -58,7 +58,7 @@ describe('a new install', () => {
 
 describe('an install from before the new defaults', () => {
   it('is migrated by a new settings version', () => {
-    expect(useSettingsStore.persist.getOptions().version).toBe(20);
+    expect(useSettingsStore.persist.getOptions().version).toBeGreaterThanOrEqual(20);
   });
 
   it('keeps today\'s sidebar when its settings never saved one', async () => {

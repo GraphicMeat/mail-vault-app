@@ -1,13 +1,15 @@
 //! `lifecycle.*`: the in-app lifecycle messages (trial ending, a checkout left,
-//! a plan ended, a nudge for a free user), decided by
+//! a plan ended, a nudge for a free user, and the daily tips), decided by
 //! `mailvault_core::lifecycle_mail` and remembered in `<app_dir>/lifecycle.json`.
 //! The app only renders the rows this answers.
 //!
 //! - `lifecycle.sync {state}` reads the settings facts the app hands over
 //!   (`state`, see `Inputs::from_state`), delivers at most one message that is
 //!   due, and answers `{rows}`: every message not dismissed, newest first (the
-//!   free note left out once Premium is on or the user signed in). With
-//!   `lifecycleMessages: false` it answers no rows and delivers nothing.
+//!   free note left out once Premium is on or the user signed in). Billing
+//!   notes (`billingNotes`, else `lifecycleMessages`) and tips (`tips`) are
+//!   switched apart: a kind switched off is neither delivered nor listed, so
+//!   stopping the tips takes the delivered ones off the list too.
 //! - `lifecycle.mark_seen {id}` and `lifecycle.dismiss {id}` record what the
 //!   user did and answer `{ok}`. A dismissed message stays on file, so the same
 //!   occasion is never delivered again.
@@ -59,7 +61,7 @@ fn run(app_dir: &Path, method: &str, params: &Value, now_ms: i64) -> Value {
         SYNC => {
             let inputs = Inputs::from_state(params.get("state").unwrap_or(&Value::Null));
             lifecycle_mail::evaluate(&inputs, &mut store, now_ms);
-            json!({ "rows": if inputs.enabled { store.visible_for(&inputs) } else { Vec::new() } })
+            json!({ "rows": store.visible_for(&inputs) })
         }
         MARK_SEEN => {
             if let Some(id) = params.get("id").and_then(Value::as_str) {
@@ -168,6 +170,47 @@ mod tests {
         let due = run(dir.path(), SYNC, &free, t0 + 4 * DAY_MS);
         assert_eq!(due["rows"][0]["kind"], "free-nudge");
         assert_eq!(due["rows"][0]["atMs"], t0 + 4 * DAY_MS);
+    }
+
+    fn tips_state(started_ms: i64) -> Value {
+        json!({ "state": { "tips": true, "tipsStartedAt": started_ms, "tipsReady": 2, "billingNotes": false } })
+    }
+
+    #[test]
+    fn a_tip_is_delivered_through_sync_the_day_after_the_first_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = 1_800_000_000_000_i64;
+        assert_eq!(run(dir.path(), SYNC, &tips_state(t0), t0 + DAY_MS - 1)["rows"], json!([]));
+        let due = run(dir.path(), SYNC, &tips_state(t0), t0 + DAY_MS);
+        assert_eq!(due["rows"][0]["kind"], "tip");
+        assert_eq!(due["rows"][0]["id"], "tip:1");
+    }
+
+    #[test]
+    fn stopping_tips_takes_the_delivered_tips_off_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = 1_800_000_000_000_i64;
+        assert_eq!(run(dir.path(), SYNC, &tips_state(t0), t0 + DAY_MS)["rows"].as_array().unwrap().len(), 1);
+        let stopped = json!({ "state": { "tips": false, "tipsStartedAt": t0, "tipsReady": 2, "billingNotes": false } });
+        assert_eq!(run(dir.path(), SYNC, &stopped, t0 + 5 * DAY_MS)["rows"], json!([]));
+        // Still on file: turned back on, tip 1 is listed again and not delivered twice.
+        let again = run(dir.path(), SYNC, &tips_state(t0), t0 + 5 * DAY_MS + 1);
+        assert_eq!(again["rows"][0]["id"], "tip:2");
+        assert_eq!(again["rows"][1]["id"], "tip:1");
+    }
+
+    #[test]
+    fn with_billing_notes_off_the_trial_note_never_comes_and_a_tip_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = mailvault_core::clock::now_ms();
+        let mut state = trialing_in(30);
+        state["billingNotes"] = json!(false);
+        state["tips"] = json!(true);
+        state["tipsStartedAt"] = json!(t0 - 2 * DAY_MS);
+        state["tipsReady"] = json!(2);
+        let rows = run(dir.path(), SYNC, &json!({ "state": state }), t0)["rows"].clone();
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+        assert_eq!(rows[0]["kind"], "tip");
     }
 
     #[test]

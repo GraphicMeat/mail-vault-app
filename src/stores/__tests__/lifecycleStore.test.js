@@ -36,9 +36,9 @@ beforeEach(async () => {
 });
 
 describe('lifecycleState', () => {
-  it('hands the daemon the four facts it decides on and nothing else of the profile', () => {
+  it('hands the daemon the facts it decides on and nothing else of the profile', () => {
     const state = lifecycleState({
-      lifecycleMessages: true, onboardingComplete: true, lifecycleCheckoutAt: 5,
+      lifecycleMessages: true, onboardingComplete: true, lifecycleCheckoutAt: 5, tipMessages: false,
       language: 'de', billingEmail: 'me@example.com',
       billingProfile: {
         premiumAccess: true, hasSubscription: true, status: 'trialing', currentPeriodEnd: '2026-11-05T10:00:00Z',
@@ -46,7 +46,8 @@ describe('lifecycleState', () => {
       },
     });
     expect(state).toEqual({
-      lifecycleMessages: true, onboardingComplete: true, lifecycleCheckoutAt: 5, signedIn: true,
+      billingNotes: true, tips: false, tipsStartedAt: null, tipsReady: 2,
+      onboardingComplete: true, lifecycleCheckoutAt: 5, signedIn: true,
       billingProfile: { premiumAccess: true, hasSubscription: true, status: 'trialing', currentPeriodEnd: '2026-11-05T10:00:00Z' },
     });
   });
@@ -62,22 +63,25 @@ describe('sync', () => {
     useSettingsStore.setState({ onboardingComplete: true, lifecycleCheckoutAt: 7, billingProfile: { premiumAccess: false, hasSubscription: false, status: null } });
     await useLifecycleStore.getState().sync();
     expect(api.lifecycleSync).toHaveBeenCalledWith({
-      lifecycleMessages: true, onboardingComplete: true, lifecycleCheckoutAt: 7, signedIn: false,
+      billingNotes: true, tips: true, tipsStartedAt: null, tipsReady: 2,
+      onboardingComplete: true, lifecycleCheckoutAt: 7, signedIn: false,
       billingProfile: { premiumAccess: false, hasSubscription: false, status: null, currentPeriodEnd: undefined },
     });
     expect(useLifecycleStore.getState().rows).toEqual([ROW]);
   });
 
-  it('switched off: shows nothing and does not ask', async () => {
+  it('switched off, tips too: shows nothing and does not ask', async () => {
     useLifecycleStore.setState({ rows: [ROW], openId: ROW.id });
-    useSettingsStore.setState({ lifecycleMessages: false });
+    useSettingsStore.setState({ lifecycleMessages: false, tipMessages: false });
     await useLifecycleStore.getState().sync();
     expect(api.lifecycleSync).not.toHaveBeenCalled();
     expect(useLifecycleStore.getState()).toMatchObject({ rows: [], openId: null });
   });
 
-  it('never asks in the App Store build', async () => {
+  // The App Store build has no billing notes; it asks only for tips (lifecycleTips.test.jsx).
+  it('never asks in the App Store build once the tips are off', async () => {
     flags.appStore = true;
+    useSettingsStore.setState({ tipMessages: false });
     await useLifecycleStore.getState().sync();
     expect(api.lifecycleSync).not.toHaveBeenCalled();
     expect(useLifecycleStore.getState().rows).toEqual([]);

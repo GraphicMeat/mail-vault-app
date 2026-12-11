@@ -401,6 +401,9 @@ export function migrateSettings(persisted, version) {
     if (next.sidebarHidden === undefined) fill.sidebarHidden = normalizeSidebarHidden(null);
     next = { ...next, ...fill };
   }
+  // v20 -> v21: daily tips are for new installs only. Settings saved before them keep the app as
+  // it was: the tips are off, so adding another account starts none.
+  if (version < 21) next = { ...next, tipMessages: false };
   return next;
 }
 
@@ -772,6 +775,18 @@ export const useSettingsStore = create(
       lifecycleCheckoutAt: null,
       setLifecycleMessages: (on) => set({ lifecycleMessages: !!on }),
       noteCheckoutOpened: (at = Date.now()) => set({ lifecycleCheckoutAt: at }),
+
+      // Daily tips (src/data/tips.js): one in-app tip a day on the lifecycle
+      // channel, from the day after a new install adds its first account
+      // (`tipsStartedAt`, stamped once). Off for installs from before them
+      // (migrateSettings, v21) and kept out of Reset settings, so a reset never
+      // starts them for an existing user. `tipsDone`: the quiz was finished.
+      tipMessages: true,
+      tipsStartedAt: null,
+      tipsDone: false,
+      setTipMessages: (on) => set({ tipMessages: !!on }),
+      setTipsDone: (done) => set({ tipsDone: !!done }),
+      noteAccountAdded: (at = Date.now()) => set(s => (s.tipMessages !== false && s.tipsStartedAt == null ? { tipsStartedAt: at } : {})),
 
       // Server-resolved premium pricing, shared by every paywall so the Billing
       // tab and the feature overlays can never quote different currencies.
@@ -1976,7 +1991,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 20,
+      version: 21,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

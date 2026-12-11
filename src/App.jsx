@@ -214,6 +214,8 @@ function App() {
   const accountAdded = () => {
     setShowAccountModal(false);
     setMailArrivalKind('account');
+    // A new install's daily tips count from its first account.
+    useSettingsStore.getState().noteAccountAdded();
   };
   // Account transfer: main window only, even when asked from the detached Settings window.
   const [showExportModal, setShowExportModal] = useState(false);
@@ -603,7 +605,11 @@ function App() {
           <Onboarding
             // The arrival animation only follows a first account added in the
             // tour; "I'll do this later" and a replay go straight to the app.
-            onComplete={({ arrival = true } = {}) => { if (arrival) setMailArrivalKind('onboarding'); }}
+            onComplete={({ arrival = true } = {}) => {
+              if (!arrival) return;
+              setMailArrivalKind('onboarding');
+              useSettingsStore.getState().noteAccountAdded();
+            }}
           />
         )}
         {settingsLayer}
