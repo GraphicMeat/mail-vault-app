@@ -10,10 +10,11 @@ import { useT } from './i18n.js';
 import { useMobileStore } from './store.js';
 import { formatDateOnly } from './format.js';
 import Sheet from './Sheet.jsx';
+import { useMask } from './privacy.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
-const names = (list) => (Array.isArray(list) ? list : [])
-  .map((a) => displayText(a?.name, '') || displayText(a?.address, ''))
+const names = (list, mask) => (Array.isArray(list) ? list : [])
+  .map((a) => mask(displayText(a?.name, '') || displayText(a?.address, ''), 'name'))
   .filter(Boolean)
   .join(', ');
 
@@ -41,8 +42,10 @@ export default function SenderDetails({ row, body, onClose, onReply }) {
     );
     return () => { live = false; };
   }, [address]);
-  const to = names(row.to);
-  const cc = names(body?.cc);
+  // Privacy mode (privacy.jsx): every party masked whole; the insights' lookup keeps the real address.
+  const mask = useMask();
+  const to = names(row.to, mask);
+  const cc = names(body?.cc, mask);
   const listId = typeof body?.listId === 'string' ? body.listId.replace(/^<|>$/g, '') : '';
   const date = (ms) => (ms ? formatDateOnly(new Date(ms), prefs, { alwaysShowYear: true }) : '');
   const shown = insights && insights.total > 0 ? insights : null;
@@ -54,8 +57,8 @@ export default function SenderDetails({ row, body, onClose, onReply }) {
         <div className="mv-sheet__grip" aria-hidden="true" />
         <h2 className="mv-sheet__title">{t('email.senderPopover.senderDetails')}</h2>
         <p className="mv-sender__who" dir="auto">
-          {name && <strong>{name}</strong>}
-          {address && <span>{address}</span>}
+          {name && <strong>{mask(name, 'name')}</strong>}
+          {address && <span>{mask(address, 'email')}</span>}
         </p>
         <div className="mv-sender__lines">
           {to && <p dir="auto">{t('email.header.to', { to })}</p>}
@@ -70,8 +73,8 @@ export default function SenderDetails({ row, body, onClose, onReply }) {
             <Stat label={t('mobile.sender.frequency')}>
               {shown.perMonth > 0 ? t('mobile.sender.perMonth', { n: shown.perMonth }) : t('mobile.sender.lessThanMonthly')}
             </Stat>
-            {topics.length > 0 && <Stat label={t('viewBuilder.topSubjects')}>{topics.join(', ')}</Stat>}
-            {accounts.length >= 2 && <Stat label={t('mobile.sender.seenIn')}>{accounts.join(', ')}</Stat>}
+            {topics.length > 0 && <Stat label={t('viewBuilder.topSubjects')}>{topics.map((s) => mask(s)).join(', ')}</Stat>}
+            {accounts.length >= 2 && <Stat label={t('mobile.sender.seenIn')}>{accounts.map((a) => mask(a, 'email')).join(', ')}</Stat>}
           </dl>
         )}
         <div className="mv-acct__actions">

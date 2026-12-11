@@ -4756,6 +4756,8 @@
   "mobile.premium.feature.followUp.blurb": "Antwortet niemand, erinnert dich MailVault daran und listet die Nachricht unter Nachfassen.",
   "mobile.premium.feature.trackerBlocking.title": "Tracker-Blockierung",
   "mobile.premium.feature.trackerBlocking.blurb": "Entfernt Tracking-Pixel, sodass Absender nicht erfahren, dass du ihre Mail geöffnet hast.",
+  "mobile.premium.feature.privacyMode.title": "Datenschutzmodus",
+  "mobile.premium.feature.privacyMode.blurb": "Nimm deinen Bildschirm auf oder lies Mails in der Öffentlichkeit, ohne zu zeigen, wem du schreibst.",
   "mobile.premium.free": "Kostenlos",
   "mobile.premium.active": "Premium: aktiv bis {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

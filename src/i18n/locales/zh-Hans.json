@@ -4756,6 +4756,8 @@
   "mobile.premium.feature.followUp.blurb": "如果没人回复，MailVault 会提醒你，并在“跟进”中列出这封邮件。",
   "mobile.premium.feature.trackerBlocking.title": "追踪器拦截",
   "mobile.premium.feature.trackerBlocking.blurb": "移除追踪像素，发件人无法得知你是否打开了邮件。",
+  "mobile.premium.feature.privacyMode.title": "隐私模式",
+  "mobile.premium.feature.privacyMode.blurb": "录制屏幕或在公共场所阅读邮件时，不会暴露你在给谁写信。",
   "mobile.premium.free": "免费",
   "mobile.premium.active": "Premium：有效期至 {{date}}（{{source}}）",
   "mobile.premium.source.apple": "App Store",

@@ -28,6 +28,7 @@
 // > Views, the second on a new view), shown with no view as on desktop.
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
+import { PrivacyToggle } from './privacy.jsx';
 import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
@@ -218,6 +219,8 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               <span className="mv-folder__icon"><Settings size={16} aria-hidden="true" /></span>
               <span className="mv-folder__name">{t('mobile.settings.title')}</span>
             </button>
+            {/* Desktop's sidebar footer privacy switch (privacy.jsx). */}
+            <PrivacyToggle />
           </div>
         )}
       </Sheet>

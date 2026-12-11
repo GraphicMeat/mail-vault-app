@@ -4756,6 +4756,8 @@
   "mobile.premium.feature.followUp.blurb": "If nobody replies, MailVault reminds you and lists the message under Follow up.",
   "mobile.premium.feature.trackerBlocking.title": "Tracker blocking",
   "mobile.premium.feature.trackerBlocking.blurb": "Removes tracking pixels, so senders can't tell you opened their mail.",
+  "mobile.premium.feature.privacyMode.title": "Privacy mode",
+  "mobile.premium.feature.privacyMode.blurb": "Record your screen or read mail in public without showing who you write to.",
   "mobile.premium.free": "Free",
   "mobile.premium.active": "Premium: active until {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

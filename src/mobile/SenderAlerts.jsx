@@ -5,10 +5,12 @@
 import React from 'react';
 import { useT } from './i18n.js';
 import { useMobileStore } from './store.js';
+import { useMask } from './privacy.jsx';
 import { SenderAlertIcon, ReplyIcon } from './icons.jsx';
 
 export default function SenderAlerts({ body, row }) {
   const t = useT();
+  const mask = useMask();
   const on = useMobileStore((s) => s.prefs.linkSafetyEnabled !== false);
   if (!on || !body) return null;
   const level = body.senderAlert === 'red' || body.senderAlert === 'yellow' ? body.senderAlert : null;
@@ -25,9 +27,9 @@ export default function SenderAlerts({ body, row }) {
           <p>{level === 'red' ? t('alert.sender.senderSDisplayNameShows') : t('alert.sender.senderSDisplayNameLooks')}</p>
           <dl>
             <dt>{t('alert.sender.displayNameShows')}</dt>
-            <dd dir="auto">{row?.fromName || ''}</dd>
+            <dd dir="auto">{mask(row?.fromName || '', 'name')}</dd>
             <dt>{t('alert.sender.actualSenderAddress')}</dt>
-            <dd>{row?.fromAddress || ''}</dd>
+            <dd>{mask(row?.fromAddress || '', 'email')}</dd>
           </dl>
         </div>
       )}

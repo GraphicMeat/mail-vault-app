@@ -4756,6 +4756,8 @@
   "mobile.premium.feature.followUp.blurb": "Si nadie responde, MailVault te lo recuerda y muestra el mensaje en Seguimiento.",
   "mobile.premium.feature.trackerBlocking.title": "Bloqueo de rastreadores",
   "mobile.premium.feature.trackerBlocking.blurb": "Elimina los píxeles de seguimiento, para que los remitentes no sepan que abriste su correo.",
+  "mobile.premium.feature.privacyMode.title": "Modo privacidad",
+  "mobile.premium.feature.privacyMode.blurb": "Graba tu pantalla o lee el correo en público sin mostrar a quién escribes.",
   "mobile.premium.free": "Gratis",
   "mobile.premium.active": "Premium: activo hasta el {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

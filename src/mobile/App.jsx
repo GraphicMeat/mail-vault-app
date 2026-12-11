@@ -64,6 +64,7 @@ import AddAccount from './AddAccount.jsx';
 import AccountSwitcher, { Avatar, hasIssue } from './AccountSwitcher.jsx';
 import IssuesHost from './issues/IssuesHost.jsx';
 import GraphImapBanner from './GraphImapBanner.jsx';
+import { usePrivacyOn, loadPrivacyNames } from './privacy.jsx';
 import TourPrompts, { markTourAutoCompleted } from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
 import HideViewMailSheet, { hiddenViewIds } from './HideViewMailSheet.jsx';
@@ -800,6 +801,12 @@ function App() {
     const timer = setTimeout(() => { daemonCall('mobile.views.setHidden', { viewIds }).catch(() => {}); }, viewIds ? 400 : 0);
     return () => clearTimeout(timer);
   }, [hiddenKey, syncedAt]);
+  // Privacy mode (privacy.jsx): the names it masks in free text, read while it is on, again as
+  // accounts change and after each sync (new correspondents).
+  const privacyOn = usePrivacyOn();
+  useEffect(() => {
+    if (privacyOn) loadPrivacyNames();
+  }, [privacyOn, accounts, syncedAt]);
   const onHideViews = useCallback(() => {
     setPanel(null);
     setHideOpen(true);

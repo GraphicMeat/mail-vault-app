@@ -4756,6 +4756,8 @@
   "mobile.premium.feature.followUp.blurb": "誰からも返信がなければ、MailVaultがお知らせし、メッセージを「フォローアップ」に表示します。",
   "mobile.premium.feature.trackerBlocking.title": "トラッカーブロック",
   "mobile.premium.feature.trackerBlocking.blurb": "トラッキングピクセルを取り除くので、メールを開いたことが送信者に伝わりません。",
+  "mobile.premium.feature.privacyMode.title": "プライバシーモード",
+  "mobile.premium.feature.privacyMode.blurb": "画面を録画したり、人前でメールを読んだりしても、誰に宛てて書いているかを見せずに済みます。",
   "mobile.premium.free": "無料",
   "mobile.premium.active": "Premium: {{date}}まで有効（{{source}}）",
   "mobile.premium.source.apple": "App Store",

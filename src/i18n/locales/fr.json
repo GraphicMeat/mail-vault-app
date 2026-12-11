@@ -4756,6 +4756,8 @@
   "mobile.premium.feature.followUp.blurb": "Si personne ne répond, MailVault vous le rappelle et affiche le message dans Relances.",
   "mobile.premium.feature.trackerBlocking.title": "Blocage des traqueurs",
   "mobile.premium.feature.trackerBlocking.blurb": "Supprime les pixels espions, pour que les expéditeurs ne sachent pas que vous avez ouvert leur message.",
+  "mobile.premium.feature.privacyMode.title": "Mode confidentialité",
+  "mobile.premium.feature.privacyMode.blurb": "Enregistrez votre écran ou lisez vos e-mails en public sans montrer à qui vous écrivez.",
   "mobile.premium.free": "Gratuit",
   "mobile.premium.active": "Premium : actif jusqu'au {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

@@ -17,6 +17,7 @@ import { useT } from './i18n.js';
 import { BackButton } from './icons.jsx';
 import { useMobileStore } from './store.js';
 import { useBackLayer } from './backStack.js';
+import { useMask } from './privacy.jsx';
 
 /** The list's `version`, as state: it moves whenever the folder's rows change. */
 function useListVersion(list) {
@@ -32,6 +33,7 @@ function useListVersion(list) {
  */
 function People({ people, onPick, emptyNote }) {
   const t = useT();
+  const mask = useMask();
   const dates = useMobileStore((s) => s.prefs);
   const height = useMobileStore((s) => rowHeight({ ...s.prefs, listPreviewLines: Math.max(1, s.prefs.listPreviewLines ?? 1) }));
   const scrollRef = useRef(null);
@@ -63,7 +65,7 @@ function People({ people, onPick, emptyNote }) {
             >
               <button type="button" className={p.unread > 0 ? 'mv-row mv-row--unread' : 'mv-row'} onClick={() => onPick(p)}>
                 <span className="mv-row__top">
-                  <span className="mv-row__sender" dir="auto">{displayText(p.name, p.email)}</span>
+                  <span className="mv-row__sender" dir="auto">{mask(displayText(p.name, p.email), 'name')}</span>
                   {p.count > 1 && (
                     <span className="mv-row__count" role="img" aria-label={t('email.thread.messagesInThread', { count: p.count })}>
                       {p.count}
@@ -71,8 +73,8 @@ function People({ people, onPick, emptyNote }) {
                   )}
                   <span className="mv-row__date">{formatEmailDate(p.lastDateMs, undefined, dates)}</span>
                 </span>
-                <span className="mv-row__subject" dir="auto">{displayText(p.lastSubject, t('common.noSubject'))}</span>
-                <span className="mv-row__snippet" dir="auto">{p.email}</span>
+                <span className="mv-row__subject" dir="auto">{mask(displayText(p.lastSubject, t('common.noSubject')))}</span>
+                <span className="mv-row__snippet" dir="auto">{mask(p.email, 'email')}</span>
               </button>
             </div>
           );
@@ -84,6 +86,7 @@ function People({ people, onPick, emptyNote }) {
 
 export default function ChatView({ accountId, folder, list, onOpen, onSwipe, emptyNote = true, wheel = null }) {
   const t = useT();
+  const mask = useMask();
   const { hold, wheelNode } = useRowHold(wheel);
   const version = useListVersion(list);
   const [people, setPeople] = useState(null);
@@ -128,7 +131,7 @@ export default function ChatView({ accountId, folder, list, onOpen, onSwipe, emp
       <div className="mv-list-wrap" data-mv-chat="topics">
         <header className="mv-compose__bar">
           <BackButton data-mv-chat-back onClick={back} />
-          <h1 className="mv-compose__title" dir="auto">{displayText(person.name, person.email)}</h1>
+          <h1 className="mv-compose__title" dir="auto">{mask(displayText(person.name, person.email), 'name')}</h1>
         </header>
         <div className="mv-list">
           {shown && (

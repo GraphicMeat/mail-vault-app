@@ -286,9 +286,10 @@ export const FEATURES = Object.freeze({
     why: 'Heavy renderer and folder access. The phone share sheet covers the common case.',
   },
   privacyMode: {
-    status: 'todo', approved: false, label: 'privacy.title', title: 'Privacy mode (mask names for screen sharing)',
+    status: 'on', approved: false, title: 'Privacy mode (mask names for screen sharing)',
     desktop: C('privacy/'),
-    why: 'Built for screen sharing and recording on desktop.',
+    phone: ['src/mobile/privacy.jsx'],
+    why: 'Drawer switch (Premium to turn on); masks rows, reader header, mail body, sender sheets and chat.',
   },
   timeCapsule: {
     status: 'skip', approved: true, title: 'Time capsule',

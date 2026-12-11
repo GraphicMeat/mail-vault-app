@@ -35,6 +35,7 @@ import { accountRowKey } from './messagePages.js';
 import TagChips from './TagChips.jsx';
 import { useLongPress } from './gestures/useLongPress.js';
 import { selectionKey, useSelection } from './selection/selectionStore.js';
+import { useMask } from './privacy.jsx';
 
 /** Row height in px at the default preferences: three lines of text plus padding; well over the
  *  44px tap minimum. The row's own height is `rowHeight(prefs)`. */
@@ -52,13 +53,15 @@ function senderOf(row, t = translate) {
  */
 export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, account = null, tags = null, as: Face = 'button', ...rest }, ref) {
   const t = useT();
+  // Privacy mode (privacy.jsx): the sender masked whole, the subject and preview where they name someone.
+  const mask = useMask();
   // Desktop's one-line message rows (`emailListStyle` `default`): the subject sits beside the
   // sender, and no text of the message follows.
   const single = prefs.emailListStyle === 'default';
   const previewLines = single ? 0 : [0, 1, 2, 3].includes(prefs.listPreviewLines) ? prefs.listPreviewLines : 1;
   const line = (
     <span className="mv-row__line">
-      <span className="mv-row__subject" dir="auto">{displayText(row.subject, t('common.noSubject'))}</span>
+      <span className="mv-row__subject" dir="auto">{mask(displayText(row.subject, t('common.noSubject')))}</span>
       {tags}
     </span>
   );
@@ -71,9 +74,9 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
     >
       <span className="mv-row__top">
         {account && (
-          <span className="mv-row__acct" role="img" aria-label={account.email} style={{ backgroundColor: accountColor(account) }}>{initialOf(account)}</span>
+          <span className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} style={{ backgroundColor: accountColor(account) }}>{initialOf(account)}</span>
         )}
-        <span className="mv-row__sender" dir="auto">{senderOf(row, t)}</span>
+        <span className="mv-row__sender" dir="auto">{row.fromName || row.fromAddress ? mask(senderOf(row, t), 'name') : senderOf(row, t)}</span>
         {/* Desktop's sender alert (the engine's `senderAlert`, alerts.rs), while link safety is on. */}
         {prefs.linkSafetyEnabled !== false && (row.senderAlert === 'red' || row.senderAlert === 'yellow') && (
           <span
@@ -107,7 +110,7 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
           style={previewLines > 1 ? { WebkitLineClamp: previewLines } : undefined}
           dir="auto"
         >
-          {cleanPreviewText(row.snippet)}
+          {mask(cleanPreviewText(row.snippet))}
         </span>
       )}
     </Face>

@@ -62,6 +62,7 @@ import SenderDetails from './SenderDetails.jsx';
 import BimiLogo from './BimiLogo.jsx';
 import SnoozeSheet, { snoozable } from './SnoozeSheet.jsx';
 import CodeChip from './CodeChip.jsx';
+import { useMask, usePrivacy, getPrivacyDict, withParties, redactMail, maskValue } from './privacy.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
@@ -93,21 +94,28 @@ function failureCode(err) {
   return err?.code;
 }
 
-function recipientsOf(row) {
+function recipientsOf(row, mask = (v) => v) {
   const to = Array.isArray(row.to) ? row.to : [];
-  return to.map((a) => displayText(a?.name, '') || displayText(a?.address, '')).filter(Boolean).join(', ');
+  return to.map((a) => mask(displayText(a?.name, '') || displayText(a?.address, ''), 'name')).filter(Boolean).join(', ');
+}
+
+/** The message's own parties: privacy mode masks them in its text before the contacts load. */
+function partiesOf(row) {
+  return [{ name: row.fromName }, ...(Array.isArray(row.to) ? row.to : [])];
 }
 
 function Header({ row, accountId, auth, onSender }) {
   const t = useT();
-  const name = displayText(row.fromName, '');
-  const address = displayText(row.fromAddress, '');
-  const to = recipientsOf(row);
+  // Privacy mode (privacy.jsx): the parties masked whole, the subject where it names someone.
+  const mask = useMask();
+  const name = mask(displayText(row.fromName, ''), 'name');
+  const address = mask(displayText(row.fromAddress, ''), 'email');
+  const to = recipientsOf(row, mask);
   const prefs = useMobileStore((s) => s.prefs);
   const date = formatFullDate(row.dateMs, prefs);
   return (
     <div className="mv-viewer__header">
-      <h1 className="mv-viewer__subject" dir="auto">{displayText(row.subject, t('common.noSubject'))}</h1>
+      <h1 className="mv-viewer__subject" dir="auto">{mask(displayText(row.subject, t('common.noSubject')), 'text', withParties(getPrivacyDict(), partiesOf(row)))}</h1>
       <dl className="mv-viewer__meta">
         <div className="mv-viewer__line">
           <dt>{t('common.from')}</dt>
@@ -498,13 +506,18 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   // `signatureDisplay`: a signature folded under "Show signature", hidden, or shown (mailFrame.js).
   const signatureDisplay = useMobileStore((s) => s.prefs.signatureDisplay);
   const sigShow = t('util.iframeQuoteFolding.showSignature');
+  // Privacy mode masks the mail's people before the frame is built; the frame cleans the result as any mail.
+  const privacyOn = usePrivacy((s) => s.enabled);
+  const privacyVersion = usePrivacy((s) => s.version);
   const prepared = useMemo(() => {
     if (!hasContent) return null;
     const t0 = performance.now();
-    const out = prepareMailBody({ html, text }, undefined, { alerts, confirm: confirmLinks, safety: linkSafety }, { mode: signatureDisplay, label: sigShow });
+    const shown = privacyOn ? redactMail({ html, text }, withParties(getPrivacyDict(), partiesOf(row))) : { html, text };
+    const out = prepareMailBody(shown, undefined, { alerts, confirm: confirmLinks, safety: linkSafety }, { mode: signatureDisplay, label: sigShow });
     notePrepare(performance.now() - t0, (html || text || '').length);
     return out;
-  }, [html, text, hasContent, alerts, confirmLinks, linkSafety, signatureDisplay, sigShow]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `row` counts through its parties only
+  }, [html, text, hasContent, alerts, confirmLinks, linkSafety, signatureDisplay, sigShow, privacyOn, privacyVersion, row.fromName, row.to]);
   const preparedRef = useRef(prepared);
   preparedRef.current = prepared;
   // A guarded link's tap reloads the frame: every load after its first is one. The mail is put
@@ -554,7 +567,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
       data-mv-docked={docked ? '' : undefined}
       aria-modal={docked ? undefined : 'true'}
       role={docked ? 'region' : 'dialog'}
-      aria-label={displayText(row.subject, t('common.noSubject'))}
+      aria-label={privacyOn ? maskValue(displayText(row.subject, t('common.noSubject')), 'text', withParties(getPrivacyDict(), partiesOf(row))) : displayText(row.subject, t('common.noSubject'))}
     >
       <div ref={top} className="mv-viewer__top">
         <header className="mv-viewer__bar">
