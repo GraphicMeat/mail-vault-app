@@ -18,7 +18,7 @@
 // "Changes here" label (FocusRing): the folders, the reader, the
 // conversation's rows, the list or one row. Nothing else is outlined, the open
 // email included, so the eye goes to what the option changes.
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronDown, ChevronRight, ChevronsUpDown, FileText, Folder, Inbox, MoreHorizontal, Send } from 'lucide-react';
 import '../../styles/folder-tabs.css';
 import { useT, t as translate } from '../../i18n/index.js';
@@ -32,17 +32,45 @@ import { listRowGround } from '../../utils/listRowGround';
 import { CompactEmailRow, EmailRow, PartyNames, RowGutter, RowLookContext, listRowHeight } from '../EmailRow';
 import { CompactThreadRow, ThreadRow } from '../ThreadRow';
 import { Private } from '../privacy/Private';
+import { FolderPanelBody } from '../FolderTabs';
+import { withLocalFolders } from '../../services/workflows/mailboxTree';
 import { SAMPLE_FICTION, fold, senderOf, subjectOf } from './ArchiveVaultTip';
 
 const ROWS = 3;
 
 const LABEL_AT = { top: 'top-1', bottom: 'bottom-1', above: 'bottom-full mb-1.5' };
 
-/** A conversation's rows held together, outlined when they are what the option changes (tip 4). */
-function ConversationRows({ focus, children }) {
+/**
+ * A conversation's rows held together, outlined when they are what the option changes (tip 4).
+ * `fold`: `{ open, onToggle }`, the expandable option's chevron folds and unfolds it in the sample.
+ * The rows stay inert (the list's row would reach real mail on a hover or a right click): a button
+ * of the sample's own sits over the row's chevron and does the folding.
+ */
+function ConversationRows({ focus, fold = null, children }) {
+  const t = useT();
+  const box = useRef(null);
+  const [at, setAt] = useState(null);
+  const open = fold?.open;
+  useLayoutEffect(() => {
+    if (!fold) return;
+    const anchor = box.current?.querySelector('[data-fold-anchor], button[aria-expanded]');
+    if (!anchor) { setAt(null); return; }
+    // Offsets, not client rects: the quiz scales its samples, and offsets are unscaled.
+    let left = 0;
+    let top = 0;
+    for (let n = anchor; n && n !== box.current; n = n.offsetParent) { left += n.offsetLeft; top += n.offsetTop; }
+    setAt({ left, top, width: anchor.offsetWidth || 20, height: anchor.offsetHeight || 20 });
+  }, [open, !!fold]);
   return (
-    <div data-testid="mini-conversation" className="relative flex-none flex flex-col">
-      {children}
+    <div ref={box} data-testid="mini-conversation" className="relative flex-none flex flex-col">
+      {fold ? <div inert="" className="flex flex-col">{children}</div> : children}
+      {fold && (
+        <button type="button" data-testid="mini-fold" aria-expanded={!!open} aria-label={t(open ? 'thread.hideReplies' : 'thread.showReplies')}
+          title={t(open ? 'thread.hideReplies' : 'thread.showReplies')}
+          className="absolute z-[4] rounded-md cursor-pointer hover:bg-mail-text/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent"
+          style={at || { left: 16, top: 6, width: 20, height: 20 }}
+          onClick={(event) => { event.stopPropagation(); fold.onToggle(); }} />
+      )}
       {focus && <FocusRing part="rows" at="above" />}
     </div>
   );
@@ -109,16 +137,30 @@ function exampleConversation(shown) {
   };
 }
 
+// The outline sits this far inside its part, rounded on every corner: where it meets one of the
+// window's own corners it takes that corner's curve (the window's 10px less its 1px border and this
+// inset), elsewhere a small one, so it never meets a rounded edge squarely or is cut by it.
+const RING_INSET = 2;
+const RING_WINDOW_CORNER = 7;
+const RING_CORNER = 5;
+const WINDOW_CORNERS = { left: ['tl', 'bl'], right: ['tr', 'br'], top: ['tl', 'tr'], bottom: ['bl', 'br'], all: ['tl', 'tr', 'br', 'bl'] };
+const CORNER_STYLE = { tl: 'borderTopLeftRadius', tr: 'borderTopRightRadius', br: 'borderBottomRightRadius', bl: 'borderBottomLeftRadius' };
+
 /**
  * The outline on the part of a sample the option changes, with its "Changes here" label (`at`:
  * 'top' or 'bottom' right inside it, or 'above' it: in the list's header, for rows at the top of
- * the list). Drawn over its parent, which is `relative`; it takes no room and no clicks.
+ * the list). `corners`: which of the window's rounded corners the part meets ('left', 'right',
+ * 'top', 'bottom', 'all'; none by default). Drawn over its parent, which is `relative`; it takes no
+ * room and no clicks.
  */
-export function FocusRing({ part, at = 'top' }) {
+export function FocusRing({ part, at = 'top', corners = null }) {
   const t = useT();
+  const round = new Set(WINDOW_CORNERS[corners] || []);
+  const style = { top: RING_INSET, right: RING_INSET, bottom: RING_INSET, left: RING_INSET };
+  for (const [corner, prop] of Object.entries(CORNER_STYLE)) style[prop] = round.has(corner) ? RING_WINDOW_CORNER : RING_CORNER;
   return (
-    <span data-testid="mini-focus" data-part={part} aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-[3] rounded-[inherit] ring-2 ring-inset ring-mail-accent">
+    <span data-testid="mini-focus" data-part={part} aria-hidden="true" style={style}
+      className="pointer-events-none absolute z-[3] ring-2 ring-inset ring-mail-accent">
       <span className={`absolute right-1 ${LABEL_AT[at]} px-1.5 rounded-full bg-mail-accent-fill text-white text-[10px] leading-4 font-semibold whitespace-nowrap shadow-sm`}>
         {t('tips.changesHere')}
       </span>
@@ -127,11 +169,11 @@ export function FocusRing({ part, at = 'top' }) {
 }
 
 /** A real message or conversation, drawn by the list's own row in its anchor (the row is a virtual row). */
-export function RealRow({ height, selected, member, children, ...rest }) {
+export function RealRow({ height, selected, member, fresh = false, children, ...rest }) {
   return (
     <div data-testid="mini-row" data-selected={String(selected)} data-example="false" className="bg-mail-surface flex-none"
       style={{ position: 'relative', height }} {...rest}>
-      {member ? <div data-testid="thread-member-row" className="thread-member">{children}</div> : children}
+      {member ? <div data-testid="thread-member-row" className={`thread-member${fresh ? ' row-appear' : ''}`}>{children}</div> : children}
     </div>
   );
 }
@@ -140,7 +182,7 @@ export function RealRow({ height, selected, member, children, ...rest }) {
  * A made-up message or conversation in the list row's own frame (the shape tip 1's Example rows
  * take): no custody chip, no click, read out as an example. `count`: a conversation row's count.
  */
-function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, disclosure, member }) {
+function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, disclosure, member, fresh = false }) {
   const t = useT();
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const { compact, dense, previewLines, height } = look;
@@ -156,8 +198,8 @@ function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, 
     </span>
   ) : null;
   const chevron = disclosure ? (
-    <span className="w-5 h-5 flex items-center justify-center text-mail-text-muted">
-      <ChevronRight size={14} className={disclosure === 'open' ? 'rotate-90' : ''} />
+    <span data-fold-anchor="" className="w-5 h-5 flex items-center justify-center text-mail-text-muted">
+      <ChevronRight size={14} className={`transition-transform ${disclosure === 'open' ? 'rotate-90' : ''}`} />
     </span>
   ) : null;
   const gutter = <RowGutter stacked={compact || previewLines > 0} threadSlot={threadSlot} disclosure={chevron} checked={false} onToggle={noop} state={null} />;
@@ -190,7 +232,7 @@ function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, 
     <div data-testid="mini-row" data-selected={String(selected)} data-example="true" role="img"
       aria-label={t('tips.t1.exampleLabel', { sender, subject })} className="bg-mail-surface flex-none"
       style={{ position: 'relative', height }}>
-      {member ? <div data-testid="thread-member-row" className="thread-member">{row}</div> : row}
+      {member ? <div data-testid="thread-member-row" className={`thread-member${fresh ? ' row-appear' : ''}`}>{row}</div> : row}
     </div>
   );
 }
@@ -359,22 +401,23 @@ function FolderSidebar({ data, mode, switcher, selectedAccount, focus = false })
       // Focused, the "Changes here" label sits in its own room under the folders (the window reserves it).
       style={{ padding: SIDE.pad, paddingBottom: SIDE.pad + (focus ? FOCUS_LABEL_PX : 0), rowGap: SIDE.gap }}>
       {body}
-      {focus && <FocusRing part="sidebar" at="bottom" />}
+      {focus && <FocusRing part="sidebar" at="bottom" corners="left" />}
     </div>
   );
 }
 
 /**
  * The Tabs folder mode's chip row over the list (FolderTabs' look): Inbox on, as many chips as fit,
- * and the button that holds the rest, named "More folders" with how many there are.
+ * and the button that holds the rest, named "More folders" with how many there are. It opens the
+ * folder panel (`panel`: `{ open, toggle, moreRef }`), as the list's own `⋯` does.
  */
-function FolderChips({ folders }) {
+function FolderChips({ folders, panel }) {
   const t = useT();
   const all = folders || [];
   const rest = Math.max(0, all.length - CHIPS);
   return (
     <div data-testid="mini-folder-tabs" className="folder-tabs flex-none overflow-hidden" style={{ height: MINI_TABS_PX }}>
-      <div className="folder-tabs-scroll">
+      <div className="folder-tabs-scroll" inert="">
         {all.slice(0, CHIPS).map((folder) => {
           const Icon = FOLDER_ICONS[folder.id] || Folder;
           return (
@@ -385,11 +428,82 @@ function FolderChips({ folders }) {
         })}
       </div>
       {rest > 0 ? (
-        <span data-testid="mini-folder-more"
-          className="flex-none inline-flex items-center gap-1 min-h-[28px] px-[11px] rounded-full border border-mail-border text-[12px] text-mail-text-muted whitespace-nowrap">
+        <button type="button" ref={panel.moreRef} data-testid="mini-folder-more" aria-haspopup="dialog" aria-expanded={panel.open}
+          onClick={(event) => { event.stopPropagation(); panel.toggle(); }}
+          className="flex-none inline-flex items-center gap-1 min-h-[28px] px-[11px] rounded-full border border-mail-border text-[12px] text-mail-text-muted whitespace-nowrap hover:bg-mail-surface-hover hover:text-mail-text aria-expanded:bg-mail-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">
           <MoreHorizontal size={14} aria-hidden="true" className="flex-none" />{t('sidebar.moreFolders', { count: rest })}
-        </span>
-      ) : <span className="folder-tabs-more" aria-hidden="true"><MoreHorizontal size={16} /></span>}
+        </button>
+      ) : (
+        <button type="button" ref={panel.moreRef} className="folder-tabs-more" aria-label={t('sidebar.allFolders')} title={t('sidebar.allFolders')}
+          aria-haspopup="dialog" aria-expanded={panel.open} onClick={(event) => { event.stopPropagation(); panel.toggle(); }}>
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const PANEL_PX = 300;
+
+/**
+ * The folder panel the Tabs row's `⋯` opens (FolderTabs' FolderPanelBody), in the sample: the
+ * person's whole folder tree, under the "More folders" button. What happens in it stays in it: a
+ * folder closes it and opens nothing, a parent unfolds here only, and there is no New folder. A
+ * click outside it, Escape or its Close closes it.
+ */
+function SampleFolderPanel({ moreRef, onClose }) {
+  const t = useT();
+  const accountId = useMailStore((s) => s.activeAccountId);
+  const server = useMailStore((s) => s.mailboxes);
+  const localFolders = useMailStore((s) => s.localFolders?.[s.activeAccountId]);
+  const counts = useMailStore((s) => s.folderStatus?.[s.activeAccountId]);
+  const pinnedList = useSettingsStore((s) => s.pinnedFolders?.[accountId]);
+  const all = useMemo(() => withLocalFolders(server, localFolders) || [], [server, localFolders]);
+  const pinned = useMemo(() => new Set(pinnedList || []), [pinnedList]);
+  const [expanded, setExpanded] = useState(() => new Set(useSettingsStore.getState().expandedFolders?.[accountId] || []));
+  const [at, setAt] = useState({ top: MINI_HEADER_PX + MINI_TABS_PX, right: 8 });
+  const ref = useRef(null);
+  // Under the button, its right edge with the button's, as the list's popover sits.
+  useLayoutEffect(() => {
+    const more = moreRef.current;
+    const root = ref.current?.offsetParent;
+    if (!more || !root) return;
+    let left = 0;
+    let top = 0;
+    for (let n = more; n && n !== root; n = n.offsetParent) { left += n.offsetLeft; top += n.offsetTop; }
+    setAt({ top: top + more.offsetHeight + 4, right: Math.max(4, root.clientWidth - (left + more.offsetWidth)) });
+  }, [moreRef]);
+  useEffect(() => {
+    const outside = (event) => {
+      if (ref.current?.contains(event.target) || moreRef.current?.contains(event.target)) return;
+      onClose();
+    };
+    // Escape closes the panel only, not the reader the tip is open in.
+    const escape = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onClose();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [onClose, moreRef]);
+  const toggle = (path) => setExpanded((now) => {
+    const next = new Set(now);
+    if (next.has(path)) next.delete(path); else next.add(path);
+    return next;
+  });
+  return (
+    <div ref={ref} data-testid="mini-folder-panel" role="dialog" aria-label={t('sidebar.allFolders')}
+      className="folder-tabs-panel absolute z-[5] bg-mail-surface border border-mail-border rounded-xl shadow-xl text-sm"
+      style={{ top: at.top, right: at.right, width: `min(${PANEL_PX}px, calc(100% - 8px))`, maxHeight: `calc(100% - ${at.top + 6}px)` }}
+      onClick={(event) => event.stopPropagation()}>
+      <FolderPanelBody accountId={accountId} mailboxes={all} activeMailbox="INBOX" expanded={expanded} onToggle={toggle}
+        onSelect={onClose} counts={counts} pinned={pinned} onContextMenu={noop} onClose={onClose} />
     </div>
   );
 }
@@ -405,7 +519,7 @@ function FolderChips({ folders }) {
  * Inbox, Sent and Archive under it), `sidebarAccounts`: 'list' | 'switcher'.
  */
 export function MiniWindow({ data, layout, look, rowsPx, count, children, reader, readerPx, theme, palette, small = false, live = false,
-  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', focus = null, noSidebar = false, ...rest }) {
+  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', focus = null, noSidebar = false, listWidth = null, ...rest }) {
   const t = useT();
   const activeAccountId = useMailStore((s) => s.activeAccountId);
   const chips = sidebarFolders === 'tabs';
@@ -419,7 +533,12 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
   let readerPx2 = alone ? 0 : readerHeight(layout, small, readerPx);
   if (below) readerPx2 = Math.max(readerPx2, sidePx - listPx);
   const inner = below ? listPx + readerPx2 : alone ? listPx : Math.max(listPx, readerPx2, sidePx);
+  const hasSidebar = !alone && (!!sidebarFolders || !noSidebar);
   const selectedAccount = data.accounts.find((account) => account.id === activeAccountId) ? activeAccountId : data.accounts[0]?.id;
+  const [panelOpen, setPanelOpen] = useState(false);
+  const moreRef = useRef(null);
+  const closePanel = useMemo(() => () => setPanelOpen(false), []);
+  const panel = { open: panelOpen, toggle: () => setPanelOpen((open) => !open), moreRef };
   const folders = data.windowFolders?.length ? data.windowFolders : [{ id: 'inbox', key: 'sidebar.inbox' }];
   return (
     <div data-testid="mini-workspace" data-layout={layout} data-theme={theme} data-palette={palette} inert={live ? undefined : ''}
@@ -455,23 +574,24 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
       )}
       <RowLookContext.Provider value={{ previewLines: look.previewLines, density: look.density }}>
         <div className={`flex-1 min-w-0 flex ${below || alone ? 'flex-col' : ''}`}>
-          <div data-testid="mini-list" className={`relative flex flex-col min-w-0 overflow-hidden flex-none ${below ? 'border-b' : alone ? '' : `${chips ? 'w-[62%]' : 'w-[48%]'} border-r`} border-mail-border`}
-            style={{ height: listPx }}>
+          <div data-testid="mini-list" className={`relative flex flex-col min-w-0 overflow-hidden flex-none ${below ? 'border-b' : alone ? '' : `${listWidth ? '' : chips ? 'w-[62%]' : 'w-[48%]'} border-r`} border-mail-border`}
+            style={{ height: listPx, width: !below && !alone && listWidth ? listWidth : undefined }}>
             {/* The chips with the header over them: the folders' outline has its label in the header. */}
             <div className="relative flex-none flex flex-col">
               <div data-testid="mini-list-header" className="flex-none flex items-center gap-1.5 px-2.5 border-b border-mail-border bg-mail-surface font-semibold text-[12.5px]"
                 style={{ height: MINI_HEADER_PX }}>
                 {t('sidebar.inbox')}<small className="font-normal text-mail-text-muted">{count}</small>
               </div>
-              {chips && <FolderChips folders={data.folders} />}
+              {chips && <FolderChips folders={data.folders} panel={panel} />}
               {chips && focus === 'folders' && <FocusRing part="folders" />}
             </div>
             {children}
-            {focus === 'list' && <FocusRing part="list" />}
+            {focus === 'list' && <FocusRing part="list" corners={alone ? 'all' : !hasSidebar ? (below ? 'top' : 'left') : null} />}
           </div>
           {!alone && reader?.(below ? readerPx2 : inner)}
         </div>
       </RowLookContext.Provider>
+      {chips && panelOpen && <SampleFolderPanel moreRef={moreRef} onClose={closePanel} />}
       {overlay}
     </div>
   );
@@ -490,7 +610,7 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
  * disclosure column only beside an expandable conversation.
  */
 export function MiniWorkspace({ data, layout, listStyle, density, previewLines, rows: rowCount, threadMode = null, theme, palette, small = false,
-  sidebarFolders = null, sidebarAccounts = 'list', focus = null, emails: listed = null }) {
+  sidebarFolders = null, sidebarAccounts = 'list', focus = null, emails: listed = null, noSidebar = false, listWidth = null }) {
   const sortedEmails = useMailStore((s) => s.sortedEmails);
   const unifiedInbox = useMailStore((s) => s.unifiedInbox);
   const accountColors = useSettingsStore((s) => s.accountColors);
@@ -500,8 +620,23 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
   const shownRows = rowCount ?? (small ? ROWS - 1 : ROWS);
   const Row = compact ? CompactEmailRow : EmailRow;
   const rowProps = sampleRowProps(height, { unifiedInbox, accountColors });
+  // The expandable option's conversation folds and unfolds in the sample; replies coming back fade in
+  // as the list's do (row-appear).
+  const [folded, setFolded] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!fresh) return undefined;
+    const timer = setTimeout(() => setFresh(false), 300);
+    return () => clearTimeout(timer);
+  }, [fresh]);
+  const fold = threadMode === 'expandable'
+    ? { open: !folded, onToggle: () => { if (folded) setFresh(true); setFolded(!folded); } }
+    : null;
+  // A sample with a control of its own (the folder panel's button, the fold) takes clicks; its rows
+  // and its open email stay inert all the same.
+  const live = sidebarFolders === 'tabs' || !!fold;
   const message = (email, selected, { member = false, slot = false } = {}) => (
-    <RealRow key={`m${email._accountId}|${email._mailbox}|${email.uid}`} height={height} selected={selected} member={member}>
+    <RealRow key={`m${email._accountId}|${email._mailbox}|${email.uid}`} height={height} selected={selected} member={member} fresh={member && fresh}>
       <Row rowId={email.uid} email={email} isSelected={selected} threadSlot={slot} {...rowProps} />
     </RealRow>
   );
@@ -524,11 +659,12 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
           <RealRow key="thread" height={height} selected>
             <ThreadComponent rowId={`thread-${thread.threadId}`} thread={thread} isSelected onSelectThread={noop} onSetSelection={noop}
               anyChecked={false} style={{ height }} actions={NO_ACTIONS} isSaving={false} onStartSaving={noop} onStopSaving={noop}
-              onRequestDelete={noop} onOpenMenu={noop} onCloseMenu={noop} expandable={expandable} expanded={expandable} onToggleExpand={noop} />
+              onRequestDelete={noop} onOpenMenu={noop} onCloseMenu={noop} expandable={expandable} expanded={expandable && !folded}
+              onToggleExpand={fold ? fold.onToggle : noop} />
           </RealRow>,
-          ...(expandable ? members.map((email) => message(email, false, { member: true, slot: true })) : []),
+          ...(expandable && !folded ? members.map((email) => message(email, false, { member: true, slot: true })) : []),
         ];
-      rows = [<ConversationRows key="conversation" focus={focus === 'rows'}>{rows}</ConversationRows>, ...after];
+      rows = [<ConversationRows key="conversation" focus={focus === 'rows'} fold={fold}>{rows}</ConversationRows>, ...after];
       open = openOf(thread.lastEmail);
     } else {
       const { names, messages: made } = exampleConversation(others);
@@ -541,11 +677,11 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
         ? newestFirst.map((m, i) => example(m, i, { selected: i === 0, threadSlot: false }))
         : [
           example({ sender: names, subject: made[0].subject, date: made[2].date }, 't', {
-            selected: true, count: made.length, threadSlot: expandable, disclosure: expandable ? 'open' : null,
+            selected: true, count: made.length, threadSlot: expandable, disclosure: expandable ? (folded ? 'closed' : 'open') : null,
           }),
-          ...(expandable ? members.map((m, i) => example(m, i, { selected: false, threadSlot: true, member: true })) : []),
+          ...(expandable && !folded ? members.map((m, i) => example(m, i, { selected: false, threadSlot: true, member: true, fresh })) : []),
         ];
-      rows = [<ConversationRows key="conversation" focus={focus === 'rows'}>{rows}</ConversationRows>, ...after];
+      rows = [<ConversationRows key="conversation" focus={focus === 'rows'} fold={fold}>{rows}</ConversationRows>, ...after];
       const newest = made[made.length - 1];
       open = { subject: newest.subject, sender: newest.sender, date: formatDateTime(newest.date), snippet: null };
     }
@@ -554,11 +690,19 @@ export function MiniWorkspace({ data, layout, listStyle, density, previewLines, 
     rows = emails.map((email, index) => message(email, index === 0 && layout !== 'list'));
     open = emails[0] ? openOf(emails[0]) : null;
   }
+  const rowsPx = rowCountOf(rows) * height;
+  if (live) {
+    // Only the conversation's fold button is live among the rows.
+    rows = rows.map((row) => (row?.type === ConversationRows ? row : <div key={row.key} inert="" className="flex-none flex flex-col">{row}</div>));
+  }
 
   return (
-    <MiniWindow data={data} layout={layout} look={look} rowsPx={rowCountOf(rows) * height} theme={theme} palette={palette} small={small}
+    <MiniWindow data={data} layout={layout} look={look} rowsPx={rowsPx} theme={theme} palette={palette} small={small} live={live}
       count={sortedEmails?.length || data.emails.length} sidebarFolders={sidebarFolders} sidebarAccounts={sidebarAccounts} focus={focus}
-      reader={open ? (readerPx) => <Reader open={open} height={readerPx} lines={layout === 'below' ? 2 : 4} focus={focus === 'reader'} /> : null}>
+      noSidebar={noSidebar} listWidth={listWidth}
+      reader={open ? (readerPx) => (
+        <Reader open={open} height={readerPx} lines={layout === 'below' ? 2 : 4} focus={focus === 'reader'} inert={live ? '' : undefined} />
+      ) : null}>
       {rows}
     </MiniWindow>
   );

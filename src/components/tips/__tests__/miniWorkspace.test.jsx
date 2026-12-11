@@ -404,13 +404,13 @@ describe('the window as it is drawn', () => {
     }
   });
 
-  it('tip 11 is the list alone, the whole window wide, with the five newest messages', () => {
+  it('tip 11 is the list at its own width beside the open email, no sidebar, with the five newest messages', () => {
     useMailStore.setState({ sortedEmails: MORE });
     openTip(11);
     for (const [setting, value] of [['emailListStyle', 'default'], ['emailListStyle', 'compact'], ['listDensity', 'compact'], ['listPreviewLines', 2]]) {
       const sample = sampleOf(setting, value);
-      expect(sample.dataset.layout, `${setting}=${value}`).toBe('list');
-      expect(sample.querySelector('[data-testid="mini-reader"]'), `${setting}=${value}`).toBeNull();
+      expect(sample.dataset.layout, `${setting}=${value}`).toBe('beside');
+      expect(sample.querySelector('[data-testid="mini-list"]').style.width, `${setting}=${value}`).toBe('62%');
       expect(sample.querySelector('[data-testid="mini-sidebar"]'), `${setting}=${value}`).toBeNull();
       expect(rowsOf(sample).map((r) => r.dataset.uid), `${setting}=${value}`).toEqual(['1', '2', '3', '4', '9']);
     }
@@ -428,7 +428,12 @@ describe('tip 5: the colours, on the sample only', () => {
   it('each theme in the current palette, each palette in the current theme, full width and two to a row', () => {
     useThemeStore.setState({ theme: 'light', palette: 'teal' });
     openTip(5);
+    const toTab = (key) => fireEvent.click(screen.getByRole('tab', { name: t(key) }));
+    // One colour set a row, its swatches beside its window; the app icons three to a row.
+    const grid = (setting) => document.querySelector(`[data-testid="tip-group"][data-setting="${setting}"] [data-testid="tip-cards"]`);
     for (const theme of ['light', 'dark']) expect(sampleOf('theme', theme).dataset).toMatchObject({ theme, palette: 'teal' });
+    expect(present(grid('theme'), 'theme cards').className).not.toMatch(/grid-cols-/);
+    toTab('tips.t5.paletteIntro');
     for (const palette of TIPS[4].groups[1].options.map((o) => o.value)) {
       const root = sampleOf('palette', palette);
       expect(root.dataset).toMatchObject({ theme: 'light', palette });
@@ -438,10 +443,8 @@ describe('tip 5: the colours, on the sample only', () => {
       const sheet = palette === 'indigo' ? tokens : palette === 'custom' ? customPaletteCss(useThemeStore.getState().customPalette) : css;
       expect(sheet.includes(selector), palette).toBe(true);
     }
-    // One colour set a row, its swatches beside its window; the app icons three to a row.
-    const grid = (setting) => document.querySelector(`[data-testid="tip-group"][data-setting="${setting}"] [data-testid="tip-cards"]`);
     expect(present(grid('palette'), 'palette cards').className).not.toMatch(/grid-cols-/);
-    expect(present(grid('theme'), 'theme cards').className).not.toMatch(/grid-cols-/);
+    toTab('settings.icons.title');
     expect(present(grid('appIcon'), 'icon cards').className).toMatch(/grid-cols-3/);
   });
 
@@ -449,6 +452,7 @@ describe('tip 5: the colours, on the sample only', () => {
     useThemeStore.getState().setTheme('dark');
     useThemeStore.getState().setPalette('graphite');
     openTip(5);
+    fireEvent.click(screen.getByRole('tab', { name: t('tips.t5.paletteIntro') }));
     sampleOf('palette', 'sage');
     expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', palette: 'graphite' });
     expect(useThemeStore.getState()).toMatchObject({ theme: 'dark', palette: 'graphite' });

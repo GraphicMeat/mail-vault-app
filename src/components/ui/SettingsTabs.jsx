@@ -12,8 +12,13 @@ function markOverflow(strip) {
   else strip.removeAttribute('data-overflow');
 }
 
-/** The same keyboard navigation and pinned tab row for every settings subpage. */
-export function SettingsTabs({ tabs, value, onChange, label, children }) {
+/**
+ * The same keyboard navigation and pinned tab row for every settings subpage. `variant="capsule"`:
+ * the row as one rounded capsule with the open tab a raised pill (a lesson's tabs, DESIGN.md
+ * "Lessons"); the keys, roles and panel are the same.
+ */
+export function SettingsTabs({ tabs, value, onChange, label, variant = null, children }) {
+  const capsule = variant === 'capsule';
   const id = useId();
   const root = useRef(null);
   const strip = useRef(null);
@@ -54,11 +59,12 @@ export function SettingsTabs({ tabs, value, onChange, label, children }) {
   };
   return (
     <div ref={root} className="settings-tabbed-page">
-      <div ref={strip} role="tablist" aria-label={label} className="settings-tabs">
+      <div ref={strip} role="tablist" aria-label={label} data-variant={capsule ? 'capsule' : undefined}
+        className={capsule ? 'settings-tabs settings-tabs-capsule' : 'settings-tabs'}>
         {tabs.map((tab, index) => (
           <button key={tab.id} type="button" role="tab" id={`${id}-${tab.id}`}
             aria-selected={value === tab.id} aria-controls={`${id}-panel`}
-            tabIndex={value === tab.id ? 0 : -1}
+            tabIndex={value === tab.id ? 0 : -1} className={capsule ? 'settings-tab-pill' : undefined}
             onKeyDown={event => pickWithKey(event, index)} onClick={() => onChange(tab.id)}>
             {tab.label}
           </button>

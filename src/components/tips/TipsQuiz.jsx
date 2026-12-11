@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -157,17 +157,50 @@ function Choice({ option, on, disabled = false, onPick, onFocusAnswer }) {
 
 // Samples a person can play in are not hidden from assistive technology (SettingTip's LIVE).
 const LIVE = new Set(['quickActions']);
+// The sample region's height, the same on every question: a taller sample is scaled down to it.
+export const QUIZ_PREVIEW_PX = 340;
+
+/**
+ * Scales what it holds down to `height` when it is taller (never up), from its top centre. A
+ * transform: the region never reflows, whatever the sample does inside.
+ */
+function FitBox({ height, children }) {
+  const inner = useRef(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return undefined;
+    // Layout sizes are unscaled: offsetHeight is the samples' own height.
+    const measure = () => {
+      const natural = el.offsetHeight;
+      setScale(natural > height ? height / natural : 1);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [height]);
+  return (
+    <div ref={inner} data-testid="quiz-fit" className="grid" style={{ transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: 'top center' }}>
+      {children}
+    </div>
+  );
+}
 
 /**
  * The samples of a question's answers, the tip's own (TipPreview) over the person's own mail, one
  * shown (`value`): an answer the settings cannot take now is drawn as it would look. Every answer's
- * sample is drawn, the others hidden in the same place, so the region is as tall as the tallest and
- * a hover only swaps which shows: the dialog never jumps. What happens in a sample stays in it.
+ * sample is drawn, the others hidden in the same place, so a hover only swaps which shows. The region
+ * is one height for the whole quiz (QUIZ_PREVIEW_PX), each question's samples scaled together to fit
+ * it: neither a hover nor Next moves anything around it. What happens in a sample stays in it.
  */
 function QuizPreview({ question, value, ctx, data }) {
   const { kind, setting, value: sampleOf } = question.preview;
   return (
-    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)} className="mt-1 grid">
+    <div data-testid="quiz-preview" data-question={question.id} data-value={String(value)} className="mt-1"
+      style={{ height: `${QUIZ_PREVIEW_PX}px`, overflow: 'hidden' }}>
+      <FitBox key={question.id} height={QUIZ_PREVIEW_PX}>
       <DesktopViewEnv>
         {question.options.map((option) => {
           const shown = option.value === value;
@@ -181,6 +214,7 @@ function QuizPreview({ question, value, ctx, data }) {
           );
         })}
       </DesktopViewEnv>
+      </FitBox>
     </div>
   );
 }
@@ -261,8 +295,9 @@ export function TipsQuiz({ onClose }) {
       ) : (
         <div>
           {/* The answers and the sample scroll; Back and Next stay in sight. One height on every
-              question, so Next never resizes the dialog. */}
-          <div data-testid="quiz-body" className="overflow-y-auto h-[min(760px,calc(100vh-15rem))] -mx-1 px-1">
+              question, so Next never resizes the dialog, and the scrollbar's room is kept whether it
+              shows or not, so nothing narrows when it comes. */}
+          <div data-testid="quiz-body" className="overflow-y-auto [scrollbar-gutter:stable] h-[min(760px,calc(100vh-15rem))] -mx-1 px-1">
             {step === 0 && <TipArt art={QUIZ_ART.intro.art} still={QUIZ_ART.intro.still} testId="quiz-art" />}
             <div data-testid="quiz-progress" className="flex gap-1 mb-4" aria-hidden="true">
               {QUESTIONS.map((q, i) => (

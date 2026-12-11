@@ -798,6 +798,10 @@ export const useSettingsStore = create(
       // the Billing tab's picker, which preselects it and clears it.
       billingPlanChoice: null,
       chooseBillingPlan: (planId) => set({ billingPlanChoice: planId || null }),
+      // A backup schedule a free user picked in tip 12 ('hourly' | 'daily' | 'weekly'), kept until
+      // billing reports Premium; then it is switched on once and cleared (the subscriber below).
+      pendingBackupSchedule: null,
+      setPendingBackupSchedule: (value) => set({ pendingBackupSchedule: value || null }),
 
       // Share-to-unlock reward (non-MAS): premium granted for starring/sharing.
       // expiresAt is the running unlock deadline; each action grants days once.
@@ -2052,6 +2056,25 @@ useSettingsStore.subscribe((state, previous) => {
   if (!useSettingsStore.persist?.hasHydrated?.()) return;
   if (FETCH_MODE_KEYS.some(key => state[key] !== previous[key])) void notifyFetchModeChanged();
 });
+// A schedule picked in tip 12 before Premium (`pendingBackupSchedule`) turns backups on by itself
+// once billing reports Premium, whichever path brings the profile (Billing's refresh, a detached
+// window's relay, the address sign-in's plain setState), and only once: it is cleared as it applies.
+export function applyPendingBackupSchedule(state = useSettingsStore.getState()) {
+  const interval = state.pendingBackupSchedule;
+  if (!interval || !hasPremiumAccess(state.billingProfile)) return false;
+  useSettingsStore.setState({
+    pendingBackupSchedule: null,
+    backupGlobalConfig: { ...state.backupGlobalConfig, interval },
+    backupGlobalEnabled: true,
+  });
+  return true;
+}
+useSettingsStore.subscribe((state, previous) => {
+  if (state.pendingBackupSchedule && (state.billingProfile !== previous.billingProfile || state.pendingBackupSchedule !== previous.pendingBackupSchedule)) {
+    applyPendingBackupSchedule(state);
+  }
+});
+useSettingsStore.persist?.onFinishHydration?.(() => { applyPendingBackupSchedule(); });
 useSettingsStore.persist?.onFinishHydration?.(() => {
   if (!premiumFlippedWhileHydrating) return;
   premiumFlippedWhileHydrating = false;

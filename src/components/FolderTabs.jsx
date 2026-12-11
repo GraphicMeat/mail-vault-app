@@ -48,6 +48,29 @@ function Chip({ icon, label, active, count, pinned, onClick, onContextMenu }) {
   );
 }
 
+/**
+ * What the `⋯` panel holds: New folder and Close over the account's whole folder tree. The Tabs row
+ * draws it in its popover; tip 2's sample draws the same body over the person's own folders, its
+ * clicks kept in the sample (no `onNewFolder` there).
+ */
+export function FolderPanelBody({ accountId, mailboxes, activeMailbox, expanded, onToggle, onSelect, counts, pinned, onContextMenu, onNewFolder, onClose }) {
+  const t = useT();
+  return (
+    <>
+      <div className="folder-tabs-panel-head">
+        {onNewFolder && <NewFolderButton onClick={onNewFolder} />}
+        <button type="button" className="folder-tabs-close" aria-label={t('sidebar.closeFolderList')} title={t('sidebar.closeFolderList')} onClick={onClose}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="folder-tabs-tree">
+        <FolderTree accountId={accountId} mailboxes={mailboxes} activeMailbox={activeMailbox} expanded={expanded} onToggle={onToggle}
+          onSelect={onSelect} counts={counts} pinned={pinned?.size ? pinned : null} onContextMenu={onContextMenu} />
+      </div>
+    </>
+  );
+}
+
 /** A chip's name: Inbox in the reader's language, as the list header names it; any other folder as its tree row does. */
 const chipLabel = (box, inboxName) => (String(box.path).toUpperCase() === 'INBOX' ? inboxName : mailboxLabel(box.name));
 
@@ -121,17 +144,9 @@ function FolderTabsRow({ onOpenMail }) {
       )}
       <Popover open={!!panel} onClose={closePanel} variant="panel" role="dialog" aria-label={t('sidebar.allFolders')}
         className="folder-tabs-panel" style={panel ? { top: panel.top, left: panel.left, width: PANEL_WIDTH } : undefined}>
-        <div className="folder-tabs-panel-head">
-          <NewFolderButton onClick={newFolder} />
-          <button type="button" className="folder-tabs-close" aria-label={t('sidebar.closeFolderList')} title={t('sidebar.closeFolderList')} onClick={closePanel}>
-            <X size={15} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="folder-tabs-tree">
-          <FolderTree accountId={accountId} mailboxes={all} activeMailbox={activeMailbox} expanded={expanded} onToggle={toggle}
-            onSelect={path => { closePanel(); select(path); }} counts={counts} pinned={pinnedSet.size ? pinnedSet : null}
-            onContextMenu={openMenu} />
-        </div>
+        <FolderPanelBody accountId={accountId} mailboxes={all} activeMailbox={activeMailbox} expanded={expanded} onToggle={toggle}
+          onSelect={path => { closePanel(); select(path); }} counts={counts} pinned={pinnedSet} onContextMenu={openMenu}
+          onNewFolder={newFolder} onClose={closePanel} />
       </Popover>
     </nav>
   );

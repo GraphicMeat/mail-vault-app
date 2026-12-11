@@ -18,6 +18,10 @@
 // (a group's `hint`: its first sample points at where to start). `whatKey`,
 // `remind: { n, labelKey }`, `premiumNudgeKey`: what the tip is about, a link to
 // tip n's preview, and a gentle Premium line for a free user (SettingTip).
+// `premium`: the tip's setting is a Premium feature. It says so at the top, and a
+// free user gets the plans in the tip (`plansKey` above them); a choice made
+// before buying is kept in `pendingSetting` (its line: `pendingKey`) and the
+// settings store switches it on once billing reports Premium.
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
 import tip02 from '../assets/tips/tip-02-folders.webp';
@@ -89,18 +93,19 @@ export const TIPS = Object.freeze([
   {
     // Light and dark only: the desktop theme has no "follow the system". "Your own" is the Custom
     // palette, its card holding Settings' own colour editor. The app icons are the ones Settings offers.
+    // One tab each: the three one under another were a long scroll.
     n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', teaserKey: 'tips.t5.teaser', ready: false,
-    introKey: 'tips.t5.intro', settingsAt: { tab: 'appearance', section: 'colors' },
+    introKey: 'tips.t5.intro', settingsAt: { tab: 'appearance', section: 'colors' }, tabs: true,
     groups: [
       {
-        setting: 'theme', introKey: 'tips.t5.themeIntro',
+        setting: 'theme', tabKey: 'tips.t5.themeIntro',
         options: [
           { value: 'light', labelKey: 'settings.colors.light', preview: 'theme' },
           { value: 'dark', labelKey: 'settings.colors.dark', preview: 'theme' },
         ],
       },
       {
-        setting: 'palette', introKey: 'tips.t5.paletteIntro',
+        setting: 'palette', tabKey: 'tips.t5.paletteIntro',
         options: [
           { value: 'indigo', labelKey: 'settings.colors.indigo', hintKey: 'settings.colors.indigoDescription', preview: 'palette' },
           { value: 'graphite', labelKey: 'settings.colors.graphite', hintKey: 'settings.colors.graphiteDescription', preview: 'palette' },
@@ -114,18 +119,18 @@ export const TIPS = Object.freeze([
         ],
       },
       {
-        setting: 'appIcon', introKey: 'settings.icons.title', columns: 3,
+        setting: 'appIcon', tabKey: 'settings.icons.title', columns: 3,
         options: APP_ICON_NAMES.map((name) => ({ value: name, labelKey: `settings.icons.${name}`, preview: 'appIcon' })),
       },
     ],
   },
   {
     // The quick action presets that exist (utils/quickActionPresets.js): there is no Apple Mail one.
-    // Then the buttons' colours, the three colour styles Settings offers.
+    // Then the buttons' colours, the three colour styles Settings offers, in a tab of their own.
     n: 6, id: 'buttons', art: tip06, still: tip06Still, titleKey: 'tips.t6.title', teaserKey: 'tips.t6.teaser', ready: false,
-    introKey: 'tips.t6.intro', tryKey: 'tips.t6.try', settingsAt: { tab: 'appearance', section: 'quick-actions' },
+    introKey: 'tips.t6.intro', tryKey: 'tips.t6.try', settingsAt: { tab: 'appearance', section: 'quick-actions' }, tabs: true,
     groups: [{
-      setting: 'quickActionPreset', introKey: 'tips.t6.presetIntro', hint: true,
+      setting: 'quickActionPreset', tabKey: 'tips.t6.buttonsTab', introKey: 'tips.t6.presetIntro', hint: true,
       options: [
         { value: 'mailvault', labelKey: 'quickActions.preset.mailvault', hintKey: 'tips.t6.mailvaultHint', preview: 'quickActions' },
         { value: 'gmail', labelKey: 'quickActions.preset.gmail', hintKey: 'tips.t6.gmailHint', preview: 'quickActions' },
@@ -133,7 +138,7 @@ export const TIPS = Object.freeze([
         { value: 'thunderbird', labelKey: 'quickActions.preset.thunderbird', hintKey: 'tips.t6.thunderbirdHint', preview: 'quickActions' },
       ],
     }, {
-      setting: 'quickActionPalette', introKey: 'tips.t6.coloursIntro',
+      setting: 'quickActionPalette', tabKey: 'tips.t6.coloursIntro',
       options: [
         { value: 'neutral', labelKey: 'quickActions.palette.neutral', hintKey: 'tips.t6.neutralHint', preview: 'buttonColours' },
         { value: 'semantic', labelKey: 'quickActions.palette.semantic', hintKey: 'tips.t6.semanticHint', preview: 'buttonColours' },
@@ -253,6 +258,7 @@ export const TIPS = Object.freeze([
     n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: false,
     whatKey: 'tips.t12.what', introKey: 'tips.t12.intro', remind: { n: 1, labelKey: 'tips.t12.remind' },
     premiumNudgeKey: 'tips.t12.premiumNudge', settingsAt: { tab: 'backup', section: 'schedule' },
+    premium: { plansKey: 'tips.t12.plansIntro', pendingKey: 'tips.t12.pending', pendingSetting: 'pendingBackupSchedule' },
     groups: [{
       setting: 'backupSchedule',
       options: [

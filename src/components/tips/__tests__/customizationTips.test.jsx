@@ -188,8 +188,8 @@ describe('the registry', () => {
     }
   });
 
-  it('shows tip 11\'s three groups as tabs, Rows, Spacing and Preview, and no other tip\'s', () => {
-    for (let n = 2; n <= 12; n++) expect(!!TIPS[n - 1].tabs, `tip ${n}`).toBe(n === 11);
+  it('shows tips 5, 6 and 11 as tabs (tip 11: Rows, Spacing and Preview), and no other tip', () => {
+    for (let n = 2; n <= 12; n++) expect(!!TIPS[n - 1].tabs, `tip ${n}`).toBe([5, 6, 11].includes(n));
     expect(TIPS[10].groups.map((g) => en[g.tabKey])).toEqual(['Rows', 'Spacing', 'Message preview']);
   });
 
@@ -616,7 +616,9 @@ describe('each sample shows its option', () => {
 
   it('tip 5: the app icons Settings offers, each a card with its picture and name', () => {
     openTip(5);
-    expect(groupSettings()).toEqual(['theme', 'palette', 'appIcon']);
+    expect(groupSettings()).toEqual(['theme']);
+    fireEvent.click(screen.getByRole('tab', { name: t('settings.icons.title') }));
+    expect(groupSettings()).toEqual(['appIcon']);
     expect(optionsOf('appIcon').map((o) => o.dataset.value)).toEqual([...APP_ICON_NAMES]);
     for (const name of APP_ICON_NAMES) {
       const card = option('appIcon', name).closest('[data-testid="tip-card"]');
@@ -624,7 +626,7 @@ describe('each sample shows its option', () => {
       const img = present(card.querySelector('[data-testid="tip-preview"] img'), `${name} picture`);
       expect(img.getAttribute('src'), name).toBe(APP_ICONS[name]);
     }
-    expect(document.querySelector('[data-testid="tip-group"][data-setting="appIcon"]').textContent).toContain(t('settings.icons.title'));
+    expect(screen.getByRole('tab', { name: t('settings.icons.title') }).getAttribute('aria-selected')).toBe('true');
     expect(option('appIcon', 'purple').getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -694,11 +696,14 @@ describe('options the app would refuse now are off, and say why', () => {
     expect(groupSettings()).toEqual(['notifications']);
   });
 
-  it('tip 12: automatic backup is Premium, as on the Schedule page', () => {
+  it('tip 12: automatic backup is Premium, as on the Schedule page: a free user\'s pick waits for it', () => {
     useSettingsStore.setState({ billingProfile: null, backupGlobalEnabled: true });
     openTip(12);
     expect(present(option('backupSchedule', 'off')).getAttribute('aria-pressed')).toBe('true');
-    offWith('backupSchedule', 'daily', 'tips.t12.premium');
+    // Not refused (round 3): remembered, and switched on only once billing reports Premium.
+    fireEvent.click(option('backupSchedule', 'daily'));
+    expect(useSettingsStore.getState().pendingBackupSchedule).toBe('daily');
+    expect(useSettingsStore.getState().backupGlobalConfig.interval).not.toBe(undefined);
     expect(option('backupSchedule', 'off').disabled).toBe(false);
   });
 });
@@ -775,7 +780,8 @@ describe('tip 11: three tabs, one section at a time', () => {
     const values = [...document.querySelectorAll('[data-testid="tip-option"]')].map((o) => o.dataset.value);
     expect(values).toEqual(['0', '1', '2', '3']);
     for (const preview of previews()) {
-      expect(preview.querySelector('[data-testid="mini-workspace"]').dataset.layout).toBe('list');
+      // The list at its own width beside the open email (round 3), so three lines of text fit.
+      expect(preview.querySelector('[data-testid="mini-workspace"]').dataset.layout).toBe('beside');
     }
   });
 

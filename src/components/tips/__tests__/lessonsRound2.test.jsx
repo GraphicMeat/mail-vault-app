@@ -58,6 +58,10 @@ const previewOf = (setting, value) => present(cardOf(setting, value).querySelect
 const mini = (setting, value) => present(previewOf(setting, value).querySelector('[data-testid="mini-workspace"]'), `${setting}=${value} window`);
 const focusOf = (win) => [...win.querySelectorAll('[data-testid="mini-focus"]')];
 const tab = (name) => present(screen.queryByRole('tab', { name }), name);
+// Tips 5 and 6 show one group a tab (round 3): open the tab that holds a setting.
+const TAB_OF = { theme: 'tips.t5.themeIntro', palette: 'tips.t5.paletteIntro', appIcon: 'settings.icons.title',
+  quickActionPreset: 'tips.t6.buttonsTab', quickActionPalette: 'tips.t6.coloursIntro' };
+const toTab = (setting) => fireEvent.click(tab(t(TAB_OF[setting])));
 
 function openTip(n, props = {}) {
   return render(<TipMessageView row={tipRow(n)} tip={TIPS[n - 1]} onOpenSettings={props.onOpenSettings || vi.fn()} />);
@@ -212,6 +216,7 @@ describe('C: tip 5 offers your own colours', () => {
   it('a "Your own" colour set whose card holds the app\'s custom colour editor, its window in those colours', () => {
     useThemeStore.setState({ theme: 'dark', palette: 'indigo' });
     openTip(5);
+    toTab('palette');
     const card = cardOf('palette', 'custom');
     expect(option('palette', 'custom').textContent).toContain(t('tips.t5.yourOwn'));
     const editor = present(card.querySelector('[data-testid="custom-palette-editor"]'), 'editor');
@@ -228,6 +233,7 @@ describe('C: tip 5 offers your own colours', () => {
 
   it('choosing it sets the custom palette; Reset puts the palette back and keeps the colours', () => {
     openTip(5);
+    toTab('palette');
     fireEvent.click(option('palette', 'custom'));
     expect(useThemeStore.getState().palette).toBe('custom');
     const editor = cardOf('palette', 'custom').querySelector('[data-testid="custom-palette-editor"]');
@@ -263,15 +269,19 @@ describe('D: tip 6 is a big playground with a "try it" card and the button colou
 
   it('offers the button colours Settings has, and the playground buttons follow the choice', () => {
     openTip(6);
+    toTab('quickActionPalette');
     const group = present(document.querySelector('[data-testid="tip-group"][data-setting="quickActionPalette"]'), 'colours group');
-    expect(group.textContent).toContain(t('tips.t6.coloursIntro'));
+    expect(tab(t('tips.t6.coloursIntro')).getAttribute('aria-selected')).toBe('true');
     expect([...group.querySelectorAll('[data-testid="tip-option"]')].map((o) => o.dataset.value)).toEqual(['neutral', 'semantic', 'custom']);
     fireEvent.click(option('quickActionPalette', 'semantic'));
     expect(normalizeQuickActions(S().quickActions).defaults.row.palette).toBe('semantic');
+    toTab('quickActionPreset');
     expect(colourOf(readerButton('gmail', 'archive'))).not.toBe('');
+    toTab('quickActionPalette');
     fireEvent.click(option('quickActionPalette', 'neutral'));
     const { defaults } = normalizeQuickActions(S().quickActions);
     expect([defaults.row.palette, defaults.reader.palette, defaults.selection.palette]).toEqual(['neutral', 'neutral', 'neutral']);
+    toTab('quickActionPreset');
     expect(colourOf(readerButton('gmail', 'archive'))).toBe('');
     // The preset stays picked whatever the colours.
     expect(option('quickActionPreset', 'mailvault').getAttribute('aria-pressed')).toBe('true');
@@ -279,21 +289,26 @@ describe('D: tip 6 is a big playground with a "try it" card and the button colou
 
   it('custom colours: a colour per button, and the playground draws it', () => {
     openTip(6);
+    toTab('quickActionPalette');
     const card = cardOf('quickActionPalette', 'custom');
     const archive = present(card.querySelector('[data-testid="button-colour"][data-action="archive"]'), 'archive colour');
     fireEvent.change(archive, { target: { value: '#ff0000' } });
     const { defaults } = normalizeQuickActions(S().quickActions);
     expect(defaults.row.palette).toBe('custom');
     expect(defaults.row.entries.find((e) => e.action === 'archive').color).toBe('#ff0000');
+    toTab('quickActionPreset');
     expect(colourOf(readerButton('thunderbird', 'archive'))).toBe('#ff0000');
   });
 
   it('a preset picked here keeps the colours picked here', () => {
     openTip(6);
+    toTab('quickActionPalette');
     fireEvent.click(option('quickActionPalette', 'semantic'));
+    toTab('quickActionPreset');
     fireEvent.click(option('quickActionPreset', 'gmail'));
     expect(normalizeQuickActions(S().quickActions).defaults.row.palette).toBe('semantic');
     expect(option('quickActionPreset', 'gmail').getAttribute('aria-pressed')).toBe('true');
+    toTab('quickActionPalette');
     expect(option('quickActionPalette', 'semantic').getAttribute('aria-pressed')).toBe('true');
   });
 });
@@ -435,15 +450,16 @@ describe('H: tip 12 says what a backup is', () => {
     expect(screen.queryByTestId('tip-premium-nudge')).toBeNull();
   });
 
-  it('a free user gets a gentle line and See Premium, which opens Billing; the schedules stay off', () => {
+  it('a free user gets a gentle line and the plans in the tip (round 3); a schedule picked waits for Premium', () => {
     useSettingsStore.setState({ billingProfile: null });
-    const onOpenSettings = vi.fn();
-    openTip(12, { onOpenSettings });
+    openTip(12);
     const nudge = present(screen.queryByTestId('tip-premium-nudge'), 'nudge');
     expect(nudge.textContent).toContain(t('tips.t12.premiumNudge'));
-    fireEvent.click(within(nudge).getByTestId('tip-see-premium'));
-    expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'billing' });
-    expect(option('backupSchedule', 'daily').disabled).toBe(true);
+    // The plans are the way to Premium here, so no See Premium beside them.
+    expect(within(nudge).queryByTestId('tip-see-premium')).toBeNull();
+    expect(screen.queryByTestId('lifecycle-offer')).not.toBeNull();
+    fireEvent.click(option('backupSchedule', 'daily'));
+    expect(S()).toMatchObject({ pendingBackupSchedule: 'daily', backupGlobalEnabled: false });
   });
 });
 

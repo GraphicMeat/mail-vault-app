@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { Check, MousePointer2, Sparkles, Undo2 } from 'lucide-react';
 import '../../styles/tips.css';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
+import { PremiumOffer } from '../PremiumOffer';
 import { useT } from '../../i18n/index.js';
 import { DesktopViewEnv } from '../settings/DesktopViewEnv';
 import { Button } from '../ui/Button';
@@ -15,8 +18,9 @@ import { TipPreview, useOwnPreviewData } from './TipPreview';
 const OUTSIDE_THE_BUTTON = new Set(['sidebar', 'quickActions', 'pane', 'thread', 'theme', 'palette', 'customPalette', 'list',
   'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup', 'buttonColours']);
 // The samples a person can use (play with the buttons, swipe a row, undo a send, play a sound, edit
-// colours): they are not hidden from assistive technology as a picture is.
-const LIVE = new Set(['quickActions', 'swipe', 'sound', 'undoSend', 'customPalette', 'buttonColours']);
+// colours, open the folder panel, fold a conversation): they are not hidden from assistive
+// technology as a picture is (their rows stay inert all the same).
+const LIVE = new Set(['quickActions', 'swipe', 'sound', 'undoSend', 'customPalette', 'buttonColours', 'sidebar', 'thread']);
 const GRID = { 2: 'grid grid-cols-2 gap-3', 3: 'grid grid-cols-3 gap-3' };
 
 /** Sets a tip setting; a write that answers with a promise is done when it settles (the app icon). */
@@ -93,11 +97,13 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * setting the tip touches back to a new install's. An option the app cannot
  * take now is off and says why, its sample drawn as it would look (Settings
  * does the same). A tip with `tabs` shows its groups one at a time under the
- * settings tab row, each group's `tabKey` its tab. `readOnly`: a preview of the
+ * capsule tab row (SettingsTabs `variant="capsule"`), each group's `tabKey` its tab. `readOnly`: a preview of the
  * tip (TipPeekView), whose options and Reset change nothing. Above the options,
  * as the registry asks: what the tip is about (`whatKey`), a link to an earlier
  * tip's preview (`remind`), a gentle Premium line for a free user
- * (`premiumNudgeKey`) and a "try it" card (`tryKey`).
+ * (`premiumNudgeKey`) and a "try it" card (`tryKey`). A Premium feature (`premium`) says so at the
+ * top, and a free user gets the plans under the options; a choice made before buying waits in
+ * `premium.pendingSetting` and turns on when billing reports Premium (settingsStore).
  */
 export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
   const t = useT();
@@ -121,8 +127,24 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
       failed={failed === group.setting} onFailed={setFailed} readOnly={readOnly} />
   );
   const open = groups.find((group) => group.setting === tab) || groups[0];
+  const pending = useSettingsStore((s) => (tip.premium?.pendingSetting ? s[tip.premium.pendingSetting] : null));
+  // The plans sell in place everywhere but the App Store build, which sells through the store.
+  const plans = !!tip.premium && !ctx.premium && !IS_APPSTORE_BUILD;
+  const choosePlan = (planId) => {
+    if (readOnly) return;
+    useSettingsStore.getState().chooseBillingPlan(planId);
+    onOpenSettings?.({ tab: 'billing' });
+  };
   return (
     <div data-testid="tip-options" className="text-sm text-mail-text leading-relaxed">
+      {tip.premium && (
+        <div className="mb-3">
+          <span data-testid="tip-premium-badge"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-mail-accent/40 bg-mail-accent-tint text-mail-accent-text text-[12px] font-semibold">
+            <Sparkles size={13} aria-hidden="true" />{t('tips.premiumFeature')}
+          </span>
+        </div>
+      )}
       {tip.whatKey && <p data-testid="tip-backup-what" className="mb-2">{t(tip.whatKey)}</p>}
       {tip.introKey && <p className="mb-3">{t(tip.introKey)}</p>}
       {tip.remind && (
@@ -137,9 +159,12 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
         <div data-testid="tip-premium-nudge" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-mail-accent/30 bg-mail-accent-tint/40 px-3.5 py-2.5 text-[13px]">
           <Sparkles size={15} aria-hidden="true" className="flex-none text-mail-accent-text" />
           <span className="flex-1 min-w-[12rem]">{t(tip.premiumNudgeKey)}</span>
-          <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => onOpenSettings?.({ tab: 'billing' })}>
-            {t('tips.seePremium')}
-          </Button>
+          {/* With the plans in the tip, they are the way to Premium; without them, Billing. */}
+          {!plans && (
+            <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => onOpenSettings?.({ tab: 'billing' })}>
+              {t('tips.seePremium')}
+            </Button>
+          )}
         </div>
       )}
       {tip.tryKey && (
@@ -152,14 +177,26 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false }) {
         {tip.tabs && open ? (
           <div className="tip-tabs">
             <SettingsTabs tabs={groups.map((group) => ({ id: group.setting, label: t(group.tabKey) }))} value={open.setting}
-              onChange={setTab} label={t(tip.titleKey)}>
+              onChange={setTab} label={t(tip.titleKey)} variant="capsule">
               {groupOf(open)}
             </SettingsTabs>
           </div>
         ) : groups.map(groupOf)}
       </DesktopViewEnv>
+      {tip.premium && !ctx.premium && pending && (
+        <p data-testid="tip-pending-schedule" className="-mt-1 mb-3 flex items-center gap-1.5 text-[13px] text-mail-accent-text">
+          <Check size={14} aria-hidden="true" className="flex-none" />{t(tip.premium.pendingKey)}
+        </p>
+      )}
+      {plans && (
+        <div data-testid="tip-premium-plans" className="mb-4">
+          <p className="mb-2 text-[13px] font-semibold">{t(tip.premium.plansKey)}</p>
+          <PremiumOffer className="" onChoose={choosePlan} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2.5 mt-2 mb-1 text-[12.5px]">
-        {named && (
+        {/* A Premium setting picked before buying is not on yet: its own line says when it will be. */}
+        {named && !(tip.premium && !ctx.premium) && (
           <span data-testid="tip-applied" className="inline-flex items-center gap-1.5 text-mail-success">
             <Check size={14} aria-hidden="true" />{t('tips.isOn', { name: labelOf(t, named) })}
           </span>

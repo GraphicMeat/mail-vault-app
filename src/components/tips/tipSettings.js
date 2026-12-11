@@ -195,20 +195,26 @@ export const TIP_SETTINGS = {
     read: (s) => normalizeListPreviewLines(s.listPreviewLines),
     refusal: emailViewOnly,
   },
-  // Automatic backup and how often, as one choice. Off for a free user whatever is saved, as the
-  // Schedule page's switch reads; a schedule needs Premium.
+  // Automatic backup and how often, as one choice. A schedule needs Premium: a free user's pick is
+  // remembered (`pendingBackupSchedule`) and read back as the choice, and the settings store switches
+  // it on once billing reports Premium (tip 12 sells the plans in place). Off for a free user whatever
+  // else is saved, as the Schedule page's switch reads.
   backupSchedule: {
-    read: (s) => (hasPremiumAccess(s.billingProfile) && s.backupGlobalEnabled ? s.backupGlobalConfig?.interval : 'off'),
+    read: (s) => (hasPremiumAccess(s.billingProfile)
+      ? (s.backupGlobalEnabled ? s.backupGlobalConfig?.interval : 'off')
+      : (s.pendingBackupSchedule || 'off')),
     write: (value) => {
+      if (!hasPremiumAccess(settings().billingProfile)) return settings().setPendingBackupSchedule(value === 'off' ? null : value);
       if (value === 'off') return settings().setBackupGlobalEnabled(false);
       settings().setBackupGlobalConfig({ interval: value });
       settings().setBackupGlobalEnabled(true);
+      return undefined;
     },
     reset: () => {
+      settings().setPendingBackupSchedule(null);
       settings().setBackupGlobalEnabled(fresh().backupGlobalEnabled);
       settings().setBackupGlobalConfig(fresh().backupGlobalConfig);
     },
-    refusal: (value, ctx) => (value !== 'off' && !ctx.premium ? 'tips.t12.premium' : null),
   },
 };
 

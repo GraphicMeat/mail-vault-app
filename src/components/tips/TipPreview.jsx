@@ -41,6 +41,8 @@ const isArchive = (box) => box?.specialUse === '\\Archive' || ARCHIVE_NAME_RE.te
 const WINDOW_FOLDERS = [['inbox', 'sidebar.inbox', isInbox], ['sent', 'list.sent', isSent], ['archive', 'common.archive', isArchive]];
 // The newest messages the samples draw: the app window samples three, the list's and the buttons' five.
 const NEWEST = 5;
+// Tip 11's list beside the open email: the share of the window the app's list has.
+const LIST_WIDTH = '62%';
 // Tip 11 draws text under its rows: it looks this far down the list for the messages with the most
 // text, and takes one with at least this much (about three lines of a sample row) before a shorter one.
 const WORDY_WALK = 200;
@@ -244,8 +246,10 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx, hint = f
     case 'backup':
       return <BackupSample data={data} value={value} />;
     case 'list':
-      // The list is the subject: the list alone, the whole window wide, with the five newest.
-      return <MiniWorkspace {...own} layout="list" rows={NEWEST} emails={data.wordy} focus="list"
+      // The list is the subject, with the five wordiest newest. It is as wide as the app's list beside
+      // the open email, not the whole window: a message's preview text is at most 200 characters,
+      // which fills three lines only at a list's width (the whole card wide it ran out in two).
+      return <MiniWorkspace {...own} layout="beside" noSidebar listWidth={LIST_WIDTH} rows={NEWEST} emails={data.wordy} focus="list"
         listStyle={setting === 'emailListStyle' ? value : ctx.emailListStyle}
         density={(setting === 'listDensity' ? value : ctx.listDensity) === 'compact' ? 'compact' : 'comfortable'}
         previewLines={setting === 'listPreviewLines' ? value : ctx.listPreviewLines} />;

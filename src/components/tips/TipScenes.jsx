@@ -149,11 +149,14 @@ export function ActionsPlayground({ data, ctx, preset, hint = false }) {
   };
   // A row's clicks: one on a quick action (in the row or the wheel it opened, a portal React still
   // routes through here) is done to the sample and goes on, so the wheel closes as in the list; the
-  // star flips; anything else opens the row in the sample and stops there.
+  // star flips; anything else in the row opens it in the sample and stops there. A click from the
+  // wheel's portal that is no action (its backdrop: a click anywhere outside the wheel) goes on to
+  // close it: stopped here, it left the wheel open for good.
   const rowClick = (key) => (event) => {
     const target = event.target;
     const button = target.closest?.('[data-quick-action]');
     if (button) { act(button.dataset.quickAction, key); return; }
+    if (!event.currentTarget.contains(target)) return;
     if (target.closest?.('.quick-actions-trigger, [role="menu"]')) return;
     event.preventDefault();
     event.stopPropagation();
