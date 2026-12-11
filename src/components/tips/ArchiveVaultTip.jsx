@@ -82,10 +82,12 @@ function RealRow({ email }) {
   const unifiedInbox = useMailStore((s) => s.unifiedInbox);
   const Row = compact ? CompactEmailRow : EmailRow;
   const open = (key, source, mailbox, message) => useMailStore.getState().selectEmail(key, source, mailbox, null, message);
+  const height = listRowHeight(compact, previewLines, density);
+  // The list's row is a virtual row (`.virtual-row`: absolute, top 0): this box is its anchor and keeps its height.
   return (
-    <div data-testid="tip-state-row" data-example="false" className="bg-mail-surface">
+    <div data-testid="tip-state-row" data-example="false" className="bg-mail-surface" style={{ position: 'relative', height }}>
       <Row rowId={email.uid} email={email} isSelected={false} isChecked={false} onSelect={open} onToggleSelection={noop}
-        style={{ height: listRowHeight(compact, previewLines, density) }} actions={NO_ACTIONS} preview
+        style={{ height }} actions={NO_ACTIONS} preview
         unifiedInbox={unifiedInbox} accountColors={accountColors} isSaving={false} onStartSaving={noop} onStopSaving={noop}
         onRequestDelete={noop} onOpenMenu={noop} onCloseMenu={noop} />
     </div>

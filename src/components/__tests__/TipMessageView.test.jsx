@@ -93,6 +93,18 @@ describe('tip 1: your mail, in two places', () => {
     }
   });
 
+  it('holds each list row in its own box: the row is absolute (the list\'s virtual row), its wrapper the anchor', () => {
+    useMailStore.setState({ sortedEmails: [ONLY_COPY, VAULT_UNPROVEN, SERVER] });
+    openTip(1);
+    for (const state of ['server', 'local', 'only-copy']) {
+      const wrapper = rowIn(state);
+      const row = within(wrapper).getByTestId('email-row');
+      expect(wrapper.style.position).toBe('relative');
+      expect(wrapper.style.height).toBe(row.style.height);
+      expect(row.style.height).not.toBe('');
+    }
+  });
+
   it('never shows gold for a message whose server copy is not proven gone', () => {
     useMailStore.setState({ sortedEmails: [VAULT_UNPROVEN, SERVER] });
     openTip(1);
