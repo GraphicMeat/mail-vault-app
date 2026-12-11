@@ -194,7 +194,7 @@ export function TipsQuiz({ onClose }) {
                 <Undo2 size={14} aria-hidden="true" />{t('tips.quiz.resetAll')}
               </Button>
             ) : <span />}
-            <Button variant="primary" size="md" data-testid="quiz-close" onClick={onClose}>{t('tips.quiz.close')}</Button>
+            <Button variant="primary" size="md" data-testid="quiz-close" onClick={onClose}>{t('common.done')}</Button>
           </div>
         </div>
       ) : (

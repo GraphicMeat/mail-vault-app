@@ -58,8 +58,8 @@ function useOwnSidebarData() {
       .slice(0, 3)
       .map((email, index) => ({
         id: `${index}-${email.uid}`,
-        sender: <PartyNames parties={getRowParties(email)} />,
-        subject: <Private kind="text">{displayText(email.subject, '(No subject)')}</Private>,
+        sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
+        subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, '(No subject)')),
         unread: !email.flags?.includes('\\Seen'),
       }));
     return {
@@ -113,7 +113,7 @@ export function SettingTip({ tip, onOpenSettings }) {
           </span>
         )}
         <Button variant="secondary" size="sm" data-testid="tip-reset" onClick={() => apply(tip.defaultValue)}>
-          <Undo2 size={14} aria-hidden="true" />{t('tips.reset')}
+          <Undo2 size={14} aria-hidden="true" />{t('common.reset')}
         </Button>
         {tip.settingsAt && (
           <Button variant="link" size="sm" data-testid="tip-more-settings" onClick={() => onOpenSettings?.(tip.settingsAt)}>
