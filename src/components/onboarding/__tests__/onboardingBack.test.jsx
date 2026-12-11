@@ -26,25 +26,12 @@ vi.mock('../StorageStep', () => ({
 vi.mock('../AccountStep', () => ({
   AccountStep: ({ onSkip }) => <button data-testid="go" onClick={onSkip}>account</button>,
 }));
-vi.mock('../AppearanceStep', () => ({
-  AppearanceStep: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>appearance</button>,
-}));
-vi.mock('../FreeFeatures', () => ({
-  FreeFeatures: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>free</button>,
-}));
-// The habits step is real here; its sample window reads stores this test fakes.
-vi.mock('../AppearancePreview', () => ({ AppearancePreview: () => null, useAppearancePreviewProps: () => ({}) }));
-vi.mock('../PremiumGallery', () => ({ PremiumGallery: () => <div>premium</div> }));
-vi.mock('../UpgradeCta', () => ({
-  UpgradeCta: ({ onSkip }) => <button data-testid="finish" onClick={onSkip}>cta</button>,
-}));
 
 const setOnboardingComplete = vi.fn();
 let accounts = [];
 
 vi.mock('../../../stores/settingsStore', () => ({
   useSettingsStore: (sel) => sel({ setOnboardingComplete }),
-  hasPremiumAccess: () => false,
 }));
 vi.mock('../../../stores/accountStore', () => ({
   useAccountStore: (sel) => sel({ accounts }),
@@ -59,20 +46,18 @@ const STEPS = onboardingSteps(0);
 const currentStep = () =>
   STEPS.find(s => document.querySelector(`[data-testid="onboarding-${s}"]`));
 
-// The stubbed steps advance via their own button; the premium step's Continue
-// belongs to the shell, so it is the one real control in this file.
-const advance = () => {
-  const el = screen.queryByTestId('go') || screen.getByTestId('onboarding-continue');
-  fireEvent.click(el);
-};
+// The stubbed steps advance via their own button.
+const advance = () => fireEvent.click(screen.getByTestId('go'));
 
 describe('onboarding back button', () => {
   it('announces completion only when the final choice is made', () => {
     const onComplete = vi.fn();
     render(<Onboarding onComplete={onComplete} />);
-    for (const _ of STEPS.slice(1)) advance();
+    advance();
+    advance();
+    expect(currentStep()).toBe('account');
     expect(onComplete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('finish'));
+    advance();
     expect(setOnboardingComplete).toHaveBeenCalledWith(true);
     expect(onComplete).toHaveBeenCalledOnce();
   });
@@ -95,8 +80,9 @@ describe('onboarding back button', () => {
 
   it('walks the whole flow backwards without falling off the start', () => {
     render(<Onboarding />);
-    for (const _ of STEPS.slice(1)) advance();
-    expect(currentStep()).toBe('cta');
+    advance();
+    advance();
+    expect(currentStep()).toBe('account');
 
     // One more press than there are steps: the first index must clamp, not go
     // negative and render nothing.
@@ -107,16 +93,12 @@ describe('onboarding back button', () => {
     expect(currentStep()).toBe('splash');
   });
 
-  // A replay skips the storage and credentials steps, so back from
-  // `appearance` has to land on `splash`, not on a step this run never had.
-  it('skips the step the replay skipped', () => {
+  // A replay is the splash alone: nothing behind it, nothing to go back to.
+  it('has nothing to go back to on a replay', () => {
     accounts = [{ id: 'a1' }];
     render(<Onboarding />);
-    advance();
-    expect(currentStep()).toBe('appearance');
-
-    fireEvent.click(screen.getByTestId('onboarding-back'));
     expect(currentStep()).toBe('splash');
+    expect(screen.queryByTestId('onboarding-back')).toBeNull();
   });
 
   it('does not finish onboarding by going back', () => {

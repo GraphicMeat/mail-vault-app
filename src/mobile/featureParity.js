@@ -184,8 +184,7 @@ export const FEATURES = Object.freeze({
   onboarding: {
     status: 'on', title: 'First-run tour',
     desktop: C('Onboarding.jsx', 'onboarding/OnboardingScreen.jsx', 'onboarding/Splash.jsx', 'onboarding/AccountStep.jsx',
-      'onboarding/AppearanceStep.jsx', 'onboarding/AppearancePreview.jsx', 'onboarding/FreeFeatures.jsx', 'onboarding/FreeSamples.jsx',
-      'onboarding/PremiumGallery.jsx', 'onboarding/ReviewCards.jsx', 'onboarding/UpgradeCta.jsx'),
+      'onboarding/PremiumGallery.jsx'),
     phone: ['src/mobile/onboarding/Onboarding.jsx'],
   },
   premium: {
@@ -377,7 +376,7 @@ export const FEATURES = Object.freeze({
     status: 'platform', title: 'Windows, updates, error boundaries, default mail app',
     desktop: C('WindowCaption.jsx', 'ComposeWindow.jsx', 'OriginalMessageWindow.jsx', 'UpdateModal.jsx',
       'UpdateInstallFailedPrompt.jsx', 'AppErrorBoundary.jsx', 'ChunkErrorBoundary.jsx', 'SpellcheckHelpDialog.jsx',
-      'onboarding/DefaultMailStep.jsx', 'transfer/ExportModal.jsx', 'transfer/ImportModal.jsx'),
+      'transfer/ExportModal.jsx', 'transfer/ImportModal.jsx'),
     why: 'Desktop windows, Sparkle updates, Linux spellcheck, settings files. The App Store updates the phone.',
   },
   blitz: {

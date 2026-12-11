@@ -323,7 +323,7 @@ let seededAccounts = [];
  * Seed `onboardingComplete: true`, exactly as wdio.screenshots.conf.js's
  * seedFrontendSettings already does. Every spec except the one that tests
  * onboarding itself (connected-onboarding.test.js, which clears the flag at
- * runtime) then boots straight past the six-step tour and into the seeded
+ * runtime) then boots straight past the onboarding tour and into the seeded
  * accounts — the tour no longer has a "Get Started" button for a helper to
  * click through, and 58 unrelated spec files should not pay for it anyway.
  *

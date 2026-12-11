@@ -69,7 +69,7 @@ async function dumpAppState(label) {
  *
  * `onboardingComplete` is seeded true before every spec (wdio.conf.js
  * `beforeSession`, the same way wdio.screenshots.conf.js already seeds it),
- * so the app boots straight past the six-step onboarding tour. Only
+ * so the app boots straight past the onboarding tour. Only
  * connected-onboarding.test.js ever sees that flow, and it clears the flag
  * and drives the tour itself — this helper only has two states to find:
  *

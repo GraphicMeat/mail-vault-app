@@ -12,11 +12,6 @@ import '../../../services/workflows/bindStoreActions';
 vi.mock('../Splash', () => ({ Splash: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>splash</button> }));
 vi.mock('../StorageStep', () => ({ StorageStep: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>storage</button> }));
 vi.mock('../AccountStep', () => ({ AccountStep: ({ onSkip }) => <button data-testid="go" onClick={onSkip}>account</button> }));
-vi.mock('../AppearanceStep', () => ({ AppearanceStep: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>appearance</button> }));
-vi.mock('../DefaultMailStep', () => ({ DefaultMailStep: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>defaultMail</button> }));
-vi.mock('../FreeFeatures', () => ({ FreeFeatures: ({ onContinue }) => <button data-testid="go" onClick={onContinue}>free</button> }));
-vi.mock('../PremiumGallery', () => ({ PremiumGallery: () => <div>premium</div> }));
-vi.mock('../UpgradeCta', () => ({ UpgradeCta: ({ onSkip }) => <button data-testid="finish" onClick={onSkip}>cta</button> }));
 
 const { Onboarding } = await import('../../Onboarding');
 const { OnboardingResumePrompt } = await import('../OnboardingResumePrompt');
@@ -38,40 +33,39 @@ describe('skipping onboarding', () => {
   it('finishes the tour from any step and remembers where', () => {
     render(<Onboarding />);
     fireEvent.click(screen.getByTestId('go'));
-    fireEvent.click(screen.getByTestId('go'));
-    fireEvent.click(screen.getByTestId('go'));
-    expect(currentStep()).toBe('appearance');
+    expect(currentStep()).toBe('storage');
     fireEvent.click(screen.getByTestId('onboarding-skip'));
     expect(state().onboardingComplete).toBe(true);
-    expect(state().onboardingSkippedAt).toBe('appearance');
+    expect(state().onboardingSkippedAt).toBe('storage');
     // Skipping must not also queue the "new appearance options" invitation.
     expect(state().appearanceOnboardingPromptSeen).toBe(true);
   });
 
   it('resumes at the skipped step, and finishing clears it', () => {
-    act(() => state().skipOnboarding('free'));
+    act(() => state().skipOnboarding('storage'));
     act(() => state().resumeOnboarding());
     render(<Onboarding />);
-    expect(currentStep()).toBe('free');
+    expect(currentStep()).toBe('storage');
     fireEvent.click(screen.getByTestId('go'));
-    fireEvent.click(screen.getByTestId('onboarding-continue'));
-    fireEvent.click(screen.getByTestId('finish'));
+    expect(currentStep()).toBe('account');
+    fireEvent.click(screen.getByTestId('go'));
     expect(state().onboardingComplete).toBe(true);
     expect(state().onboardingSkippedAt).toBe(null);
   });
 
+  // A tour skipped at a step that has since left the flow (appearance, say).
   it('starts over when the skipped step no longer exists', () => {
-    act(() => state().skipOnboarding('bogus'));
+    act(() => state().skipOnboarding('appearance'));
     act(() => state().resumeOnboarding());
     render(<Onboarding />);
     expect(currentStep()).toBe('splash');
   });
 
-  it('offers no skip on the last step, where "Maybe later" already finishes', () => {
-    act(() => state().skipOnboarding('cta'));
+  it('offers no skip on the last step, where "I\'ll do this later" already finishes', () => {
+    act(() => state().skipOnboarding('account'));
     act(() => state().resumeOnboarding());
     render(<Onboarding />);
-    expect(currentStep()).toBe('cta');
+    expect(currentStep()).toBe('account');
     expect(screen.queryByTestId('onboarding-skip')).toBeNull();
   });
 });
@@ -84,7 +78,7 @@ describe('OnboardingResumePrompt', () => {
   });
 
   it('waits for the workspace', () => {
-    act(() => state().skipOnboarding('appearance'));
+    act(() => state().skipOnboarding('storage'));
     const view = render(<OnboardingResumePrompt ready={false} />);
     expect(prompt()).toBeNull();
     view.rerender(<OnboardingResumePrompt ready />);
@@ -92,11 +86,11 @@ describe('OnboardingResumePrompt', () => {
   });
 
   it('carries on with the tour', () => {
-    act(() => state().skipOnboarding('appearance'));
+    act(() => state().skipOnboarding('storage'));
     render(<OnboardingResumePrompt />);
     fireEvent.click(screen.getByTestId('onboarding-resume'));
     expect(state().onboardingComplete).toBe(false);
-    expect(state().onboardingSkippedAt).toBe('appearance');
+    expect(state().onboardingSkippedAt).toBe('storage');
   });
 
   it('comes back next launch when closed, never again when told so', async () => {

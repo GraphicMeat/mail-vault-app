@@ -1,12 +1,11 @@
 // src/components/onboarding/__tests__/premiumGallery.test.jsx
 // @vitest-environment jsdom
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { PREMIUM_FEATURES } from '../../../data/premiumFeatures.js';
 import { PremiumGallery } from '../PremiumGallery';
-import { UpgradeCta } from '../UpgradeCta';
 
 afterEach(cleanup);
 
@@ -125,25 +124,5 @@ describe('premium gallery', () => {
     expect(screen.getByTestId('premium-lightbox-shot')).toBeTruthy();
     fireEvent.click(screen.getByTestId('premium-lightbox-close'));
     expect(screen.queryByTestId('premium-lightbox-shot')).toBeNull();
-  });
-});
-
-describe('upgrade CTA', () => {
-  it('offers upgrade, skip and the FAQ', () => {
-    const onUpgrade = vi.fn(), onSkip = vi.fn(), onOpenFaq = vi.fn();
-    render(<UpgradeCta onUpgrade={onUpgrade} onSkip={onSkip} onOpenFaq={onOpenFaq} />);
-    fireEvent.click(screen.getByTestId('onboarding-upgrade'));
-    fireEvent.click(screen.getByTestId('onboarding-skip'));
-    fireEvent.click(screen.getByTestId('onboarding-faq'));
-    expect(onUpgrade).toHaveBeenCalled();
-    expect(onSkip).toHaveBeenCalled();
-    expect(onOpenFaq).toHaveBeenCalled();
-  });
-
-  // No price anywhere in the tour: that is what keeps the whole flow shippable
-  // in an App Store build without a second code path.
-  it('quotes no price', () => {
-    render(<UpgradeCta onUpgrade={() => {}} onSkip={() => {}} onOpenFaq={() => {}} />);
-    expect(document.body.textContent).not.toMatch(/[$€£]\s?\d/);
   });
 });

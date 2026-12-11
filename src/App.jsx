@@ -79,7 +79,7 @@ import { useLifecycleMail } from './hooks/useLifecycleMail';
 import { useLifecycleStore } from './stores/lifecycleStore';
 import { useUpdateAvailable } from './hooks/useUpdateAvailable';
 import { usePipelineCoordinator } from './hooks/usePipelineCoordinator';
-import { useAfterSettingsClose, useSettingsWindow } from './hooks/useSettingsWindow';
+import { useSettingsWindow } from './hooks/useSettingsWindow';
 import { useDetachedSettings } from './hooks/useDetachedSettings';
 import { useExportWindow } from './hooks/useExportWindow';
 import { currentQuickActionScopeSnapshot, watchQuickActionScope } from './hooks/useQuickActionConfiguration';
@@ -106,8 +106,6 @@ import { restoreManager } from './services/restoreManager.js';
 import { retryMailtoCompose } from './utils/mailto';
 import { openNotificationTarget } from './utils/notificationOpen';
 import { isTerminalCompose, composeSessionData } from './services/composeSession';
-import { openInBrowser } from './services/billingApi';
-import { faqUrl } from './services/faqUrl';
 import { tErr, t as tr, useT, setLocale } from './i18n/index.js';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -209,7 +207,6 @@ function App() {
   const sidebarCollapsed = useSettingsStore(s => s.sidebarCollapsed);
   const setSidebarCollapsed = useSettingsStore(s => s.setSidebarCollapsed);
   const onboardingComplete = useSettingsStore(s => s.onboardingComplete);
-  const language = useSettingsStore(s => s.language);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [mailArrivalKind, setMailArrivalKind] = useState(null);
   const mailArrival = mailArrivalKind && (
@@ -284,7 +281,6 @@ function App() {
     closeSettings,
     minimizeSettings,
   } = useSettingsWindow();
-  const afterSettingsClose = useAfterSettingsClose(settingsMounted);
   // "Open in new window" moves Settings there; the main window's copy closes.
   const { auxRef: settingsAuxRef, detach: detachSettings, focusDetached: focusDetachedSettings, forget: forgetDetachedSettings } = useDetachedSettings({
     closeSettings,
@@ -606,13 +602,9 @@ function App() {
       <>
         {startupKeychainPhase ? <StartupKeychainScreen phase={startupKeychainPhase} /> : (
           <Onboarding
-            onComplete={({ openBilling } = {}) => {
-              if (!openBilling) { setMailArrivalKind('onboarding'); return; }
-              // See Premium: Billing first, the arrival once Settings closes.
-              afterSettingsClose(() => setMailArrivalKind('onboarding'));
-              openSettings({ tab: 'billing' });
-            }}
-            onOpenFaq={() => { openInBrowser(faqUrl(language, 'onboarding')).catch(() => {}); }}
+            // The arrival animation only follows a first account added in the
+            // tour; "I'll do this later" and a replay go straight to the app.
+            onComplete={({ arrival = true } = {}) => { if (arrival) setMailArrivalKind('onboarding'); }}
           />
         )}
         {settingsLayer}
