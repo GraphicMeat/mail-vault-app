@@ -60,6 +60,7 @@ import QuickReplies from './QuickReplies.jsx';
 import SenderAlerts from './SenderAlerts.jsx';
 import SenderDetails from './SenderDetails.jsx';
 import ViewBuilder from './ViewBuilder.jsx';
+import ExportMessage from './ExportMessage.jsx';
 import BimiLogo from './BimiLogo.jsx';
 import SnoozeSheet, { snoozable } from './SnoozeSheet.jsx';
 import CodeChip from './CodeChip.jsx';
@@ -242,7 +243,7 @@ function Toolbar({ bar, seen, flagged, onRun, onMore }) {
 }
 
 /** More: every action the bar does not show. Reply, Reply all and Forward keep `data-mv-compose-mode`. */
-function MoreSheet({ actions, seen, flagged, onPick, onClose, onSummarize, onTags, onViewBuilder }) {
+function MoreSheet({ actions, seen, flagged, onPick, onClose, onSummarize, onTags, onViewBuilder, onExport }) {
   const t = useT();
   return (
     <Sheet kind="sheet" label={t('mobile.viewer.more')} onClose={onClose}>
@@ -273,6 +274,11 @@ function MoreSheet({ actions, seen, flagged, onPick, onClose, onSummarize, onTag
         {onViewBuilder && (
           <button type="button" className="mv-sheet__action" data-mv-view-builder onClick={onViewBuilder}>
             {t('viewBuilder.open')}
+          </button>
+        )}
+        {onExport && (
+          <button type="button" className="mv-sheet__action" data-mv-export-open onClick={onExport}>
+            {t('export.dialog.exportMessageTitle')}
           </button>
         )}
       </div>
@@ -494,6 +500,8 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   const body = state.phase === 'ready' ? state.body : null;
   const [senderOpen, setSenderOpen] = useState(false);
   const closeSender = useCallback(() => setSenderOpen(false), []);
+  const [exporting, setExporting] = useState(false);
+  const closeExport = useCallback(() => setExporting(false), []);
   const [building, setBuilding] = useState(false);
   const closeBuilder = useCallback(() => setBuilding(false), []);
   useBackLayer(building, closeBuilder);
@@ -670,7 +678,12 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
       {picking && <MovePicker accountId={accountId} folders={folders} current={folder} onPick={pick} onClose={closePicker} />}
       {trackerList && <TrackerSheet count={trackerCount} list={body?.trackerList || []} onClose={closeTrackers} />}
       {more && <MoreSheet actions={moreActions} seen={seen} flagged={flagged} onPick={run} onClose={closeMore} onSummarize={aiEnabled && hasContent ? summarize : null}
-        onTags={() => { setMore(false); setTagging(true); }} onViewBuilder={() => { setMore(false); setBuilding(true); }} />}
+        onTags={() => { setMore(false); setTagging(true); }} onViewBuilder={() => { setMore(false); setBuilding(true); }}
+        onExport={hasContent ? () => { setMore(false); setExporting(true); } : null} />}
+      {exporting && (
+        <ExportMessage row={row} cc={body?.cc} prepared={prepared} onClose={closeExport}
+          mask={privacyOn ? (v, kind) => maskValue(v, kind, withParties(getPrivacyDict(), partiesOf(row))) : undefined} />
+      )}
       {building && <ViewBuilder accountId={accountId} folder={folder} row={row} onClose={closeBuilder} />}
       {tagging && <TagSheet accountId={accountId} folder={folder} uid={row.uid} onClose={closeTags} />}
       {senderOpen && <SenderDetails row={row} body={body} onClose={closeSender} onReply={() => { closeSender(); startCompose('reply'); }} />}

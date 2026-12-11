@@ -4760,6 +4760,8 @@
   "mobile.premium.feature.privacyMode.blurb": "Record your screen or read mail in public without showing who you write to.",
   "mobile.premium.feature.focus.title": "Focus session",
   "mobile.premium.feature.focus.blurb": "Focus sessions are part of Premium. A timer covers MailVault for the minutes you choose and holds every notification until it ends.",
+  "mobile.premium.feature.exportMessage.title": "Export message",
+  "mobile.premium.feature.exportMessage.blurb": "Save a message or a whole thread as an image, or as a single HTML file that keeps working offline. Exporting is a Premium feature.",
   "mobile.premium.free": "Free",
   "mobile.premium.active": "Premium: active until {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

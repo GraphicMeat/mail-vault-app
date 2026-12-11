@@ -4760,6 +4760,8 @@
   "mobile.premium.feature.privacyMode.blurb": "Nimm deinen Bildschirm auf oder lies Mails in der Öffentlichkeit, ohne zu zeigen, wem du schreibst.",
   "mobile.premium.feature.focus.title": "Fokussitzung",
   "mobile.premium.feature.focus.blurb": "Fokussitzungen gehören zu Premium. Ein Timer deckt MailVault für die von dir gewählten Minuten ab und hält jede Mitteilung zurück, bis er endet.",
+  "mobile.premium.feature.exportMessage.title": "Nachricht exportieren",
+  "mobile.premium.feature.exportMessage.blurb": "Speichern Sie eine Nachricht oder einen ganzen Thread als Bild oder als einzelne HTML-Datei, die auch offline funktioniert. Der Export ist eine Premium-Funktion.",
   "mobile.premium.free": "Kostenlos",
   "mobile.premium.active": "Premium: aktiv bis {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",

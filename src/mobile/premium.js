@@ -11,7 +11,7 @@ import { formatDateOnly } from './format.js';
 import { t } from './i18n.js';
 
 /** The features Premium adds on the phone; ids are what `openPaywall` takes. */
-export const PREMIUM_FEATURES = Object.freeze(['scheduledSend', 'followUp', 'trackerBlocking', 'privacyMode', 'focus']);
+export const PREMIUM_FEATURES = Object.freeze(['scheduledSend', 'followUp', 'trackerBlocking', 'privacyMode', 'focus', 'exportMessage']);
 
 /** Opens the paywall with `feature` highlighted (any of PREMIUM_FEATURES, or none). */
 export function openPaywall(feature = null) {

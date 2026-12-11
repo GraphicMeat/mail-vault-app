@@ -4760,6 +4760,8 @@
   "mobile.premium.feature.privacyMode.blurb": "画面を録画したり、人前でメールを読んだりしても、誰に宛てて書いているかを見せずに済みます。",
   "mobile.premium.feature.focus.title": "集中セッション",
   "mobile.premium.feature.focus.blurb": "集中セッションは Premium の機能です。指定した分数のあいだ MailVault がウィンドウを覆い、終わるまですべての通知を保留します。",
+  "mobile.premium.feature.exportMessage.title": "メッセージを書き出す",
+  "mobile.premium.feature.exportMessage.blurb": "メッセージやスレッド全体を画像として、またはオフラインでも開ける単一の HTML ファイルとして保存できます。エクスポートは Premium 機能です。",
   "mobile.premium.free": "無料",
   "mobile.premium.active": "Premium: {{date}}まで有効（{{source}}）",
   "mobile.premium.source.apple": "App Store",

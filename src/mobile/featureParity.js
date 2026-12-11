@@ -282,9 +282,10 @@ export const FEATURES = Object.freeze({
     why: 'Drawer Focus row (Premium to start); lock over the app with the scene; engine keeps the session and holds new-mail notifications (focus.rs).',
   },
   exportMessage: {
-    status: 'todo', approved: false, label: 'export.dialog.exportMessageTitle', title: 'Export message as image, PDF, files, social card',
+    status: 'on', approved: false, title: 'Export message as image, PDF, files, social card',
     desktop: C('export/', 'ViewAttachmentsDownload.jsx'),
-    why: 'Heavy renderer and folder access. The phone share sheet covers the common case.',
+    phone: ['src/mobile/ExportMessage.jsx'],
+    why: 'Viewer More: Image or HTML, written by the engine, shared via the share sheet. Social card stays on desktop.',
   },
   privacyMode: {
     status: 'on', approved: false, title: 'Privacy mode (mask names for screen sharing)',

@@ -2103,3 +2103,11 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-vb__list { display: flex; flex-direction: column; padding: 0 16px; }
 .mv-vb__list li { display: flex; justify-content: space-between; gap: 12px; min-height: 36px; align-items: center; font-size: 0.875rem; border-bottom: 1px solid var(--mail-border); }
 .mv-vb__count { color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
+
+/* Export message (ExportMessage.jsx). */
+.mv-export { display: flex; flex-direction: column; gap: 12px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }
+.mv-export__formats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mv-export__format { display: flex; flex-direction: column; gap: 4px; padding: 12px; min-height: 44px; border-radius: 12px; border: 1px solid var(--mail-border); background: var(--mail-surface); color: var(--mail-text); }
+.mv-export__format--on { border-color: var(--mail-accent); background: color-mix(in srgb, var(--mail-accent) 10%, transparent); }
+.mv-export__label { font-weight: 600; font-size: 0.9375rem; }
+.mv-export__hint { font-size: 0.8125rem; color: var(--mail-text-muted); }

@@ -4760,6 +4760,8 @@
   "mobile.premium.feature.privacyMode.blurb": "录制屏幕或在公共场所阅读邮件时，不会暴露你在给谁写信。",
   "mobile.premium.feature.focus.title": "专注时段",
   "mobile.premium.feature.focus.blurb": "专注时段属于 Premium 功能。计时器会在你选择的分钟数内覆盖 MailVault，并在结束前保留所有通知。",
+  "mobile.premium.feature.exportMessage.title": "导出邮件",
+  "mobile.premium.feature.exportMessage.blurb": "把一封邮件或整个会话保存为图片，或保存为断网也能打开的单个 HTML 文件。导出是 Premium 功能。",
   "mobile.premium.free": "免费",
   "mobile.premium.active": "Premium：有效期至 {{date}}（{{source}}）",
   "mobile.premium.source.apple": "App Store",

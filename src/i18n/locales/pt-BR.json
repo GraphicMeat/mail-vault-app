@@ -4760,6 +4760,8 @@
   "mobile.premium.feature.privacyMode.blurb": "Grave sua tela ou leia e-mails em público sem mostrar para quem você escreve.",
   "mobile.premium.feature.focus.title": "Sessão de foco",
   "mobile.premium.feature.focus.blurb": "As sessões de foco fazem parte do Premium. Um cronômetro cobre o MailVault pelos minutos que você escolher e segura todas as notificações até o fim.",
+  "mobile.premium.feature.exportMessage.title": "Exportar a mensagem",
+  "mobile.premium.feature.exportMessage.blurb": "Salve uma mensagem ou uma conversa inteira como imagem, ou como um único arquivo HTML que continua funcionando offline. Exportar é um recurso Premium.",
   "mobile.premium.free": "Grátis",
   "mobile.premium.active": "Premium: ativo até {{date}} ({{source}})",
   "mobile.premium.source.apple": "App Store",
