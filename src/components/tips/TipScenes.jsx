@@ -105,8 +105,9 @@ export function ActionsPlayground({ data, ctx, preset }) {
     setOpenKey(data.emails[0] ? keyOf(data.emails[0]) : null);
     setNote(null);
   };
-  // New mail while the tip is open starts the sample over.
-  useEffect(reset, [data.emails]);
+  // New mail while the tip is open starts the sample over; a refresh of the same messages does not.
+  const newest = data.emails.map(keyOf).join('\n');
+  useEffect(reset, [newest]);
 
   const staying = rows.filter((row) => !row.leaving);
   const open = staying.find((row) => keyOf(row.email) === openKey) || staying[0] || null;
@@ -396,7 +397,7 @@ export function NotificationSample({ data, value }) {
   const title = showPreview && newest ? <Private kind="name">{getSenderName(newest) || t('notify.arrival.unknownSender')}</Private> : t('notify.arrival.newEmail');
   const body = showPreview && newest
     ? <Private kind="text">{displayText(newest.subject, t('common.noSubject'))}</Private>
-    : t('notify.arrival.singlePrivateBody', { accountEmail: pa(accountEmail, 'name') });
+    : t('notify.arrival.singlePrivateBody', { accountEmail: pa(accountEmail, 'email') });
   return (
     <Desk>
       <div data-testid="notification-banner" role="img" aria-label={t('tips.t10.title')}

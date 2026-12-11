@@ -11,7 +11,7 @@
 // the row's quick actions are the real ones here.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { setLocale, t } from '../../../i18n/index.js';
 
 // Every function of the api, counted and run as before.
@@ -207,6 +207,19 @@ describe('tip 6: a sample to play in', () => {
     fireEvent.click(reset);
     expect(uids(sample)).toEqual(['1', '2', '3', '4', '5']);
     expect(openRow(sample).querySelector('[data-testid="row-subject"]').className).not.toMatch(/font-semibold/);
+  });
+
+  it('keeps what was played while the list refreshes, and starts over only for new mail', async () => {
+    openTip();
+    const sample = sampleOf('gmail');
+    fireEvent.click(rowButton(sample, 'archive'));
+    await waitFor(() => expect(uids(sample)).toEqual(['2', '3', '4', '5']));
+    // A sync tick: the same messages in new arrays, the folders read again.
+    act(() => useMailStore.setState({ sortedEmails: [...OWN], mailboxes: [...useMailStore.getState().mailboxes] }));
+    expect(uids(sample)).toEqual(['2', '3', '4', '5']);
+    // New mail is a new list to play with.
+    act(() => useMailStore.setState({ sortedEmails: [mail(7, { subject: 'Brand new', date: new Date(Date.UTC(2026, 11, 2)).toISOString() }), ...OWN] }));
+    expect(uids(sample)).toEqual(['7', '1', '2', '3', '4']);
   });
 
   it('a click or double click on a row opens it in the sample, never in the app or a window', () => {

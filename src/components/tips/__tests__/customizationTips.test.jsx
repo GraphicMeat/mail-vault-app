@@ -443,6 +443,22 @@ describe('each sample shows its option', () => {
     expect(banner.textContent).not.toMatch(/Joanna|Lunch/);
   });
 
+  it('tip 10: with previews hidden, privacy mode masks the account address too', () => {
+    const hydrated = vi.spyOn(usePrivacyStore.persist, 'hasHydrated').mockReturnValue(true);
+    usePrivacyStore.setState({ enabled: true, peek: false, captureMask: false });
+    setPrivacyDictionary(buildNameDictionary({ names: ['Joanna Kim', 'Ann Lee'] }), { ready: true });
+    try {
+      useSettingsStore.getState().setNotificationShowPreview(false);
+      openTip(10);
+      const banner = present(previewOf('notifications', 'on').querySelector('[data-testid="notification-banner"]'), 'banner');
+      expect(banner.textContent).not.toMatch(/ann@example\.com|ann@|example\.com/);
+    } finally {
+      usePrivacyStore.setState({ enabled: false });
+      setPrivacyDictionary(null, { ready: false });
+      hydrated.mockRestore();
+    }
+  });
+
   it('tip 10: each sound plays on its own button, the silent one has none, and nothing is picked', () => {
     api.previewNotificationSound.mockClear();
     openTip(10);
