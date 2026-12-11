@@ -161,6 +161,14 @@ describe('B: the sample outlines the part the option changes', () => {
       .toBe(t('sidebar.moreFolders', { count: folders - chips.length }));
   });
 
+  it('tip 2: the "Changes here" label has its own room under the folders, never over the last one', () => {
+    openTip(2);
+    const sidebars = [...document.querySelectorAll('[data-testid="mini-sidebar"]')]
+      .filter((el) => el.querySelector('[data-testid="mini-focus"]'));
+    expect(sidebars.length).toBeGreaterThan(0);
+    for (const sidebar of sidebars) expect(parseInt(sidebar.style.paddingBottom, 10)).toBeGreaterThanOrEqual(22);
+  });
+
   it('tip 3: the reader; tip 4: the conversation\'s rows; tip 11: the list', () => {
     openTip(3);
     for (const value of ['three-column', 'two-column']) {

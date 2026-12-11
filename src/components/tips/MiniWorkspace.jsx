@@ -356,7 +356,8 @@ function FolderSidebar({ data, mode, switcher, selectedAccount, focus = false })
   return (
     <div data-testid="mini-sidebar" data-folders={mode} data-accounts={switcher ? 'switcher' : 'list'} inert=""
       className="relative w-[136px] flex-none flex flex-col bg-mail-surface border-r border-mail-border overflow-hidden"
-      style={{ padding: SIDE.pad, rowGap: SIDE.gap }}>
+      // Focused, the "Changes here" label sits in its own room under the folders (the window reserves it).
+      style={{ padding: SIDE.pad, paddingBottom: SIDE.pad + (focus ? FOCUS_LABEL_PX : 0), rowGap: SIDE.gap }}>
       {body}
       {focus && <FocusRing part="sidebar" at="bottom" />}
     </div>
