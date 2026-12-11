@@ -139,9 +139,19 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
   }, [watching, lessonId]);
   const called = useLifecycleStore((s) => watching && s.tabsCalled);
   const bar = useRef(null);
-  // Called out where it cannot be seen helps nobody: it comes into view with the question.
+  // Called out where it cannot be seen helps nobody: it comes into view with the question. Only
+  // the reader scrolls (scrollIntoView would move every scrolling ancestor, the app's frame too),
+  // and only when the bar is out of its sight; smoothly unless motion is reduced.
   useEffect(() => {
-    if (called) bar.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    const el = bar.current;
+    const reader = el?.closest('[data-testid="lifecycle-message"]');
+    if (!called || !reader) return;
+    const top = el.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+    if (top >= 0 && top + el.offsetHeight <= reader.clientHeight) return;
+    const target = Math.max(0, reader.scrollTop + top - reader.clientHeight / 3);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (typeof reader.scrollTo === 'function') reader.scrollTo({ top: target, behavior: reduce ? 'auto' : 'smooth' });
+    else reader.scrollTop = target;
   }, [called]);
   const pickTab = (id) => {
     if (id !== open?.setting && watching) useLifecycleStore.getState().noteLessonTab();
