@@ -72,7 +72,7 @@ export function StorageStep({ onContinue, onBusyChange }) {
         </h4>
         <p className="text-xs text-mail-text-muted">{t('onboarding.storageModeHint')}</p>
         {/* No upgrade button mid-tour: the upsell text still explains Hoarder,
-            and Premium is two steps ahead. */}
+            and upgrading lives in Settings > Billing. */}
         <DownloadModeControl variant="cards" />
       </section>
 
