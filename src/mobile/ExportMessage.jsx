@@ -8,7 +8,7 @@
 import React, { useState } from 'react';
 import { ImageDown, FileCode2 } from 'lucide-react';
 import Sheet from './Sheet.jsx';
-import { useT, t as tr } from './i18n.js';
+import { useT, t as tr, getMobileLocale } from './i18n.js';
 import { daemonCall, shareFile } from './transport.js';
 import { usePremium, openPaywall } from './premium.js';
 import { useBackLayer } from './backStack.js';
@@ -39,7 +39,7 @@ export function exportDocument({ prepared, row, cc = [], mask = (v) => v, date =
   const from = mask(who({ name: row.fromName, address: row.fromAddress }), 'name');
   const header = `<header data-mv-export-head="" style="font:14px -apple-system,system-ui,sans-serif;color:#111827;border-bottom:1px solid #e5e7eb;padding:16px 0 12px;margin:0 0 16px">`
     + `<h1 style="font-size:20px;margin:0 0 8px">${esc(mask(row.subject) || tr('common.noSubject'))}</h1>`
-    + `<table style="border-collapse:collapse;font-size:13px">${line(tr('common.from'), from)}${line(tr('common.to'), list(row.to, 'name'))}${line(tr('svc.exportDocument.cc'), list(cc, 'name'))}${line(tr('svc.exportDocument.date'), date.toLocaleString())}</table>`
+    + `<table style="border-collapse:collapse;font-size:13px">${line(tr('common.from'), from)}${line(tr('common.to'), list(row.to, 'name'))}${line(tr('svc.exportDocument.cc'), list(cc, 'name'))}${line(tr('svc.exportDocument.date'), date.toLocaleString(getMobileLocale()))}</table>`
     + '</header>';
   const footer = `<footer style="font:12px -apple-system,system-ui,sans-serif;color:#6b7280;border-top:1px solid #e5e7eb;margin-top:24px;padding-top:8px">${esc(tr('svc.exportDocument.exportedFromMailvault'))}</footer>`;
   const m = doc.match(BODY_OPEN);
