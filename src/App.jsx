@@ -301,10 +301,8 @@ function App() {
       };
     },
   });
-  // The desktop app opens Settings in its window only, never inside this one: the open window
-  // comes forward, taken to the page asked for. The website demo has no windows, and WebDriver
-  // specs drive the in-page copy (settingsOpensInWindow): there a Settings window of its own
-  // comes forward, and a request for a particular page opens it here.
+  // Desktop: Settings only in its own window (useDetachedSettings `open`). The in-page copy is
+  // for the website demo and WebDriver specs (settingsOpensInWindow).
   const openSettings = useCallback(async (request) => {
     if (settingsOpensInWindow()) { await openSettingsWindow(request); return; }
     if (!request?.tab && await focusDetachedSettings()) return;
