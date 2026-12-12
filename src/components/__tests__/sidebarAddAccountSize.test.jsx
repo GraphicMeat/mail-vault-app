@@ -55,3 +55,15 @@ describe('Accounts heading Add account button', () => {
     });
   }
 });
+
+describe('section heading right inset', () => {
+  // A heading's trailing button (Add account, new view, new folder) lines up with the rows' unread
+  // counts: the heading is inset 8px on both sides, as every row is.
+  it('the heading pads its right side like its left, as the rows do', async () => {
+    const fs = await import('node:fs');
+    const css = fs.readFileSync('src/styles/sidebar-navigation.css', 'utf8');
+    const rule = css.split('\n').find(line => line.startsWith('.sidebar-section-heading {'));
+    expect(rule).toContain('padding-inline: 8px');
+    expect(rule).not.toContain('padding-left');
+  });
+});

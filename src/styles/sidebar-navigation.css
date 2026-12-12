@@ -14,7 +14,7 @@
 .overlay-scroll-frame:hover > .overlay-scroll-thumb, .overlay-scroll-frame[data-scrolling] > .overlay-scroll-thumb { opacity: 1; }
 .overlay-scroll-thumb:hover, .overlay-scroll-thumb:active { width: 8px; background: color-mix(in srgb, var(--mail-text) 48%, transparent); }
 @media (prefers-reduced-motion: reduce) { .overlay-scroll-thumb { transition: none; } }
-.sidebar-section-heading { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 0 0 4px; padding-left: 8px; }
+.sidebar-section-heading { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 0 0 4px; padding-inline: 8px; }
 .sidebar-section-heading h2 { font-size: 12px; line-height: 1.5; font-weight: 600; color: var(--mail-text-muted); }
 .sidebar-folder-section { margin-top: 20px; }
 .sidebar-account-row { --sidebar-avatar-size: 26px; --sidebar-row-bg: var(--mail-surface); position: relative; display: flex; align-items: center; width: 100%; min-width: 0; min-height: 48px; margin-bottom: 2px; border-radius: 8px; color: var(--mail-text); text-align: left; }
