@@ -181,4 +181,35 @@ describe('Settings window', function () {
     });
     expect(content).toEqual({ pane: 0, pages: 0 });
   });
+
+  it('shows no sideways scrollbar on any page at its smallest size', async () => {
+    await openFromMenu(null);
+    await browser.switchToWindow(await settingsHandle());
+    await waitForSettingsPage();
+    await resizeSettings(720, 420);
+    await browser.execute(() => {
+      const toggle = document.querySelector('.settings-sidebar .settings-mode-toggle button, .settings-sidebar .settings-mode-toggle [role="switch"]');
+      if (toggle?.getAttribute('aria-checked') !== 'true' && toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();
+    });
+    const count = await browser.execute(() => document.querySelectorAll('.settings-sidebar .settings-nav-item').length);
+    expect(count).toBeGreaterThan(10);
+    const offenders = [];
+    for (let i = 0; i < count; i += 1) {
+      await browser.execute(index => document.querySelectorAll('.settings-sidebar .settings-nav-item')[index].click(), i);
+      await browser.pause(400);
+      offenders.push(...await browser.execute(() => {
+        const page = document.querySelector('[data-testid="settings-content"]')?.dataset.page;
+        // A scroller that draws its bar: the tab strip hides its own (controls.css .tab-bar).
+        const scrollers = [document.querySelector('[data-testid="settings-content"]'),
+          ...document.querySelectorAll('[data-testid="settings-page"] *')].filter(el => {
+          if (!el || el.offsetHeight === 0) return false;
+          const style = getComputedStyle(el);
+          return ['auto', 'scroll'].includes(style.overflowX) && style.scrollbarWidth !== 'none' && !el.classList.contains('tab-bar');
+        });
+        return scrollers.filter(el => el.scrollWidth - el.clientWidth > 1)
+          .map(el => `${page}: ${el.tagName.toLowerCase()}.${[...el.classList].join('.')} +${el.scrollWidth - el.clientWidth}px`);
+      }));
+    }
+    expect(offenders).toEqual([]);
+  });
 });
