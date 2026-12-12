@@ -122,6 +122,7 @@ fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:
     let cur_dir=cur_path(root,account_id,mailbox);
     let (mut removed,mut gone,mut failed,mut kept)=(0,Vec::new(),false,HashSet::new());
     for (uid,path) in paths {
+        note_removal(root,account_id,mailbox,uid,&path);
         match fs::remove_file(&path) {
             Ok(()) => {
                 crate::pgp::remove_copy(&cur_dir, uid);
@@ -196,7 +197,9 @@ pub fn store(
     if crate::message_store::vault_format(root) == crate::message_store::Format::Jmap
         || crate::message_store::holds_record(root, account_id, mailbox, uid)
     {
-        return store_record(reg, root, account_id, mailbox, uid, raw, flags, overwrite);
+        let stored = store_record(reg, root, account_id, mailbox, uid, raw, flags, overwrite)?;
+        forget_removal(root, account_id, mailbox, uid);
+        return Ok(stored);
     }
     let dir = cur_path(root, account_id, mailbox);
     let known = reg.known(account_id, mailbox, uid);
@@ -224,6 +227,7 @@ pub fn store(
         reg.invalidate(account_id, mailbox);
     }
 
+    forget_removal(root, account_id, mailbox, uid);
     info!("Stored email UID {} to {:?} ({} bytes)", uid, new_path, raw.len());
     Ok(true)
 }
@@ -271,6 +275,7 @@ pub fn store_prepared(
     let entry = crate::message_store::commit_replacing(root, account_id, mailbox, prepared, flags)?;
     let record = crate::message_store::listed_path(&crate::message_store::mailbox_dir(root, account_id, mailbox), &entry.name);
     reg.upsert(account_id, mailbox, uid, &record);
+    forget_removal(root, account_id, mailbox, uid);
     info!("Stored email UID {} to {:?} ({} bytes)", uid, record, prepared.raw().len());
     Ok(true)
 }
@@ -633,11 +638,62 @@ fn locate(reg: &VaultRegistry, mailbox_dir: &Path, account_id: &str, mailbox: &s
     }
 }
 
+/// Where the vault records the messages it removed on purpose, one file per
+/// uid holding the removed bytes' SHA-256: `<mailbox>/.removed/<uid>`. The
+/// backup's pre-sync copies every mirror file the vault lacks back into the
+/// vault (`backup::sync_locations_at`), so without this record an unarchive,
+/// a vault-only delete or a label twin's removal came back with the next
+/// backup run. Keyed by uid AND bytes: another message under the uid (a
+/// renumbered folder) still restores, and a store of the uid drops the record.
+pub const REMOVED_DIR: &str = ".removed";
+
+fn removal_note(mailbox_dir: &Path, uid: u32) -> PathBuf {
+    mailbox_dir.join(REMOVED_DIR).join(uid.to_string())
+}
+
+/// Record that the file at `path` (of `uid`) is being removed on purpose.
+/// Best effort: an unreadable file is removed unrecorded, as before.
+fn note_removal(root: &Path, account_id: &str, mailbox: &str, uid: u32, path: &Path) {
+    let Ok((_, raw)) = crate::message_store::read_at(root, path) else { return };
+    let note = removal_note(&crate::message_store::mailbox_dir(root, account_id, mailbox), uid);
+    let written = note.parent().map_or(Ok(()), fs::create_dir_all).and_then(|_| fs::write(&note, crate::bulk_types::bytes_hash(&raw)));
+    if let Err(e) = written {
+        warn!("Removal of UID {} not recorded: {}", uid, e);
+    }
+}
+
+/// The uid is in the vault again: a later loss of its file is a loss.
+fn forget_removal(root: &Path, account_id: &str, mailbox: &str, uid: u32) {
+    let _ = fs::remove_file(removal_note(&crate::message_store::mailbox_dir(root, account_id, mailbox), uid));
+}
+
+/// Whether the vault removed on purpose exactly the bytes the file at `copy`
+/// holds as `uid`. The copy is read only when the uid has a record.
+pub fn was_removed(mailbox_dir: &Path, uid: u32, copy: &Path) -> bool {
+    let Ok(sha) = fs::read_to_string(removal_note(mailbox_dir, uid)) else { return false };
+    fs::read(copy).is_ok_and(|raw| sha.trim() == crate::bulk_types::bytes_hash(&raw))
+}
+
+/// Drop the records `stale` names (the uid is back in the vault, or the
+/// backup no longer holds it), but none written since `since`: a removal
+/// made while the caller looked must keep its record.
+pub fn prune_removals(mailbox_dir: &Path, since: std::time::SystemTime, stale: impl Fn(u32) -> bool) {
+    let Ok(entries) = fs::read_dir(mailbox_dir.join(REMOVED_DIR)) else { return };
+    for entry in entries.flatten() {
+        let Some(uid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let older = entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < since);
+        if older && stale(uid) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Removes `uid`'s file and its copy in the other format, if any, so no
 /// listing brings it back. Never a blob.
 pub fn delete(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> Result<bool, String> {
     let mailbox_dir = crate::message_store::mailbox_dir(root, account_id, mailbox);
     if let Some(path) = locate(reg, &mailbox_dir, account_id, mailbox, uid) {
+        note_removal(root, account_id, mailbox, uid, &path);
         crate::message_store::unlink(&path, uid).map_err(|e| format!("Failed to delete .eml file: {}", e))?;
         crate::message_store::unlink_other_format(&path, uid).map_err(|e| format!("Failed to delete .eml file: {}", e))?;
         reg.remove(account_id, mailbox, &[uid]);

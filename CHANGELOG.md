@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: an email you removed from your vault (Unarchive, deleting an email whose only copy was in the vault, or the extra label copies Delete everywhere takes on Gmail) came back with the next backup run whenever your backup drive still held a copy. The vault now remembers what you removed and the backup run leaves it out; the copy on the backup drive stays where it is.
 - Changed: on the computer, Settings always opens in a window of its own, never inside the main window. Asking for Settings again brings that window forward, at the page asked for. It reopens at the size you last left it, and cannot be made smaller than 720 x 420. Its menu no longer scrolls sideways: a long page name wraps, and every Advanced tag lines up at the right edge.
 - Changed: every daily lesson is now delivered, 1 to 25, one a day; lessons 3 to 25 were held back until now.
 - Fixed: in the sidebar, Add account beside the Accounts heading (and the buttons beside the Views and Folders headings) now sits the same distance from the right edge as the unread counts below it.

@@ -2295,12 +2295,16 @@ pub fn scan_uids(mirror_root: Option<&Path>, email: &str, mailbox: &str) -> Opti
 ///   `archived` on top of whatever flags the backup filename carried (legacy
 ///   `<uid>.eml` copies carry none): the vault copy the restore makes is what
 ///   puts the row in the list and what Clear cached emails keeps. Never
-///   re-imports a message the generation repair already set aside.
+///   re-imports a message the generation repair already set aside, nor one
+///   the vault removed on purpose (`vault_files::was_removed`): the backup
+///   keeps its copy, the vault stays without it.
 /// Returns total files synced, and whether any copy INTO the vault was
 /// attempted (the caller's vault registry then lists the folder again).
 fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
     use std::fs;
     let mut vault_touched = false;
+    let started = std::time::SystemTime::now();
+    let mailbox_dir = vault_cur_dir.parent().unwrap_or(vault_cur_dir);
 
     // Ensure both dirs exist; if backup dir can't be created (disconnected drive), skip
     let _ = fs::create_dir_all(vault_cur_dir);
@@ -2313,6 +2317,8 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (u
     // Backup → Vault: copy backup .eml files that don't exist in the vault,
     // restoring flags from the backup filename (legacy `<uid>.eml` has none).
     let mut in_vault: HashSet<u32> = crate::message_store::raw_paths_in(vault_cur_dir).into_keys().collect();
+    let held_before = in_vault.clone();
+    let mut in_mirror: HashSet<u32> = HashSet::new();
     let mut orphaned_ids: Option<HashSet<String>> = None;
     for (uid, name, path) in crate::maildir::mirror_files(backup_dir) {
         if path.is_dir() {
@@ -2321,7 +2327,11 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (u
         if !name.ends_with(".eml") {
             continue;
         }
+        in_mirror.insert(uid);
         if in_vault.contains(&uid) {
+            continue;
+        }
+        if crate::vault_files::was_removed(mailbox_dir, uid, &path) {
             continue;
         }
         // The mirror is keyed by uid and carries no generation of its own, so
@@ -2346,6 +2356,10 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (u
             in_vault.insert(uid);
         }
     }
+    // An empty listing may be a failed one: the records stay until a real one.
+    crate::vault_files::prune_removals(mailbox_dir, started, |uid| {
+        held_before.contains(&uid) || (!in_mirror.is_empty() && !in_mirror.contains(&uid))
+    });
 
     (synced, vault_touched)
 }
@@ -4527,6 +4541,64 @@ mod tests {
 
         assert_eq!(sync_locations(&app, &ext).0, 1);
         assert!(crate::vault_eml::find_file_by_uid(&app, 9).is_some());
+    }
+
+    /// A vault copy (with its backup copy) and the folder's two message dirs.
+    fn removal_fixture(uid: u32, raw: &[u8]) -> (tempfile::TempDir, tempfile::TempDir, VaultRegistry, PathBuf, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let (app, reg) = test_registry(root.path());
+        crate::vault_files::store(&reg, root.path(), "acct", "INBOX", uid, raw, &["archived".to_string()], true).unwrap();
+        let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(root.path(), "acct", "INBOX"));
+        let ext = root.path().join("ext");
+        assert_eq!(sync_locations(&cur, &ext).0, 1, "the backup copy is made");
+        (root, app, reg, cur, ext)
+    }
+
+    /// The user removed the vault copy (unarchive, a vault-only delete, a
+    /// draft cleanup): the backup still holds it, and the next backup run's
+    /// restore direction must not bring it back.
+    #[test]
+    fn sync_locations_does_not_restore_a_message_the_vault_deleted() {
+        let (root, _app, reg, cur, ext) = removal_fixture(47784, &eml("deleted@x"));
+        assert!(crate::vault_files::delete(&reg, root.path(), "acct", "INBOX", 47784).unwrap());
+        sync_locations(&cur, &ext);
+        assert!(crate::vault_eml::find_file_by_uid(&cur, 47784).is_none(), "a deleted vault copy came back from the backup");
+        assert!(crate::vault_eml::find_file_by_uid(&ext, 47784).is_some(), "the backup copy stays");
+    }
+
+    /// Same for the bulk removal (unarchive of a selection).
+    #[test]
+    fn sync_locations_does_not_restore_messages_a_bulk_removal_deleted() {
+        let (root, _app, reg, cur, ext) = removal_fixture(9, &eml("bulk@x"));
+        assert_eq!(crate::vault_files::delete_maildir_files(&reg, root.path(), "acct", "INBOX", &HashSet::from([9])), 1);
+        sync_locations(&cur, &ext);
+        assert!(crate::vault_eml::find_file_by_uid(&cur, 9).is_none(), "an unarchived copy came back from the backup");
+    }
+
+    /// The record of a removal names the bytes removed: another message the
+    /// backup holds under that uid (the folder was renumbered) still restores.
+    #[test]
+    fn sync_locations_restores_other_bytes_under_a_deleted_uid() {
+        let (root, _app, reg, cur, ext) = removal_fixture(5, &eml("old@x"));
+        assert!(crate::vault_files::delete(&reg, root.path(), "acct", "INBOX", 5).unwrap());
+        for entry in std::fs::read_dir(&ext).unwrap().flatten() { std::fs::remove_file(entry.path()).unwrap(); }
+        std::fs::write(ext.join(format!("5{}S.eml", crate::maildir::INFO_PREFIX)), eml("renumbered@x")).unwrap();
+        assert_eq!(sync_locations(&cur, &ext).0, 1);
+        assert!(crate::vault_eml::find_file_by_uid(&cur, 5).is_some(), "a different message under the uid was blocked");
+    }
+
+    /// Stored again after a removal (put back, an undo): a later loss of the
+    /// file is a loss, not a removal, and the backup restores it.
+    #[test]
+    fn sync_locations_restores_a_message_stored_again_after_its_removal() {
+        let raw = eml("again@x");
+        let (root, _app, reg, cur, ext) = removal_fixture(6, &raw);
+        assert!(crate::vault_files::delete(&reg, root.path(), "acct", "INBOX", 6).unwrap());
+        crate::vault_files::store(&reg, root.path(), "acct", "INBOX", 6, &raw, &["archived".to_string()], true).unwrap();
+        let path = crate::vault_eml::find_file_by_uid(&cur, 6).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(sync_locations(&cur, &ext).0, 1);
+        assert!(crate::vault_eml::find_file_by_uid(&cur, 6).is_some(), "a lost copy did not restore");
     }
 
     /// With no `orphaned/` dir at all — a vault that has never been repaired —
