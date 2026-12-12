@@ -79,7 +79,7 @@ import { useLifecycleStore } from './stores/lifecycleStore';
 import { useUpdateAvailable } from './hooks/useUpdateAvailable';
 import { usePipelineCoordinator } from './hooks/usePipelineCoordinator';
 import { useSettingsWindow } from './hooks/useSettingsWindow';
-import { useDetachedSettings } from './hooks/useDetachedSettings';
+import { useDetachedSettings, settingsOpensInWindow } from './hooks/useDetachedSettings';
 import { useExportWindow } from './hooks/useExportWindow';
 import { currentQuickActionScopeSnapshot, watchQuickActionScope } from './hooks/useQuickActionConfiguration';
 import { useSearchIndexConfig } from './hooks/useSearchIndexConfig';
@@ -283,8 +283,9 @@ function App() {
     minimizeSettings,
   } = useSettingsWindow();
   // "Open in new window" moves Settings there; the main window's copy closes.
-  const { auxRef: settingsAuxRef, detach: detachSettings, focusDetached: focusDetachedSettings, forget: forgetDetachedSettings } = useDetachedSettings({
+  const { auxRef: settingsAuxRef, detach: detachSettings, open: openSettingsWindow, focusDetached: focusDetachedSettings, forget: forgetDetachedSettings } = useDetachedSettings({
     closeSettings,
+    windowSize: () => useSettingsStore.getState().settingsWindowSize,
     payload: () => {
       const state = useMailStore.getState();
       return {
@@ -300,12 +301,15 @@ function App() {
       };
     },
   });
-  // Settings opened from here while it has a window of its own brings that window forward;
-  // a request for a particular page opens it here as before.
+  // The desktop app opens Settings in its window only, never inside this one: the open window
+  // comes forward, taken to the page asked for. The website demo has no windows, and WebDriver
+  // specs drive the in-page copy (settingsOpensInWindow): there a Settings window of its own
+  // comes forward, and a request for a particular page opens it here.
   const openSettings = useCallback(async (request) => {
+    if (settingsOpensInWindow()) { await openSettingsWindow(request); return; }
     if (!request?.tab && await focusDetachedSettings()) return;
     openSettingsHere(request);
-  }, [focusDetachedSettings, openSettingsHere]);
+  }, [focusDetachedSettings, openSettingsHere, openSettingsWindow]);
   const [settingsLocation, setSettingsLocation] = useState('');
   useEffect(() => {
     if (!settingsMounted) setSettingsLocation('');

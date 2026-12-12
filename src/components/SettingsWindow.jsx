@@ -38,7 +38,30 @@ const hydrated = store => store.persist?.hasHydrated?.() ? Promise.resolve() : n
 
 export function SettingsWindow() {
   const [initial, setInitial] = useState(null);
+  // Bumped by each page the main window asks for while this one is open: a fresh SettingsPage.
+  const [visit, setVisit] = useState(0);
   const [error, setError] = useState('');
+
+  // The size this window is left at is the size the next one opens at (useDetachedSettings,
+  // app_windows.rs aux_frame). Written once a drag settles.
+  useEffect(() => {
+    const win = getCurrentWebviewWindow();
+    if (typeof win?.onResized !== 'function') return undefined;
+    let disposed = false;
+    let timer;
+    let stop;
+    win.onResized(({ payload }) => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          const scale = await win.scaleFactor();
+          if (disposed || !payload?.width || !payload?.height) return;
+          useSettingsStore.getState().setSettingsWindowSize({ width: payload.width / scale, height: payload.height / scale });
+        } catch { /* window gone mid-resize */ }
+      }, 300);
+    }).then(fn => { if (disposed) fn(); else stop = fn; }).catch(() => {});
+    return () => { disposed = true; clearTimeout(timer); stop?.(); };
+  }, []);
 
   // Mask changes made in the main window reach this webview.
   useEffect(() => startPrivacySync(), []);
@@ -47,6 +70,7 @@ export function SettingsWindow() {
     let disposed = false;
     let unlisten;
     let unlistenOwner;
+    let unlistenNavigate;
     let unclose;
     let unsubscribeSettings;
     let unsubscribeTheme;
@@ -54,7 +78,17 @@ export function SettingsWindow() {
     let suppressRelay = false;
     let ready = false;
     let scopeForwarded = false;
+    // A page asked for before the payload settled replaces the payload's own.
+    let navigated = null;
     const boot = async () => {
+      // Settings asked for again with a page while this window is open: the page, after any
+      // unsaved edits are settled.
+      unlistenNavigate = await listen('settings-window-navigate', event => {
+        if (disposed || event.payload?.token !== token || !event.payload.request) return;
+        const request = event.payload.request;
+        if (!ready) { navigated = request; return; }
+        useUnsavedStore.getState().leave(() => { setInitial(request); setVisit(n => n + 1); });
+      });
       unlistenOwner = await listen('settings-window-owner-change', event => {
         if (disposed || event.payload?.token !== token) return;
         // Taken before the payload settles: a folder switch right after
@@ -102,7 +136,7 @@ export function SettingsWindow() {
           ...(payload.accounts || []).map(account => useFieldStore.getState().loadFields(account.id)),
         ]);
         if (disposed) return;
-        setInitial(payload.request || {});
+        setInitial(navigated || payload.request || {});
         ready = true;
         unsubscribeSettings = useSettingsStore.subscribe((state, previous) => {
           if (suppressRelay) return;
@@ -124,7 +158,7 @@ export function SettingsWindow() {
       if (!disposed) await emit('settings-window-ready', { token, label: getCurrentWebviewWindow().label });
     };
     void boot().catch(cause => setError(cause?.message || String(cause)));
-    return () => { disposed = true; unlisten?.(); unlistenOwner?.(); unclose?.(); unsubscribeSettings?.(); unsubscribeTheme?.(); unsubscribeMail?.(); };
+    return () => { disposed = true; unlisten?.(); unlistenOwner?.(); unlistenNavigate?.(); unclose?.(); unsubscribeSettings?.(); unsubscribeTheme?.(); unsubscribeMail?.(); };
   }, []);
 
   if (error) return <p role="alert" className="p-4 text-mail-danger">{error}</p>;
@@ -133,7 +167,7 @@ export function SettingsWindow() {
   const handoff = action => { void emit('settings-window-action', { token, action }).finally(close); };
   // Settings > Unsubscribe asks from this window too; App.jsx's host is not here.
   return <>
-    <SettingsPage initialTab={initial.tab} initialAccountId={initial.accountId} initialSection={initial.section} initialPeek={!!initial.peek}
+    <SettingsPage key={visit} initialTab={initial.tab} initialAccountId={initial.accountId} initialSection={initial.section} initialPeek={!!initial.peek}
       initialSessionAdvanced={!!initial.sessionAdvanced} initialLabelKey={initial.labelKey}
       onClose={close}
       onAddAccount={() => handoff('add-account')}

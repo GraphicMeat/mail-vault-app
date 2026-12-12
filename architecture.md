@@ -991,7 +991,7 @@ Avoid:
 - Hiding critical state transitions in deeply nested components.
 - Mixing transport calls directly into presentational components.
 
-Settings window lifetime is owned by `useSettingsWindow`: closed, open, or minimized. Generic open actions resume the same session; an explicit page/account/section link creates a new navigation request. Minimized Settings keeps its component tree and scroll containers mounted inside an inert dialog, while releasing focus trapping and pausing page-level keyboard listeners. Closing ends that session. This is transient UI state, not persisted account or preference data.
+In the desktop app Settings opens only in a window of its own (`useDetachedSettings` `open`, `settingsOpensInWindow`): a second request brings that window forward and sends it `settings-window-navigate` when it names a page. It opens at the `settingsWindowSize` setting, which `SettingsWindow` writes when a resize settles; `app_windows.rs` `aux_frame` holds it to the 720x420 floor and the primary screen. The in-page copy below remains for the website demo (no windows) and for WebDriver specs, which opt into the window with `window.__SETTINGS_IN_WINDOW__`. In-page Settings lifetime is owned by `useSettingsWindow`: closed, open, or minimized. Generic open actions resume the same session; an explicit page/account/section link creates a new navigation request. Minimized Settings keeps its component tree and scroll containers mounted inside an inert dialog, while releasing focus trapping and pausing page-level keyboard listeners. Closing ends that session. This is transient UI state, not persisted account or preference data.
 
 ### Mailbox Explorer
 

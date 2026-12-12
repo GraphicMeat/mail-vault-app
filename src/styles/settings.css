@@ -5,8 +5,10 @@
   width: 100%; max-width: 1240px; height: min(940px, 92dvh);
   display: flex; min-height: 0; overflow: hidden; border-radius: 16px;
 }
+/* Wide enough for a page's icon, its name and an Advanced tag on one line, a classic scrollbar
+   included. */
 .settings-sidebar {
-  width: 232px; flex-shrink: 0; min-height: 0; display: flex; flex-direction: column;
+  width: 264px; flex-shrink: 0; min-height: 0; display: flex; flex-direction: column;
   background: var(--mail-surface); border-right: 1px solid var(--mail-border);
 }
 .settings-sidebar-heading { min-height: 72px; display: flex; align-items: center; padding: 0 24px; }
@@ -30,6 +32,10 @@
   color: var(--mail-text-muted); margin-bottom: 2px; transition: background-color 150ms, color 150ms;
 }
 .settings-nav-item svg { flex-shrink: 0; }
+/* The name takes the room its tag leaves, so every Advanced tag ends at the item's right padding,
+   as far in as the icon starts on the left. A word too long for it breaks rather than pushing the
+   tag, and the whole list, sideways. */
+.settings-nav-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
 /* The glyph's colour tile (SettingsNavIcon): the entry's own hue, a white glyph on it. */
 .settings-nav-tile {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;

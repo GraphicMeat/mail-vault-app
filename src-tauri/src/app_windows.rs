@@ -117,8 +117,49 @@ pub(crate) async fn open_compose_window(
     Ok(label)
 }
 
+/// An auxiliary window's opening frame, in logical px.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct AuxFrame {
+    pub width: f64,
+    pub height: f64,
+    pub min_width: f64,
+    pub min_height: f64,
+    pub light_y: f64,
+}
+
+/// The frame an auxiliary window opens at. Settings reopens at `saved`, the
+/// size it was last left at (App.jsx, from the settingsWindowSize setting),
+/// held to its floor and to `screen`, the primary monitor's size, so a size
+/// saved on a bigger display never opens larger than this one. The floor wins
+/// over a screen smaller than it. The other kinds open at their own size.
+pub(crate) fn aux_frame(kind: &str, saved: Option<(f64, f64)>, screen: Option<(f64, f64)>) -> AuxFrame {
+    // light_y centres the traffic lights on each window's header row: the
+    // Settings sidebar heading (72px), the Export header (20px inset), the
+    // Original top bar (56px). The export window is a workbench: a preview
+    // beside its options.
+    let (width, height, min_width, min_height, light_y) = match kind {
+        "settings" => (1080.0, 760.0, 720.0, 420.0, 38.0),
+        "export" => (1200.0, 820.0, 760.0, 560.0, 36.0),
+        _ => (700.0, 680.0, 520.0, 420.0, 30.0),
+    };
+    let (width, height) = match saved {
+        Some((w, h)) if kind == "settings" && w.is_finite() && h.is_finite() => {
+            let (max_w, max_h) = screen.unwrap_or((f64::INFINITY, f64::INFINITY));
+            (w.min(max_w).max(min_width), h.min(max_h).max(min_height))
+        }
+        _ => (width, height),
+    };
+    AuxFrame { width, height, min_width, min_height, light_y }
+}
+
 #[tauri::command]
-pub(crate) async fn open_auxiliary_window(app: tauri::AppHandle, kind: String, token: String) -> Result<String, String> {
+pub(crate) async fn open_auxiliary_window(
+    app: tauri::AppHandle,
+    kind: String,
+    token: String,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<String, String> {
     use tauri::webview::WebviewWindowBuilder;
     use tauri::WebviewUrl;
 
@@ -130,22 +171,23 @@ pub(crate) async fn open_auxiliary_window(app: tauri::AppHandle, kind: String, t
     let n = WINDOW_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let label = format!("{}-{}", kind, n);
     let url = format!("app.html?{}={}", kind, token);
-    // The export window is a workbench: a preview beside its options.
-    let workbench = kind == "export";
-    // light_y centres the traffic lights on each window's header row: the
-    // Settings sidebar heading (72px), the Export header (20px inset), the
-    // Original top bar (56px).
-    let (title, w, h, light_y) = match kind.as_str() {
-        "settings" => (native_text(&app, "win_settings", "Settings"), 1080.0, 760.0, 38.0),
-        "export" => (native_text(&app, "win_export_message", "Export message"), 1200.0, 820.0, 36.0),
-        _ => (native_text(&app, "win_original_message", "Original Message"), 700.0, 680.0, 30.0),
+    let title = match kind.as_str() {
+        "settings" => native_text(&app, "win_settings", "Settings"),
+        "export" => native_text(&app, "win_export_message", "Export message"),
+        _ => native_text(&app, "win_original_message", "Original Message"),
     };
+    let screen = app.primary_monitor().ok().flatten().map(|monitor| {
+        let scale = monitor.scale_factor();
+        (monitor.size().width as f64 / scale, monitor.size().height as f64 / scale)
+    });
+    let saved = width.zip(height);
+    let frame = aux_frame(&kind, saved, screen);
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title(title)
-        .inner_size(w, h)
-        .min_inner_size(if workbench { 760.0 } else { 520.0 }, if workbench { 560.0 } else { 420.0 })
+        .inner_size(frame.width, frame.height)
+        .min_inner_size(frame.min_width, frame.min_height)
         .resizable(true);
-    frameless_window(builder, light_y)
+    frameless_window(builder, frame.light_y)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(label)
@@ -261,5 +303,44 @@ pub(crate) fn handle_window_event(window: &tauri::Window, event: &tauri::WindowE
                 window.app_handle().exit(0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_window_floor_is_720_by_420() {
+        let frame = aux_frame("settings", None, None);
+        assert_eq!((frame.width, frame.height), (1080.0, 760.0));
+        assert_eq!((frame.min_width, frame.min_height), (720.0, 420.0));
+    }
+
+    #[test]
+    fn settings_window_reopens_at_the_size_it_was_left_at() {
+        let frame = aux_frame("settings", Some((900.0, 500.0)), Some((1920.0, 1080.0)));
+        assert_eq!((frame.width, frame.height), (900.0, 500.0));
+    }
+
+    #[test]
+    fn a_saved_settings_size_is_held_to_the_floor_and_the_screen() {
+        let small = aux_frame("settings", Some((300.0, 200.0)), None);
+        assert_eq!((small.width, small.height), (720.0, 420.0));
+        let big = aux_frame("settings", Some((3000.0, 2000.0)), Some((1440.0, 900.0)));
+        assert_eq!((big.width, big.height), (1440.0, 900.0));
+        // A screen smaller than the floor still gets the floor.
+        let tiny = aux_frame("settings", Some((900.0, 600.0)), Some((640.0, 400.0)));
+        assert_eq!((tiny.width, tiny.height), (720.0, 420.0));
+        let nan = aux_frame("settings", Some((f64::NAN, 500.0)), None);
+        assert_eq!((nan.width, nan.height), (1080.0, 760.0));
+    }
+
+    #[test]
+    fn other_windows_keep_their_own_frames() {
+        let export = aux_frame("export", Some((900.0, 500.0)), None);
+        assert_eq!((export.width, export.height, export.min_width, export.min_height), (1200.0, 820.0, 760.0, 560.0));
+        let original = aux_frame("original", Some((900.0, 500.0)), None);
+        assert_eq!((original.width, original.height, original.min_width, original.min_height), (700.0, 680.0, 520.0, 420.0));
     }
 }

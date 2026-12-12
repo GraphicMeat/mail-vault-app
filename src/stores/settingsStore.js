@@ -555,6 +555,10 @@ export const useSettingsStore = create(
       // surface's own default. Restored sizes are clamped to floor and
       // viewport/screen at the point they are applied, not here.
       composeSize: null,
+      // The Settings window's size (logical px) when it was last resized.
+      // null = the window's own default. Rust holds it to the screen it
+      // opens on (app_windows.rs aux_frame).
+      settingsWindowSize: null,
       // Windows/Linux: the main window's close button hides to the tray instead
       // of quitting. Rust reads it from the settings file at close time.
       closeToTray: false,
@@ -1229,6 +1233,11 @@ export const useSettingsStore = create(
       setComposeContextVisible: (visible) => set({ composeContextVisible: Boolean(visible) }),
       setComposeContextSplit: (ratio) => set({ composeContextSplit: Number.isFinite(ratio) ? Math.min(0.9, Math.max(0.1, ratio)) : null }),
       setComposeSize: (size) => set({ composeSize: clampComposeSize(size) }),
+      // The window's floor (720x420) is the one its native min size enforces.
+      setSettingsWindowSize: (size) => set({ settingsWindowSize:
+        Number.isFinite(size?.width) && Number.isFinite(size?.height)
+          ? { width: Math.round(Math.max(size.width, 720)), height: Math.round(Math.max(size.height, 420)) }
+          : null }),
       setCloseToTray: (enabled) => set({ closeToTray: Boolean(enabled) }),
       setComposeOpenMode: (mode) => set({ composeOpenMode: mode === 'window' ? 'window' : 'app' }),
 

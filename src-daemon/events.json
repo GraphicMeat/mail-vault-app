@@ -86,6 +86,7 @@
     "settings-window-action",
     "settings-window-change",
     "settings-window-closed",
+    "settings-window-navigate",
     "settings-window-owner-change",
     "settings-window-payload",
     "settings-window-ready"
