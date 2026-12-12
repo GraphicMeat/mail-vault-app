@@ -19,7 +19,7 @@ export const FEATURES = Object.freeze({
   // ---- on the phone ----
   messageList: {
     status: 'on', title: 'Message list',
-    desktop: C('EmailList.jsx', 'MailListHeaderTools.jsx', 'EmailRow.jsx', 'EmailListSkeleton.jsx'),
+    desktop: C('EmailList.jsx', 'MailListHeaderTools.jsx', 'EmailRow.jsx', 'EmailListSkeleton.jsx', 'email/ListModeControls.jsx'),
     phone: ['src/mobile/MessageList.jsx', 'src/mobile/MessageRow.jsx'],
   },
   conversations: {
@@ -106,7 +106,7 @@ export const FEATURES = Object.freeze({
   },
   search: {
     status: 'on', title: 'Search with filter tags',
-    desktop: C('SearchBar.jsx', 'SearchTagInput.jsx'),
+    desktop: C('SearchBar.jsx', 'SearchTagInput.jsx', 'SearchFilterFields.jsx'),
     phone: ['src/mobile/Search.jsx'],
   },
   saveSearchAsView: {
@@ -125,7 +125,7 @@ export const FEATURES = Object.freeze({
     phone: ['src/mobile/FieldStrip.jsx'],
   },
   keep: {
-    status: 'on', title: 'Keep (kept email dock)',
+    status: 'on', title: 'Bookmarks (kept email dock)',
     desktop: C('KeepDock.jsx', 'keep/KeepDockView.jsx', 'email/KeepButton.jsx'),
     phone: ['src/mobile/KeepDock.jsx', 'src/mobile/KeepButton.jsx'],
   },
@@ -351,7 +351,7 @@ export const FEATURES = Object.freeze({
   },
   dailyTips: {
     status: 'skip', approved: null, title: 'Daily tips and the setup quiz',
-    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonExplainer.jsx', 'LifecycleListRows.jsx'),
+    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonExplainer.jsx', 'tips/LessonSamples.jsx', 'tips/KeepSample.jsx', 'tips/GroupsSample.jsx', 'tips/SafetySample.jsx', 'tips/NetworkSample.jsx', 'tips/sampleRows.jsx', 'LifecycleListRows.jsx'),
     why: 'The tips teach the desktop app (its sidebar, reading pane and settings); the phone has no tips.',
   },
   signatureImages: {

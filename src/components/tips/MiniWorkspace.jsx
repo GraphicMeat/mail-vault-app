@@ -150,10 +150,11 @@ const CORNER_STYLE = { tl: 'borderTopLeftRadius', tr: 'borderTopRightRadius', br
  * The outline on the part of a sample the option changes, with its "Changes here" label (`at`:
  * 'top' or 'bottom' right inside it, or 'above' it: in the list's header, for rows at the top of
  * the list). `corners`: which of the window's rounded corners the part meets ('left', 'right',
- * 'top', 'bottom', 'all'; none by default). Drawn over its parent, which is `relative`; it takes no
- * room and no clicks.
+ * 'top', 'bottom', 'all'; none by default). `label`: false for the second of several outlines on
+ * one change (lesson 22's group rows), which the first one's label names. Drawn over its parent,
+ * which is `relative`; it takes no room and no clicks.
  */
-export function FocusRing({ part, at = 'top', corners = null }) {
+export function FocusRing({ part, at = 'top', corners = null, label = true }) {
   const t = useT();
   const round = new Set(WINDOW_CORNERS[corners] || []);
   const style = { top: RING_INSET, right: RING_INSET, bottom: RING_INSET, left: RING_INSET };
@@ -161,9 +162,11 @@ export function FocusRing({ part, at = 'top', corners = null }) {
   return (
     <span data-testid="mini-focus" data-part={part} aria-hidden="true" style={style}
       className="pointer-events-none absolute z-[3] ring-2 ring-inset ring-mail-accent">
-      <span className={`absolute right-1 ${LABEL_AT[at]} px-1.5 rounded-full bg-mail-accent-fill text-white text-[10px] leading-4 font-semibold whitespace-nowrap shadow-sm`}>
-        {t('tips.changesHere')}
-      </span>
+      {label && (
+        <span className={`absolute right-1 ${LABEL_AT[at]} px-1.5 rounded-full bg-mail-accent-fill text-white text-[10px] leading-4 font-semibold whitespace-nowrap shadow-sm`}>
+          {t('tips.changesHere')}
+        </span>
+      )}
     </span>
   );
 }
@@ -181,12 +184,22 @@ export function RealRow({ height, selected, member, fresh = false, children, ...
 /**
  * A made-up message or conversation in the list row's own frame (the shape tip 1's Example rows
  * take): no custody chip, no click, read out as an example. `count`: a conversation row's count.
+ * `signs`: the app's warning signs after the sender, as the list's row draws them (lesson 24).
+ * `onOpen`: the sample opens the row in its own reader on a click (its subject is the button the
+ * keyboard reaches); none, and the row is a picture.
  */
-function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, disclosure, member, fresh = false }) {
+export function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, disclosure, member, fresh = false,
+  signs = null, onOpen = null, ...rest }) {
   const t = useT();
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const { compact, dense, previewLines, height } = look;
   const ground = listRowGround({ highlight, selected, related: false, unread: false });
+  // A row the sample opens: its subject is a button, so the keyboard reaches it too.
+  const asOpener = (node) => (onOpen ? (
+    <button type="button" aria-label={t('tips.t1.exampleLabel', { sender, subject })} aria-pressed={!!selected}
+      onClick={(event) => { event.stopPropagation(); onOpen(); }}
+      className="flex-1 min-w-0 flex text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">{node}</button>
+  ) : node);
   const tag = (
     <span className="flex-none px-1.5 rounded-full border border-mail-border-strong text-[10.5px] leading-4 font-semibold text-mail-text-muted">
       {t('tips.t1.example')}
@@ -208,11 +221,11 @@ function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, 
       {gutter}
       <div className={`flex-1 min-w-0 ${dense ? 'py-0.5' : 'py-1.5'}`}>
         <div className="flex items-center gap-1.5">
-          <span data-testid="row-sender" className="truncate min-w-0 text-xs text-mail-text">{sender}</span>{badge}{tag}
+          <span data-testid="row-sender" className="truncate min-w-0 text-xs text-mail-text">{sender}</span>{signs}{badge}{tag}
           <span className="text-xs text-mail-text-muted whitespace-nowrap ml-auto">{formatEmailDate(date)}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <span data-testid="row-subject" className="flex-1 min-w-0 truncate text-sm leading-snug text-mail-text">{subject}</span>
+          {asOpener(<span data-testid="row-subject" className="flex-1 min-w-0 truncate text-sm leading-snug text-mail-text">{subject}</span>)}
         </div>
       </div>
     </div>
@@ -220,18 +233,21 @@ function ExampleRow({ look, sender, subject, date, count, selected, threadSlot, 
     <div className={`virtual-row group relative flex ${previewLines > 0 ? 'row-top' : 'items-center'}${dense ? ' row-dense' : ''} gap-3 px-4 border-b border-mail-border ${ground}`} style={{ height }}>
       {gutter}
       <div className="w-[32%] max-w-48 min-w-[80px] flex-shrink flex items-center gap-1.5 text-mail-text">
-        <span data-testid="row-sender" className="truncate min-w-0">{sender}</span>{tag}
+        <span data-testid="row-sender" className="truncate min-w-0">{sender}</span>{signs}{tag}
       </div>
       <div className="flex-1 min-w-[120px] flex items-center gap-2">
-        <span data-testid="row-subject" className="flex-1 min-w-0 truncate text-mail-text">{subject}</span>{badge}
+        {asOpener(<span data-testid="row-subject" className="flex-1 min-w-0 truncate text-mail-text">{subject}</span>)}{badge}
         <span className="ml-auto text-xs text-mail-text-muted whitespace-nowrap flex-shrink-0">{formatEmailDate(date)}</span>
       </div>
     </div>
   );
+  const label = t('tips.t1.exampleLabel', { sender, subject });
   return (
-    <div data-testid="mini-row" data-selected={String(selected)} data-example="true" role="img"
-      aria-label={t('tips.t1.exampleLabel', { sender, subject })} className="bg-mail-surface flex-none"
-      style={{ position: 'relative', height }}>
+    <div data-testid="mini-row" data-selected={String(selected)} data-example="true" role={onOpen ? undefined : 'img'}
+      aria-label={onOpen ? undefined : label} className={`bg-mail-surface flex-none${onOpen ? ' cursor-pointer' : ''}`}
+      style={{ position: 'relative', height }} {...rest}
+      // A sign's dialog is a portal: a click in it is not a click on the row.
+      onClick={onOpen ? (event) => { if (event.currentTarget.contains(event.target)) onOpen(); } : undefined}>
       {member ? <div data-testid="thread-member-row" className={`thread-member${fresh ? ' row-appear' : ''}`}>{row}</div> : row}
     </div>
   );
@@ -414,14 +430,34 @@ function FolderSidebar({ data, mode, switcher, selectedAccount, focus = false })
 function FolderChips({ folders, panel }) {
   const t = useT();
   const all = folders || [];
-  const rest = Math.max(0, all.length - CHIPS);
+  const shown = all.slice(0, CHIPS);
+  // The sample cannot be scrolled, so a chip that does not fit whole is never cut off at the edge:
+  // the row wraps it onto a line out of sight, and it counts as one of the folders under "More".
+  const rowRef = useRef(null);
+  const [fit, setFit] = useState(shown.length);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return undefined;
+    const measure = () => {
+      const chips = [...row.children];
+      const top = chips[0]?.offsetTop ?? 0;
+      setFit(chips.filter((chip) => chip.offsetTop === top).length);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [shown.length, t]);
+  const rest = Math.max(0, all.length - fit);
   return (
     <div data-testid="mini-folder-tabs" className="folder-tabs flex-none overflow-hidden" style={{ height: MINI_TABS_PX }}>
-      <div className="folder-tabs-scroll" inert="">
-        {all.slice(0, CHIPS).map((folder) => {
+      <div ref={rowRef} className="folder-tabs-scroll" inert="" style={{ flexWrap: 'wrap', height: 28, overflow: 'hidden' }}>
+        {shown.map((folder, index) => {
           const Icon = FOLDER_ICONS[folder.id] || Folder;
           return (
-            <span key={folder.id} className="folder-tab" aria-current={folder.id === 'inbox' ? 'true' : undefined}>
+            <span key={folder.id} className="folder-tab" aria-current={folder.id === 'inbox' ? 'true' : undefined}
+              aria-hidden={index >= fit ? 'true' : undefined}>
               <Icon size={14} aria-hidden="true" className="folder-tab-icon" />{folderName(t, folder)}
             </span>
           );
@@ -430,7 +466,7 @@ function FolderChips({ folders, panel }) {
       {rest > 0 ? (
         <button type="button" ref={panel.moreRef} data-testid="mini-folder-more" aria-haspopup="dialog" aria-expanded={panel.open}
           onClick={(event) => { event.stopPropagation(); panel.toggle(); }}
-          className="flex-none inline-flex items-center gap-1 min-h-[28px] px-[11px] rounded-full border border-mail-border text-[12px] text-mail-text-muted whitespace-nowrap hover:bg-mail-surface-hover hover:text-mail-text aria-expanded:bg-mail-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">
+          className="flex-none inline-flex items-center gap-1 min-h-[28px] px-[8px] rounded-full border border-mail-border text-[12px] text-mail-text-muted whitespace-nowrap hover:bg-mail-surface-hover hover:text-mail-text aria-expanded:bg-mail-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">
           <MoreHorizontal size={14} aria-hidden="true" className="flex-none" />{t('sidebar.moreFolders', { count: rest })}
         </button>
       ) : (
@@ -516,10 +552,11 @@ function SampleFolderPanel({ moreRef, onClose }) {
  * height; `live`: the window takes clicks (its sidebar never does), else it is inert; `overlay`:
  * drawn over the window (a toast); `theme`, `palette`: this window's colours; `small`: for a grid;
  * `sidebarFolders`: lay the folders out as that folder mode (FolderSidebar; none: the open account's
- * Inbox, Sent and Archive under it), `sidebarAccounts`: 'list' | 'switcher'.
+ * Inbox, Sent and Archive under it), `sidebarAccounts`: 'list' | 'switcher'; `title`: the list's name
+ * (Inbox by default; a lesson's search results or view).
  */
 export function MiniWindow({ data, layout, look, rowsPx, count, children, reader, readerPx, theme, palette, small = false, live = false,
-  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', focus = null, noSidebar = false, listWidth = null, ...rest }) {
+  overlay = null, sidebarFolders = null, sidebarAccounts = 'list', focus = null, noSidebar = false, listWidth = null, title = null, ...rest }) {
   const t = useT();
   const activeAccountId = useMailStore((s) => s.activeAccountId);
   const chips = sidebarFolders === 'tabs';
@@ -580,7 +617,7 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
             <div className="relative flex-none flex flex-col">
               <div data-testid="mini-list-header" className="flex-none flex items-center gap-1.5 px-2.5 border-b border-mail-border bg-mail-surface font-semibold text-[12.5px]"
                 style={{ height: MINI_HEADER_PX }}>
-                {t('sidebar.inbox')}<small className="font-normal text-mail-text-muted">{count}</small>
+                <span className="truncate min-w-0">{title ?? t('sidebar.inbox')}</span><small className="flex-none font-normal text-mail-text-muted">{count}</small>
               </div>
               {chips && <FolderChips folders={data.folders} panel={panel} />}
               {chips && focus === 'folders' && <FocusRing part="folders" />}

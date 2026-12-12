@@ -41,6 +41,7 @@ export function ExplorerView({
   renderEmail, onSelectEmail, onOpenThread, onSearchMailbox, hasOpenThread = false, onThreadsChanged,
   partial = false, hasMore = false, loadingMore = false, loading = false, onLoadMore,
   rowHeight = 56, searchActive = false, groupingOverride = null, fieldGroup = null, onGroupingChange = null,
+  dateDepthOverride = null, onDateDepthChange = null, pathOverride = null, onPathChange = null, sample = false,
 }) {
   const t = useT();
   const pa = usePrivateAttr();
@@ -54,16 +55,22 @@ export function ExplorerView({
   // back to the view (`onGroupingChange`), never to the settings store:
   // closing the view would strand the reader in a grouping they never picked.
   const grouping = groupingOverride || storedGrouping;
-  const dateDepth = useSettingsStore(s => s.explorerDateDepth);
+  // A lesson's sample (`sample`) holds its own depth and path too, and changes nothing outside it:
+  // no setting, no remembered path, no j/k from the list and no verdict backfill.
+  const storedDepth = useSettingsStore(s => s.explorerDateDepth);
+  const dateDepth = dateDepthOverride || storedDepth;
   const setStoredGrouping = useSettingsStore(s => s.setExplorerGrouping);
   const setGrouping = onGroupingChange || setStoredGrouping;
-  const setDateDepth = useSettingsStore(s => s.setExplorerDateDepth);
-  const setPath = useSettingsStore(s => s.setExplorerPath);
+  const setStoredDepth = useSettingsStore(s => s.setExplorerDateDepth);
+  const setDateDepth = onDateDepthChange || setStoredDepth;
+  const setStoredPath = useSettingsStore(s => s.setExplorerPath);
+  const setPath = onPathChange ? (_scope, next) => onPathChange(next) : setStoredPath;
   const scope = JSON.stringify([context.activeAccountId, context.activeMailbox, context.viewMode,
     context.unifiedInbox, context.mailboxScope?.paths, grouping, dateDepth, searchActive,
     // An account group is its own list: appended only when set, so paths remembered before groups keep their key.
     ...(context.unifiedGroup ? [context.unifiedGroup] : [])]);
-  const rememberedPath = useSettingsStore(s => s.explorerPaths[scope] || EMPTY_PATH);
+  const storedPath = useSettingsStore(s => s.explorerPaths[scope] || EMPTY_PATH);
+  const rememberedPath = pathOverride || storedPath;
   const locale = getLocale();
   const tree = useMemo(() => buildExplorerTree(emails, { grouping, dateDepth, locale, context, conversationEmails, includeThreads: hasOpenThread, fieldGroup }),
     [emails, grouping, dateDepth, locale, context, conversationEmails, hasOpenThread, fieldGroup]);
@@ -153,17 +160,18 @@ export function ExplorerView({
     });
   }, [entries, getItemKey, virtualized, virtualizer, onSelectEmail, domKey]);
   useEffect(() => {
+    if (sample) return undefined;
     const handle = event => step(event.detail);
     window.addEventListener('mailvault:explorer-step', handle);
     return () => window.removeEventListener('mailvault:explorer-step', handle);
-  }, [step]);
+  }, [step, sample]);
 
   useEffect(() => {
     let timer;
     const scan = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (showGroups) return;
+        if (showGroups || sample) return;
         const visible = virtualized ? virtualizer.getVirtualItems().map(item => entries[item.index]?.email).filter(Boolean)
           : visibleEmails.slice(0, 60);
         backfillTrackerVerdicts(visible, useMailStore.getState());
@@ -173,7 +181,7 @@ export function ExplorerView({
     const scroll = scrollRef.current;
     scroll?.addEventListener('scroll', scan, { passive: true });
     return () => { clearTimeout(timer); scroll?.removeEventListener('scroll', scan); };
-  }, [showGroups, virtualized, virtualizer, entries, visibleEmails]);
+  }, [showGroups, virtualized, virtualizer, entries, visibleEmails, sample]);
 
   const unreadCount = visibleEmails.filter(isUnread).length;
   const vaultCount = visibleEmails.filter(email => email.isArchived).length;

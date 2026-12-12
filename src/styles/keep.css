@@ -16,6 +16,9 @@
 }
 .keep-dock[data-side='right'] { right: 12px; flex-wrap: wrap-reverse; } /* extra columns grow toward the screen, not off it */
 .keep-dock[data-side='left'] { left: 12px; }
+/* A lesson's sample draws the dock inside its window: at the window's top edge, never over the app. */
+.keep-dock[data-contained] { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; }
+.keep-dock[data-contained] .keep-stack { max-width: 100%; }
 
 .keep-grip {
   width: 28px;

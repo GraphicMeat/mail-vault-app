@@ -15,8 +15,8 @@ vi.mock('../../../hooks/useChatBodyLoader', async () => {
   return { emailKey, useChatBodyLoader: () => ({ bodiesMapRef: { current: bodies }, registerListener: () => () => {} }) };
 });
 // Each message's action bar, reduced to its keep action: what the host wires for it.
-vi.mock('../EmailActionBar', () => ({ EmailActionBar: ({ email, onKeep, isKept }) => (onKeep
-  ? <button data-testid={`bar-keep-${email.uid}`} aria-pressed={!!isKept} onClick={() => onKeep(email)}>keep</button>
+vi.mock('../EmailActionBar', () => ({ EmailActionBar: ({ email, onKeep, isKept, keepsThread }) => (onKeep
+  ? <button data-testid={`bar-keep-${email.uid}`} data-keeps-thread={String(!!keepsThread)} aria-pressed={!!isKept} onClick={() => onKeep(email)}>keep</button>
   : null) }));
 vi.mock('../../../utils/replyTarget', () => ({ replyTarget: async (header) => header }));
 vi.mock('../../../services/daemonClient', () => ({ daemonCall: vi.fn() }));
@@ -57,6 +57,8 @@ describe('ThreadView keep', () => {
     useMailStore.setState({ activeAccountId: 'acct', activeMailbox: 'INBOX' });
     // Only the open message shows its action bar: open the thread on the first one.
     const view = render(<ThreadView thread={thread} openEmailKey={emailKey(thread.emails[0])} />);
+    // It keeps the thread, so the bar names it Bookmark thread.
+    expect(screen.getByTestId('bar-keep-1').getAttribute('data-keeps-thread')).toBe('true');
     fireEvent.click(screen.getByTestId('bar-keep-1'));
     expect(useKeepStore.getState().items).toMatchObject([
       { accountId: 'acct', mailbox: 'INBOX', uid: 1, subject: 'Lunch', sender: { address: 'ann@example.com' } },

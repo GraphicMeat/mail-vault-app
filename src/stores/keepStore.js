@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage } from './safeStorage';
 import { DEFAULT_DOCK, restoreKeep, keepActions } from '../shared/keep';
 
-// "Keep in bubble" on the desktop: the emails kept for later and where their
+// Bookmarks ("Keep") on the desktop: the emails kept for later and where their
 // dock sits. The rules live in shared/keep; this store only holds the result
 // and survives a restart. Per device, not synced.
 export const useKeepStore = create(

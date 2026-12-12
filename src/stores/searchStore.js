@@ -80,18 +80,7 @@ async function keepRowsWithTags(rows, tagIds) {
   return rows.filter((_row, index) => keep.has(index));
 }
 
-let generation = 0;
-let activeUnlisten = null;
-let activeId = null;
-
-function stopActiveRun() {
-  const searchId = activeId;
-  const unlisten = activeUnlisten;
-  activeId = null;
-  activeUnlisten = null;
-  try { unlisten?.(); } catch { /* A stale listener is already harmless by ID. */ }
-  if (searchId) void cancelMailSearch(searchId);
-}
+const YIELD_WAIT_MS = 250;
 
 function toEpochSeconds(value, inclusiveEnd = false) {
   if (!value) return null;
@@ -113,327 +102,359 @@ function newSearchId(searchGeneration) {
   return globalThis.crypto?.randomUUID?.() || `mail-search-${Date.now()}-${searchGeneration}`;
 }
 
-export const useSearchStore = create((set, get) => ({
-  searchActive: false,
-  searchQuery: '',
-  searchFilters: {
-    location: 'all', // 'all' | 'server' | 'local'
-    folder: 'current', // 'current' | 'all' | specific folder path
-    sender: '',
-    dateFrom: null,
-    dateTo: null,
-    hasAttachments: false,
-    starred: false,
-  },
-  searchResults: [],
-  ...searchRows.emptyRows(),
-  isSearching: false,
-  activeSearchId: null,
-  searchGeneration: 0,
-  lastSequence: 0,
-  searchSnapshot: null,
-  searchFallback: null,
-  searchError: null,
-  // { done, total } while either daemon lane is in flight, else null.
-  searchProgress: null,
-  // { indexed, total, complete, matched, shown } when the offline index answered the vault
-  // half of the last search, null when the scan did.
-  searchIndexCoverage: null,
-  // When the running search started, and how long the last one took once its
-  // terminal frame arrived (ms), for the summary under the box.
-  searchStartedAt: null,
-  searchDurationMs: null,
-  // { local, server } messages each lane read, from the terminal frame; a
-  // lane that did not run is null.
-  searchSearched: null,
-  // { local, server } ms each lane took, from the terminal frame; a lane that
-  // did not run is null.
-  searchLaneMs: null,
+/// The Search Filters as a new search has them (and Clear puts back).
+export const DEFAULT_SEARCH_FILTERS = Object.freeze({
+  location: 'all', // 'all' | 'server' | 'local'
+  folder: 'current', // 'current' | 'all' | specific folder path
+  sender: '',
+  dateFrom: null,
+  dateTo: null,
+  hasAttachments: false,
+  starred: false,
+});
 
-  /// Show rows the app did not search for — a saved view's result. They
-  /// arrive in the same shape the index lane of a search produces, so they go
-  /// through the same snapshot and the same `finalize`: custody glyphs, backup
-  /// state and the copy-per-message rules are all in there, and a second
-  /// render path would have to re-derive every one of them.
-  showRows: (allRows) => {
-    const mail = useMailStore.getState();
-    // The index reads the vault, and a message deleted this session keeps its
-    // vault copy until a sync prunes it (or for good, when archived). The
-    // tombstones the delete wrote are what the mail list already hides it by.
-    const tombstones = mail.deleteTombstones;
-    const kept = tombstones?.size ? allRows.filter(row => !tombstones.has(emailKey(row))) : allRows;
-    const searchSnapshot = {
-      backedUpKeys: mail.backedUpKeys,
-      backedUpScopes: mail.backedUpScopes,
-      backupConfigured: mail.backupConfigured,
-      activeAccountId: mail.activeAccountId,
-      activeMailbox: mail.activeMailbox,
-    };
-    stopActiveRun();
-    set({
-      searchGeneration: ++generation,
-      activeSearchId: null,
-      lastSequence: 0,
-      searchSnapshot,
-      searchActive: true,
-      isSearching: false,
-      searchProgress: null,
-      searchError: null,
-      searchFallback: null,
-      searchIndexCoverage: null,
-      searchStartedAt: null,
-      searchDurationMs: null,
-      searchSearched: null,
-      searchLaneMs: null,
-      ...searchRows.showRows(kept, searchSnapshot),
-    });
-  },
+/// A search of its own: the app's (`useSearchStore`, the list's search) or a lesson's
+/// (components/tips: the same parse, targets, daemon run and rows, never the list's state).
+/// `history: false` keeps its runs out of the recent searches. The daemon runs one search at a
+/// time, so a second store's run retires the first's: `yieldTo()` true says another search is
+/// running that this one must not retire, and the run waits for it once its targets are built
+/// (right before it would start in the daemon), checking again every `YIELD_WAIT_MS`.
+export function createSearchStore({ history = true, yieldTo = null } = {}) {
+  let generation = 0;
+  let activeUnlisten = null;
+  let activeId = null;
 
-  setSearchQuery: (query) => set({ searchQuery: query }),
+  function stopActiveRun() {
+    const searchId = activeId;
+    const unlisten = activeUnlisten;
+    activeId = null;
+    activeUnlisten = null;
+    try { unlisten?.(); } catch { /* A stale listener is already harmless by ID. */ }
+    if (searchId) void cancelMailSearch(searchId);
+  }
 
-  setSearchFilters: (filters) => set(state => ({
-    searchFilters: { ...state.searchFilters, ...filters }
-  })),
+  return create((set, get) => ({
+    searchActive: false,
+    // A search a lesson opened (its Show more) shows in the List while it lasts, whatever the
+    // saved List / Explorer choice; Clear ends it, and the list goes back to that choice.
+    searchInList: false,
+    searchQuery: '',
+    searchFilters: { ...DEFAULT_SEARCH_FILTERS },
+    searchResults: [],
+    ...searchRows.emptyRows(),
+    isSearching: false,
+    activeSearchId: null,
+    searchGeneration: 0,
+    lastSequence: 0,
+    searchSnapshot: null,
+    searchFallback: null,
+    searchError: null,
+    // { done, total } while either daemon lane is in flight, else null.
+    searchProgress: null,
+    // { indexed, total, complete, matched, shown } when the offline index answered the vault
+    // half of the last search, null when the scan did.
+    searchIndexCoverage: null,
+    // When the running search started, and how long the last one took once its
+    // terminal frame arrived (ms), for the summary under the box.
+    searchStartedAt: null,
+    searchDurationMs: null,
+    // { local, server } messages each lane read, from the terminal frame; a
+    // lane that did not run is null.
+    searchSearched: null,
+    // { local, server } ms each lane took, from the terminal frame; a lane that
+    // did not run is null.
+    searchLaneMs: null,
 
-  handleSearchProgress: frame => {
-    if (!frame) return;
-    let accepted = false;
-    let historyQuery = null;
-    set(state => {
-      if (frame.searchId !== state.activeSearchId
-        || !Number.isFinite(frame.sequence)
-        || frame.sequence <= state.lastSequence) return state;
-
-      const frameRows = Array.isArray(frame.rows) ? frame.rows : [];
-      const replaceAccountId = frame.replaceIndexAccountId;
-      if (replaceAccountId != null && (typeof replaceAccountId !== 'string'
-        || !replaceAccountId
-        || frame.lane !== 'local'
-        || frame.localMode !== 'index'
-        || !Array.isArray(frame.rows)
-        || frameRows.some(row => row?._accountId !== replaceAccountId))) return state;
-
-      accepted = true;
-      const terminal = !!frame.terminal;
-      if (terminal && state.isSearching && state.searchQuery.trim()) historyQuery = state.searchQuery.trim();
-      // A lane's count and time arrive when that lane finishes: the vault's on
-      // its own frame ahead of the server, the server's on the terminal one.
-      const hasLaneStats = frame.localMs != null || frame.serverMs != null
-        || frame.localSearched != null || frame.serverSearched != null;
-      const mergeLane = (prev, local, server) => ({
-        local: local ?? prev?.local ?? null,
-        server: server ?? prev?.server ?? null,
-      });
-      return {
-        ...searchRows.addFrameRows(state, frameRows, replaceAccountId),
-        lastSequence: frame.sequence,
-        // The vault lane's stats frame carries no folder counts; it must not
-        // reset the server's "folder N of M" to 0 of 0.
-        searchProgress: terminal ? null
-          : hasLaneStats && !frameRows.length ? state.searchProgress
-            : { done: frame.completed ?? 0, total: frame.total ?? 0 },
-        searchIndexCoverage: frame.coverage ?? state.searchIndexCoverage,
-        searchFallback: frame.fallbackReason ?? state.searchFallback,
-        searchError: frame.errorKey || state.searchError,
-        isSearching: !terminal,
-        searchDurationMs: terminal && state.searchStartedAt != null
-          ? Math.max(0, Date.now() - state.searchStartedAt)
-          : state.searchDurationMs,
-        searchSearched: frame.localSearched != null || frame.serverSearched != null
-          ? mergeLane(state.searchSearched, frame.localSearched, frame.serverSearched)
-          : state.searchSearched,
-        searchLaneMs: frame.localMs != null || frame.serverMs != null
-          ? mergeLane(state.searchLaneMs, frame.localMs, frame.serverMs)
-          : state.searchLaneMs,
+    /// Show rows the app did not search for — a saved view's result. They
+    /// arrive in the same shape the index lane of a search produces, so they go
+    /// through the same snapshot and the same `finalize`: custody glyphs, backup
+    /// state and the copy-per-message rules are all in there, and a second
+    /// render path would have to re-derive every one of them.
+    showRows: (allRows) => {
+      const mail = useMailStore.getState();
+      // The index reads the vault, and a message deleted this session keeps its
+      // vault copy until a sync prunes it (or for good, when archived). The
+      // tombstones the delete wrote are what the mail list already hides it by.
+      const tombstones = mail.deleteTombstones;
+      const kept = tombstones?.size ? allRows.filter(row => !tombstones.has(emailKey(row))) : allRows;
+      const searchSnapshot = {
+        backedUpKeys: mail.backedUpKeys,
+        backedUpScopes: mail.backedUpScopes,
+        backupConfigured: mail.backupConfigured,
+        activeAccountId: mail.activeAccountId,
+        activeMailbox: mail.activeMailbox,
       };
-    });
-    if (historyQuery) useSettingsStore.getState().addSearchToHistory?.(historyQuery);
-    if (accepted && frame.terminal && activeId === frame.searchId) {
-      activeId = null;
-      const unlisten = activeUnlisten;
-      activeUnlisten = null;
-      try { unlisten?.(); } catch { /* The terminal event already ended this run. */ }
-    }
-  },
-
-  removeSearchResults: keys => {
-    if (!keys?.length) return;
-    set(state => searchRows.dropCopies(state, keys) || state);
-  },
-
-  restartSearch: () => get().performSearch(),
-
-  performSearch: async () => {
-    const runGeneration = ++generation;
-    stopActiveRun();
-
-    const { searchQuery, searchFilters } = get();
-    const filters = { ...searchFilters };
-    const query = String(searchQuery || '').trim();
-    const mail = useMailStore.getState();
-    const settings = useSettingsStore.getState();
-    const searchSnapshot = {
-      backedUpKeys: mail.backedUpKeys,
-      backedUpScopes: mail.backedUpScopes,
-      backupConfigured: mail.backupConfigured,
-      activeAccountId: mail.activeAccountId,
-      activeMailbox: mail.activeMailbox,
-    };
-    const {
-      text: queryText, tags: tagNames, fields: fieldTerms, exclude, ...operators
-    } = parseSearchQuery(query);
-    // Typed operators win over the filter panel, for this search only: they
-    // land on the copy, never on `searchFilters`.
-    for (const [key, value] of Object.entries(operators)) {
-      if (value) filters[key] = value;
-    }
-    // `in:sent` names a role every account has, so a unified view searches
-    // each account's own Sent. A folder picked in the panel is one account's.
-    if (operators.folder && (operators.folder === 'INBOX' || SPECIAL_USE_MAP[operators.folder])) {
-      filters.everyAccount = true;
-    }
-    // A name nobody has a tag for resolves to nothing, and a search for it
-    // must return nothing rather than silently ignoring the filter.
-    const tagIds = tagNames.map(name => {
-      const tag = useTagStore.getState().tags
-        .find(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-      return tag ? tag.id : MISSING_TAG;
-    });
-    // A field name nobody has resolves to nothing, and a search for it must
-    // return nothing rather than quietly dropping the condition.
-    const schema = useFieldStore.getState().fieldsFor(mailStateForFields().activeAccountId) || [];
-    const fieldConditions = fieldTerms.map(term => ({
-      fieldId: schema.find(field => field.name.toLocaleLowerCase() === term.name.toLocaleLowerCase())?.id || null,
-      value: term.value,
-    }));
-    const hasCriteria = !!(queryText || tagIds.length || fieldConditions.length || filters.sender || filters.dateFrom
-      || filters.dateTo || filters.hasAttachments || filters.to || filters.unread || exclude.length
-      || operators.folder || filters.subject || filters.starred);
-
-    set({
-      searchGeneration: runGeneration,
-      activeSearchId: null,
-      lastSequence: 0,
-      searchSnapshot,
-      searchResults: [],
-      ...searchRows.emptyRows(),
-      isSearching: hasCriteria,
-      searchActive: hasCriteria,
-      searchStartedAt: hasCriteria ? Date.now() : null,
-      searchDurationMs: null,
-      searchSearched: null,
-      searchLaneMs: null,
-      searchProgress: null,
-      searchIndexCoverage: null,
-      searchFallback: null,
-      searchError: null,
-    });
-    if (!hasCriteria) return;
-
-    let searchId = null;
-    try {
-      const targets = await buildSearchTargets(mail, settings, filters);
-      if (runGeneration !== generation) return;
-
-      searchId = newSearchId(runGeneration);
-      const request = {
-        searchId,
-        query: queryText,
-        sender: filters.sender || null,
-        to: filters.to || null,
-        unread: filters.unread ? true : null,
-        subject: filters.subject || null,
-        // `is:starred` or the Filters panel's Starred.
-        starred: filters.starred ? true : null,
-        exclude,
-        dateFrom: toEpochSeconds(filters.dateFrom),
-        dateTo: toEpochSeconds(filters.dateTo, true),
-        hasAttachments: !!filters.hasAttachments,
-        location: filters.location || 'all',
-        concurrency: effectiveSearchMailboxConcurrency(settings),
-        targets,
-      };
-      activeId = searchId;
-      set({ activeSearchId: searchId });
-
-      let ordered = Promise.resolve();
-      const narrows = tagIds.length || fieldConditions.length;
-      const onFrame = frame => {
-        if (!narrows) return get().handleSearchProgress(frame);
-        // Frames are sequenced and a later one is dropped once an earlier
-        // sequence has landed, so the awaited filtering has to stay in order.
-        ordered = ordered.then(async () => {
-          let rows = Array.isArray(frame.rows) ? frame.rows : [];
-          if (tagIds.length) rows = await keepRowsWithTags(rows, tagIds);
-          if (fieldConditions.length && rows.length) rows = await keepRowsWithFields(rows, fieldConditions);
-          else if (fieldConditions.length) rows = [];
-          get().handleSearchProgress({ ...frame, rows });
-        }).catch(() => {});
-        return ordered;
-      };
-      const { unlisten } = await startMailSearch(request, onFrame, () => {
-        const state = get();
-        if (runGeneration !== generation || state.activeSearchId !== searchId || !state.isSearching) return;
-        return state.performSearch();
-      });
-      if (runGeneration !== generation || get().activeSearchId !== searchId) {
-        try { unlisten?.(); } catch { /* This run is already obsolete. */ }
-        // A Clear can cancel before registration; after the ack, cancel is certain to find it.
-        void cancelMailSearch(searchId);
-        return;
-      }
-      if (get().isSearching) {
-        activeUnlisten = unlisten;
-      } else {
-        if (activeId === searchId) activeId = null;
-        try { unlisten?.(); } catch { /* A terminal event arrived before the start reply. */ }
-      }
-    } catch (error) {
-      if (runGeneration !== generation) return;
-      if (activeId === searchId) activeId = null;
-      activeUnlisten = null;
+      stopActiveRun();
       set({
+        searchGeneration: ++generation,
         activeSearchId: null,
+        lastSequence: 0,
+        searchSnapshot,
+        searchActive: true,
         isSearching: false,
         searchProgress: null,
-        searchError: error?.message || 'errors.searchFailed',
+        searchError: null,
+        searchFallback: null,
+        searchIndexCoverage: null,
+        searchStartedAt: null,
+        searchDurationMs: null,
+        searchSearched: null,
+        searchLaneMs: null,
+        ...searchRows.showRows(kept, searchSnapshot),
       });
-    }
-  },
+    },
 
-  clearSearch: () => {
-    const searchGeneration = ++generation;
-    stopActiveRun();
-    set({
-      searchGeneration,
-      activeSearchId: null,
-      lastSequence: 0,
-      searchSnapshot: null,
-      searchActive: false,
-      searchQuery: '',
-      searchFilters: {
-        location: 'all',
-        folder: 'current',
-        sender: '',
-        dateFrom: null,
-        dateTo: null,
-        hasAttachments: false,
-        starred: false,
-      },
-      searchResults: [],
-      ...searchRows.emptyRows(),
-      isSearching: false,
-      searchProgress: null,
-      searchIndexCoverage: null,
-      searchFallback: null,
-      searchError: null,
-      searchStartedAt: null,
-      searchDurationMs: null,
-      searchSearched: null,
-      searchLaneMs: null,
-    });
-  },
-}));
+    setSearchQuery: (query) => set({ searchQuery: query }),
+
+    setSearchInList: (on) => set({ searchInList: !!on }),
+
+    setSearchFilters: (filters) => set(state => ({
+      searchFilters: { ...state.searchFilters, ...filters }
+    })),
+
+    handleSearchProgress: frame => {
+      if (!frame) return;
+      let accepted = false;
+      let historyQuery = null;
+      set(state => {
+        if (frame.searchId !== state.activeSearchId
+          || !Number.isFinite(frame.sequence)
+          || frame.sequence <= state.lastSequence) return state;
+
+        const frameRows = Array.isArray(frame.rows) ? frame.rows : [];
+        const replaceAccountId = frame.replaceIndexAccountId;
+        if (replaceAccountId != null && (typeof replaceAccountId !== 'string'
+          || !replaceAccountId
+          || frame.lane !== 'local'
+          || frame.localMode !== 'index'
+          || !Array.isArray(frame.rows)
+          || frameRows.some(row => row?._accountId !== replaceAccountId))) return state;
+
+        accepted = true;
+        const terminal = !!frame.terminal;
+        if (terminal && state.isSearching && state.searchQuery.trim()) historyQuery = state.searchQuery.trim();
+        // A lane's count and time arrive when that lane finishes: the vault's on
+        // its own frame ahead of the server, the server's on the terminal one.
+        const hasLaneStats = frame.localMs != null || frame.serverMs != null
+          || frame.localSearched != null || frame.serverSearched != null;
+        const mergeLane = (prev, local, server) => ({
+          local: local ?? prev?.local ?? null,
+          server: server ?? prev?.server ?? null,
+        });
+        return {
+          ...searchRows.addFrameRows(state, frameRows, replaceAccountId),
+          lastSequence: frame.sequence,
+          // The vault lane's stats frame carries no folder counts; it must not
+          // reset the server's "folder N of M" to 0 of 0.
+          searchProgress: terminal ? null
+            : hasLaneStats && !frameRows.length ? state.searchProgress
+              : { done: frame.completed ?? 0, total: frame.total ?? 0 },
+          searchIndexCoverage: frame.coverage ?? state.searchIndexCoverage,
+          searchFallback: frame.fallbackReason ?? state.searchFallback,
+          searchError: frame.errorKey || state.searchError,
+          isSearching: !terminal,
+          searchDurationMs: terminal && state.searchStartedAt != null
+            ? Math.max(0, Date.now() - state.searchStartedAt)
+            : state.searchDurationMs,
+          searchSearched: frame.localSearched != null || frame.serverSearched != null
+            ? mergeLane(state.searchSearched, frame.localSearched, frame.serverSearched)
+            : state.searchSearched,
+          searchLaneMs: frame.localMs != null || frame.serverMs != null
+            ? mergeLane(state.searchLaneMs, frame.localMs, frame.serverMs)
+            : state.searchLaneMs,
+        };
+      });
+      if (historyQuery && history) useSettingsStore.getState().addSearchToHistory?.(historyQuery);
+      if (accepted && frame.terminal && activeId === frame.searchId) {
+        activeId = null;
+        const unlisten = activeUnlisten;
+        activeUnlisten = null;
+        try { unlisten?.(); } catch { /* The terminal event already ended this run. */ }
+      }
+    },
+
+    removeSearchResults: keys => {
+      if (!keys?.length) return;
+      set(state => searchRows.dropCopies(state, keys) || state);
+    },
+
+    restartSearch: () => get().performSearch(),
+
+    performSearch: async () => {
+      const runGeneration = ++generation;
+      stopActiveRun();
+
+      const { searchQuery, searchFilters } = get();
+      const filters = { ...searchFilters };
+      const query = String(searchQuery || '').trim();
+      const mail = useMailStore.getState();
+      const settings = useSettingsStore.getState();
+      const searchSnapshot = {
+        backedUpKeys: mail.backedUpKeys,
+        backedUpScopes: mail.backedUpScopes,
+        backupConfigured: mail.backupConfigured,
+        activeAccountId: mail.activeAccountId,
+        activeMailbox: mail.activeMailbox,
+      };
+      const {
+        text: queryText, tags: tagNames, fields: fieldTerms, exclude, ...operators
+      } = parseSearchQuery(query);
+      // Typed operators win over the filter panel, for this search only: they
+      // land on the copy, never on `searchFilters`.
+      for (const [key, value] of Object.entries(operators)) {
+        if (value) filters[key] = value;
+      }
+      // `in:sent` names a role every account has, so a unified view searches
+      // each account's own Sent. A folder picked in the panel is one account's.
+      if (operators.folder && (operators.folder === 'INBOX' || SPECIAL_USE_MAP[operators.folder])) {
+        filters.everyAccount = true;
+      }
+      // A name nobody has a tag for resolves to nothing, and a search for it
+      // must return nothing rather than silently ignoring the filter.
+      const tagIds = tagNames.map(name => {
+        const tag = useTagStore.getState().tags
+          .find(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+        return tag ? tag.id : MISSING_TAG;
+      });
+      // A field name nobody has resolves to nothing, and a search for it must
+      // return nothing rather than quietly dropping the condition.
+      const schema = useFieldStore.getState().fieldsFor(mailStateForFields().activeAccountId) || [];
+      const fieldConditions = fieldTerms.map(term => ({
+        fieldId: schema.find(field => field.name.toLocaleLowerCase() === term.name.toLocaleLowerCase())?.id || null,
+        value: term.value,
+      }));
+      const hasCriteria = !!(queryText || tagIds.length || fieldConditions.length || filters.sender || filters.dateFrom
+        || filters.dateTo || filters.hasAttachments || filters.to || filters.unread || exclude.length
+        || operators.folder || filters.subject || filters.starred);
+
+      set({
+        searchGeneration: runGeneration,
+        activeSearchId: null,
+        lastSequence: 0,
+        searchSnapshot,
+        searchResults: [],
+        ...searchRows.emptyRows(),
+        isSearching: hasCriteria,
+        searchActive: hasCriteria,
+        // A search that ends this way ends its List too.
+        ...(hasCriteria ? {} : { searchInList: false }),
+        searchStartedAt: hasCriteria ? Date.now() : null,
+        searchDurationMs: null,
+        searchSearched: null,
+        searchLaneMs: null,
+        searchProgress: null,
+        searchIndexCoverage: null,
+        searchFallback: null,
+        searchError: null,
+      });
+      if (!hasCriteria) return;
+
+      let searchId = null;
+      try {
+        const targets = await buildSearchTargets(mail, settings, filters);
+        if (runGeneration !== generation) return;
+        // Another search started while the targets were built: this one waits for it rather
+        // than retire it in the daemon.
+        while (yieldTo?.()) {
+          await new Promise(resolve => setTimeout(resolve, YIELD_WAIT_MS));
+          if (runGeneration !== generation) return;
+        }
+
+        searchId = newSearchId(runGeneration);
+        const request = {
+          searchId,
+          query: queryText,
+          sender: filters.sender || null,
+          to: filters.to || null,
+          unread: filters.unread ? true : null,
+          subject: filters.subject || null,
+          // `is:starred` or the Filters panel's Starred.
+          starred: filters.starred ? true : null,
+          exclude,
+          dateFrom: toEpochSeconds(filters.dateFrom),
+          dateTo: toEpochSeconds(filters.dateTo, true),
+          hasAttachments: !!filters.hasAttachments,
+          location: filters.location || 'all',
+          concurrency: effectiveSearchMailboxConcurrency(settings),
+          targets,
+        };
+        activeId = searchId;
+        set({ activeSearchId: searchId });
+
+        let ordered = Promise.resolve();
+        const narrows = tagIds.length || fieldConditions.length;
+        const onFrame = frame => {
+          if (!narrows) return get().handleSearchProgress(frame);
+          // Frames are sequenced and a later one is dropped once an earlier
+          // sequence has landed, so the awaited filtering has to stay in order.
+          ordered = ordered.then(async () => {
+            let rows = Array.isArray(frame.rows) ? frame.rows : [];
+            if (tagIds.length) rows = await keepRowsWithTags(rows, tagIds);
+            if (fieldConditions.length && rows.length) rows = await keepRowsWithFields(rows, fieldConditions);
+            else if (fieldConditions.length) rows = [];
+            get().handleSearchProgress({ ...frame, rows });
+          }).catch(() => {});
+          return ordered;
+        };
+        const { unlisten } = await startMailSearch(request, onFrame, () => {
+          const state = get();
+          if (runGeneration !== generation || state.activeSearchId !== searchId || !state.isSearching) return;
+          return state.performSearch();
+        });
+        if (runGeneration !== generation || get().activeSearchId !== searchId) {
+          try { unlisten?.(); } catch { /* This run is already obsolete. */ }
+          // A Clear can cancel before registration; after the ack, cancel is certain to find it.
+          void cancelMailSearch(searchId);
+          return;
+        }
+        if (get().isSearching) {
+          activeUnlisten = unlisten;
+        } else {
+          if (activeId === searchId) activeId = null;
+          try { unlisten?.(); } catch { /* A terminal event arrived before the start reply. */ }
+        }
+      } catch (error) {
+        if (runGeneration !== generation) return;
+        if (activeId === searchId) activeId = null;
+        activeUnlisten = null;
+        set({
+          activeSearchId: null,
+          isSearching: false,
+          searchProgress: null,
+          searchError: error?.message || 'errors.searchFailed',
+        });
+      }
+    },
+
+    clearSearch: () => {
+      const searchGeneration = ++generation;
+      stopActiveRun();
+      set({
+        searchGeneration,
+        activeSearchId: null,
+        lastSequence: 0,
+        searchSnapshot: null,
+        searchActive: false,
+        searchInList: false,
+        searchQuery: '',
+        searchFilters: { ...DEFAULT_SEARCH_FILTERS },
+        searchResults: [],
+        ...searchRows.emptyRows(),
+        isSearching: false,
+        searchProgress: null,
+        searchIndexCoverage: null,
+        searchFallback: null,
+        searchError: null,
+        searchStartedAt: null,
+        searchDurationMs: null,
+        searchSearched: null,
+        searchLaneMs: null,
+      });
+    },
+  }));
+}
+
+export const useSearchStore = createSearchStore();
 
 // A search's rows are in none of the lists the mail store holds, so they are a
 // container of their own: a hit is patched here (the list and both pools, or

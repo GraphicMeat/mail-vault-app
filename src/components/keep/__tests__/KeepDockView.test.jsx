@@ -63,13 +63,13 @@ describe('KeepDockView', () => {
     expect(within(samBubble()).getByTestId('keep-bubble-detail').textContent).toBe('Invoice 2291');
     expect(within(samBubble()).getByTestId('keep-count').textContent).toBe('3');
     expect(samBubble().hasAttribute('data-group')).toBe(true);
-    expect(samBubble().getAttribute('aria-label')).toBe('Sam Rivera, 3 kept emails');
+    expect(samBubble().getAttribute('aria-label')).toBe('Sam Rivera, 3 bookmarked emails');
   });
 
   it("a pill's own close removes its stack without opening it", () => {
     const { onCloseStack, onOpen, onExpand } = setup();
     const close = within(screen.getAllByTestId('keep-stack')[1]).getByTestId('keep-bubble-close');
-    expect(close.getAttribute('aria-label')).toBe('Close bubble');
+    expect(close.getAttribute('aria-label')).toBe('Close bookmarks');
     fireEvent.click(close);
     expect(onCloseStack).toHaveBeenCalledWith('lena@x');
     expect(onOpen).not.toHaveBeenCalled();
@@ -369,7 +369,7 @@ describe('KeepDockView', () => {
   it("the bubble's label goes through the app's privacy mask", () => {
     const mask = (value, kind) => (kind === 'name' ? '****' : value);
     render(<SettingsViewProvider privateAttr={mask}><Host {...hostHandlers()} /></SettingsViewProvider>);
-    expect(samBubble().getAttribute('aria-label')).toBe('****, 3 kept emails');
+    expect(samBubble().getAttribute('aria-label')).toBe('****, 3 bookmarked emails');
   });
 
   it('Escape after a folded press is left to the app', () => {

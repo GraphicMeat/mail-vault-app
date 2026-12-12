@@ -43,17 +43,15 @@ import {
   Archive,
   X,
   Layers,
-  List,
   Search,
   MessageSquare,
   Users,
   Mail,
-  Network,
-  Clock3,
   RotateCcw,
 } from 'lucide-react';
 import { BulkOperationsModal } from './BulkOperationsModal';
 import { HideViewMailButton } from './HideViewMailButton';
+import { ListViewSwitch, TimelineToggle } from './email/ListModeControls';
 import { FollowUpPinnedRows } from './FollowUpPinnedRows';
 import { LifecyclePinnedRows } from './LifecyclePinnedRows';
 import { useListTipBands } from './LifecycleListRows';
@@ -205,6 +203,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const unreadKeep = useUiStore(s => s.unreadKeep);
   const toggleUnreadOnly = useUiStore(s => s.toggleUnreadOnly);
   const searchActive = useSearchStore(s => s.searchActive);
+  // Set by a lesson's Show more and by the Explorer's "Search whole mailbox": this search shows in
+  // the List (see isExplorer below).
+  const searchWantsList = useSearchStore(s => !!s.searchInList);
+  const [showSearch, setShowSearch] = useState(false);
   const activeView = useViewStore(s => s.views.find(view => view.id === s.activeViewId) || null);
   // Why the open view could not be worked out (the index is rebuilding, off
   // or closed), or null. Said in place of the rows, not as an empty list.
@@ -304,7 +306,13 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   };
   const setListView = mode => (activeView ? overrideView({ listView: mode }) : setEmailListView(mode));
   const viewGrouping = viewConfig?.grouping || null;
-  const isExplorer = (viewConfig ? viewConfig.listView : emailListView) === 'explorer';
+  // A search opened in the List (`searchInList`: a lesson's Show more, the Explorer's "Search whole
+  // mailbox") shows there while it lasts, and its box while it is still being typed; the saved
+  // choice is never written, so the Explorer comes back once the search is cleared.
+  const searchInList = searchWantsList && (searchActive || showSearch);
+  const isExplorer = (viewConfig ? viewConfig.listView : searchInList ? 'list' : emailListView) === 'explorer';
+  // The Explorer has no search box: back in it (the search cleared), none is left open for the List.
+  useEffect(() => { if (isExplorer) setShowSearch(false); }, [isExplorer]);
   const fieldSchemas = useFieldStore(s => s.fields);
   const fieldValues = useFieldStore(s => s.byRow);
   // Grouping by a custom field: the value of a row, as the word to group it
@@ -350,7 +358,6 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const rowStyle = useMemo(() => ({ height: ROW_HEIGHT }), [ROW_HEIGHT]);
   const RowComponent = isCompact ? CompactEmailRow : EmailRow;
 
-  const [showSearch, setShowSearch] = useState(false);
   // Same signal the sidebar's ConnectionErrorCard reads, so the empty
   // state and the account row can never disagree about reachability.
   const connectionStatus = useMailStore(s => s.connectionStatus);
@@ -683,7 +690,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
           <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive} showSearch={showSearch}
-            onToggleSearch={() => setShowSearch(!showSearch)} />
+            onToggleSearch={() => { // closing a box no search ran in gives the Explorer back
+              if (showSearch && !searchActive) useSearchStore.getState().setSearchInList?.(false);
+              setShowSearch(!showSearch);
+            }} />
         </div>
         <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
       </div>
@@ -719,10 +729,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             {Object.entries(THREAD_MODE_LABEL).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
           </select>
         )}
-        {!isExplorer && emailListGrouping === 'chronological' && <button type="button"
-          data-testid="timeline-toggle" className={`mail-toolbar-button ${timelineVisible ? 'is-active' : ''}`}
-          aria-pressed={timelineVisible} title={t('list.timelineToggle')}
-          onClick={toggleTimelineVisible}><Clock3 size={14} /><span className="mail-toolbar-label">{t('list.timeline')}</span></button>}
+        {!isExplorer && emailListGrouping === 'chronological' && <TimelineToggle on={timelineVisible} onToggle={toggleTimelineVisible} />}
         {/* Every mode: the hide filters the folder's rows, which the explorer
             draws too. Icon-only at every width, like Reset: its words are its
             name and tooltip, so the labelled toolbar never has to fit them. */}
@@ -730,7 +737,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         {/* The switch is pinned to the right edge and always last: the controls
             before it come and go with the mode, and it must not move under the
             pointer when they do. */}
-        <div className="mail-list-view-switch" role="group" aria-label={t('explorer.view')}>
+        <ListViewSwitch explorer={isExplorer} onList={() => setListView('list')}
+          onExplorer={() => { useSearchStore.getState().setSearchInList?.(false); setListView('explorer'); setShowSearch(false); }}>
           {/* Inside a view both buttons switch that view only; Reset takes it
               back to how it was saved. It is there from the start, icon-only
               and disabled until the view differs, so a click on Timeline or
@@ -739,13 +747,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             disabled={!viewConfig.overridden} aria-label={t('views.resetLayout')} title={t('views.resetLayoutHint')}
             onClick={() => clearViewOverride(activeView.id)}>
             <RotateCcw size={14} /></button>}
-          <button type="button" data-testid="mail-view-list" className="mail-toolbar-button" aria-pressed={!isExplorer}
-            title={t('explorer.list')} onClick={() => setListView('list')}>
-            <List size={14} /><span className="mail-toolbar-label">{t('explorer.list')}</span></button>
-          <button type="button" data-testid="mail-view-explorer" className="mail-toolbar-button" aria-pressed={isExplorer}
-            title={t('explorer.name')} onClick={() => { setListView('explorer'); setShowSearch(false); }}>
-            <Network size={14} /><span className="mail-toolbar-label">{t('explorer.name')}</span></button>
-        </div>
+        </ListViewSwitch>
       </div>
 
       {/* Search Bar */}
@@ -809,7 +811,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             onSelectEmail={email => selectEmailRow(selKey(email), email)}
             // Searching a folder is leaving the view, not narrowing it: while a
             // view is open, setting the global list mode alone changes nothing.
-            onSearchMailbox={() => { if (activeView) closeView(); setEmailListView('list'); setShowSearch(true); }}
+            // Like a lesson's Show more: the List for this search only (`searchInList`).
+            onSearchMailbox={() => {
+              if (activeView) closeView();
+              useSearchStore.getState().setSearchInList?.(true); setShowSearch(true);
+            }}
             partial={!searchActive && windowIsPartial} hasMore={!searchActive && viewMode !== 'local' && hasMoreEmails}
             loadingMore={loadingMore} loading={loading} onLoadMore={loadMoreEmails} searchActive={searchActive}
             groupingOverride={viewGrouping} fieldGroup={viewFieldGroup}

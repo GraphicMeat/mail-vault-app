@@ -57,7 +57,7 @@ describe('phone KeepDock', () => {
     useMobileStore.setState({ accounts: [{ id: 'a1' }, { id: 'a2', hidden: true }] });
     useKeepStore.setState({ items: [kept('a1', 1, 10), kept('a2', 2, 20)] });
     render(<KeepDock onOpen={vi.fn()} />);
-    expect(screen.getByTestId('keep-bubble').getAttribute('aria-label')).toBe('Ada Lovelace, 1 kept email');
+    expect(screen.getByTestId('keep-bubble').getAttribute('aria-label')).toBe('Ada Lovelace, 1 bookmarked email');
   });
 
   it('the phone group pill shows its count', () => {

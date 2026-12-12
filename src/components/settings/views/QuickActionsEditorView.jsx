@@ -63,7 +63,7 @@ const LABELS = {
   snooze: "snooze.action",
   unsubscribe: "unsubscribe.action",
   goToMailbox: "rowMenu.goToMailbox",
-  keep: "keep.add",
+  keep: "keep.action",
   putBack: "rowMenu.putBackServer",
 };
 /** Each action's name in the editor (catalog keys), for whoever lists the actions the same way. */

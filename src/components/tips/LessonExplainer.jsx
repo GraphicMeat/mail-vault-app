@@ -5,34 +5,12 @@ import { DEFAULT_SHORTCUTS } from '../../utils/defaultShortcuts';
 import { ACTION_LABELS, parseKeybinding } from '../ShortcutsModal';
 import { lessonSettingsRequest } from '../settings/settingsManifest';
 import { Button } from '../ui/Button';
+import { DesktopViewEnv } from '../settings/DesktopViewEnv';
+import { LessonSample, SEARCH_SAMPLES, openSearch } from './LessonSamples';
 
 // The tone of a warning sign's dot (lesson 24), as the email's own signs are coloured.
 const TONE = { danger: 'bg-mail-danger', warning: 'bg-mail-warning', accent: 'bg-mail-accent' };
 const CARD = 'rounded-lg border border-mail-border bg-mail-surface px-3 py-2';
-
-/**
- * Opens search as the "/" shortcut does (useAppShortcuts `focusSearch`): its field, or the list's
- * Search button when the field is not shown. `filters`: then the Search Filters panel, once its
- * button is there (the panel renders a frame or two after the search opens); an open one stays open.
- */
-export function openSearch({ filters = false } = {}) {
-  const find = (id) => document.querySelector(`[data-testid="${id}"]`);
-  const input = find('mail-search-input');
-  if (input) input.focus();
-  else find('mail-search-toggle')?.click();
-  if (!filters) return;
-  let tries = 0;
-  const step = () => {
-    const toggle = find('search-filters-toggle');
-    if (toggle) {
-      if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-      return;
-    }
-    tries += 1;
-    if (tries < 30) requestAnimationFrame(step);
-  };
-  step();
-}
 
 /** One shortcut as lesson 14 lists it: its keys as bound now (a changed one too), and its name. */
 function ShortcutKey({ action, bindings }) {
@@ -52,12 +30,15 @@ function ShortcutKey({ action, bindings }) {
 /**
  * The explaining part of a lesson (src/data/tips.js), in this order: its keys (`keys`, shortcut
  * actions), its operator chips (`chips`: `{ code, meaningKey }`, the code as typed), its points
- * (`points`: `{ titleKey, textKey }`) and a muted note (`noteKey`). Nothing when it has none.
+ * (`points`: `{ titleKey, textKey }`) and a muted note (`noteKey`). Nothing when it has none. A lesson
+ * with a search sample (15, 16) draws its chips in the sample, under its box, as buttons that add
+ * themselves to it.
  */
 export function LessonPoints({ tip, testId }) {
   const t = useT();
   const bindings = useSettingsStore((s) => s.keyboardShortcuts);
-  if (!tip.keys && !tip.chips && !tip.points && !tip.noteKey) return null;
+  const chips = !SEARCH_SAMPLES.has(tip.sample) && tip.chips;
+  if (!tip.keys && !chips && !tip.points && !tip.noteKey) return null;
   return (
     <div data-testid={testId} className="mb-3">
       {tip.keys && (
@@ -65,7 +46,7 @@ export function LessonPoints({ tip, testId }) {
           {tip.keys.map((action) => <ShortcutKey key={action} action={action} bindings={bindings} />)}
         </ul>
       )}
-      {tip.chips && (
+      {chips && (
         <ul className="m-0 mb-3 p-0 list-none flex flex-wrap gap-1.5">
           {tip.chips.map((chip) => (
             <li key={chip.code} data-testid="tip-chip" className="inline-flex items-baseline gap-1.5 rounded-md border border-mail-border bg-mail-surface px-2 py-0.5 text-xs">
@@ -114,7 +95,8 @@ export function LessonSigns({ points }) {
  * its buttons (`actions`, each `{ kind, labelKey, at? }`): `done` closes it as lesson 1's Got it
  * does, `search` opens search, `filters` search with its filters panel, `settings` the Settings
  * page `at` through lessonSettingsRequest (an Advanced-only page in Advanced for that visit).
- * `readOnly`: a preview, whose buttons do nothing.
+ * A `sample` (LessonSamples: 15's search, 16's filters) sits between the points and the buttons.
+ * `readOnly`: a preview, whose buttons and sample do nothing.
  */
 export function ExplainerTip({ tip, onOpenSettings, onDone, readOnly = false }) {
   const t = useT();
@@ -129,6 +111,7 @@ export function ExplainerTip({ tip, onOpenSettings, onDone, readOnly = false }) 
     <div data-testid="tip-explainer" className="text-sm text-mail-text leading-relaxed">
       {tip.whatKey && <p data-testid="tip-what" className="mb-3">{t(tip.whatKey)}</p>}
       <LessonPoints tip={tip} />
+      {tip.sample && <DesktopViewEnv><LessonSample tip={tip} readOnly={readOnly} /></DesktopViewEnv>}
       {tip.extraKey && <p data-testid="tip-extra" className="mb-3 text-[13px] text-mail-text-muted">{t(tip.extraKey)}</p>}
       {tip.actions && (
         <div className="flex flex-wrap gap-2">

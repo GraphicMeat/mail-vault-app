@@ -13,12 +13,13 @@ import { SettingsTabs } from '../ui/SettingsTabs';
 import { TIP_SETTINGS, useTipContext, useTipValue } from './tipSettings';
 import { TipPreview, useOwnPreviewData } from './TipPreview';
 import { LessonPoints, LessonSigns } from './LessonExplainer';
+import { LessonSample } from './LessonSamples';
 
 // A sample that holds controls of its own (the real list rows of the app window samples, the play
 // and replay buttons, the backup check) sits under the option's button rather than in it, so no
 // button nests in another; a click on it picks the option too, save on a control of the sample.
 const OUTSIDE_KINDS = ['sidebar', 'quickActions', 'pane', 'thread', 'theme', 'palette', 'customPalette', 'list',
-  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup', 'buttonColours'];
+  'swipe', 'markRead', 'undoSend', 'notification', 'sound', 'backup', 'buttonColours', 'groupRows'];
 const OUTSIDE_THE_BUTTON = new Set(OUTSIDE_KINDS);
 // The samples a person can use (play with the buttons, swipe a row, undo a send, play a sound, edit
 // colours, open the folder panel, fold a conversation): they are not hidden from assistive
@@ -67,7 +68,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
           const outside = OUTSIDE_THE_BUTTON.has(option.preview);
           const preview = option.preview && (
             <span data-testid="tip-preview" data-kind={option.preview} aria-hidden={LIVE.has(option.preview) ? undefined : 'true'}
-              className={`block px-1 pb-1 ${outside && !disabled ? 'cursor-pointer' : ''}`}
+              className={`block px-1 pb-1 ${outside && !disabled ? 'cursor-pointer' : ''}${outside && group.columns ? ' mt-auto' : ''}`}
               onClick={outside && !disabled ? () => apply(option) : undefined}>
               <TipPreview kind={option.preview} setting={group.setting} value={option.value} disabled={disabled} data={data} ctx={ctx}
                 hint={!!group.hint && index === 0} />
@@ -75,12 +76,14 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
           );
           return (
             <div key={String(option.value)} data-testid="tip-card"
-              className={`rounded-[14px] border bg-mail-surface overflow-hidden transition-colors
+              className={`rounded-[14px] border bg-mail-surface overflow-hidden transition-colors${group.columns ? ' flex flex-col' : ''}
                 ${on ? 'border-mail-accent ring-1 ring-mail-accent' : `border-mail-border ${disabled ? 'opacity-50' : 'hover:border-mail-border-strong'}`}`}>
               <button type="button" data-testid="tip-option" data-setting={group.setting} data-value={String(option.value)}
                 aria-pressed={on} disabled={disabled} onClick={() => apply(option)}
                 className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent disabled:cursor-default">
-                <span className="flex items-baseline gap-2 px-3.5 py-2.5">
+                {/* In a narrow column the hint goes under the name rather than squeezing it, and the
+                    samples line up at the cards' feet. */}
+                <span className={`flex items-baseline gap-x-2 px-3.5 py-2.5${group.columns ? ' flex-wrap' : ''}`}>
                   <b className="text-sm text-mail-text">{labelOf(t, option)}</b>
                   {option.premium && !ctx.premium && (
                     <span data-testid="tip-option-premium"
@@ -89,7 +92,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
                     </span>
                   )}
                   {(refusal || option.hintKey) && (
-                    <span className="text-xs text-mail-text-muted">{refusal ? t(refusal) : t(option.hintKey, hintVars)}</span>
+                    <span className={`text-xs text-mail-text-muted${group.columns ? ' order-last basis-full' : ''}`}>{refusal ? t(refusal) : t(option.hintKey, hintVars)}</span>
                   )}
                   {on && <Check size={15} aria-hidden="true" className="ml-auto self-center shrink-0 text-mail-accent-text" />}
                 </span>
@@ -123,7 +126,8 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * (an option's `premium: true`) says "Premium feature" at the top; for a free user that option
  * carries a Premium badge and the plans sit under the options (Billing in the App Store build).
  * A choice made before buying waits in `premium.pendingSetting` and turns on when billing
- * reports Premium (settingsStore).
+ * reports Premium (settingsStore). A lesson's live `sample` (LessonSamples: 18's mailbox, 19's
+ * view) sits above the options' line, which then asks for the setting under it.
  */
 export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = null }) {
   // Every Settings link a lesson has goes through lessonSettingsRequest: an Advanced-only page
@@ -214,7 +218,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
       )}
       {tip.whatKey && <p data-testid="tip-backup-what" className="mb-2">{t(tip.whatKey)}</p>}
       <LessonPoints tip={tip} testId="tip-explainer" />
-      {tip.introKey && <p className="mb-3">{t(tip.introKey)}</p>}
+      {tip.introKey && !tip.sample && <p className="mb-3">{t(tip.introKey)}</p>}
       {tip.remind && (
         <p className="mb-3 -mt-1">
           <button type="button" data-testid={`tip-remind-tip${tip.remind.n}`} onClick={() => useLifecycleStore.getState().peekTip(tip.remind.n)}
@@ -241,6 +245,12 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
           <span>{t(tip.tryKey)}</span>
         </div>
       )}
+      {/* A live sample (18's mailbox, 19's view) comes before the options' line, which then asks
+          for the setting under it. */}
+      {tip.sample && (
+        <DesktopViewEnv><LessonSample tip={tip} readOnly={readOnly} onOpenSettings={openSettingsAt} /></DesktopViewEnv>
+      )}
+      {tip.introKey && tip.sample && <p className="mb-3">{t(tip.introKey)}</p>}
       <DesktopViewEnv>
         {tip.tabs && open ? (
           <div className="tip-tabs">

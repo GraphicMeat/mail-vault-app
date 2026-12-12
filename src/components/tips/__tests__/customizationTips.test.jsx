@@ -49,24 +49,25 @@ const { TipMessageView } = TipMessageViewModule;
 const S = () => useSettingsStore.getState();
 const PREMIUM = { hasSubscription: true, premiumAccess: true, status: 'active' };
 
-// What each tip offers, per group in order, and where "More like this" goes.
+// What each tip offers, per group in order, and where "More like this" goes: the page, and the
+// setting it lands on (`labelKey`, a search destination), as a search result does.
 const EXPECT = {
-  3: { at: { tab: 'appearance', section: 'window' }, groups: { layoutMode: ['three-column', 'two-column'] } },
-  4: { at: { tab: 'appearance', section: 'reading' }, groups: { threadMode: ['grouped', 'expandable', 'flat'] } },
-  5: { at: { tab: 'appearance', section: 'colors' }, groups: {
+  3: { at: { tab: 'appearance', section: 'window', labelKey: 'workspace.readingPane' }, groups: { layoutMode: ['three-column', 'two-column'] } },
+  4: { at: { tab: 'appearance', section: 'reading', labelKey: 'settings.appearance.threadMode' }, groups: { threadMode: ['grouped', 'expandable', 'flat'] } },
+  5: { at: { tab: 'appearance', section: 'colors', labelKey: 'settings.appearance.theme' }, groups: {
     theme: ['light', 'dark'], palette: ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'],
     appIcon: ['purple', 'teal', 'red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone'] } },
-  6: { at: { tab: 'appearance', section: 'quick-actions' }, groups: {
+  6: { at: { tab: 'appearance', section: 'quick-actions', labelKey: 'quickActions.presets' }, groups: {
     quickActionPreset: ['mailvault', 'gmail', 'outlook', 'thunderbird'], quickActionPalette: ['neutral', 'semantic', 'custom'] } },
-  7: { at: { tab: 'mail-preferences', section: 'behavior' }, groups: {
+  7: { at: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.swipe.title' }, groups: {
     swipeLeftAction: ['archive', 'delete', 'snooze'], swipeRightAction: ['toggleRead', 'star'] } },
-  8: { at: { tab: 'mail-preferences', section: 'behavior' }, groups: { markAsReadMode: ['auto', 'delay', 'manual'] } },
-  9: { at: { tab: 'mail-preferences', section: 'behavior' }, groups: { sendDelay: ['0', '15', '30', '60'] } },
-  10: { at: { tab: 'mail-preferences', section: 'notifications' }, groups: {
+  8: { at: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.markEmailsRead' }, groups: { markAsReadMode: ['auto', 'delay', 'manual'] } },
+  9: { at: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.sendDelay' }, groups: { sendDelay: ['0', '15', '30', '60'] } },
+  10: { at: { tab: 'mail-preferences', section: 'notifications', labelKey: 'settings.notifications.enableDesktopNotifications' }, groups: {
     notifications: ['on', 'off'], notificationSound: ['Glass', 'Ping', 'Pop', 'Purr', 'Tink', 'none'] } },
-  11: { at: { tab: 'appearance', section: 'message-list' }, groups: {
+  11: { at: { tab: 'appearance', section: 'message-list', labelKey: 'workspace.messageRows' }, groups: {
     emailListStyle: ['compact', 'default'], listDensity: ['comfortable', 'compact'], listPreviewLines: ['0', '1', '2', '3'] } },
-  12: { at: { tab: 'backup', section: 'schedule' }, groups: { backupSchedule: ['off', 'daily', 'weekly', 'hourly'] } },
+  12: { at: { tab: 'backup', section: 'schedule', labelKey: 'settings.backup.schedule.automaticBackup' }, groups: { backupSchedule: ['off', 'daily', 'weekly', 'hourly'] } },
 };
 
 // Each setting as the stores hold it, in the options' terms.

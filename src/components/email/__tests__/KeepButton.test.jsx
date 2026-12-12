@@ -34,7 +34,15 @@ describe('KeepButton', () => {
     });
   });
 
-  it('pressed again removes it from the bubble', () => {
+  it('is labelled Bookmark message, and Remove bookmark once kept', () => {
+    render(<KeepButton email={email()} />);
+    const button = screen.getByTestId('keep-toggle');
+    expect(button.getAttribute('aria-label')).toBe('Bookmark message');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-label')).toBe('Remove bookmark');
+  });
+
+  it('pressed again removes the bookmark', () => {
     render(<KeepButton email={email()} />);
     fireEvent.click(screen.getByTestId('keep-toggle'));
     fireEvent.click(screen.getByTestId('keep-toggle'));
@@ -65,6 +73,11 @@ describe('KeepButton', () => {
         email({ uid: 90, subject: 'Re: Quarterly plan', date: '2026-12-03T10:00:00Z', _mailbox: 'Sent', _fromSentFolder: true,
           from: { name: 'Me', address: 'me@x' } }),
       ],
+    });
+
+    it('is labelled Bookmark thread in the thread header', () => {
+      render(<KeepButton thread={thread()} />);
+      expect(screen.getByTestId('keep-toggle').getAttribute('aria-label')).toBe('Bookmark thread');
     });
 
     it("keeps the whole thread: its newest message in the folder, under the thread's subject, never the Sent copy", () => {

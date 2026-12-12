@@ -12,7 +12,7 @@ const newest = emails => emails.reduce((a, b) => (!a || new Date(b.date) > new D
 const sender = email => ({ name: email?.from?.name || '', address: email?.from?.address || '' });
 
 /**
- * "Keep in bubble" for a reader: `{ kept, toggle, available }`.
+ * The bookmark ("Keep") for a reader: `{ kept, toggle, available }`.
  *
  * - `email` alone: that one message.
  * - `thread` alone (the thread header): the whole thread, anchored on its newest message in the

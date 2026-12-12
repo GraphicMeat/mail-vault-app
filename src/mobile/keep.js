@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { readStorage, writeStorage } from './store';
 import { restoreKeep, keepActions } from '../shared/keep';
 
-// "Keep in bubble" on the phone: same rules as the desktop (shared/keep), kept
+// Bookmarks ("Keep") on the phone: same rules as the desktop (shared/keep), kept
 // in localStorage like the recent searches. Per device, not synced.
 const STORAGE_KEY = 'mailvault-keep';
 

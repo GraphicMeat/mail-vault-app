@@ -27,6 +27,7 @@ import { Private } from '../privacy/Private';
 import { MiniWorkspace } from './MiniWorkspace';
 import { ActionsPlayground, BackupSample, ButtonColoursSample, MarkReadSample, NotificationSample, SoundPlay, SwipeSample, UndoSendSample } from './TipScenes';
 import { CustomPaletteEditor } from '../settings/views/CustomPaletteEditor';
+import { GroupRowsPreview } from './GroupsSample';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -216,6 +217,9 @@ export function TipPreview({ kind, setting, value, disabled, data, ctx, hint = f
         : <MiniWorkspace {...own} layout="beside" listStyle="compact" focus="reader" />;
     case 'thread':
       return <MiniWorkspace {...own} threadMode={value} focus="rows" />;
+    case 'groupRows':
+      // Lesson 22: the sidebar's own group rows in the look the option offers.
+      return <GroupRowsPreview value={value} />;
     case 'theme':
       return <Colored theme={value} palette={ctx.palette}><MiniWorkspace {...own} theme={value} palette={ctx.palette} /></Colored>;
     case 'palette':

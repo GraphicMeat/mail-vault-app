@@ -30,7 +30,7 @@ export function FlagIcon({ filled = false, size = 22 }) {
   return <Star size={size} aria-hidden="true" focusable="false" fill={filled ? 'currentColor' : 'none'} />;
 }
 
-/** Keep in bubble: desktop's bookmark with a plus, a check once the message is kept. */
+/** Bookmark: desktop's bookmark with a plus, a check once the message is kept. */
 export function BookmarkIcon({ filled = false, size = 22 }) {
   const Icon = filled ? BookmarkCheck : BookmarkPlus;
   return <Icon size={size} aria-hidden="true" focusable="false" />;

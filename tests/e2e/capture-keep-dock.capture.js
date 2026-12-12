@@ -1,4 +1,4 @@
-// Captures "Keep in bubble": keeping from the reader, one bubble per sender with its count centred,
+// Captures bookmarks ("Keep in bubble" before): keeping from the reader, one bubble per sender with its count centred,
 // the group panel, the single-bubble hover, reopening from another folder, moving the dock, the narrow
 // window, and the toggle in the thread, Notes and Insights readers. Mock account 1 (INBOX seeded over
 // IMAP append, dated after the fixture's newest mail so the rows sit at the top of the list). Driven by .harness/capture.sh.
@@ -88,11 +88,11 @@ async function clickRow(subject) {
 
 /** Whether a reader heading holds `subject` (the heading also carries alert icons). */
 const readerShows = subject => browser.execute(text => [...document.querySelectorAll('h1')].some(h => h.textContent.includes(text)), subject);
-// The single reader keeps from its action list: Keep in bubble flips to Remove from bubble once kept.
+// The single reader keeps from its action list: Bookmark message flips to Remove bookmark once kept.
 const KEEP_ACTION = '[data-quick-action="keep"]';
 const toggle = () => browser.execute(sel => {
   const action = document.querySelector(sel);
-  return action ? String(action.getAttribute('aria-label') === 'Remove from bubble') : null;
+  return action ? String(action.getAttribute('aria-label') === 'Remove bookmark') : null;
 }, KEEP_ACTION);
 
 async function openAndKeep(subject) {

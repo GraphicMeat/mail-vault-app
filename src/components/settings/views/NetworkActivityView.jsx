@@ -51,7 +51,10 @@ function formatDuration(ms, locale) {
   }
 }
 
-const purposeLabel = (t, purpose) => (PURPOSE_KEYS[purpose] ? t(PURPOSE_KEYS[purpose]) : purpose);
+/** A purpose and a result as the page names them (lesson 25's sample names them the same way). */
+export const purposeLabel = (t, purpose) => (PURPOSE_KEYS[purpose] ? t(PURPOSE_KEYS[purpose]) : purpose);
+export const resultLabel = (t, result) => (RESULT_KEYS[result] ? t(RESULT_KEYS[result]) : result);
+export const resultFailed = (result) => !RESULT_KEYS[result];
 /** Each value once, as a person reads them sorted in `locale`. */
 const distinct = (values, locale) => {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });

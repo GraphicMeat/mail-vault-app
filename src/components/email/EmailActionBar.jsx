@@ -21,7 +21,7 @@ const EMPTY_ARRAY = Object.freeze([]);
 export const EmailActionBar = memo(function EmailActionBar({
   email, variant = 'single', onReply, onReplyAll, onForward, onArchive, onDelete,
   onDeleteEverywhere, onMove, onToggleRead, onToggleFlag, onSpam, onApplyLocalLabel,
-  onReplyTemplate, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme, onKeep, isKept = false,
+  onReplyTemplate, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme, onKeep, isKept = false, keepsThread = false,
   emailThemeDark, isArchived, isRead, isLocalOnly, isSentEmail, singleRecipient,
   configOverride, onActionPreview, preview = false,
   disabled = {}, moveButtonRef, moveDropdownOpen = false, onMenuOpenChange, onActionStart,
@@ -39,7 +39,7 @@ export const EmailActionBar = memo(function EmailActionBar({
   // missing one hides its action.
   const facts = readerFacts(email, state, {
     onReply, onReplyAll, onForward, onArchive, onDelete, onDeleteEverywhere, onMove, onToggleRead, onToggleFlag,
-    onSpam, onApplyLocalLabel, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme, onKeep, isKept,
+    onSpam, onApplyLocalLabel, onOpenInWindow, onViewSource, onExport, onToggleEmailTheme, onKeep, isKept, keepsThread,
     isRead, isArchived, isLocalOnly, isSentEmail, singleRecipient, emailThemeDark, disabled,
   }, config.entries, { canTag: !!applyTag });
   const [location] = facts.locations;

@@ -1,4 +1,4 @@
-// Kept emails ("Keep in bubble"): the rules both apps share. Pure: no store,
+// Kept emails (bookmarks, once "Keep in bubble"): the rules both apps share. Pure: no store,
 // no storage, no clock (callers pass `now`).
 
 export const MAX_KEPT = 20;

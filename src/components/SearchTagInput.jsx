@@ -64,12 +64,15 @@ const CHIP = 'flex items-center gap-1 px-2 py-0.5 bg-mail-surface border border-
  * - While typing, the recent searches holding the typed text and then the
  *   index's `suggestions` are listed under the box. The recent searches
  *   fold from their heading; folded, the keys skip them too.
+ *
+ * `inputTestId`: another box than the list's (a lesson's search) names its input apart, so
+ * the "/" shortcut and openSearch never find it in place of the list's.
  */
 export function SearchTagInput({
   tags, onTagsChange, draft, onDraftChange, onSubmit, inputRef, autoFocus, label, placeholder,
   recent = [], onPickRecent, onRemoveRecent, onClearRecent, recentFolded = false, onToggleRecent,
   suggestions = [], header = null,
-  onFocus, leading, trailing,
+  onFocus, leading, trailing, inputTestId = 'mail-search-input',
 }) {
   const t = useT();
   const pa = usePrivateAttr();
@@ -317,7 +320,7 @@ export function SearchTagInput({
           {editing?.isNew && editChip('pending', editing)}
           <input
             ref={inputRef}
-            data-testid="mail-search-input"
+            data-testid={inputTestId}
             type="text"
             role="combobox"
             autoFocus={autoFocus}

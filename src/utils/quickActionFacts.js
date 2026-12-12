@@ -246,8 +246,10 @@ export function readerFacts(email, state, host, entries = [], { canTag = false }
     sent: !!host.isSentEmail,
     singleRecipient: !!host.singleRecipient,
     dark: !!host.emailThemeDark,
-    // Kept in the bubble: the reader's Keep shows its Remove side.
+    // Bookmarked: the reader's Keep shows its Remove bookmark side.
     kept: !!host.isKept,
+    // Keep takes the whole thread here (a message in a thread): Bookmark thread.
+    keepsThread: !!host.keepsThread,
     explicit: {
       star: configured('star') && configured('unstar'),
       archive: configured('archive') && configured('unarchive'),

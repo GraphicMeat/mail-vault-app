@@ -80,7 +80,8 @@ export const QUICK_ACTION_LABELS = {
     snooze: 'snooze.action', unsubscribe: 'unsubscribe.action',
     theme: facts => t(facts.dark ? 'emailActionBar.light' : 'emailActionBar.dark'),
     open: 'common.open', source: 'emailActionBar.source',
-    keep: 'keep.add', unkeep: 'keep.remove',
+    // Bookmark thread where Keep takes the whole thread, Bookmark message on a lone message.
+    keep: facts => (facts.keepsThread ? t('keep.addThread') : t('keep.add')), unkeep: 'keep.remove',
   },
 };
 // A tooltip that says more than the button: the bar acts on every ticked message.

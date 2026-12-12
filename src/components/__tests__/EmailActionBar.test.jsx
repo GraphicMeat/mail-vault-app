@@ -500,21 +500,27 @@ describe('EmailActionBar — a message in a folder kept on this computer', () =>
   });
 });
 
-describe('EmailActionBar — keep in bubble', () => {
-  it('offers "Keep in bubble" when the host wires it, and hands it the open message', () => {
+describe('EmailActionBar — bookmark', () => {
+  it('offers "Bookmark message" on a single email when the host wires it, and hands it the open message', () => {
     const handlers = renderBar({ handlers: allHandlers({ onKeep: vi.fn() }) });
-    fireEvent.click(action('Keep in bubble'));
+    fireEvent.click(action('Bookmark message'));
     expect(handlers.onKeep).toHaveBeenCalledWith(EMAIL);
   });
 
-  it('offers "Remove from bubble" once the message is kept', () => {
+  it('offers "Bookmark thread" where the keep takes the whole thread', () => {
+    render(<EmailActionBar email={EMAIL} variant="thread" isRead {...allHandlers({ onKeep: vi.fn() })} keepsThread />);
+    expect(action('Bookmark thread')).toBeTruthy();
+    expect(labels()).not.toContain('Bookmark message');
+  });
+
+  it('offers "Remove bookmark" once the message is kept', () => {
     render(<EmailActionBar email={EMAIL} variant="single" isRead {...allHandlers({ onKeep: vi.fn() })} isKept />);
-    expect(action('Remove from bubble')).toBeTruthy();
+    expect(action('Remove bookmark')).toBeTruthy();
   });
 
   it('is not offered without a handler', () => {
     renderBar();
-    expect(labels()).not.toContain('Keep in bubble');
+    expect(labels()).not.toContain('Bookmark message');
   });
 });
 

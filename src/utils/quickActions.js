@@ -14,7 +14,7 @@ export const QUICK_ACTION_TYPES = [
   // inboxes row): opens it in its own account and folder. Appended to a saved
   // row list by settingsStore's v16 -> v17 migration.
   'goToMailbox',
-  // Reader only: Keep in bubble (a thread is kept whole, anchored on the
+  // Reader only: Keep, shown as Bookmark message / Bookmark thread (a thread is kept whole, anchored on the
   // message). Last in the reader defaults, appended to a saved reader list by
   // settingsStore's v17 -> v18 migration, so a saved default list still reads
   // as the default and keeps its grouped layout.

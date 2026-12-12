@@ -594,7 +594,8 @@ function App() {
             initialTab={settingsWindowRequest.tab}
             initialAccountId={settingsWindowRequest.accountId}
             initialSection={settingsWindowRequest.section}
-            initialSessionAdvanced={settingsWindowRequest.sessionAdvanced} />
+            initialSessionAdvanced={settingsWindowRequest.sessionAdvanced}
+            initialLabelKey={settingsWindowRequest.labelKey} />
         )}
       </AnimatePresence>
     </Suspense>

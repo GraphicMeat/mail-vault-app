@@ -1,4 +1,4 @@
-// The viewer's "Keep in bubble" toggle: keeps the open message in the floating dock (KeepDock.jsx),
+// The viewer's bookmark toggle ("Keep"): keeps the open message in the floating dock (KeepDock.jsx),
 // or takes it out again.
 import React from 'react';
 import { useKeepStore } from './keep.js';

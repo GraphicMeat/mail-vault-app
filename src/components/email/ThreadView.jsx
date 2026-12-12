@@ -510,6 +510,7 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
             variant="thread"
             onKeep={keep.available ? keep.toggle : undefined}
             isKept={keep.kept}
+            keepsThread
             onReply={() => compose('reply')}
             onReplyAll={() => compose('replyAll')}
             onForward={() => compose('forward')}

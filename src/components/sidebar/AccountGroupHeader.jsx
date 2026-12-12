@@ -17,12 +17,19 @@ function useGroupIcon(name) {
 
 // The fold arrow sits in the avatar column, under the All Inboxes icon and the account avatars,
 // except in 'trailing', where the group badge takes that column and the arrow ends the row.
-export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, onToggle, foldSide = 'left' }) {
+// `colors` and `icons` (keyed as the settings keep them, by the lowercased name): a lesson's sample
+// draws groups that are not saved yet with its own; the sidebar reads the saved ones. `groupStyle`:
+// a lesson's option card draws the row in the look it offers, not the one saved.
+export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, onToggle, foldSide = 'left', colors = null, icons = null, groupStyle = null }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const style = normalizeGroupStyle(useSettingsStore(s => s.sidebarGroupStyle));
-  const color = getGroupColor(useSettingsStore(s => s.accountGroupColors), name);
-  const icon = useGroupIcon(name);
+  const savedStyle = useSettingsStore(s => s.sidebarGroupStyle);
+  const style = normalizeGroupStyle(groupStyle ?? savedStyle);
+  const savedColors = useSettingsStore(s => s.accountGroupColors);
+  const color = getGroupColor(colors || savedColors, name);
+  const savedIcon = useGroupIcon(name);
+  const hidden = usePrivacyActive();
+  const icon = icons ? (hidden ? null : icons[groupColorKey(name)] || null) : savedIcon;
   // The same small button as an account's fold chevron: at the end of the row in 'trailing' and
   // wherever the account rows keep theirs on the right (account tree), else in the avatar column.
   const right = style === 'trailing' || foldSide === 'right';

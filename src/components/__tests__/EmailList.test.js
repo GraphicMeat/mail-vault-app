@@ -2048,6 +2048,89 @@ describe('Explorer search conversation scope', () => {
     }
   });
 
+  // A lesson's Show more opens its search in the List for as long as the search lasts, the saved
+  // List / Explorer choice untouched (`searchInList`): the box shows, the Explorer does not.
+  it('shows a search opened in the List as the List, the Explorer kept for afterwards', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const settings = useSettingsStore.getState();
+    const search = useSearchStore.getState();
+    const previousMail = { ...mail };
+    const previousSettings = { ...settings };
+    const previousSearch = { ...search };
+    try {
+      Object.assign(settings, { emailListView: 'explorer', explorerGrouping: 'date', explorerPaths: {} });
+      Object.assign(search, { searchActive: true, searchInList: true, searchResults: makeEmails(2) });
+      Object.assign(mail, { sortedEmails: makeEmails(2), selectedEmailIds: new Set(), activeMailbox: 'INBOX', unreadOnly: false });
+      const { container } = render(React.createElement(EmailList));
+      expect(container.querySelector('#mail-search-panel')).toBeTruthy();
+      expect(container.querySelector('.explorer-summary')).toBeNull();
+      expect(screen.getByTestId('mail-view-list').getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      cleanup();
+      Object.assign(mail, previousMail);
+      Object.assign(settings, previousSettings);
+      Object.assign(search, { searchInList: false }, previousSearch);
+    }
+  });
+
+  // The Explorer's own "Search whole mailbox" works like a lesson's Show more: the search box and
+  // its hits in the List while the search lasts, the saved Explorer choice never written, and the
+  // Explorer back once the search is cleared.
+  it('opens Search whole mailbox in the List for that search only, the Explorer choice untouched', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const settings = useSettingsStore.getState();
+    const search = useSearchStore.getState();
+    const previousMail = { ...mail };
+    const previousSettings = { ...settings };
+    const previousSearch = { ...search };
+    const setEmailListView = vi.fn();
+    const setSearchInList = vi.fn(on => { search.searchInList = !!on; });
+    try {
+      Object.assign(settings, { emailListView: 'explorer', explorerGrouping: 'date', explorerPaths: {}, setEmailListView });
+      Object.assign(search, { searchActive: false, searchInList: false, searchResults: [], setSearchInList });
+      Object.assign(mail, { sortedEmails: makeEmails(2), selectedEmailIds: new Set(), activeMailbox: 'INBOX', unreadOnly: false });
+      const { container } = render(React.createElement(EmailList));
+      // The list is memoised and the search store mock does not notify: a settings change it reads
+      // draws it again with the search state as it now is.
+      const redraw = () => act(() => { useSettingsStore.setState(s => ({ listTimelineVisible: !s.listTimelineVisible })); });
+      expect(container.querySelector('.explorer-summary')).toBeTruthy();
+
+      fireEvent.click(container.querySelector('.explorer-mailbox-search'));
+      expect(setEmailListView).not.toHaveBeenCalled();
+      expect(setSearchInList).toHaveBeenLastCalledWith(true);
+      expect(container.querySelector('#mail-search-panel')).toBeTruthy();
+      expect(container.querySelector('.explorer-summary')).toBeNull();
+      expect(screen.getByTestId('mail-view-list').getAttribute('aria-pressed')).toBe('true');
+
+      // The search runs: its hits show in the List.
+      Object.assign(search, { searchActive: true, searchResults: makeEmails(2) });
+      redraw();
+      expect(container.querySelector('.explorer-summary')).toBeNull();
+      expect(screen.getByTestId('mail-view-list').getAttribute('aria-pressed')).toBe('true');
+
+      // Cleared (the store drops `searchInList` with it): the Explorer is back.
+      Object.assign(search, { searchActive: false, searchInList: false, searchResults: [] });
+      redraw();
+      expect(container.querySelector('.explorer-summary')).toBeTruthy();
+      expect(container.querySelector('#mail-search-panel')).toBeNull();
+      expect(setEmailListView).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      Object.assign(mail, previousMail);
+      useSettingsStore.setState({ ...previousSettings }, true);
+      Object.assign(search, { searchInList: false }, previousSearch);
+      if (!('setSearchInList' in previousSearch)) delete search.setSearchInList;
+    }
+  });
+
   it('scopes the Explorer drill path to the open account group', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     const { useSettingsStore } = await import('../../stores/settingsStore');

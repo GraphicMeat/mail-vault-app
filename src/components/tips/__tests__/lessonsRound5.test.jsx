@@ -3,13 +3,13 @@
 // Lessons 13-25. Seven of them change settings with options (13 after a delete, 14 shortcuts,
 // 17 attachment search, 18 the explorer, 19 views, 22 account groups, 24 the warning signs), the
 // other six explain with points, operator chips, keys and action buttons (one generic explainer
-// body: 15 search, 16 filters, 20 keep in bubble, 21 templates, 23 unsubscribe, 25 network
+// body: 15 search, 16 filters, 20 bookmarks, 21 templates, 23 unsubscribe, 25 network
 // activity); the option lessons carry the same explainer parts above their options. None is
 // delivered yet: each renders from the registry directly. Every Settings link a lesson has goes
 // through lessonSettingsRequest, so an Advanced-only page opens in Advanced for that visit.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { setLocale, t } from '../../../i18n/index.js';
 import en from '../../../i18n/locales/en.json';
 import de from '../../../i18n/locales/de.json';
@@ -122,6 +122,8 @@ const realPlatform = Object.getOwnPropertyDescriptor(window.navigator, 'platform
 const onMac = (yes) => Object.defineProperty(window.navigator, 'platform', { value: yes ? 'MacIntel' : 'Win32', configurable: true });
 
 beforeEach(async () => {
+  // Lesson 18's sample draws the real Explorer, which watches its own size (jsdom has no ResizeObserver).
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   await setLocale('en');
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
@@ -210,7 +212,7 @@ describe('the registry: lessons 13-25', () => {
     expect(tip(16).chips.map((c) => c.code).join(' ')).toMatch(/is:starred/);
     expect(keysOf(tip(19)).map((key) => en[key]).join(' ')).toMatch(/3 views of your own/);
     expect(keysOf(tip(21)).map((key) => en[key]).join(' ')).toMatch(/\{first name\}/);
-    expect(keysOf(tip(20)).map((key) => en[key]).join(' ')).toMatch(/Keep in bubble/);
+    expect(keysOf(tip(20)).map((key) => en[key]).join(' ')).toMatch(/Bookmark message/);
   });
 });
 
@@ -303,27 +305,8 @@ describe('the generic explainer', () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it('Try a search goes to the search field', () => {
-    const input = document.createElement('input');
-    input.setAttribute('data-testid', 'mail-search-input');
-    document.body.appendChild(input);
-    openTip(15);
-    fireEvent.click(screen.getByRole('button', { name: t(tip(15).actions[0].labelKey) }));
-    expect(document.activeElement).toBe(input);
-  });
-
-  it('Open filters opens search with its filters panel', async () => {
-    const input = document.createElement('input');
-    input.setAttribute('data-testid', 'mail-search-input');
-    const filters = document.createElement('button');
-    filters.setAttribute('data-testid', 'search-filters-toggle');
-    const clicked = vi.fn();
-    filters.addEventListener('click', clicked);
-    document.body.append(input, filters);
-    openTip(16);
-    fireEvent.click(screen.getByRole('button', { name: t(tip(16).actions[0].labelKey) }));
-    await waitFor(() => expect(clicked).toHaveBeenCalledTimes(1));
-  });
+  // Lessons 15 and 16 search in the lesson itself now, Show more opening the list's search:
+  // lessonSamples.test.jsx.
 
   for (const n of [21, 23, 25]) {
     it(`lesson ${n}'s Settings button opens its page through the lesson helper (Advanced for the visit)`, () => {

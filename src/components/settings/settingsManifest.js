@@ -684,6 +684,8 @@ export const needsAdvanced = (page, section) => {
  * Regular cannot show asks for Advanced for this visit only (`sessionAdvanced`: SettingsPage's
  * `initialSessionAdvanced`, gone when Settings closes); the saved choice (`settingsAdvanced`) is
  * never written. Anyone already in Advanced, or a destination Regular shows, gets it as it is.
+ * A target's `labelKey` (a search label) rides along: Settings lands on that setting as a search
+ * result does (SettingsPage `initialLabelKey`).
  */
 export const lessonSettingsRequest = (target, advanced) => (target && !advanced && needsAdvanced(target.tab, target.section)
   ? { ...target, sessionAdvanced: true }
@@ -755,7 +757,7 @@ export function findSettingRow(root, label) {
 
 /**
  * Lands a search result on its setting in `root`: scrolled to the middle, briefly highlighted,
- * focus on its control while focus is still inside `root`. The page may render a beat later, so
+ * focus on its control (the row itself when it has none it can take) while focus is still inside `root`. The page may render a beat later, so
  * it watches `root` for a moment. Returns the stop function (an effect's cleanup).
  */
 export function landOnSetting(root, label) {
@@ -768,8 +770,15 @@ export function landOnSetting(root, label) {
     setTimeout(() => row.classList.remove('settings-search-target'), 1600);
     // Only while focus is still where the search left it: a late landing
     // must not pull focus back from a minimized Settings or another click.
+    // A row with no control it can take (a switch off for a free user, a section heading that
+    // holds none) takes focus itself, so the keyboard and a screen reader start there.
     if (root.contains(document.activeElement)) {
-      (row.matches(FOCUSABLE) ? row : row.querySelector(FOCUSABLE))?.focus({ preventScroll: true });
+      let target = row.matches(FOCUSABLE) ? row : row.querySelector(FOCUSABLE);
+      if (!target) {
+        if (!row.hasAttribute('tabindex')) row.setAttribute('tabindex', '-1');
+        target = row;
+      }
+      target.focus({ preventScroll: true });
     }
     return true;
   };

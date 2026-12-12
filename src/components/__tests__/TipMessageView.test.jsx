@@ -508,6 +508,26 @@ describe('tip 2: how your folders look', () => {
     for (const value of ['shared', 'tree']) expect(sample(value).querySelector('[data-testid="mini-folder-tabs"]'), value).toBeNull();
   });
 
+  // The sample cannot be scrolled: a chip that does not fit whole wraps out of sight (laid out below
+  // the row's line) and is counted under "More folders", never left cut off at the edge.
+  it('Tabs: a chip that does not fit goes under "More folders"', () => {
+    const offsetTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop');
+    Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+      configurable: true,
+      get() { return this.classList?.contains('folder-tab') && this.textContent.includes(t('list.sent')) ? 34 : 0; },
+    });
+    try {
+      openTip(2);
+      const strip = sample('tabs').querySelector('[data-testid="mini-folder-tabs"]');
+      const sent = [...strip.querySelectorAll('.folder-tab')].find((chip) => chip.textContent.includes(t('list.sent')));
+      expect(sent.getAttribute('aria-hidden')).toBe('true');
+      expect(strip.querySelector('[data-testid="mini-folder-more"]').textContent).toBe(t('sidebar.moreFolders', { count: 2 }));
+    } finally {
+      if (offsetTop) Object.defineProperty(HTMLElement.prototype, 'offsetTop', offsetTop);
+      else delete HTMLElement.prototype.offsetTop;
+    }
+  });
+
   it('List: every account, then the open account\'s folders under them', () => {
     twoAccounts();
     openTip(2);
@@ -583,7 +603,7 @@ describe('tip 2: how your folders look', () => {
     const onOpenSettings = vi.fn();
     openTip(2, { onOpenSettings });
     fireEvent.click(screen.getByTestId('tip-more-settings'));
-    expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'appearance', section: 'sidebar', sessionAdvanced: true });
+    expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'appearance', section: 'sidebar', labelKey: 'workspace.sidebarFolders', sessionAdvanced: true });
     expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
   });
 
@@ -592,7 +612,7 @@ describe('tip 2: how your folders look', () => {
     const onOpenSettings = vi.fn();
     openTip(2, { onOpenSettings });
     fireEvent.click(screen.getByTestId('tip-more-settings'));
-    expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'appearance', section: 'sidebar' });
+    expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'appearance', section: 'sidebar', labelKey: 'workspace.sidebarFolders' });
   });
 
   it('names tomorrow\'s tip 3 though it is not ready yet, as a link to its preview', () => {

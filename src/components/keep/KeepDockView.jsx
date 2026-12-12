@@ -1,4 +1,4 @@
-// The dock of kept emails ("Keep in bubble"), as a view both apps render: props in, callbacks out, no
+// The dock of kept emails (bookmarks), as a view both apps render: props in, callbacks out, no
 // store, no service, no Tauri (keep/__tests__/keepViewPurity.test.js). Desktop's container is
 // components/KeepDock.jsx; the phone's is mobile/KeepDock.jsx. The rules are shared/keep.js.
 //
@@ -9,6 +9,7 @@
 //   change it. Mouse hover and keyboard focus peek a group's panel without asking the app. One email
 //   has no panel: its pill already says what it is, and a click or tap opens it.
 // - `onOpen(item)`, `onRemove(id)` (one email), `onCloseStack(key)` (the whole pill), `onMove(dock)`.
+// - `contained`: drawn inside a window of its own (a lesson's sample), at its top edge, not moved.
 // Nothing here removes by clicking a pill: only the X buttons beside it and in the panel remove.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useT, useViewEnv } from '../settings/views/viewContext';
@@ -208,7 +209,7 @@ function Stack({ stack, expanded, peeking, hushed, onExpand, onPeek, onOpen, onR
   );
 }
 
-export function KeepDockView({ stacks, dock, expandedKey, onExpand, onOpen, onRemove, onCloseStack, onMove }) {
+export function KeepDockView({ stacks, dock, expandedKey, onExpand, onOpen, onRemove, onCloseStack, onMove, contained = false }) {
   const t = useT();
   const rootRef = useRef(null);
   // The one stack a mouse hover or keyboard focus shows a panel for; a tap's panel is `expandedKey`.
@@ -223,13 +224,15 @@ export function KeepDockView({ stacks, dock, expandedKey, onExpand, onOpen, onRe
       className="keep-dock"
       data-testid="keep-dock"
       data-side={dock.side}
+      data-contained={contained ? '' : undefined}
       role="region"
       aria-label={t('keep.dock')}
       // The dock never runs below the screen: past this height its bubbles wrap into another column.
-      // --keep-top is the dock's height; keep.css lifts it clear of a phone's status bar.
-      style={{ '--keep-top': `${dock.top * 100}vh`, maxHeight: `calc(100vh - max(var(--keep-top), var(--keep-top-inset, 0px)) - ${BOTTOM_CLEARANCE}px)` }}
+      // --keep-top is the dock's height; keep.css lifts it clear of a phone's status bar. `contained`
+      // (a lesson's sample window) sits at the top of its window, which keep.css makes its frame.
+      style={contained ? undefined : { '--keep-top': `${dock.top * 100}vh`, maxHeight: `calc(100vh - max(var(--keep-top), var(--keep-top-inset, 0px)) - ${BOTTOM_CLEARANCE}px)` }}
     >
-      <Grip dock={dock} rootRef={rootRef} onMove={onMove} />
+      {!contained && <Grip dock={dock} rootRef={rootRef} onMove={onMove} />}
       {stacks.map(stack => (
         <Stack key={stack.key} stack={stack} expanded={stack.key === expandedKey} peeking={stack.key === peekKey}
           onPeek={on => setPeekKey(key => (on ? stack.key : (key === stack.key ? null : key)))}

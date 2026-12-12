@@ -13,6 +13,7 @@ import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { SEARCH_OPERATORS } from '../utils/searchQuery';
 import { addTags, commitText, serializeTags, tokenizeQuery } from '../utils/searchTags';
 import { SearchTagInput } from './SearchTagInput';
+import { SearchFilterFields } from './SearchFilterFields';
 import { formatCount } from '../utils/formatCount';
 import { useSearchSuggestions } from '../hooks/useSearchSuggestions';
 import { suggestionMailboxes } from '../services/searchTargets';
@@ -29,7 +30,6 @@ import {
   Calendar,
   User,
   Paperclip,
-  Star,
   Folder,
   Trash2,
   TrendingUp,
@@ -37,7 +37,7 @@ import {
 } from 'lucide-react';
 import { t, useT, getLocale } from '../i18n/index.js';
 import { T } from '../i18n/T.jsx';
-import { usePrivateAttr, usePrivateInputClass } from '../hooks/usePrivacy';
+import { usePrivateAttr } from '../hooks/usePrivacy';
 
 const LOCATION_OPTIONS = [
   { id: 'all', labelKey: 'search.location.all', icon: Layers },
@@ -83,7 +83,6 @@ const LANE_META = {
 export function SearchBar({ autoFocus = false }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const privateInput = usePrivateInputClass();
   const searchQuery = useSearchStore(s => s.searchQuery);
   const searchFilters = useSearchStore(s => s.searchFilters);
   const searchActive = useSearchStore(s => s.searchActive);
@@ -498,211 +497,51 @@ export function SearchBar({ autoFocus = false }) {
                   {t('search.searchFilters')}
                 </h4>
 
-                <div className="space-y-3">
-                  {/* Folder */}
-                  <div>
-                    <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
-                      <Folder size={12} />
-                      {t('common.folder')}
-                    </label>
-                    <select
-                      data-testid="search-folder-scope"
-                      value={pickedFolder}
-                      onChange={(e) => handleFilterChange('folder',
-                        scopedToBranch && e.target.value !== 'all'
-                          ? `${SUBTREE_PREFIX}${e.target.value}`
-                          : e.target.value)}
-                      className="w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                                text-sm text-mail-text focus:border-mail-accent focus:outline-none"
-                    >
-                      <option value="current">{t('search.currentFolderNamed', { folder: decodeImapUtf7(activeMailbox) })}</option>
-                      <option value="all">{t('search.allFolders')}</option>
-                      {/* Flattened: a nested folder is a search target like any
-                          other, and the top-level list left 50 of bson73's 59
-                          unpickable. */}
-                      {flattenMailboxes(mailboxes)
-                        .filter(mb => !mb.noselect && mb.path !== activeMailbox)
-                        .map(mb => (
-                          <option key={mb.path} value={mb.path}>{decodeImapUtf7(mb.path)}</option>
-                        ))
-                      }
-                    </select>
-                    {branchable && (
-                      <label className="mt-1.5 flex items-center gap-1.5 text-xs text-mail-text-muted
-                                        cursor-pointer">
-                        <input
-                          type="checkbox"
-                          data-testid="search-include-subfolders"
-                          checked={scopedToBranch}
-                          onChange={(e) => handleFilterChange('folder',
-                            e.target.checked ? `${SUBTREE_PREFIX}${pickedFolder}` : pickedFolder)}
-                          className="accent-mail-accent"
-                        />
-                        {t('search.includeSubfolders')}
+                <SearchFilterFields filters={searchFilters} onFilterChange={handleFilterChange} onSetFilters={setSearchFilters}
+                  folderField={(
+                    <div>
+                      <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
+                        <Folder size={12} />
+                        {t('common.folder')}
                       </label>
-                    )}
-                  </div>
-
-                  {/* Sender */}
-                  <div>
-                    <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
-                      <User size={12} />
-                      {t('search.fromSender')}
-                    </label>
-                    <input
-                      type="text"
-                      value={searchFilters.sender}
-                      onChange={(e) => handleFilterChange('sender', e.target.value)}
-                      placeholder={t('search.emailName')}
-                      className={`${privateInput} w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                                text-sm text-mail-text placeholder-mail-text-muted
-                                focus:border-mail-accent focus:outline-none`}
-                    />
-                  </div>
-
-                  {/* Date range */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-mail-text-muted flex items-center gap-1">
-                        <Calendar size={12} />
-                        {t('search.dateRange')}
-                      </label>
-                      {(searchFilters.dateFrom || searchFilters.dateTo) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchFilters({ dateFrom: null, dateTo: null });
-                          }}
-                          className="text-xs text-mail-text-muted hover:text-mail-accent-text transition-colors"
-                        >
-                          {t('common.reset')}
-                        </button>
+                      <select
+                        data-testid="search-folder-scope"
+                        value={pickedFolder}
+                        onChange={(e) => handleFilterChange('folder',
+                          scopedToBranch && e.target.value !== 'all'
+                            ? `${SUBTREE_PREFIX}${e.target.value}`
+                            : e.target.value)}
+                        className="w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
+                                  text-sm text-mail-text focus:border-mail-accent focus:outline-none"
+                      >
+                        <option value="current">{t('search.currentFolderNamed', { folder: decodeImapUtf7(activeMailbox) })}</option>
+                        <option value="all">{t('search.allFolders')}</option>
+                        {/* Flattened: a nested folder is a search target like any
+                            other, and the top-level list left 50 of bson73's 59
+                            unpickable. */}
+                        {flattenMailboxes(mailboxes)
+                          .filter(mb => !mb.noselect && mb.path !== activeMailbox)
+                          .map(mb => (
+                            <option key={mb.path} value={mb.path}>{decodeImapUtf7(mb.path)}</option>
+                          ))
+                        }
+                      </select>
+                      {branchable && (
+                        <label className="mt-1.5 flex items-center gap-1.5 text-xs text-mail-text-muted
+                                          cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid="search-include-subfolders"
+                            checked={scopedToBranch}
+                            onChange={(e) => handleFilterChange('folder',
+                              e.target.checked ? `${SUBTREE_PREFIX}${pickedFolder}` : pickedFolder)}
+                            className="accent-mail-accent"
+                          />
+                          {t('search.includeSubfolders')}
+                        </label>
                       )}
                     </div>
-
-                    {/* Quick presets */}
-                    <div className="flex gap-1 mb-2">
-                      {[
-                        { label: t('search.week'), days: 7 },
-                        { label: t('search.month'), days: 30 },
-                        { label: t('search.threeMonths'), days: 90 },
-                        { label: t('search.year'), days: 365 },
-                      ].map(preset => {
-                        const fromDate = new Date();
-                        fromDate.setDate(fromDate.getDate() - preset.days);
-                        const fromStr = fromDate.toISOString().split('T')[0];
-                        const toStr = new Date().toISOString().split('T')[0];
-                        const isActive = searchFilters.dateFrom === fromStr && searchFilters.dateTo === toStr;
-                        return (
-                          <button
-                            key={preset.days}
-                            type="button"
-                            onClick={() => {
-                              setSearchFilters({ dateFrom: fromStr, dateTo: toStr });
-                            }}
-                            className={`flex-1 px-1.5 py-1 text-[10px] rounded transition-colors ${
-                              isActive
-                                ? 'bg-mail-accent-fill text-white'
-                                : 'bg-mail-bg border border-mail-border text-mail-text-muted hover:border-mail-accent hover:text-mail-text'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="relative">
-                        <input
-                          type="date"
-                          value={searchFilters.dateFrom || ''}
-                          max={searchFilters.dateTo || new Date().toISOString().split('T')[0]}
-                          onChange={(e) => handleFilterChange('dateFrom', e.target.value || null)}
-                          className="w-full px-2 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                                    text-sm text-mail-text focus:border-mail-accent focus:outline-none"
-                        />
-                        {searchFilters.dateFrom && (
-                          <button
-                            type="button"
-                            onClick={() => handleFilterChange('dateFrom', null)}
-                            className="absolute right-7 top-1/2 -translate-y-1/2 p-0.5 hover:bg-mail-border rounded"
-                          >
-                            <X size={12} className="text-mail-text-muted" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="relative">
-                        <input
-                          type="date"
-                          value={searchFilters.dateTo || ''}
-                          min={searchFilters.dateFrom || undefined}
-                          max={new Date().toISOString().split('T')[0]}
-                          onChange={(e) => handleFilterChange('dateTo', e.target.value || null)}
-                          className="w-full px-2 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                                    text-sm text-mail-text focus:border-mail-accent focus:outline-none"
-                        />
-                        {searchFilters.dateTo && (
-                          <button
-                            type="button"
-                            onClick={() => handleFilterChange('dateTo', null)}
-                            className="absolute right-7 top-1/2 -translate-y-1/2 p-0.5 hover:bg-mail-border rounded"
-                          >
-                            <X size={12} className="text-mail-text-muted" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex justify-between mt-1 text-[10px] text-mail-text-muted">
-                      <span>{t('common.from')}</span>
-                      <span>{t('common.to')}</span>
-                    </div>
-                  </div>
-
-                  {/* Has attachments */}
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={searchFilters.hasAttachments}
-                      onChange={(e) => handleFilterChange('hasAttachments', e.target.checked)}
-                      className="custom-checkbox"
-                    />
-                    <Paperclip size={12} className="text-mail-text-muted" />
-                    <span className="text-sm text-mail-text">{t('search.hasAttachments')}</span>
-                  </label>
-
-                  {/* Starred: the same as typing is:starred */}
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!!searchFilters.starred}
-                      onChange={(e) => handleFilterChange('starred', e.target.checked)}
-                      className="custom-checkbox"
-                    />
-                    <Star size={12} className="text-mail-text-muted" />
-                    <span className="text-sm text-mail-text">{t('search.starred')}</span>
-                  </label>
-
-                  {/* Clear filters */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchFilters({
-                        location: 'all',
-                        folder: 'current',
-                        sender: '',
-                        dateFrom: null,
-                        dateTo: null,
-                        hasAttachments: false,
-                        starred: false,
-                      });
-                    }}
-                    className="w-full mt-2 px-3 py-1.5 text-sm text-mail-text-muted
-                              hover:text-mail-text hover:bg-mail-bg rounded-lg transition-colors"
-                  >
-                    {t('search.clearAllFilters')}
-                  </button>
-                </div>
+                  )} />
               </motion.div>
             )}
           </AnimatePresence>

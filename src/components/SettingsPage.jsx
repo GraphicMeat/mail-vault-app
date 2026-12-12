@@ -60,7 +60,7 @@ const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language
   : settingsHosts[tab]?.pages[0] || tab;
 
 export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, initialTab, initialAccountId, initialSection,
-  initialPeek = false, initialSessionAdvanced = false, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
+  initialPeek = false, initialSessionAdvanced = false, initialLabelKey = null, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
   const t = useT();
   const accounts = useAccountStore(s => s.accounts);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -109,11 +109,13 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const [featureDetailActive, setFeatureDetailActive] = useState(false);
   const [backupSubTab, setBackupSubTab] = useState(resolvedInitialTab === 'backup' ? initialSection || null : null);
   const contentRef = useRef(null);
-  const [searchNavigation, setSearchNavigation] = useState(0);
+  // `initialLabelKey`: a lesson's link names its setting (lessonSettingsRequest). Opening on it is
+  // a search result's landing, the same one: the effect below runs once on mount.
+  const [searchNavigation, setSearchNavigation] = useState(initialLabelKey ? 1 : 0);
   // Unsubscribe's senders are kept while this session lives (another page, a
   // minimize) and asked for afresh by the next one.
   useEffect(() => () => useUnsubscribeSendersStore.getState().clear(), []);
-  const searchTargetRef = useRef(null);
+  const searchTargetRef = useRef(initialLabelKey || null);
 
   // The chosen result disappears. Move keyboard focus into its destination,
   // rather than leaving the user on a detached search-result button. A

@@ -28,3 +28,35 @@
   .tip-pointer-hint { animation: none; transform: translate(-36px, 2px); }
   .tip-try-pointer { animation: none; }
 }
+
+/* Lesson 24's sample (SafetySample): the first email's sign called out until the person clicks a
+   sign, a link or a row (an accent ring, pulsing unless motion is reduced), and the hint beside a
+   flagged link in its reader. */
+.lesson-safety-pulse {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 3px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--mail-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-safety-pulse { animation: lesson-safety-call 2s ease-in-out infinite; }
+}
+@keyframes lesson-safety-call {
+  0%, 100% { box-shadow: 0 0 0 2px var(--mail-accent), 0 0 0 0 color-mix(in srgb, var(--mail-accent) 45%, transparent); }
+  50% { box-shadow: 0 0 0 2px var(--mail-accent), 0 0 0 6px color-mix(in srgb, var(--mail-accent) 0%, transparent); }
+}
+.lesson-safety-link-hint {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--mail-accent-text);
+  background: color-mix(in srgb, var(--mail-accent) 14%, transparent);
+  pointer-events: none;
+}
+.lesson-safety-link-hint::before { content: "\2190"; margin-inline-end: 4px; }

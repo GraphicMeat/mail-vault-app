@@ -74,9 +74,10 @@ function TrackerDialogBody({ info, trackers, blocked, isPremium, onOpenFeaturePa
  *
  * `info` is the persisted summary `{ count, vendors }`; `trackers` is the full
  * per-beacon list when the body has been scanned this session (the dialog
- * falls back to vendor names when it hasn't).
+ * falls back to vendor names when it hasn't). `onOpenSettings(target)`: what
+ * the dialog's button opens instead of the Tracking page by the mail store.
  */
-export function TrackerAlertIcon({ info, trackers, blocked, size = 14 }) {
+export function TrackerAlertIcon({ info, trackers, blocked, size = 14, onOpenSettings = null }) {
   const t = useT();
   const [showModal, setShowModal] = useState(false);
   const billingProfile = useSettingsStore(s => s.billingProfile);
@@ -93,9 +94,11 @@ export function TrackerAlertIcon({ info, trackers, blocked, size = 14 }) {
   const Glyph = blocked ? EyeOff : Eye;
   const tone = blocked ? 'text-mail-accent-text' : 'text-mail-warning';
 
+  // `onOpenSettings`: where the dialog's button leads instead (a lesson's sample: its own link).
   const openFeaturePage = () => {
     setShowModal(false);
-    useMailStore.getState().requestSettingsTab('tracking');
+    if (onOpenSettings) onOpenSettings({ tab: 'tracking' });
+    else useMailStore.getState().requestSettingsTab('tracking');
   };
 
   return (
