@@ -4844,6 +4844,7 @@
   "34": {
     "1d2bfd42747e": "Email is stuck in 1982: scams, inbox zero and a full mailbox, fixed on your own computer",
     "d64895cf1df4": "Rockets are reusable, email is from 1982. See how MailVault warns about scams, gets you to inbox zero with views, and empties a full mailbox safely.",
+    "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Views that act like inboxes</strong><span class=\"mv-clip-text\">Click a saved view and the list shows only what matches it, here Attachments, then Needs reply. Three views of your own are free besides the three starters, and Premium keeps as many as you like.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Learn more<span class=\"hm-sr\"> about Views that act like inboxes</span> →</a>",
     "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>With your own fields. 3 of your own free, plus 3 starters, unlimited in Premium",
     "2e45e0dbc48a": "Archive, back up and delete from the server, together with scam warnings and saved views, are in one walkthrough: <a href=\"/blog/email-stuck-in-the-past.html\">Email is stuck in 1982</a>.",
     "45d1ef808bbd": "It starts small. \"Are you free? I need a favour.\" After you answer, the request arrives: a transfer to a new supplier, or gift cards for a volunteer. The chair is in a meeting and cannot talk. That last part matters most, because a call would end it.",
@@ -5042,7 +5043,7 @@
     "8638a3187db0": "No. Link and sender warnings are part of the free app. Removing tracking pixels from emails is a Premium feature; seeing that they are there is free.",
     "86ae9d6b3ee6": "MailVault Security settings with Link Safety Scanning and Click Confirmation switched on",
     "17b259481842": "<strong>Free and Premium.</strong> Three views of your own are free, and the three starters (Needs reply, Starred, Attachments) come on top. Premium keeps as many as you like. <a class=\"mv-text-link\" href=\"/pricing.html\">Compare plans →</a>",
-    "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Views that act like inboxes</strong><span class=\"mv-clip-text\">Click a saved view and the list shows only what matches it, here Attachments, then Needs reply. Three views of your own are free besides the three starters, and Premium keeps as many as you like.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Learn more<span class=\"hm-sr\"> about Views that act like inboxes</span> →</a>"
+    "80b1a575b697": "MailVault keeps a copy of your email on your own computer, and the core app is free on macOS, Windows and Linux. <a href=\"/get-started.html?plan=free\" data-acquisition-event=\"cta_click\" data-acquisition-placement=\"guide_intro\" class=\"text-primary-500 hover:text-primary-600 underline font-medium\">Download MailVault free</a>."
   },
   "01": {
     "fc338f87a058": "Features",
