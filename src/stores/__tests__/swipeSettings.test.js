@@ -49,7 +49,7 @@ describe('v8 -> v9: Snooze joins saved quick action lists once', () => {
   it('appends snooze to the row and selection lists, not the reader', () => {
     const { defaults } = migrateSettings(saved(), 8).quickActions;
     // v10 then appends Unsubscribe, and v17 Go to mailbox, to the row list (see below).
-    expect(defaults.row.entries.map(e => e.action)).toEqual(['archive', 'snooze', 'unsubscribe', 'goToMailbox']);
+    expect(defaults.row.entries.map(e => e.action)).toEqual(['archive', 'snooze', 'unsubscribe', 'goToMailbox', 'putBack']);
     expect(defaults.selection.entries.map(e => e.action)).toEqual(['markRead', 'snooze']);
     expect(defaults.reader.entries.map(e => e.action)).toEqual(['reply', 'keep']); // v18 appends Keep in bubble
   });
@@ -58,9 +58,9 @@ describe('v8 -> v9: Snooze joins saved quick action lists once', () => {
     const once = migrateSettings(saved(), 8);
     const twice = migrateSettings(once, 8);
     expect(twice.quickActions.defaults.row.entries.filter(e => e.action === 'snooze')).toHaveLength(1);
-    expect(migrateSettings(saved(), 9).quickActions.defaults.row.entries.map(e => e.action)).toEqual(['archive', 'unsubscribe', 'goToMailbox']);
-    expect(migrateSettings(saved(), 10).quickActions.defaults.row.entries.map(e => e.action)).toEqual(['archive', 'goToMailbox']);
-    expect(migrateSettings(saved(), 17).quickActions.defaults.row.entries.map(e => e.action)).toEqual(['archive']);
+    expect(migrateSettings(saved(), 9).quickActions.defaults.row.entries.map(e => e.action)).toEqual(['archive', 'unsubscribe', 'goToMailbox', 'putBack']);
+    expect(migrateSettings(saved(), 10).quickActions.defaults.row.entries.map(e => e.action)).toEqual(['archive', 'goToMailbox', 'putBack']);
+    expect(migrateSettings(saved(), 17).quickActions.defaults.row.entries.map(e => e.action)).toEqual(['archive', 'putBack']);
   });
 });
 
@@ -78,7 +78,7 @@ describe('v9 -> v10: Unsubscribe joins the saved row list once', () => {
 
   it('appends it to a v9 row list, last, and nowhere else', () => {
     const next = migrateSettings(saved(), 9);
-    expect(actions(next, 'row')).toEqual(['archive', 'snooze', 'unsubscribe', 'goToMailbox']);
+    expect(actions(next, 'row')).toEqual(['archive', 'snooze', 'unsubscribe', 'goToMailbox', 'putBack']);
     expect(next.quickActions.defaults.row.mode).toBe('radial');
     expect(actions(next, 'selection')).toEqual(['markRead']);
     expect(actions(next, 'reader')).toEqual(['reply', 'keep']); // v18 appends Keep in bubble
@@ -88,12 +88,12 @@ describe('v9 -> v10: Unsubscribe joins the saved row list once', () => {
     const twice = migrateSettings(migrateSettings(saved(), 9), 9);
     expect(actions(twice, 'row').filter(a => a === 'unsubscribe')).toHaveLength(1);
     const had = saved([{ id: 'unsubscribe', action: 'unsubscribe' }, { id: 'archive', action: 'archive' }]);
-    expect(actions(migrateSettings(had, 9), 'row')).toEqual(['unsubscribe', 'archive', 'goToMailbox']);
+    expect(actions(migrateSettings(had, 9), 'row')).toEqual(['unsubscribe', 'archive', 'goToMailbox', 'putBack']);
   });
 
   it('leaves a v10 list alone, so removing it after the upgrade sticks', () => {
-    expect(actions(migrateSettings(saved(), 10), 'row')).toEqual(['archive', 'snooze', 'goToMailbox']);
-    expect(actions(migrateSettings(saved(), 17), 'row')).toEqual(['archive', 'snooze']);
+    expect(actions(migrateSettings(saved(), 10), 'row')).toEqual(['archive', 'snooze', 'goToMailbox', 'putBack']);
+    expect(actions(migrateSettings(saved(), 17), 'row')).toEqual(['archive', 'snooze', 'putBack']);
   });
 
   it('is in the row defaults of a new install', () => {
@@ -115,16 +115,16 @@ describe('v16 -> v17: Go to mailbox joins the saved row list once', () => {
 
   it('appends it to a v16 row list, last, and nowhere else', () => {
     const next = migrateSettings(saved(), 16);
-    expect(actions(next, 'row')).toEqual(['archive', 'goToMailbox']);
+    expect(actions(next, 'row')).toEqual(['archive', 'goToMailbox', 'putBack']);
     expect(actions(next, 'selection')).toEqual(['markRead']);
     expect(actions(next, 'reader')).toEqual(['reply', 'keep']); // v18 appends Keep in bubble
   });
 
   it('adds it once, and leaves a v17 list alone so removing it sticks', () => {
-    expect(actions(migrateSettings(migrateSettings(saved(), 16), 16), 'row')).toEqual(['archive', 'goToMailbox']);
+    expect(actions(migrateSettings(migrateSettings(saved(), 16), 16), 'row')).toEqual(['archive', 'goToMailbox', 'putBack']);
     const had = saved([{ id: 'goToMailbox', action: 'goToMailbox' }, { id: 'archive', action: 'archive' }]);
-    expect(actions(migrateSettings(had, 16), 'row')).toEqual(['goToMailbox', 'archive']);
-    expect(actions(migrateSettings(saved(), 17), 'row')).toEqual(['archive']);
+    expect(actions(migrateSettings(had, 16), 'row')).toEqual(['goToMailbox', 'archive', 'putBack']);
+    expect(actions(migrateSettings(saved(), 17), 'row')).toEqual(['archive', 'putBack']);
   });
 
   it('reaches a view\'s own row list and is in the defaults of a new install', () => {
@@ -132,8 +132,8 @@ describe('v16 -> v17: Go to mailbox joins the saved row list once', () => {
     const state = saved();
     state.quickActions.overrides = { [key]: { row: { mode: 'menu', entries: [{ id: 'archive', action: 'archive' }, { id: 'move', action: 'move' }] } } };
     const next = migrateSettings(state, 16).quickActions;
-    expect(next.overrides[key].row.entries.map(e => e.action)).toEqual(['archive', 'move', 'goToMailbox']);
-    expect(useSettingsStore.getState().quickActions.defaults.row.entries.at(-1).action).toBe('goToMailbox');
+    expect(next.overrides[key].row.entries.map(e => e.action)).toEqual(['archive', 'move', 'goToMailbox', 'putBack']);
+    expect(useSettingsStore.getState().quickActions.defaults.row.entries.map(e => e.action)).toContain('goToMailbox');
   });
 });
 
@@ -157,7 +157,7 @@ describe('quick action migrations reach per-view overrides', () => {
       },
     };
     const { quickActions } = migrateSettings(v8, 8);
-    expect(quickActions.defaults.row.entries.map(item => item.action)).toEqual(['archive', 'snooze', 'unsubscribe', 'goToMailbox']);
+    expect(quickActions.defaults.row.entries.map(item => item.action)).toEqual(['archive', 'snooze', 'unsubscribe', 'goToMailbox', 'putBack']);
     // The view's row list gained both, so it matches All views and is no
     // longer its own; a surface without a list of its own inherits the new one.
     // v18 appended Keep in bubble to the view's own reader list.
@@ -190,13 +190,16 @@ describe('quick action migrations reach per-view overrides', () => {
 
   it('v14 -> v15 keeps only what a view sets differently from All views', () => {
     const { quickActions } = migrateSettings(v14(), 14);
-    // v18 appended Keep in bubble to the All-views reader list.
+    // v18 appended Keep in bubble to the All-views reader list, v22 Put back
+    // on server to its row list.
     expect(quickActions.defaults).toEqual({
-      ...savedDefaults, reader: { ...savedDefaults.reader, entries: e('reply', 'replyAll', 'forward', 'archive', 'delete', 'keep') },
+      ...savedDefaults,
+      row: { ...savedDefaults.row, entries: e('archive', 'toggleRead', 'reply', 'deleteServer', 'snooze', 'unsubscribe', 'goToMailbox', 'putBack') },
+      reader: { ...savedDefaults.reader, entries: e('reply', 'replyAll', 'forward', 'archive', 'delete', 'keep') },
     });
     expect(quickActions.overrides).toEqual({ [key]: {
-      // v17 appended Go to mailbox to the view's own row list too.
-      row: { entries: e('archive', 'toggleRead', 'reply', 'deleteServer', 'goToMailbox') },
+      // v17 appended Go to mailbox to the view's own row list too, and v22 Put back on server.
+      row: { entries: e('archive', 'toggleRead', 'reply', 'deleteServer', 'goToMailbox', 'putBack') },
       selection: { selectionActionLimit: 3 },
       reader: { mode: 'radial' },
     } });
@@ -243,7 +246,7 @@ describe('v17 -> v18: Keep in bubble joins the saved reader list once', () => {
     const next = migrateSettings(saved(), 17);
     expect(actions(next, 'reader')).toEqual(DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(e => e.action));
     expect(actions(next, 'reader').at(-1)).toBe('keep');
-    expect(actions(next, 'row')).toEqual(['archive']);
+    expect(actions(next, 'row')).toEqual(['archive', 'putBack']);
     expect(actions(next, 'selection')).toEqual(['markRead']);
   });
 
@@ -254,3 +257,32 @@ describe('v17 -> v18: Keep in bubble joins the saved reader list once', () => {
   });
 });
 
+
+describe('v21 -> v22: Put back on server joins the saved row list once', () => {
+  const saved = (row = [{ id: 'archive', action: 'archive' }]) => ({
+    quickActions: {
+      defaults: {
+        row: { mode: 'radial', entries: row },
+        selection: { entries: [{ id: 'markRead', action: 'markRead' }] },
+        reader: { entries: [{ id: 'reply', action: 'reply' }] },
+      },
+    },
+  });
+  const actions = (state, surface) => state.quickActions.defaults[surface].entries.map(e => e.action);
+
+  it('appends it to a v21 row list, and nowhere else', () => {
+    const next = migrateSettings(saved(), 21);
+    expect(actions(next, 'row')).toEqual(['archive', 'putBack']);
+    expect(actions(next, 'selection')).toEqual(['markRead']);
+    expect(actions(next, 'reader')).toEqual(['reply']);
+  });
+
+  it('adds it once, and leaves a v22 list alone so removing it sticks', () => {
+    expect(actions(migrateSettings(migrateSettings(saved(), 21), 21), 'row')).toEqual(['archive', 'putBack']);
+    expect(actions(migrateSettings(saved(), 22), 'row')).toEqual(['archive']);
+  });
+
+  it('is last in the row defaults of a new install, so a migrated default list is still the default', () => {
+    expect(DEFAULT_QUICK_ACTIONS.defaults.row.entries.at(-1).action).toBe('putBack');
+  });
+});

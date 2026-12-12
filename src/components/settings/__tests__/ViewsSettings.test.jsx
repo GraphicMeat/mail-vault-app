@@ -18,13 +18,14 @@ vi.mock('../../../i18n/index.js', () => ({
 let useViewStoreMock;
 let useSettingsStoreMock;
 const MAX_FREE_VIEWS = 3;
-vi.mock('../../../stores/viewStore', () => ({
+vi.mock('../../../stores/viewStore', async () => ({
+  // The cap is the real one (utils/viewLimit.js): which views count is the point.
+  ...(await vi.importActual('../../../utils/viewLimit.js')),
   useViewStore: Object.assign(selector => useViewStoreMock(selector), {
     getState: () => useViewStoreMock.getState(),
     setState: (...args) => useViewStoreMock.setState(...args),
   }),
   viewLabel: (view, translate) => view.name || translate(`views.builtin.${view.builtin}`),
-  viewLimitReached: (views, premium) => !premium && (views?.length || 0) >= MAX_FREE_VIEWS,
   MAX_FREE_VIEWS,
 }));
 vi.mock('../../../stores/settingsStore', () => ({
@@ -57,7 +58,7 @@ beforeEach(() => {
     loadViews: vi.fn(async () => get().views),
     // The real one refuses at the cap; the component must ask rather than
     // decide for itself.
-    createView: vi.fn(async (view, premium) => (!premium && get().views.length >= MAX_FREE_VIEWS
+    createView: vi.fn(async (view, premium) => (!premium && get().views.filter(saved => !saved.builtin).length >= MAX_FREE_VIEWS
       ? { ok: false, reason: 'limit' }
       : (set({ views: [...get().views, view] }), { ok: true, view }))),
     reorderViews: vi.fn(async ids => set({ views: ids.map(id => get().views.find(view => view.id === id)) })),
@@ -120,13 +121,19 @@ describe('the Views settings page', () => {
     expect((await screen.findByTestId(`view-editor-${made.id}`)).dataset.new).toBe('true');
   });
 
-  /// The starters count. A free account makes room by deleting one it never
-  /// opens, which is why they are ordinary deletable rows.
-  it('stops at three views on a free plan and says so', () => {
-    setViews([STARRED, MINE, THIRD]);
+  /// Only the views you made count; the starters come free.
+  it('stops at three views you made on a free plan and says so', () => {
+    setViews([STARRED, MINE, THIRD, { ...THIRD, id: 'v3', name: 'Bills' }]);
     render(<ViewsSettings />);
     expect(screen.getByTestId('views-new').disabled).toBe(true);
-    expect(screen.getByTestId('views-limit').textContent).toContain('3');
+    expect(screen.getByTestId('views-limit').textContent).toBe('views.limit:{"used":3,"max":3}');
+  });
+
+  it('does not count the starters toward the free plan', () => {
+    setViews([STARRED, MINE, THIRD]);
+    render(<ViewsSettings />);
+    expect(screen.getByTestId('views-new').disabled).toBe(false);
+    expect(screen.getByTestId('views-limit').textContent).toBe('views.limit:{"used":2,"max":3}');
   });
 
   it('caps nothing on a paid plan', () => {

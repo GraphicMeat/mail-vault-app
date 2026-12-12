@@ -134,6 +134,7 @@ export function SettingsWindow() {
   // Settings > Unsubscribe asks from this window too; App.jsx's host is not here.
   return <>
     <SettingsPage initialTab={initial.tab} initialAccountId={initial.accountId} initialSection={initial.section} initialPeek={!!initial.peek}
+      initialSessionAdvanced={!!initial.sessionAdvanced}
       onClose={close}
       onAddAccount={() => handoff('add-account')}
       /* Phone set-up, export and import run in the main window only (components/transfer/ explains why). */

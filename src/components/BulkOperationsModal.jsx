@@ -9,6 +9,7 @@ import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import * as db from '../services/db';
 import { vaultClause } from '../utils/custodyCopy';
+import { accountsCanPutBack } from '../stores/slices/putBack';
 import { rowVisibility } from '../utils/rowVisibility';
 import { useAutoTagStore } from '../stores/autoTagStore';
 import { useTagStore } from '../stores/tagStore';
@@ -67,7 +68,7 @@ const CONFIRM_COPY = () => ({
   delete: {
     title: tr('rowMenu.deleteServer2'),
     lead: (n) => `Remove ${formatCount(n)} emails from the server.`,
-    detail: (n, inVault) => vaultClause(n, inVault),
+    detail: (n, inVault, options) => vaultClause(n, inVault, options),
     confirmLabel: tr('rowMenu.deleteServer'),
   },
   archive_and_delete: {
@@ -524,7 +525,8 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
                     {CONFIRM_COPY()[selectedAction].lead(selectedCount)}
                   </p>
                   <p className="text-xs text-mail-text-muted mt-1">
-                    {CONFIRM_COPY()[selectedAction].detail(selectedCount, archivedSelectedCount)}
+                    {CONFIRM_COPY()[selectedAction].detail(selectedCount, archivedSelectedCount,
+                      { putBack: accountsCanPutBack([{ accountId: activeAccountId }], useMailStore.getState()) })}
                   </p>
                 </div>
               </div>

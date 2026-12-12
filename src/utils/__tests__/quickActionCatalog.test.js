@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Archive, ArchiveRestore, Mail, MailOpen } from 'lucide-react';
+import { Archive, ArchiveRestore, Mail, MailOpen, UploadCloud } from 'lucide-react';
 
 vi.mock('../../i18n/index.js', async importOriginal => ({
   ...await importOriginal(),
@@ -32,6 +32,12 @@ describe('describeQuickAction', () => {
     expect(describeOn('reader', 'star', starred)).toMatchObject({ label: 'emailActionBar.unstar', Icon: FilledStar });
     expect(describeOn('reader', 'archive', starred)).toMatchObject({ label: 'rowMenu.unarchive', Icon: ArchiveRestore, restoreFocus: false });
     expect(describeOn('row', 'archive', starred)).toMatchObject({ label: 'common.archive', Icon: Archive, restoreFocus: true });
+  });
+
+  it('Put back on server has its own words and glyph on a row', () => {
+    const putBack = describeOn('row', 'putBack', { putBack: [{ accountId: 'acct-a', mailbox: 'INBOX', uid: 1 }] });
+    expect(putBack.label).toBe('rowMenu.putBackServer');
+    expect(putBack.Icon).toBe(UploadCloud);
   });
 
   it('uses each surface\'s own words, and the generic title where a surface has none', () => {

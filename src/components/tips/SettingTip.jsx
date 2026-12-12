@@ -7,10 +7,12 @@ import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { PremiumOffer } from '../PremiumOffer';
 import { useT } from '../../i18n/index.js';
 import { DesktopViewEnv } from '../settings/DesktopViewEnv';
+import { lessonSettingsRequest } from '../settings/settingsManifest';
 import { Button } from '../ui/Button';
 import { SettingsTabs } from '../ui/SettingsTabs';
 import { TIP_SETTINGS, useTipContext, useTipValue } from './tipSettings';
 import { TipPreview, useOwnPreviewData } from './TipPreview';
+import { LessonPoints, LessonSigns } from './LessonExplainer';
 
 // A sample that holds controls of its own (the real list rows of the app window samples, the play
 // and replay buttons, the backup check) sits under the option's button rather than in it, so no
@@ -31,10 +33,12 @@ function run(action, onDone, onFail) {
   else onDone();
 }
 
-const labelOf = (t, option) => (option.labelKey ? t(option.labelKey) : option.label);
+const labelOf = (t, option) => (option.labelKey ? t(option.labelKey, option.labelVars) : option.label);
+// A group is its setting's, or (lesson 24's Sender tab) only signs under its tab.
+const groupId = (group) => group.setting || group.tabKey;
 
 /** Whether a lesson has an option that needs Premium (`premium: true`): that decides its plans. */
-export const hasPremiumOption = (tip) => !!tip.groups?.some((group) => group.options.some((option) => option.premium));
+export const hasPremiumOption = (tip) => !!tip.groups?.some((group) => group.options?.some((option) => option.premium));
 
 /**
  * One group of a tip: its line above, and its options, each a full-width sample (`columns`: that
@@ -53,6 +57,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
   };
   return (
     <div data-testid="tip-group" data-setting={group.setting} className="mb-4">
+      <LessonSigns points={group.points} />
       {group.introKey && <p className="mb-2 text-[13px] font-semibold text-mail-text">{t(group.introKey)}</p>}
       <div data-testid="tip-cards" className={GRID[group.columns] || 'flex flex-col gap-3'}>
         {group.options.map((option, index) => {
@@ -121,27 +126,44 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * reports Premium (settingsStore).
  */
 export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = null }) {
+  // Every Settings link a lesson has goes through lessonSettingsRequest: an Advanced-only page
+  // opens in Advanced for that visit, Regular stays the saved choice.
+  const openSettingsAt = (target) => onOpenSettings?.(lessonSettingsRequest(target, useSettingsStore.getState().settingsAdvanced));
   const t = useT();
   const ctx = useTipContext();
   const data = useOwnPreviewData();
   const [applied, setApplied] = useState(null);
   const [failed, setFailed] = useState(null);
-  const groups = tip.groups.filter((group) => TIP_SETTINGS[group.setting].available?.(ctx) ?? true);
-  const [tab, setTab] = useState(() => groups[0]?.setting);
+  // A pending setting that is one of the lesson's own options (lesson 17: attachment search, on by
+  // default) says "Saved" only once a Premium option of it was picked here: its value alone is
+  // also what a person who chose nothing has. A pending store of its own (lesson 12's
+  // `pendingBackupSchedule`) is set only by a pick, so its value is the pick.
+  const [pickedPremium, setPickedPremium] = useState(false);
+  const pendingSetting = tip.premium?.pendingSetting;
+  const groups = tip.groups.filter((group) => !group.setting || (TIP_SETTINGS[group.setting].available?.(ctx) ?? true));
+  const settingGroups = tip.groups.filter((group) => group.setting);
+  const [tab, setTab] = useState(() => groups[0] && groupId(groups[0]));
   // With one setting, the option it has now; with several, the one last picked here.
-  const first = useTipValue(tip.groups[0].setting);
+  const first = useTipValue(settingGroups[0].setting);
   const named = tip.groups.length === 1 ? tip.groups[0].options.find((option) => option.value === first) : applied;
   const reset = () => {
     if (readOnly) return;
     setFailed(null);
-    for (const group of tip.groups) run(() => TIP_SETTINGS[group.setting].reset(), () => {}, () => setFailed(group.setting));
+    for (const group of settingGroups) run(() => TIP_SETTINGS[group.setting].reset(), () => {}, () => setFailed(group.setting));
     setApplied(null);
+    setPickedPremium(false);
   };
-  const groupOf = (group) => (
-    <TipGroup key={group.setting} group={group} ctx={ctx} data={data} onApplied={setApplied}
+  const onApplied = (group) => (option) => {
+    setApplied(option);
+    if (group.setting === pendingSetting) setPickedPremium(!!option?.premium);
+  };
+  const groupOf = (group) => (group.setting ? (
+    <TipGroup key={group.setting} group={group} ctx={ctx} data={data} onApplied={onApplied(group)}
       failed={failed === group.setting} onFailed={setFailed} readOnly={readOnly} />
-  );
-  const open = groups.find((group) => group.setting === tab) || groups[0];
+  ) : (
+    <div key={groupId(group)} data-testid="tip-group" className="mb-4"><LessonSigns points={group.points} /></div>
+  ));
+  const open = groups.find((group) => groupId(group) === tab) || groups[0];
   // A delivered lesson with tabs, open in the reader: the leave question watches its tabs.
   const watching = !!(tip.tabs && lessonId && !readOnly);
   useEffect(() => {
@@ -166,10 +188,11 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
     else reader.scrollTop = target;
   }, [called]);
   const pickTab = (id) => {
-    if (id !== open?.setting && watching) useLifecycleStore.getState().noteLessonTab();
+    if (id !== (open && groupId(open)) && watching) useLifecycleStore.getState().noteLessonTab();
     setTab(id);
   };
-  const pending = useSettingsStore((s) => (tip.premium?.pendingSetting ? s[tip.premium.pendingSetting] : null));
+  const pendingValue = useSettingsStore((s) => (pendingSetting ? s[pendingSetting] : null));
+  const pending = pendingValue && (!settingGroups.some((group) => group.setting === pendingSetting) || pickedPremium);
   // The option flags decide: a lesson with a Premium option sells it in place to a free user,
   // everywhere but the App Store build, which sells through the store.
   const premiumOption = hasPremiumOption(tip);
@@ -177,7 +200,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
   const choosePlan = (planId) => {
     if (readOnly) return;
     useSettingsStore.getState().chooseBillingPlan(planId);
-    onOpenSettings?.({ tab: 'billing' });
+    openSettingsAt({ tab: 'billing' });
   };
   return (
     <div data-testid="tip-options" className="text-sm text-mail-text leading-relaxed">
@@ -190,6 +213,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
         </div>
       )}
       {tip.whatKey && <p data-testid="tip-backup-what" className="mb-2">{t(tip.whatKey)}</p>}
+      <LessonPoints tip={tip} testId="tip-explainer" />
       {tip.introKey && <p className="mb-3">{t(tip.introKey)}</p>}
       {tip.remind && (
         <p className="mb-3 -mt-1">
@@ -205,7 +229,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
           <span className="flex-1 min-w-[12rem]">{t(tip.premiumNudgeKey)}</span>
           {/* With the plans in the tip, they are the way to Premium; without them, Billing. */}
           {!plans && (
-            <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => onOpenSettings?.({ tab: 'billing' })}>
+            <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => openSettingsAt({ tab: 'billing' })}>
               {t('tips.seePremium')}
             </Button>
           )}
@@ -221,7 +245,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
         {tip.tabs && open ? (
           <div className="tip-tabs">
             <p data-testid="tip-tabs-try" className="mb-2 text-center text-[13px] text-mail-text-muted">{t('tips.tryTabs')}</p>
-            <SettingsTabs tabs={groups.map((group) => ({ id: group.setting, label: t(group.tabKey) }))} value={open.setting}
+            <SettingsTabs tabs={groups.map((group) => ({ id: groupId(group), label: t(group.tabKey) }))} value={groupId(open)}
               onChange={pickTab} label={t(tip.titleKey)} highlight={called} barRef={bar}>
               {groupOf(open)}
             </SettingsTabs>
@@ -242,7 +266,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
       {/* The App Store build sells through the store: Billing, unless the nudge already leads there. */}
       {premiumOption && !ctx.premium && IS_APPSTORE_BUILD && !tip.premiumNudgeKey && (
         <div className="mb-4">
-          <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => onOpenSettings?.({ tab: 'billing' })}>
+          <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => openSettingsAt({ tab: 'billing' })}>
             {t('tips.seePremium')}
           </Button>
         </div>
@@ -258,11 +282,12 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
           <Undo2 size={14} aria-hidden="true" />{t('common.reset')}
         </Button>
         {tip.settingsAt && (
-          <Button variant="link" size="sm" data-testid="tip-more-settings" onClick={() => onOpenSettings?.(tip.settingsAt)}>
+          <Button variant="link" size="sm" data-testid="tip-more-settings" onClick={() => openSettingsAt(tip.settingsAt)}>
             {t('tips.moreInSettings')}
           </Button>
         )}
       </div>
+      {tip.extraKey && <p data-testid="tip-extra" className="mt-3 text-[13px] text-mail-text-muted">{t(tip.extraKey)}</p>}
     </div>
   );
 }

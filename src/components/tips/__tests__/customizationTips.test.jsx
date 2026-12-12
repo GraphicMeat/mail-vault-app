@@ -282,7 +282,9 @@ for (let n = 3; n <= 12; n++) {
       const onOpenSettings = vi.fn();
       openTip(n, { onOpenSettings });
       press('tip-more-settings');
-      expect(onOpenSettings).toHaveBeenCalledWith(EXPECT[n].at);
+      // Regular here: a page Regular shows (Colors) opens as it is, any other in Advanced for
+      // that visit (SettingsPage `initialSessionAdvanced`).
+      expect(onOpenSettings).toHaveBeenCalledWith(n === 5 ? EXPECT[n].at : { ...EXPECT[n].at, sessionAdvanced: true });
     });
   });
 }

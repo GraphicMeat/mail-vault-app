@@ -2115,6 +2115,37 @@ export async function recoverFromBin(ids, target = 'server') {
 }
 
 /**
+ * Put back on server: vault copies whose server copy is gone go back to the
+ * folder they are filed in (`items`: `{ accountId, mailbox, uid }`). The
+ * daemon appends them through the deleted bin's recover path, re-files each
+ * vault copy under the uid the server gave it and lifts its only-copy stamp
+ * (`messages.put_back`). The app follows the new uids and reloads, so the
+ * custody it shows is what the daemon wrote; nothing is repainted ahead.
+ */
+export async function putBackOnServer(items) {
+  const res = await daemonCall('messages.put_back', { items });
+  const restored = res?.restored || [];
+  if (restored.length) {
+    const { useMailStore } = await import('./boundStore');
+    const groups = new Map();
+    for (const r of restored) {
+      if (r.newUid == null || r.newUid === r.uid) continue;
+      const key = `${r.accountId}\u0000${r.mailbox}`;
+      if (!groups.has(key)) groups.set(key, { place: { accountId: r.accountId, mailbox: r.mailbox }, pairs: [] });
+      groups.get(key).pairs.push([r.uid, r.newUid]);
+    }
+    for (const { place, pairs } of groups.values()) _rekeyRestored(useMailStore, place, pairs);
+    if (useMailStore.getState().accounts?.length) await reloadListInView();
+  }
+  if (res?.failed?.length && !restored.length) {
+    const key = res.failed[0]?.error;
+    const known = typeof key === 'string' && (key.startsWith('putBack.') || key.startsWith('deletedBin.') || key.startsWith('errors.'));
+    throw new Error(tr(known ? key : 'putBack.failed'));
+  }
+  return res;
+}
+
+/**
  * Cmd+Z: the undo slot while it holds something to undo; past it, the last
  * delete's bin copies, back on the server. False when there was nothing.
  */

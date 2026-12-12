@@ -142,7 +142,7 @@ export function ShortcutsSettings({ active = true }) {
     { title: t('settings.shortcuts.navigation'), actions: ['nextEmail', 'prevEmail', 'goToInbox', 'goToSent', 'goToDrafts'] },
     { title: t('settings.shortcuts.actions'), actions: ['reply', 'replyAll', 'forward', 'archive', 'toggleStar', 'delete', 'moveToFolder', 'snooze', 'compose', 'undo'] },
     { title: t('settings.shortcuts.selection'), actions: ['toggleSelect', 'escape'] },
-    { title: 'UI', actions: ['focusSearch', 'showShortcuts', 'openSettings', 'togglePrivacyMode'] },
+    { title: t('settings.shortcuts.interface'), actions: ['focusSearch', 'showShortcuts', 'openSettings', 'togglePrivacyMode'] },
   ];
 
   return (

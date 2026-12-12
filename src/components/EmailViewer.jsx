@@ -20,6 +20,7 @@ import { getRealAttachments, replaceCidUrls } from '../services/attachmentUtils'
 import * as db from '../services/db';
 import { describeMessageState, isBackedUp, useBackedUp } from './email/MessageStateIcon';
 import { custodyRowFor } from '../stores/slices/custody';
+import { CustodyPutBack } from './email/CustodyPutBack';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
 import { useSearchHighlight } from '../hooks/useSearchHighlight';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../hooks/useBodyPrivacy';
@@ -764,6 +765,10 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           : <HardDrive size={14} className="flex-shrink-0 text-mail-local" />}
         <span className="font-medium text-mail-text">{custody.label}</span>
         {custody.tone !== 'local' && <span className="text-mail-text-on-tint truncate">{custody.detail}</span>}
+        {/* An only copy whose server copy is gone can go back (stores/slices/putBack.js). */}
+        {!insightsCustody && custody.tone === 'only-copy' && selectedEmail && (
+          <CustodyPutBack email={custodyRow ? custodySubject : { ...selectedEmail, ...custodySubject }} />
+        )}
       </div>
 
       {/* Header */}

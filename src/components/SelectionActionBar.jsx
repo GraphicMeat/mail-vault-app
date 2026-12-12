@@ -26,6 +26,7 @@ import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { useDeleteConfirmation } from "../hooks/useDeleteConfirmation";
 import { isBackedUp, useBackupScan } from "./email/MessageStateIcon";
 import { t, useT } from "../i18n/index.js";
+import { accountsCanPutBack } from "../stores/slices/putBack";
 import { DockSlot } from "./ui/ToastDock";
 
 const EMPTY_ARRAY = Object.freeze([]);
@@ -345,6 +346,7 @@ export function SelectionActionBar() {
               locations.filter((_, i) => selectedRows[i]?.source !== "local-only"),
               useMailStore.getState(),
             ),
+            { putBack: accountsCanPutBack(locations, useMailStore.getState()) },
           ),
         }),
       confirmLabel: serverLabel,

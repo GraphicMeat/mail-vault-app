@@ -265,6 +265,7 @@ export const RPC_METHODS = Object.freeze([
   "message.signin_watch.status",
   "message.signin_watch.stop",
   "message.verify_sender",
+  "messages.put_back",
   "messages.restore",
   "net.activity",
   "net.geo",

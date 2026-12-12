@@ -23,8 +23,18 @@
 // `premium`: for a setting Premium gates, `plansKey` (the line above the plans,
 // else tips.premiumPlansIntro); a choice made before buying is kept in
 // `pendingSetting` (its line: `pendingKey`) and the settings store switches it
-// on once billing reports Premium. Whether the plans show comes from the
-// options' `premium` flags, not from this.
+// on once billing reports Premium (or, for a setting that only works with Premium and keeps a
+// free user's choice, the setting itself: lesson 17). Whether the plans show comes from the
+// options' `premium` flags, not from this. An option's `labelVars`: its label's variables.
+//
+// The explaining parts (components/tips/LessonExplainer.jsx), above a lesson's options or, in a
+// lesson with no `groups`, the whole lesson: `keys` (shortcut actions, shown as bound now),
+// `chips` ({ code, meaningKey }: a search operator as typed), `points` ({ titleKey, textKey }),
+// `noteKey` (a muted line under them) and `extraKey` (a muted closing line). A lesson with no
+// `groups` has `actions` ({ kind, labelKey, at? }): `done` closes it as lesson 1's Got it,
+// `search` opens search, `filters` search with its filters panel, `settings` the Settings page
+// `at` (through lessonSettingsRequest, as every lesson link). A group may carry `points` too
+// (lesson 24's warning signs, each with a `tone`), and a group with no `setting` is only those.
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
 import tip02 from '../assets/tips/tip-02-folders.webp';
@@ -49,6 +59,32 @@ import tip11 from '../assets/tips/tip-11-message-list.webp';
 import tip11Still from '../assets/tips/tip-11-message-list-still.png';
 import tip12 from '../assets/tips/tip-12-backups.webp';
 import tip12Still from '../assets/tips/tip-12-backups-still.png';
+import tip13 from '../assets/tips/tip-13-after-delete.webp';
+import tip13Still from '../assets/tips/tip-13-after-delete-still.png';
+import tip14 from '../assets/tips/tip-14-keyboard-shortcuts.webp';
+import tip14Still from '../assets/tips/tip-14-keyboard-shortcuts-still.png';
+import tip15 from '../assets/tips/tip-15-search.webp';
+import tip15Still from '../assets/tips/tip-15-search-still.png';
+import tip16 from '../assets/tips/tip-16-filters.webp';
+import tip16Still from '../assets/tips/tip-16-filters-still.png';
+import tip17 from '../assets/tips/tip-17-attachment-search.webp';
+import tip17Still from '../assets/tips/tip-17-attachment-search-still.png';
+import tip18 from '../assets/tips/tip-18-explorer-years.webp';
+import tip18Still from '../assets/tips/tip-18-explorer-years-still.png';
+import tip19 from '../assets/tips/tip-19-views.webp';
+import tip19Still from '../assets/tips/tip-19-views-still.png';
+import tip20 from '../assets/tips/tip-20-keep-in-bubble.webp';
+import tip20Still from '../assets/tips/tip-20-keep-in-bubble-still.png';
+import tip21 from '../assets/tips/tip-21-templates.webp';
+import tip21Still from '../assets/tips/tip-21-templates-still.png';
+import tip22 from '../assets/tips/tip-22-account-groups.webp';
+import tip22Still from '../assets/tips/tip-22-account-groups-still.png';
+import tip23 from '../assets/tips/tip-23-unsubscribe.webp';
+import tip23Still from '../assets/tips/tip-23-unsubscribe-still.png';
+import tip24 from '../assets/tips/tip-24-safety-signs.webp';
+import tip24Still from '../assets/tips/tip-24-safety-signs-still.png';
+import tip25 from '../assets/tips/tip-25-network-activity.webp';
+import tip25Still from '../assets/tips/tip-25-network-activity-still.png';
 import quizIntro from '../assets/tips/quiz-intro.webp';
 import quizIntroStill from '../assets/tips/quiz-intro-still.png';
 import quizDone from '../assets/tips/quiz-done.webp';
@@ -271,6 +307,215 @@ export const TIPS = Object.freeze([
         { value: 'hourly', labelKey: 'settings.backup.schedule.everyHourIdle', preview: 'backup', premium: true },
       ],
     }],
+  },
+  {
+    // Delete, Undo, Deleted emails (Settings > Storage) and the vault; Put back on server for an only
+    // copy. Outlook accounts recover into the vault only (the daemon refuses Recover to server).
+    // What opens after a delete is Settings' choice, its three plain ones (Settings has the unread ones too).
+    n: 13, id: 'after-delete', art: tip13, still: tip13Still, titleKey: 'tips.t13.title', teaserKey: 'tips.t13.teaser', ready: false,
+    whatKey: 'tips.t13.what', points: [{ titleKey: 'tips.t13.undoTitle', textKey: 'tips.t13.undoText' }, { titleKey: 'tips.t13.deletedTitle', textKey: 'tips.t13.deletedText' }, { titleKey: 'tips.t13.putBackTitle', textKey: 'tips.t13.putBackText' }, { titleKey: 'tips.t13.vaultTitle', textKey: 'tips.t13.vaultText' }], noteKey: 'tips.t13.outlook',
+    remind: { n: 1, labelKey: 'tips.t12.remind' }, introKey: 'tips.t13.intro', settingsAt: { tab: 'storage' }, tabs: true,
+    groups: [
+      {
+        setting: 'deletedRetentionDays', tabKey: 'tips.t13.keepTab',
+        options: [
+          { value: 1, labelKey: 'deletedBin.days', labelVars: { count: 1 }, hintKey: 'tips.t13.days1Hint' },
+          { value: 3, labelKey: 'deletedBin.days', labelVars: { count: 3 }, hintKey: 'tips.t13.days3Hint' },
+          { value: 7, labelKey: 'deletedBin.days', labelVars: { count: 7 }, hintKey: 'tips.t13.days7Hint' },
+          { value: 14, labelKey: 'deletedBin.days', labelVars: { count: 14 }, hintKey: 'tips.t13.days14Hint' },
+          { value: 30, labelKey: 'deletedBin.days', labelVars: { count: 30 }, hintKey: 'tips.t13.days30Hint' },
+        ],
+      },
+      {
+        setting: 'afterDeleteSelect', tabKey: 'tips.t13.afterTab', introKey: 'tips.t13.afterIntro',
+        options: [
+          { value: 'none', labelKey: 'settings.behavior.afterDeleteSelectNothing', hintKey: 'settings.behavior.afterDeleteNothingHint' },
+          { value: 'next', labelKey: 'settings.behavior.afterDeleteSelectNext', hintKey: 'settings.behavior.afterDeleteNextHint' },
+          { value: 'previous', labelKey: 'settings.behavior.afterDeleteSelectPrevious', hintKey: 'settings.behavior.afterDeletePreviousHint' },
+        ],
+      },
+    ],
+  },
+  {
+    // The keys as bound now (a changed one too); Off turns every shortcut off, the ⌘ ones too.
+    n: 14, id: 'keyboard-shortcuts', art: tip14, still: tip14Still, titleKey: 'tips.t14.title', teaserKey: 'tips.t14.teaser', ready: false,
+    whatKey: 'tips.t14.what', introKey: 'tips.t14.intro', extraKey: 'tips.t14.extra', settingsAt: { tab: 'mail-preferences', section: 'shortcuts' },
+    keys: ['nextEmail', 'prevEmail', 'reply', 'replyAll', 'forward', 'archive', 'delete', 'toggleStar', 'compose', 'focusSearch',
+      'toggleSelect', 'goToInbox', 'undo', 'openSettings', 'togglePrivacyMode', 'showShortcuts'],
+    groups: [{
+      setting: 'keyboardShortcutsEnabled',
+      options: [
+        { value: true, labelKey: 'tips.t14.on', hintKey: 'tips.t14.onHint' },
+        { value: false, labelKey: 'tips.t14.off', hintKey: 'tips.t14.offHint' },
+      ],
+    }],
+  },
+  {
+    // The operators utils/searchQuery.js reads, subject: and is:starred among them.
+    n: 15, id: 'search', art: tip15, still: tip15Still, titleKey: 'tips.t15.title', teaserKey: 'tips.t15.teaser', ready: false,
+    whatKey: 'tips.t15.what',
+    chips: [
+      { code: 'from:anna', meaningKey: 'search.operators.from' },
+      { code: 'to:sam', meaningKey: 'search.operators.to' },
+      { code: 'subject:invoice', meaningKey: 'tips.t15.subject' },
+      { code: 'in:sent', meaningKey: 'tips.t15.in' },
+      { code: 'has:attachment', meaningKey: 'search.operators.hasAttachment' },
+      { code: 'is:unread', meaningKey: 'search.operators.isUnread' },
+      { code: 'is:starred', meaningKey: 'search.operators.isStarred' },
+      { code: 'after:2026-01-01', meaningKey: 'tips.t15.after' },
+      { code: 'before:2026-02-01', meaningKey: 'tips.t15.before' },
+      { code: '-word', meaningKey: 'tips.t15.exclude' },
+      { code: 'tag:"Big trip"', meaningKey: 'tips.t15.tag' },
+    ],
+    points: [{ titleKey: 'tips.t15.whereTitle', textKey: 'tips.t15.whereText' }, { titleKey: 'tips.t15.operatorsTitle', textKey: 'tips.t15.operatorsText' }, { titleKey: 'tips.t15.againTitle', textKey: 'tips.t15.againText' }],
+    actions: [{ kind: 'search', labelKey: 'tips.t15.try' }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
+  },
+  {
+    // Search Filters (SearchBar): Has attachments and Starred, the date presets, Folder and From.
+    n: 16, id: 'filters', art: tip16, still: tip16Still, titleKey: 'tips.t16.title', teaserKey: 'tips.t16.teaser', ready: false,
+    whatKey: 'tips.t16.what', points: [{ titleKey: 'tips.t16.attachmentsTitle', textKey: 'tips.t16.attachmentsText' }, { titleKey: 'tips.t16.datesTitle', textKey: 'tips.t16.datesText' }, { titleKey: 'tips.t16.moreTitle', textKey: 'tips.t16.moreText' }],
+    chips: [{ code: 'has:attachment is:starred after:2026-03-01 before:2026-04-01', meaningKey: 'tips.t16.typed' }],
+    extraKey: 'tips.t16.extra',
+    actions: [{ kind: 'filters', labelKey: 'tips.t16.open' }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
+  },
+  {
+    // Both work only with Premium (useSearchIndexConfig) but keep a free user's choice, as Settings
+    // does: on by default, so they start by themselves once Premium is active. Image text is a Mac's
+    // only and needs attachment search on.
+    n: 17, id: 'attachment-search', art: tip17, still: tip17Still, titleKey: 'tips.t17.title', teaserKey: 'tips.t17.teaser', ready: false,
+    whatKey: 'tips.t17.what', points: [{ titleKey: 'tips.t17.foundTitle', textKey: 'tips.t17.foundText' }, { titleKey: 'tips.t17.buildsTitle', textKey: 'tips.t17.buildsText' }], premiumNudgeKey: 'tips.t17.premiumNudge',
+    introKey: 'tips.t17.intro', settingsAt: { tab: 'storage', section: 'search-index' },
+    premium: { plansKey: 'tips.t17.plansIntro', pendingKey: 'tips.t17.pending', pendingSetting: 'searchIndexAttachments' },
+    groups: [
+      {
+        setting: 'searchIndexAttachments',
+        options: [
+          { value: true, labelKey: 'tips.t14.on', hintKey: 'tips.t17.onHint', premium: true },
+          { value: false, labelKey: 'tips.t14.off', hintKey: 'tips.t17.offHint' },
+        ],
+      },
+      {
+        setting: 'searchIndexImageText', introKey: 'tips.t17.imageIntro',
+        options: [
+          { value: true, labelKey: 'tips.t14.on', hintKey: 'tips.t17.imageOnHint', premium: true },
+          { value: false, labelKey: 'tips.t14.off', hintKey: 'tips.t17.imageOffHint' },
+        ],
+      },
+    ],
+  },
+  {
+    // The list's toolbar holds both switches: Settings has no page for them, so no "More like this".
+    n: 18, id: 'explorer-years', art: tip18, still: tip18Still, titleKey: 'tips.t18.title', teaserKey: 'tips.t18.teaser', ready: false,
+    whatKey: 'tips.t18.what', points: [{ titleKey: 'tips.t18.deeperTitle', textKey: 'tips.t18.deeperText' }, { titleKey: 'tips.t18.otherTitle', textKey: 'tips.t18.otherText' }, { titleKey: 'tips.t18.timelineTitle', textKey: 'tips.t18.timelineText' }], introKey: 'tips.t18.intro', tabs: true,
+    groups: [
+      {
+        setting: 'emailListView', tabKey: 'tips.t18.viewTab',
+        options: [
+          { value: 'list', labelKey: 'explorer.list', hintKey: 'tips.t18.listHint' },
+          { value: 'explorer', labelKey: 'explorer.name', hintKey: 'tips.t18.explorerHint' },
+        ],
+      },
+      {
+        setting: 'explorerDateDepth', tabKey: 'explorer.dateDepth',
+        options: [
+          { value: 'month', labelKey: 'explorer.month', hintKey: 'tips.t18.monthHint' },
+          { value: 'day', labelKey: 'explorer.day', hintKey: 'tips.t18.dayHint' },
+        ],
+      },
+    ],
+  },
+  {
+    // The free plan keeps 3 views of your own; the three starters do not count (utils/viewLimit.js).
+    n: 19, id: 'views', art: tip19, still: tip19Still, titleKey: 'tips.t19.title', teaserKey: 'tips.t19.teaser', ready: false,
+    whatKey: 'tips.t19.what', points: [{ titleKey: 'tips.t19.makeTitle', textKey: 'tips.t19.makeText' }, { titleKey: 'tips.t19.hideTitle', textKey: 'tips.t19.hideText' }, { titleKey: 'tips.t19.againTitle', textKey: 'tips.t19.againText' }], noteKey: 'tips.t19.note',
+    premiumNudgeKey: 'tips.t19.premiumNudge', introKey: 'tips.t19.intro', settingsAt: { tab: 'views' },
+    groups: [{
+      setting: 'sidebarViews',
+      options: [
+        { value: 'show', labelKey: 'tips.t19.show', hintKey: 'tips.t19.showHint' },
+        { value: 'hide', labelKey: 'tips.t19.hide', hintKey: 'tips.t19.hideHint' },
+      ],
+    }],
+  },
+  {
+    // The owner's "bookmark": the app calls it Keep in bubble (keep.add). Reader only, never a row action.
+    n: 20, id: 'keep-in-bubble', art: tip20, still: tip20Still, titleKey: 'tips.t20.title', teaserKey: 'tips.t20.teaser', ready: false,
+    whatKey: 'tips.t20.what', points: [{ titleKey: 'tips.t20.bubbleTitle', textKey: 'tips.t20.bubbleText' }, { titleKey: 'tips.t20.openTitle', textKey: 'tips.t20.openText' }, { titleKey: 'tips.t20.threadTitle', textKey: 'tips.t20.threadText' }, { titleKey: 'tips.t20.localTitle', textKey: 'tips.t20.localText' }],
+    actions: [{ kind: 'done', labelKey: 'tips.t1.gotIt' }],
+  },
+  {
+    // Fill-in fields as utils/templateFields.js reads them.
+    n: 21, id: 'templates', art: tip21, still: tip21Still, titleKey: 'tips.t21.title', teaserKey: 'tips.t21.teaser', ready: false,
+    whatKey: 'tips.t21.what', points: [{ titleKey: 'tips.t21.saveTitle', textKey: 'tips.t21.saveText' }, { titleKey: 'tips.t21.useTitle', textKey: 'tips.t21.useText' }, { titleKey: 'tips.t21.fieldsTitle', textKey: 'tips.t21.fieldsText' }, { titleKey: 'tips.t21.tidyTitle', textKey: 'tips.t21.tidyText' }, { titleKey: 'tips.t21.replyTitle', textKey: 'tips.t21.replyText' }],
+    actions: [{ kind: 'settings', labelKey: 'tips.t21.add', at: { tab: 'templates' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
+  },
+  {
+    n: 22, id: 'account-groups', art: tip22, still: tip22Still, titleKey: 'tips.t22.title', teaserKey: 'tips.t22.teaser', ready: false,
+    whatKey: 'tips.t22.what', points: [{ titleKey: 'tips.t22.makeTitle', textKey: 'tips.t22.makeText' }, { titleKey: 'tips.t22.nothingTitle', textKey: 'tips.t22.nothingText' }], introKey: 'tips.t22.intro', settingsAt: { tab: 'accounts', section: 'groups' },
+    groups: [{
+      setting: 'sidebarGroupStyle',
+      options: [
+        { value: 'tinted', labelKey: 'workspace.groupRowsTinted', hintKey: 'tips.t22.tintedHint' },
+        { value: 'bubble', labelKey: 'workspace.groupRowsBubble', hintKey: 'tips.t22.bubbleHint' },
+        { value: 'trailing', labelKey: 'workspace.groupRowsTrailing', hintKey: 'tips.t22.trailingHint' },
+      ],
+    }],
+  },
+  {
+    n: 23, id: 'unsubscribe', art: tip23, still: tip23Still, titleKey: 'tips.t23.title', teaserKey: 'tips.t23.teaser', ready: false,
+    whatKey: 'tips.t23.what', points: [{ titleKey: 'tips.t23.howTitle', textKey: 'tips.t23.howText' }, { titleKey: 'tips.t23.lostTitle', textKey: 'tips.t23.lostText' }, { titleKey: 'tips.t23.allTitle', textKey: 'tips.t23.allText' }],
+    actions: [{ kind: 'settings', labelKey: 'tips.t23.show', at: { tab: 'unsubscribe' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
+  },
+  {
+    // The signs as the email shows them (alert.*), each tab its signs and, but for Sender, its setting.
+    // Blocking trackers needs Premium (the store refuses a free user's switch); spotting them is free.
+    n: 24, id: 'safety-signs', art: tip24, still: tip24Still, titleKey: 'tips.t24.title', teaserKey: 'tips.t24.teaser', ready: false,
+    whatKey: 'tips.t24.what', premiumNudgeKey: 'tips.t24.premiumNudge', settingsAt: { tab: 'security' }, tabs: true,
+    premium: { plansKey: 'tips.t24.plansIntro' },
+    groups: [
+      {
+        setting: 'linkSafetyClickConfirm', tabKey: 'tips.t24.linksTab', introKey: 'tips.t24.linksIntro',
+        points: [
+          { tone: 'danger', titleKey: 'alert.link.dangerousLinksDetected', textKey: 'tips.t24.dangerousText' },
+          { tone: 'warning', titleKey: 'alert.link.suspiciousLinksDetected', textKey: 'tips.t24.suspiciousText' },
+        ],
+        options: [
+          { value: true, labelKey: 'tips.t24.askFirst', hintKey: 'tips.t24.askHint' },
+          { value: false, labelKey: 'tips.t24.openIt', hintKey: 'tips.t24.openHint' },
+        ],
+      },
+      {
+        tabKey: 'tips.t24.senderTab',
+        points: [
+          { tone: 'danger', titleKey: 'alert.sender.senderImpersonationDetected', textKey: 'tips.t24.impersonationText' },
+          { tone: 'warning', titleKey: 'alert.sender.suspiciousSenderName', textKey: 'tips.t24.senderNameText' },
+          { tone: 'warning', titleKey: 'alert.replyTo.domainMismatch', textKey: 'tips.t24.replyToText' },
+        ],
+      },
+      {
+        setting: 'trackerBlockingEnabled', tabKey: 'tips.t24.trackersTab', introKey: 'tips.t24.trackersIntro',
+        points: [
+          { tone: 'warning', titleKey: 'tips.t24.tracksTitle', textKey: 'tips.t24.tracksText' },
+          { tone: 'accent', titleKey: 'tips.t24.blockedTitle', textKey: 'tips.t24.blockedText' },
+        ],
+        options: [
+          { value: true, labelKey: 'tips.t24.block', hintKey: 'tips.t24.blockHint', premium: true },
+          { value: false, labelKey: 'tips.t24.dontBlock', hintKey: 'tips.t24.dontBlockHint' },
+        ],
+      },
+      {
+        setting: 'holdExternalContent', tabKey: 'tips.t24.imagesTab', introKey: 'tips.t24.imagesIntro',
+        options: [
+          { value: false, labelKey: 'tips.t24.loadThem', hintKey: 'tips.t24.loadHint' },
+          { value: true, labelKey: 'tips.t24.askFirst', hintKey: 'tips.t24.holdHint' },
+        ],
+      },
+    ],
+  },
+  {
+    n: 25, id: 'network-activity', art: tip25, still: tip25Still, titleKey: 'tips.t25.title', teaserKey: 'tips.t25.teaser', ready: false,
+    whatKey: 'tips.t25.what', points: [{ titleKey: 'tips.t25.purposeTitle', textKey: 'tips.t25.purposeText' }, { titleKey: 'tips.t25.whereTitle', textKey: 'tips.t25.whereText' }, { titleKey: 'tips.t25.trackersTitle', textKey: 'tips.t25.trackersText' }, { titleKey: 'tips.t25.staysTitle', textKey: 'tips.t25.staysText' }],
+    actions: [{ kind: 'settings', labelKey: 'tips.t25.show', at: { tab: 'network-activity' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
   },
 ]);
 

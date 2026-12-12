@@ -146,6 +146,8 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
             .filter_map(|role| Some((account.account_id.clone(), account.special_use.get(*role)?.clone())))
             .collect(),
         sender: def.sender.clone(),
+        // A view has no `subject:` of its own (`viewDefFromSearch` leaves it out).
+        subject: None,
         // "The last N days" and "last month" are resolved now, not when the
         // view was saved.
         date_from,

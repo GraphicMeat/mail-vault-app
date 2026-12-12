@@ -6,6 +6,7 @@ import { TIPS, followingTip } from '../../data/tips.js';
 import { NoteChrome } from '../NoteChrome';
 import { ArchiveVaultTip } from './ArchiveVaultTip';
 import { SettingTip } from './SettingTip';
+import { ExplainerTip } from './LessonExplainer';
 import { TipArt } from './TipArt';
 
 const lifecycle = () => useLifecycleStore.getState();
@@ -14,8 +15,9 @@ const LINK = 'text-mail-accent-text hover:underline focus-visible:outline-none f
 /**
  * A tip's own part, from its registry entry alone: its art and the tip itself
  * (tip 1's explainer, or a customization tip's options). Rendered by
- * TipMessageView, and by TipPeekView for a tip shown as a preview. `onDone`:
- * tip 1's "Got it". `readOnly`: a preview, whose options change nothing. `lessonId`: the row of a
+ * TipMessageView, and by TipPeekView for a tip shown as a preview. A lesson without options
+ * (`actions`, no `groups`) is the generic explainer (ExplainerTip). `onDone`:
+ * tip 1's and an explainer's "Got it". `readOnly`: a preview, whose options change nothing. `lessonId`: the row of a
  * delivered tip open in the reader (SettingTip's tabs tell the leave question about it).
  */
 export function TipBody({ tip, onOpenSettings, onDone, readOnly = false, lessonId = null }) {
@@ -24,6 +26,7 @@ export function TipBody({ tip, onOpenSettings, onDone, readOnly = false, lessonI
       <TipArt art={tip.art} still={tip.still} />
       {tip.id === 'archive-vault' && <ArchiveVaultTip onDone={onDone} />}
       {tip.groups && <SettingTip tip={tip} onOpenSettings={onOpenSettings} readOnly={readOnly} lessonId={lessonId} />}
+      {!tip.groups && tip.actions && <ExplainerTip tip={tip} onOpenSettings={onOpenSettings} onDone={onDone} readOnly={readOnly} />}
     </>
   );
 }

@@ -547,3 +547,32 @@ it('hands over a coherent pending preparation when native completion precedes it
   expect(restored._contextHtml).toContain('How much?'); expect(restored.inReplyTo).toBe(parent.messageId);
   expect(restored.to).toBe(handed.to); expect(restored.body).toBe(handed.body); expect(JSON.stringify(handed._draftContent)).toBe(issued);
 });
+
+describe('template fill-in fields in compose', () => {
+  afterEach(() => { settings.emailTemplates = []; });
+
+  it('fills a reply-with-template from the person being replied to and the sending identity', async () => {
+    render(<ComposeModal mode="reply" replyTo={parent} templateBody="Hi {first name} <{email}>, {my name} {unknown}"
+      onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
+    const editor = await screen.findByTestId('editor-stub');
+    await waitFor(() => expect(editor.value).toBe('Hi Them <them@example.test>, Me {unknown}'));
+  });
+
+  it('fills an inserted template from the first To recipient', async () => {
+    settings.emailTemplates = [{ id: 't1', name: 'Hello', body: 'Hi {first name}, {my name}' }];
+    render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
+    fireEvent.change(await screen.findByTestId('compose-to'), { target: { value: 'Ann Lee <ann@example.test>' } });
+    fireEvent.click(screen.getByTestId('compose-templates-btn'));
+    fireEvent.click(await screen.findByTestId('compose-template-item'));
+    await waitFor(() => expect(screen.getByTestId('editor-stub').value).toContain('Hi Ann, Me'));
+  });
+
+  it('leaves recipient fields literal in an inserted template when To is empty', async () => {
+    settings.emailTemplates = [{ id: 't1', name: 'Hello', body: 'Hi {first name}, {my name}' }];
+    render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
+    fireEvent.click(await screen.findByTestId('compose-templates-btn'));
+    fireEvent.click(await screen.findByTestId('compose-template-item'));
+    await waitFor(() => expect(screen.getByTestId('editor-stub').value).toContain('Hi {first name}, Me'));
+  });
+});
+

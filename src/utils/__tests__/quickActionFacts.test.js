@@ -30,6 +30,14 @@ describe('junkPathOf', () => {
 });
 
 describe('rowFacts', () => {
+  it('names the messages of a row that can go back on the server, as its caller found them', async () => {
+    const { putBackTargets } = await import('../../stores/slices/putBack');
+    const lost = mail(1, { isArchived: true, source: 'local-only', serverDeleted: true });
+    const rows = [lost, mail(2)];
+    expect(rowFacts(rows, STATE, { putBack: putBackTargets(rows, STATE) }).putBack).toEqual([{ accountId: 'acct-a', mailbox: 'INBOX', uid: 1 }]);
+    expect(rowFacts([mail(2)], STATE).putBack).toEqual([]);
+  });
+
   it('a thread acts through its newest message and one account', () => {
     const facts = rowFacts([mail(1, { flags: ['\\Seen'] }), mail(3), mail(2, { listUnsubscribe: '<mailto:u@x>' })], STATE, { canConfirm: true });
     expect(facts.primary.uid).toBe(3);

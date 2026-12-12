@@ -1,15 +1,15 @@
 /// Lift the filter terms out of a search box that is otherwise free text.
 ///
-/// `tag:`, `field:` and the Gmail operators (`from:`, `to:`, `in:`,
-/// `has:attachment`, `is:unread`, `before:`, `after:`, `-term`) are
-/// understood. Anything else, and any operator whose value makes no sense
-/// (`is:starred`, `before:2026-13-45`), stays in the text, so no typo produces
+/// `tag:`, `field:` and the Gmail operators (`from:`, `to:`, `subject:`, `in:`,
+/// `has:attachment`, `is:unread`, `is:starred`, `before:`, `after:`, `-term`)
+/// are understood. Anything else, and any operator whose value makes no sense
+/// (`is:flagged`, `before:2026-13-45`), stays in the text, so no typo produces
 /// an error dialog.
 const TAG_TERM = /(^|\s)tag:("([^"]+)"|\S+)/gi;
 // `field:Name=value`, `field:"Two words"=value`, `field:Name="two words"`, or
 // `field:Name` on its own for "has any value at all".
 const FIELD_TERM = /(^|\s)field:("([^"]+)"|[^\s="]+)(?:=("([^"]+)"|\S+))?/gi;
-const OPERATOR_TERM = /(^|\s)(from|to|in|has|is|before|after):("([^"]+)"|\S+)/gi;
+const OPERATOR_TERM = /(^|\s)(from|to|subject|in|has|is|before|after):("([^"]+)"|\S+)/gi;
 // A leading `-` only: `e-mail` and a lone `-` are text.
 const EXCLUDE_TERM = /(^|\s)-("([^"]+)"|[^\s"]+)/g;
 
@@ -27,9 +27,11 @@ const IN_FOLDERS = {
 export const SEARCH_OPERATORS = [
   { id: 'from', syntax: 'from:', example: 'from:alice@example.com' },
   { id: 'to', syntax: 'to:', example: 'to:bob@example.com' },
+  { id: 'subject', syntax: 'subject:', example: 'subject:invoice' },
   { id: 'in', syntax: 'in:', example: 'in:sent' },
   { id: 'hasAttachment', syntax: 'has:attachment', example: 'has:attachment' },
   { id: 'isUnread', syntax: 'is:unread', example: 'is:unread' },
+  { id: 'isStarred', syntax: 'is:starred', example: 'is:starred' },
   { id: 'after', syntax: 'after:', example: 'after:2026-01-31' },
   { id: 'before', syntax: 'before:', example: 'before:2026-03-01' },
   { id: 'exclude', syntax: '-word', example: '-newsletter' },
@@ -54,7 +56,8 @@ export function parseSearchQuery(query) {
   const tags = [];
   const fields = [];
   const operators = {
-    sender: null, to: null, folder: null, hasAttachments: false, unread: false, dateFrom: null, dateTo: null,
+    sender: null, to: null, subject: null, folder: null, hasAttachments: false, unread: false, starred: false,
+    dateFrom: null, dateTo: null,
   };
   const exclude = [];
   let text = input.replace(TAG_TERM, (match, lead, raw, quoted) => {
@@ -77,14 +80,16 @@ export function parseSearchQuery(query) {
     switch (key.toLowerCase()) {
       case 'from': operators.sender = value; break;
       case 'to': operators.to = value; break;
+      case 'subject': operators.subject = value; break;
       case 'in': operators.folder = IN_FOLDERS[word] || value; break;
       case 'has':
         if (word !== 'attachment' && word !== 'attachments') return match;
         operators.hasAttachments = true;
         break;
       case 'is':
-        if (word !== 'unread') return match;
-        operators.unread = true;
+        if (word === 'unread') operators.unread = true;
+        else if (word === 'starred') operators.starred = true;
+        else return match;
         break;
       // Gmail: `after:` is the first day in, `before:` the first day out. The
       // filter's end date is inclusive, so `before:` keeps the day before.

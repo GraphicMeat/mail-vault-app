@@ -7,12 +7,13 @@
 // A `write` (and `reset`) may answer with a promise: the setting is set when it
 // settles, and `errorKey` says so when it fails.
 import { useMemo } from 'react';
-import { hasPremiumAccess, normalizeListPreviewLines, useSettingsStore } from '../../stores/settingsStore';
+import { hasPremiumAccess, isTrackerBlockingActive, normalizeListPreviewLines, useSettingsStore } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { QUICK_ACTION_PRESETS, applyQuickActionPreset } from '../../utils/quickActionPresets';
 import { QUICK_ACTION_SURFACES, normalizeQuickActions } from '../../utils/quickActions';
 import { normalizeNotificationSound } from '../../utils/notificationSounds';
 import { applyAppIcon, normalizeAppIcon } from '../../utils/appIcon';
+import { NEW_INSTALL_SIDEBAR_HIDDEN, normalizeSidebarHidden } from '../../utils/sidebarCustomize';
 
 const settings = () => useSettingsStore.getState();
 const theme = () => useThemeStore.getState();
@@ -216,6 +217,43 @@ export const TIP_SETTINGS = {
       settings().setBackupGlobalConfig(fresh().backupGlobalConfig);
     },
   },
+  // Lesson 13: how long deleted emails are kept on this computer (Settings > Storage > Deleted
+  // emails writes the same field) and what opens after a delete (Settings offers the unread ones too).
+  deletedRetentionDays: { ...plain('deletedRetentionDays', 'setDeletedRetentionDays'), read: (s) => s.deletedRetentionDays ?? 1 },
+  afterDeleteSelect: plain('afterDeleteSelect', 'setAfterDeleteSelect'),
+  // Lesson 14: the single-key shortcuts on or off.
+  keyboardShortcutsEnabled: plain('keyboardShortcutsEnabled', 'setKeyboardShortcutsEnabled'),
+  // Lesson 17: the search index reads attachments, and on a Mac the text in images. Both work only
+  // with Premium (useSearchIndexConfig), but a free user's choice is kept, as Settings keeps it:
+  // the lesson reads it as a pick that waits for Premium (`premium.pendingSetting`).
+  searchIndexAttachments: plain('searchIndexAttachments', 'setSearchIndexAttachments'),
+  searchIndexImageText: {
+    ...plain('searchIndexImageText', 'setSearchIndexImageText'),
+    refusal: (value, ctx) => (value === true && !ctx.searchIndexAttachments ? 'tips.t17.imageNeedsAttachments' : null),
+    available: (ctx) => ctx.isMac,
+  },
+  // Lesson 18: the list or the Explorer, and how deep the Explorer's dates go (Email view only).
+  emailListView: { ...plain('emailListView', 'setEmailListView'), refusal: emailViewOnly },
+  explorerDateDepth: { ...plain('explorerDateDepth', 'setExplorerDateDepth'), refusal: emailViewOnly },
+  // Lesson 19: the Views section of the sidebar, shown or hidden (a new install hides it).
+  sidebarViews: {
+    read: (s) => (normalizeSidebarHidden(s.sidebarHidden).views ? 'hide' : 'show'),
+    write: (value) => settings().setSidebarHidden('views', value === 'hide'),
+    reset: () => settings().setSidebarHidden('views', NEW_INSTALL_SIDEBAR_HIDDEN.views),
+  },
+  // Lesson 22: how a group's row looks in the sidebar.
+  sidebarGroupStyle: plain('sidebarGroupStyle', 'setSidebarGroupStyle'),
+  // Lesson 24: ask before a flagged link opens, block tracking pixels, hold images from the web.
+  linkSafetyClickConfirm: plain('linkSafetyClickConfirm', 'setLinkSafetyClickConfirm'),
+  // Blocking runs only with Premium and the store refuses a free user's switch (as Settings shows a
+  // lock): read as it works now, and Block is off for a free user, its plans under the options.
+  trackerBlockingEnabled: {
+    read: (s) => isTrackerBlockingActive(s),
+    write: (value) => settings().setTrackerBlockingEnabled(value),
+    reset: () => settings().setTrackerBlockingEnabled(fresh().trackerBlockingEnabled),
+    refusal: (value, ctx) => (value === true && !ctx.premium ? 'tips.t24.blockNeedsPremium' : null),
+  },
+  holdExternalContent: plain('holdExternalContent', 'setHoldExternalContent'),
 };
 
 /** The current value of one tip setting, kept up to date. */
@@ -241,6 +279,7 @@ export function useTipContext() {
   const quickActions = useSettingsStore((s) => s.quickActions);
   const layoutMode = useSettingsStore((s) => s.layoutMode);
   const threadMode = useSettingsStore((s) => s.threadMode);
+  const searchIndexAttachments = useSettingsStore((s) => !!s.searchIndexAttachments);
   const currentTheme = useThemeStore((s) => s.theme);
   const palette = useThemeStore((s) => s.palette);
   // Custom colours change while the palette stays `custom`: the samples rebuild on them too.
@@ -250,6 +289,8 @@ export function useTipContext() {
   return useMemo(() => ({
     viewStyle, accountsMode, swipes, notifications, premium, markAsReadMode, markAsReadDelay,
     emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, theme: currentTheme, palette, customKey, isMac,
+    searchIndexAttachments,
   }), [viewStyle, accountsMode, swipes, notifications, premium, markAsReadMode, markAsReadDelay,
-    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, currentTheme, palette, customKey, isMac]);
+    emailListStyle, listDensity, listPreviewLines, quickActions, layoutMode, threadMode, currentTheme, palette, customKey, isMac,
+    searchIndexAttachments]);
 }

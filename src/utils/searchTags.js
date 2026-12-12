@@ -11,7 +11,7 @@ import { SEARCH_OPERATORS } from './searchQuery';
 /// operator parser takes it (`from:"Ann Lee"`), and a value never carries a
 /// quote of its own, since the parser has no escape for one.
 
-const OPERATOR_TAG = /^(from|to|in|has|is|before|after|tag|field):(.*)$/is;
+const OPERATOR_TAG = /^(from|to|subject|in|has|is|before|after|tag|field):(.*)$/is;
 
 /// The query's words, a quoted run (`tag:"Needs reply"`, `-"a b"`) kept in
 /// the word it sits in. An unclosed quote runs to the end. Duplicates and

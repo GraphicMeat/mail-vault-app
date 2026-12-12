@@ -11,3 +11,10 @@ describe('reply template insertion', () => {
     expect(replyTemplateHtml('')).toBe('');
   });
 });
+
+describe('reply template fill-in fields', () => {
+  it('fills fields from the person replied to and escapes the filled values', () => {
+    expect(replyTemplateHtml('Hi {first name} & {name}', { recipient: { name: '<b>Ann</b> Lee', address: 'a@x.test' }, myName: 'Me', date: 'd' }))
+      .toBe('<p>Hi &lt;b&gt;Ann&lt;/b&gt; &amp; &lt;b&gt;Ann&lt;/b&gt; Lee</p>');
+  });
+});

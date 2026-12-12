@@ -38,7 +38,6 @@
   "56fd67291359": "先试试这三个：",
   "1a4c22769889": "今年的附件",
   "eddabb7a93ea": "来自真人的未读",
-  "a6f674e4bbd8": "三个视图是免费的；Premium 则可以保存任意多个。",
   "2ca667d5f7c4": "邮箱满了，不再是删掉历史邮件的理由。",
   "c91c8ea97dad": "在任何邮件离开服务器之前：先把邮件复制到你的保险库，再从服务器上移除。",
   "accccc0284af": "运行结束后，保险库视图仍会列出每一封邮件，并标明这是唯一的一份副本。",
@@ -69,5 +68,9 @@
   "7973a9d530de": "MailVault 收件箱的保险库视图，在归档并删除之后：每封邮件仍然列出，并标明是唯一的副本，顶部显示“在你的保险库中：82 / 82”",
   "c5368071ae5d": "MailVault 账户备份卡片，在“立即备份”之后：最近 3 个月的每一封邮件都已在你的保险库里，上次备份是刚刚，已备份 115 封邮件",
   "41f6ad4ced50": "归档并删除会先核对每一份已保存的副本，再删除服务器上的邮件。",
-  "4a7ff1bb55a3": "诈骗是邮件的三个日常问题之一。另外两个，拥挤的收件箱和已满的邮箱，在<a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">邮件还停留在 1982 年</a>里讲。"
+  "4a7ff1bb55a3": "诈骗是邮件的三个日常问题之一。另外两个，拥挤的收件箱和已满的邮箱，在<a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">邮件还停留在 1982 年</a>里讲。",
+  "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>用你自己的字段。自建 3 个免费，另含 3 个初始视图，Premium 不限数量",
+  "17b259481842": "<strong>免费版与 Premium。</strong> 免费版可保留 3 个你自己的视图，三个初始视图（待回复、已加星标、附件）另外附送。Premium 不限数量。 <a class=\"mv-text-link\" href=\"/pricing.html\">对比套餐 →</a>",
+  "b253814716aa": "除三个初始视图外，你自己的三个视图也是免费的；Premium 则可以保存任意多个。",
+  "d9b647d3dbf6": "<strong class=\"mv-clip-title\">像收件箱一样的视图</strong><span class=\"mv-clip-text\">点击一个已保存的视图，列表只显示符合它的邮件，这里先是“附件”，再是“待回复”。除三个初始视图外，你自己的三个视图也免费，Premium 则不限数量。</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">了解更多<span class=\"hm-sr\">：像收件箱一样的视图</span> →</a>"
 }

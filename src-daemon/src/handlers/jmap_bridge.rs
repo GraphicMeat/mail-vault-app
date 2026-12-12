@@ -783,7 +783,8 @@ async fn answer(
 /// sends as `UID SEARCH` (`ServerSearch::criteria`): text, from, to and
 /// subject as JMAP's filters of those names, `since` (inclusive) and
 /// `before` (exclusive) as `after`/`before` at UTC midnight, unread as
-/// `notKeyword $seen`, and each excluded term as a `NOT` text condition.
+/// `notKeyword $seen`, starred as `hasKeyword $flagged`, and each excluded
+/// term as a `NOT` text condition.
 /// Empty: nothing was asked.
 fn search_conditions(search: &ServerSearch<'_>) -> Vec<Value> {
     let mut conditions: Vec<Value> = Vec::new();
@@ -802,6 +803,9 @@ fn search_conditions(search: &ServerSearch<'_>) -> Vec<Value> {
     }
     if search.unseen {
         conditions.push(json!({"notKeyword": "$seen"}));
+    }
+    if search.flagged {
+        conditions.push(json!({"hasKeyword": "$flagged"}));
     }
     for term in search.exclude.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
         conditions.push(json!({"operator": "NOT", "conditions": [{"text": term}]}));
@@ -1579,6 +1583,15 @@ Auto-Submitted: Auto-Replied\r\n\
 second body";
 
     /// A plain message with a Message-ID of `<{id}@x>`.
+    /// `subject:` and `is:starred` as `Email/query` conditions: JMAP's
+    /// `subject` filter and `hasKeyword $flagged`.
+    #[test]
+    fn search_conditions_carry_subject_and_flagged() {
+        let search = ServerSearch { subject: Some(" March report "), flagged: true, ..Default::default() };
+        assert_eq!(search_conditions(&search), vec![json!({"subject": "March report"}), json!({"hasKeyword": "$flagged"})]);
+        assert!(search_conditions(&ServerSearch::default()).is_empty());
+    }
+
     fn email(id: &str, subject: &str, received_at: &str) -> ScenarioEmail {
         ScenarioEmail {
             id: id.into(),

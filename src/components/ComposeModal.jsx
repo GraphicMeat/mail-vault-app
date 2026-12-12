@@ -17,6 +17,7 @@ import { OriginalFrame, OriginalThemeToggle, useDefaultEmailDark } from './Origi
 import { resolveOriginalThread } from '../utils/composeOriginalThread';
 import { prepareMessage, preparationIdentity } from '../services/composePrep';
 import { replyTemplateHtml } from '../utils/replyTemplate';
+import { formatDateOnly } from '../utils/dateFormat';
 import { bareContentId, htmlReferencesCid } from '../utils/cidRefs';
 import { withoutSnippet } from '../utils/withoutSnippet';
 import { composeIdentities, composeSenderName, composeSignature, resolveInitialComposeIdentity } from '../utils/sendAsSuggestions';
@@ -63,6 +64,14 @@ const OriginalThreadView = lazy(() => import('./email/ThreadView').then(m => ({ 
 const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 const NO_ALIASES = {};
 const SEND_SETTING_KEYS = ['aliases', 'sendAsAddresses', 'displayNames', 'attachmentReminder', 'billingProfile', 'shareGrant', 'sendDelay', 'undoSendEnabled', 'undoSendDelay'];
+
+// The person a reply answers, as { name, address }, for a template's fill-in fields.
+function repliedToPerson(email) {
+  const from = Array.isArray(email?.from) ? email.from[0] : email?.from;
+  if (!from) return null;
+  if (typeof from === 'string') return firstRecipient(from);
+  return from.address || from.name ? { name: from.name || '', address: from.address || '' } : null;
+}
 
 export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
   const sendGeneration = useRef(0);
@@ -167,6 +176,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     sendAsAddress: sendAsAddresses?.[account?.id],
   });
   const actionReplyTo = replyTo || initialData?._replyTo || null;
+  // A template's fill-in fields: the recipient given, the name this message is sent as, today.
+  const templateFieldsFor = (recipient) => ({
+    recipient, myName: senderNameFor(selectedAccount, composeFrom), date: formatDateOnly(new Date(), { alwaysShowYear: true }),
+  });
 
   const [sending, setSending] = useState(false);
   const [detaching, setDetaching] = useState(false);
@@ -404,7 +417,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     // Authored body/template/signature is initialized synchronously and never
     // replaced by a late preparation result. Generated fields arrive below.
     const replyBody = mode !== 'forward' && templateBody != null
-      ? replyTemplateApplied.current ? replyTemplateCurrentBody.current : replyTemplateHtml(templateBody) + signatureHtml
+      ? replyTemplateApplied.current ? replyTemplateCurrentBody.current : replyTemplateHtml(templateBody, templateFieldsFor(repliedToPerson(replyTo))) + signatureHtml
       : signatureHtml;
     initForm({ ...formData, body: replyBody });
     setShowContext(mode === 'forward' || composeContextVisible);
@@ -579,14 +592,15 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const insertTemplate = (template) => {
     if (detaching) return;
     const editor = editorRef.current;
+    // Fill-in fields take the first To recipient as it stands now; none leaves them literal.
+    const templateHtml = replyTemplateHtml(template.body, templateFieldsFor(firstRecipient(formData.to)));
     if (editor) {
       // Insert template content as HTML at cursor position
-      const templateHtml = textToHtml(template.body);
       editor.chain().focus().insertContent(templateHtml).run();
     } else {
       // Fallback: append to body
       setFormData(prev => {
-        const body = prev.body + textToHtml(template.body);
+        const body = prev.body + templateHtml;
         if (replyTemplateApplied.current) replyTemplateCurrentBody.current = body;
         return { ...prev, body };
       });

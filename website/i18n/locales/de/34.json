@@ -38,7 +38,6 @@
   "56fd67291359": "Probier diese drei:",
   "1a4c22769889": "Anhänge dieses Jahres",
   "eddabb7a93ea": "Ungelesen von Personen",
-  "a6f674e4bbd8": "Drei Ansichten sind kostenlos; mit Premium kannst du beliebig viele speichern.",
   "2ca667d5f7c4": "Ein volles Postfach ist kein Grund mehr, alte Mails zu löschen.",
   "c91c8ea97dad": "Bevor etwas den Server verlässt: Kopiere die E-Mails in deinen Tresor und entferne sie dann vom Server.",
   "accccc0284af": "Nach dem Durchlauf zeigt die Tresor-Ansicht weiterhin jede Nachricht, jetzt als einzige Kopie markiert.",
@@ -69,5 +68,9 @@
   "7973a9d530de": "MailVault Tresor-Ansicht des Posteingangs nach Archivieren und löschen: Jede Nachricht wird weiterhin angezeigt und als einzige Kopie markiert, und die Kopfzeile lautet In deinem Tresor: 82 von 82",
   "c5368071ae5d": "MailVault-Sicherungskarte eines Kontos nach Jetzt sichern: Jede Kopie der letzten 3 Monate liegt in deinem Tresor, letzte Sicherung gerade eben, 115 E-Mails gesichert",
   "41f6ad4ced50": "Archivieren und löschen prüft jede gespeicherte Kopie, bevor die Kopie auf dem Server entfernt wird.",
-  "4a7ff1bb55a3": "Betrug ist eines von drei alltäglichen E-Mail-Problemen. Die anderen beiden, ein überfüllter Posteingang und ein volles Postfach, findest du in <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">E-Mail steckt in 1982 fest</a>."
+  "4a7ff1bb55a3": "Betrug ist eines von drei alltäglichen E-Mail-Problemen. Die anderen beiden, ein überfüllter Posteingang und ein volles Postfach, findest du in <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">E-Mail steckt in 1982 fest</a>.",
+  "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>Mit eigenen Feldern. 3 eigene kostenlos, plus 3 Startansichten, unbegrenzt in Premium",
+  "17b259481842": "<strong>Kostenlos und Premium.</strong> Drei eigene Ansichten sind kostenlos, und die drei Startansichten (Antwort nötig, Markiert, Anhänge) kommen noch dazu. Premium behält so viele, wie du willst. <a class=\"mv-text-link\" href=\"/pricing.html\">Tarife vergleichen →</a>",
+  "b253814716aa": "Drei eigene Ansichten sind kostenlos, zusätzlich zu den drei Startansichten; mit Premium kannst du beliebig viele speichern.",
+  "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Ansichten, die wie Postfächer arbeiten</strong><span class=\"mv-clip-text\">Klicke auf eine gespeicherte Ansicht, und die Liste zeigt nur, was dazu passt, hier Anhänge, dann Antwort nötig. Drei eigene Ansichten sind neben den drei Startansichten kostenlos, und Premium behält so viele, wie du willst.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Mehr erfahren<span class=\"hm-sr\"> über Ansichten, die wie Postfächer arbeiten</span> →</a>"
 }

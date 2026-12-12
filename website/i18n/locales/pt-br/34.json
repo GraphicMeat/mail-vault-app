@@ -38,7 +38,6 @@
   "56fd67291359": "Experimente estas três:",
   "1a4c22769889": "Anexos deste ano",
   "eddabb7a93ea": "Não lidos de pessoas",
-  "a6f674e4bbd8": "Três visões são grátis; o Premium permite quantas você quiser.",
   "2ca667d5f7c4": "Uma caixa cheia não é mais motivo para apagar o histórico.",
   "c91c8ea97dad": "Antes de qualquer coisa sair do servidor: copie os e-mails para o seu cofre e depois remova-os do servidor.",
   "accccc0284af": "Depois da execução, a visualização do cofre continua listando todas as mensagens, agora marcadas como única cópia.",
@@ -69,5 +68,9 @@
   "7973a9d530de": "Visualização do cofre do MailVault na Caixa de entrada depois de Arquivar e excluir: todas as mensagens continuam listadas e marcadas como única cópia, e o cabeçalho diz No seu cofre: 82 de 82",
   "c5368071ae5d": "Cartão de backup da conta no MailVault depois de Fazer backup agora: todas as cópias dos últimos 3 meses estão no seu cofre, último backup agora mesmo, 115 e-mails com backup",
   "41f6ad4ced50": "Arquivar e excluir confere cada cópia salva antes de remover a cópia do servidor.",
-  "4a7ff1bb55a3": "Golpes são um dos três problemas de e-mail do dia a dia. Os outros dois, uma caixa de entrada lotada e uma caixa cheia, estão em <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">O e-mail ficou preso em 1982</a>."
+  "4a7ff1bb55a3": "Golpes são um dos três problemas de e-mail do dia a dia. Os outros dois, uma caixa de entrada lotada e uma caixa cheia, estão em <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">O e-mail ficou preso em 1982</a>.",
+  "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>Com seus próprios campos. 3 suas grátis, mais 3 iniciais, ilimitadas no Premium",
+  "17b259481842": "<strong>Grátis e Premium.</strong> Três visões suas são grátis, e as três iniciais (Precisa de resposta, Com estrela, Anexos) vêm por cima. O Premium mantém quantas você quiser. <a class=\"mv-text-link\" href=\"/pricing.html\">Comparar planos →</a>",
+  "b253814716aa": "Três visões suas são grátis, além das três iniciais; o Premium permite quantas você quiser.",
+  "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Visões que funcionam como caixas de entrada</strong><span class=\"mv-clip-text\">Clique numa visão salva e a lista mostra só o que corresponde a ela, aqui Anexos e depois Precisa de resposta. Três visões suas são grátis além das três iniciais, e o Premium guarda quantas você quiser.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Saiba mais<span class=\"hm-sr\"> sobre Visões que funcionam como caixas de entrada</span> →</a>"
 }

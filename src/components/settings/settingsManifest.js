@@ -678,6 +678,17 @@ export const needsAdvanced = (page, section) => {
   return !!section && !!REGULAR_SECTIONS[id] && !REGULAR_SECTIONS[id].includes(section);
 };
 
+/**
+ * A lesson's link into Settings (`settingsAt` in src/data/tips.js), as the request that opens it.
+ * Every lesson link goes through here. For someone in Regular (`advanced` false), a destination
+ * Regular cannot show asks for Advanced for this visit only (`sessionAdvanced`: SettingsPage's
+ * `initialSessionAdvanced`, gone when Settings closes); the saved choice (`settingsAdvanced`) is
+ * never written. Anyone already in Advanced, or a destination Regular shows, gets it as it is.
+ */
+export const lessonSettingsRequest = (target, advanced) => (target && !advanced && needsAdvanced(target.tab, target.section)
+  ? { ...target, sessionAdvanced: true }
+  : target);
+
 // ---- Search ---------------------------------------------------------------------------------
 
 /** Folds case and accents, so "resume" finds "Résumé". */

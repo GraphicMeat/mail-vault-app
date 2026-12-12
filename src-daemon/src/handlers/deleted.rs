@@ -17,8 +17,15 @@
 //! `deleted.recover` puts a message back on the server (moved back out of the
 //! Trash folder the delete put it in, when it is still there; else APPENDed
 //! to the folder it came from) or into the vault as a local copy the user
-//! keeps. Graph accounts recover locally only: the daemon holds no Graph
-//! token.
+//! keeps. Graph accounts recover locally only: Graph creates a message from
+//! MIME as a draft (`isDraft`, in Drafts unless a folder is named). The draft
+//! bit (MSGFLAG_UNSENT in PR_MESSAGE_FLAGS) is writable only until the first
+//! save, and a MIME create's body is the base64 message alone, with nowhere
+//! to set it; a JSON create could, but drops the original MIME. A restore must
+//! never come back as a draft.
+//!
+//! `messages.put_back` sends a vault copy whose server copy is gone back the
+//! same way (`back_on_server`), with the vault's bytes.
 //!
 //! A JMAP account recovers over its session, never IMAP
 //! (`recover_on_jmap`). Its mail is label-like, so the email often still
@@ -59,9 +66,9 @@ pub(crate) enum Source<'a> {
     /// Worker-only original identity. Never substitutes an unbound local UID
     /// copy for the message proved by the selected provider connection.
     Bound {config:&'a ImapConfig,identity:&'a mailvault_core::bulk_worker::Identity},
-    /// Moved to Deleted Items. Only local bytes are kept: the daemon holds no
-    /// Graph token to fetch the Deleted Items copy back, so a byte-less row
-    /// could never be recovered.
+    /// Moved to Deleted Items. Only local bytes are kept: a Graph account
+    /// recovers locally only (the module doc), and a byte-less row has
+    /// nothing local to recover from.
     Graph,
     /// A JMAP account (`handlers::jmap_bridge`): the bytes are downloaded
     /// (blob download) whenever nothing local holds them, permanent or not.
@@ -590,13 +597,50 @@ async fn from_trash(state: &Arc<DaemonState>, d: &Deleted) -> Result<Vec<u8>, St
 /// still is, else APPENDed to the folder it was deleted from. A byte-less row
 /// has only the Trash copy: gone from there, it cannot come back.
 async fn recover_server(state: &Arc<DaemonState>, d: Deleted) -> Result<Value, String> {
+    recover_server_with(state, d, None).await.map(|(v, _)| v)
+}
+
+/// `recover_server`, with `fallback` the bytes to upload when the bin holds
+/// none (`messages.put_back`'s vault copy). Also says whether the vault copy
+/// was settled under the server's uid (`back_on_server`).
+async fn recover_server_with(state: &Arc<DaemonState>, d: Deleted, fallback: Option<Vec<u8>>) -> Result<(Value, bool), String> {
+    let raw = if d.has_eml {
+        let (app_dir, id) = (state.app_dir.clone(), d.id.clone());
+        Some(blocking(move || bin::read_eml(&app_dir, &id)).await.and_then(|r| r)?)
+    } else {
+        fallback
+    };
+    let (new_uid, settled, operation) = back_on_server(state, &d, raw).await?;
+    let (app_dir, id) = (state.app_dir.clone(), d.id.clone());
+    let child_owner = operation.clone();
+    blocking(move || {
+        let _child_owner = child_owner;
+        app_db::with(&app_dir, |c| bin::remove(c, &app_dir, &id))
+    }).await.and_then(|r| r)?;
+    info!("[deleted] recovered {} to {}/{} (uid {:?})", d.id, d.account_id, d.mailbox, new_uid);
+    Ok((json!({ "id": d.id, "accountId": d.account_id, "mailbox": d.mailbox, "uid": new_uid }), settled))
+}
+
+/// The one way a message goes back on the server, shared by `deleted.recover`
+/// (the bin's copy) and `messages.put_back` (the vault's copy): out of Trash
+/// when `d` names a Trash copy that is still there, else the copy the folder
+/// already holds again (`back_already`), else `raw` APPENDed (IMAP) or
+/// imported (JMAP) into `d.mailbox`. Then the vault copy filed under `d.uid`
+/// is re-filed under the server's uid and stops saying the server lost it.
+/// `raw`: the bytes to upload; `None` has only a Trash copy to move back.
+/// Graph accounts are refused (`deletedBin.graphServerUnsupported`): Graph
+/// creates a message from MIME as a draft. Returns the new uid, when the
+/// server said; whether the vault copy is settled (re-filed under that uid
+/// and no longer stamped as lost: false with no uid, or when either write
+/// failed); and the operation permit the caller's own writes keep.
+async fn back_on_server(state: &Arc<DaemonState>, d: &Deleted, raw: Option<Vec<u8>>) -> Result<(Option<u32>, bool, OperationPermit), String> {
     let original = state.account_lifecycle.capture(&d.account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
     let config = imap_config(state, &d.account_id).await?;
     let operation = state.account_lifecycle.try_operation(std::slice::from_ref(&original)).map_err(|_| "errors.keychainBusy".to_owned())?;
     let new_uid = if config.uses_jmap() {
-        recover_on_jmap(state, &d, &config, original.clone(), operation.clone()).await?
+        recover_on_jmap(state, d, &config, raw.as_deref(), original.clone(), operation.clone()).await?
     } else {
-        recover_on_imap(state, &d, &config).await?
+        recover_on_imap(state, d, &config, raw).await?
     };
     #[cfg(test)]
     let _recovery_done = tests::recovery_pause(state);
@@ -606,30 +650,27 @@ async fn recover_server(state: &Arc<DaemonState>, d: Deleted) -> Result<Value, S
     // renders as a second, "only copy" message beside the one just restored.
     // A JMAP label put back keeps the uid it had (ledger rows are never
     // removed): the copy is filed right already, only its stamp is wrong.
+    let mut settled = false;
     if let Some(new_uid) = new_uid {
         let refiled = if new_uid == d.uid { true } else {
             crate::handlers::custody::rebind_uids_owned(state, original.clone(), d.mailbox.clone(), vec![(d.uid, new_uid)], operation.clone())
                 .await.is_ok_and(|r| r["rebound"].as_array().is_some_and(|a| !a.is_empty()))
         };
         if refiled {
-            if let Err(e) = lift_server_deleted(state, &d.account_id, &d.mailbox, vec![new_uid], operation.clone()).await {
-                warn!("[deleted] recovered uid {new_uid}: vault copy still marked deleted: {e}");
+            match lift_server_deleted(state, &d.account_id, &d.mailbox, vec![new_uid], operation.clone()).await {
+                Ok(()) => settled = true,
+                Err(e) => warn!("[deleted] recovered uid {new_uid}: vault copy still marked deleted: {e}"),
             }
+        } else {
+            warn!("[deleted] recovered uid {new_uid}: vault copy {} not re-filed under it", d.uid);
         }
     }
-
-    let (app_dir, id) = (state.app_dir.clone(), d.id.clone());
-    let child_owner = operation.clone();
-    blocking(move || {
-        let _child_owner = child_owner;
-        app_db::with(&app_dir, |c| bin::remove(c, &app_dir, &id))
-    }).await.and_then(|r| r)?;
-    info!("[deleted] recovered {} to {}/{} (uid {:?})", d.id, d.account_id, d.mailbox, new_uid);
-    Ok(json!({ "id": d.id, "accountId": d.account_id, "mailbox": d.mailbox, "uid": new_uid }))
+    Ok((new_uid, settled, operation))
 }
 
-/// The custody entries of `uids` stop saying "this app deleted the server
-/// copy": the message is back on the server. A uid with no entry is left alone.
+/// The custody entries of `uids` stop saying the server lost the message
+/// (`serverDeleted`: this app deleted it; `serverAbsent`: the probe found it
+/// gone): it is back on the server. A uid with no entry is left alone.
 async fn lift_server_deleted(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: Vec<u32>, owner: OperationPermit) -> Result<(), String> {
     if uids.is_empty() {
         return Ok(());
@@ -645,6 +686,8 @@ async fn lift_server_deleted(state: &Arc<DaemonState>, account_id: &str, mailbox
                 .filter(|e| entries::uid_of(e).is_some_and(|u| uids.contains(&u)))
                 .map(|mut e| {
                     e["serverDeleted"] = json!(false);
+                    e["serverAbsent"] = json!(false);
+                    e["serverAbsentAt"] = Value::Null;
                     e
                 })
                 .collect();
@@ -722,13 +765,7 @@ async fn back_already(state: &Arc<DaemonState>, d: &Deleted, hits: Vec<u32>) -> 
 /// Returns the uid the server gave it, when it said.
 ///
 /// "Holds it again" is strict (`back_already`).
-async fn recover_on_imap(state: &Arc<DaemonState>, d: &Deleted, config: &ImapConfig) -> Result<Option<u32>, String> {
-    let raw = if d.has_eml {
-        let (app_dir, id) = (state.app_dir.clone(), d.id.clone());
-        Some(blocking(move || bin::read_eml(&app_dir, &id)).await.and_then(|r| r)?)
-    } else {
-        None
-    };
+async fn recover_on_imap(state: &Arc<DaemonState>, d: &Deleted, config: &ImapConfig, raw: Option<Vec<u8>>) -> Result<Option<u32>, String> {
     let flags = d.flags.iter().filter(|f| !matches!(f.to_ascii_lowercase().as_str(), "\\deleted" | "\\recent")).cloned().collect::<Vec<_>>().join(" ");
     let message_id = bare_message_id(d);
     let (pool, cfg) = (&state.imap_pool, config);
@@ -787,13 +824,13 @@ async fn recover_on_imap(state: &Arc<DaemonState>, d: &Deleted, config: &ImapCon
 /// The original mailbox is made again when it is gone
 /// (`migration::ensure_dest_folder_jmap`). Returns the uid the mailbox's
 /// ledger gives the email: the old one for a label put back.
-async fn recover_on_jmap(state: &Arc<DaemonState>, d: &Deleted, config: &ImapConfig, original: AccountStamp, owner: OperationPermit) -> Result<Option<u32>, String> {
-    crate::handlers::jmap_bridge::with_session_retry(state, config, |acct| recover_jmap_once(state, d, config, acct, original.clone(), owner.clone())).await
+async fn recover_on_jmap(state: &Arc<DaemonState>, d: &Deleted, config: &ImapConfig, raw: Option<&[u8]>, original: AccountStamp, owner: OperationPermit) -> Result<Option<u32>, String> {
+    crate::handlers::jmap_bridge::with_session_retry(state, config, |acct| recover_jmap_once(state, d, config, raw, acct, original.clone(), owner.clone())).await
 }
 
 /// One pass of `recover_on_jmap` on `acct`. Safe to run twice: a second pass
 /// finds the email the first one put back (or imported) and relabels it again.
-async fn recover_jmap_once(state: &Arc<DaemonState>, d: &Deleted, config: &ImapConfig, acct: Arc<crate::jmap_sessions::AccountJmap>, original: AccountStamp, owner: OperationPermit) -> Result<Option<u32>, String> {
+async fn recover_jmap_once(state: &Arc<DaemonState>, d: &Deleted, config: &ImapConfig, raw: Option<&[u8]>, acct: Arc<crate::jmap_sessions::AccountJmap>, original: AccountStamp, owner: OperationPermit) -> Result<Option<u32>, String> {
     use mailvault_core::jmap::ImportResult;
     let mailbox_id = crate::migration::ensure_dest_folder_jmap(&acct, &d.mailbox).await.map_err(|e| e.to_string())?;
     let boxes = acct.current().await.map_err(|e| e.to_string())?;
@@ -817,14 +854,12 @@ async fn recover_jmap_once(state: &Arc<DaemonState>, d: &Deleted, config: &ImapC
             id
         }
         None => {
-            if !d.has_eml {
+            let Some(raw) = raw else {
                 return Err("deletedBin.goneFromTrash".to_string());
-            }
-            let (app_dir, bin_id) = (state.app_dir.clone(), d.id.clone());
-            let raw = blocking(move || bin::read_eml(&app_dir, &bin_id)).await.and_then(|r| r)?;
+            };
             let keywords = mailvault_core::jmap::headers::flags_to_keywords(d.flags.iter().map(String::as_str));
-            let received_at = mailvault_core::jmap::client::received_at_of(&raw);
-            match state.jmap.import_raw_on(config, &acct, &raw, &mailbox_id, &keywords, received_at.as_deref()).await.map_err(|e| e.to_string())? {
+            let received_at = mailvault_core::jmap::client::received_at_of(raw);
+            match state.jmap.import_raw_on(config, &acct, raw, &mailbox_id, &keywords, received_at.as_deref()).await.map_err(|e| e.to_string())? {
                 ImportResult::Created(imported) => imported.id,
                 // The server held the message already (a copy another client
                 // or an earlier pass made): it may sit in another mailbox, so
@@ -1462,6 +1497,133 @@ pub(crate) fn start(state: Arc<DaemonState>) {
     });
 }
 
+// ── messages.put_back: a vault copy back on the server ─────────────────────
+//
+// "Put back on server" for a message whose only copy is the vault one: this
+// app deleted the server copy (`serverDeleted`) or the server lost it
+// (`serverAbsent`). The same path as a bin recover (`back_on_server`), with
+// the vault's bytes, into the folder the copy is filed in. A message that was
+// never on a server (a staged send, a local draft) and one of a vault-only
+// folder are refused. When the delete that took the server copy sits in the
+// bin (deleting an archived message captures it there AND stamps custody), it
+// goes back as that entry's recover: its Trash copy moves back and the entry
+// is spent, so a later Recover cannot bring a second copy.
+
+/// One message to put back, as the app names it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PutBackItem {
+    account_id: String,
+    mailbox: String,
+    uid: u32,
+}
+
+/// Refused: the vault copy is not an only copy the server lost.
+const NOT_ONLY_COPY: &str = "putBack.notOnlyCopy";
+/// Refused: the folder is vault-only, no server folder to put it in.
+const LOCAL_FOLDER: &str = "putBack.localFolder";
+/// Refused over IMAP: with no Message-ID nothing can find the uploaded copy
+/// again, so a second click would upload a second one.
+const NO_MESSAGE_ID: &str = "putBack.noMessageId";
+/// The server holds it again, but the vault copy is not settled under its
+/// uid (the server did not say where it landed, or the re-file failed). The
+/// stamp stays; a next put back finds the copy by its Message-ID.
+const UNCONFIRMED: &str = "putBack.unconfirmed";
+
+/// The custody entry and the vault's bytes of `item`, when it can go back.
+fn put_back_source(state: &Arc<DaemonState>, item: &PutBackItem) -> Result<(Value, Vec<u8>), String> {
+    let entry = crate::custody::with_conn(state, |c| entries::get(c, &item.account_id, &item.mailbox, item.uid))?
+        .ok_or_else(|| NOT_ONLY_COPY.to_string())?;
+    let stamped = |key: &str| entry.get(key) == Some(&Value::Bool(true));
+    let never_on_server = matches!(entry.get("source").and_then(Value::as_str), Some("local_sent" | "local_draft"));
+    if never_on_server || !(stamped("serverDeleted") || stamped("serverAbsent")) {
+        return Err(NOT_ONLY_COPY.to_string());
+    }
+    if no_server_folder(state, &item.account_id, &item.mailbox) {
+        return Err(LOCAL_FOLDER.to_string());
+    }
+    let root = crate::handlers::common::vault_root(state)?;
+    let raw = vault_files::read_eml(&state.vault_registry, &root, &item.account_id, &item.mailbox, item.uid)?;
+    Ok((entry, raw))
+}
+
+/// The claim every put back of one message takes, whichever way it goes.
+fn put_back_claim_id(item: &PutBackItem) -> String {
+    format!("put-back:{}:{}:{}", item.account_id, item.mailbox, item.uid)
+}
+
+/// The newest bin entry of `item`'s message, if the bin holds one.
+async fn binned_delete(state: &Arc<DaemonState>, item: &PutBackItem) -> Result<Option<String>, String> {
+    let (st, acct, mb, uid) = (Arc::clone(state), item.account_id.clone(), item.mailbox.clone(), item.uid);
+    blocking(move || app_db::with(&st.app_dir, |c| bin::find(c, &st.app_dir, &acct, &mb, uid))).await.and_then(|r| r)
+}
+
+/// `item`'s vault copy back on the server: the new uid. Under one claim for
+/// the message (`put_back_claim_id`), and its bin entry's claim too when the
+/// bin holds the delete, so neither a second put back nor a Recover of that
+/// entry runs beside it.
+///
+/// - Binned: that entry's recover (`recover_server_with`, the vault's bytes
+///   when the bin has none), which moves its Trash copy back and removes it.
+/// - Not binned: `back_on_server` with the vault's bytes and no Trash copy.
+///   Custody says the server copy is gone, so a copy the folder holds above
+///   the retired uid with its Message-ID can only be one put back: the
+///   watermark is the retired uid + 1, never the header cache's "listed
+///   before now", which a sync since the upload defeats.
+///
+/// Either way an answer the vault copy is not settled under
+/// (`back_on_server`'s `settled`) is `putBack.unconfirmed`, never success.
+async fn put_back(state: &Arc<DaemonState>, item: PutBackItem) -> Result<Option<u32>, String> {
+    let Some(_claim) = claim_bin(state, &put_back_claim_id(&item)) else { return Err(RECOVER_BUSY.to_string()) };
+    let binned = binned_delete(state, &item).await?;
+    let _entry_claim = match binned.as_deref() {
+        Some(id) => Some(claim_bin(state, id).ok_or_else(|| RECOVER_BUSY.to_string())?),
+        None => None,
+    };
+    let st = Arc::clone(state);
+    let (entry, raw, item) = blocking(move || put_back_source(&st, &item).map(|(entry, raw)| (entry, raw, item))).await.and_then(|r| r)?;
+    // Read again under the claim: a Recover that finished meanwhile spent it.
+    let binned = match binned {
+        Some(id) => {
+            let st = Arc::clone(state);
+            blocking(move || app_db::with(&st.app_dir, |c| bin::get(c, &id))).await.and_then(|r| r)?
+        }
+        None => None,
+    };
+    if let Some(d) = binned {
+        let (id, account_id, mailbox, uid) = (d.id.clone(), d.account_id.clone(), d.mailbox.clone(), d.uid);
+        let (out, settled) = recover_server_with(state, d, Some(raw)).await?;
+        info!("[deleted] put back {account_id}/{mailbox} uid {uid} through bin entry {id} (uid {})", out["uid"]);
+        return if settled { Ok(out["uid"].as_u64().and_then(|n| u32::try_from(n).ok())) } else { Err(UNCONFIRMED.to_string()) };
+    }
+    let message_id = ["message_id", "messageId"].iter().find_map(|k| entry.get(*k).and_then(Value::as_str).map(str::to_owned))
+        .or_else(|| mailvault_core::maildir::message_id_in(&raw));
+    if message_id.is_none() && !imap_config(state, &item.account_id).await?.uses_jmap() {
+        return Err(NO_MESSAGE_ID.to_string());
+    }
+    let flags = entry.get("flags").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let mut row = entry;
+    if let Some(o) = row.as_object_mut() {
+        o.insert(UID_WATERMARK.into(), json!(item.uid.saturating_add(1)));
+    }
+    let d = Deleted {
+        id: String::new(),
+        account_id: item.account_id,
+        mailbox: item.mailbox,
+        uid: item.uid,
+        message_id,
+        flags,
+        row,
+        trash: None,
+        trash_uid: None,
+        deleted_at: now_ms(),
+        has_eml: true,
+    };
+    let (new_uid, settled, _operation) = back_on_server(state, &d, Some(raw)).await?;
+    info!("[deleted] put back {}/{} uid {} on the server (uid {:?}, settled {settled})", d.account_id, d.mailbox, d.uid, new_uid);
+    if settled { Ok(new_uid) } else { Err(UNCONFIRMED.to_string()) }
+}
+
 async fn get(state: &Arc<DaemonState>, id: String) -> Result<Deleted, String> {
     let st = Arc::clone(state);
     blocking(move || app_db::with(&st.app_dir, |c| bin::get(c, &id)))
@@ -1533,6 +1695,34 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Err(resp) => return Some(resp),
             };
             RpcResponse::success(id, restore(state, items).await)
+        }
+        // `{ items: [{ accountId, mailbox, uid }] }` -> `{ restored: [{
+        // accountId, mailbox, uid, newUid }], failed: [{ accountId, mailbox,
+        // uid, error }] }`. Each answers on its own; one at a time, so two
+        // clicks on one message never APPEND it twice.
+        "messages.put_back" => {
+            let items = match vec_arg::<PutBackItem>(&id, params, "items") {
+                Ok(v) => v,
+                Err(resp) => return Some(resp),
+            };
+            let (mut restored, mut failed) = (Vec::new(), Vec::new());
+            for item in items {
+                let place = json!({ "accountId": item.account_id, "mailbox": item.mailbox, "uid": item.uid });
+                let result = put_back(state, item).await;
+                let mut out = place;
+                match result {
+                    Ok(new_uid) => {
+                        out["newUid"] = json!(new_uid);
+                        restored.push(out);
+                    }
+                    Err(e) => {
+                        warn!("[deleted] put back {out} failed: {e}");
+                        out["error"] = json!(e);
+                        failed.push(out);
+                    }
+                }
+            }
+            RpcResponse::success(id, json!({ "restored": restored, "failed": failed }))
         }
         // Delete now: gone from the bin for good.
         "deleted.discard" => {
@@ -3169,5 +3359,242 @@ mod tests {
         assert_eq!(server.count_commands("APPEND"), 1, "the cached twin is not claimed");
         assert_eq!(server.state().find("INBOX").unwrap().messages.len(), 2);
         assert!(binned(&s).is_empty());
+    }
+
+    // ── messages.put_back: a vault-only message goes back on the server ──
+
+    /// The answer, or Null when the method is not routed (the asserts on its
+    /// fields then fail, never an `expect`).
+    async fn put_back(s: &Arc<DaemonState>, items: Value) -> Value {
+        handle_request_for_test(s, "messages.put_back", json!({ "items": items })).await.result.unwrap_or(Value::Null)
+    }
+
+    fn one(uid: u32) -> Value {
+        json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": uid }])
+    }
+
+    fn custody_row(s: &Arc<DaemonState>, uid: u32) -> Option<Value> {
+        crate::custody::with_conn(s, |c| entries::get(c, "acc1", "INBOX", uid)).unwrap()
+    }
+
+    /// Deleted from the server for good and kept in the vault: the only copy,
+    /// stamped `serverDeleted`, as a recover to the vault leaves it.
+    async fn only_copy(s: &Arc<DaemonState>, server: &MockImap) {
+        delete(s, server, true).await.result.expect("deleted");
+        recover(s, "local").await;
+        assert!(uids(server, "INBOX").is_empty());
+        assert_eq!(custody_row(s, 1).expect("custody row")["serverDeleted"], json!(true));
+    }
+
+    fn vault_copy(s: &Arc<DaemonState>, uid: u32, entry: Value) {
+        with_mailbox_write(s, "acc1", "INBOX", |root| vault_files::store(&s.vault_registry, root, "acc1", "INBOX", uid, RAW.as_bytes(), &[], false)).unwrap();
+        crate::custody::with_conn(s, |c| entries::upsert(c, "acc1", "INBOX", &[entry])).unwrap();
+    }
+
+    #[tokio::test]
+    async fn put_back_appends_the_vault_copy_and_the_only_copy_stamp_lifts() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        only_copy(&s, &server).await;
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["failed"], json!([]), "{out}");
+        let inbox = server.state().find("INBOX").unwrap().messages.clone();
+        assert_eq!(inbox.len(), 1, "{out}");
+        assert_eq!(inbox[0].raw, RAW.as_bytes());
+        assert!(inbox[0].has_flag("\\Seen"), "the flags go back with it");
+        let new_uid = inbox[0].uid;
+        assert_eq!(out["restored"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "newUid": new_uid }]));
+        let filed = s.vault_registry.uid_sets(&s.data_dir, "acc1", "INBOX").map(|(all, _)| all).unwrap_or_default();
+        assert_eq!(filed, vec![new_uid], "the vault copy is filed under the server's uid, once");
+        assert_eq!(custody_row(&s, new_uid).expect("custody row")["serverDeleted"], json!(false));
+        assert!(binned(&s).is_empty(), "nothing goes through the bin");
+    }
+
+    /// The probe found the server had lost it (`serverAbsent`): back on the
+    /// server, that stamp lifts too, or the row stays "your only copy".
+    #[tokio::test]
+    async fn put_back_lifts_a_server_absent_stamp() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        only_copy(&s, &server).await;
+        let mut entry = custody_row(&s, 1).unwrap();
+        entry["serverDeleted"] = json!(false);
+        entry["serverAbsent"] = json!(true);
+        entry["serverAbsentAt"] = json!("2026-12-01T00:00:00Z");
+        crate::custody::with_conn(&s, |c| entries::upsert(c, "acc1", "INBOX", &[entry])).unwrap();
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["failed"], json!([]), "{out}");
+        let new_uid = out["restored"][0]["newUid"].as_u64().expect("a new uid") as u32;
+        let row = custody_row(&s, new_uid).expect("custody row");
+        assert_eq!((row["serverAbsent"].clone(), row["serverAbsentAt"].clone()), (json!(false), Value::Null));
+    }
+
+    /// A copy the folder holds that the header cache never listed (one an
+    /// earlier put back landed after its answer was lost) is taken as the
+    /// message back, not appended twice.
+    #[tokio::test]
+    async fn put_back_appends_nothing_when_the_folder_holds_it_again() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.add(Message::new(5, RAW).with_flags(&["\\Seen"]));
+        let server = MockImap::start(Scenario::new().mailbox(inbox).mailbox(Mailbox::new("Trash").with_attrs(&["\\Trash"])));
+        let s = state(&server);
+        vault_copy(&s, 1, json!({ "uid": 1, "message_id": "<keep1@example.com>", "flags": ["\\Seen"], "source": "local", "serverDeleted": true }));
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["restored"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "newUid": 5 }]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0);
+        assert_eq!(custody_row(&s, 5).expect("rebound")["serverDeleted"], json!(false));
+    }
+
+    /// Outlook (Graph) accounts stay local-only: a message created from MIME
+    /// over Graph is a draft. Refused before anything is touched.
+    #[tokio::test]
+    async fn put_back_refuses_a_graph_account() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        only_copy(&s, &server).await;
+        let mut graph = account(&server);
+        graph["oauth2Transport"] = json!("graph");
+        s.raw_messages.accounts.lock().unwrap().insert("acc1".into(), serde_json::from_value(graph).unwrap());
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["failed"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "error": "deletedBin.graphServerUnsupported" }]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0);
+        assert_eq!(custody_row(&s, 1).unwrap()["serverDeleted"], json!(true));
+    }
+
+    /// Only a copy the server lost goes back: a vault copy the server still
+    /// holds, and one that was never on it (a staged send), are refused.
+    #[tokio::test]
+    async fn put_back_refuses_what_is_not_an_only_copy_the_server_lost() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        vault_copy(&s, 1, json!({ "uid": 1, "message_id": "<keep1@example.com>", "flags": [], "source": "local" }));
+        vault_copy(&s, 2, json!({ "uid": 2, "flags": [], "source": "local_sent", "serverAbsent": true }));
+        let out = put_back(&s, json!([
+            { "accountId": "acc1", "mailbox": "INBOX", "uid": 1 },
+            { "accountId": "acc1", "mailbox": "INBOX", "uid": 2 },
+        ])).await;
+        assert_eq!(out["failed"], json!([
+            { "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "error": "putBack.notOnlyCopy" },
+            { "accountId": "acc1", "mailbox": "INBOX", "uid": 2, "error": "putBack.notOnlyCopy" },
+        ]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0);
+    }
+
+    /// The vault copy of an only copy, stamped `serverDeleted`, with its own bytes.
+    fn only_copy_with(s: &Arc<DaemonState>, uid: u32, raw: &str, message_id: Option<&str>) {
+        with_mailbox_write(s, "acc1", "INBOX", |root| vault_files::store(&s.vault_registry, root, "acc1", "INBOX", uid, raw.as_bytes(), &[], false)).unwrap();
+        let mut entry = json!({ "uid": uid, "flags": ["\\Seen"], "source": "local", "serverDeleted": true });
+        if let Some(mid) = message_id {
+            entry["message_id"] = json!(mid);
+        }
+        crate::custody::with_conn(s, |c| entries::upsert(c, "acc1", "INBOX", &[entry])).unwrap();
+    }
+
+    /// INBOX with nothing in it, past the uid the vault copy is filed under.
+    fn emptied_server(scenario: Scenario) -> MockImap {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.uid_next = 10;
+        MockImap::start(scenario.mailbox(inbox).mailbox(Mailbox::new("Trash").with_attrs(&["\\Trash"])))
+    }
+
+    /// A copy an earlier put back APPENDed that a sync has listed since (the
+    /// header cache holds it) is still the message back: custody says the
+    /// server copy is gone, so the folder's copy with its Message-ID can only
+    /// be one put back. Nothing is appended twice.
+    #[tokio::test]
+    async fn put_back_takes_a_copy_the_header_cache_already_listed_as_back() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.add(Message::new(5, RAW).with_flags(&["\\Seen"]));
+        let server = MockImap::start(Scenario::new().mailbox(inbox).mailbox(Mailbox::new("Trash").with_attrs(&["\\Trash"])));
+        let s = state(&server);
+        let headers = json!({"emails": [{"uid": 5, "messageId": "<keep1@example.com>", "subject": "Keep me", "flags": ["\\Seen"]}]}).to_string();
+        crate::custody::with_conn(&s, |c| cache::save_headers(c, "acc1", "INBOX", &headers)).unwrap();
+        only_copy_with(&s, 1, RAW, Some("<keep1@example.com>"));
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["restored"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "newUid": 5 }]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0, "the listed copy is the one put back");
+        assert_eq!(custody_row(&s, 5).expect("rebound")["serverDeleted"], json!(false));
+    }
+
+    /// The APPEND landed but the server would not say where (its Message-ID
+    /// search came back empty): not a success. The stamp stays, the reply says
+    /// so with a catalog key, and the next put back finds the landed copy
+    /// instead of uploading a second one.
+    #[tokio::test]
+    async fn put_back_whose_copy_cannot_be_found_after_the_append_fails_and_never_uploads_twice() {
+        let after_append = Action::RespondRaw("* SEARCH\r\n{tag} OK SEARCH completed\r\n".into());
+        let server = emptied_server(Scenario::new().fault(Trigger::nth_with("SEARCH", "keep1", 2), after_append));
+        let s = state(&server);
+        only_copy_with(&s, 1, RAW, Some("<keep1@example.com>"));
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["restored"], json!([]), "{out}");
+        assert_eq!(out["failed"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "error": "putBack.unconfirmed" }]), "{out}");
+        assert_eq!(custody_row(&s, 1).expect("still filed")["serverDeleted"], json!(true));
+        assert_eq!(server.count_commands("APPEND"), 1);
+        let again = put_back(&s, one(1)).await;
+        assert_eq!(again["failed"], json!([]), "{again}");
+        assert_eq!(server.count_commands("APPEND"), 1, "the landed copy is found, not uploaded again");
+        assert_eq!(uids(&server, "INBOX"), vec![10]);
+        assert_eq!(again["restored"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "newUid": 10 }]));
+    }
+
+    /// Without a Message-ID nothing could find the uploaded copy again, so a
+    /// second click would upload a second one: refused before anything is sent.
+    #[tokio::test]
+    async fn put_back_refuses_a_message_with_no_message_id_over_imap() {
+        let server = emptied_server(Scenario::new());
+        let s = state(&server);
+        const BARE: &str = "From: Ann <ann@example.com>\r\nTo: user@example.com\r\nSubject: No id\r\n\r\nThe body.\r\n";
+        only_copy_with(&s, 1, BARE, None);
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["failed"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "error": "putBack.noMessageId" }]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0);
+    }
+
+    /// An archived message deleted to Trash: the bin holds the delete and
+    /// custody says the server copy is gone. Put back goes the bin's way: the
+    /// Trash copy moves back (no second copy beside it), and the bin entry
+    /// goes, so a later Recover cannot bring a second one.
+    #[tokio::test]
+    async fn put_back_of_a_binned_delete_moves_the_trash_copy_back_and_drops_the_entry() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        only_copy_with(&s, 1, RAW, Some("<keep1@example.com>"));
+        let mut kept = custody_row(&s, 1).unwrap();
+        kept["serverDeleted"] = json!(false);
+        crate::custody::with_conn(&s, |c| entries::upsert(c, "acc1", "INBOX", &[kept])).unwrap();
+        delete(&s, &server, false).await.result.expect("deleted");
+        assert_eq!(uids(&server, "Trash").len(), 1);
+        assert_eq!(binned(&s).len(), 1);
+        let mut stamped = custody_row(&s, 1).expect("the vault copy stays");
+        stamped["serverDeleted"] = json!(true);
+        crate::custody::with_conn(&s, |c| entries::upsert(c, "acc1", "INBOX", &[stamped])).unwrap();
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["failed"], json!([]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0, "moved back, not uploaded");
+        assert!(uids(&server, "Trash").is_empty(), "no copy left in Trash");
+        assert_eq!(uids(&server, "INBOX").len(), 1);
+        assert!(binned(&s).is_empty(), "the bin entry is spent");
+        let new_uid = out["restored"][0]["newUid"].as_u64().expect("a new uid") as u32;
+        assert_eq!(custody_row(&s, new_uid).expect("rebound")["serverDeleted"], json!(false));
+    }
+
+    /// Put back and Recover on one binned message share one claim: while a
+    /// recover of its bin entry runs, a put back is refused, not run beside it.
+    #[tokio::test]
+    async fn put_back_is_refused_while_a_recover_of_its_bin_entry_runs() {
+        let server = server(Scenario::new());
+        let s = state(&server);
+        only_copy_with(&s, 1, RAW, Some("<keep1@example.com>"));
+        delete(&s, &server, false).await.result.expect("deleted");
+        let id = binned(&s)[0].id.clone();
+        let _held = claim_bin(&s, &id).expect("the recover's claim");
+        let out = put_back(&s, one(1)).await;
+        assert_eq!(out["failed"], json!([{ "accountId": "acc1", "mailbox": "INBOX", "uid": 1, "error": RECOVER_BUSY }]), "{out}");
+        assert_eq!(server.count_commands("APPEND"), 0);
+        assert_eq!(uids(&server, "Trash").len(), 1);
     }
 }

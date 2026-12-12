@@ -44,6 +44,14 @@ describe('quickActionAvailability', () => {
     expect(check('row', { action: 'goToMailbox' }, { goTo: null }).hidden).toBe(true);
   });
 
+  it('Put back on server is a row action that shows only over a vault copy the server lost', () => {
+    expect(QUICK_ACTION_SURFACE_ACTIONS.row).toContain('putBack');
+    expect(QUICK_ACTION_SURFACE_ACTIONS.selection).not.toContain('putBack');
+    expect(QUICK_ACTION_SURFACE_ACTIONS.reader).not.toContain('putBack');
+    expect(check('row', { action: 'putBack' }, { putBack: [{ accountId: 'acct-a', mailbox: 'INBOX', uid: 1 }] })).toEqual({ hidden: false, disabled: false });
+    expect(check('row', { action: 'putBack' }, { putBack: [] }).hidden).toBe(true);
+  });
+
   it('Open in new window is a row and reader action, optional, never on the selection bar', () => {
     expect(QUICK_ACTION_SURFACE_ACTIONS.row).toContain('open');
     expect(QUICK_ACTION_SURFACE_ACTIONS.reader).toContain('open');

@@ -35,6 +35,12 @@ pub(crate) struct MailSearchStart {
     /// `is:unread`. `None` leaves the read state alone.
     #[serde(default)]
     pub unread: Option<bool>,
+    /// The search box's `subject:`: words in the subject line only.
+    #[serde(default)]
+    pub subject: Option<String>,
+    /// `is:starred`, or the Filters panel's Starred. `None` leaves the star alone.
+    #[serde(default)]
+    pub starred: Option<bool>,
     /// `-term`: words or phrases a match must not hold.
     #[serde(default)]
     pub exclude: Vec<String>,
@@ -1101,6 +1107,8 @@ async fn run_server_lane(
     let query = request.query.clone();
     let to = request.to.clone();
     let unseen = request.unread == Some(true);
+    let flagged = request.starred == Some(true);
+    let subject = request.subject.clone();
     let exclude = request.exclude.clone();
     let mut jobs = run_bounded_jobs(jobs, request.effective_concurrency(), {
         let state = Arc::clone(&state);
@@ -1112,6 +1120,7 @@ async fn run_server_lane(
             let query = request_query.clone();
             let filters = filters.clone();
             let to = to.clone();
+            let subject = subject.clone();
             let exclude = exclude.clone();
             async move {
                 if run.is_cancelled() {
@@ -1124,9 +1133,11 @@ async fn run_server_lane(
                         query: nonempty(&query),
                         from: filters.from.as_deref(),
                         to: to.as_deref(),
+                        subject: subject.as_deref(),
                         since: filters.since.as_deref(),
                         before: filters.before.as_deref(),
                         unseen,
+                        flagged,
                         exclude: &exclude,
                         ..Default::default()
                     };
@@ -1148,6 +1159,7 @@ async fn run_server_lane(
                             let query = query.clone();
                             let filters = filters.clone();
                             let to = to.clone();
+                            let subject = subject.clone();
                             let exclude = exclude.clone();
                             let config = job.account.clone();
                             async move {
@@ -1155,9 +1167,11 @@ async fn run_server_lane(
                                     query: nonempty(&query),
                                     from: filters.from.as_deref(),
                                     to: to.as_deref(),
+                                    subject: subject.as_deref(),
                                     since: filters.since.as_deref(),
                                     before: filters.before.as_deref(),
                                     unseen,
+                                    flagged,
                                     exclude: &exclude,
                                     ..Default::default()
                                 };
@@ -1299,10 +1313,12 @@ fn request_to_index(request: &MailSearchStart, target: &MailSearchTarget) -> Sea
         date_to: request.date_to,
         has_attachments: request.has_attachments,
         unread: request.unread,
+        starred: request.starred,
+        subject: request.subject.as_deref().map(str::trim).filter(|subject| !subject.is_empty()).map(str::to_owned),
         to_any: request.to.iter().map(|to| to.trim()).filter(|to| !to.is_empty()).map(str::to_owned).collect(),
         exclude_terms: request.exclude.clone(),
         limit: None,
-        // Saved-view filters: a plain search sets none of them.
+        // The other saved-view filters: a plain search sets none of them.
         ..SearchRequest::default()
     }
 }
@@ -1490,6 +1506,10 @@ pub(crate) fn matches_local_row(row: &LightEmail, request: &MailSearchStart) -> 
         && (!request.has_attachments || row.has_attachments)
         && date_inclusive(row.date.as_deref(), request.date_from, request.date_to)
         && request.unread.is_none_or(|unread| unread != row.flags.iter().any(|f| f == "\\Seen" || f == "seen"))
+        && request.starred.is_none_or(|starred| starred == row.flags.iter().any(|f| f == "\\Flagged" || f == "flagged"))
+        && request.subject.as_deref().map(str::trim).filter(|subject| !subject.is_empty()).is_none_or(|subject| {
+            row.subject.to_lowercase().contains(&subject.to_lowercase())
+        })
         && request.to.as_deref().map(str::trim).filter(|to| !to.is_empty()).is_none_or(|to| {
             let to = to.to_lowercase();
             row.to.iter().any(|a| {
@@ -3067,6 +3087,52 @@ mod tests {
         assert!(matches_local_row(&row, &req(json!({}))));
     }
 
+    /// `subject:` looks in the subject line only; `is:starred` (and the
+    /// Filters panel's Starred) keeps flagged mail only.
+    #[test]
+    fn local_filters_match_subject_and_starred() {
+        let mut row: LightEmail = serde_json::from_value(json!({
+            "uid": 1, "messageId": null, "subject": "Quarterly report",
+            "from": {"name": "Alice Example", "address": "alice@example.test"},
+            "to": [{"name": "Bob Boss", "address": "bob@example.test"}],
+            "cc": [], "bcc": [], "replyTo": [], "date": null, "flags": [],
+            "text": "revenue update", "html": null, "attachments": [],
+            "hasAttachments": false, "isArchived": false
+        }))
+        .unwrap();
+        let req = |extra: Value| -> MailSearchStart {
+            let mut base = json!({"searchId": "ops", "location": "local", "targets": []});
+            base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(base).unwrap()
+        };
+        assert!(matches_local_row(&row, &req(json!({"subject": "QUARTERLY"}))));
+        assert!(!matches_local_row(&row, &req(json!({"subject": "revenue"}))), "a body word is not in the subject");
+        assert!(!matches_local_row(&row, &req(json!({"subject": "alice"}))), "nor is the sender");
+        assert!(!matches_local_row(&row, &req(json!({"starred": true}))), "not flagged");
+        assert!(matches_local_row(&row, &req(json!({"starred": null}))));
+        row.flags = vec!["\\Flagged".into()];
+        assert!(matches_local_row(&row, &req(json!({"starred": true}))));
+        row.flags = vec!["flagged".into()];
+        assert!(matches_local_row(&row, &req(json!({"starred": true}))));
+    }
+
+    #[test]
+    fn index_request_carries_subject_and_starred() {
+        let request: MailSearchStart = serde_json::from_value(json!({
+            "searchId": "ops", "location": "local", "subject": " March report ", "starred": true, "targets": []
+        }))
+        .unwrap();
+        let target: MailSearchTarget = serde_json::from_value(json!({"accountId": "acct", "account": null})).unwrap();
+        let index = request_to_index(&request, &target);
+        assert_eq!(index.starred, Some(true));
+        let expected: SearchRequest =
+            serde_json::from_value(json!({"accountId": "acct", "subject": "March report", "starred": true})).unwrap();
+        assert_eq!(format!("{:?}", index), format!("{:?}", SearchRequest { mailboxes: None, ..expected }));
+        let plain: MailSearchStart =
+            serde_json::from_value(json!({"searchId": "p", "location": "local", "targets": []})).unwrap();
+        assert_eq!(request_to_index(&plain, &target).starred, None);
+    }
+
     #[test]
     fn index_request_carries_recipient_unread_and_excluded_words() {
         let request: MailSearchStart = serde_json::from_value(json!({
@@ -3229,6 +3295,35 @@ mod tests {
                 server.connection_count() >= 2,
                 "the dead socket should be replaced"
             );
+        }
+
+        /// `subject:` and `is:starred` reach the server as SUBJECT and FLAGGED.
+        #[tokio::test]
+        async fn server_lane_sends_subject_and_flagged() {
+            plaintext();
+            let mailboxes = vec!["INBOX".to_string()];
+            let server = MockImap::start(scenario_for(&mailboxes));
+            let (_tmp, state) = state();
+            let mut rx = state.events.subscribe();
+            let started = call(
+                &state,
+                "mail_search_start",
+                json!({
+                    "searchId": "server-subject",
+                    "query": "",
+                    "subject": "Message 1",
+                    "starred": true,
+                    "location": "server",
+                    "concurrency": 1,
+                    "targets": [server_target(&server, &mailboxes)]
+                }),
+            )
+            .await;
+            assert_eq!(started.result.unwrap()["started"], true);
+            collect_until_terminal(&mut rx, "server-subject").await;
+            let sent = server.commands().join("\n");
+            assert!(sent.contains("SUBJECT \"Message 1\""), "{sent}");
+            assert!(sent.contains("FLAGGED"), "{sent}");
         }
 
         /// A server hit the index has read a body for gets the preview line the

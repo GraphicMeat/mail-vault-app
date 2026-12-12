@@ -45,6 +45,7 @@ describe('Help: the lessons', () => {
     render(<HelpSettings onClose={vi.fn()} onReportBug={vi.fn()} />);
     const rows = within(card()).getAllByTestId('lesson-row');
     expect(rows).toHaveLength(TIPS.length);
+    expect(rows).toHaveLength(25);
     rows.forEach((row, i) => {
       expect(row.tagName).toBe('BUTTON');
       expect(row.querySelector('img').getAttribute('src')).toBe(TIPS[i].still);

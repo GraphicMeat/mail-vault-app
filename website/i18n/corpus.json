@@ -715,7 +715,6 @@
     "6d645a05015c": "<span class=\"hm-sr\" translate=\"no\">Thunderbird: </span>Scam banner",
     "79084b2e1cfe": "<span class=\"hm-sr\" translate=\"no\">Apple Mail: </span>Junk filter only",
     "fb8ccd9832e6": "<span class=\"hm-sr\" translate=\"no\">Outlook: </span>Yes",
-    "75f2a75e3208": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>With your own fields. 3 free, unlimited in Premium",
     "8cce6e9f7ee2": "<span class=\"hm-sr\" translate=\"no\">Thunderbird: </span>Saved searches",
     "99cbf0599aa7": "<span class=\"hm-sr\" translate=\"no\">Apple Mail: </span>Smart Mailboxes",
     "a093b1fdb265": "<span class=\"hm-sr\" translate=\"no\">Outlook: </span>Search Folders, preset criteria",
@@ -1237,7 +1236,6 @@
     "e9987234ea5c": "<strong>Any filter</strong><span>Tags, attachments, starred, unread, sender, dates, folders and free text.</span>",
     "7e12f5c55512": "<strong>Grouped your way</strong><span>By sender, by date, or by one of your own fields.</span>",
     "49d8e8dc9d98": "<strong>From any search</strong><span>Save the search you just ran as a view.</span>",
-    "13df3fdce9bb": "<strong>Free and Premium.</strong> Three views are free. Premium keeps as many as you like. <a class=\"mv-text-link\" href=\"/pricing.html\">Compare plans →</a>",
     "bc4bd00b9234": "<span>Where to find it</span>Sidebar → Views, or Settings → Views",
     "d4bc8faa21ee": "Saved views: Views that act like inboxes | MailVault",
     "97f1dbbf9466": "A view is a name and a set of filters, evaluated across every account. Nothing is moved: a message can appear in many views and still live in one folder.",
@@ -2940,7 +2938,6 @@
     "b993b29c5676": "<strong class=\"mv-clip-title\">Time Capsule <em class=\"hm-chip\">Premium</em></strong><span class=\"mv-clip-text\">Take Snapshot adds a new card to your snapshots. Open an older one and its inbox list appears.</span><a class=\"mv-text-link\" href=\"/features/time-capsule.html\">Learn more<span class=\"hm-sr\"> about Time Capsule</span> →</a>",
     "df8068f3838c": "<strong class=\"mv-clip-title\">Back up whenever you like</strong><span class=\"mv-clip-text\">Press Back up all accounts now and a progress bar runs until the card says every copy is in your vault. Manual backups are free and unlimited.</span><a class=\"mv-text-link\" href=\"/features/local-backups.html\">Learn more<span class=\"hm-sr\"> about Back up whenever you like</span> →</a>",
     "c95a44b20bd5": "Notion Mail shut down on 22 September 2026. MailVault brings back inboxes built from your own <a href=\"/features/saved-views.html\">views</a>, <a href=\"/features/custom-fields.html\">fields on every message</a> and <a href=\"/features/tagging-rules.html\">rules that sort mail for you</a>, with your Gmail account and your mail on your computer.",
-    "da341e4a002d": "<strong class=\"mv-clip-title\">Views that act like inboxes</strong><span class=\"mv-clip-text\">Click a saved view and the list shows only what matches it, here Attachments, then Needs reply. Three views are free, Premium keeps as many as you like.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Learn more<span class=\"hm-sr\"> about Views that act like inboxes</span> →</a>",
     "edd2cc7fce59": "<strong class=\"mv-clip-title\">Fields on any message</strong><span class=\"mv-clip-text\">Tick a stage, mark it for follow-up, type an owner, and the message carries your fields. They stay on your computer, never on your mail server.</span><a class=\"mv-text-link\" href=\"/features/custom-fields.html\">Learn more<span class=\"hm-sr\"> about Fields on any message</span> →</a>",
     "92cd7b7991cb": "<strong class=\"mv-clip-title\">Rules written in plain words</strong><span class=\"mv-clip-text\">Write an Auto Tags rule the way you would say it. Here the invoice at the top of the Inbox carries the Invoices tag.</span><a class=\"mv-text-link\" href=\"/features/tagging-rules.html\">Learn more<span class=\"hm-sr\"> about Rules written in plain words</span> →</a>",
     "393403788984": "<strong class=\"mv-clip-title\">Free AI writing help</strong><span class=\"mv-clip-text\">Press Shorten and MailVault first shows you the text and where it goes: This device. The shorter version then replaces your rough draft.</span><a class=\"mv-text-link\" href=\"/features/ai-writing.html\">Learn more<span class=\"hm-sr\"> about Free AI writing help</span> →</a>",
@@ -4847,6 +4844,7 @@
   "34": {
     "1d2bfd42747e": "Email is stuck in 1982: scams, inbox zero and a full mailbox, fixed on your own computer",
     "d64895cf1df4": "Rockets are reusable, email is from 1982. See how MailVault warns about scams, gets you to inbox zero with views, and empties a full mailbox safely.",
+    "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>With your own fields. 3 of your own free, plus 3 starters, unlimited in Premium",
     "2e45e0dbc48a": "Archive, back up and delete from the server, together with scam warnings and saved views, are in one walkthrough: <a href=\"/blog/email-stuck-in-the-past.html\">Email is stuck in 1982</a>.",
     "45d1ef808bbd": "It starts small. \"Are you free? I need a favour.\" After you answer, the request arrives: a transfer to a new supplier, or gift cards for a volunteer. The chair is in a meeting and cannot talk. That last part matters most, because a call would end it.",
     "5280337d721c": "Two people approve every payment, and one of them calls the other.",
@@ -4957,7 +4955,7 @@
     "56fd67291359": "Try these three:",
     "1a4c22769889": "Attachments this year",
     "eddabb7a93ea": "Unread from people",
-    "a6f674e4bbd8": "Three views are free; Premium keeps as many as you like.",
+    "b253814716aa": "Three views of your own are free, besides the three starters; Premium keeps as many as you like.",
     "2ca667d5f7c4": "A full mailbox is no longer a reason to delete history.",
     "c91c8ea97dad": "Before anything leaves the server: copy the emails into your vault, then remove them from the server.",
     "accccc0284af": "After the run, the Vault view still lists every message, now marked as the only copy.",
@@ -5042,7 +5040,9 @@
     "2eed9ed4f238": "Can MailVault alert me when my parent gets a scam email?",
     "81cfad7b037f": "No. Warnings appear only in the app on their computer. MailVault does not send their mail or their warnings to anyone.",
     "8638a3187db0": "No. Link and sender warnings are part of the free app. Removing tracking pixels from emails is a Premium feature; seeing that they are there is free.",
-    "86ae9d6b3ee6": "MailVault Security settings with Link Safety Scanning and Click Confirmation switched on"
+    "86ae9d6b3ee6": "MailVault Security settings with Link Safety Scanning and Click Confirmation switched on",
+    "17b259481842": "<strong>Free and Premium.</strong> Three views of your own are free, and the three starters (Needs reply, Starred, Attachments) come on top. Premium keeps as many as you like. <a class=\"mv-text-link\" href=\"/pricing.html\">Compare plans →</a>",
+    "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Views that act like inboxes</strong><span class=\"mv-clip-text\">Click a saved view and the list shows only what matches it, here Attachments, then Needs reply. Three views of your own are free besides the three starters, and Premium keeps as many as you like.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Learn more<span class=\"hm-sr\"> about Views that act like inboxes</span> →</a>"
   },
   "01": {
     "fc338f87a058": "Features",

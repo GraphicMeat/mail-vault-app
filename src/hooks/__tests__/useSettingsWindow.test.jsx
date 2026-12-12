@@ -71,4 +71,17 @@ describe('useSettingsWindow', () => {
     expect(result.current.request).toMatchObject({ tab: null, accountId: null, section: null });
     expect(result.current.request.id).not.toBe(firstId);
   });
+
+  /// A lesson's link to an Advanced page asks for Advanced for that visit; the request carries it
+  /// to SettingsPage, and the next request (or a closed and reopened Settings) does not.
+  it('carries a visit-only Advanced request, and drops it with the next request', () => {
+    const { result } = renderHook(() => useSettingsWindow());
+    act(() => result.current.openSettings({ tab: 'appearance', section: 'sidebar', sessionAdvanced: true }));
+    expect(result.current.request).toMatchObject({ tab: 'appearance', section: 'sidebar', sessionAdvanced: true });
+    act(() => result.current.openSettings({ tab: 'billing' }));
+    expect(result.current.request.sessionAdvanced).toBe(false);
+    act(() => result.current.closeSettings());
+    act(() => result.current.openSettings());
+    expect(result.current.request.sessionAdvanced).toBe(false);
+  });
 });

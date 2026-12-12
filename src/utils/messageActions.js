@@ -47,6 +47,8 @@ export const MESSAGE_ACTIONS = Object.freeze({
   export: { op: 'export' },
   unsubscribe: { op: 'unsubscribe', closesFirst: true },
   goToMailbox: { op: 'goToMailbox', closesFirst: true },
+  // Closes first: the APPEND runs on, the menu never waits for the server.
+  putBack: { op: 'putBack', closesFirst: true },
   open: { op: 'openInWindow', closesFirst: true },
   source: { op: 'viewSource' },
   theme: { op: 'toggleTheme' },

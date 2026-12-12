@@ -6,7 +6,8 @@ import { Button } from './ui/Button';
 import { t as tr, useT  } from '../i18n/index.js';
 import { shortcutParts } from '../utils/shortcutParts';
 
-const ACTION_LABELS = () => ({
+/** Each shortcut action's name, as this list and lesson 14 show it. */
+export const ACTION_LABELS = () => ({
   nextEmail: tr('settings.shortcuts.nextEmail'),
   prevEmail: tr('settings.shortcuts.previousEmail'),
   goToInbox: tr('settings.shortcuts.goInbox'),
@@ -44,7 +45,7 @@ const CATEGORIES = () => ([
     actions: ['toggleSelect', 'escape'],
   },
   {
-    title: 'UI',
+    title: tr('settings.shortcuts.interface'),
     actions: ['focusSearch', 'showShortcuts', 'openSettings', 'togglePrivacyMode'],
   },
 ]);

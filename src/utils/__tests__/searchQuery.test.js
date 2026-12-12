@@ -3,7 +3,8 @@ import { parseSearchQuery as parse, SEARCH_OPERATORS } from '../searchQuery';
 
 /// Every operator at rest: what a query with none of them parses to.
 const NONE = {
-  sender: null, to: null, folder: null, hasAttachments: false, unread: false, dateFrom: null, dateTo: null, exclude: [],
+  sender: null, to: null, subject: null, folder: null, hasAttachments: false, unread: false, starred: false, dateFrom: null, dateTo: null,
+  exclude: [],
 };
 const parseSearchQuery = (query) => {
   const { text, tags, fields, ...rest } = parse(query);
@@ -87,6 +88,11 @@ describe('search operators', () => {
     ['has:attachment', { text: '', hasAttachments: true }],
     ['has:attachments', { text: '', hasAttachments: true }],
     ['Is:Unread', { text: '', unread: true }],
+    ['is:starred', { text: '', starred: true }],
+    ['IS:Starred invoice', { text: 'invoice', starred: true }],
+    ['subject:invoice', { text: '', subject: 'invoice' }],
+    ['subject:"March report" from:bob', { text: '', subject: 'March report', sender: 'bob' }],
+    ['Subject:Lunch notes', { text: 'notes', subject: 'Lunch' }],
     ['after:2026-09-01', { text: '', dateFrom: '2026-09-01' }],
     ['after:2026/9/1', { text: '', dateFrom: '2026-09-01' }],
     // `before:` is exclusive; the filter's end date is inclusive.
@@ -103,7 +109,8 @@ describe('search operators', () => {
   it.each([
     'e-mail',
     'a - b',
-    'is:starred',
+    'is:flagged',
+    'subject: lunch',
     'has:drive',
     'before:2026-13-45',
     'after:2026-02-30',
@@ -116,6 +123,7 @@ describe('search operators', () => {
 
   it('reads every operator in one query, around the free text', () => {
     expect(ops('from:bob is:unread invoice in:sent has:attachment after:2026-01-01 before:2026-02-01 -paid to:me@x.test')).toEqual({
+      ...NONE,
       text: 'invoice',
       sender: 'bob',
       to: 'me@x.test',
@@ -137,7 +145,7 @@ describe('search operators', () => {
 describe('operator help', () => {
   it('lists every operator the parser understands, and nothing else', () => {
     expect(SEARCH_OPERATORS.map(op => op.id)).toEqual([
-      'from', 'to', 'in', 'hasAttachment', 'isUnread', 'after', 'before', 'exclude', 'tag', 'field',
+      'from', 'to', 'subject', 'in', 'hasAttachment', 'isUnread', 'isStarred', 'after', 'before', 'exclude', 'tag', 'field',
     ]);
   });
 

@@ -155,7 +155,8 @@ describe('Settings > Views on the phone', () => {
     await openPage();
     const rows = [...document.querySelectorAll('[data-testid^="views-row-"]')].map((b) => b.textContent);
     expect(rows).toEqual([t('views.builtin.starred'), 'Bills']);
-    expect(screen.getByTestId('views-limit').textContent).toBe(t('views.limit', { used: 2, max: 3 }));
+    // The starter does not count: one view of your own.
+    expect(screen.getByTestId('views-limit').textContent).toBe(t('views.limit', { used: 1, max: 3 }));
     expect(document.querySelector('[data-mv-views-note]').textContent).toBe(t('mobile.views.offlineNote'));
     fireEvent.click(screen.getByTestId('views-upgrade'));
     expect(useMobileStore.getState().paywall).toEqual({ feature: null });
@@ -205,6 +206,8 @@ describe('Settings > Views on the phone', () => {
   });
 
   it('New makes a view and opens it; past the free plan it shows desktop\'s note and the paywall', async () => {
+    // Two views of the user's own (the starter does not count): New makes the third, the last free one.
+    engine.views = [STARRED, BILLS, { ...BILLS, id: 'v2', name: 'Trips', position: 2, def: { query: 'flight' } }];
     await openPage();
     fireEvent.click(screen.getByTestId('views-new'));
     await flush();

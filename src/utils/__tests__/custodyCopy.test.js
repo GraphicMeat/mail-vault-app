@@ -22,6 +22,13 @@ describe('vaultClause', () => {
     expect(vaultClause(4, 4)).toMatch(/put them back on the server/);
   });
 
+  it('promises no put back where the account cannot take one (Outlook)', () => {
+    expect(vaultClause(1, 1, { putBack: false })).not.toMatch(/put it back/);
+    expect(vaultClause(1, 1, { putBack: false })).toMatch(/vault keeps the copy/);
+    expect(vaultClause(4, 4, { putBack: false })).not.toMatch(/put them back/);
+    expect(describeServerDelete(1, 1, 'permanent', { putBack: false })).not.toMatch(/put it back/);
+  });
+
   it('names both counts on a mixed selection so neither half is implied safe', () => {
     const s = vaultClause(10, 4);
     expect(s).toContain('4');

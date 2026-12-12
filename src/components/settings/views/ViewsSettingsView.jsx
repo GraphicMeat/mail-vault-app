@@ -12,6 +12,7 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import { useT } from './viewContext';
 import { viewLabel } from '../../../utils/viewLabel.js';
+import { userViewCount } from '../../../utils/viewLimit.js';
 import { Button } from '../../ui/Button';
 import { SettingsSection, SettingsPageLayout } from '../../ui/SettingsForm';
 import { ViewIcon } from '../../ViewIcon';
@@ -40,7 +41,8 @@ export function ViewsSettingsView({
     {!premium && <div className="views-upsell mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-mail-border bg-mail-surface p-4"
       data-testid="views-upsell">
       <p className="views-limit text-sm font-medium text-mail-text" data-testid="views-limit">
-        {t('views.limit', { used: views.length, max })}
+        {/* The starters do not count toward the free plan. */}
+        {t('views.limit', { used: userViewCount(views), max })}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" size="sm" data-testid="views-upgrade" onClick={() => onUpgrade?.()}>

@@ -219,6 +219,15 @@ async fn search_filters_by_recipient_unread_and_excluded_words() {
     assert!(sent.contains("NOT TEXT \"paid\" NOT TEXT \"April\""), "{sent}");
 }
 
+/// The search box's `subject:` and `is:starred` reach the server as SUBJECT
+/// and FLAGGED, ANDed with the rest.
+#[test]
+fn server_search_sends_subject_and_flagged() {
+    let search = ServerSearch { query: Some("memo"), subject: Some("March report"), flagged: true, ..Default::default() };
+    assert_eq!(search.criteria(), ["TEXT \"memo\"", "SUBJECT \"March report\"", "FLAGGED"]);
+    assert!(!ServerSearch::default().criteria().iter().any(|key| key == "FLAGGED"));
+}
+
 #[test]
 fn server_search_quotes_every_value_and_drops_blank_ones() {
     let exclude = ["  ".to_string(), "a\"b\\c".to_string()];

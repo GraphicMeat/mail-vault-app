@@ -123,6 +123,7 @@ export const useSearchStore = create((set, get) => ({
     dateFrom: null,
     dateTo: null,
     hasAttachments: false,
+    starred: false,
   },
   searchResults: [],
   ...searchRows.emptyRows(),
@@ -307,7 +308,7 @@ export const useSearchStore = create((set, get) => ({
     }));
     const hasCriteria = !!(queryText || tagIds.length || fieldConditions.length || filters.sender || filters.dateFrom
       || filters.dateTo || filters.hasAttachments || filters.to || filters.unread || exclude.length
-      || operators.folder);
+      || operators.folder || filters.subject || filters.starred);
 
     set({
       searchGeneration: runGeneration,
@@ -341,6 +342,9 @@ export const useSearchStore = create((set, get) => ({
         sender: filters.sender || null,
         to: filters.to || null,
         unread: filters.unread ? true : null,
+        subject: filters.subject || null,
+        // `is:starred` or the Filters panel's Starred.
+        starred: filters.starred ? true : null,
         exclude,
         dateFrom: toEpochSeconds(filters.dateFrom),
         dateTo: toEpochSeconds(filters.dateTo, true),
@@ -414,6 +418,7 @@ export const useSearchStore = create((set, get) => ({
         dateFrom: null,
         dateTo: null,
         hasAttachments: false,
+        starred: false,
       },
       searchResults: [],
       ...searchRows.emptyRows(),

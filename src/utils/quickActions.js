@@ -19,6 +19,11 @@ export const QUICK_ACTION_TYPES = [
   // settingsStore's v17 -> v18 migration, so a saved default list still reads
   // as the default and keeps its grouped layout.
   'keep',
+  // Row only: Put back on server, over a vault copy whose server copy is gone
+  // (stores/slices/putBack.js). Last in the row defaults and appended to a saved row
+  // list by settingsStore's v21 -> v22 migration, so a saved default list
+  // still reads as the default.
+  'putBack',
 ];
 
 // The actions each surface can offer: a row has no reader tools, the reader
@@ -30,7 +35,8 @@ export const QUICK_ACTION_SURFACE_ACTIONS = {
     'archive', 'unarchive', 'delete', 'deleteServer', 'deleteEverywhere', 'toggleRead', 'markRead',
     'markUnread', 'star', 'unstar', 'tag', 'move', 'spam', 'export', 'snooze',
   ],
-  reader: QUICK_ACTION_TYPES.filter(action => !['newMessage', 'goToMailbox'].includes(action)),
+  // The reader offers Put back on server in its custody band instead.
+  reader: QUICK_ACTION_TYPES.filter(action => !['newMessage', 'goToMailbox', 'putBack'].includes(action)),
 };
 
 export const RADIAL_LAYOUTS = ['flat', 'categories'];
@@ -40,7 +46,7 @@ export const RADIAL_LAYOUTS = ['flat', 'categories'];
 export const RADIAL_CATEGORIES = {
   send: ['reply', 'replyAll', 'forward', 'replyTemplate', 'newMessage'],
   mark: ['toggleRead', 'markRead', 'markUnread', 'star', 'unstar'],
-  organize: ['archive', 'unarchive', 'move', 'tag', 'snooze', 'keep'],
+  organize: ['archive', 'unarchive', 'putBack', 'move', 'tag', 'snooze', 'keep'],
   delete: ['delete', 'deleteServer', 'deleteEverywhere', 'spam', 'unsubscribe'],
   more: ['open', 'source', 'theme', 'export', 'goToMailbox'],
 };
@@ -103,7 +109,7 @@ export const DEFAULT_QUICK_ACTIONS = {
         entry('archive'), entry('unarchive'), entry('toggleRead'), entry('star'), entry('unstar'),
         entry('reply'), entry('replyAll'), entry('forward'), entry('newMessage'), entry('move'),
         entry('spam'), entry('deleteServer'), entry('deleteEverywhere'), entry('export'), entry('snooze'),
-        entry('unsubscribe'), entry('goToMailbox'),
+        entry('unsubscribe'), entry('goToMailbox'), entry('putBack'),
       ],
       favoriteId: 'archive', palette: 'semantic', radialPagination: false, radialLayout: 'flat',
     },

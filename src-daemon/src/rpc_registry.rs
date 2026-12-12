@@ -564,6 +564,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("message.signin_watch.status", Domain::Message, ONE_ROW),
     row("message.signin_watch.stop", Domain::Message, ONE_ROW),
     row("message.verify_sender", Domain::Message, LEGACY),
+    row("messages.put_back", Domain::Deleted, MESSAGES_RESTORE),
     row("messages.restore", Domain::Deleted, MESSAGES_RESTORE).foreground(),
     row("net.activity", Domain::NetActivity, LEGACY),
     row("net.geo", Domain::NetActivity, LEGACY),

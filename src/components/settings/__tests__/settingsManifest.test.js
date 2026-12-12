@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   allTabs, settingSearchGroups, settingsSections, footerIds, settingsHosts,
   MOBILE_PAGES, MOBILE_SETTINGS, MOBILE_SETTINGS_DUPLICATES, MOBILE_LABELS, mobileSearchPages, onPhone,
-  onPhoneNotice, navEntryOnPhone, DESKTOP_NOTICE,
+  onPhoneNotice, navEntryOnPhone, DESKTOP_NOTICE, lessonSettingsRequest,
 } from '../settingsManifest';
 
 const decided = (value) => value === true || (typeof value === 'string' && value.trim().length > 0);
@@ -67,5 +67,26 @@ describe('settings manifest', () => {
       expect(mobileSearchPages.filter((p) => p.settingKey === desktopKey).map((p) => p.labelKey)).toEqual([phoneKey]);
       expect(mobileSearchPages.some((p) => p.keywords && p.labelKey === desktopKey)).toBe(false);
     }
+  });
+});
+
+/// Every lesson link into Settings goes through one helper: a destination Regular cannot show asks
+/// for Advanced for that visit only, never a change to the saved Regular/Advanced choice.
+describe('lessonSettingsRequest', () => {
+  it('asks for Advanced for the visit when Regular cannot show the destination', () => {
+    expect(lessonSettingsRequest({ tab: 'appearance', section: 'sidebar' }, false))
+      .toEqual({ tab: 'appearance', section: 'sidebar', sessionAdvanced: true });
+    expect(lessonSettingsRequest({ tab: 'mail-preferences', section: 'behavior' }, false))
+      .toEqual({ tab: 'mail-preferences', section: 'behavior', sessionAdvanced: true });
+    expect(lessonSettingsRequest({ tab: 'views' }, false)).toEqual({ tab: 'views', sessionAdvanced: true });
+  });
+
+  it('leaves a destination Regular shows as it is', () => {
+    expect(lessonSettingsRequest({ tab: 'appearance', section: 'colors' }, false)).toEqual({ tab: 'appearance', section: 'colors' });
+    expect(lessonSettingsRequest({ tab: 'billing' }, false)).toEqual({ tab: 'billing' });
+  });
+
+  it('leaves someone already in Advanced untouched', () => {
+    expect(lessonSettingsRequest({ tab: 'appearance', section: 'sidebar' }, true)).toEqual({ tab: 'appearance', section: 'sidebar' });
   });
 });

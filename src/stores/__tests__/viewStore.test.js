@@ -20,7 +20,7 @@ vi.mock('../../services/cacheManager', () => ({
 }));
 
 const {
-  useViewStore, viewLabel, viewLimitReached, MAX_FREE_VIEWS, effectiveViewConfig, viewPresentationStamp, viewDefaults,
+  useViewStore, viewLabel, viewLimitReached, userViewCount, MAX_FREE_VIEWS, effectiveViewConfig, viewPresentationStamp, viewDefaults,
   scheduleViewCountsRefresh, __resetViewCountsForTests, refreshHiddenMembers, viewQueryIsEmpty, viewMessageKey,
 } = await import('../viewStore');
 const { useViewHideStore } = await import('../viewHideStore');
@@ -350,6 +350,19 @@ describe('saved views', () => {
     });
   });
 
+  it('carries is:starred and the panel\'s Starred filter into the view', () => {
+    useSearchStore.setState({
+      searchQuery: 'is:starred invoice subject:march',
+      searchFilters: { location: 'all', folder: 'current', sender: '', dateFrom: null, dateTo: null, hasAttachments: false },
+    });
+    expect(useViewStore.getState().defFromSearch([])).toMatchObject({ query: 'invoice', starred: true });
+    useSearchStore.setState({
+      searchQuery: 'invoice',
+      searchFilters: { location: 'all', folder: 'current', sender: '', dateFrom: null, dateTo: null, hasAttachments: false, starred: true },
+    });
+    expect(useViewStore.getState().defFromSearch([])).toMatchObject({ query: 'invoice', starred: true });
+  });
+
   it('a search with no operators saves as it always did', () => {
     useSearchStore.setState({
       searchQuery: 'invoice',
@@ -624,12 +637,20 @@ describe('what a view is called', () => {
 /// The cap lives in one place because there are two doors: the + on the Views
 /// page and "save this search as a view". Hiding a button is never the guard.
 describe('how many views a plan keeps', () => {
-  const full = [STARRED, MINE, { ...MINE, id: 'v2' }];
+  const NEEDS_REPLY = { id: 'builtin-needs-reply', name: '', icon: 'reply', position: 0, builtin: 'needs-reply', def: {} };
+  const ATTACHMENTS = { id: 'builtin-attachments', name: '', icon: 'paperclip', position: 2, builtin: 'attachments', def: {} };
+  const STARTERS = [NEEDS_REPLY, STARRED, ATTACHMENTS];
+  const full = [...STARTERS, MINE, { ...MINE, id: 'v2' }, { ...MINE, id: 'v3' }];
 
-  it('counts every view, starters included', () => {
+  it('counts only the views you made, never the three starters', () => {
     expect(MAX_FREE_VIEWS).toBe(3);
+    expect(viewLimitReached(STARTERS, false)).toBe(false);
+    expect(viewLimitReached(full.slice(0, 5), false)).toBe(false);
     expect(viewLimitReached(full, false)).toBe(true);
-    expect(viewLimitReached(full.slice(0, 2), false)).toBe(false);
+    // An edited starter (renamed, say) is still a starter.
+    expect(viewLimitReached([{ ...STARRED, name: 'Pinned' }, ...full.slice(3, 5)], false)).toBe(false);
+    expect(userViewCount(full)).toBe(3);
+    expect(userViewCount(STARTERS)).toBe(0);
   });
 
   it('never stops a paid account', () => {
@@ -657,8 +678,8 @@ describe('how many views a plan keeps', () => {
   });
 
   it('makes the view when there is room', async () => {
-    useViewStore.setState({ views: full.slice(0, 2) });
-    harness.daemonCall.mockResolvedValue(full.slice(0, 2));
+    useViewStore.setState({ views: full.slice(0, 5) });
+    harness.daemonCall.mockResolvedValue(full.slice(0, 5));
     const reply = await useViewStore.getState().createView({ ...MINE, id: 'v9' }, false);
     expect(reply.ok).toBe(true);
     expect(harness.daemonCall.mock.calls.map(([method]) => method)).toContain('views.save');
@@ -1058,7 +1079,7 @@ describe('the view builder', () => {
   });
 
   it('refuses a new view at the free cap, and writes nothing', async () => {
-    const full = [STARRED, MINE, { ...MINE, id: 'v2' }];
+    const full = [STARRED, MINE, { ...MINE, id: 'v2' }, { ...MINE, id: 'v3' }];
     useViewStore.setState({ views: full });
     daemon(full);
     const reply = await useViewStore.getState().createViewFromTerms(['invoice'], { accountId: 'acct-1', mailbox: null }, false);

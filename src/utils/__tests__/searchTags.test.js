@@ -84,6 +84,14 @@ describe('parseTag and formatTag', () => {
   });
 });
 
+describe('subject: as a tag of its own', () => {
+  it('reads subject: as an operator, like from:', () => {
+    expect(parseTag('subject:"March report"')).toEqual({ key: 'subject', value: 'March report' });
+    expect(formatTag('subject', 'March report')).toBe('subject:"March report"');
+    expect(commitText('memo subject:march q3')).toEqual(['memo', 'subject:march', 'q3']);
+  });
+});
+
 describe('editing a list of tags', () => {
   it('commits typed words as one phrase tag, setting operators, quotes, exclusions and joiners apart', () => {
     expect(commitText('  quarterly report ')).toEqual(['quarterly report']);

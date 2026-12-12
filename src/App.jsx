@@ -593,7 +593,8 @@ function App() {
             onNavigationLabelChange={setSettingsLocation}
             initialTab={settingsWindowRequest.tab}
             initialAccountId={settingsWindowRequest.accountId}
-            initialSection={settingsWindowRequest.section} />
+            initialSection={settingsWindowRequest.section}
+            initialSessionAdvanced={settingsWindowRequest.sessionAdvanced} />
         )}
       </AnimatePresence>
     </Suspense>

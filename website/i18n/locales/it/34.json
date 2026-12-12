@@ -38,7 +38,6 @@
   "56fd67291359": "Prova queste tre:",
   "1a4c22769889": "Allegati di quest'anno",
   "eddabb7a93ea": "Non letti da persone",
-  "a6f674e4bbd8": "Tre viste sono gratuite; con Premium ne puoi tenere quante vuoi.",
   "2ca667d5f7c4": "Una casella piena non è più un motivo per cancellare la tua storia.",
   "c91c8ea97dad": "Prima che qualcosa lasci il server: copia le email nella tua cassaforte, poi rimuovile dal server.",
   "accccc0284af": "Dopo l'operazione, la vista Cassaforte elenca ancora ogni messaggio, ora contrassegnato come unica copia.",
@@ -69,5 +68,9 @@
   "7973a9d530de": "Vista Cassaforte di MailVault per la posta in arrivo dopo Archivia ed elimina: ogni messaggio è ancora elencato e contrassegnato come unica copia, e l'intestazione dice Nella tua cassaforte: 82 su 82",
   "c5368071ae5d": "Scheda di backup dell'account in MailVault dopo Esegui il backup ora: ogni copia degli ultimi 3 mesi è nella tua cassaforte, ultimo backup adesso, 115 email con backup eseguito",
   "41f6ad4ced50": "Archivia ed elimina verifica ogni copia salvata prima di rimuovere la copia sul server.",
-  "4a7ff1bb55a3": "Le truffe sono uno dei tre problemi di ogni giorno con l'email. Gli altri due, una posta in arrivo affollata e una casella piena, sono in <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">L'email è ferma al 1982</a>."
+  "4a7ff1bb55a3": "Le truffe sono uno dei tre problemi di ogni giorno con l'email. Gli altri due, una posta in arrivo affollata e una casella piena, sono in <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">L'email è ferma al 1982</a>.",
+  "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>Con campi personalizzati tuoi. 3 tue gratuite, più 3 iniziali, illimitate in Premium",
+  "17b259481842": "<strong>Gratuito e Premium.</strong> Tre viste tue sono gratuite, e le tre viste iniziali (Da rispondere, Speciali, Allegati) si aggiungono a queste. Premium ne mantiene quante ne vuoi. <a class=\"mv-text-link\" href=\"/pricing.html\">Confronta i piani →</a>",
+  "b253814716aa": "Tre viste tue sono gratuite, oltre alle tre viste iniziali; con Premium ne puoi tenere quante vuoi.",
+  "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Viste che fanno da posta in arrivo</strong><span class=\"mv-clip-text\">Clicca una vista salvata e l’elenco mostra solo ciò che le corrisponde, qui Allegati e poi Da rispondere. Tre viste tue sono gratuite oltre alle tre viste iniziali, e Premium ne tiene quante vuoi.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Scopri di più<span class=\"hm-sr\"> su Viste che fanno da posta in arrivo</span> →</a>"
 }

@@ -351,7 +351,7 @@ export const FEATURES = Object.freeze({
   },
   dailyTips: {
     status: 'skip', approved: null, title: 'Daily tips and the setup quiz',
-    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'LifecycleListRows.jsx'),
+    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonExplainer.jsx', 'LifecycleListRows.jsx'),
     why: 'The tips teach the desktop app (its sidebar, reading pane and settings); the phone has no tips.',
   },
   signatureImages: {
@@ -379,9 +379,9 @@ export const FEATURES = Object.freeze({
     desktop: C('BackupToast.jsx', 'BulkSaveProgress.jsx', 'BulkOperationsModal.jsx', 'BulkOperationProgress.jsx',
       'BulkPendingOperationBanner.jsx', 'RestoreModal.jsx', 'RestoreTray.jsx', 'ChangeServerModal.jsx', 'MigrationToast.jsx',
       'FormatMigrationProgress.jsx', 'MboxUploadProgress.jsx', 'PendingActionsReminder.jsx', 'VaultAlertBanner.jsx',
-      'email/MessageStateIcon.jsx', 'email/stateLegend.jsx', 'sidebar/DownloadProgress.jsx', 'abd/', 'ShareUnlockModal.jsx',
+      'email/MessageStateIcon.jsx', 'email/stateLegend.jsx', 'email/CustodyPutBack.jsx', 'sidebar/DownloadProgress.jsx', 'abd/', 'ShareUnlockModal.jsx',
       'scheduled/ScheduledFolderModal.jsx', 'onboarding/StorageStep.jsx'),
-    why: 'The vault and backups live on desktop; the phone keeps a window of recent mail.',
+    why: 'The vault and backups live on desktop; the phone keeps a window of recent mail. Put back on server sends a vault copy back, so it stays with the vault.',
   },
   searchIndexJobs: {
     status: 'platform', title: 'Desktop search index and view reindex notices',

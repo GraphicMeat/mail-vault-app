@@ -10,19 +10,20 @@ import { useQuickActionConfiguration } from '../hooks/useQuickActionConfiguratio
 import { selectionKey, resolveEmailLocation } from '../stores/slices/unifiedHelpers';
 import { describeServerDelete, describeReaderDelete } from '../utils/custodyCopy';
 import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
+import { accountsCanPutBack, putBackTargets } from '../stores/slices/putBack';
 import { replyTarget } from '../utils/replyTarget';
 import { openCompose } from '../utils/composeOpener';
-import { setDeleteUndo, reloadListInView } from '../services/workflows/messageMutations';
+import { setDeleteUndo, reloadListInView, putBackOnServer } from '../services/workflows/messageMutations';
 import { isBackedUp, useBackupScan } from './email/MessageStateIcon';
 import { MoveToFolderDropdown } from './MoveToFolderDropdown';
 import { SnoozePicker } from './SnoozePicker';
 import { registerRowActions } from '../utils/rowActionRegistry';
-import { rowFacts, savedMailboxes, isLocalOnly, isRowArchived } from '../utils/quickActionFacts';
+import { rowFacts, savedMailboxes, isLocalOnly, isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { describeQuickAction } from '../utils/quickActionCatalog';
 import { runMessageAction } from '../utils/messageActions';
 import { QuickActions } from './QuickActions';
 import { useExportStore } from '../stores/exportStore';
-import { useT } from '../i18n/index.js';
+import { useT, tErr } from '../i18n/index.js';
 import { captureBulkScope } from '../services/bulkSelection.js';
 import { captureSelectionSnapshot } from '../services/headerIdentity.js';
 
@@ -67,6 +68,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
     canConfirm: !!onRequestDelete,
     saving: disabled,
     searching: searching,
+    putBack: putBackTargets(emails.map(email => withArchivedState(email, state)), state),
   });
   const { primary: newest, locations: locs, localFolder, purge, junkPath } = facts;
   const hasUnread = facts.has.markRead;
@@ -111,6 +113,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
       serverEmails.length,
       serverEmails.filter(email => isRowArchived(email, state)).length,
       serverDeleteDispositionOf(serverTargets.map(target => target.location), state),
+      { putBack: accountsCanPutBack(serverTargets.map(target => target.location), state) },
     ),
     confirmLabel: t('rowMenu.deleteServer'),
   }, { confirmOptional: true });
@@ -181,6 +184,8 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
     export: () => useExportStore.getState().openExport({ messages: exportEmails }),
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribe),
     goToMailbox: () => goToMessage(facts.goTo.email),
+    // Every message of the row whose server copy is gone, in one daemon call.
+    putBack: () => putBackOnServer(facts.putBack).catch(error => useMailStore.setState({ error: tErr(error) })),
     openInWindow: () => openEmailInWindow(newest),
   };
   // One entry's descriptor. Also what a trackpad swipe runs an action through

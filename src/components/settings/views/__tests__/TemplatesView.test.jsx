@@ -64,3 +64,30 @@ describe('TemplatesView edit', () => {
     expect(screen.getByRole('button', { name: 'Add Template' })).toBeTruthy();
   });
 });
+
+describe('fill-in fields under the body editor', () => {
+  it('lists every field and inserts the clicked one at the cursor in the body', () => {
+    const onAdd = vi.fn();
+    render(<TemplatesView templates={[]} onAdd={onAdd} onUpdate={() => {}} onRemove={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Template' }));
+    expect(screen.getByText(/Fill-in fields/)).toBeTruthy();
+    for (const token of ['{first name}', '{name}', '{email}', '{my name}', '{date}']) {
+      expect(screen.getByRole('button', { name: token })).toBeTruthy();
+    }
+    const body = screen.getByLabelText('Template body');
+    fireEvent.change(body, { target: { value: 'Hi , thanks' } });
+    body.setSelectionRange(3, 3);
+    fireEvent.click(screen.getByRole('button', { name: '{first name}' }));
+    expect(body.value).toBe('Hi {first name}, thanks');
+  });
+
+  it('replaces a selected range with the field', () => {
+    render(<TemplatesView templates={[]} onAdd={() => {}} onUpdate={() => {}} onRemove={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Template' }));
+    const body = screen.getByLabelText('Template body');
+    fireEvent.change(body, { target: { value: 'Dear NAME,' } });
+    body.setSelectionRange(5, 9);
+    fireEvent.click(screen.getByRole('button', { name: '{name}' }));
+    expect(body.value).toBe('Dear {name},');
+  });
+});

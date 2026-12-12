@@ -61,13 +61,16 @@ export function MoreInAdvanced({ pageId, onEnable, phone = false }) {
   );
 }
 
-/** Over a page opened in Regular from an Advanced search result: why it is full, and Keep (`onKeep`). */
-export function AdvancedPeekBanner({ onKeep }) {
+/**
+ * Over a page opened in Regular from an Advanced search result: why it is full, and Keep (`onKeep`).
+ * `messageKey`: the line, another one for Settings opened in Advanced for one visit (a lesson's link).
+ */
+export function AdvancedPeekBanner({ onKeep, messageKey = 'settings.mode.peekBanner' }) {
   const t = useT();
   return (
     <div className="settings-peek-banner" role="status">
       <SlidersHorizontal size={15} aria-hidden="true" />
-      <span className="settings-peek-banner-text">{t('settings.mode.peekBanner')}</span>
+      <span className="settings-peek-banner-text">{t(messageKey)}</span>
       <button type="button" onClick={onKeep}>{t('settings.mode.keepAdvanced')}</button>
     </div>
   );

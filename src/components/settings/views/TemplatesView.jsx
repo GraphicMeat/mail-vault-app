@@ -5,18 +5,38 @@
 // update resolves to anything but `false` (the phone keeps it open when its write is refused).
 // The form edits a template, not a place in the list: its id, or (without one) the template
 // itself, is found again at Save, so a list that changed meanwhile saves onto the right one, and
-// one that was removed meanwhile saves nothing.
-import React, { useState } from 'react';
+// one that was removed meanwhile saves nothing. Under the body, chips insert the fill-in fields
+// (utils/templateFields.js) at the cursor.
+import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FileText, Trash2, Plus, PenTool, Save } from 'lucide-react';
 import { SettingsPageLayout, SettingsCard } from '../../ui/SettingsForm';
 import { useT } from './viewContext';
+import { TEMPLATE_FIELDS, templateFieldToken } from '../../../utils/templateFields';
 
 export function TemplatesView({ templates, onAdd, onUpdate, onRemove, notice = null }) {
   const t = useT();
   const [templateForm, setTemplateForm] = useState(null); // null | { mode: 'add' } | { mode: 'edit', id, tpl }
   const [templateName, setTemplateName] = useState('');
   const [templateBody, setTemplateBody] = useState('');
+  const bodyRef = useRef(null);
+
+  // A fill-in field chip puts its token where the cursor is (over a selection), then puts the
+  // cursor after it, as typing it would.
+  const insertField = (token) => {
+    const el = bodyRef.current;
+    const value = el ? el.value : templateBody;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? start;
+    const next = value.slice(0, start) + token + value.slice(end);
+    if (el) el.value = next;
+    setTemplateBody(next);
+    if (el) {
+      const caret = start + token.length;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    }
+  };
 
   const close = () => {
     setTemplateForm(null);
@@ -117,6 +137,7 @@ export function TemplatesView({ templates, onAdd, onUpdate, onRemove, notice = n
                       {t('settings.templates.templateBody')}
                     </label>
                     <textarea aria-label={t('settings.templates.templateBody')}
+                      ref={bodyRef}
                       dir="auto"
                       value={templateBody}
                       onChange={(e) => setTemplateBody(e.target.value)}
@@ -126,6 +147,22 @@ export function TemplatesView({ templates, onAdd, onUpdate, onRemove, notice = n
                                 text-sm text-mail-text placeholder-mail-text-muted
                                 focus:border-mail-accent focus:outline-none transition-colors resize-y"
                     />
+                    <div data-testid="template-fill-in-fields" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-mail-text-muted">
+                      <span>{t('settings.templates.fillInFields')}</span>
+                      {TEMPLATE_FIELDS.map((field) => (
+                        <button
+                          key={field}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => insertField(templateFieldToken(field))}
+                          className="px-1.5 py-0.5 rounded-md border border-mail-border bg-mail-surface font-mono text-mail-text
+                                    hover:border-mail-accent hover:text-mail-accent-text transition-colors"
+                        >
+                          {templateFieldToken(field)}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-1 text-xs text-mail-text-muted">{t('settings.templates.fillInFieldsHint')}</p>
                   </div>
                   <div className="flex items-center gap-2 justify-end">
                     <button

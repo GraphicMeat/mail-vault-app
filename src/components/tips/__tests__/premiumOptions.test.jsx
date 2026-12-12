@@ -148,7 +148,7 @@ describe('a lesson with no Premium option', () => {
 
   it('no registry lesson without a Premium option shows the plans to a free user', () => {
     useSettingsStore.setState({ billingProfile: FREE });
-    const plain = TIPS.filter((tip) => tip.groups && !tip.groups.some((g) => g.options.some((o) => o.premium)));
+    const plain = TIPS.filter((tip) => tip.groups && !tip.groups.some((g) => g.options?.some((o) => o.premium)));
     expect(plain.length).toBeGreaterThan(0);
     for (const tip of plain) {
       show(tip);

@@ -35,6 +35,7 @@ const { useSettingsStore } = await import('../../stores/settingsStore');
 const { useLifecycleStore } = await import('../../stores/lifecycleStore');
 const { useMailStore } = await import('../../stores/mailStore');
 const { LifecycleMessageView } = await import('../LifecycleMessageView');
+const { TIPS: ALL_TIPS } = await import('../../data/tips.js');
 const { LifecyclePinnedRows } = await import('../LifecyclePinnedRows');
 const { usePrivacyStore } = await import('../../stores/privacyStore');
 const { setPrivacyDictionary } = await import('../../utils/privacy/privacyDictionary');
@@ -84,7 +85,7 @@ describe('tip 1: your mail, in two places', () => {
   it('reads as a tip from MailVault, with its art and its number', () => {
     openTip(1);
     expect(screen.getByRole('heading', { name: t('tips.t1.title') })).toBeTruthy();
-    expect(screen.getByTestId('tip-counter').textContent).toBe(t('tips.counter', { n: 1, total: 12 }));
+    expect(screen.getByTestId('tip-counter').textContent).toBe(t('tips.counter', { n: 1, total: ALL_TIPS.length }));
     expect(screen.getByTestId('tip-art').getAttribute('src')).toMatch(/tip-01-archive-vault/);
     expect(screen.getByTestId('tip-archive-vault').textContent).toContain(t('tips.t1.intro'));
   });
@@ -577,7 +578,17 @@ describe('tip 2: how your folders look', () => {
     expect(useSettingsStore.getState().sidebarFolders).toBe('tabs');
   });
 
-  it('opens the sidebar settings for more', () => {
+  // The sidebar section is Advanced only: in Regular, Settings opens in Advanced for that visit.
+  it('opens the sidebar settings for more, in Advanced for this visit only', () => {
+    const onOpenSettings = vi.fn();
+    openTip(2, { onOpenSettings });
+    fireEvent.click(screen.getByTestId('tip-more-settings'));
+    expect(onOpenSettings).toHaveBeenCalledWith({ tab: 'appearance', section: 'sidebar', sessionAdvanced: true });
+    expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
+  });
+
+  it('opens the sidebar settings as they are for someone already in Advanced', () => {
+    useSettingsStore.setState({ settingsAdvanced: true });
     const onOpenSettings = vi.fn();
     openTip(2, { onOpenSettings });
     fireEvent.click(screen.getByTestId('tip-more-settings'));
@@ -600,5 +611,30 @@ describe('the pinned row', () => {
     const rows = screen.getAllByTestId('lifecycle-pinned-row');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain(t('tips.t1.title'));
+  });
+});
+
+// Lessons 13-25 joined the registry: the footer and the counter count 25.
+describe('the footer counts 25 lessons', () => {
+  // Premium: lesson 12's plans (PremiumOffer) would fetch prices for a free user.
+  beforeEach(() => useSettingsStore.setState({ billingProfile: { hasSubscription: true, premiumAccess: true, status: 'active' } }));
+  const view = async (n) => {
+    const { TipMessageView } = await import('../tips/TipMessageView');
+    const { TIPS } = await import('../../data/tips.js');
+    return render(<TipMessageView row={tipRow(n)} tip={TIPS[n - 1]} onOpenSettings={vi.fn()} />);
+  };
+
+  it('lesson 12 names lesson 13 tomorrow, and the counter reads of 25', async () => {
+    await view(12);
+    expect(screen.getByTestId('tip-tomorrow').textContent).toBe('Tomorrow: get back mail you deleted.');
+    expect(screen.getByTestId('tip-counter').textContent).toBe('Tip 12 of 25');
+    expect(screen.queryByTestId('tip-last')).toBeNull();
+  });
+
+  it('lesson 25 says it is the last one', async () => {
+    await view(25);
+    expect(screen.getByTestId('tip-counter').textContent).toBe('Tip 25 of 25');
+    expect(screen.getByTestId('tip-last').textContent).toBe(t('tips.lastTip'));
+    expect(screen.queryByTestId('tip-tomorrow')).toBeNull();
   });
 });

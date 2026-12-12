@@ -27,8 +27,8 @@
 //!   desktop's three starters are seeded the first time (core `ensure_starters`, once).
 //! - `mobile.views.save {view}` -> `{view}`: makes the view, or edits the one of that id (its
 //!   position stays). A name has at most [`MAX_NAME_CHARS`] characters; a view the user made
-//!   needs one. A new view beyond [`MAX_FREE_VIEWS`] without Premium is `PREMIUM_REQUIRED`, as
-//!   desktop's views page refuses it (the starters count).
+//!   needs one. A new view beyond [`MAX_FREE_VIEWS`] of the user's own without Premium is
+//!   `PREMIUM_REQUIRED`, as desktop's views page refuses it (the starters do not count).
 //! - `mobile.views.delete {id}` -> `{views}`; `mobile.views.reorder {ids}` -> `{views}` (every
 //!   view once, as core requires).
 //! - `mobile.views.evaluate {viewId | def, cursor?}` -> `{available, rows, total, cursor}`: list
@@ -66,7 +66,8 @@ const PAGE: usize = 50;
 pub(crate) const MAX_NAME_CHARS: usize = 80;
 /// Longest icon (a preset name or `emoji:<one emoji>`).
 const MAX_ICON_CHARS: usize = 40;
-/// How many views a phone without Premium keeps: desktop's `MAX_FREE_VIEWS`.
+/// How many views of its own a phone without Premium keeps, the starters aside: desktop's
+/// `MAX_FREE_VIEWS`.
 pub(crate) const MAX_FREE_VIEWS: usize = 3;
 
 fn internal(e: impl ToString) -> RpcError {
@@ -119,7 +120,8 @@ pub(crate) fn save(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         .with(|c| {
             store::ensure_starters(c)?;
             let known = store::get(c, &view.id)?.is_some();
-            if !known && !premium && store::list(c)?.len() >= MAX_FREE_VIEWS {
+            let own = store::list(c)?.iter().filter(|saved| saved.builtin.is_none()).count();
+            if !known && !premium && own >= MAX_FREE_VIEWS {
                 return Ok(Err(RpcError::Premium("PREMIUM_REQUIRED")));
             }
             // Core refuses a view the user made with no name: the person's input, not a fault.

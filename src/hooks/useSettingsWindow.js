@@ -16,6 +16,9 @@ function transition(state, action) {
           tab: action.tab || null,
           accountId: action.accountId || null,
           section: action.section || null,
+          // A lesson's link to an Advanced page: Advanced for this visit only (SettingsPage
+          // `initialSessionAdvanced`). The next request, or a reopened Settings, has none.
+          sessionAdvanced: !!action.sessionAdvanced,
         },
       };
     }
@@ -31,8 +34,8 @@ function transition(state, action) {
 /** Owns Settings visibility separately from the lifetime of its form state. */
 export function useSettingsWindow() {
   const [state, dispatch] = useReducer(transition, INITIAL_STATE);
-  const openSettings = useCallback(({ tab, accountId, section } = {}) => {
-    dispatch({ type: 'open', tab, accountId, section });
+  const openSettings = useCallback(({ tab, accountId, section, sessionAdvanced } = {}) => {
+    dispatch({ type: 'open', tab, accountId, section, sessionAdvanced });
   }, []);
   const closeSettings = useCallback(() => dispatch({ type: 'close' }), []);
   const minimizeSettings = useCallback(() => dispatch({ type: 'minimize' }), []);

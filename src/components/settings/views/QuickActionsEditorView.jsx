@@ -64,6 +64,7 @@ const LABELS = {
   unsubscribe: "unsubscribe.action",
   goToMailbox: "rowMenu.goToMailbox",
   keep: "keep.add",
+  putBack: "rowMenu.putBackServer",
 };
 /** Each action's name in the editor (catalog keys), for whoever lists the actions the same way. */
 export { LABELS as QUICK_ACTION_ENTRY_LABELS };

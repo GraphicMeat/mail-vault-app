@@ -404,6 +404,11 @@ export function migrateSettings(persisted, version) {
   // v20 -> v21: daily tips are for new installs only. Settings saved before them keep the app as
   // it was: the tips are off, so adding another account starts none.
   if (version < 21) next = { ...next, tipMessages: false };
+  // v21 -> v22: Put back on server joins the saved row lists, once. It only
+  // shows on a vault copy whose server copy is gone.
+  if (version < 22 && next.quickActions) {
+    next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['row'], 'putBack')) };
+  }
   return next;
 }
 
@@ -1999,7 +2004,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 21,
+      version: 22,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

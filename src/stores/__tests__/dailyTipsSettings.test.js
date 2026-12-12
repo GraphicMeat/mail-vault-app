@@ -64,7 +64,7 @@ describe('a new install', () => {
 
 describe('an install from before the tips', () => {
   it('is migrated by a new settings version', () => {
-    expect(useSettingsStore.persist.getOptions().version).toBe(21);
+    expect(useSettingsStore.persist.getOptions().version).toBeGreaterThanOrEqual(21);
   });
 
   it('has the tips off after the update', async () => {

@@ -60,7 +60,7 @@ export function currentListView() {
 // the phone (utils/viewLimit.js).
 import { viewLimitReached } from '../utils/viewLimit.js';
 import { viewDefFromSearch } from '../utils/viewDefFromSearch.js';
-export { MAX_FREE_VIEWS, viewLimitReached } from '../utils/viewLimit.js';
+export { MAX_FREE_VIEWS, viewLimitReached, userViewCount } from '../utils/viewLimit.js';
 
 /// Does the view search for no words at all? Adding words to such a view
 /// narrows it from "everything its filters find" to those words, so the

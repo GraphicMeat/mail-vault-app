@@ -264,6 +264,7 @@
   {"name": "message.signin_watch.status", "replySecs": 30},
   {"name": "message.signin_watch.stop", "replySecs": 30},
   {"name": "message.verify_sender", "replySecs": null},
+  {"name": "messages.put_back", "replySecs": 150},
   {"name": "messages.restore", "replySecs": 150},
   {"name": "net.activity", "replySecs": null},
   {"name": "net.geo", "replySecs": null},

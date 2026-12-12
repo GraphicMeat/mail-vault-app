@@ -55,7 +55,7 @@ const patchFlags = (targets, map) => patchEverywhere(
 const patchVerdict = (key, verdict) => patchEverywhere([key], row => ({ ...row, ...verdict }), { only: 'searchRows' });
 
 const DEFAULT_FILTERS = {
-  location: 'all', folder: 'current', sender: '', dateFrom: null, dateTo: null, hasAttachments: false,
+  location: 'all', folder: 'current', sender: '', dateFrom: null, dateTo: null, hasAttachments: false, starred: false,
 };
 const account = { id: 'acct-1', email: 'a@example.test', password: 'secret' };
 const mailbox = (path) => ({ path, name: path, delimiter: '.', children: [] });
@@ -493,10 +493,33 @@ describe('daemon-backed search lifecycle', () => {
 
   it('sends no operator fields when the query has none', async () => {
     const run = await startSearch('invoice', { sender: 'alice@example.test' });
-    expect(run.request).toMatchObject({ sender: 'alice@example.test', to: null, unread: null, exclude: [] });
+    expect(run.request).toMatchObject({ sender: 'alice@example.test', to: null, unread: null, exclude: [], subject: null, starred: null });
   });
 
-  it.each([['is:unread'], ['to:ann@x.test'], ['-paid'], ['in:sent']])('%s alone starts a search', async (query) => {
+  it('sends subject: and is:starred to the daemon', async () => {
+    const run = await startSearch('subject:"March report" is:starred memo');
+    expect(run.request).toMatchObject({ query: 'memo', subject: 'March report', starred: true });
+  });
+
+  it('sends the panel\'s Starred filter', async () => {
+    const run = await startSearch('invoice', { starred: true });
+    expect(run.request).toMatchObject({ query: 'invoice', starred: true });
+  });
+
+  it('starts a search on the panel\'s Starred filter alone', async () => {
+    const run = await startSearch('', { starred: true });
+    expect(useSearchStore.getState().searchActive).toBe(true);
+    expect(run).toBeTruthy();
+    expect(run.request).toMatchObject({ query: '', starred: true });
+  });
+
+  it('clears the Starred filter with the search', async () => {
+    useSearchStore.setState({ searchFilters: { ...DEFAULT_FILTERS, starred: true } });
+    useSearchStore.getState().clearSearch();
+    expect(useSearchStore.getState().searchFilters).toEqual(DEFAULT_FILTERS);
+  });
+
+  it.each([['is:unread'], ['is:starred'], ['subject:lunch'], ['to:ann@x.test'], ['-paid'], ['in:sent']])('%s alone starts a search', async (query) => {
     const run = await startSearch(query);
     expect(run).toBeTruthy();
     expect(run.request.query).toBe('');

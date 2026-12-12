@@ -11,7 +11,7 @@ export const DESTRUCTIVE_QUICK_ACTIONS = ['delete', 'deleteServer', 'deleteEvery
 
 export function quickActionTone(action) {
   if (DESTRUCTIVE_QUICK_ACTIONS.includes(action)) return 'danger';
-  return action === 'archive' || action === 'unarchive' ? 'positive' : undefined;
+  return action === 'archive' || action === 'unarchive' || action === 'putBack' ? 'positive' : undefined;
 }
 
 // Actions that open a picker, a confirmation, compose or another view: focus
@@ -58,7 +58,7 @@ export const QUICK_ACTION_LABELS = {
     replyTemplate: templateLabel, export: 'common.export',
     newMessage: facts => t('rowMenu.newMessageTo', { name: facts.senderName }),
     snooze: 'snooze.action', unsubscribe: 'unsubscribe.action', goToMailbox: 'rowMenu.goToMailbox',
-    open: 'chat.bubble.openNewWindow',
+    open: 'chat.bubble.openNewWindow', putBack: 'rowMenu.putBackServer',
   },
   selection: {
     archive: 'common.archive', unarchive: 'selection.unarchive', delete: 'common.delete', deleteServer: deleteServerLabel,

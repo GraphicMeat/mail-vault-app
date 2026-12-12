@@ -467,7 +467,7 @@ Framer Motion under `<MotionConfig reducedMotion="user">`, used sparingly and al
 
 ## Lessons (daily tips)
 
-A lesson is a short note from MailVault, one a day, that teaches one thing and lets the person change it on the spot. It arrives and is kept like a mail (see "Lessons in the inbox"), reads like one in the reader (`NoteChrome`: the Sparkles avatar, "MailVault", "Tip n of 12", the date (a preview has none), a close button) and is drawn by `components/tips/TipMessageView.jsx` from its entry in `src/data/tips.js`. Desktop only: the phone has no lessons.
+A lesson is a short note from MailVault, one a day, that teaches one thing and lets the person change it on the spot. It arrives and is kept like a mail (see "Lessons in the inbox"), reads like one in the reader (`NoteChrome`: the Sparkles avatar, "MailVault", "Tip n of 25", the date (a preview has none), a close button) and is drawn by `components/tips/TipMessageView.jsx` from its entry in `src/data/tips.js`. Desktop only: the phone has no lessons.
 
 ### Anatomy of a lesson
 
@@ -481,7 +481,15 @@ Top to bottom, always in this order:
 6. **Reset and More.** Under the options: "{name} is on", **Reset** (puts every setting the lesson touches back to a new install's) and **More like this in Settings** (`settingsAt`, the exact page and section).
 7. **Footer.** Under a hairline: **Tomorrow: {next lesson's teaser}** as a link that opens a read-only preview of that lesson in the reader (`lifecycleStore.peekTip(n)`: nothing is delivered, marked or changed, its options are inert); the last lesson says it is the last one. Then the 1-minute quiz link (the quiz opens in the reader, see "The quiz") and **Stop these tips**.
 
-Lesson 1 (Archive and Vault) is the one explainer without options; it ends with "Show me my vault" and "Got it".
+Lesson 1 (Archive and Vault) has its own explainer; it ends with "Show me my vault" and "Got it".
+
+### The generic explainer
+
+Lessons 15, 16, 20, 21, 23 and 25 change no setting: one explainer body draws them from the registry (`components/tips/LessonExplainer.jsx`), in this order: what the lesson is about (`whatKey`), the keys (`keys`: shortcut actions, each shown as it is bound now, a changed binding too), the operator chips (`chips`: the code as typed and what it means), the points (`points`: a short bold name over one line), a muted note (`noteKey`), a closing line (`extraKey`) and the buttons (`actions`). **Got it** closes the lesson as lesson 1's does; **Try a search** opens search as the "/" key does; **Open filters** opens search with its Search Filters panel; a Settings button opens its page. A preview's buttons do nothing. An option lesson shows the same parts (keys, chips, points, note) between its `whatKey` and its options, and a group may carry warning signs of its own (lesson 24: each a dot in its tone, its name as the email shows it, and what it means); a group with no setting (lesson 24's Sender tab) is only its signs.
+
+### Links to Settings
+
+Every way a lesson opens Settings ("More like this in Settings", an explainer's Settings button, See Premium, a plan) goes through `lessonSettingsRequest` (`settings/settingsManifest.js`). A page Regular cannot show (`needsAdvanced`) opens in Advanced for that visit only, with a line that says these are advanced settings, and Settings is back to Regular when it closes; the saved choice is never written. Someone already in Advanced gets the page as it is.
 
 ### Sample rules
 
@@ -495,7 +503,7 @@ Lesson 1 (Archive and Vault) is the one explainer without options; it ends with 
 
 ### Tabs
 
-A lesson's tabs (`tabs: true`, each group's `tabKey` its tab) are the app's tab bar (see Components, "Tabs"), centred above the open group, with the keys, roles and panel of every tab bar. Lesson 5 is Light or dark / Color set / App icon ("Your own" in Color set), lesson 6 Buttons / Button colors, lesson 11 Rows / Spacing / Message preview.
+A lesson's tabs (`tabs: true`, each group's `tabKey` its tab) are the app's tab bar (see Components, "Tabs"), centred above the open group, with the keys, roles and panel of every tab bar. Lesson 5 is Light or dark / Color set / App icon ("Your own" in Color set), lesson 6 Buttons / Button colors, lesson 11 Rows / Spacing / Message preview, lesson 13 Keep deleted emails / After a delete, lesson 18 List or Explorer / Date detail, lesson 24 Links / Sender / Trackers / Images.
 
 - **Try them.** A short muted line, centred above the tab bar, invites a person to try each tab (`tips.tryTabs`: "Each tab has more to change. Try them all."). A preview shows it too.
 - **The leave question.** A delivered lesson with tabs, open in the reader, tells the lifecycle store whether a tab was switched since it opened (`watchLessonTabs`, `noteLessonTab`). Every way out of it goes through `leaveLesson`: closing the reader, opening another lesson row, an email or a thread (the store's `selectEmail` and `selectThread`, so a click, a key or a notification alike), the quiz link. If no tab was switched and it was never asked before, it asks once, ever (`lessonLeaveAsked`, saved when the question shows): "Leave this lesson? It has more to try in the other tabs." with **Stay** (primary, and what Escape, the backdrop and the X do) and **Leave**, which goes where they were going. From the question on, the tab bar is called out (`highlight`: the accent ring, pulsing unless motion is reduced) and scrolled into view, until a tab is switched. Never asked for a preview (its tabs are inert), the quiz, a lesson without tabs, after a tab was switched, or a second time. Switching folder is not a way out: the lesson stays in the reader. Its own state, not the Settings unsaved-changes guard, which is one slot for a Save/Discard editor.
@@ -504,11 +512,11 @@ A lesson's tabs (`tabs: true`, each group's `tabKey` its tab) are the app's tab 
 
 Any lesson with a Premium option sells Premium in place to a person without it. The option flags decide, nothing else:
 
-- **The flag.** An option that needs Premium says so in the registry: `premium: true` on the option (lesson 12's daily, weekly and hourly schedules; its Off stays free).
+- **The flag.** An option that needs Premium says so in the registry: `premium: true` on the option (lesson 12's daily, weekly and hourly schedules, its Off free; lesson 17's attachment search and image text On; lesson 24's Block for trackers).
 - **The badge.** For a person without Premium, that option's card carries a small **Premium** badge beside its name (`common.premium`, the Sparkles mark, the accent tint of the "Premium feature" line). Free options carry none.
 - **The top line and the plans.** A lesson with at least one Premium option says "Premium feature" at the top of the options (`tips.premiumFeature`). Under the options a person without Premium gets the plans, the same `PremiumOffer` the free note sells with (yearly the best offer, prices from `premiumOffer`), under a line (`premium.plansKey`, else `tips.premiumPlansIntro`); a plan starts the checkout as the note's does (`chooseBillingPlan`, then Billing). The App Store build sells through the store: there the lesson shows no plans but a See Premium button to Billing (in the nudge when the lesson has a `premiumNudgeKey`, under the options otherwise; one either way). A lesson with no Premium option never shows the plans or the top line.
 - **Premium users.** No badge on an option, no plans, no nudge.
-- **The pending pick.** For a setting Premium gates, a free user can still pick a Premium option: the choice is remembered (`premium: { pendingSetting, pendingKey }` on the lesson, lesson 12's `pendingBackupSchedule`), shown as picked with a line that it starts once Premium is active (no "is on" line), and never switched on early. When billing reports Premium, by whichever path the profile arrives, the settings store switches the remembered choice on once and clears it, so backups start by themselves after a purchase made from the lesson.
+- **The pending pick.** For a setting Premium gates, a free user can still pick a Premium option: the choice is remembered (`premium: { pendingSetting, pendingKey }` on the lesson, lesson 12's `pendingBackupSchedule`), shown as picked with a line that it starts once Premium is active (no "is on" line), and never switched on early. A setting that keeps a free user's choice and only works with Premium (lesson 17's attachment search, on by default) is its own pending pick. A setting whose store refuses a free user outright (lesson 24's tracker blocking, a lock in Settings) reads as it works now: its Premium option is off for a free user and says why, with the plans under it. When billing reports Premium, by whichever path the profile arrives, the settings store switches the remembered choice on once and clears it, so backups start by themselves after a purchase made from the lesson.
 
 ### Lessons in the inbox
 
@@ -534,7 +542,7 @@ A lesson ships with `ready: false`. The daemon delivers only the leading run of 
 
 ### Lessons in Settings
 
-Settings > Help has a **Lessons** card: all 12 lessons as rows (the still art as a small thumbnail, the number, the title). A row opens that lesson's read-only preview in the reader, the same path as the Tomorrow link, delivered or not. Under the rows, the quiz link opens the quiz in the reader, as from a lesson's footer. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
+Settings > Help has a **Lessons** card: all 25 lessons as rows (the still art as a small thumbnail, the number, the title). A row opens that lesson's read-only preview in the reader, the same path as the Tomorrow link, delivered or not. Under the rows, the quiz link opens the quiz in the reader, as from a lesson's footer. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
 
 ### How to add a lesson
 

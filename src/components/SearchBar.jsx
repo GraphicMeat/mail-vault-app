@@ -29,6 +29,7 @@ import {
   Calendar,
   User,
   Paperclip,
+  Star,
   Folder,
   Trash2,
   TrendingUp,
@@ -469,9 +470,12 @@ export function SearchBar({ autoFocus = false }) {
           <button
             type="button"
             data-testid="search-filters-toggle"
+            aria-expanded={showFilters}
+            aria-label={t('search.searchFilters')}
             onClick={() => setShowFilters(!showFilters)}
             className={`p-2 rounded-lg border transition-colors ${
               showFilters || searchFilters.sender || searchFilters.dateFrom || searchFilters.dateTo || searchFilters.hasAttachments
+                || searchFilters.starred
                 ? 'bg-mail-accent/10 border-mail-accent text-mail-accent-text'
                 : 'bg-mail-bg border-mail-border text-mail-text-muted hover:text-mail-text hover:border-mail-text-muted'
             }`}
@@ -581,7 +585,7 @@ export function SearchBar({ autoFocus = false }) {
                       {[
                         { label: t('search.week'), days: 7 },
                         { label: t('search.month'), days: 30 },
-                        { label: '3 Months', days: 90 },
+                        { label: t('search.threeMonths'), days: 90 },
                         { label: t('search.year'), days: 365 },
                       ].map(preset => {
                         const fromDate = new Date();
@@ -667,6 +671,18 @@ export function SearchBar({ autoFocus = false }) {
                     <span className="text-sm text-mail-text">{t('search.hasAttachments')}</span>
                   </label>
 
+                  {/* Starred: the same as typing is:starred */}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!searchFilters.starred}
+                      onChange={(e) => handleFilterChange('starred', e.target.checked)}
+                      className="custom-checkbox"
+                    />
+                    <Star size={12} className="text-mail-text-muted" />
+                    <span className="text-sm text-mail-text">{t('search.starred')}</span>
+                  </label>
+
                   {/* Clear filters */}
                   <button
                     type="button"
@@ -678,6 +694,7 @@ export function SearchBar({ autoFocus = false }) {
                         dateFrom: null,
                         dateTo: null,
                         hasAttachments: false,
+                        starred: false,
                       });
                     }}
                     className="w-full mt-2 px-3 py-1.5 text-sm text-mail-text-muted

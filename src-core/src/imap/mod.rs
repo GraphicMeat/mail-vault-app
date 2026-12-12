@@ -2709,6 +2709,8 @@ pub struct ServerSearch<'a> {
     /// `YYYY-MM-DD`, exclusive.
     pub before: Option<&'a str>,
     pub unseen: bool,
+    /// Starred only: `FLAGGED`.
+    pub flagged: bool,
     /// Words or phrases a match must not hold: `NOT TEXT`.
     pub exclude: &'a [String],
 }
@@ -2740,6 +2742,9 @@ impl ServerSearch<'_> {
         }
         if self.unseen {
             parts.push("UNSEEN".into());
+        }
+        if self.flagged {
+            parts.push("FLAGGED".into());
         }
         for term in self.exclude {
             if let Some(term) = set(Some(term)) {

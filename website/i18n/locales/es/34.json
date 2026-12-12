@@ -38,7 +38,6 @@
   "56fd67291359": "Prueba estas tres:",
   "1a4c22769889": "Adjuntos de este año",
   "eddabb7a93ea": "Sin leer de personas",
-  "a6f674e4bbd8": "Tres vistas son gratis; Premium te deja tener todas las que quieras.",
   "2ca667d5f7c4": "Un buzón lleno ya no es motivo para borrar tu historial.",
   "c91c8ea97dad": "Antes de que nada salga del servidor: copia los correos en tu bóveda y luego quítalos del servidor.",
   "accccc0284af": "Tras la operación, la vista Bóveda sigue mostrando todos los mensajes, ahora marcados como única copia.",
@@ -69,5 +68,9 @@
   "7973a9d530de": "Vista Bóveda de MailVault de la bandeja de entrada tras Archivar y eliminar: todos los mensajes siguen en la lista y marcados como única copia, y el encabezado dice En tu bóveda: 82 de 82",
   "c5368071ae5d": "Tarjeta de copia de una cuenta de MailVault tras Copiar ahora: todas las copias de los últimos 3 meses están en tu bóveda, última copia ahora mismo, 115 correos copiados",
   "41f6ad4ced50": "Archivar y eliminar verifica cada copia guardada antes de quitar la copia del servidor.",
-  "4a7ff1bb55a3": "Las estafas son uno de los tres problemas de correo de cada día. Los otros dos, una bandeja saturada y un buzón lleno, están en <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">El correo se quedó en 1982</a>."
+  "4a7ff1bb55a3": "Las estafas son uno de los tres problemas de correo de cada día. Los otros dos, una bandeja saturada y un buzón lleno, están en <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">El correo se quedó en 1982</a>.",
+  "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault: </span>Con tus propios campos. 3 propias gratis, más 3 iniciales, ilimitadas en Premium",
+  "17b259481842": "<strong>Gratis y Premium.</strong> Tres vistas propias son gratis, y las tres iniciales (Necesita respuesta, Destacados, Adjuntos) vienen aparte. Premium te deja tener tantas como quieras. <a class=\"mv-text-link\" href=\"/pricing.html\">Comparar planes →</a>",
+  "b253814716aa": "Tres vistas propias son gratis, además de las tres iniciales; Premium te deja tener todas las que quieras.",
+  "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Vistas que funcionan como bandejas</strong><span class=\"mv-clip-text\">Haz clic en una vista guardada y la lista muestra solo lo que coincide, aquí Adjuntos y luego Necesita respuesta. Tres vistas propias son gratis además de las tres iniciales, y Premium conserva todas las que quieras.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">Más información<span class=\"hm-sr\"> sobre Vistas que funcionan como bandejas</span> →</a>"
 }

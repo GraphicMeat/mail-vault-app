@@ -38,7 +38,6 @@
   "56fd67291359": "Essayez ces trois vues :",
   "1a4c22769889": "Pièces jointes de cette année",
   "eddabb7a93ea": "Non lus des personnes",
-  "a6f674e4bbd8": "Trois vues sont gratuites ; Premium en garde autant que vous voulez.",
   "2ca667d5f7c4": "Une boîte pleine n'est plus une raison d'effacer votre historique.",
   "c91c8ea97dad": "Avant que quoi que ce soit ne quitte le serveur : copiez les e-mails dans votre coffre, puis retirez-les du serveur.",
   "accccc0284af": "Après l'opération, la vue Coffre liste toujours chaque message, désormais marqué comme seule copie.",
@@ -69,5 +68,9 @@
   "7973a9d530de": "Vue Coffre de MailVault pour la boîte de réception après Archiver et supprimer : chaque message est toujours listé et marqué comme seule copie, et l'en-tête indique Dans votre coffre : 82 sur 82",
   "c5368071ae5d": "Carte de sauvegarde de compte MailVault après Sauvegarder maintenant : chaque copie des 3 derniers mois est dans votre coffre, dernière sauvegarde à l'instant, 115 e-mails sauvegardés",
   "41f6ad4ced50": "Archiver et supprimer vérifie chaque copie enregistrée avant de retirer la copie du serveur.",
-  "4a7ff1bb55a3": "Les arnaques sont l'un des trois problèmes d'e-mail de tous les jours. Les deux autres, une boîte encombrée et une boîte pleine, sont dans <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">L'e-mail est resté en 1982</a>."
+  "4a7ff1bb55a3": "Les arnaques sont l'un des trois problèmes d'e-mail de tous les jours. Les deux autres, une boîte encombrée et une boîte pleine, sont dans <a class=\"underline\" href=\"/blog/email-stuck-in-the-past.html\">L'e-mail est resté en 1982</a>.",
+  "fe46596dd57d": "<span class=\"hm-sr\" translate=\"no\">MailVault : </span>Avec vos propres champs. 3 personnelles gratuites, plus 3 de départ, illimitées avec Premium",
+  "17b259481842": "<strong>Gratuit et Premium.</strong> Trois vues personnelles sont gratuites, et les trois vues de départ (À répondre, Suivis, Pièces jointes) viennent en plus. Premium en garde autant que vous voulez. <a class=\"mv-text-link\" href=\"/pricing.html\">Comparer les formules →</a>",
+  "b253814716aa": "Trois vues personnelles sont gratuites, en plus des trois vues de départ ; Premium en garde autant que vous voulez.",
+  "d9b647d3dbf6": "<strong class=\"mv-clip-title\">Des vues qui se comportent comme des boîtes de réception</strong><span class=\"mv-clip-text\">Cliquez sur une vue enregistrée et la liste n’affiche que ce qui y correspond, ici « Pièces jointes », puis « À répondre ». Trois vues personnelles sont gratuites en plus des trois vues de départ, et Premium en garde autant que vous voulez.</span><a class=\"mv-text-link\" href=\"/features/saved-views.html\">En savoir plus<span class=\"hm-sr\"> sur Des vues qui se comportent comme des boîtes de réception</span> →</a>"
 }

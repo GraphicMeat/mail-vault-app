@@ -112,18 +112,28 @@ fn the_starters_are_there_once_and_the_list_round_trips() {
 }
 
 #[test]
-fn without_premium_a_fourth_view_is_refused_but_an_edit_is_not() {
+fn without_premium_a_fourth_view_of_your_own_is_refused_but_an_edit_is_not() {
     let (_tmp, e) = sample();
     let new = |id: &str| json!({ "view": { "id": id, "name": id, "icon": "tag", "position": 0, "builtin": null, "def": {} } });
-    match e.rpc("mobile.views.save", new("v1")) {
+    // The three starters are seeded and do not count: three views of your own fit beside them.
+    for id in ["v1", "v2", "v3"] {
+        e.rpc("mobile.views.save", new(id)).unwrap_or_else(|err| panic!("{id}: {err:?}"));
+    }
+    match e.rpc("mobile.views.save", new("v4")) {
         Err(RpcError::Premium(code)) => assert_eq!(code, "PREMIUM_REQUIRED"),
         other => panic!("{other:?}"),
     }
+    // An edit is never refused, a starter's or your own.
     e.rpc("mobile.views.save", json!({ "view": { "id": "builtin-starred", "name": "Pinned", "icon": "star", "position": 1, "builtin": "starred",
         "def": { "starred": true } } }))
         .unwrap();
+    e.rpc("mobile.views.save", json!({ "view": { "id": "v1", "name": "Bills", "icon": "tag", "position": 3, "builtin": null, "def": {} } }))
+        .unwrap();
+    // Deleting a starter makes no room; deleting one of your own does.
     e.rpc("mobile.views.delete", json!({ "id": "builtin-attachments" })).unwrap();
-    e.rpc("mobile.views.save", new("v1")).unwrap();
+    assert!(matches!(e.rpc("mobile.views.save", new("v4")), Err(RpcError::Premium(_))));
+    e.rpc("mobile.views.delete", json!({ "id": "v2" })).unwrap();
+    e.rpc("mobile.views.save", new("v4")).unwrap();
 }
 
 #[test]

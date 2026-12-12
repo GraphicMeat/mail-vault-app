@@ -20,12 +20,15 @@ import { formatCount } from './formatCount.js';
  *
  * @param {number} total   messages the delete will touch
  * @param {number} inVault how many of them already have a vault copy
+ * @param {{putBack?: boolean}} [options] `putBack` false: the account cannot
+ *        take a copy back (Outlook, `stores/slices/putBack.js`), so none is promised
  */
-export function vaultClause(total, inVault) {
+export function vaultClause(total, inVault, { putBack = true } = {}) {
   if (inVault === 0) {
     return t('custody.noCopyVaultSoCannot');
   }
   if (inVault >= total) {
+    if (!putBack) return total === 1 ? t('custody.vaultKeepsCopy') : t('custody.vaultKeepsCopies');
     return total === 1
       ? t('custody.vaultKeepsCopyPutBack')
       : t('custody.vaultKeepsCopiesPutThem');
@@ -46,19 +49,19 @@ export function vaultClause(total, inVault) {
  *
  * @param {'trash'|'permanent'|'unknown'} disposition `serverDeleteDisposition`
  */
-export function serverDeleteClause(total, inVault, disposition = 'permanent') {
+export function serverDeleteClause(total, inVault, disposition = 'permanent', options) {
   if (disposition === 'trash') return t('custody.deleteMovesToTrash');
   if (disposition === 'unknown') return t('custody.deleteMovesToTrashOrGone');
-  return vaultClause(total, inVault);
+  return vaultClause(total, inVault, options);
 }
 
 /** Confirmation body for "Delete from server" on a row or a thread. */
-export function describeServerDelete(total, inVault, disposition = 'permanent') {
-  if (disposition !== 'permanent') return serverDeleteClause(total, inVault, disposition);
+export function describeServerDelete(total, inVault, disposition = 'permanent', options) {
+  if (disposition !== 'permanent') return serverDeleteClause(total, inVault, disposition, options);
   const lead = total === 1
     ? t('custody.emailLeavesServer')
     : t('custody.theseEmailsLeaveServer', { total: formatCount(total) });
-  return `${lead} ${vaultClause(total, inVault)}`;
+  return `${lead} ${vaultClause(total, inVault, options)}`;
 }
 
 

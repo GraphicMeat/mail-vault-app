@@ -180,7 +180,7 @@ vi.mock('../../safeStorage', () => ({
 const { useMailStore } = await import('../../../stores/mailStore');
 await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
-const { markAnswered, setDeleteUndo, undoLastAction, recoverFromBin } = await import('../messageMutations');
+const { markAnswered, setDeleteUndo, undoLastAction, recoverFromBin, putBackOnServer } = await import('../messageMutations');
 const { whenUnreadIdle } = await import('../../unreadCountsClient');
 const { t, tErr } = await import('../../../i18n/index.js');
 
@@ -1215,5 +1215,34 @@ describe('undo after a delete on a JMAP account', () => {
     await useMailStore.getState().runUndo();
 
     expect(uids()).toEqual([['m7', 30], ['m8', 31]]);
+  });
+});
+
+// Put back on server: the daemon appends the vault copy (the bin's recover
+// path), re-files it under the server's uid and lifts its only-copy stamp.
+// The app follows the uid and reloads; it never repaints custody itself.
+describe('put back on server', () => {
+  const target = { accountId: 'a1', mailbox: 'INBOX', uid: 7 };
+  const onlyCopy = () => row(7, { isArchived: true, source: 'local-only', serverDeleted: true });
+
+  it('asks the daemon, follows the open message to its new uid and reloads the list', async () => {
+    primeStore({ emails: [onlyCopy()] });
+    useMailStore.setState({ selectedEmailId: k(7), selectedEmail: onlyCopy() });
+    mockDaemonCall.mockResolvedValueOnce({ restored: [{ ...target, newUid: 12 }], failed: [] });
+
+    await putBackOnServer([target]);
+
+    expect(mockDaemonCall).toHaveBeenCalledWith('messages.put_back', { items: [target] });
+    expect(useMailStore.getState().selectedEmailId).toBe(k(12));
+    expect(useMailStore.getState().loadEmails).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a refusal in catalog words, and anything else as the generic one', async () => {
+    primeStore({ emails: [onlyCopy()] });
+    mockDaemonCall.mockResolvedValueOnce({ restored: [], failed: [{ ...target, error: 'deletedBin.graphServerUnsupported' }] });
+    await expect(putBackOnServer([target])).rejects.toThrow(t('deletedBin.graphServerUnsupported'));
+    mockDaemonCall.mockResolvedValueOnce({ restored: [], failed: [{ ...target, error: 'NO [TRYCREATE] no such mailbox' }] });
+    await expect(putBackOnServer([target])).rejects.toThrow(t('putBack.failed'));
+    expect(useMailStore.getState().loadEmails).not.toHaveBeenCalled();
   });
 });

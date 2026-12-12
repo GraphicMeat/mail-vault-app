@@ -45,6 +45,9 @@ pub struct SearchRequest {
     #[serde(skip)]
     pub header_only_excluded: Vec<(String, String)>,
     pub sender: Option<String>,
+    /// The search box's `subject:`: words the subject line holds, in any case.
+    /// Never the body or the sender.
+    pub subject: Option<String>,
     /// Unix seconds, inclusive.
     pub date_from: Option<i64>,
     /// Unix seconds, inclusive.
@@ -559,6 +562,11 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
         if !any.is_empty() {
             clauses.push(format!("({})", any.join(" OR ")));
         }
+    }
+    if let Some(subject) = req.subject.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
+        // `subject_lc` is written with Rust's `to_lowercase` (reconcile.rs), as this is.
+        clauses.push("m.subject_lc LIKE ? ESCAPE '\\'".into());
+        args.push(Value::Text(like_pattern(&subject)));
     }
     if let Some(from) = req.date_from {
         clauses.push("m.date_utc >= ?".into());
@@ -1208,6 +1216,21 @@ mod tests {
         assert_eq!(all.len(), 4);
         assert_eq!(kept.len(), 3);
         assert!(!kept.iter().any(|(dir, _)| dir == "Projects_2026"));
+    }
+
+    /// The search box's `subject:`: words in the subject line only, never
+    /// the body or the sender. Built from JSON, the way the daemon reads it.
+    #[test]
+    fn subject_narrows_to_the_subject_line() {
+        let (_tmp, db) = fixture();
+        let by = |subject: &str| -> SearchRequest {
+            serde_json::from_value(serde_json::json!({ "accountId": "luke", "query": "", "subject": subject })).unwrap()
+        };
+        assert_eq!(uids(&db, by("invoice")), vec![("INBOX".to_string(), 2)]);
+        assert_eq!(uids(&db, by("PO 4471")), vec![("INBOX".to_string(), 2)], "a phrase, any case");
+        assert!(uids(&db, by("attached")).is_empty(), "a word only in the body is not in the subject");
+        assert!(uids(&db, by("billing")).is_empty(), "nor is the sender");
+        assert_eq!(uids(&db, by("  ")).len(), 4, "a blank subject asks for nothing");
     }
 
     #[test]

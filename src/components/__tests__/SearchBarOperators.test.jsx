@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { SEARCH_OPERATORS } from '../../utils/searchQuery';
+import { setLocale } from '../../i18n/index.js';
 
 const harness = vi.hoisted(() => ({
   mailState: null,
@@ -35,6 +36,10 @@ vi.mock('../../stores/accountStore', () => ({ useAccountStore: selector => selec
 vi.mock('../../stores/settingsStore', () => {
   const useSettingsStore = selector => (selector ? selector(harness.settingsState) : harness.settingsState);
   useSettingsStore.getState = () => harness.settingsState;
+  // setLocale writes the language here.
+  useSettingsStore.setState = (patch) => {
+    Object.assign(harness.settingsState, typeof patch === 'function' ? patch(harness.settingsState) : patch);
+  };
   return {
     useSettingsStore,
     hasPremiumAccess: () => false,
@@ -194,5 +199,38 @@ describe('a query set from outside the box', () => {
     act(() => { useSearchStore.getState().clearSearch(); });
     expect(tagTexts()).toEqual([]);
     expect(input().value).toBe('');
+  });
+});
+
+describe('subject: and is:starred in the help', () => {
+  it('explains each in words, never a raw catalog key', () => {
+    render(<SearchBar />);
+    fireEvent.click(helpButton());
+    const panel = screen.getByRole('dialog', { name: 'Search operators' });
+    expect(within(panel).getByRole('button', { name: 'subject:invoice' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'is:starred' })).toBeTruthy();
+    expect(panel.textContent).not.toMatch(/search\.operators\./);
+  });
+});
+
+describe('the Filters panel', () => {
+  afterEach(async () => { await act(async () => { await setLocale('en'); }); });
+
+  it('has a Starred filter beside Has attachments that searches starred mail', async () => {
+    render(<SearchBar />);
+    fireEvent.click(screen.getByTestId('search-filters-toggle'));
+    const starred = screen.getByRole('checkbox', { name: 'Starred' });
+    expect(starred.checked).toBe(false);
+    fireEvent.click(starred);
+    expect(useSearchStore.getState().searchFilters.starred).toBe(true);
+    expect(screen.getByRole('checkbox', { name: 'Starred' }).checked).toBe(true);
+  });
+
+  it('names the 3 months preset in the app language', async () => {
+    await act(async () => { await setLocale('de'); });
+    render(<SearchBar />);
+    fireEvent.click(screen.getByTestId('search-filters-toggle'));
+    expect(screen.queryByText('3 Months')).toBeNull();
+    expect(screen.getByText('3 Monate')).toBeTruthy();
   });
 });
