@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Changed: on the computer, Settings always opens in a window of its own, never inside the main window. Asking for Settings again brings that window forward, at the page asked for. It reopens at the size you last left it, and cannot be made smaller than 720 x 420. Its menu no longer scrolls sideways: a long page name wraps, and every Advanced tag lines up at the right edge.
+- Changed: every daily lesson is now delivered, 1 to 25, one a day; lessons 3 to 25 were held back until now.
 - Fixed: in the sidebar, Add account beside the Accounts heading (and the buttons beside the Views and Folders headings) now sits the same distance from the right edge as the unread counts below it.
 - Changed: the Explorer's Search whole mailbox now opens the search in the List for that search only, as a lesson's Show more does: your List / Explorer choice stays as it was, and clearing the search (or closing the box unused) brings the Explorer back.
 - Fixed: on Windows and Linux, the folder tabs above the list showed a scrollbar under the chips, which pushed them above the line of the folder menu button.

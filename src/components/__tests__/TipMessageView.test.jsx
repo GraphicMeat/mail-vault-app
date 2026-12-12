@@ -626,7 +626,7 @@ describe('the pinned row', () => {
   // A tip sits in the list among the mail (LifecycleListRows); it is pinned only where the list has
   // no time order to place it in.
   it('is titled with the tip, and a tip this app cannot show is not pinned', () => {
-    useLifecycleStore.setState({ rows: [tipRow(1), tipRow(7)], openId: null });
+    useLifecycleStore.setState({ rows: [tipRow(1), tipRow(26)], openId: null });
     render(<LifecyclePinnedRows tips />);
     const rows = screen.getAllByTestId('lifecycle-pinned-row');
     expect(rows).toHaveLength(1);

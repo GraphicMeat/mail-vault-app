@@ -46,7 +46,7 @@ describe('lifecycleState', () => {
       },
     });
     expect(state).toEqual({
-      billingNotes: true, tips: false, tipsStartedAt: null, tipsReady: 2,
+      billingNotes: true, tips: false, tipsStartedAt: null, tipsReady: 25,
       onboardingComplete: true, lifecycleCheckoutAt: 5, signedIn: true,
       billingProfile: { premiumAccess: true, hasSubscription: true, status: 'trialing', currentPeriodEnd: '2026-11-05T10:00:00Z' },
     });
@@ -63,7 +63,7 @@ describe('sync', () => {
     useSettingsStore.setState({ onboardingComplete: true, lifecycleCheckoutAt: 7, billingProfile: { premiumAccess: false, hasSubscription: false, status: null } });
     await useLifecycleStore.getState().sync();
     expect(api.lifecycleSync).toHaveBeenCalledWith({
-      billingNotes: true, tips: true, tipsStartedAt: null, tipsReady: 2,
+      billingNotes: true, tips: true, tipsStartedAt: null, tipsReady: 25,
       onboardingComplete: true, lifecycleCheckoutAt: 7, signedIn: false,
       billingProfile: { premiumAccess: false, hasSubscription: false, status: null, currentPeriodEnd: undefined },
     });

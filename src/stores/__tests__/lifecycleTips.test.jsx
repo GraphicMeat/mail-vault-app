@@ -42,8 +42,8 @@ afterEach(() => cleanup());
 describe('the facts the daemon gets', () => {
   it('include whether tips are on, when they started and how many are ready', () => {
     const state = lifecycleState({ lifecycleMessages: true, tipMessages: true, tipsDone: false, tipsStartedAt: 7 });
-    expect(state).toMatchObject({ billingNotes: true, tips: true, tipsStartedAt: 7, tipsReady: 2 });
-    expect(TIPS.filter(t => t.ready).map(t => t.n)).toEqual([1, 2]);
+    expect(state).toMatchObject({ billingNotes: true, tips: true, tipsStartedAt: 7, tipsReady: 25 });
+    expect(TIPS.filter(t => t.ready).map(t => t.n)).toEqual(TIPS.map(t => t.n));
   });
 
   it('turn tips off when they are stopped or the quiz is done', () => {

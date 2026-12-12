@@ -552,7 +552,7 @@ Pixel art, 1672 x 941 (16:9), the subject inside the middle 1672 x 730 band; ani
 
 ### Approval flow
 
-A lesson ships with `ready: false`. The daemon delivers only the leading run of ready lessons (`TIPS_READY`), so an unready lesson holds back every one after it. The owner reviews each lesson on `docs/tips-review.html` (served by the worktree's vite dev server over a sample mailbox, dark and light, privacy on and off; gitignored, never committed) and approves it; only then does `ready` flip to `true`.
+A lesson ships with `ready: false`. The daemon delivers only the leading run of ready lessons (`TIPS_READY`), so an unready lesson holds back every one after it. The owner reviews each lesson on `docs/tips-review.html` (served by the worktree's vite dev server over a sample mailbox, dark and light, privacy on and off; gitignored, never committed) and approves it; only then does `ready` flip to `true`. All 25 lessons are approved and ready.
 
 ### Lessons in Settings
 

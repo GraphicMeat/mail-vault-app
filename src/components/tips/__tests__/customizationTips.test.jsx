@@ -168,11 +168,11 @@ afterEach(() => {
 });
 
 describe('the registry', () => {
-  it('holds tips 3-12 back: only tips 1 and 2 are delivered', () => {
-    expect(TIPS_READY).toBe(2);
-    for (let n = 3; n <= 12; n++) {
-      expect(TIPS[n - 1].ready).toBe(false);
-      expect(tipForRow(tipRow(n))).toBeNull();
+  it('delivers every tip: all 25 are ready', () => {
+    expect(TIPS_READY).toBe(TIPS.length);
+    for (let n = 1; n <= TIPS.length; n++) {
+      expect(TIPS[n - 1].ready).toBe(true);
+      expect(tipForRow(tipRow(n))?.n).toBe(n);
     }
   });
 

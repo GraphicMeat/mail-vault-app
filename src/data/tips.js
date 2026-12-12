@@ -115,7 +115,7 @@ export const TIPS = Object.freeze([
     }],
   },
   {
-    n: 3, id: 'reading-pane', art: tip03, still: tip03Still, titleKey: 'tips.t3.title', teaserKey: 'tips.t3.teaser', ready: false,
+    n: 3, id: 'reading-pane', art: tip03, still: tip03Still, titleKey: 'tips.t3.title', teaserKey: 'tips.t3.teaser', ready: true,
     introKey: 'tips.t3.intro', settingsAt: { tab: 'appearance', section: 'window', labelKey: 'workspace.readingPane' },
     groups: [{
       setting: 'layoutMode',
@@ -126,7 +126,7 @@ export const TIPS = Object.freeze([
     }],
   },
   {
-    n: 4, id: 'conversations', art: tip04, still: tip04Still, titleKey: 'tips.t4.title', teaserKey: 'tips.t4.teaser', ready: false,
+    n: 4, id: 'conversations', art: tip04, still: tip04Still, titleKey: 'tips.t4.title', teaserKey: 'tips.t4.teaser', ready: true,
     introKey: 'tips.t4.intro', settingsAt: { tab: 'appearance', section: 'reading', labelKey: 'settings.appearance.threadMode' },
     groups: [{
       setting: 'threadMode',
@@ -141,7 +141,7 @@ export const TIPS = Object.freeze([
     // Light and dark only: the desktop theme has no "follow the system". "Your own" is the Custom
     // palette, its card holding Settings' own colour editor. The app icons are the ones Settings offers.
     // One tab each: the three one under another were a long scroll.
-    n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', teaserKey: 'tips.t5.teaser', ready: false,
+    n: 5, id: 'colors', art: tip05, still: tip05Still, titleKey: 'tips.t5.title', teaserKey: 'tips.t5.teaser', ready: true,
     introKey: 'tips.t5.intro', settingsAt: { tab: 'appearance', section: 'colors', labelKey: 'settings.appearance.theme' }, tabs: true,
     groups: [
       {
@@ -174,7 +174,7 @@ export const TIPS = Object.freeze([
   {
     // The quick action presets that exist (utils/quickActionPresets.js): there is no Apple Mail one.
     // Then the buttons' colours, the three colour styles Settings offers, in a tab of their own.
-    n: 6, id: 'buttons', art: tip06, still: tip06Still, titleKey: 'tips.t6.title', teaserKey: 'tips.t6.teaser', ready: false,
+    n: 6, id: 'buttons', art: tip06, still: tip06Still, titleKey: 'tips.t6.title', teaserKey: 'tips.t6.teaser', ready: true,
     introKey: 'tips.t6.intro', tryKey: 'tips.t6.try', settingsAt: { tab: 'appearance', section: 'quick-actions', labelKey: 'quickActions.presets' }, tabs: true,
     groups: [{
       setting: 'quickActionPreset', tabKey: 'tips.t6.buttonsTab', introKey: 'tips.t6.presetIntro', hint: true,
@@ -194,7 +194,7 @@ export const TIPS = Object.freeze([
     }],
   },
   {
-    n: 7, id: 'swipes', art: tip07, still: tip07Still, titleKey: 'tips.t7.title', teaserKey: 'tips.t7.teaser', ready: false,
+    n: 7, id: 'swipes', art: tip07, still: tip07Still, titleKey: 'tips.t7.title', teaserKey: 'tips.t7.teaser', ready: true,
     introKey: 'tips.t7.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.swipe.title' },
     groups: [
       {
@@ -215,7 +215,7 @@ export const TIPS = Object.freeze([
     ],
   },
   {
-    n: 8, id: 'mark-read', art: tip08, still: tip08Still, titleKey: 'tips.t8.title', teaserKey: 'tips.t8.teaser', ready: false,
+    n: 8, id: 'mark-read', art: tip08, still: tip08Still, titleKey: 'tips.t8.title', teaserKey: 'tips.t8.teaser', ready: true,
     introKey: 'tips.t8.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.markEmailsRead' },
     groups: [{
       setting: 'markAsReadMode',
@@ -228,7 +228,7 @@ export const TIPS = Object.freeze([
   },
   {
     // Undo send is the send delay; the shortest Settings offers is 15 seconds.
-    n: 9, id: 'undo-send', art: tip09, still: tip09Still, titleKey: 'tips.t9.title', teaserKey: 'tips.t9.teaser', ready: false,
+    n: 9, id: 'undo-send', art: tip09, still: tip09Still, titleKey: 'tips.t9.title', teaserKey: 'tips.t9.teaser', ready: true,
     introKey: 'tips.t9.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.sendDelay' },
     groups: [{
       setting: 'sendDelay',
@@ -242,7 +242,7 @@ export const TIPS = Object.freeze([
   },
   {
     // The sound picker is a Mac's only, as in Settings; there is no "important senders only".
-    n: 10, id: 'notifications', art: tip10, still: tip10Still, titleKey: 'tips.t10.title', teaserKey: 'tips.t10.teaser', ready: false,
+    n: 10, id: 'notifications', art: tip10, still: tip10Still, titleKey: 'tips.t10.title', teaserKey: 'tips.t10.teaser', ready: true,
     introKey: 'tips.t10.intro', settingsAt: { tab: 'mail-preferences', section: 'notifications', labelKey: 'settings.notifications.enableDesktopNotifications' },
     groups: [
       {
@@ -269,7 +269,7 @@ export const TIPS = Object.freeze([
   },
   {
     // Three settings one under another read as too much: one tab each.
-    n: 11, id: 'message-list', art: tip11, still: tip11Still, titleKey: 'tips.t11.title', teaserKey: 'tips.t11.teaser', ready: false,
+    n: 11, id: 'message-list', art: tip11, still: tip11Still, titleKey: 'tips.t11.title', teaserKey: 'tips.t11.teaser', ready: true,
     introKey: 'tips.t11.intro', settingsAt: { tab: 'appearance', section: 'message-list', labelKey: 'workspace.messageRows' }, tabs: true,
     groups: [
       {
@@ -302,7 +302,7 @@ export const TIPS = Object.freeze([
     // needs its hour picker and the backup folder a native folder grant: both stay in Settings.
     // First what a backup is, a link back to tip 1 (where mail lives), and for a free user a gentle
     // line about Premium, which the schedule needs.
-    n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: false,
+    n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: true,
     whatKey: 'tips.t12.what', introKey: 'tips.t12.intro', remind: { n: 1, labelKey: 'tips.t12.remind' },
     premiumNudgeKey: 'tips.t12.premiumNudge', settingsAt: { tab: 'backup', section: 'schedule', labelKey: 'settings.backup.schedule.automaticBackup' },
     premium: { plansKey: 'tips.t12.plansIntro', pendingKey: 'tips.t12.pending', pendingSetting: 'pendingBackupSchedule' },
@@ -320,7 +320,7 @@ export const TIPS = Object.freeze([
     // Delete, Undo, Deleted emails (Settings > Storage) and the vault; Put back on server for an only
     // copy. Outlook accounts recover into the vault only (the daemon refuses Recover to server).
     // What opens after a delete is Settings' choice, its three plain ones (Settings has the unread ones too).
-    n: 13, id: 'after-delete', art: tip13, still: tip13Still, titleKey: 'tips.t13.title', teaserKey: 'tips.t13.teaser', ready: false,
+    n: 13, id: 'after-delete', art: tip13, still: tip13Still, titleKey: 'tips.t13.title', teaserKey: 'tips.t13.teaser', ready: true,
     whatKey: 'tips.t13.what', points: [{ titleKey: 'tips.t13.undoTitle', textKey: 'tips.t13.undoText' }, { titleKey: 'tips.t13.deletedTitle', textKey: 'tips.t13.deletedText' }, { titleKey: 'tips.t13.putBackTitle', textKey: 'tips.t13.putBackText' }, { titleKey: 'tips.t13.vaultTitle', textKey: 'tips.t13.vaultText' }], noteKey: 'tips.t13.outlook',
     remind: { n: 1, labelKey: 'tips.t12.remind' }, introKey: 'tips.t13.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.whenAnEmailIsDeleted' }, tabs: true,
     groups: [
@@ -346,7 +346,7 @@ export const TIPS = Object.freeze([
   },
   {
     // The keys as bound now (a changed one too); Off turns every shortcut off, the ⌘ ones too.
-    n: 14, id: 'keyboard-shortcuts', art: tip14, still: tip14Still, titleKey: 'tips.t14.title', teaserKey: 'tips.t14.teaser', ready: false,
+    n: 14, id: 'keyboard-shortcuts', art: tip14, still: tip14Still, titleKey: 'tips.t14.title', teaserKey: 'tips.t14.teaser', ready: true,
     whatKey: 'tips.t14.what', introKey: 'tips.t14.intro', extraKey: 'tips.t14.extra', settingsAt: { tab: 'mail-preferences', section: 'shortcuts', labelKey: 'settings.shortcuts.enableKeyboardShortcuts' },
     keys: ['nextEmail', 'prevEmail', 'reply', 'replyAll', 'forward', 'archive', 'delete', 'toggleStar', 'compose', 'focusSearch',
       'toggleSelect', 'goToInbox', 'undo', 'openSettings', 'togglePrivacyMode', 'showShortcuts'],
@@ -361,7 +361,7 @@ export const TIPS = Object.freeze([
   {
     // The operators utils/searchQuery.js reads, subject: and is:starred among them. Its sample searches
     // the person's own mail; a chip adds itself to the sample's box.
-    n: 15, id: 'search', art: tip15, still: tip15Still, titleKey: 'tips.t15.title', teaserKey: 'tips.t15.teaser', ready: false,
+    n: 15, id: 'search', art: tip15, still: tip15Still, titleKey: 'tips.t15.title', teaserKey: 'tips.t15.teaser', ready: true,
     whatKey: 'tips.t15.what', sample: 'search',
     chips: [
       { code: 'from:anna', meaningKey: 'search.operators.from' },
@@ -382,7 +382,7 @@ export const TIPS = Object.freeze([
   {
     // Search Filters (SearchBar): Has attachments and Starred, the date presets, Folder and From. Its
     // sample is 15's search with the filters' fields (SearchFilterFields) under the box.
-    n: 16, id: 'filters', art: tip16, still: tip16Still, titleKey: 'tips.t16.title', teaserKey: 'tips.t16.teaser', ready: false,
+    n: 16, id: 'filters', art: tip16, still: tip16Still, titleKey: 'tips.t16.title', teaserKey: 'tips.t16.teaser', ready: true,
     whatKey: 'tips.t16.what', sample: 'filters', points: [{ titleKey: 'tips.t16.attachmentsTitle', textKey: 'tips.t16.attachmentsText' }, { titleKey: 'tips.t16.datesTitle', textKey: 'tips.t16.datesText' }, { titleKey: 'tips.t16.moreTitle', textKey: 'tips.t16.moreText' }],
     chips: [{ code: 'has:attachment is:starred after:2026-03-01 before:2026-04-01', meaningKey: 'tips.t16.typed' }],
     extraKey: 'tips.t16.extra',
@@ -392,7 +392,7 @@ export const TIPS = Object.freeze([
     // Both work only with Premium (useSearchIndexConfig) but keep a free user's choice, as Settings
     // does: on by default, so they start by themselves once Premium is active. Image text is a Mac's
     // only and needs attachment search on.
-    n: 17, id: 'attachment-search', art: tip17, still: tip17Still, titleKey: 'tips.t17.title', teaserKey: 'tips.t17.teaser', ready: false,
+    n: 17, id: 'attachment-search', art: tip17, still: tip17Still, titleKey: 'tips.t17.title', teaserKey: 'tips.t17.teaser', ready: true,
     whatKey: 'tips.t17.what', points: [{ titleKey: 'tips.t17.foundTitle', textKey: 'tips.t17.foundText' }, { titleKey: 'tips.t17.buildsTitle', textKey: 'tips.t17.buildsText' }], premiumNudgeKey: 'tips.t17.premiumNudge',
     introKey: 'tips.t17.intro', settingsAt: { tab: 'storage', section: 'search-index', labelKey: 'settings.searchIndex.attachments' },
     premium: { plansKey: 'tips.t17.plansIntro', pendingKey: 'tips.t17.pending', pendingSetting: 'searchIndexAttachments' },
@@ -416,7 +416,7 @@ export const TIPS = Object.freeze([
   {
     // The list's toolbar holds both switches: Settings has no page for them, so no "More like this".
     // Its sample is the mailbox with the toolbar's own controls and the real Explorer.
-    n: 18, id: 'explorer-years', art: tip18, still: tip18Still, titleKey: 'tips.t18.title', teaserKey: 'tips.t18.teaser', ready: false,
+    n: 18, id: 'explorer-years', art: tip18, still: tip18Still, titleKey: 'tips.t18.title', teaserKey: 'tips.t18.teaser', ready: true,
     whatKey: 'tips.t18.what', sample: 'explorer',
     points: [{ titleKey: 'tips.t18.whereTitle', textKey: 'tips.t18.whereText' }, { titleKey: 'tips.t18.drillTitle', textKey: 'tips.t18.drillText' },
       { titleKey: 'tips.t18.backTitle', textKey: 'tips.t18.backText' }, { titleKey: 'tips.t18.timelineTitle', textKey: 'tips.t18.timelineText' }],
@@ -441,7 +441,7 @@ export const TIPS = Object.freeze([
   {
     // The free plan keeps 3 views of your own; the three starters do not count (utils/viewLimit.js).
     // Its sample builds a view over the person's own mail; Make this view and Hide it are real.
-    n: 19, id: 'views', art: tip19, still: tip19Still, titleKey: 'tips.t19.title', teaserKey: 'tips.t19.teaser', ready: false,
+    n: 19, id: 'views', art: tip19, still: tip19Still, titleKey: 'tips.t19.title', teaserKey: 'tips.t19.teaser', ready: true,
     whatKey: 'tips.t19.what', sample: 'views', points: [{ titleKey: 'tips.t19.makeTitle', textKey: 'tips.t19.makeText' }, { titleKey: 'tips.t19.hideTitle', textKey: 'tips.t19.hideText' }, { titleKey: 'tips.t19.againTitle', textKey: 'tips.t19.againText' }], noteKey: 'tips.t19.note',
     premiumNudgeKey: 'tips.t19.premiumNudge', introKey: 'tips.t19.intro', settingsAt: { tab: 'appearance', section: 'sidebar', labelKey: 'workspace.sidebarItems' },
     groups: [{
@@ -455,19 +455,19 @@ export const TIPS = Object.freeze([
   {
     // The owner's "bookmark": the app calls it Keep in bubble (keep.add). Reader only, never a row action.
     // Its sample keeps the person's own emails in a sample dock; the real kept list is never touched.
-    n: 20, id: 'keep-in-bubble', art: tip20, still: tip20Still, titleKey: 'tips.t20.title', teaserKey: 'tips.t20.teaser', ready: false,
+    n: 20, id: 'keep-in-bubble', art: tip20, still: tip20Still, titleKey: 'tips.t20.title', teaserKey: 'tips.t20.teaser', ready: true,
     whatKey: 'tips.t20.what', sample: 'keep', points: [{ titleKey: 'tips.t20.bubbleTitle', textKey: 'tips.t20.bubbleText' }, { titleKey: 'tips.t20.openTitle', textKey: 'tips.t20.openText' }, { titleKey: 'tips.t20.threadTitle', textKey: 'tips.t20.threadText' }, { titleKey: 'tips.t20.localTitle', textKey: 'tips.t20.localText' }],
     actions: [{ kind: 'done', labelKey: 'tips.t1.gotIt' }],
   },
   {
     // Fill-in fields as utils/templateFields.js reads them.
-    n: 21, id: 'templates', art: tip21, still: tip21Still, titleKey: 'tips.t21.title', teaserKey: 'tips.t21.teaser', ready: false,
+    n: 21, id: 'templates', art: tip21, still: tip21Still, titleKey: 'tips.t21.title', teaserKey: 'tips.t21.teaser', ready: true,
     whatKey: 'tips.t21.what', points: [{ titleKey: 'tips.t21.saveTitle', textKey: 'tips.t21.saveText' }, { titleKey: 'tips.t21.useTitle', textKey: 'tips.t21.useText' }, { titleKey: 'tips.t21.fieldsTitle', textKey: 'tips.t21.fieldsText' }, { titleKey: 'tips.t21.tidyTitle', textKey: 'tips.t21.tidyText' }, { titleKey: 'tips.t21.replyTitle', textKey: 'tips.t21.replyText' }],
     actions: [{ kind: 'settings', labelKey: 'tips.t21.add', at: { tab: 'templates' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
   },
   {
     // Its sample edits a copy of the person's groups beside their own account list; Keep these groups is real.
-    n: 22, id: 'account-groups', art: tip22, still: tip22Still, titleKey: 'tips.t22.title', teaserKey: 'tips.t22.teaser', ready: false,
+    n: 22, id: 'account-groups', art: tip22, still: tip22Still, titleKey: 'tips.t22.title', teaserKey: 'tips.t22.teaser', ready: true,
     whatKey: 'tips.t22.what', sample: 'groups', points: [{ titleKey: 'tips.t22.makeTitle', textKey: 'tips.t22.makeText' }, { titleKey: 'tips.t22.nothingTitle', textKey: 'tips.t22.nothingText' }], introKey: 'tips.t22.intro', settingsAt: { tab: 'appearance', section: 'sidebar', labelKey: 'workspace.groupRows' },
     groups: [{
       setting: 'sidebarGroupStyle', columns: 3,
@@ -479,7 +479,7 @@ export const TIPS = Object.freeze([
     }],
   },
   {
-    n: 23, id: 'unsubscribe', art: tip23, still: tip23Still, titleKey: 'tips.t23.title', teaserKey: 'tips.t23.teaser', ready: false,
+    n: 23, id: 'unsubscribe', art: tip23, still: tip23Still, titleKey: 'tips.t23.title', teaserKey: 'tips.t23.teaser', ready: true,
     whatKey: 'tips.t23.what', points: [{ titleKey: 'tips.t23.howTitle', textKey: 'tips.t23.howText' }, { titleKey: 'tips.t23.lostTitle', textKey: 'tips.t23.lostText' }, { titleKey: 'tips.t23.allTitle', textKey: 'tips.t23.allText' }],
     actions: [{ kind: 'settings', labelKey: 'tips.t23.show', at: { tab: 'unsubscribe', labelKey: 'unsubscribe.subscriptions' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
   },
@@ -487,7 +487,7 @@ export const TIPS = Object.freeze([
     // The signs as the email shows them (alert.*), each tab its signs and, but for Sender, its setting.
     // Blocking trackers needs Premium (the store refuses a free user's switch); spotting them is free.
     // Its sample opens made-up emails, one per sign, with the reader's own signs and link-safety dialog.
-    n: 24, id: 'safety-signs', art: tip24, still: tip24Still, titleKey: 'tips.t24.title', teaserKey: 'tips.t24.teaser', ready: false,
+    n: 24, id: 'safety-signs', art: tip24, still: tip24Still, titleKey: 'tips.t24.title', teaserKey: 'tips.t24.teaser', ready: true,
     whatKey: 'tips.t24.whatSigns', sample: 'safety', premiumNudgeKey: 'tips.t24.premiumNudge', settingsAt: { tab: 'security', labelKey: 'settings.security.clickConfirmation' }, tabs: true,
     premium: { plansKey: 'tips.t24.plansIntro' },
     groups: [
@@ -532,7 +532,7 @@ export const TIPS = Object.freeze([
   },
   {
     // Its sample reads the person's own connection history (the daemon's log) into the real map.
-    n: 25, id: 'network-activity', art: tip25, still: tip25Still, titleKey: 'tips.t25.title', teaserKey: 'tips.t25.teaser', ready: false,
+    n: 25, id: 'network-activity', art: tip25, still: tip25Still, titleKey: 'tips.t25.title', teaserKey: 'tips.t25.teaser', ready: true,
     whatKey: 'tips.t25.what', sample: 'network', points: [{ titleKey: 'tips.t25.purposeTitle', textKey: 'tips.t25.purposeText' }, { titleKey: 'tips.t25.whereTitle', textKey: 'tips.t25.whereText' }, { titleKey: 'tips.t25.trackersTitle', textKey: 'tips.t25.trackersText' }, { titleKey: 'tips.t25.staysTitle', textKey: 'tips.t25.staysText' }],
     actions: [{ kind: 'settings', labelKey: 'tips.t25.show', at: { tab: 'network-activity' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
   },

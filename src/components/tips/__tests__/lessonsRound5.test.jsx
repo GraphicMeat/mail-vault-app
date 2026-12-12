@@ -147,16 +147,16 @@ afterEach(() => {
 });
 
 describe('the registry: lessons 13-25', () => {
-  it('has 25 lessons, 13-25 in order with their ids, art and still, none ready', () => {
+  it('has 25 lessons, 13-25 in order with their ids, art and still, all ready', () => {
     expect(TIPS).toHaveLength(25);
     IDS.forEach((id, i) => {
       const entry = tip(13 + i);
-      expect(entry, `lesson ${13 + i}`).toMatchObject({ n: 13 + i, id, ready: false });
+      expect(entry, `lesson ${13 + i}`).toMatchObject({ n: 13 + i, id, ready: true });
       expect(entry.art, id).toMatch(new RegExp(`tip-${13 + i}-${id}`));
       expect(entry.still, id).toMatch(new RegExp(`tip-${13 + i}-${id}-still`));
-      expect(tipForRow(tipRow(13 + i))).toBeNull();
+      expect(tipForRow(tipRow(13 + i))?.n).toBe(13 + i);
     });
-    expect(TIPS_READY).toBeLessThan(13);
+    expect(TIPS_READY).toBe(25);
   });
 
   it('gives each option lesson its settings and options, and each explainer its actions and no options', () => {
