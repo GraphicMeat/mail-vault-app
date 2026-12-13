@@ -9,6 +9,7 @@ members = [
     "src-mock-imap",
     "src-mock-jmap",
     "vendor/imap-proto",
+    "vendor/outlook-pst",
     "src-render", # blitz-render
 ]
 resolver = "2"
@@ -21,6 +22,7 @@ default-members = [
     "src-mock-imap",
     "src-mock-jmap",
     "vendor/imap-proto",
+    "vendor/outlook-pst",
     "src-render", # blitz-render
 ]
 

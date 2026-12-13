@@ -1,0 +1,25 @@
+# Microsoft's outlook-pst 1.2.0 (MIT) with the reader fixes and Outlook 2013 OST layout of
+# outlook-pst-ost 1.3.0, plus one MailVault addition. See VENDORED.md. Examples and their
+# dev-dependencies are left out.
+[package]
+edition = "2021"
+rust-version = "1.82"
+name = "outlook-pst"
+version = "1.2.0"
+authors = ["Microsoft"]
+description = "Outlook PST Store Provider in Rust (vendored for MailVault, see VENDORED.md)"
+readme = "README.md"
+license = "MIT"
+repository = "https://github.com/microsoft/outlook-pst-rs"
+publish = false
+
+[lib]
+name = "outlook_pst"
+path = "src/lib.rs"
+
+[dependencies]
+byteorder = "1"
+# zlib-compressed blocks of the Outlook 2013+ OST layout (src/ndb/block.rs).
+flate2 = "1"
+thiserror = "2"
+tracing = "0.1"

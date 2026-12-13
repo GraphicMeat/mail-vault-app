@@ -5186,8 +5186,10 @@ dependencies = [
  "mock-imap",
  "mock-jmap",
  "oo7",
+ "outlook-pst",
  "pgp",
  "qrcode",
+ "quick-xml",
  "rand 0.8.7",
  "rand 0.9.4",
  "rcgen",
@@ -6495,6 +6497,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "outlook-pst"
+version = "1.2.0"
+dependencies = [
+ "byteorder",
+ "flate2",
+ "thiserror 2.0.18",
+ "tracing",
 ]
 
 [[package]]

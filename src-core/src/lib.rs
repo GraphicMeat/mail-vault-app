@@ -39,6 +39,8 @@ pub mod message_store;
 pub mod notes_to_self;
 pub mod search_index;
 pub mod takeout;
+pub mod mail_import;
+pub mod mbox_stream;
 pub mod transport_switch;
 pub mod folder_overlap;
 pub mod folder_move;

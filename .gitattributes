@@ -3,3 +3,7 @@
 
 # Bundled DB-IP country database (vendor/dbip): never diffed or line-converted.
 *.mmdb binary
+
+# Mail import fixtures (Outlook PST, OLM): binary, never line-converted.
+src-core/tests/fixtures/mail_import/*.pst binary
+src-core/tests/fixtures/mail_import/*.olm binary

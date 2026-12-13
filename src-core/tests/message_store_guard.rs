@@ -46,6 +46,8 @@ const OWNERS: &[&str] = &[
     "src-core/src/vault_eml.rs",
     "src-core/src/vault_files.rs",
     "src-core/src/vault_registry.rs",
+    // Reads a Thunderbird maildir-store profile as an import source, never the vault.
+    "src-core/src/mail_import/thunderbird.rs",
 ];
 
 fn rust_files(p: &Path, out: &mut Vec<PathBuf>) {
