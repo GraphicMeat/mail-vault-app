@@ -3,10 +3,10 @@ import { Sparkles, X } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
-import { openLifecycleRow } from './LifecycleListRows';
+import { openLifecycleRow, dismissLifecycleRow } from './LifecycleListRows';
 
 // The two-line row's height, so a pin is as tall as the compact rows under it
 // (the same numbers FollowUpPinnedRows uses).
@@ -30,8 +30,9 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const dense = useSettingsStore((s) => s.listDensity) === 'compact';
   if (hidden) return null;
-  const pinned = lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
-    .filter((r) => lifecycleSubjectKey(r) && (tips || r.kind !== 'tip'));
+  // The lessons pin as one row, their thread (collapseTips), as in the list.
+  const pinned = collapseTips(lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
+    .filter((r) => lifecycleSubjectKey(r) && (tips || r.kind !== 'tip')));
   if (!pinned.length) return null;
 
   const open = openLifecycleRow;
@@ -41,7 +42,7 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
       className="flex-shrink-0 border-b border-mail-border">
       {pinned.map((row) => {
         const unread = !row.seen;
-        const selected = openId === row.id;
+        const selected = (row.threadIds || [row.id]).includes(openId);
         const weight = unread ? 'font-semibold text-mail-text' : 'text-mail-text';
         return (
           <div key={row.id} role="listitem" data-testid="lifecycle-pinned-row" data-unread={String(unread)}
@@ -71,11 +72,14 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
                 <span dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${weight}`}>
                   {t(lifecycleSubjectKey(row))}
                 </span>
+                {row.threadIds?.length > 1 && (
+                  <span data-testid="lifecycle-thread-count" className="flex-shrink-0 min-w-[20px] h-5 px-1.5 bg-mail-text-muted/15 rounded-full text-mail-text-muted text-xs font-medium flex items-center justify-center">{row.threadIds.length}</span>
+                )}
               </div>
             </div>
             <button type="button" data-testid="lifecycle-dismiss"
               aria-label={t('lifecycle.dismiss')} title={t('lifecycle.dismiss')}
-              onClick={(e) => { e.stopPropagation(); useLifecycleStore.getState().dismiss(row.id); }}
+              onClick={(e) => { e.stopPropagation(); dismissLifecycleRow(row); }}
               className="self-center flex-shrink-0 p-1 rounded text-mail-text-muted hover:text-mail-text hover:bg-mail-border">
               <X size={14} aria-hidden="true" />
             </button>

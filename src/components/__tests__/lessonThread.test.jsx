@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+//
+// The delivered lessons read as ONE email thread from MailVault: the inbox shows a single row
+// (the newest lesson's title, the lesson count, bold while any lesson is unread), opening it opens
+// the oldest unread lesson (else the newest), its Delete removes the whole thread, and the reader
+// steps through the delivered lessons with Previous / Next.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { setLocale, t } from '../../i18n/index.js';
+
+vi.mock('../../services/api', async (importOriginal) => ({
+  ...(await importOriginal()),
+  lifecycleSync: vi.fn().mockResolvedValue({ rows: [] }),
+  lifecycleMarkSeen: vi.fn().mockResolvedValue({ ok: true }),
+  lifecycleDismiss: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
+const api = await import('../../services/api');
+const { useMailStore } = await import('../../stores/mailStore');
+const { useSettingsStore } = await import('../../stores/settingsStore');
+const { useLifecycleStore, collapseTips } = await import('../../stores/lifecycleStore');
+const { LifecycleListRow, useListTips } = await import('../LifecycleListRows');
+const { LifecyclePinnedRows } = await import('../LifecyclePinnedRows');
+const { LifecycleMessageView } = await import('../LifecycleMessageView');
+
+const DAY = 24 * 60 * 60 * 1000;
+const T0 = Date.UTC(2026, 11, 1, 9);
+const tip = (n, seen) => ({ id: `tip:${n}`, kind: 'tip', atMs: T0 + n * DAY, seen, dismissed: false });
+const NOTE = { id: 'free-nudge', kind: 'free-nudge', atMs: T0, seen: false, dismissed: false };
+const L = () => useLifecycleStore.getState();
+
+beforeEach(async () => {
+  await setLocale('en');
+  await useSettingsStore.persist.rehydrate();
+  useSettingsStore.setState(useSettingsStore.getInitialState(), true);
+  // A lesson with tabs asks once before it is left; asked already here, so Next simply moves on.
+  useSettingsStore.getState().setLessonLeaveAsked(true);
+  useMailStore.setState({ activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: null });
+  // As the daemon answers: newest first.
+  useLifecycleStore.setState({ rows: [tip(3, false), tip(2, false), tip(1, true), NOTE], openId: null, peek: null, quizOpen: false });
+  api.lifecycleDismiss.mockClear();
+  api.lifecycleMarkSeen.mockClear();
+});
+afterEach(cleanup);
+
+describe('the lessons as one thread', () => {
+  it('collapses the delivered lessons into one row: the newest, its count, unread while any is', () => {
+    const rows = collapseTips(L().rows);
+    const tips = rows.filter((r) => r.kind === 'tip');
+    expect(tips).toHaveLength(1);
+    expect(tips[0]).toMatchObject({ id: 'tip:3', atMs: tip(3).atMs, seen: false, threadIds: ['tip:1', 'tip:2', 'tip:3'] });
+    expect(rows.map((r) => r.id)).toContain('free-nudge');
+    const read = collapseTips([tip(2, true), tip(1, true)]);
+    expect(read[0].seen).toBe(true);
+  });
+
+  it('the inbox list gets one lesson row', () => {
+    const { result } = renderHook(() => useListTips());
+    expect(result.current.map((r) => r.id)).toEqual(['tip:3']);
+  });
+
+  it('the row shows the newest title and the count, and opens the oldest unread lesson', () => {
+    const [head] = collapseTips(L().rows);
+    render(<LifecycleListRow row={head} height={52} compact />);
+    const row = screen.getByTestId('lifecycle-list-row');
+    expect(row.textContent).toContain(t('tips.t3.title'));
+    expect(screen.getByTestId('lifecycle-thread-count').textContent).toBe('3');
+    fireEvent.click(row);
+    expect(L().openId).toBe('tip:2');
+    expect(row.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('with every lesson read, the row opens the newest', () => {
+    useLifecycleStore.setState({ rows: [tip(2, true), tip(1, true)] });
+    const [head] = collapseTips(L().rows);
+    render(<LifecycleListRow row={head} height={52} compact />);
+    fireEvent.click(screen.getByTestId('lifecycle-list-row'));
+    expect(L().openId).toBe('tip:2');
+  });
+
+  it('its Delete removes every lesson of the thread, and nothing else', () => {
+    const [head] = collapseTips(L().rows);
+    render(<LifecycleListRow row={head} height={52} compact />);
+    fireEvent.click(screen.getByTestId('lifecycle-list-delete'));
+    expect(api.lifecycleDismiss.mock.calls.map((c) => c[0]).sort()).toEqual(['tip:1', 'tip:2', 'tip:3']);
+    expect(L().rows.map((r) => r.id)).toEqual(['free-nudge']);
+  });
+
+  it('pinned, the lessons are one row too', () => {
+    render(<LifecyclePinnedRows tips />);
+    const rows = screen.getAllByTestId('lifecycle-pinned-row');
+    expect(rows).toHaveLength(2);
+    fireEvent.click(rows.find((r) => r.textContent.includes(t('tips.t3.title'))));
+    expect(L().openId).toBe('tip:2');
+  });
+
+  it('the reader steps through the delivered lessons with Previous and Next', () => {
+    act(() => L().open('tip:2'));
+    render(<LifecycleMessageView />);
+    expect(screen.getByTestId('lesson-thread-position').textContent).toBe(t('tips.thread.position', { n: 2, total: 3 }));
+    act(() => { fireEvent.click(screen.getByTestId('lesson-thread-next')); });
+    expect(L().openId).toBe('tip:3');
+    expect(screen.getByTestId('lesson-thread-next').disabled).toBe(true);
+    act(() => { fireEvent.click(screen.getByTestId('lesson-thread-previous')); });
+    act(() => { fireEvent.click(screen.getByTestId('lesson-thread-previous')); });
+    expect(L().openId).toBe('tip:1');
+    expect(screen.getByTestId('lesson-thread-previous').disabled).toBe(true);
+  });
+});

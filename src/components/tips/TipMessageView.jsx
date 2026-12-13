@@ -1,7 +1,7 @@
 import React from 'react';
-import { Eye } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
-import { useLifecycleStore, leaveLesson } from '../../stores/lifecycleStore';
+import { useLifecycleStore, leaveLesson, tipThread } from '../../stores/lifecycleStore';
 import { TIPS, followingTip } from '../../data/tips.js';
 import { NoteChrome } from '../NoteChrome';
 import { ArchiveVaultTip } from './ArchiveVaultTip';
@@ -56,6 +56,36 @@ function Counter({ tip }) {
   );
 }
 
+/**
+ * The delivered lessons read as one thread: where this one sits in it, and Previous / Next to step
+ * to its neighbours (leaving a lesson asks as any way out does). Nothing while there is one lesson.
+ */
+function ThreadNav({ row }) {
+  const t = useT();
+  const rows = useLifecycleStore((s) => s.rows);
+  const thread = React.useMemo(() => tipThread(rows), [rows]);
+  const at = thread.findIndex((r) => r.id === row.id);
+  if (at < 0 || thread.length < 2) return null;
+  const go = (to) => () => leaveLesson(() => lifecycle().open(thread[to].id));
+  const BTN = 'p-0.5 rounded hover:bg-mail-border hover:text-mail-text disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent';
+  return (
+    <>
+      <span aria-hidden="true">·</span>
+      <span className="inline-flex items-center gap-1" role="group" aria-label={t('tips.thread.label')}>
+        <button type="button" data-testid="lesson-thread-previous" disabled={at === 0} onClick={go(at - 1)}
+          aria-label={t('tips.thread.previous')} title={t('tips.thread.previous')} className={BTN}>
+          <ChevronLeft size={14} aria-hidden="true" />
+        </button>
+        <span data-testid="lesson-thread-position" className="tabular-nums">{t('tips.thread.position', { n: at + 1, total: thread.length })}</span>
+        <button type="button" data-testid="lesson-thread-next" disabled={at === thread.length - 1} onClick={go(at + 1)}
+          aria-label={t('tips.thread.next')} title={t('tips.thread.next')} className={BTN}>
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </span>
+    </>
+  );
+}
+
 const FOOTER = 'mt-8 pt-4 border-t border-mail-border flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-mail-text-muted';
 
 /**
@@ -74,7 +104,7 @@ export function TipMessageView({ row, tip, onOpenSettings }) {
     </div>
   );
   return (
-    <NoteChrome row={row} title={t(tip.titleKey)} meta={<Counter tip={tip} />} footer={footer}>
+    <NoteChrome row={row} title={t(tip.titleKey)} meta={<><Counter tip={tip} /><ThreadNav row={row} /></>} footer={footer}>
       <TipBody tip={tip} onOpenSettings={onOpenSettings} onDone={() => lifecycle().close()} lessonId={row.id} />
     </NoteChrome>
   );

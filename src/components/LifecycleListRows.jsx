@@ -3,7 +3,7 @@ import { Sparkles, Trash2 } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, collapseTips, tipThreadTarget } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { placeTips, listRowTime } from '../utils/tipPlacement';
@@ -14,7 +14,9 @@ const NONE = [];
  * Show a lifecycle row in the reader, in place of the email that was open. Another row than the
  * open one leaves the open lesson, which may ask first (`leaveLesson`).
  */
-export function openLifecycleRow(row) {
+export function openLifecycleRow(shown) {
+  // The lessons' thread opens at its oldest unread lesson, else its newest.
+  const row = shown.threadIds ? tipThreadTarget(useLifecycleStore.getState().rows) || shown : shown;
   const go = () => {
     // The reader shows one thing: leave the selected email so the note replaces it.
     useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
@@ -24,9 +26,15 @@ export function openLifecycleRow(row) {
   else leaveLesson(go);
 }
 
+/** Delete on a lifecycle row: the note, or every lesson of the lessons' thread. */
+export function dismissLifecycleRow(row) {
+  (row.threadIds || [row.id]).forEach((id) => useLifecycleStore.getState().dismiss(id));
+}
+
 /**
- * The daily tips the inbox list draws among its mail: the tip rows this app can show, in the views
- * the notes from MailVault show in (an account's INBOX, All inboxes), newest first.
+ * The daily tips the inbox list draws among its mail, in the views the notes from MailVault show
+ * in (an account's INBOX, All inboxes): the delivered lessons as ONE row, their thread
+ * (lifecycleStore `collapseTips`), at the newest lesson's time.
  */
 export function useListTips() {
   const rows = useLifecycleStore((s) => s.rows);
@@ -34,8 +42,8 @@ export function useListTips() {
   const unifiedFolder = useMailStore((s) => s.unifiedFolder);
   const mailboxScope = useMailStore((s) => s.mailboxScope);
   return React.useMemo(() => {
-    const tips = lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
-      .filter((row) => row.kind === 'tip' && lifecycleSubjectKey(row));
+    const tips = collapseTips(lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
+      .filter((row) => row.kind === 'tip' && lifecycleSubjectKey(row)));
     return tips.length ? tips : NONE;
   }, [rows, activeMailbox, unifiedFolder, mailboxScope]);
 }
@@ -64,14 +72,15 @@ export function LifecycleListTail({ rows, ...rowProps }) {
  */
 export function LifecycleListRow({ row, height, compact = true, dense = false, threadSlot = false }) {
   const t = useT();
-  const selected = useLifecycleStore((s) => s.openId === row.id);
+  const selected = useLifecycleStore((s) => (row.threadIds || [row.id]).includes(s.openId));
+  const count = row.threadIds?.length || 1;
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const unread = !row.seen;
   const subject = t(lifecycleSubjectKey(row));
   const from = t('lifecycle.from');
   const date = Number.isFinite(row.atMs) ? formatEmailDate(new Date(row.atMs).toISOString()) : '';
   const weight = unread ? 'font-semibold text-mail-text' : 'text-mail-text';
-  const remove = () => useLifecycleStore.getState().dismiss(row.id);
+  const remove = () => dismissLifecycleRow(row);
   const onKeyDown = (event) => {
     // The app's Delete shortcut deletes the selected email: on a tip (its own Delete button
     // included), Delete and Backspace are the tip's own.
@@ -123,6 +132,7 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
             </div>
             <div className="flex items-center gap-1.5">
               <span data-testid="lifecycle-list-subject" dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${weight}`}>{subject}</span>
+              {count > 1 && <span data-testid="lifecycle-thread-count" className="flex-shrink-0 min-w-[20px] h-5 px-1.5 bg-mail-text-muted/15 rounded-full text-mail-text-muted text-xs font-medium flex items-center justify-center">{count}</span>}
             </div>
           </div>
         </>
@@ -132,6 +142,7 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
           <div className={`w-[32%] max-w-48 min-w-[80px] flex-shrink truncate ${weight}`}>{from}</div>
           <div className="flex-1 min-w-[120px] flex items-center gap-2">
             <span data-testid="lifecycle-list-subject" dir="auto" className={`flex-1 min-w-0 truncate ${weight}`}>{subject}</span>
+            {count > 1 && <span data-testid="lifecycle-thread-count" className="flex-shrink-0 min-w-[20px] h-5 px-1.5 bg-mail-text-muted/15 rounded-full text-mail-text-muted text-xs font-medium flex items-center justify-center">{count}</span>}
             <span className="ml-auto text-xs text-mail-text-muted whitespace-nowrap flex-shrink-0">{date}</span>
           </div>
         </>
@@ -163,7 +174,7 @@ export function useListTipBands({
 }) {
   const allListTips = useListTips();
   const openLifecycleId = useLifecycleStore(s => s.openId);
-  const listTips = React.useMemo(() => (unreadOnly ? allListTips.filter(row => !row.seen || row.id === openLifecycleId) : allListTips),
+  const listTips = React.useMemo(() => (unreadOnly ? allListTips.filter(row => !row.seen || (row.threadIds || [row.id]).includes(openLifecycleId)) : allListTips),
     [allListTips, unreadOnly, openLifecycleId]);
   const tipsTimeOrdered = !isExplorer && emailListGrouping !== 'sender' && !activeViewId && !searchActive;
   const tipsInList = tipsTimeOrdered && rowCount > 0 && !(showSkeleton && loading) && !viewLoading;

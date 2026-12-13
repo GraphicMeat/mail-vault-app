@@ -3476,12 +3476,18 @@ describe('daily tips sit in the inbox list among the mail', () => {
     expect(lastVirtualizerConfig.count).toBe(MAIL.length);
   });
 
-  it('a newer tip goes on top; bold while unread, plain once read', async () => {
+  it('the lessons are one thread row at the newest one\'s time; bold while any is unread, plain once all are read', async () => {
     lifecycle.setState({ rows: [tip(2, 0.5), tip(1, 4, true)] });
-    await drawList();
-    const rows = tipRows();
-    expect(rows.map((r) => wrapperOf(r).dataset.index)).toEqual(['0', '2']);
-    expect(rows.map((r) => r.dataset.unread)).toEqual(['true', 'false']);
+    let view = await drawList();
+    let rows = tipRows();
+    expect(rows.map((r) => wrapperOf(r).dataset.index)).toEqual(['0']);
+    expect(rows.map((r) => r.dataset.unread)).toEqual(['true']);
+    expect(rows[0].querySelector('[data-testid="lifecycle-thread-count"]').textContent).toBe('2');
+    view.unmount();
+    lifecycle.setState({ rows: [tip(2, 0.5, true), tip(1, 4, true)] });
+    view = await drawList();
+    rows = tipRows();
+    expect(rows.map((r) => r.dataset.unread)).toEqual(['false']);
   });
 
   it('a tip older than all the mail follows the list once it is all loaded, and waits while more can load', async () => {
@@ -3532,7 +3538,7 @@ describe('daily tips sit in the inbox list among the mail', () => {
     expect(mail.selectEmail).not.toHaveBeenCalled();
   });
 
-  it('its Delete and the Delete key remove the tip only', async () => {
+  it('its Delete and the Delete key remove the lessons only', async () => {
     // A keydown on the tip either never reaches the window or reaches it marked handled, so the
     // app's delete shortcut (it skips a handled key) cannot act; LifecycleListRow.test.jsx runs the
     // real shortcut layer against it.
@@ -3540,13 +3546,17 @@ describe('daily tips sit in the inbox list among the mail', () => {
     const onKey = (event) => seen.push(event.defaultPrevented);
     window.addEventListener('keydown', onKey);
     try {
-      lifecycle.setState({ rows: [tip(1, 4), tip(2, 0.5)] });
+      lifecycle.setState({ rows: [tip(1, 4)] });
       mail.selectedEmailId = 'acc1:101';
-      await drawList();
+      let view = await drawList();
       fireEvent.keyDown(tipRows()[0], { key: 'Delete' });
       // A keydown that reaches the window at all comes marked handled: the shortcut skips it.
       expect(seen.every(Boolean)).toBe(true);
-      expect(lifecycle.getState().rows.map((r) => r.id)).toEqual(['tip:1']);
+      expect(lifecycle.getState().rows).toEqual([]);
+      view.unmount();
+      // The lessons' thread: its Delete removes every lesson in it.
+      lifecycle.setState({ rows: [tip(1, 4), tip(2, 0.5)] });
+      view = await drawList();
       fireEvent.click(tipRows()[0].querySelector('[data-testid="lifecycle-list-delete"]'));
       expect(lifecycle.getState().rows).toEqual([]);
       expect(tipRows()).toHaveLength(0);

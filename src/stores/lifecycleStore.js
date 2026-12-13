@@ -241,3 +241,32 @@ export function runLessonAction(action) {
   if (action === 'quiz') { useLifecycleStore.getState().openQuiz(); return true; }
   return false;
 }
+
+/** The delivered lessons this app can show, oldest first: the one thread they read as. */
+export function tipThread(rows) {
+  return rows.filter((r) => r.kind === 'tip' && lifecycleSubjectKey(r)).sort((a, b) => a.atMs - b.atMs);
+}
+
+/**
+ * `rows` (newest first) with the lessons folded into one row, as a mail thread is: the newest
+ * lesson, unread while any lesson is, with `threadIds` (every lesson's id, oldest first). It takes
+ * the newest lesson's place; the other kinds stay as they are.
+ */
+export function collapseTips(rows) {
+  const thread = tipThread(rows);
+  if (!thread.length) return rows.filter((r) => r.kind !== 'tip');
+  const newest = thread[thread.length - 1];
+  const head = { ...newest, seen: thread.every((r) => r.seen), threadIds: thread.map((r) => r.id) };
+  const out = [];
+  for (const r of rows) {
+    if (r.kind !== 'tip') out.push(r);
+    else if (r.id === newest.id) out.push(head);
+  }
+  return out;
+}
+
+/** The lesson a click on the lessons' thread opens: the oldest unread one, else the newest. */
+export function tipThreadTarget(rows) {
+  const thread = tipThread(rows);
+  return thread.find((r) => !r.seen) || thread[thread.length - 1] || null;
+}

@@ -22,7 +22,7 @@
 //!     delivered tips, so with a new start they come again from tip 1.
 //!
 //! At most one message is delivered per call, and never within a day of the
-//! last one of any kind (tip 1 excepted, so a restart delivers it at once), so a user who returns after a month gets one note, not
+//! last one of any kind (but tip 1 right after `reset_tips` comes at once), so a user who returns after a month gets one note, not
 //! four. A billing note due the same day as a tip goes first; the tip follows
 //! the next day. Two switches: billing notes (`billingNotes`, else
 //! `lifecycleMessages`) and tips (`tips`); a switched-off kind is neither
@@ -142,6 +142,10 @@ pub struct Store {
     pub free_since_ms: Option<i64>,
     #[serde(default)]
     pub rows: Vec<Row>,
+    /// "Start the lessons again" was asked and tip 1 has not come since: it comes on the next
+    /// call, even within a day of another note.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tips_restarted: bool,
 }
 
 impl Store {
@@ -203,6 +207,7 @@ impl Store {
     pub fn reset_tips(&mut self) -> usize {
         let before = self.rows.len();
         self.rows.retain(|r| r.kind != TIP);
+        self.tips_restarted = true;
         before - self.rows.len()
     }
 
@@ -230,13 +235,22 @@ pub fn evaluate(inputs: &Inputs, store: &mut Store, now_ms: i64) -> Option<Row> 
     if inputs.billing_notes && inputs.onboarding_complete && free && store.free_since_ms.is_none() {
         store.free_since_ms = Some(now_ms);
     }
-    // One note a day across every kind, tips included; only tip 1 (a fresh start, also "Start
-    // the lessons again") is never held back by a note from earlier that day.
-    let gap = store.rows.iter().any(|r| now_ms - r.at_ms < MIN_GAP_MS);
+    // "Start the lessons again": tip 1 comes now, before anything else and whatever came today.
+    if store.tips_restarted {
+        if let Some((kind, id)) = due_tip(inputs, store, now_ms).filter(|(_, id)| id == &format!("{TIP}:1")) {
+            store.tips_restarted = false;
+            let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false };
+            store.rows.push(row.clone());
+            return Some(row);
+        }
+    }
+    // One note a day across every kind, tips included.
+    if store.rows.iter().any(|r| now_ms - r.at_ms < MIN_GAP_MS) {
+        return None;
+    }
     // A billing note due today goes before a tip; the tip waits a day.
-    let billing = if inputs.billing_notes && !gap { due(inputs, store, now_ms, free) } else { None };
-    let (kind, id) = billing
-        .or_else(|| due_tip(inputs, store, now_ms).filter(|(_, id)| !gap || id == &format!("{TIP}:1")))?;
+    let billing = if inputs.billing_notes { due(inputs, store, now_ms, free) } else { None };
+    let (kind, id) = billing.or_else(|| due_tip(inputs, store, now_ms))?;
     let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false };
     store.rows.push(row.clone());
     Some(row)
@@ -438,7 +452,7 @@ mod tests {
         assert!(evaluate(&inputs, &mut store, NOW).is_none());
         assert_eq!(store.free_since_ms, None, "no clock starts before onboarding is done");
 
-        let mut store = Store { free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![] };
+        let mut store = Store { tips_restarted: false, free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![] };
         let mut inputs = free();
         inputs.checkout_started_ms = Some(NOW - 10 * DAY_MS);
         assert!(evaluate(&inputs, &mut store, NOW).is_none(), "a checkout was opened: that path has its own note");
@@ -452,7 +466,7 @@ mod tests {
 
     #[test]
     fn one_message_at_a_time_and_a_day_apart() {
-        let mut store = Store { free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![row("trial-ending:1", TRIAL_ENDING, NOW - HOUR_MS)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![row("trial-ending:1", TRIAL_ENDING, NOW - HOUR_MS)] };
         let inputs = free();
         assert!(evaluate(&inputs, &mut store, NOW).is_none(), "an hour after the last one");
         assert!(evaluate(&inputs, &mut store, NOW - HOUR_MS + DAY_MS - 1).is_none());
@@ -461,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_dismissed_message_still_counts_as_delivered() {
-        let mut store = Store { free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![] };
+        let mut store = Store { tips_restarted: false, free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![] };
         let delivered = evaluate(&free(), &mut store, NOW).expect("due");
         assert!(store.dismiss(&delivered.id));
         assert!(evaluate(&free(), &mut store, NOW + 5 * DAY_MS).is_none());
@@ -524,7 +538,7 @@ mod tests {
     fn tip_n_is_not_due_before_n_days_from_the_start() {
         // Tip 1 came a day late; tip 2 still waits for its own day, not just the gap.
         let started = NOW - DAY_MS - 2 * HOUR_MS;
-        let mut store = Store { free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 25 * HOUR_MS)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 25 * HOUR_MS)] };
         let inputs = tipping(started, 2);
         assert!(evaluate(&inputs, &mut store, NOW).is_none(), "a day after tip 1, but not two days after the start");
         assert_eq!(evaluate(&inputs, &mut store, started + 2 * DAY_MS).expect("day two").id, "tip:2");
@@ -541,7 +555,7 @@ mod tests {
 
     #[test]
     fn a_dismissed_tip_still_counts_as_delivered() {
-        let mut store = Store { free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS)] };
         assert!(store.dismiss("tip:1"));
         assert_eq!(evaluate(&tipping(NOW - 5 * DAY_MS, 3), &mut store, NOW).expect("next").id, "tip:2");
     }
@@ -556,7 +570,7 @@ mod tests {
     #[test]
     fn reset_tips_clears_the_delivered_tips_and_starts_again_from_tip_one() {
         let mut store = Store {
-            free_since_ms: Some(5),
+            tips_restarted: false, free_since_ms: Some(5),
             rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS), row("tip:2", TIP, NOW - 2 * DAY_MS), row("a", PLAN_ENDED, 10)],
         };
         assert!(store.dismiss("tip:2"));
@@ -572,17 +586,19 @@ mod tests {
     }
 
     #[test]
-    fn tip_one_is_not_held_back_by_a_note_from_earlier_that_day() {
+    fn after_a_restart_tip_one_is_not_held_back_by_a_note_from_earlier_that_day() {
         // "Start the lessons again" an hour after a billing note: lesson 1 still lands now.
-        let mut store = Store { free_since_ms: None, rows: vec![row("a", PLAN_ENDED, NOW - HOUR_MS)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("a", PLAN_ENDED, NOW - HOUR_MS)] };
         let inputs = tipping(NOW - DAY_MS, 2);
+        assert!(evaluate(&inputs, &mut store, NOW).is_none(), "no restart: the gap holds tip 1");
+        store.reset_tips();
         assert_eq!(evaluate(&inputs, &mut store, NOW).expect("tip 1 now").id, "tip:1");
         assert!(evaluate(&inputs, &mut store, NOW + HOUR_MS).is_none(), "tip 2 keeps the gap");
     }
 
     #[test]
     fn stopped_tips_deliver_nothing_and_hide_the_delivered_ones() {
-        let mut store = Store { free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS), row("a", PLAN_ENDED, 10)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS), row("a", PLAN_ENDED, 10)] };
         let mut inputs = tipping(NOW - 5 * DAY_MS, 2);
         inputs.billing_notes = true;
         assert_eq!(ids(&store.visible_for(&inputs)), ["tip:1", "a"]);
@@ -618,7 +634,7 @@ mod tests {
         assert!(evaluate(&inputs, &mut store, NOW + 3 * DAY_MS).is_some_and(|r| r.kind == TIP), "never the trial note");
         assert_eq!(store.free_since_ms, None, "no free clock without billing notes");
 
-        let listed = Store { free_since_ms: None, rows: vec![row("trial-ending:1", TRIAL_ENDING, 20), row("tip:1", TIP, 10)] };
+        let listed = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("trial-ending:1", TRIAL_ENDING, 20), row("tip:1", TIP, 10)] };
         assert_eq!(ids(&listed.visible_for(&inputs)), ["tip:1"]);
     }
 
@@ -703,7 +719,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Store::load(dir.path()), Store::default());
 
-        let mut store = Store { free_since_ms: Some(NOW), rows: vec![row("free-nudge", FREE_NUDGE, NOW)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: Some(NOW), rows: vec![row("free-nudge", FREE_NUDGE, NOW)] };
         store.save(dir.path()).unwrap();
         assert_eq!(Store::load(dir.path()), store);
 
@@ -713,7 +729,7 @@ mod tests {
 
     #[test]
     fn the_rows_are_listed_newest_first_without_the_dismissed() {
-        let mut store = Store { free_since_ms: None, rows: vec![row("a", PLAN_ENDED, 10), row("b", FREE_NUDGE, 30), row("c", CHECKOUT_LEFT, 20)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("a", PLAN_ENDED, 10), row("b", FREE_NUDGE, 30), row("c", CHECKOUT_LEFT, 20)] };
         assert_eq!(store.visible().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["b", "c", "a"]);
         assert!(store.dismiss("c"));
         assert!(!store.dismiss("c"), "already dismissed");
@@ -723,7 +739,7 @@ mod tests {
 
     #[test]
     fn the_free_note_is_withdrawn_once_premium_is_bought_or_the_user_signs_in() {
-        let store = Store { free_since_ms: Some(NOW), rows: vec![row("free-nudge", FREE_NUDGE, 30), row("a", PLAN_ENDED, 10)] };
+        let store = Store { tips_restarted: false, free_since_ms: Some(NOW), rows: vec![row("free-nudge", FREE_NUDGE, 30), row("a", PLAN_ENDED, 10)] };
         let ids = |inputs: &Inputs| store.visible_for(inputs).iter().map(|r| r.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&free()), ["free-nudge", "a"], "a free user who is not signed in still sees it");
 
@@ -747,7 +763,7 @@ mod tests {
 
     #[test]
     fn a_signed_in_user_is_never_delivered_the_free_note() {
-        let mut store = Store { free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![] };
+        let mut store = Store { tips_restarted: false, free_since_ms: Some(NOW - 10 * DAY_MS), rows: vec![] };
         let inputs = Inputs { signed_in: true, ..free() };
         assert!(evaluate(&inputs, &mut store, NOW).is_none());
         assert!(store.rows.is_empty(), "nothing on file to resurface after a sign-out");
@@ -755,7 +771,7 @@ mod tests {
 
     #[test]
     fn marking_a_row_seen_changes_it_once() {
-        let mut store = Store { free_since_ms: None, rows: vec![row("a", PLAN_ENDED, 10)] };
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("a", PLAN_ENDED, 10)] };
         assert!(store.mark_seen("a"));
         assert!(!store.mark_seen("a"));
         assert!(!store.mark_seen("nope"));

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: the daily lessons now arrive as one email thread from MailVault. The inbox shows a single row with the newest lesson and how many you have; it opens at your oldest unread lesson, and Previous and Next in the lesson step through all of them. Delete on the row removes the thread.
 - Fixed: in Settings > Help, clicking a lesson (or Set it all up now) closed Settings and opened nothing. The lesson now opens in the main window's reader.
 - Changed: Start the lessons again delivers lesson 1 to your inbox right away, then one a day, instead of starting tomorrow.
 - Fixed: in Customize Sidebar, hiding the bottom bar also hid its links (Report a bug, Refer a friend, Discord, X) even with their own eye left on. They now stay at the bottom of the sidebar, and on the collapsed rail, until you hide them too.
