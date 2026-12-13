@@ -1,0 +1,12 @@
+{
+  "ef1ca0ff6412": "Mac용 MailStore 대안: MailVault",
+  "3645258d02d8": "Mac용 MailStore 대안: 로컬 메일 보관 | MailVault",
+  "37c307e58460": "MailStore Home은 Windows 10이나 11이 필요하므로 Mac과 Linux 사용자는 다른 곳을 찾아야 합니다. Mac의 경우는 <a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac용 MailStore 대안 가이드</a>에서 더 자세히 다룹니다.",
+  "8a4fc72df90a": "<strong>Mac과 Linux에서 실행됩니다.</strong> MailStore Home은 Windows 10과 11만 명시합니다. MailVault는 macOS 11 이상(Apple Silicon과 Intel), Windows, Linux에서 실행됩니다. Mac의 경우는 <a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac용 MailStore 대안 가이드</a>에서 다룹니다.",
+  "119e9d4b2390": "목록에 없는 것: 인기 있는 무료 보관 도구 MailStore Home은 Windows 전용입니다. MailStore가 지원 시스템으로 밝힌 것은 Windows 10과 Windows 11입니다. MailStore에서 옮겨 오는 중이라면 <a href=\"/guides/mailstore-alternative-mac.html\">Mac용 MailStore 대안</a> 또는 <a href=\"/guides/mailstore-alternatives-compared.html\">MailStore 대안 비교</a>를 보십시오.",
+  "752fab42c514": "계정별 안내는 <a href=\"/guides/backup-gmail-to-eml.html\">Gmail을 EML로 저장하기</a>, <a href=\"/guides/export-outlook-to-eml.html\">Outlook을 EML로 저장하기</a>, <a href=\"/guides/export-icloud-mail.html\">iCloud Mail 내보내기</a>를 읽으십시오. Windows용 보관 도구에서 옮겨 온다면 <a href=\"/guides/mailstore-alternative-mac.html\">Mac용 MailStore 대안</a>부터 확인하십시오.",
+  "7184af0b5fde": "관련 글: <a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac용 MailStore 대안</a>, <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault vs MailStore Home</a>, <a href=\"/guides/mailstore-alternatives-compared.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore 대안 일곱 가지 비교</a>.",
+  "1c86b388151a": "<a href=\"/guides/mailstore-alternatives-compared.html\">MailStore 대안 비교</a>부터 읽거나, <a href=\"/compare/mailvault-vs-mailstore-home.html\">MailVault와 MailStore Home</a>을 비교하거나, <a href=\"/guides/mailstore-alternative-mac.html\">Mac용 MailStore 대안</a> 가이드를 참조하십시오.",
+  "379b9a9194c2": "전환하기 전에 확인할 사항",
+  "2169a790683d": "함께 읽기: <a href=\"/guides/imap-backup-tool-checklist.html\" class=\"text-primary-500 hover:text-primary-600 underline\">IMAP 백업 도구에서 실제로 살펴볼 것</a>, <a href=\"/guides/archive-imap-emails-locally.html\" class=\"text-primary-500 hover:text-primary-600 underline\">IMAP 메일을 로컬에 보관하는 방법</a>, <a href=\"/guides/mailstore-alternatives-compared.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore 대안 비교</a>."
+}

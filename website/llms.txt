@@ -31,7 +31,7 @@
 - [What is an email vault?](https://mailvaultapp.com/guides/what-is-an-email-vault.html): local archive, hosted encrypted mailbox and compliance archive compared, and how to build your own
 - [MailStore Server alternatives](https://mailvaultapp.com/guides/mailstore-server-alternative.html): company archive options, and when one person needs only a desktop archive
 - [MailStore alternatives compared](https://mailvaultapp.com/guides/mailstore-alternatives-compared.html): seven options by use case
-- [MailStore alternative for Mac](https://mailvaultapp.com/guides/mailstore-alternative-mac.html): MailStore Home is Windows only; what MailVault does on Mac, Windows and Linux
+- [MailStore for Mac](https://mailvaultapp.com/guides/mailstore-alternative-mac.html): MailStore Home is Windows only; what MailVault does on Mac, Windows and Linux
 - [Outlook storage full: what to do](https://mailvaultapp.com/guides/outlook-storage-full-what-to-do.html): which limit is full, the 5-minute checks, and the options in order
 - [Free up space in Hotmail and Outlook.com](https://mailvaultapp.com/guides/free-up-space-hotmail-outlook-com.html): step by step, keeping a local copy before deleting
 - [Back up Outlook.com email to a Mac](https://mailvaultapp.com/guides/back-up-outlook-com-email-to-mac.html): four methods compared, and how to verify the backup

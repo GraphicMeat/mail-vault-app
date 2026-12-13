@@ -104,7 +104,6 @@
   "92325aa20c41": "<strong>ポータブル版が無料。</strong>インストールせずに USB ドライブから動かせます。MailVault のポータブルモードは Windows 専用で Premium です。",
   "2a279e2152a1": "<strong>メールを戻す方法が多い。</strong>アーカイブしたメールを Exchange、IMAP のメールボックス、Gmail に書き出せるので、移行ツールとしても使えます。",
   "42b941cb0eb5": "<strong>長い実績。</strong>MailStore の製品は 2006 年から提供されており、Home は 2026 年にも更新されています。",
-  "7fcfcf0c6001": "<strong>Mac と Linux で動く。</strong>MailStore Home が挙げているのは Windows 10 と 11 だけです。MailVault は macOS 11 以降（Apple Silicon と Intel）、Windows、Linux で動作します。Mac の場合については <a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac 向けの MailStore の代わりのガイド</a>で説明しています。",
   "24ca3b4d543a": "<strong>アーカイブがプレーンなファイル。</strong>各メッセージは Maildir 形式のフォルダにある標準的な <code>.eml</code> ファイルで、MailVault がなくても Apple Mail、Thunderbird、テキストエディタで開けます。MailStore Home はメールを独自のアーカイブファイルに保管し、標準的なファイルを取り出すには書き出しが必要です。",
   "0c6d2fced9fa": "<strong>メールを読むのも残すのも 1 つのアプリで。</strong>MailVault は本格的なメールクライアントです。読み、検索し、返信し、送信して、残したいものをアーカイブします。各行には、メッセージがサーバーにあるのか、保管庫にあるのか、その両方なのかが表示されます。",
   "04afd2d47228": "<strong>Microsoft 365 が取り込み元として明記されている。</strong>Microsoft 365 のアカウントは OAuth2 でサインインし、個人の Outlook.com、Hotmail、Live.com のアカウントは Microsoft Graph 経由で接続します。MailStore Home の製品ページには Outlook.com と Exchange Server 2003〜2019 が載っていますが、Microsoft 365 は載っていません。",

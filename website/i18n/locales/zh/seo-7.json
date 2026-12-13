@@ -104,7 +104,6 @@
   "92325aa20c41": "<strong>免费的便携版。</strong>它可以从 U 盘运行，无需安装。MailVault 的便携模式仅限 Windows，且属于 Premium。",
   "2a279e2152a1": "<strong>更多把邮件放回去的方式。</strong>它可以把归档的邮件导出到 Exchange、IMAP 邮箱或 Gmail，这也让它成为一款迁移工具。",
   "42b941cb0eb5": "<strong>悠久的历史。</strong>MailStore 的产品自 2006 年起上市，Home 在 2026 年仍有更新。",
-  "7fcfcf0c6001": "<strong>它能在 Mac 和 Linux 上运行。</strong>MailStore Home 只列出 Windows 10 和 11。MailVault 可在 macOS 11 或更高版本（Apple Silicon 和 Intel）、Windows 和 Linux 上运行。<a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac 上的 MailStore 替代方案指南</a>介绍了 Mac 的情况。",
   "24ca3b4d543a": "<strong>你的归档就是普通文件。</strong>每封邮件都是 Maildir 风格文件夹中的一个标准 <code>.eml</code> 文件，Apple Mail、Thunderbird 或文本编辑器无需 MailVault 就能打开。MailStore Home 把邮件保存在自己的归档文件中，要取出标准文件就得导出。",
   "0c6d2fced9fa": "<strong>一个应用既能阅读也能保存邮件。</strong>MailVault 是一个完整的邮件客户端：阅读、搜索、回复和发送，然后归档你想保留的内容。每一行都会显示一封邮件是在服务器上、在你的保险库中，还是两处都有。",
   "04afd2d47228": "<strong>Microsoft 365 是明确列出的来源。</strong>Microsoft 365 账户通过 OAuth2 登录，个人 Outlook.com、Hotmail 和 Live.com 账户通过 Microsoft Graph 连接。MailStore Home 的产品页面列出了 Outlook.com 和 Exchange Server 2003 至 2019，但没有 Microsoft 365。",

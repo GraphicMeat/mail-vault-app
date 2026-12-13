@@ -104,7 +104,6 @@
   "92325aa20c41": "<strong>무료 포터블.</strong> 설치하지 않고 USB 드라이브에서 실행됩니다. MailVault의 포터블 모드는 Windows 전용이며 Premium입니다.",
   "2a279e2152a1": "<strong>메일을 되돌려 놓는 방법이 더 많습니다.</strong> 보관한 메일을 Exchange, IMAP 메일함, Gmail로 내보낼 수 있어 이전 도구로도 쓸 수 있습니다.",
   "42b941cb0eb5": "<strong>오랜 실적.</strong> MailStore 제품은 2006년부터 시장에 있었고, Home은 2026년에도 업데이트를 받았습니다.",
-  "7fcfcf0c6001": "<strong>Mac과 Linux에서 실행됩니다.</strong> MailStore Home은 Windows 10과 11만 명시합니다. MailVault는 macOS 11 이상(Apple Silicon과 Intel), Windows, Linux에서 실행됩니다. Mac의 경우는 <a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac용 MailStore 대안 가이드</a>에서 다룹니다.",
   "24ca3b4d543a": "<strong>보관본이 일반 파일입니다.</strong> 메시지마다 Maildir 방식 폴더 안의 표준 <code>.eml</code> 파일이며, Apple Mail, Thunderbird, 텍스트 편집기로 MailVault 없이 열 수 있습니다. MailStore Home은 메일을 자체 보관 파일에 두며, 표준 파일을 꺼내려면 내보내야 합니다.",
   "0c6d2fced9fa": "<strong>메일을 읽고 간직하는 앱 하나.</strong> MailVault는 완전한 메일 클라이언트입니다. 읽고, 검색하고, 답장하고, 보낸 다음, 간직하고 싶은 것을 보관합니다. 각 행에 메시지가 서버에 있는지, 볼트에 있는지, 둘 다에 있는지 표시됩니다.",
   "04afd2d47228": "<strong>Microsoft 365가 명시된 원본입니다.</strong> Microsoft 365 계정은 OAuth2로 로그인하고, 개인 Outlook.com, Hotmail, Live.com 계정은 Microsoft Graph로 연결됩니다. MailStore Home 제품 페이지에는 Outlook.com과 Exchange Server 2003~2019는 나와 있지만 Microsoft 365는 없습니다.",

@@ -345,6 +345,9 @@ jobs:
           # on every mistyped URL. Try the file, the folder's index and the
           # extensionless .html, then let a real 404 reach handle_errors.
           cat > "$NEW" <<'CADDY'
+          # Merged into the comparison guide on 2026-12-13, all languages.
+          @mergedPost path_regexp merged ^(/(?:de|fr|es|it|ja|ko|zh|pt-br))?/blog/mailstore-alternatives-for-email-archiving(?:\.html)?$
+          redir @mergedPost {re.merged.1}/guides/mailstore-alternatives-compared.html permanent
           handle_errors 404 {
               # The error route skips the site's header block: repeat it.
               header {

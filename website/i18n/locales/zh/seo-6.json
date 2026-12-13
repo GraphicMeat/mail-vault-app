@@ -69,7 +69,6 @@
   "e57e9bbc4146": "本地全文索引可以搜索每一封已保存的邮件，联网与否都可以。你可以按发件人、日期、文件夹或标签缩小范围。在我们<a href=\"/blog/search-50000-emails-in-milliseconds.html\" class=\"text-primary-500 hover:text-primary-600 underline\">公布的搜索测试</a>中，在 50,000 封邮件中最慢的一次搜索耗时 14 毫秒。在 PDF 和 Office 附件内搜索是 Premium 功能。",
   "bfbd63854fb3": "「归档」把邮件复制进你的保险库，服务器副本保持不变。「从服务器删除」移除服务器副本。两者都是免费的。<a href=\"/features/archive-and-delete.html\" class=\"text-primary-500 hover:text-primary-600 underline\">归档并删除</a>（Premium）一步完成两者：它把每封邮件复制进你的保险库，检查副本确实存在，然后才从服务器删除。任何没有通过检查的邮件都会留在服务器上。「归档、备份并删除」（Premium）还会把一份副本写入你的备份文件夹，并在移除任何内容之前检查两份副本。",
   "db6e9658b958": "如果需求是合规，请试用一款服务器产品，或者在一台测试机器上部署 Piler 或 Mail-Archiver，归档一个邮箱。如果是每人一个邮箱，请<a href=\"/get-started.html\" class=\"text-primary-500 hover:text-primary-600 underline\">免费下载 MailVault</a>，先在一个账户上试用。如果你之后想要定时备份或一步完成的「归档并删除」，Premium 按抢先体验价为每月 $4 或每年 $25（参阅<a href=\"/pricing.html\" class=\"text-primary-500 hover:text-primary-600 underline\">价格</a>）。",
-  "65c1d7be04d2": "相关内容：<a href=\"/guides/mailstore-alternative-mac.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Mac 上的 MailStore 替代方案</a>、<a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault 与 MailStore Home 对比</a>以及<a href=\"/guides/mailstore-alternatives-compared.html\" class=\"text-primary-500 hover:text-primary-600 underline\">七款 MailStore 替代方案对比</a>。",
   "84f3e6048aa5": "MailStore Server 替代方案：谁需要什么 | MailVault",
   "485cd189a6b1": "MailStore Server 替代方案：按归档的使用者来挑选",
   "e1c5e9ab8d93": "MailStore Server 能做什么",
