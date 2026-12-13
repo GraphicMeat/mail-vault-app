@@ -1,6 +1,6 @@
 // A new install starts with a quieter sidebar: folders as tabs, compact rows, no bottom bar, and
-// the extra shortcuts (Scheduled, Insights, Views, Notes, Contacts), the links and the download
-// progress hidden. An install from before keeps the sidebar it had: only the keys its saved
+// the extra shortcuts (Scheduled, Insights, Views, Notes, Contacts) and the download progress
+// hidden; the links shown. An install from before keeps the sidebar it had: only the keys its saved
 // settings lack are filled, and with the old defaults.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +19,7 @@ const { useSettingsStore, migrateSettings } = await import('../settingsStore');
 
 const NEW_HIDDEN = {
   scheduled: true, insights: true, views: true, notes: true, contacts: true,
-  allInboxes: false, links: true, progress: true,
+  allInboxes: false, links: false, progress: true,
 };
 const OLD_HIDDEN = {
   scheduled: false, insights: false, views: false, notes: false, contacts: false,

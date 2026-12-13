@@ -27,12 +27,13 @@ export function normalizeSidebarHidden(value) {
 }
 
 /**
- * The hidden map a new install starts with: the extra shortcuts, the bottom bar's links and the
- * download progress hidden; All Inboxes shown. An install from before keeps what it had (the
- * settings store's v20 migration fills the old all-shown map).
+ * The hidden map a new install starts with: the extra shortcuts and the download progress hidden;
+ * All Inboxes and the links shown (the links on a row of their own, the bottom bar being off). An
+ * install from before keeps what it had (the settings store's v20 migration fills the old
+ * all-shown map).
  */
 export const NEW_INSTALL_SIDEBAR_HIDDEN = Object.freeze(normalizeSidebarHidden({
-  scheduled: true, insights: true, views: true, notes: true, contacts: true, links: true, progress: true,
+  scheduled: true, insights: true, views: true, notes: true, contacts: true, progress: true,
 }));
 
 /** Where the shortcuts sit: `bottom` (below the accounts) or `top`, the default. */

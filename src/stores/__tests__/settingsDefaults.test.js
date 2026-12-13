@@ -17,6 +17,13 @@ async function loadOn(platform) {
 }
 
 describe('settings defaults', () => {
+  it('a fresh install shows the sidebar links, with the bottom bar hidden', async () => {
+    const { useSettingsStore } = await loadOn('MacIntel');
+    const current = useSettingsStore.getState();
+    expect(current.sidebarFooter).toBe(false);
+    expect(current.sidebarHidden.links).toBe(false);
+  });
+
   it('a Mac starts on Apple Intelligence, everything else on the local model', async () => {
     expect((await loadOn('MacIntel')).DEFAULT_AI_SETTINGS.provider).toBe('appleFm');
     expect((await loadOn('Win32')).DEFAULT_AI_SETTINGS.provider).toBe('localGguf');

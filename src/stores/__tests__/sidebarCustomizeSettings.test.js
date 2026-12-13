@@ -15,8 +15,8 @@ const { useSettingsStore, _mergePersistedSettings, migrateSettings } = await imp
 const { GLOBAL_SETTINGS_ALLOWLIST } = await import('../../services/transfer/settingsTransfer');
 
 const NONE_HIDDEN = { scheduled: false, insights: false, views: false, notes: false, contacts: false, allInboxes: false, links: false, progress: false };
-// A new install's map (v20): the extra shortcuts, the links and the progress hidden.
-const NEW_HIDDEN = { scheduled: true, insights: true, views: true, notes: true, contacts: true, allInboxes: false, links: true, progress: true };
+// A new install's map: the extra shortcuts and the progress hidden, the links shown.
+const NEW_HIDDEN = { scheduled: true, insights: true, views: true, notes: true, contacts: true, allInboxes: false, links: false, progress: true };
 const state = () => useSettingsStore.getState();
 
 describe('sidebar customization settings', () => {
