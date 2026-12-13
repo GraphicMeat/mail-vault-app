@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, existsSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync, existsSync, writeFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -274,4 +274,100 @@ it('keeps the homepage demo handoff source strings in the corpus', () => {
   for (const text of ['Open the demo', 'Open the demo in a new window', 'Try the live demo in a new window', 'Try the live demo ↗', 'A real inbox with 300 sample emails. No signup.']) {
     expect(strings).toContainEqual([keyOf(text), text]);
   }
+});
+
+// The probe mints a real Stripe customer, and Stripe's "New customers" figure keeps
+// counting it after the delete. Runs the step's own script against stubbed ssh and curl.
+const hasProbeTools = (() => {
+  if (process.platform === 'win32') return false;
+  try { execFileSync('bash', ['-c', 'command -v jq && command -v git']); return true; } catch { return false; }
+})();
+
+describe.skipIf(!hasProbeTools)('checkout heal probe gate', () => {
+  const workflow = readFileSync('.github/workflows/deploy-website.yml', 'utf8');
+  const step = workflow.match(/- name: Verify checkout self-heals a poisoned customer row\n[\s\S]*?\n {8}run: \|\n((?: {10}.*\n|\n)+)/);
+  const script = step ? step[1].replace(/^ {10}/gm, '').replace(/\$\{\{[^}]*\}\}/g, 'stub') : '';
+
+  const SSH = `#!/bin/bash
+cmd="\${!#}"
+case "$cmd" in
+  mysql*SELECT*) if [ -f "$STUB/minted" ]; then echo cus_healed; fi ;;
+  mysql*) : ;;
+  *) bash -c "\${cmd//\\/etc\\/mailvault-api/$STUB}" ;;
+esac
+`;
+  const CURL = `#!/bin/bash
+case "$*" in
+  *checkout-session*)
+    echo minted >> "$STUB/mints"
+    if [ -n "$STUB_BROKEN" ]; then echo '{"error":"checkout_failed"}'; exit 0; fi
+    touch "$STUB/minted"
+    echo '{"url":"https://checkout.stripe.com/c/x"}' ;;
+  *DELETE*) rm -f "$STUB/minted" ;;
+esac
+`;
+
+  let dir;
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: join(dir, 'repo') });
+  const change = (file, text) => {
+    writeFileSync(join(dir, 'repo', file), text);
+    git('add', '.');
+    git('commit', '-qm', 'change');
+  };
+  const deploy = (env = {}) => {
+    try {
+      execFileSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+        cwd: join(dir, 'repo'),
+        env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, STUB: dir, STRIPE_SECRET_KEY: 'sk_a', ...env },
+        stdio: 'pipe',
+      });
+      return true;
+    } catch { return false; }
+  };
+  const mints = () => (existsSync(join(dir, 'mints')) ? readFileSync(join(dir, 'mints'), 'utf8').trim().split('\n').length : 0);
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mv-heal-'));
+    for (const d of ['bin', 'repo/website/api', 'repo/.github/workflows']) mkdirSync(join(dir, d), { recursive: true });
+    writeFileSync(join(dir, 'bin/ssh'), SSH, { mode: 0o755 });
+    writeFileSync(join(dir, 'bin/curl'), CURL, { mode: 0o755 });
+    git('init', '-q');
+    writeFileSync(join(dir, 'repo/website/api/server.js'), 'one');
+    change('.github/workflows/deploy-website.yml', 'one');
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('mints a customer once, then not for a page-only deploy', () => {
+    expect(deploy()).toBe(true);
+    expect(mints()).toBe(1);
+    change('website/index.html', 'new copy');
+    expect(deploy()).toBe(true);
+    expect(mints()).toBe(1);
+  });
+
+  it.each([
+    ['billing code', () => change('website/api/server.js', 'two'), {}],
+    ['the deploy workflow', () => change('.github/workflows/deploy-website.yml', 'two'), {}],
+    ['the Stripe key', () => {}, { STRIPE_SECRET_KEY: 'sk_b' }],
+  ])('probes again when %s changes', (_name, edit, env) => {
+    expect(deploy()).toBe(true);
+    edit();
+    expect(deploy(env)).toBe(true);
+    expect(mints()).toBe(2);
+  });
+
+  it('keeps probing until a failed probe passes', () => {
+    expect(deploy({ STUB_BROKEN: '1' })).toBe(false);
+    expect(deploy()).toBe(true);
+    expect(mints()).toBe(2);
+    expect(deploy()).toBe(true);
+    expect(mints()).toBe(2);
+  });
+
+  it('never prints or stores the Stripe key', () => {
+    expect(script).not.toMatch(/echo[^\n]*STRIPE_SECRET_KEY/);
+    expect(deploy()).toBe(true);
+    const marker = readFileSync(join(dir, 'heal-probe.sha256'), 'utf8').trim();
+    expect(marker).toMatch(/^[0-9a-f]{64}$/);
+  });
 });

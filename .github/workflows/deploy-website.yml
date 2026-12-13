@@ -460,6 +460,13 @@ jobs:
           # probe above can't see that failure mode — its row is healthy. This
           # probe plants a poisoned row (DB name on the box: mailvault_website)
           # and requires checkout to heal it end-to-end, then leaves no residue.
+          #
+          # Every run mints a Stripe customer, and Stripe's "New customers" figure
+          # counts it for good, deleted or not. So it runs only when the billing
+          # service, this workflow or the Stripe key changed since it last passed.
+          # The record of that is on the server, not in the push range: a cancelled
+          # or failed deploy must not swallow the change. To force a run, delete it.
+          MARKER=/etc/mailvault-api/heal-probe.sha256
           HEAL_EMAIL=heal-probe-c4d1@example.com
           POISON=cus_000healprobe000
           run_sql() {
@@ -467,6 +474,18 @@ jobs:
               ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
               "mysql -N -e \"$1\""
           }
+          on_server() {
+            ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+              ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} "$1"
+          }
+
+          api=$(git rev-parse HEAD:website/api)
+          flow=$(git rev-parse HEAD:.github/workflows/deploy-website.yml)
+          state=$(printf '%s\n' "$api" "$flow" "$STRIPE_SECRET_KEY" | shasum -a 256 | cut -c1-64)
+          if [ "$(on_server "cat $MARKER 2>/dev/null || true")" = "$state" ]; then
+            echo "heal probe: skipped, billing unchanged since it last passed"
+            exit 0
+          fi
 
           # A run that died mid-probe left its minted customer behind: drop it first.
           leftover=$(run_sql "SELECT stripe_customer_id FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'")
@@ -496,6 +515,7 @@ jobs:
           # No residue: drop the minted Stripe customer and the probe row.
           curl -sS -X DELETE "https://api.stripe.com/v1/customers/$healed" -u "$STRIPE_SECRET_KEY:" > /dev/null
           run_sql "DELETE FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'"
+          on_server "echo $state > $MARKER"
 
       - name: Clean up SSH key
         if: always()
