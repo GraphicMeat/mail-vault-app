@@ -107,15 +107,30 @@ describe('Sidebar customization', () => {
     expect(follows(screen.getByTestId('sidebar-scheduled-btn'), list)).toBe(true);
   });
 
-  it('with the bottom bar hidden, moves its links into the more menu', () => {
+  const LINKS = [t('sidebar.reportABug'), t('sidebar.referAFriend'), t('bugReport.joinDiscord'), t('bugReport.followX')];
+
+  it('with the bottom bar hidden, keeps its shown links in the sidebar and moves the rest into the more menu', () => {
     useSettingsStore.setState({ sidebarFooter: false });
     render(<Sidebar />);
     expect(screen.queryByTestId('focus-button')).toBeNull();
-    expect(screen.queryByRole('button', { name: t('sidebar.reportABug') })).toBeNull();
+    for (const label of LINKS) expect(screen.getByRole('button', { name: label }), label).toBeTruthy();
     const menu = openMenu();
-    for (const label of [t('sidebar.reportABug'), t('sidebar.referAFriend'), t('bugReport.joinDiscord'), t('bugReport.followX'), t('sidebar.menu.startFocus')]) {
-      expect(within(menu).getByRole('menuitem', { name: label }), label).toBeTruthy();
-    }
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.menu.startFocus') })).toBeTruthy();
+    for (const label of LINKS) expect(within(menu).queryByRole('menuitem', { name: label }), label).toBeNull();
+  });
+
+  it('with the bottom bar and the links hidden, lists the links in the more menu', () => {
+    useSettingsStore.setState({ sidebarFooter: false, sidebarHidden: { ...NONE_HIDDEN, links: true } });
+    render(<Sidebar />);
+    for (const label of LINKS) expect(screen.queryByRole('button', { name: label }), label).toBeNull();
+    const menu = openMenu();
+    for (const label of LINKS) expect(within(menu).getByRole('menuitem', { name: label }), label).toBeTruthy();
+  });
+
+  it('with the bottom bar hidden, keeps the shown links on the collapsed rail', () => {
+    useSettingsStore.setState({ sidebarFooter: false, sidebarCollapsed: true });
+    render(<Sidebar />);
+    expect(screen.getByTitle(t('sidebar.reportABug'))).toBeTruthy();
   });
 
   it('offers Customize and the fold commands, nothing of the bottom bar, while it is shown', () => {

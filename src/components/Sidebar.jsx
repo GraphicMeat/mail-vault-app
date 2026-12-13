@@ -427,7 +427,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const shortcutsAt = useSettingsStore(s => s.sidebarShortcutsAt) === 'bottom' ? 'bottom' : 'top';
   const footerShown = useSettingsStore(s => s.sidebarFooter) !== false;
   // The bottom bar's links, and the download progress: in the bar, under the header, or nowhere.
-  const linksShown = footerShown && !hidden.links;
+  // Links have their own eye: with the bar hidden they still show, on a row of their own.
+  const linksShown = !hidden.links;
   const progressAt = useSettingsStore(s => s.sidebarProgressAt) === 'top' ? 'top' : 'bottom';
   const progressInBar = !hidden.progress && progressAt === 'bottom';
   // Once the progress has shown it keeps its height until its place changes: an account switch that
@@ -758,6 +759,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const foldIds = [...orderedAccounts.map(a => a.id), ...(showUnifiedInbox ? ['__unified'] : [])];
   const foldAll = () => setAllFolded(foldIds, true);
   const unfoldAll = () => setAllFolded(foldIds, false);
+  const linkButtons = <>
+    <Button variant="ghost" icon size="sm" onClick={onReportBug} title={t('sidebar.reportABug')} aria-label={t('sidebar.reportABug')}><Bug size={15} /></Button>
+    <Button variant="ghost" icon size="sm" onClick={onReferFriend} title={t('sidebar.referAFriend')} aria-label={t('sidebar.referAFriend')}><Gift size={15} /></Button>
+    <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(DISCORD_INVITE).catch(() => {})} title={t('bugReport.joinDiscord')} aria-label={t('bugReport.joinDiscord')}><DiscordLogo size={15} /></Button>
+    <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(X_PROFILE).catch(() => {})} title={t('bugReport.followX')} aria-label={t('bugReport.followX')}><XLogo size={13} /></Button>
+  </>;
   const moreMenuUi = <SidebarMoreMenu position={moreMenu} onClose={() => setMoreMenu(null)} footerShown={footerShown} linksShown={linksShown}
     onFoldAll={collapsed ? undefined : foldAll} onUnfoldAll={collapsed ? undefined : unfoldAll}
     onCustomize={startCustomizing} onStartFocus={() => setFocusSignal(n => n + 1)} privacyOn={privacyOn} onTogglePrivacy={togglePrivacy}
@@ -1288,16 +1295,15 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         sections={sections} displayNames={displayNames}
         renderAccount={renderAccount} unifiedRow={renderUnifiedRow(true)} onAddAccount={onAddAccount} groupNav={groupNav} />}
 
+      {!footerShown && !editing && linksShown && <div className="sidebar-footer sidebar-footer-links" data-testid="sidebar-links">
+        <div className="sidebar-footer-actions">{linkButtons}</div>
+      </div>}
+
       {footerShown && !editing && <div className="sidebar-footer">
         <FocusTimerButton onUpgrade={() => onOpenSettings('billing')} />
         <div className="sidebar-footer-actions">
           <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />
-          {linksShown && <>
-            <Button variant="ghost" icon size="sm" onClick={onReportBug} title={t('sidebar.reportABug')} aria-label={t('sidebar.reportABug')}><Bug size={15} /></Button>
-            <Button variant="ghost" icon size="sm" onClick={onReferFriend} title={t('sidebar.referAFriend')} aria-label={t('sidebar.referAFriend')}><Gift size={15} /></Button>
-            <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(DISCORD_INVITE).catch(() => {})} title={t('bugReport.joinDiscord')} aria-label={t('bugReport.joinDiscord')}><DiscordLogo size={15} /></Button>
-            <Button variant="ghost" icon size="sm" onClick={() => openInBrowser(X_PROFILE).catch(() => {})} title={t('bugReport.followX')} aria-label={t('bugReport.followX')}><XLogo size={13} /></Button>
-          </>}
+          {linksShown && linkButtons}
           <Button variant="ghost" icon size="sm" onClick={toggleTheme}
             title={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}
             aria-label={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}>

@@ -61,6 +61,8 @@
 .sidebar-footer-actions > button { min-width: 0; min-height: 34px; border-radius: 0; }
 .sidebar-footer-actions > button + button { border-inline-start: 1px solid var(--mail-border); }
 .sidebar-footer-actions > button:focus-visible { outline-offset: -2px; }
+/* The links alone, with the bottom bar hidden: four cells, no gap above. */
+.sidebar-footer-links .sidebar-footer-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
 .sidebar-status { margin-top: 10px; padding: 0 4px; color: var(--mail-text-muted); font-size: 11px; line-height: 1.5; }
 .sidebar-mail-count { display: flex; align-items: center; gap: 6px; }
 .sidebar-mail-count svg { flex-shrink: 0; }
