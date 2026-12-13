@@ -6,7 +6,7 @@
 // has none in that state. Tip 2 changes one setting with big live samples.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { setLocale, t } from '../../i18n/index.js';
 
 vi.mock('../../services/api', async (importOriginal) => ({
@@ -14,6 +14,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   lifecycleSync: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleMarkSeen: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleDismiss: vi.fn().mockResolvedValue({ rows: [] }),
+  lifecycleDeliverTip: vi.fn(),
 }));
 // Counts every custody reading, so a test can prove tip 1 stops reading the
 // list once it has found its three states.
@@ -211,11 +212,48 @@ describe('tip 1: your mail, in two places', () => {
     expect(useLifecycleStore.getState().quizOpen).toBe(true);
   });
 
-  it('Stop these tips turns them off and takes the tip away', () => {
+  // "Stop these tips" asks first (LessonStopDialog): what the lessons are worth, where they stay,
+  // and a third way, every lesson now.
+  it('Stop these tips asks first; Keep one a day changes nothing', () => {
     openTip(1);
     fireEvent.click(screen.getByTestId('tip-stop'));
+    const ask = screen.getByTestId('lessons-stop');
+    expect(ask.textContent).toContain(t('tips.stopAsk.title'));
+    expect(ask.textContent).toContain(t('tips.stopAsk.body'));
+    expect(ask.textContent).toContain(t('tips.stopAsk.settings'));
+    expect(useSettingsStore.getState().tipMessages).toBe(true);
+    fireEvent.click(screen.getByTestId('lessons-stop-keep'));
+    expect(screen.queryByTestId('lessons-stop')).toBeNull();
+    expect(useSettingsStore.getState().tipMessages).toBe(true);
+    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:1']);
+    expect(useLifecycleStore.getState().openId).toBe('tip:1');
+  });
+
+  it('Stop the lessons turns them off and takes the tip away', () => {
+    openTip(1);
+    fireEvent.click(screen.getByTestId('tip-stop'));
+    fireEvent.click(screen.getByTestId('lessons-stop-confirm'));
+    expect(screen.queryByTestId('lessons-stop')).toBeNull();
     expect(useSettingsStore.getState().tipMessages).toBe(false);
     expect(useLifecycleStore.getState()).toMatchObject({ rows: [], openId: null });
+  });
+
+  it('Send me all the lessons now delivers every lesson not in the thread yet, in order', async () => {
+    const api = await import('../../services/api');
+    const held = [tipRow(1)];
+    api.lifecycleDeliverTip.mockReset();
+    api.lifecycleDeliverTip.mockImplementation(async (n) => {
+      held.unshift({ ...tipRow(n), atMs: Date.now() + n, picked: true });
+      return { id: `tip:${n}`, rows: [...held] };
+    });
+    openTip(1);
+    fireEvent.click(screen.getByTestId('tip-stop'));
+    await act(async () => { fireEvent.click(screen.getByTestId('lessons-stop-all')); });
+    await waitFor(() => expect(useLifecycleStore.getState().rows).toHaveLength(25));
+    expect(api.lifecycleDeliverTip.mock.calls.map((c) => c[0])).toEqual(Array.from({ length: 24 }, (_, i) => i + 2));
+    expect(screen.queryByTestId('lessons-stop')).toBeNull();
+    expect(useSettingsStore.getState().tipMessages).toBe(true);
+    expect(useLifecycleStore.getState().openId).toBe('tip:1');
   });
 });
 

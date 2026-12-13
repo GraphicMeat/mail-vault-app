@@ -14,6 +14,7 @@ import { TIPS, tipForRow } from '../data/tips.js';
 import { TipMessageView, TipPeekView } from './tips/TipMessageView';
 import { TipsQuiz } from './tips/TipsQuiz';
 import { LessonLeaveDialog } from './tips/LessonLeaveDialog';
+import { LessonStopDialog } from './tips/LessonStopDialog';
 import { NoteChrome } from './NoteChrome';
 
 const GITHUB_URL = 'https://github.com/GraphicMeat/mail-vault-app';
@@ -46,7 +47,8 @@ function Scene({ id, art, hero }) {
  * written by the app on this computer; nothing was sent. A tip is drawn by
  * TipMessageView in the same frame, a tip's read-only preview (the store's
  * `peek`) by TipPeekView, and the quiz (`quizOpen`) by TipsQuiz, over whatever
- * else is open. "Leave this lesson?" (LessonLeaveDialog) lives here, with the
+ * else is open. "Leave this lesson?" (LessonLeaveDialog) and "Stop the daily lessons?"
+ * (LessonStopDialog) live here, with the
  * lessons it asks about. `onOpenSettings({ tab, section })`: a tip's "More like
  * this in Settings".
  */
@@ -58,6 +60,7 @@ export function LifecycleMessageView({ onOpenBilling, onOpenSettings }) {
         ? <TipsQuiz onClose={() => useLifecycleStore.getState().closeQuiz()} />
         : <LifecycleNote onOpenBilling={onOpenBilling} onOpenSettings={onOpenSettings} />}
       <LessonLeaveDialog />
+      <LessonStopDialog />
     </>
   );
 }

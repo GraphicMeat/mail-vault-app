@@ -263,8 +263,16 @@ describe('Lessons picked in Settings, and every action in them', function () {
     await browser.execute((subject) => [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
       .find((r) => r.innerText.includes(subject))?.click(), THREAD);
     await waitThread(async () => !!(await reader()), 'the thread did not open again');
+    // Stop asks first: Keep one a day changes nothing, Stop the lessons turns them off.
     await click('[data-testid="tip-stop"]');
-    await wait(async () => (await setting('tipMessages')) === false, 'Stop these tips did not turn the daily lessons off');
+    await wait(() => browser.execute(() => !!document.querySelector('[data-testid="lessons-stop"]')), 'Stop these tips did not ask');
+    await click('[data-testid="lessons-stop-keep"]');
+    await wait(() => browser.execute(() => !document.querySelector('[data-testid="lessons-stop"]')), 'Keep one a day did not close the question');
+    expect(await setting('tipMessages')).toBe(true);
+    await click('[data-testid="tip-stop"]');
+    await wait(() => browser.execute(() => !!document.querySelector('[data-testid="lessons-stop"]')), 'Stop these tips did not ask again');
+    await click('[data-testid="lessons-stop-confirm"]');
+    await wait(async () => (await setting('tipMessages')) === false, 'Stop the lessons did not turn the daily lessons off');
   });
 
   it('Delete on the thread removes every lesson', async function () {

@@ -133,7 +133,7 @@ export function TipMessageView({ row, tip, onOpenSettings }) {
     <div data-testid="lifecycle-message-footer" className={FOOTER}>
       <Tomorrow tip={tip} />
       <button type="button" data-testid="tip-quiz" onClick={() => leaveLesson(() => lifecycle().openQuiz())} className={LINK}>{t('tips.quizLink')}</button>
-      <button type="button" data-testid="tip-stop" onClick={() => lifecycle().stopTips()} className={LINK}>{t('tips.stop')}</button>
+      <button type="button" data-testid="tip-stop" onClick={() => lifecycle().askStop()} className={LINK}>{t('tips.stop')}</button>
     </div>
   );
   return (

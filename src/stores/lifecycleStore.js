@@ -131,6 +131,8 @@ export const useLifecycleStore = create((set, get) => ({
   // "Tomorrow" line or Settings > Help's lessons. App state only: nothing is delivered or
   // marked read, and it never reaches the daemon. It shows over an open tip; Back leaves it.
   peek: null,
+  // "Stop these tips" was asked (LessonStopDialog): stop, every lesson now, or keep one a day.
+  stopAsk: false,
 
   /**
    * Ask the daemon what is due and show what it answers. One request at a
@@ -256,7 +258,39 @@ export const useLifecycleStore = create((set, get) => ({
     if (choice === 'leave' && pending) pending();
   },
 
-  /** "Stop these tips": the switch goes off and the tip rows leave now. */
+  /** "Stop these tips": first ask (LessonStopDialog), the answer goes to `answerStop`. */
+  askStop() { set({ stopAsk: true }); },
+
+  /** The answer to "Stop the daily lessons?": 'stop', 'all' (every lesson now) or 'keep' (nothing). */
+  answerStop(choice) {
+    set({ stopAsk: false });
+    if (choice === 'stop') return get().stopTips();
+    if (choice === 'all') return get().deliverAllTips();
+    return Promise.resolve();
+  },
+
+  /**
+   * "Send me all the lessons now": every ready lesson not in the thread yet arrives now, in order,
+   * each through the daemon's `lifecycle.deliver_tip` (as a lesson picked in Settings), so the
+   * daily delivery has nothing left to send. What is open stays open.
+   */
+  async deliverAllTips() {
+    if (inflight) await inflight.catch(() => {});
+    const have = new Set(get().rows.filter((r) => r.kind === 'tip').map((r) => r.id));
+    let rows = null;
+    for (let n = 1; n <= TIPS_READY; n += 1) {
+      if (have.has(`tip:${n}`)) continue;
+      try {
+        const res = await lifecycleDeliverTip(n, lifecycleState(useSettingsStore.getState()));
+        if (Array.isArray(res?.rows)) rows = res.rows;
+      } catch { break; }
+    }
+    if (!rows) return;
+    const shown = rows.filter(shownBy(lifecycleState(useSettingsStore.getState())));
+    set({ rows: shown, openId: shown.some((r) => r.id === get().openId) ? get().openId : null });
+  },
+
+  /** "Stop the lessons": the switch goes off and the tip rows leave now. */
   stopTips() {
     useSettingsStore.getState().setTipMessages(false);
     return get().sync();
