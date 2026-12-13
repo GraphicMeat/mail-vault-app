@@ -73,12 +73,14 @@ describe('sync', () => {
     expect(api.lifecycleSync.mock.calls[0][0]).toMatchObject({ billingNotes: false, tips: true });
   });
 
-  it('with both off shows nothing and does not ask', async () => {
+  it('with both off, the rows go at once and only a lesson picked in Settings comes back', async () => {
     useLifecycleStore.setState({ rows: [TIP, NOTE], openId: TIP.id });
     useSettingsStore.setState({ lifecycleMessages: false, tipMessages: false });
+    const picked = { ...TIP, id: 'tip:2', picked: true };
+    api.lifecycleSync.mockResolvedValueOnce({ rows: [picked, TIP, NOTE] });
     await useLifecycleStore.getState().sync();
-    expect(api.lifecycleSync).not.toHaveBeenCalled();
-    expect(useLifecycleStore.getState()).toMatchObject({ rows: [], openId: null });
+    expect(api.lifecycleSync).toHaveBeenCalledTimes(1);
+    expect(useLifecycleStore.getState()).toMatchObject({ rows: [picked], openId: null });
   });
 
   // The daemon's answer is held back until the rows were checked.

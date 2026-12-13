@@ -5043,6 +5043,7 @@
   "mobile.compose.italic": "斜体",
   "mobile.compose.formatting": "格式",
   "tips.counter": "提示 {{n}}/{{total}}",
+  "tips.thread.subject": "MailVault 入门",
   "tips.thread.label": "已收到的课程",
   "tips.thread.previous": "上一课",
   "tips.thread.next": "下一课",

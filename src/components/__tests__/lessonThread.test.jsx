@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
-// The delivered lessons read as ONE email thread from MailVault: the inbox shows a single row
-// (the newest lesson's title, the lesson count, bold while any lesson is unread), opening it opens
+// The delivered lessons read as ONE email thread from MailVault, "MailVault onboarding", in All
+// inboxes and the topmost account's inbox only: a single row (the thread's subject, the lesson
+// count, bold while any lesson is unread), opening it opens
 // the oldest unread lesson (else the newest), its Delete removes the whole thread, and the reader
 // steps through the delivered lessons with Previous / Next.
 import React from 'react';
@@ -23,6 +24,7 @@ const { useLifecycleStore, collapseTips } = await import('../../stores/lifecycle
 const { LifecycleListRow, useListTips } = await import('../LifecycleListRows');
 const { LifecyclePinnedRows } = await import('../LifecyclePinnedRows');
 const { LifecycleMessageView } = await import('../LifecycleMessageView');
+const { formatDateTime } = await import('../../utils/dateFormat');
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 1, 9);
@@ -36,7 +38,7 @@ beforeEach(async () => {
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
   // A lesson with tabs asks once before it is left; asked already here, so Next simply moves on.
   useSettingsStore.getState().setLessonLeaveAsked(true);
-  useMailStore.setState({ activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: null });
+  useMailStore.setState({ accounts: [{ id: 'a' }, { id: 'b' }], activeAccountId: 'a', activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: null });
   // As the daemon answers: newest first.
   useLifecycleStore.setState({ rows: [tip(3, false), tip(2, false), tip(1, true), NOTE], openId: null, peek: null, quizOpen: false });
   api.lifecycleDismiss.mockClear();
@@ -60,11 +62,33 @@ describe('the lessons as one thread', () => {
     expect(result.current.map((r) => r.id)).toEqual(['tip:3']);
   });
 
-  it('the row shows the newest title and the count, and opens the oldest unread lesson', () => {
+  it('shows only in All inboxes and the topmost account\'s inbox', () => {
+    const shown = () => renderHook(() => useListTips()).result.current.map((r) => r.id);
+    expect(shown()).toEqual(['tip:3']);
+    useMailStore.setState({ activeAccountId: 'b' });
+    expect(shown()).toEqual([]);
+    useMailStore.setState({ activeMailbox: 'UNIFIED', unifiedFolder: 'INBOX' });
+    expect(shown()).toEqual(['tip:3']);
+    // Reordered: b is on top now; a hidden top account hands it to the next one.
+    useMailStore.setState({ activeMailbox: 'INBOX', unifiedFolder: null });
+    useSettingsStore.setState({ accountOrder: ['b', 'a'] });
+    expect(shown()).toEqual(['tip:3']);
+    useSettingsStore.setState({ hiddenAccounts: { b: true } });
+    useMailStore.setState({ activeAccountId: 'a' });
+    expect(shown()).toEqual(['tip:3']);
+    cleanup();
+    useMailStore.setState({ activeAccountId: 'b' });
+    render(<LifecyclePinnedRows tips />);
+    expect(screen.queryAllByTestId('lifecycle-pinned-row')).toHaveLength(0);
+  });
+
+  it('the row reads "MailVault onboarding" with the count, and opens the oldest unread lesson', () => {
     const [head] = collapseTips(L().rows);
     render(<LifecycleListRow row={head} height={52} compact />);
     const row = screen.getByTestId('lifecycle-list-row');
-    expect(row.textContent).toContain(t('tips.t3.title'));
+    expect(t('tips.thread.subject')).toBe('MailVault onboarding');
+    expect(row.textContent).toContain(t('tips.thread.subject'));
+    expect(row.textContent).not.toContain(t('tips.t3.title'));
     expect(screen.getByTestId('lifecycle-thread-count').textContent).toBe('3');
     fireEvent.click(row);
     expect(L().openId).toBe('tip:2');
@@ -91,7 +115,7 @@ describe('the lessons as one thread', () => {
     render(<LifecyclePinnedRows tips />);
     const rows = screen.getAllByTestId('lifecycle-pinned-row');
     expect(rows).toHaveLength(2);
-    fireEvent.click(rows.find((r) => r.textContent.includes(t('tips.t3.title'))));
+    fireEvent.click(rows.find((r) => r.textContent.includes(t('tips.thread.subject'))));
     expect(L().openId).toBe('tip:2');
   });
 
@@ -106,5 +130,35 @@ describe('the lessons as one thread', () => {
     act(() => { fireEvent.click(screen.getByTestId('lesson-thread-previous')); });
     expect(L().openId).toBe('tip:1');
     expect(screen.getByTestId('lesson-thread-previous').disabled).toBe(true);
+  });
+
+  it('the reader lists every lesson of the thread with when it came, and opens one on a click', () => {
+    act(() => L().open('tip:2'));
+    render(<LifecycleMessageView />);
+    expect(screen.getByTestId('lifecycle-message-date').textContent).toBe(formatDateTime(tip(2).atMs));
+    const items = screen.getAllByTestId('lesson-thread-item');
+    expect(items).toHaveLength(3);
+    [1, 2, 3].forEach((n, i) => {
+      expect(items[i].textContent).toContain(t(`tips.t${n}.title`));
+      expect(items[i].textContent).toContain(formatDateTime(tip(n).atMs));
+    });
+    expect(items[1].getAttribute('aria-current')).toBe('true');
+    act(() => { fireEvent.click(items[2]); });
+    expect(L().openId).toBe('tip:3');
+  });
+
+  it('a delivered lesson is live: lesson 13\'s tabs switch and its options apply', () => {
+    useSettingsStore.setState({ afterDeleteSelect: 'none' });
+    useLifecycleStore.setState({ rows: [{ id: 'tip:13', kind: 'tip', atMs: T0, seen: false, dismissed: false, picked: true }] });
+    act(() => L().open('tip:13'));
+    const onOpenSettings = vi.fn();
+    render(<LifecycleMessageView onOpenSettings={onOpenSettings} />);
+    expect(screen.getByTestId('lifecycle-message').closest('[inert]')).toBeNull();
+    act(() => { fireEvent.click(screen.getByRole('tab', { name: t('tips.t13.afterTab') })); });
+    const next = screen.getAllByTestId('tip-option').find((b) => b.dataset.value === 'next');
+    act(() => { fireEvent.click(next); });
+    expect(useSettingsStore.getState().afterDeleteSelect).toBe('next');
+    act(() => { fireEvent.click(screen.getByTestId('tip-more-settings')); });
+    expect(onOpenSettings).toHaveBeenCalledWith(expect.objectContaining({ tab: 'mail-preferences' }));
   });
 });

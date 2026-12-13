@@ -3,7 +3,7 @@ import { Sparkles, Trash2 } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, collapseTips, tipThreadTarget } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, collapseTips, tipThreadTarget, topAccountId } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { placeTips, listRowTime } from '../utils/tipPlacement';
@@ -32,20 +32,35 @@ export function dismissLifecycleRow(row) {
 }
 
 /**
- * The daily tips the inbox list draws among its mail, in the views the notes from MailVault show
- * in (an account's INBOX, All inboxes): the delivered lessons as ONE row, their thread
- * (lifecycleStore `collapseTips`), at the newest lesson's time.
+ * The view the notes from MailVault are drawn in (lifecycleStore `lifecycleInView`): the list's
+ * mailbox and account, and the account on top of the sidebar's list.
  */
-export function useListTips() {
-  const rows = useLifecycleStore((s) => s.rows);
+export function useLifecycleView() {
   const activeMailbox = useMailStore((s) => s.activeMailbox);
   const unifiedFolder = useMailStore((s) => s.unifiedFolder);
   const mailboxScope = useMailStore((s) => s.mailboxScope);
+  const activeAccountId = useMailStore((s) => s.activeAccountId);
+  const accounts = useMailStore((s) => s.accounts);
+  const accountOrder = useSettingsStore((s) => s.accountOrder);
+  const hiddenAccounts = useSettingsStore((s) => s.hiddenAccounts);
+  const top = React.useMemo(() => topAccountId(accounts), [accounts, accountOrder, hiddenAccounts]);
+  return React.useMemo(() => ({ activeMailbox, unifiedFolder, mailboxScope, activeAccountId, topAccountId: top }),
+    [activeMailbox, unifiedFolder, mailboxScope, activeAccountId, top]);
+}
+
+/**
+ * The daily tips the inbox list draws among its mail, in the views the notes from MailVault show
+ * in (All inboxes, the top account's INBOX): the delivered lessons as ONE row, their thread
+ * (lifecycleStore `collapseTips`, "MailVault onboarding"), at the newest lesson's time.
+ */
+export function useListTips() {
+  const rows = useLifecycleStore((s) => s.rows);
+  const view = useLifecycleView();
   return React.useMemo(() => {
-    const tips = collapseTips(lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
+    const tips = collapseTips(lifecycleInView(view, rows)
       .filter((row) => row.kind === 'tip' && lifecycleSubjectKey(row)));
     return tips.length ? tips : NONE;
-  }, [rows, activeMailbox, unifiedFolder, mailboxScope]);
+  }, [rows, view]);
 }
 
 /**

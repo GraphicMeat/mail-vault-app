@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// Settings > Help lists the lessons (the daily tips): any of them opens in the
-// reader as a read-only preview, and "Start the lessons again" restarts their
+// Settings > Help lists the lessons (the daily tips): a picked one arrives now in the lessons'
+// thread ("MailVault onboarding") and opens in the reader, its options live, and "Start the lessons again" restarts their
 // daily delivery after a short inline confirmation. The settings the lessons
 // changed stay as they are. Search finds the card by "lessons"; the phone has
 // no lessons.
@@ -16,16 +16,21 @@ vi.mock('../../../services/api', async (importOriginal) => ({
   lifecycleMarkSeen: vi.fn().mockResolvedValue({ ok: true }),
   lifecycleDismiss: vi.fn().mockResolvedValue({ ok: true }),
   lifecycleResetTips: vi.fn().mockResolvedValue({ ok: true, removed: 2 }),
+  lifecycleDeliverTip: vi.fn(),
 }));
 vi.mock('../../../services/billingApi', () => ({ openInBrowser: vi.fn(() => Promise.resolve(true)) }));
 
 const api = await import('../../../services/api');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
+const { useMailStore } = await import('../../../stores/mailStore');
 const { useLifecycleStore, runLessonAction } = await import('../../../stores/lifecycleStore');
 const { TIPS } = await import('../../../data/tips.js');
 const { HelpSettings } = await import('../HelpSettings');
 const { settingSearchGroups, MOBILE_SETTINGS, onPhone } = await import('../settingsManifest');
 
+const TIP1 = { id: 'tip:1', kind: 'tip', atMs: 1, seen: true, dismissed: false };
+const picked = (n) => ({ id: `tip:${n}`, kind: 'tip', atMs: Date.now(), seen: false, dismissed: false, picked: true });
+const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); });
 const present = (el, what) => { expect(el, what).toBeTruthy(); return el; };
 const S = () => useSettingsStore.getState();
 const card = () => present(screen.queryByTestId('settings-lessons'), 'lessons card');
@@ -34,9 +39,12 @@ beforeEach(async () => {
   await setLocale('en');
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
-  useLifecycleStore.setState({ rows: [{ id: 'tip:1', kind: 'tip', atMs: 1, seen: true, dismissed: false }], openId: null, peek: null });
+  useLifecycleStore.setState({ rows: [TIP1], openId: null, peek: null, quizOpen: false });
   api.lifecycleResetTips.mockClear();
-  api.lifecycleSync.mockClear();
+  api.lifecycleDeliverTip.mockReset();
+  api.lifecycleDeliverTip.mockImplementation(async (n) => ({ id: `tip:${n}`, rows: [picked(n), TIP1] }));
+  api.lifecycleSync.mockReset();
+  api.lifecycleSync.mockResolvedValue({ rows: [] });
 });
 afterEach(() => cleanup());
 
@@ -55,13 +63,40 @@ describe('Help: the lessons', () => {
     expect(card().textContent).toContain(t('settings.lessons.title'));
   });
 
-  it('a lesson opens in the reader as a preview, delivered or not, and Settings closes', () => {
+  it('a lesson arrives now in the lessons\' thread and opens in the reader, live, and Settings closes', async () => {
     const onClose = vi.fn();
+    useMailStore.setState({ selectedEmailId: 'e1', selectedEmail: { id: 'e1' } });
     render(<HelpSettings onClose={onClose} onReportBug={vi.fn()} />);
     fireEvent.click(within(card()).getAllByTestId('lesson-row')[8]);
-    expect(useLifecycleStore.getState().peek).toBe(9);
+    await settle();
+    expect(api.lifecycleDeliverTip).toHaveBeenCalledWith(9, expect.objectContaining({ tipsReady: expect.any(Number) }));
+    expect(useLifecycleStore.getState()).toMatchObject({ openId: 'tip:9', peek: null });
+    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:9', 'tip:1']);
+    expect(useMailStore.getState().selectedEmailId).toBeNull();
     expect(onClose).toHaveBeenCalled();
-    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:1']);
+  });
+
+  it('a lesson picked with the lessons stopped still arrives and opens', async () => {
+    useSettingsStore.setState({ tipMessages: false, tipsDone: true });
+    expect(runLessonAction('lesson:13')).toBe(true);
+    await settle();
+    expect(useLifecycleStore.getState()).toMatchObject({ openId: 'tip:13', peek: null });
+    // A sync while they are stopped keeps the picked lesson, as the daemon lists it.
+    api.lifecycleSync.mockResolvedValue({ rows: [picked(13)] });
+    await act(async () => { await useLifecycleStore.getState().sync(); });
+    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:13']);
+    // The notes about Premium off too: still asked, still listed.
+    useSettingsStore.setState({ lifecycleMessages: false });
+    await act(async () => { await useLifecycleStore.getState().sync(); });
+    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:13']);
+    expect(useLifecycleStore.getState().openId).toBe('tip:13');
+  });
+
+  it('with no daemon, a picked lesson shows as its preview', async () => {
+    api.lifecycleDeliverTip.mockRejectedValueOnce(new Error('daemon.unavailable'));
+    runLessonAction('lesson:9');
+    await settle();
+    expect(useLifecycleStore.getState()).toMatchObject({ peek: 9, openId: null });
   });
 
   it('in the Settings window, a lesson and the quiz are handed to the main window, not opened here', () => {
@@ -76,9 +111,10 @@ describe('Help: the lessons', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('the main window runs a handed-over lesson or quiz', () => {
+  it('the main window runs a handed-over lesson or quiz', async () => {
     expect(runLessonAction('lesson:9')).toBe(true);
-    expect(useLifecycleStore.getState().peek).toBe(9);
+    await settle();
+    expect(useLifecycleStore.getState().openId).toBe('tip:9');
     expect(runLessonAction('quiz')).toBe(true);
     expect(useLifecycleStore.getState().quizOpen).toBe(true);
     expect(runLessonAction('report-bug')).toBe(false);

@@ -131,6 +131,10 @@ pub struct Row {
     pub seen: bool,
     #[serde(default)]
     pub dismissed: bool,
+    /// Picked in Settings > Help > Lessons (`Store::deliver_tip`), not delivered by the day: listed
+    /// while the tips are off too, and it neither sets the daily pace nor holds the one-a-day gap.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
 }
 
 /// What the daemon remembers between calls (`<app_dir>/lifecycle.json`).
@@ -185,7 +189,7 @@ impl Store {
         self.visible()
             .into_iter()
             .filter(|r| match r.kind.as_str() {
-                TIP => inputs.tips,
+                TIP => inputs.tips || r.picked,
                 kind => inputs.billing_notes && !(pitched && kind == FREE_NUDGE),
             })
             .collect()
@@ -209,6 +213,31 @@ impl Store {
         self.rows.retain(|r| r.kind != TIP);
         self.tips_restarted = true;
         before - self.rows.len()
+    }
+
+    /// Lesson `n` picked in Settings > Help > Lessons: it arrives now in the lessons' thread.
+    /// A lesson not in the thread (never delivered, or deleted) arrives at `now_ms`, unread; one
+    /// already listed stays as it is. Answers the row, or None for a lesson the app does not have
+    /// ready. Picked with the tips off, it is listed all the same (`picked`).
+    pub fn deliver_tip(&mut self, n: u32, inputs: &Inputs, now_ms: i64) -> Option<Row> {
+        if n == 0 || n > inputs.tips_ready {
+            return None;
+        }
+        let id = format!("{TIP}:{n}");
+        if let Some(row) = self.rows.iter_mut().find(|r| r.id == id) {
+            if row.dismissed {
+                row.dismissed = false;
+                row.seen = false;
+                row.at_ms = now_ms;
+            }
+            if !inputs.tips {
+                row.picked = true;
+            }
+            return Some(row.clone());
+        }
+        let row = Row { id, kind: TIP.to_string(), at_ms: now_ms, seen: false, dismissed: false, picked: true };
+        self.rows.push(row.clone());
+        Some(row)
     }
 
     /// True when `id` named a row that changed.
@@ -239,19 +268,19 @@ pub fn evaluate(inputs: &Inputs, store: &mut Store, now_ms: i64) -> Option<Row> 
     if store.tips_restarted {
         if let Some((kind, id)) = due_tip(inputs, store, now_ms).filter(|(_, id)| id == &format!("{TIP}:1")) {
             store.tips_restarted = false;
-            let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false };
+            let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false, picked: false };
             store.rows.push(row.clone());
             return Some(row);
         }
     }
     // One note a day across every kind, tips included.
-    if store.rows.iter().any(|r| now_ms - r.at_ms < MIN_GAP_MS) {
+    if store.rows.iter().any(|r| !r.picked && now_ms - r.at_ms < MIN_GAP_MS) {
         return None;
     }
     // A billing note due today goes before a tip; the tip waits a day.
     let billing = if inputs.billing_notes { due(inputs, store, now_ms, free) } else { None };
     let (kind, id) = billing.or_else(|| due_tip(inputs, store, now_ms))?;
-    let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false };
+    let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false, picked: false };
     store.rows.push(row.clone());
     Some(row)
 }
@@ -292,17 +321,19 @@ fn due(inputs: &Inputs, store: &Store, now_ms: i64, free: bool) -> Option<(&'sta
     candidates.into_iter().find(|(_, id)| !store.rows.iter().any(|r| &r.id == id))
 }
 
-/// The next daily tip, when it is due: tip `n` is one more than the tips
-/// already delivered (dismissed ones count), comes `n` days after the first
-/// account and only when the app has it ready.
+/// The next daily tip, when it is due: the lowest ready tip not on file (a
+/// dismissed one is), and the `d`-th delivered by the day comes `d` days after
+/// the first account. A lesson picked in Settings is skipped and does not count.
 fn due_tip(inputs: &Inputs, store: &Store, now_ms: i64) -> Option<(&'static str, String)> {
     let started = inputs.tips_started_ms.filter(|_| inputs.tips)?;
-    let n = store.rows.iter().filter(|r| r.kind == TIP).count() as i64 + 1;
-    if n > i64::from(inputs.tips_ready) || now_ms < started + n * DAY_MS {
+    let d = store.rows.iter().filter(|r| r.kind == TIP && !r.picked).count() as i64 + 1;
+    if now_ms < started + d * DAY_MS {
         return None;
     }
-    let id = format!("{TIP}:{n}");
-    (!store.rows.iter().any(|r| r.id == id)).then_some((TIP, id))
+    (1..=inputs.tips_ready)
+        .map(|n| format!("{TIP}:{n}"))
+        .find(|id| !store.rows.iter().any(|r| &r.id == id))
+        .map(|id| (TIP, id))
 }
 
 #[cfg(test)]
@@ -341,7 +372,7 @@ mod tests {
     }
 
     fn row(id: &str, kind: &str, at_ms: i64) -> Row {
-        Row { id: id.into(), kind: kind.into(), at_ms, seen: false, dismissed: false }
+        Row { id: id.into(), kind: kind.into(), at_ms, seen: false, dismissed: false, picked: false }
     }
 
     // ── trial-ending ──
@@ -776,6 +807,46 @@ mod tests {
         assert!(!store.mark_seen("a"));
         assert!(!store.mark_seen("nope"));
         assert!(store.rows[0].seen && !store.rows[0].dismissed);
+    }
+
+    #[test]
+    fn a_lesson_picked_in_settings_arrives_now_unread_and_listed_while_tips_are_off() {
+        let mut store = Store { tips_restarted: false, free_since_ms: None, rows: vec![row("tip:1", TIP, NOW - 3 * DAY_MS)] };
+        let mut inputs = tipping(NOW - 5 * DAY_MS, 25);
+        inputs.tips = false;
+        let picked = store.deliver_tip(13, &inputs, NOW).expect("lesson 13 arrives");
+        assert_eq!((picked.id.as_str(), picked.kind.as_str(), picked.at_ms, picked.seen, picked.picked), ("tip:13", TIP, NOW, false, true));
+        assert_eq!(ids(&store.visible_for(&inputs)), ["tip:13"], "the tips are off: only the picked lesson is listed");
+        inputs.tips = true;
+        assert_eq!(ids(&store.visible_for(&inputs)), ["tip:13", "tip:1"]);
+        assert!(store.deliver_tip(0, &inputs, NOW).is_none());
+        assert!(store.deliver_tip(26, &inputs, NOW).is_none(), "past the ready lessons");
+    }
+
+    #[test]
+    fn a_lesson_picked_again_after_its_delete_comes_back_now_unread() {
+        let inputs = tipping(NOW - 5 * DAY_MS, 25);
+        let mut store = Store::default();
+        store.deliver_tip(4, &inputs, NOW - DAY_MS).unwrap();
+        store.mark_seen("tip:4");
+        store.dismiss("tip:4");
+        let again = store.deliver_tip(4, &inputs, NOW).expect("it comes back");
+        assert_eq!((again.at_ms, again.seen, again.dismissed), (NOW, false, false));
+        assert_eq!(store.rows.len(), 1, "one row per lesson");
+        // Still in the thread: picked once more, nothing changes.
+        assert_eq!(store.deliver_tip(4, &inputs, NOW + HOUR_MS).expect("listed").at_ms, NOW);
+    }
+
+    #[test]
+    fn a_picked_lesson_keeps_the_daily_pace_and_is_never_delivered_twice() {
+        let inputs = tipping(NOW - 2 * DAY_MS, 3);
+        let mut store = Store::default();
+        assert_eq!(evaluate(&inputs, &mut store, NOW - DAY_MS).expect("tip 1").id, "tip:1");
+        store.deliver_tip(2, &inputs, NOW - HOUR_MS).unwrap();
+        // The picked one holds no gap and is skipped: the next daily lesson is 3, on day 2.
+        assert_eq!(evaluate(&inputs, &mut store, NOW).expect("the day's lesson").id, "tip:3");
+        assert!(evaluate(&inputs, &mut store, NOW + 3 * DAY_MS).is_none(), "every ready lesson is in");
+        assert_eq!(store.rows.iter().filter(|r| r.id == "tip:2").count(), 1);
     }
 
     #[test]

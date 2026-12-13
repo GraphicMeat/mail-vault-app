@@ -27,7 +27,8 @@ beforeEach(async () => {
   await setLocale('en');
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
-  useMailStore.setState({ activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: null });
+  // The notes show in the inbox of the account on top of the list (and All inboxes).
+  useMailStore.setState({ accounts: [{ id: 'a1' }], activeAccountId: 'a1', activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: null });
   useLifecycleStore.setState({ rows: ROWS, openId: null });
   api.lifecycleMarkSeen.mockClear();
   api.lifecycleDismiss.mockClear();

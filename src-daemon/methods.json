@@ -205,6 +205,7 @@
   {"name": "learning.rules", "replySecs": null},
   {"name": "learning.save_rule", "replySecs": null},
   {"name": "learning.stats", "replySecs": null},
+  {"name": "lifecycle.deliver_tip", "replySecs": null},
   {"name": "lifecycle.dismiss", "replySecs": null},
   {"name": "lifecycle.mark_seen", "replySecs": null},
   {"name": "lifecycle.reset_tips", "replySecs": null},

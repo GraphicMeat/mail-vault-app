@@ -39,7 +39,7 @@ beforeEach(async () => {
   await setLocale('en');
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
-  useMailStore.setState({ activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: 'acct|INBOX|7' });
+  useMailStore.setState({ accounts: [{ id: 'acct' }], activeAccountId: 'acct', activeMailbox: 'INBOX', unifiedFolder: null, mailboxScope: null, selectedEmailId: 'acct|INBOX|7' });
   useLifecycleStore.setState({ rows: [TIP, NOTE], openId: null });
   api.lifecycleMarkSeen.mockClear();
   api.lifecycleDismiss.mockClear();

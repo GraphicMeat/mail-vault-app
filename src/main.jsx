@@ -93,6 +93,11 @@ if (import.meta.env.VITE_E2E === '1') {
   import('./stores/searchStore').then(({ useSearchStore }) => {
     window.__SEARCH_STORE__ = useSearchStore;
   });
+  // The notes from MailVault and the lessons' thread: which rows the daemon answered and which
+  // one is open, when the list does not show the row a spec looks for.
+  import('./stores/lifecycleStore').then(({ useLifecycleStore }) => {
+    window.__LIFECYCLE_STORE__ = useLifecycleStore;
+  });
   // Read-only diagnostics distinguish native inventory errors from worker
   // failures without exposing mail data or replacing application behavior.
   import('./stores/insightsStore').then(({ useInsightsStore }) => {

@@ -5043,6 +5043,7 @@
   "mobile.compose.italic": "Cursiva",
   "mobile.compose.formatting": "Formato",
   "tips.counter": "Consejo {{n}} de {{total}}",
+  "tips.thread.subject": "Introducción a MailVault",
   "tips.thread.label": "Lecciones recibidas",
   "tips.thread.previous": "Lección anterior",
   "tips.thread.next": "Lección siguiente",

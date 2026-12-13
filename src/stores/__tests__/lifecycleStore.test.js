@@ -70,21 +70,25 @@ describe('sync', () => {
     expect(useLifecycleStore.getState().rows).toEqual([ROW]);
   });
 
-  it('switched off, tips too: shows nothing and does not ask', async () => {
+  // A lesson picked in Settings is listed whatever the switches: the daemon is asked all the same.
+  it('switched off, tips too: its rows go at once, and the daemon still answers the picked lessons', async () => {
     useLifecycleStore.setState({ rows: [ROW], openId: ROW.id });
     useSettingsStore.setState({ lifecycleMessages: false, tipMessages: false });
+    api.lifecycleSync.mockResolvedValueOnce({ rows: [] });
     await useLifecycleStore.getState().sync();
-    expect(api.lifecycleSync).not.toHaveBeenCalled();
+    expect(api.lifecycleSync).toHaveBeenCalledTimes(1);
     expect(useLifecycleStore.getState()).toMatchObject({ rows: [], openId: null });
   });
 
   // The App Store build has no billing notes; it asks only for tips (lifecycleTips.test.jsx).
-  it('never asks in the App Store build once the tips are off', async () => {
+  it('in the App Store build with the tips off, lists only a lesson picked in Settings', async () => {
     flags.appStore = true;
     useSettingsStore.setState({ tipMessages: false });
+    const picked = { id: 'tip:3', kind: 'tip', atMs: 5, seen: false, dismissed: false, picked: true };
+    api.lifecycleSync.mockResolvedValueOnce({ rows: [picked, ROW] });
     await useLifecycleStore.getState().sync();
-    expect(api.lifecycleSync).not.toHaveBeenCalled();
-    expect(useLifecycleStore.getState().rows).toEqual([]);
+    expect(api.lifecycleSync).toHaveBeenCalledWith(expect.objectContaining({ billingNotes: false, tips: false }));
+    expect(useLifecycleStore.getState().rows).toEqual([picked]);
   });
 
   it('keeps what it had when the daemon cannot answer', async () => {
@@ -166,9 +170,11 @@ describe('open, seen and dismiss', () => {
 
 describe('where the rows are pinned', () => {
   const rows = [ROW];
-  it('above an account inbox and above All inboxes', () => {
-    expect(lifecycleInView({ activeMailbox: 'INBOX' }, rows)).toEqual(rows);
+  it('above All inboxes and the inbox of the account on top of the list, not another account\'s', () => {
+    expect(lifecycleInView({ activeMailbox: 'INBOX', activeAccountId: 'a', topAccountId: 'a' }, rows)).toEqual(rows);
     expect(lifecycleInView({ activeMailbox: 'UNIFIED', unifiedFolder: 'INBOX' }, rows)).toEqual(rows);
+    expect(lifecycleInView({ activeMailbox: 'INBOX', activeAccountId: 'b', topAccountId: 'a' }, rows)).toEqual([]);
+    expect(lifecycleInView({ activeMailbox: 'INBOX', activeAccountId: null, topAccountId: null }, rows)).toEqual([]);
   });
 
   it('nowhere else: another folder, another unified folder, a branch listing', () => {

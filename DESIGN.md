@@ -556,7 +556,7 @@ A lesson ships with `ready: false`. The daemon delivers only the leading run of 
 
 ### Lessons in Settings
 
-Settings > Help has a **Lessons** card: all 25 lessons as rows (the still art as a small thumbnail, the number, the title). A row opens that lesson's read-only preview in the reader, the same path as the Tomorrow link, delivered or not. Under the rows, the quiz link opens the quiz in the reader, as from a lesson's footer. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
+Settings > Help has a **Lessons** card: all 25 lessons as rows (the still art as a small thumbnail, the number, the title). A row delivers that lesson now into the lessons' thread ("MailVault onboarding", All inboxes and the top account's inbox) and opens it in the reader, live; it joins the thread even with the daily lessons stopped, and a lesson already there just opens. Under the rows, the quiz link opens the quiz in the reader, as from a lesson's footer. Under the list: the existing **Reset Onboarding** (replays the tour) and **Start the lessons again**, confirmed inline (never a modal): the daemon's `lifecycle.reset_tips` clears the delivered lesson rows, and the app sets `tipsStartedAt` to now, `tipMessages` on and `tipsDone` off, so lesson 1 arrives tomorrow and one a day after it. Settings the lessons changed are kept. Search finds the card by "lessons".
 
 ### How to add a lesson
 

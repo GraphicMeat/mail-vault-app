@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: the lessons' thread is now called MailVault onboarding, and shows in All inboxes and in the inbox of the account at the top of your list only, instead of in every account's inbox. In the reader, a lesson lists every lesson of the thread with the date and time it came; click one to open it.
+- Fixed: picking a lesson in Settings > Help > Lessons opened a preview where nothing worked: its tabs, its options, Reset, the link to Settings and Got it did nothing. The lesson now arrives in the MailVault onboarding thread right away, dated now, and opens there working; each lesson you pick joins the same thread. It arrives even if you stopped the daily lessons.
 - Changed: the daily lessons now arrive as one email thread from MailVault. The inbox shows a single row with the newest lesson and how many you have; it opens at your oldest unread lesson, and Previous and Next in the lesson step through all of them. Delete on the row removes the thread.
 - Fixed: in Settings > Help, clicking a lesson (or Set it all up now) closed Settings and opened nothing. The lesson now opens in the main window's reader.
 - Changed: Start the lessons again delivers lesson 1 to your inbox right away, then one a day, instead of starting tomorrow.

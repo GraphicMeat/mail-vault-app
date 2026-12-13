@@ -1,7 +1,7 @@
 // Settings > Help > Lessons (desktop only: the phone has no daily tips). Every lesson (daily tip,
-// src/data/tips.js) as a row: its still, its number and title. A row opens that lesson in the
-// reader as a read-only preview (lifecycleStore `peekTip`, the same as a tip's "Tomorrow" link),
-// delivered or not, and closes Settings. Under the list, the quiz ("Set it all up now", in the
+// src/data/tips.js) as a row: its still, its number and title. A row delivers that lesson now into
+// the lessons' thread ("MailVault onboarding", in All inboxes and the top account's inbox) and opens
+// it in the reader, live (lifecycleStore `pickTip`), and closes Settings. Under the list, the quiz ("Set it all up now", in the
 // reader as from a lesson's footer), `children` (Replay the tour) and "Start the lessons again",
 // which asks inline and then restarts the daily delivery: lesson 1 now, then one a day. The
 // settings the lessons changed stay as they are.

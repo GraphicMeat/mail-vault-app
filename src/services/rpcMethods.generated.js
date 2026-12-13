@@ -206,6 +206,7 @@ export const RPC_METHODS = Object.freeze([
   "learning.rules",
   "learning.save_rule",
   "learning.stats",
+  "lifecycle.deliver_tip",
   "lifecycle.dismiss",
   "lifecycle.mark_seen",
   "lifecycle.reset_tips",

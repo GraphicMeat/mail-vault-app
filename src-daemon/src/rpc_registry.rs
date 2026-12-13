@@ -505,6 +505,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("learning.rules", Domain::Learning, LEGACY),
     row("learning.save_rule", Domain::Learning, LEGACY),
     row("learning.stats", Domain::Learning, LEGACY),
+    row("lifecycle.deliver_tip", Domain::Lifecycle, LEGACY),
     row("lifecycle.dismiss", Domain::Lifecycle, LEGACY),
     row("lifecycle.mark_seen", Domain::Lifecycle, LEGACY),
     row("lifecycle.reset_tips", Domain::Lifecycle, LEGACY),

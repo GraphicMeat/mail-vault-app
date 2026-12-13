@@ -5043,6 +5043,7 @@
   "mobile.compose.italic": "斜体",
   "mobile.compose.formatting": "書式",
   "tips.counter": "ヒント {{n}}/{{total}}",
+  "tips.thread.subject": "MailVault のはじめかた",
   "tips.thread.label": "受け取ったレッスン",
   "tips.thread.previous": "前のレッスン",
   "tips.thread.next": "次のレッスン",

@@ -1,12 +1,11 @@
 import React from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useT } from '../i18n/index.js';
-import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
-import { openLifecycleRow, dismissLifecycleRow } from './LifecycleListRows';
+import { openLifecycleRow, dismissLifecycleRow, useLifecycleView } from './LifecycleListRows';
 
 // The two-line row's height, so a pin is as tall as the compact rows under it
 // (the same numbers FollowUpPinnedRows uses).
@@ -24,14 +23,12 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
   const t = useT();
   const rows = useLifecycleStore((s) => s.rows);
   const openId = useLifecycleStore((s) => s.openId);
-  const activeMailbox = useMailStore((s) => s.activeMailbox);
-  const unifiedFolder = useMailStore((s) => s.unifiedFolder);
-  const mailboxScope = useMailStore((s) => s.mailboxScope);
+  const view = useLifecycleView();
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const dense = useSettingsStore((s) => s.listDensity) === 'compact';
   if (hidden) return null;
   // The lessons pin as one row, their thread (collapseTips), as in the list.
-  const pinned = collapseTips(lifecycleInView({ activeMailbox, unifiedFolder, mailboxScope }, rows)
+  const pinned = collapseTips(lifecycleInView(view, rows)
     .filter((r) => lifecycleSubjectKey(r) && (tips || r.kind !== 'tip')));
   if (!pinned.length) return null;
 

@@ -5043,6 +5043,7 @@
   "mobile.compose.italic": "기울임꼴",
   "mobile.compose.formatting": "서식",
   "tips.counter": "팁 {{n}}/{{total}}",
+  "tips.thread.subject": "MailVault 시작하기",
   "tips.thread.label": "받은 레슨",
   "tips.thread.previous": "이전 레슨",
   "tips.thread.next": "다음 레슨",

@@ -5043,6 +5043,7 @@
   "mobile.compose.italic": "Italic",
   "mobile.compose.formatting": "Formatting",
   "tips.counter": "Tip {{n}} of {{total}}",
+  "tips.thread.subject": "MailVault onboarding",
   "tips.thread.label": "Lessons received",
   "tips.thread.previous": "Previous lesson",
   "tips.thread.next": "Next lesson",

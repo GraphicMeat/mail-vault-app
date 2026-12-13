@@ -1010,6 +1010,10 @@ export async function lifecycleDismiss(id) {
 export async function lifecycleResetTips() {
   return tauriInvoke('lifecycle.reset_tips', {});
 }
+/** Lesson `n`, picked in Settings > Help, arrives now in the lessons' thread: `{ id, rows }`. */
+export async function lifecycleDeliverTip(n, state) {
+  return tauriInvoke('lifecycle.deliver_tip', { n, state });
+}
 
 export async function previewNotificationSound(sound) {
   return tauriInvoke('preview_notification_sound', { sound });

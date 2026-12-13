@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss, lifecycleResetTips } from '../services/api';
+import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss, lifecycleResetTips, lifecycleDeliverTip } from '../services/api';
 import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
@@ -35,9 +35,12 @@ export function lifecycleKeys(kind) {
   return KEYS[kind] || null;
 }
 
-/** A row's subject (catalog key): a tip's title, else its kind's subject; null for a row this app cannot show. */
+/**
+ * A row's subject (catalog key): the lessons' thread is "MailVault onboarding", a tip its title,
+ * else its kind's subject; null for a row this app cannot show.
+ */
 export function lifecycleSubjectKey(row) {
-  if (row?.kind === 'tip') return tipForRow(row)?.titleKey ?? null;
+  if (row?.kind === 'tip') return row.threadIds ? 'tips.thread.subject' : tipForRow(row)?.titleKey ?? null;
   return lifecycleKeys(row?.kind)?.subjectKey ?? null;
 }
 
@@ -63,12 +66,26 @@ export function lifecycleState(settings) {
   };
 }
 
-/** Whether a row's channel is on in `state` (lifecycleState): tips by the tip switch, the rest by billing notes. */
-const shownBy = (state) => (row) => (row.kind === 'tip' ? state.tips : state.billingNotes);
+/**
+ * Whether a row's channel is on in `state` (lifecycleState): tips by the tip switch (a lesson picked
+ * in Settings whatever it is), the rest by billing notes.
+ */
+const shownBy = (state) => (row) => (row.kind === 'tip' ? state.tips || !!row.picked : state.billingNotes);
 
-/** The rows pinned in a view: an account's INBOX or All inboxes, nothing else. */
+/** The account on top of the sidebar's list (its order, hidden ones left out), or null. */
+export function topAccountId(accounts, settings = useSettingsStore.getState()) {
+  const ordered = settings.getOrderedAccounts ? settings.getOrderedAccounts(accounts || []) : (accounts || []);
+  return ordered.find((a) => !settings.hiddenAccounts?.[a.id])?.id ?? null;
+}
+
+/**
+ * The rows shown in a view: All inboxes, and the INBOX of the account on top of the list
+ * (`view.topAccountId`), nothing else. The notes from MailVault are one mailbox's mail, not every
+ * account's.
+ */
 export function lifecycleInView(view, rows) {
-  return showsFollowUps(view) ? rows : [];
+  if (!showsFollowUps(view)) return [];
+  return view.activeMailbox === 'UNIFIED' || (view.activeAccountId && view.activeAccountId === view.topAccountId) ? rows : [];
 }
 
 /**
@@ -127,10 +144,6 @@ export const useLifecycleStore = create((set, get) => ({
     if (kept.length !== get().rows.length) {
       set({ rows: kept, openId: kept.some((r) => r.id === get().openId) ? get().openId : null });
     }
-    if (!facts.billingNotes && !facts.tips) {
-      set({ rows: [], openId: null });
-      return Promise.resolve();
-    }
     if (inflight) {
       if (JSON.stringify(facts) !== inflightKey) queued = true;
       return inflight;
@@ -161,11 +174,35 @@ export const useLifecycleStore = create((set, get) => ({
     return inflight;
   },
 
+  /**
+   * Lesson `n` picked in Settings > Help > Lessons: it arrives now in the lessons' thread (the
+   * daemon's `lifecycle.deliver_tip`, kept and listed even with the lessons stopped) and opens in
+   * the reader, live, in place of the open email. With no daemon it shows as its preview.
+   */
+  async pickTip(n) {
+    if (!tipForRow({ kind: 'tip', id: `tip:${n}` })) return;
+    // A sync in flight would land after the lesson and could take it away again.
+    if (inflight) await inflight.catch(() => {});
+    let res;
+    try {
+      res = await lifecycleDeliverTip(n, lifecycleState(useSettingsStore.getState()));
+    } catch {
+      res = null;
+    }
+    const rows = Array.isArray(res?.rows) ? res.rows.filter(shownBy(lifecycleState(useSettingsStore.getState()))) : null;
+    if (!res?.id || !rows?.some((r) => r.id === res.id)) { get().peekTip(n); return; }
+    set({ rows, peek: null });
+    // Loaded late: mailStore reaches for `window` as it loads, and this store loads without one too.
+    const { useMailStore } = await import('./mailStore');
+    useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
+    get().open(res.id);
+  },
+
   /** Show a message in the reader. Reading it is recorded, once. */
   open(id) {
     const row = get().rows.find((r) => r.id === id);
     if (!row) return;
-    set({ openId: id, quizOpen: false, rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
+    set({ openId: id, quizOpen: false, peek: null, rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
     if (!row.seen) lifecycleMarkSeen(id).catch(() => {});
   },
 
@@ -231,13 +268,14 @@ export const useLifecycleStore = create((set, get) => ({
   },
 }));
 /**
- * A lesson or the quiz picked in the Settings window (Help > Lessons), handed to the main window
- * (`settings-window-action`): that window has the reader. `lesson:<n>` peeks lesson n, `quiz` opens
- * the quiz. Answers whether `action` was one of these.
+ * A lesson or the quiz picked in Settings > Help > Lessons, inline or handed to the main window from
+ * the Settings window (`settings-window-action`): that window has the reader. `lesson:<n>` delivers
+ * lesson n into the lessons' thread and opens it (`pickTip`), `quiz` opens the quiz. Answers whether
+ * `action` was one of these.
  */
 export function runLessonAction(action) {
   const lesson = /^lesson:(\d+)$/.exec(String(action));
-  if (lesson) { useLifecycleStore.getState().peekTip(Number(lesson[1])); return true; }
+  if (lesson) { void useLifecycleStore.getState().pickTip(Number(lesson[1])); return true; }
   if (action === 'quiz') { useLifecycleStore.getState().openQuiz(); return true; }
   return false;
 }

@@ -2,7 +2,8 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
 import { useLifecycleStore, leaveLesson, tipThread } from '../../stores/lifecycleStore';
-import { TIPS, followingTip } from '../../data/tips.js';
+import { TIPS, followingTip, tipForRow } from '../../data/tips.js';
+import { formatDateTime } from '../../utils/dateFormat';
 import { NoteChrome } from '../NoteChrome';
 import { ArchiveVaultTip } from './ArchiveVaultTip';
 import { SettingTip } from './SettingTip';
@@ -86,6 +87,38 @@ function ThreadNav({ row }) {
   );
 }
 
+/**
+ * The lessons' thread ("MailVault onboarding") over the open lesson, as a mail thread lists its
+ * messages: every delivered lesson, oldest first, with when it came; bold while unread, the open
+ * one marked. A click opens that lesson (leaving this one asks as any way out does). Nothing while
+ * there is one lesson.
+ */
+function ThreadList({ row }) {
+  const t = useT();
+  const rows = useLifecycleStore((s) => s.rows);
+  const thread = React.useMemo(() => tipThread(rows), [rows]);
+  if (thread.length < 2) return null;
+  return (
+    <ol data-testid="lesson-thread-list" aria-label={t('tips.thread.subject')}
+      className="m-0 mb-5 p-0 list-none rounded-lg border border-mail-border divide-y divide-mail-border text-[13px]">
+      {thread.map((r) => {
+        const current = r.id === row.id;
+        return (
+          <li key={r.id}>
+            <button type="button" data-testid="lesson-thread-item" aria-current={current ? 'true' : undefined}
+              onClick={() => { if (!current) leaveLesson(() => lifecycle().open(r.id)); }}
+              className={`w-full flex items-center gap-3 px-3 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent rounded-lg
+                ${current ? 'bg-mail-accent-tint/40' : 'hover:bg-mail-surface-hover'}`}>
+              <span dir="auto" className={`flex-1 min-w-0 truncate text-mail-text ${r.seen ? '' : 'font-semibold'}`}>{t(tipForRow(r).titleKey)}</span>
+              <span className="flex-none whitespace-nowrap text-xs text-mail-text-muted tabular-nums">{formatDateTime(r.atMs)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 const FOOTER = 'mt-8 pt-4 border-t border-mail-border flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-mail-text-muted';
 
 /**
@@ -105,6 +138,7 @@ export function TipMessageView({ row, tip, onOpenSettings }) {
   );
   return (
     <NoteChrome row={row} title={t(tip.titleKey)} meta={<><Counter tip={tip} /><ThreadNav row={row} /></>} footer={footer}>
+      <ThreadList row={row} />
       <TipBody tip={tip} onOpenSettings={onOpenSettings} onDone={() => lifecycle().close()} lessonId={row.id} />
     </NoteChrome>
   );

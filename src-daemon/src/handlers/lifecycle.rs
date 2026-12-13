@@ -16,6 +16,9 @@
 //! - `lifecycle.reset_tips` forgets every delivered tip ("Start the lessons
 //!   again") and answers `{ok, removed}`; with the new `tipsStartedAt` the app
 //!   sends next (backdated a day), tip 1 comes again on that sync. Billing notes stay on file.
+//! - `lifecycle.deliver_tip {n, state}`: lesson `n`, picked in Settings > Help > Lessons, arrives
+//!   now in the lessons' thread (`Store::deliver_tip`, listed even with the tips off) and answers
+//!   `{id, rows}`; `id` is null for a lesson the app does not have ready.
 //!
 //! The facts come from the app's own call rather than the settings file: the
 //! app persists settings on its own schedule, and a decision made on a file
@@ -35,13 +38,14 @@ pub(crate) const SYNC: &str = "lifecycle.sync";
 pub(crate) const MARK_SEEN: &str = "lifecycle.mark_seen";
 pub(crate) const DISMISS: &str = "lifecycle.dismiss";
 pub(crate) const RESET_TIPS: &str = "lifecycle.reset_tips";
+pub(crate) const DELIVER_TIP: &str = "lifecycle.deliver_tip";
 
 /// Each call reads the store, changes it and writes it back; two at once
 /// (launch and a focus, say) must not lose each other's change.
 static STORE_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
-    if !matches!(method, SYNC | MARK_SEEN | DISMISS | RESET_TIPS) {
+    if !matches!(method, SYNC | MARK_SEEN | DISMISS | RESET_TIPS | DELIVER_TIP) {
         return None;
     }
     let app_dir = state.app_dir.clone();
@@ -74,6 +78,12 @@ fn run(app_dir: &Path, method: &str, params: &Value, now_ms: i64) -> Value {
             json!({ "ok": true })
         }
         RESET_TIPS => json!({ "ok": true, "removed": store.reset_tips() }),
+        DELIVER_TIP => {
+            let inputs = Inputs::from_state(params.get("state").unwrap_or(&Value::Null));
+            let n = params.get("n").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+            let row = store.deliver_tip(n, &inputs, now_ms);
+            json!({ "id": row.map(|r| r.id), "rows": store.visible_for(&inputs) })
+        }
         _ => {
             if let Some(id) = params.get("id").and_then(Value::as_str) {
                 store.dismiss(id);
@@ -236,6 +246,22 @@ mod tests {
     async fn reset_tips_answers_through_the_route_chain() {
         let (_dir, state) = rig();
         assert_eq!(call(&state, RESET_TIPS, Value::Null).await, json!({ "ok": true, "removed": 0 }));
+    }
+
+    #[tokio::test]
+    async fn a_lesson_picked_in_settings_arrives_through_the_route_chain_while_tips_are_off() {
+        let (_dir, state) = rig();
+        let off = json!({ "tips": false, "tipsReady": 25, "billingNotes": false });
+        let answer = call(&state, DELIVER_TIP, json!({ "n": 13, "state": off })).await;
+        assert_eq!(answer["id"], "tip:13");
+        assert_eq!(answer["rows"].as_array().unwrap().len(), 1, "{answer}");
+        assert_eq!(answer["rows"][0]["id"], "tip:13");
+        assert_eq!(answer["rows"][0]["seen"], false);
+        // On file: the next sync lists it, the tips still off.
+        assert_eq!(call(&state, SYNC, json!({ "state": off })).await["rows"][0]["id"], "tip:13");
+        // A lesson this app does not have arrives as nothing.
+        let none = call(&state, DELIVER_TIP, json!({ "n": 99, "state": off })).await;
+        assert_eq!(none["id"], Value::Null);
     }
 
     #[test]
