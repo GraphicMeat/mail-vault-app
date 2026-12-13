@@ -5,7 +5,6 @@
   "a5d76cb3e89a": "macOS 11以降、Apple SiliconとIntel",
   "cabfe3298146": "Linux(.debとSnap)",
   "4d5ec67c10e3": "Windows 10と11、.NET Framework 4.8",
-  "788315fae20f": "あり、完全なメールアプリ",
   "026731ab08a2": "MailStore独自のアーカイブファイル。EMLまたはMSGにエクスポート",
   "84237f07856e": "Maildir形式のフォルダーに通常の.emlファイル",
   "66a554ae1d4d": "個人利用は無料",
@@ -35,5 +34,7 @@
   "16aeeffdbd3c": "閲覧ウィンドウで2012年3月付の賃貸契約更新メールを開いた、MailVaultのアーカイブフォルダー",
   "b1b82aa8e6e6": "2012年3月の賃貸契約メールへの、MailVaultの返信ウィンドウ。短い返信文が書かれ、元のメールが横に表示されている",
   "40fc77b8037f": "アーカイブして削除した後のMailVaultの保管庫の画面。このコンピューター上にだけあるメールが一覧表示されている",
-  "d86e12e4653e": "自分に合った<strong>MailStoreの代替</strong>は、どのMailStoreを何のために置き換えるかで変わります。MailStore Homeは個人利用向けの無料のWindows用アーカイブソフト、MailStore Serverは企業向けの有料のWindows用アーカイブです。この比較記事では、実在する7つの選択肢を4つに分けています。MacやLinuxでの個人利用、Windowsでの個人利用、オープンソースのアーカイブサーバー、そしてMicrosoft 365とGoogle Workspaceに組み込まれているツールです。当社は7つのうちの1つであるMailVaultを作っており、ほかの選択肢と同じようにMailVaultの制限も載せています。2つを詳しく比べるには、<a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault vs MailStore Home</a>または<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server alternatives</a>をご覧ください。MailStoreの歴史と古いメールへの返信の手順は、<a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Best MailStore alternative for 2027</a>をご覧ください。"
+  "d86e12e4653e": "自分に合った<strong>MailStoreの代替</strong>は、どのMailStoreを何のために置き換えるかで変わります。MailStore Homeは個人利用向けの無料のWindows用アーカイブソフト、MailStore Serverは企業向けの有料のWindows用アーカイブです。この比較記事では、実在する7つの選択肢を4つに分けています。MacやLinuxでの個人利用、Windowsでの個人利用、オープンソースのアーカイブサーバー、そしてMicrosoft 365とGoogle Workspaceに組み込まれているツールです。当社は7つのうちの1つであるMailVaultを作っており、ほかの選択肢と同じようにMailVaultの制限も載せています。2つを詳しく比べるには、<a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault vs MailStore Home</a>または<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server alternatives</a>をご覧ください。MailStoreの歴史と古いメールへの返信の手順は、<a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Best MailStore alternative for 2027</a>をご覧ください。",
+  "554656d8f808": "❌ アーカイブのみ",
+  "76274f6966ee": "✅ フル機能のメールアプリ"
 }

@@ -5,7 +5,6 @@
   "a5d76cb3e89a": "macOS 11 ou ultérieur, Apple Silicon et Intel",
   "cabfe3298146": "Linux (.deb et Snap)",
   "4d5ec67c10e3": "Windows 10 et 11, .NET Framework 4.8",
-  "788315fae20f": "Oui, une application de messagerie complète",
   "026731ab08a2": "Fichiers d'archive propres à MailStore ; export vers EML ou MSG",
   "84237f07856e": "Fichiers .eml simples dans des dossiers de type Maildir",
   "66a554ae1d4d": "Gratuit pour un usage privé",
@@ -35,5 +34,7 @@
   "16aeeffdbd3c": "Dossier Archive de MailVault avec un e-mail de renouvellement de bail de mars 2012 ouvert dans le volet de lecture",
   "b1b82aa8e6e6": "Fenêtre de réponse MailVault à l'e-mail de bail de mars 2012, avec une courte réponse rédigée et le message d'origine affiché à côté",
   "40fc77b8037f": "Vue du coffre MailVault après Archiver et supprimer, listant des messages qui n'existent plus que sur cet ordinateur",
-  "d86e12e4653e": "La bonne <strong>alternative à MailStore</strong> dépend de la version de MailStore que vous remplacez et de la raison. MailStore Home est un archiveur Windows gratuit pour un usage privé. MailStore Server est une archive Windows payante pour les entreprises. Ce comparatif classe sept vraies options en quatre groupes : usage personnel sur Mac ou Linux, usage personnel sous Windows, serveurs d'archivage open source, et outils déjà intégrés à Microsoft 365 et Google Workspace. Nous faisons MailVault, l'une des sept, et nous en indiquons les limites comme celles des autres. Pour approfondir un duo, lisez <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault ou MailStore Home</a> ou <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Les alternatives à MailStore Server</a>. Pour l'histoire de MailStore et un pas-à-pas de la réponse à un ancien e-mail, lisez <a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Meilleure alternative à MailStore pour 2027</a>."
+  "d86e12e4653e": "La bonne <strong>alternative à MailStore</strong> dépend de la version de MailStore que vous remplacez et de la raison. MailStore Home est un archiveur Windows gratuit pour un usage privé. MailStore Server est une archive Windows payante pour les entreprises. Ce comparatif classe sept vraies options en quatre groupes : usage personnel sur Mac ou Linux, usage personnel sous Windows, serveurs d'archivage open source, et outils déjà intégrés à Microsoft 365 et Google Workspace. Nous faisons MailVault, l'une des sept, et nous en indiquons les limites comme celles des autres. Pour approfondir un duo, lisez <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault ou MailStore Home</a> ou <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Les alternatives à MailStore Server</a>. Pour l'histoire de MailStore et un pas-à-pas de la réponse à un ancien e-mail, lisez <a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Meilleure alternative à MailStore pour 2027</a>.",
+  "554656d8f808": "❌ Seulement une archive",
+  "76274f6966ee": "✅ Une application de messagerie complète"
 }

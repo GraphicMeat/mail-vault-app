@@ -5,7 +5,6 @@
   "a5d76cb3e89a": "macOS 11 或更高版本，Apple Silicon 和 Intel",
   "cabfe3298146": "Linux（.deb 和 Snap）",
   "4d5ec67c10e3": "Windows 10 和 11，.NET Framework 4.8",
-  "788315fae20f": "是，完整的邮件应用",
   "026731ab08a2": "MailStore 自己的归档文件；可导出为 EML 或 MSG",
   "84237f07856e": "普通 .eml 文件，放在 Maildir 风格的文件夹中",
   "66a554ae1d4d": "个人使用免费",
@@ -35,5 +34,7 @@
   "16aeeffdbd3c": "MailVault 的 Archive 文件夹，阅读窗格中打开了一封 2012 年 3 月的租约续签邮件",
   "b1b82aa8e6e6": "MailVault 中回复 2012 年 3 月租约邮件的窗口，里面是一段简短的回复，原邮件显示在旁边",
   "40fc77b8037f": "MailVault 在“归档并删除”之后的 Vault 视图，列出现在只存在于这台电脑上的邮件",
-  "d86e12e4653e": "合适的 <strong>MailStore 替代品</strong>取决于你要替换哪种 MailStore，以及为什么要换。MailStore Home 是供个人使用的免费 Windows 归档工具。MailStore Server 是面向公司的付费 Windows 归档产品。这篇汇总把七个真实的选择分成四类：Mac 或 Linux 上的个人使用、Windows 上的个人使用、开源归档服务器，以及 Microsoft 365 和 Google Workspace 自带的工具。我们做的 MailVault 是这七个之一，我们把它的局限和其他选择的局限一起列出。想深入了解其中一组对比，请阅读 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault 与 MailStore Home</a> 或 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代品</a>。想了解 MailStore 的历史和回复旧邮件的操作演示，请阅读<a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">2027 年最佳 MailStore 替代品</a>。"
+  "d86e12e4653e": "合适的 <strong>MailStore 替代品</strong>取决于你要替换哪种 MailStore，以及为什么要换。MailStore Home 是供个人使用的免费 Windows 归档工具。MailStore Server 是面向公司的付费 Windows 归档产品。这篇汇总把七个真实的选择分成四类：Mac 或 Linux 上的个人使用、Windows 上的个人使用、开源归档服务器，以及 Microsoft 365 和 Google Workspace 自带的工具。我们做的 MailVault 是这七个之一，我们把它的局限和其他选择的局限一起列出。想深入了解其中一组对比，请阅读 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault 与 MailStore Home</a> 或 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代品</a>。想了解 MailStore 的历史和回复旧邮件的操作演示，请阅读<a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">2027 年最佳 MailStore 替代品</a>。",
+  "554656d8f808": "❌ 仅是归档工具",
+  "76274f6966ee": "✅ 完整的邮件应用"
 }

@@ -5,7 +5,6 @@
   "a5d76cb3e89a": "macOS 11 이상, Apple Silicon 및 Intel",
   "cabfe3298146": "Linux(.deb 및 Snap)",
   "4d5ec67c10e3": "Windows 10 및 11, .NET Framework 4.8",
-  "788315fae20f": "예, 완전한 메일 앱입니다",
   "026731ab08a2": "MailStore 자체 보관 파일, EML 또는 MSG로 내보내기",
   "84237f07856e": "Maildir 방식 폴더의 일반 .eml 파일",
   "66a554ae1d4d": "개인용 무료",
@@ -35,5 +34,7 @@
   "16aeeffdbd3c": "읽기 창에 2012년 3월의 임대 갱신 메일이 열려 있는 MailVault의 Archive 폴더",
   "b1b82aa8e6e6": "2012년 3월 임대 메일에 대한 MailVault 답장 창. 짧게 쓴 답장과 옆에 표시된 원본 메시지가 보입니다",
   "40fc77b8037f": "보관 후 삭제를 마친 MailVault Vault 보기. 이제 이 컴퓨터에만 있는 메시지가 나열되어 있습니다",
-  "d86e12e4653e": "알맞은 <strong>MailStore 대안</strong>은 어떤 MailStore를 왜 대체하려는지에 따라 달라집니다. MailStore Home은 개인용으로 무료인 Windows 보관 프로그램입니다. MailStore Server는 회사용 유료 Windows 보관 솔루션입니다. 이 비교 글은 실제로 쓸 수 있는 일곱 가지 선택지를 네 그룹으로 나눕니다. Mac이나 Linux의 개인용, Windows의 개인용, 오픈소스 보관 서버, 그리고 Microsoft 365와 Google Workspace에 이미 들어 있는 도구입니다. 저희는 일곱 가지 중 하나인 MailVault를 만들었고, 그 한계도 다른 선택지와 나란히 적었습니다. 두 제품을 더 자세히 비교하려면 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault와 MailStore Home 비교</a> 또는 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 대안</a>을 읽어 보세요. MailStore의 역사와 오래된 이메일에 답장하는 과정은 <a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">2027년 최고의 MailStore 대안</a>에서 볼 수 있습니다."
+  "d86e12e4653e": "알맞은 <strong>MailStore 대안</strong>은 어떤 MailStore를 왜 대체하려는지에 따라 달라집니다. MailStore Home은 개인용으로 무료인 Windows 보관 프로그램입니다. MailStore Server는 회사용 유료 Windows 보관 솔루션입니다. 이 비교 글은 실제로 쓸 수 있는 일곱 가지 선택지를 네 그룹으로 나눕니다. Mac이나 Linux의 개인용, Windows의 개인용, 오픈소스 보관 서버, 그리고 Microsoft 365와 Google Workspace에 이미 들어 있는 도구입니다. 저희는 일곱 가지 중 하나인 MailVault를 만들었고, 그 한계도 다른 선택지와 나란히 적었습니다. 두 제품을 더 자세히 비교하려면 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault와 MailStore Home 비교</a> 또는 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 대안</a>을 읽어 보세요. MailStore의 역사와 오래된 이메일에 답장하는 과정은 <a href=\"/blog/best-mailstore-alternative-2027.html\" class=\"text-primary-500 hover:text-primary-600 underline\">2027년 최고의 MailStore 대안</a>에서 볼 수 있습니다.",
+  "554656d8f808": "❌ 아카이브 전용",
+  "76274f6966ee": "✅ 완전한 메일 앱"
 }
