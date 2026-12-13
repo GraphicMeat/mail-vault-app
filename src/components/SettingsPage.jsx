@@ -59,7 +59,7 @@ const sections = settingsSections;
 const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language' ? 'mail-preferences' : tab === 'ai' ? 'cleanup'
   : settingsHosts[tab]?.pages[0] || tab;
 
-export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, initialTab, initialAccountId, initialSection,
+export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, onLessonAction, initialTab, initialAccountId, initialSection,
   initialPeek = false, initialSessionAdvanced = false, initialLabelKey = null, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
   const t = useT();
   const accounts = useAccountStore(s => s.accounts);
@@ -372,7 +372,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       )}
 
       {activeTab === 'help' && (
-        <HelpSettings onClose={requestClose} onReportBug={onReportBug} />
+        <HelpSettings onClose={requestClose} onReportBug={onReportBug} onLessonAction={onLessonAction} />
       )}
     </>
   );

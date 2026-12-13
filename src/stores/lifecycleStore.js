@@ -184,13 +184,16 @@ export const useLifecycleStore = create((set, get) => ({
   },
 
   /**
-   * "Start the lessons again" (Settings > Help): the daily tips start over, tip 1 tomorrow and then
-   * one a day. The daemon forgets the tips it delivered (`lifecycle.reset_tips`); the tips switch
-   * goes on with a new start. The settings the tips changed stay as they are.
+   * "Start the lessons again" (Settings > Help): the daily tips start over, tip 1 now (the sync
+   * below delivers it) and then one a day. The daemon forgets the tips it delivered
+   * (`lifecycle.reset_tips`); the tips switch goes on with a start backdated a day, since tip n is
+   * due n days after the start. The settings the tips changed stay as they are. The daemon forgets
+   * first: the new start is relayed to the main window (from the Settings window), which resyncs on
+   * it and must find lesson 1, not the tips from before.
    */
   async restartTips() {
-    useSettingsStore.setState({ tipsStartedAt: Date.now(), tipMessages: true, tipsDone: false });
     try { await lifecycleResetTips(); } catch { /* no daemon: the next sync after it is back starts over */ }
+    useSettingsStore.setState({ tipsStartedAt: Date.now() - 24 * 60 * 60 * 1000, tipMessages: true, tipsDone: false });
     set({ rows: get().rows.filter((r) => r.kind !== 'tip'), openId: get().rows.some((r) => r.id === get().openId && r.kind === 'tip') ? null : get().openId, peek: null });
     return get().sync();
   },
@@ -227,3 +230,14 @@ export const useLifecycleStore = create((set, get) => ({
     lifecycleDismiss(id).catch(() => {});
   },
 }));
+/**
+ * A lesson or the quiz picked in the Settings window (Help > Lessons), handed to the main window
+ * (`settings-window-action`): that window has the reader. `lesson:<n>` peeks lesson n, `quiz` opens
+ * the quiz. Answers whether `action` was one of these.
+ */
+export function runLessonAction(action) {
+  const lesson = /^lesson:(\d+)$/.exec(String(action));
+  if (lesson) { useLifecycleStore.getState().peekTip(Number(lesson[1])); return true; }
+  if (action === 'quiz') { useLifecycleStore.getState().openQuiz(); return true; }
+  return false;
+}

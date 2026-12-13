@@ -75,7 +75,7 @@ import ChangeServerModal from './components/ChangeServerModal.jsx';
 // BackupToast removed — backup progress now shows in sidebar via BackupIndicator
 import { useEmailScheduler } from './hooks/useEmailScheduler';
 import { useLifecycleMail } from './hooks/useLifecycleMail';
-import { useLifecycleStore } from './stores/lifecycleStore';
+import { useLifecycleStore, runLessonAction } from './stores/lifecycleStore';
 import { useUpdateAvailable } from './hooks/useUpdateAvailable';
 import { usePipelineCoordinator } from './hooks/usePipelineCoordinator';
 import { useSettingsWindow } from './hooks/useSettingsWindow';
@@ -458,6 +458,7 @@ function App() {
         if (event.payload.action === 'export-accounts') setShowExportModal(true);
         if (event.payload.action === 'import-accounts') setShowImportModal(true);
         if (event.payload.action === 'report-bug') handleReportBug();
+        runLessonAction(event.payload.action);
         void WebviewWindow.getByLabel('main').then(window => window?.setFocus());
       }),
     ]).then(results => { if (disposed) results.forEach(stop => stop()); else stops = results; });

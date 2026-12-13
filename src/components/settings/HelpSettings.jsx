@@ -49,7 +49,7 @@ const LINKS = () => ([
   },
 ]);
 
-export function HelpSettings({ onClose, onReportBug }) {
+export function HelpSettings({ onClose, onReportBug, onLessonAction }) {
   const t = useT();
   const { setOnboardingComplete } = useSettingsStore();
   const language = useSettingsStore(s => s.language) || 'en';
@@ -130,7 +130,7 @@ export function HelpSettings({ onClose, onReportBug }) {
     <>
     <DesktopViewEnv>
       <HelpView rows={rows}>
-        <LessonsCard onClose={onClose}>{tour}</LessonsCard>
+        <LessonsCard onClose={onClose} onLessonAction={onLessonAction}>{tour}</LessonsCard>
       </HelpView>
     </DesktopViewEnv>
 

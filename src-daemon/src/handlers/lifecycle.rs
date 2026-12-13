@@ -15,7 +15,7 @@
 //!   occasion is never delivered again.
 //! - `lifecycle.reset_tips` forgets every delivered tip ("Start the lessons
 //!   again") and answers `{ok, removed}`; with the new `tipsStartedAt` the app
-//!   sends next, tip 1 comes again the day after. Billing notes stay on file.
+//!   sends next (backdated a day), tip 1 comes again on that sync. Billing notes stay on file.
 //!
 //! The facts come from the app's own call rather than the settings file: the
 //! app persists settings on its own schedule, and a decision made on a file
@@ -219,15 +219,15 @@ mod tests {
     }
 
     #[test]
-    fn reset_tips_takes_the_delivered_tips_away_and_tip_one_comes_again_the_next_day() {
+    fn reset_tips_takes_the_delivered_tips_away_and_tip_one_comes_again_at_once() {
         let dir = tempfile::tempdir().unwrap();
         let t0 = 1_800_000_000_000_i64;
         run(dir.path(), SYNC, &tips_state(t0), t0 + DAY_MS);
         assert_eq!(run(dir.path(), SYNC, &tips_state(t0), t0 + 2 * DAY_MS)["rows"].as_array().unwrap().len(), 2);
         let restarted = t0 + 3 * DAY_MS;
         assert_eq!(run(dir.path(), RESET_TIPS, &Value::Null, restarted), json!({ "ok": true, "removed": 2 }));
-        assert_eq!(run(dir.path(), SYNC, &tips_state(restarted), restarted + 1)["rows"], json!([]));
-        let due = run(dir.path(), SYNC, &tips_state(restarted), restarted + DAY_MS);
+        // The app sends the new start backdated a day, so tip 1 is due on the next sync.
+        let due = run(dir.path(), SYNC, &tips_state(restarted - DAY_MS), restarted + 1);
         assert_eq!(due["rows"][0]["id"], "tip:1");
         assert_eq!(due["rows"].as_array().unwrap().len(), 1);
     }

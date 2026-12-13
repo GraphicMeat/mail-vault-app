@@ -21,7 +21,7 @@ vi.mock('../../../services/billingApi', () => ({ openInBrowser: vi.fn(() => Prom
 
 const api = await import('../../../services/api');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
-const { useLifecycleStore } = await import('../../../stores/lifecycleStore');
+const { useLifecycleStore, runLessonAction } = await import('../../../stores/lifecycleStore');
 const { TIPS } = await import('../../../data/tips.js');
 const { HelpSettings } = await import('../HelpSettings');
 const { settingSearchGroups, MOBILE_SETTINGS, onPhone } = await import('../settingsManifest');
@@ -64,6 +64,26 @@ describe('Help: the lessons', () => {
     expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:1']);
   });
 
+  it('in the Settings window, a lesson and the quiz are handed to the main window, not opened here', () => {
+    const onLessonAction = vi.fn();
+    const onClose = vi.fn();
+    render(<HelpSettings onClose={onClose} onReportBug={vi.fn()} onLessonAction={onLessonAction} />);
+    fireEvent.click(within(card()).getAllByTestId('lesson-row')[8]);
+    expect(onLessonAction).toHaveBeenLastCalledWith('lesson:9');
+    fireEvent.click(within(card()).getByTestId('lessons-quiz'));
+    expect(onLessonAction).toHaveBeenLastCalledWith('quiz');
+    expect(useLifecycleStore.getState()).toMatchObject({ peek: null, quizOpen: false });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('the main window runs a handed-over lesson or quiz', () => {
+    expect(runLessonAction('lesson:9')).toBe(true);
+    expect(useLifecycleStore.getState().peek).toBe(9);
+    expect(runLessonAction('quiz')).toBe(true);
+    expect(useLifecycleStore.getState().quizOpen).toBe(true);
+    expect(runLessonAction('report-bug')).toBe(false);
+  });
+
   it('holds Replay the tour and Start the lessons again under the list', () => {
     render(<HelpSettings onClose={vi.fn()} onReportBug={vi.fn()} />);
     const list = within(card()).getAllByTestId('lesson-row').at(-1);
@@ -86,15 +106,22 @@ describe('Help: the lessons', () => {
     expect(S().tipsStartedAt).toBe(before.tipsStartedAt);
   });
 
-  it('restarts delivery from lesson 1 tomorrow, and leaves the settings the lessons changed alone', async () => {
+  it('restarts delivery with lesson 1 now, and leaves the settings the lessons changed alone', async () => {
     useSettingsStore.setState({ tipMessages: false, tipsDone: true, tipsStartedAt: 5, sidebarFolders: 'tree', threadMode: 'flat' });
     render(<HelpSettings onClose={vi.fn()} onReportBug={vi.fn()} />);
     fireEvent.click(screen.getByTestId('lessons-restart'));
     const now = Date.now();
+    // The daemon forgets the tips before the new start is relayed: the main window resyncs on it
+    // and must find lesson 1, not the tips from before.
+    let startAtReset;
+    api.lifecycleResetTips.mockImplementationOnce(async () => { startAtReset = S().tipsStartedAt; return { ok: true, removed: 2 }; });
     await act(async () => { fireEvent.click(screen.getByTestId('lessons-restart-yes')); });
     expect(api.lifecycleResetTips).toHaveBeenCalledTimes(1);
+    expect(startAtReset).toBe(5);
     expect(S()).toMatchObject({ tipMessages: true, tipsDone: false, sidebarFolders: 'tree', threadMode: 'flat' });
-    expect(S().tipsStartedAt).toBeGreaterThanOrEqual(now);
+    // Backdated a day: lesson 1 is due on the sync that follows, lesson 2 tomorrow.
+    expect(S().tipsStartedAt).toBeGreaterThanOrEqual(now - 24 * 60 * 60 * 1000);
+    expect(S().tipsStartedAt).toBeLessThanOrEqual(Date.now() - 24 * 60 * 60 * 1000);
     expect(useLifecycleStore.getState().rows.filter((r) => r.kind === 'tip')).toEqual([]);
     expect(present(screen.queryByTestId('lessons-restart-done'), 'done line').textContent).toBe(t('settings.lessons.restarted'));
   });

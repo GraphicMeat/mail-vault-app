@@ -175,7 +175,9 @@ export function SettingsWindow() {
       onSetupPhone={() => handoff('setup-phone')}
       onExportAccounts={() => handoff('export-accounts')}
       onImportAccounts={() => handoff('import-accounts')}
-      onReportBug={() => handoff('report-bug')} />
+      onReportBug={() => handoff('report-bug')}
+      /* The reader is in the main window: a lesson or the quiz opens there. */
+      onLessonAction={action => handoff(action)} />
     <UnsubscribeHost />
     {/* Cleanup's message preview masks names from this window's own dictionary. */}
     <PrivacyDictionaryHost />

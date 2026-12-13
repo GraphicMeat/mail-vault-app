@@ -333,7 +333,7 @@ export const settingSearchGroups = [
   // Help's Lessons card: every daily tip to open again, and starting them over (desktop only).
   { id: 'help', settings: [
     ['settings.lessons.title', 'lessons lesson daily tips tip list open again start over restart replay learn tour'],
-    ['settings.lessons.restart', 'start the lessons again restart daily tips over from lesson one tomorrow'],
+    ['settings.lessons.restart', 'start the lessons again restart daily tips over from lesson one now'],
   ] },
   { id: 'templates', settings: [
     ['settings.templates.templateName', 'email template name create new'],

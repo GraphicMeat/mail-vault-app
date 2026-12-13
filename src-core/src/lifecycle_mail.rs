@@ -22,7 +22,7 @@
 //!     delivered tips, so with a new start they come again from tip 1.
 //!
 //! At most one message is delivered per call, and never within a day of the
-//! last one of any kind, so a user who returns after a month gets one note, not
+//! last one of any kind (tip 1 excepted, so a restart delivers it at once), so a user who returns after a month gets one note, not
 //! four. A billing note due the same day as a tip goes first; the tip follows
 //! the next day. Two switches: billing notes (`billingNotes`, else
 //! `lifecycleMessages`) and tips (`tips`); a switched-off kind is neither
@@ -230,13 +230,13 @@ pub fn evaluate(inputs: &Inputs, store: &mut Store, now_ms: i64) -> Option<Row> 
     if inputs.billing_notes && inputs.onboarding_complete && free && store.free_since_ms.is_none() {
         store.free_since_ms = Some(now_ms);
     }
-    // One note a day across every kind, tips included.
-    if store.rows.iter().any(|r| now_ms - r.at_ms < MIN_GAP_MS) {
-        return None;
-    }
+    // One note a day across every kind, tips included; only tip 1 (a fresh start, also "Start
+    // the lessons again") is never held back by a note from earlier that day.
+    let gap = store.rows.iter().any(|r| now_ms - r.at_ms < MIN_GAP_MS);
     // A billing note due today goes before a tip; the tip waits a day.
-    let billing = if inputs.billing_notes { due(inputs, store, now_ms, free) } else { None };
-    let (kind, id) = billing.or_else(|| due_tip(inputs, store, now_ms))?;
+    let billing = if inputs.billing_notes && !gap { due(inputs, store, now_ms, free) } else { None };
+    let (kind, id) = billing
+        .or_else(|| due_tip(inputs, store, now_ms).filter(|(_, id)| !gap || id == &format!("{TIP}:1")))?;
     let row = Row { id, kind: kind.to_string(), at_ms: now_ms, seen: false, dismissed: false };
     store.rows.push(row.clone());
     Some(row)
@@ -564,10 +564,20 @@ mod tests {
         assert_eq!(ids(&store.rows), ["a"], "billing notes stay on file");
         assert_eq!(store.free_since_ms, Some(5));
         assert_eq!(store.reset_tips(), 0, "nothing left to clear");
-        // Restarted now: tip 1 again tomorrow, not today.
-        let inputs = tipping(NOW, 2);
+        // Restarted now (the app backdates the start a day): tip 1 again at once, tip 2 tomorrow.
+        let inputs = tipping(NOW - DAY_MS, 2);
+        assert_eq!(evaluate(&inputs, &mut store, NOW).expect("tip 1 again").id, "tip:1");
         assert!(evaluate(&inputs, &mut store, NOW + DAY_MS - 1).is_none());
-        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("tip 1 again").id, "tip:1");
+        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("tip 2").id, "tip:2");
+    }
+
+    #[test]
+    fn tip_one_is_not_held_back_by_a_note_from_earlier_that_day() {
+        // "Start the lessons again" an hour after a billing note: lesson 1 still lands now.
+        let mut store = Store { free_since_ms: None, rows: vec![row("a", PLAN_ENDED, NOW - HOUR_MS)] };
+        let inputs = tipping(NOW - DAY_MS, 2);
+        assert_eq!(evaluate(&inputs, &mut store, NOW).expect("tip 1 now").id, "tip:1");
+        assert!(evaluate(&inputs, &mut store, NOW + HOUR_MS).is_none(), "tip 2 keeps the gap");
     }
 
     #[test]

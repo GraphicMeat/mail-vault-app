@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: in Settings > Help, clicking a lesson (or Set it all up now) closed Settings and opened nothing. The lesson now opens in the main window's reader.
+- Changed: Start the lessons again delivers lesson 1 to your inbox right away, then one a day, instead of starting tomorrow.
 - Fixed: in Customize Sidebar, hiding the bottom bar also hid its links (Report a bug, Refer a friend, Discord, X) even with their own eye left on. They now stay at the bottom of the sidebar, and on the collapsed rail, until you hide them too.
 - Changed: a new install shows these links at the bottom of the sidebar from the start.
 - Fixed: an email you removed from your vault (Unarchive, deleting an email whose only copy was in the vault, or the extra label copies Delete everywhere takes on Gmail) came back with the next backup run whenever your backup drive still held a copy. The vault now remembers what you removed and the backup run leaves it out; the copy on the backup drive stays where it is.
