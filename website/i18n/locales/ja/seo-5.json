@@ -172,7 +172,6 @@
   "9ede21dce5e6": "MailVault はこの隙間を埋めます。Mac、Windows、Linux 向けの、ローカルのアーカイブを持つメールアプリで、オープンな形式を使い、基本のアプリは無料です。",
   "4458cbd45435": "Mac 版の MailStore はありません。MailVault は、Gmail、Outlook、IMAP のメールをプレーンな .eml ファイルとしてローカルにアーカイブする、macOS・Windows・Linux 向けの無料アプリです。",
   "48f01d2c88df": "macOS 上の MailVault で Rack &amp; Rind の検索結果を表示しているところ。INBOX で 7 件の結果が見つかり、すべてローカルのメールから得られたもので、差出人と件名とともに一覧表示されています。",
-  "4c37e519962a": "正しい <strong>MailStore の代わり</strong>は、どの MailStore を、なぜ置き換えるのかによります。MailStore Home は個人利用向けの無料の Windows のアーカイバーです。MailStore Server は企業向けの有料の Windows のアーカイブです。このまとめでは、実在する 7 つの選択肢を 4 つのグループに分けています。Mac や Linux での個人利用、Windows での個人利用、オープンソースのアーカイブサーバー、そして Microsoft 365 と Google Workspace にすでに組み込まれたツールです。私たちは 7 つのうちの 1 つである MailVault を作っており、その制限もほかのものと並べて載せています。特定の 2 つをより詳しく比べるには、<a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault と MailStore Home の比較</a>や <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server の代わり</a>を読んでください。",
   "3d127c6af80c": "<strong>Mac や Linux の個人：</strong>MailVault、または Mac なら Mail Archiver X。",
   "5590e6baec08": "<strong>無料で自分で組み立てたい Windows の個人：</strong>Thunderbird と ImportExportTools NG、または MailVault。",
   "371ea41fcd15": "<strong>自社でサーバーを運用する会社：</strong>Piler、Mail-Archiver、または Open Archiver。",

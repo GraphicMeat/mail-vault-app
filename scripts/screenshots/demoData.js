@@ -626,6 +626,35 @@ function fillerMessages(startUid, count, startDaysAgo) {
   return out;
 }
 
+/**
+ * A message from March 2012, the kind a mail archiver exists to keep: the
+ * studio's first lease, which the landlord still answers questions about. Fixed
+ * to a calendar date, not `daysAgo`, so the year on the page never drifts.
+ * It lives in Archive; the article shots find it by search and reply to it.
+ */
+const OLD_LEASE_DATE = Date.UTC(2012, 2, 14);
+function oldLeaseMessage(uid) {
+  const daysAgo = Math.round((Date.now() - OLD_LEASE_DATE) / 86400000);
+  return textMessage({
+    uid, daysAgo, hour: 10, minute: 20,
+    from: 'Hollis Quayle <hollis@quayleproperty.co>',
+    to: OWNER,
+    subject: 'Unit 4 lease: renewal terms and the deposit',
+    body: [
+      'Rowan,',
+      '',
+      'As agreed on site, the Unit 4 lease renews for three years at the current',
+      'rent. Your deposit stays with us in a separate account and comes back in full',
+      'when you hand the keys over, less anything beyond normal wear.',
+      '',
+      'Please sign both copies and send one back.',
+      '',
+      'Hollis Quayle',
+      'Quayle Property',
+    ].join('\n'),
+  });
+}
+
 // ── Security demo messages ──────────────────────────────────────────────────
 // Two shapes the app warns about, both fictional: a link whose text is not its
 // destination, and a Reply-To that is not the sender.
@@ -756,7 +785,7 @@ export function studioScenario() {
             body: 'Dario — invoice 0119 for round three, 30 days as usual.\n\nRowan',
           }),
         ], ['\\HasNoChildren', '\\Sent']),
-        box('Archive', fillerMessages(600, 12, 40), ['\\HasNoChildren', '\\Archive']),
+        box('Archive', [...fillerMessages(600, 12, 40), oldLeaseMessage(650)], ['\\HasNoChildren', '\\Archive']),
         box('Drafts', [], ['\\HasNoChildren', '\\Drafts']),
         box('Trash', [], ['\\HasNoChildren', '\\Trash']),
         box('Clients', fillerMessages(700, 9, 25)),

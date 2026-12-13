@@ -133,6 +133,7 @@ const DETAILS = {
   'sidebar-views': { selector: '.sidebar-views-section', pad: 12 },
   'archive-delete-choose': { selector: '.mail-dialog', pad: 16 },
   'archive-delete-confirm': { selector: '.mail-dialog', pad: 16 },
+  'old-mail-reply': { selector: '[data-testid="compose-modal"]', pad: 16 },
 };
 
 // SHOTS_ONLY=email-list-view,thread-view narrows a run while iterating.
@@ -1838,6 +1839,33 @@ describe('MailVault marketing screenshots', function () {
       await expectState((s) => s.rows > 0, 'vault view has no rows after archive & delete');
       await expectState((s) => !s.text.includes(L('bulk.progress.operationComplete')), 'the finished bubble is still over the vault list');
       await browser.pause(1500);
+    });
+
+    // ── Old mail, answered in place (blog: best MailStore alternative) ────
+    // A 2012 message that lives in Archive: found by search, opened, answered
+    // without leaving the app. Two shots, one flow.
+    await step('old-mail-found', async () => {
+      await resetToInbox();
+      await openWorkInbox();
+      await browser.execute(() => {
+        document.querySelector('[data-testid="folder-row"][data-path="Archive"]')?.click();
+      });
+      await browser.pause(1500);
+      await clickRow('Unit 4 lease');
+      await expectState((s) => !s.viewerEmpty && s.text.includes('Hollis Quayle'), 'the 2012 lease message did not open');
+    });
+
+    await step('old-mail-reply', async () => {
+      const reply = L('emailActionBar.reply');
+      const opened = (await clickByTitle(reply)) || (await clickByText(reply, '.email-action-button, button'));
+      if (!opened) await pressKey('r');
+      await expectState((s) => s.compose && !s.mailDialog, 'reply did not open');
+      await typeInBody('Hollis,');
+      await pressInBody('Enter');
+      await typeInBody('Signed and scanned. The three-year renewal is fine. Can you confirm the deposit is still held in the separate account?');
+      await pressInBody('Enter');
+      await typeInBody('Rowan');
+      await browser.pause(800);
     });
 
     await step('final-inbox', async () => {

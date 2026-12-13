@@ -172,7 +172,6 @@
   "9ede21dce5e6": "MailVault가 그 빈자리를 채웁니다. Mac, Windows, Linux용으로 로컬 보관본을 갖춘 메일 앱이며, 개방형 형식을 쓰고 핵심 앱은 무료입니다.",
   "4458cbd45435": "Mac용 MailStore가 없습니까? MailVault는 Gmail, Outlook, IMAP 메일을 일반 .eml 파일로 로컬에 보관하는 macOS, Windows, Linux용 무료 앱입니다.",
   "48f01d2c88df": "Rack &amp; Rind에 대한 검색 결과를 보여 주는 macOS의 MailVault: INBOX에서 결과 7개를 찾았고 모두 로컬 메일에서 나왔으며, 보낸 사람과 제목과 함께 나열되어 있습니다.",
-  "4c37e519962a": "알맞은 <strong>MailStore 대안</strong>은 어떤 MailStore를, 왜 바꾸려는지에 따라 다릅니다. MailStore Home은 개인 용도의 무료 Windows 보관 도구입니다. MailStore Server는 회사를 위한 유료 Windows 보관 시스템입니다. 이 정리 글은 실제 선택지 일곱 가지를 네 그룹으로 나눕니다. Mac이나 Linux의 개인 용도, Windows의 개인 용도, 오픈소스 보관 서버, 그리고 Microsoft 365와 Google Workspace에 이미 들어 있는 도구입니다. 일곱 가지 중 하나인 MailVault는 저희가 만들며, 그 제한도 다른 도구들 옆에 함께 적었습니다. 한 쌍을 더 깊이 보려면 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault vs MailStore Home</a> 또는 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 대안</a>을 읽으십시오.",
   "3d127c6af80c": "<strong>Mac이나 Linux의 개인 사용자:</strong> MailVault, 또는 Mac이라면 Mail Archiver X.",
   "5590e6baec08": "<strong>무료로 직접 꾸리고 싶은 Windows의 개인 사용자:</strong> ImportExportTools NG를 붙인 Thunderbird, 또는 MailVault.",
   "371ea41fcd15": "<strong>자체 서버를 운영할 회사:</strong> Piler, Mail-Archiver, Open Archiver.",

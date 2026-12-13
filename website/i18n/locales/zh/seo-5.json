@@ -172,7 +172,6 @@
   "9ede21dce5e6": "MailVault 填补了这个空缺：一款适用于 Mac、Windows 和 Linux、带本地归档的邮件应用，采用开放格式，核心应用免费。",
   "4458cbd45435": "MailStore 没有 Mac 版？MailVault 是一款适用于 macOS、Windows 和 Linux 的免费应用，把 Gmail、Outlook 和 IMAP 邮件以普通 .eml 文件归档到本地。",
   "48f01d2c88df": "macOS 上的 MailVault 显示 Rack &amp; Rind 的搜索结果：在 INBOX 中找到 7 条结果，全部来自本地邮件，并列出发件人和主题。",
-  "4c37e519962a": "合适的 <strong>MailStore 替代方案</strong>，取决于你要替换的是哪一个 MailStore，以及为什么要替换。MailStore Home 是一款供私人使用的免费 Windows 归档工具。MailStore Server 是一款面向企业的付费 Windows 归档。本文把七种真实的选择分为四组：在 Mac 或 Linux 上的个人使用、在 Windows 上的个人使用、开源归档服务器，以及 Microsoft 365 和 Google Workspace 已内置的工具。MailVault 是我们做的，是七种之一，我们把它的限制和其他产品的限制并列写出。想深入比较某一对，请阅读 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault 与 MailStore Home 对比</a>或 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代方案</a>。",
   "3d127c6af80c": "<strong>在 Mac 或 Linux 上的个人：</strong>MailVault，或者在 Mac 上用 Mail Archiver X。",
   "5590e6baec08": "<strong>在 Windows 上、想要免费自己动手搭建的个人：</strong>Thunderbird 加 ImportExportTools NG，或者 MailVault。",
   "371ea41fcd15": "<strong>愿意自己运行服务器的公司：</strong>Piler、Mail-Archiver 或 Open Archiver。",

@@ -111,7 +111,7 @@
     {
       "version": "2.27.0",
       "captureCommit": "def9825673196920bc8873b0a71e1a8222c5bc39",
-      "evidence": "Captured on the Mac mini on 2026-12-10 from this commit (plus the uncommitted scripts/screenshots/shots.js shot additions) with the English mock demo mailbox, light and dark; package.json is 2.27.0 and the sidebar in the captures reads MailVault v2.27.0.",
+      "evidence": "Captured on the Mac mini on 2026-12-10 from this commit (plus the uncommitted scripts/screenshots/shots.js shot additions) with the English mock demo mailbox, light and dark; package.json is 2.27.0 and the sidebar in the captures reads MailVault v2.27.0. The two mailstore-old-mail shots were captured on the Mac mini on 2026-12-13 from commit 33943e241 plus the uncommitted shots.js and demoData.js additions (a March 2012 message in the demo Archive folder); the sidebar reads MailVault v2.27.0.",
       "assets": [
         "/screenshots/rocket-archive-delete-confirm-detail",
         "/screenshots/rocket-archive-delete-vault",
@@ -119,7 +119,9 @@
         "/screenshots/rocket-link-safety-modal-detail",
         "/screenshots/rocket-safety-reply-to-modal-detail",
         "/screenshots/rocket-sender-verified",
-        "/screenshots/rocket-sidebar-views"
+        "/screenshots/rocket-sidebar-views",
+        "/screenshots/mailstore-old-mail-found",
+        "/screenshots/mailstore-old-mail-reply"
       ]
     },
     {
