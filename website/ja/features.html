@@ -70,11 +70,38 @@
     "name": "MailVault",
     "operatingSystem": "macOS, Windows, Linux",
     "applicationCategory": "BusinessApplication",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    }
+    "offers": [
+      {
+        "@type": "Offer",
+        "name": "MailVault 無料版",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium 月額",
+        "price": "4",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "4",
+          "priceCurrency": "USD",
+          "billingDuration": "P1M"
+        }
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium 年額",
+        "price": "25",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "25",
+          "priceCurrency": "USD",
+          "billingDuration": "P1Y"
+        }
+      }
+    ]
   },
   "breadcrumb": {
     "@type": "BreadcrumbList",
@@ -174,7 +201,7 @@
         あなたの受信トレイ。<br><span class="lamp-text">もっとできる余裕を。</span>
       </h1>
       <p class="text-lg sm:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
-        メールを読み、検索できるコピーを残し、アーカイブを持ち運べます。手動バックアップは永久に無料です。定期的な処理は Premium が担います。
+        メールを読み、検索できるコピーを保管し、アーカイブを持ち出せます。アプリと手動バックアップは期限なしで無料です。定期的な作業は、任意のPremiumが引き受けます。
       </p>
     </div>
   </section>
@@ -958,7 +985,7 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
       <h2 class="text-3xl sm:text-4xl font-bold mb-4">MailVaultを試してみませんか</h2>
       <p class="text-lg text-slate-600 dark:text-slate-400 mb-8 max-w-2xl mx-auto">
-        無料でダウンロードして、メールをローカルで読み、検索し、バックアップし始めましょう。中心の機能はこれからもずっと無料です。スケジュールによるバックアップ、移行、自動クリーンアップといったPremiumの機能は<span data-mv-price="{monthly}/月 または {yearly}/年">$4/月 または $25/年</span>で、年額プランには14日間の無料トライアルが付きます。
+        無料でダウンロードして、メールをローカルで読み、検索し、バックアップし始めましょう。アプリは期限なしで無料です。スケジュールによるバックアップ、移行、自動クリーンアップといった任意のPremium機能は<span data-mv-price="{monthly}/月 または {yearly}/年">$4/月 または $25/年</span>で、年額プランには14日間の無料トライアルが付きます。
       </p>
       <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
         <a class="mv-button" data-hero-platform="mac" data-download="mac" href="https://github.com/GraphicMeat/mail-vault-app/releases/latest">macOS版をダウンロード</a><a class="mv-button" data-hero-platform="windows" data-download="windows" data-download-page href="/ja/thank-you.html?platform=windows&amp;start=1" hidden>Windows版をダウンロード</a><a class="mv-button" data-hero-platform="linux" data-download="amd64" data-linux-deb href="https://github.com/GraphicMeat/mail-vault-app/releases/latest" hidden>Linux版をダウンロード (.deb)</a><a class="mv-button" data-hero-platform="mobile" href="/ja/get-started.html?plan=free" hidden>MailVaultをダウンロード</a>

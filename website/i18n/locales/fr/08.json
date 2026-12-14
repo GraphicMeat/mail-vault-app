@@ -125,6 +125,5 @@
   "ee4d50a833a4": "MailVault analyse le corps du message avant son affichage et retire du HTML les éléments de balise. Rien n'est demandé : il n'y a donc aucune connexion à enregistrer pour l'expéditeur. La détection et le retrait s'exécutent entièrement sur votre appareil — aucune partie d'un e-mail n'est envoyée où que ce soit.",
   "a4301348863b": "Puis-je voir quelle société me pistait ?",
   "d8a9e1d54aa3": "Oui. Chaque message porteur d'un traqueur reçoit un glyphe à côté de son objet. Un clic dessus nomme le fournisseur de pistage, l'URL appelée et la raison du signalement. Cette détection est gratuite pour tous les utilisateurs de MailVault ; retirer la balise fait partie de Premium.",
-  "457a373912f1": "Le blocage des traqueurs est-il gratuit dans MailVault ?",
-  "cbfb310487e9": "La détection est gratuite pour toujours — vous voyez toujours qu'un message vous a pisté et quel fournisseur a envoyé la balise. Retirer la balise avant son chargement fait partie de MailVault Premium, $4/mois ou $25/an, avec 14 jours d'essai gratuit sur la formule annuelle."
+  "457a373912f1": "Le blocage des traqueurs est-il gratuit dans MailVault ?"
 }

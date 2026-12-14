@@ -125,6 +125,5 @@
   "ee4d50a833a4": "MailVault liest den E-Mail-Inhalt, bevor er dargestellt wird, und entfernt die Beacon-Elemente aus dem HTML. Es wird nichts angefordert, es gibt also keine Verbindung, die der Absender protokollieren könnte. Erkennung und Entfernung laufen vollständig auf deinem Gerät — kein Teil einer E-Mail wird irgendwohin gesendet.",
   "a4301348863b": "Kann ich sehen, welche Firma mich verfolgt hat?",
   "d8a9e1d54aa3": "Ja. Jede Nachricht mit einem Tracker bekommt ein Zeichen neben dem Betreff. Ein Klick darauf nennt den Tracking-Anbieter, die angefragte URL und den Grund für die Markierung. Diese Erkennung ist für alle MailVault-Nutzenden kostenlos; den Beacon zu entfernen gehört zu Premium.",
-  "457a373912f1": "Ist das Tracker-Blockieren in MailVault kostenlos?",
-  "cbfb310487e9": "Die Erkennung ist für immer kostenlos — du siehst immer, dass eine Nachricht dich verfolgt hat und welcher Anbieter den Beacon geschickt hat. Den Beacon zu entfernen, bevor er lädt, gehört zu MailVault Premium, $4/Monat oder $25/Jahr, mit 14 Tagen kostenlos im Jahresplan."
+  "457a373912f1": "Ist das Tracker-Blockieren in MailVault kostenlos?"
 }

@@ -70,11 +70,38 @@
     "name": "MailVault",
     "operatingSystem": "macOS, Windows, Linux",
     "applicationCategory": "BusinessApplication",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    }
+    "offers": [
+      {
+        "@type": "Offer",
+        "name": "MailVault 免费版",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium 月付",
+        "price": "4",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "4",
+          "priceCurrency": "USD",
+          "billingDuration": "P1M"
+        }
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium 年付",
+        "price": "25",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "25",
+          "priceCurrency": "USD",
+          "billingDuration": "P1Y"
+        }
+      }
+    ]
   },
   "breadcrumb": {
     "@type": "BreadcrumbList",
@@ -174,7 +201,7 @@
         你的收件箱。<br><span class="lamp-text">有更多空间做更多事。</span>
       </h1>
       <p class="text-lg sm:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
-        阅读邮件，保留可搜索的副本，并随身携带你的存档。手动备份永久免费；Premium 会处理重复进行的任务。
+        阅读邮件，保留一份可搜索的副本，并把归档带在身边。应用和手动备份免费，没有时间限制；可选的 Premium 负责那些定期运行的任务。
       </p>
     </div>
   </section>
@@ -958,7 +985,7 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
       <h2 class="text-3xl sm:text-4xl font-bold mb-4">准备好试试 MailVault 了吗？</h2>
       <p class="text-lg text-slate-600 dark:text-slate-400 mb-8 max-w-2xl mx-auto">
-        免费下载，开始在本地阅读、搜索和备份你的邮件。核心功能永久免费。定时备份、迁移、自动清理这类 Premium 功能为 <span data-mv-price="{monthly}/月 或 {yearly}/年">$4/月 或 $25/年</span>，年付方案含 14 天免费试用。
+        免费下载，开始在本地阅读、搜索和备份你的邮件。应用免费使用，没有时间限制。定时备份、迁移、自动清理这类可选的 Premium 功能为 <span data-mv-price="{monthly}/月 或 {yearly}/年">$4/月 或 $25/年</span>，年付方案含 14 天免费试用。
       </p>
       <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
         <a class="mv-button" data-hero-platform="mac" data-download="mac" href="https://github.com/GraphicMeat/mail-vault-app/releases/latest">下载 macOS 版</a><a class="mv-button" data-hero-platform="windows" data-download="windows" data-download-page href="/zh/thank-you.html?platform=windows&amp;start=1" hidden>下载 Windows 版</a><a class="mv-button" data-hero-platform="linux" data-download="amd64" data-linux-deb href="https://github.com/GraphicMeat/mail-vault-app/releases/latest" hidden>下载 Linux 版 (.deb)</a><a class="mv-button" data-hero-platform="mobile" href="/zh/get-started.html?plan=free" hidden>下载 MailVault</a>

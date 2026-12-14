@@ -1,6 +1,5 @@
 {
   "96769d6c805a": "<span class=\"hm-badge-tag\">Early Access</span><span class=\"hm-badge-line\"><span>Premium ab <span data-mv-price=\"{yearly}\">$25</span>/Jahr</span> <s class=\"hm-badge-was\" data-mv-early><span class=\"mv-sr-only\">Standardpreis nach dem Early Access: </span><span data-mv-price=\"{standardYearly}\">$39</span>/Jahr</s> <span class=\"hm-badge-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent} % Rabatt\">36 % Rabatt</span></span><span class=\"hm-badge-spots\" data-mv-spots=\"{taken} von {cap} Plätzen vergeben\" data-mv-spots-full=\"Alle {cap} Plätze sind vergeben\">Nur 100 Plätze insgesamt</span>",
-  "f92c7efa4dda": "Premium<span data-mv-early> · Frühbucher- und Familienpreis</span>",
   "e33e42071ee6": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">Standardpreis nach dem Early Access: </span><span data-mv-price=\"{standardYearly}\">$39</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent} % Rabatt\">36 % Rabatt</span>",
   "cf3a3b0610da": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">Standardpreis nach dem Early Access: </span><span data-mv-price=\"{standardMonthly}\">$6</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdMonthlySavingsPercent} % Rabatt\">33 % Rabatt</span>",
   "5ed3847c20c5": "<span class=\"hm-key-icon\" style=\"--hue:#10b981\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"5\" rx=\"1.5\"/><path d=\"M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4\"/></svg></span><strong>Gehört dir</strong><span>Sichere und archiviere E-Mails als einfache .eml-Dateien auf deinem Rechner. Lösche sie vom Server, und deine Kopie bleibt.</span>",
@@ -40,11 +39,8 @@
   "166310280667": "<a href=\"/features/email-cleanup.html\">Ein aufgeräumter Posteingang <em class=\"hm-chip\">Premium</em></a>",
   "181096dbb376": "In Rust gebaut.<br><span class=\"hm-grad\">Leicht für deinen Rechner.</span>",
   "36bdc2c52dcc": "Einfache Dateien.<br><span class=\"hm-grad\">Deine Festplatte.</span>",
-  "ff3084b52354": "<a data-acquisition-event=\"home_cta\" data-acquisition-placement=\"final\" data-acquisition-destination=\"pricing\" href=\"/pricing.html\"><span data-mv-early>Frühbucher- und Familienpreis: </span>Premium <span data-mv-price=\"{yearly}\">$25</span>/Jahr <s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">Standardpreis nach dem Early Access: </span><span data-mv-price=\"{standardYearly}\">$39</span>/Jahr</s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent} % Rabatt\">36 % Rabatt</span></a>",
-  "8f31b8a24d09": "Für immer kostenlos",
   "dec67711980f": "Eine schnelle, private E-Mail-App, die deine E-Mails auf deinem Rechner behält. Lösche sie vom Server, wann du willst: Deine Kopie bleibt.",
   "89c401308101": "Eine mobile App folgt bald. Bis dahin läuft MailVault auf deinem Rechner.",
-  "0dcb5faaf38a": "Die komplette App und unbegrenzte manuelle Sicherungen. Kein Konto.",
   "5ddf90960cb8": "Alle Formate →",
   "f8b205f81b3e": "Apps für iOS und Android folgen bald.",
   "3b8e9ee06cc4": "Was Premium dazugibt →",

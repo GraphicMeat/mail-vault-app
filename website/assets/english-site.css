@@ -409,3 +409,12 @@ main>.mv-currency-control { max-width:1128px; margin:0 auto 24px; padding-inline
 
 /* Download-first link under the web checkout button on the pricing card. */
 .mv-premium .mv-checkout + .mv-small + .mv-text-link { display:inline-block; margin-top:12px; }
+.mv-compare-wrap { border:1px solid var(--mv-line); border-radius:14px; background:var(--mv-card); overflow-x:auto; }
+.mv-compare-table { width:100%; border-collapse:collapse; font-size:.92rem; line-height:1.45; }
+.mv-compare-table th,.mv-compare-table td { padding:12px 18px; text-align:left; vertical-align:top; border-bottom:1px solid var(--mv-line); }
+.mv-compare-table tbody tr:last-child > * { border-bottom:0; }
+.mv-compare-table thead th { background:var(--mv-surface); font-size:.95rem; }
+.mv-compare-table tbody th { font-weight:560; width:38%; }
+.mv-compare-table td { width:31%; color:var(--mv-ink); }
+.mv-compare-table .mv-compare-no { color:var(--mv-muted); }
+@media(max-width:760px) { .mv-compare-table { font-size:.84rem; } .mv-compare-table th,.mv-compare-table td { padding:10px 10px; } .mv-compare-table tbody th { width:auto; } }

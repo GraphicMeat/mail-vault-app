@@ -1,6 +1,5 @@
 {
   "96769d6c805a": "<span class=\"hm-badge-tag\">早期アクセス</span><span class=\"hm-badge-line\"><span>Premium は年額 <span data-mv-price=\"{yearly}\">$25</span> から</span> <s class=\"hm-badge-was\" data-mv-early><span class=\"mv-sr-only\">早期アクセス終了後の通常価格：</span><span data-mv-price=\"{standardYearly}\">$39</span>/年</s> <span class=\"hm-badge-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}%オフ\">36%オフ</span></span><span class=\"hm-badge-spots\" data-mv-spots=\"{cap} 枠中 {taken} 枠が埋まっています\" data-mv-spots-full=\"{cap} 枠すべて埋まりました\">先着 100 枠のみ</span>",
-  "f92c7efa4dda": "Premium<span data-mv-early> · 早割・ファミリー価格</span>",
   "e33e42071ee6": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">早期アクセス終了後の通常価格：</span><span data-mv-price=\"{standardYearly}\">$39</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}%オフ\">36%オフ</span>",
   "cf3a3b0610da": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">早期アクセス終了後の通常価格：</span><span data-mv-price=\"{standardMonthly}\">$6</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdMonthlySavingsPercent}%オフ\">33%オフ</span>",
   "5ed3847c20c5": "<span class=\"hm-key-icon\" style=\"--hue:#10b981\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"5\" rx=\"1.5\"/><path d=\"M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4\"/></svg></span><strong>手元に残る</strong><span>メールをふつうの .eml ファイルとして自分のコンピュータにバックアップ、アーカイブします。サーバーから削除しても、手元のコピーは残ります。</span>",
@@ -40,11 +39,8 @@
   "166310280667": "<a href=\"/features/email-cleanup.html\">すっきり整った受信トレイ <em class=\"hm-chip\">Premium</em></a>",
   "181096dbb376": "Rust で作りました。<br><span class=\"hm-grad\">コンピュータに軽く。</span>",
   "36bdc2c52dcc": "ふつうのファイル。<br><span class=\"hm-grad\">あなたのディスクに。</span>",
-  "ff3084b52354": "<a data-acquisition-event=\"home_cta\" data-acquisition-placement=\"final\" data-acquisition-destination=\"pricing\" href=\"/pricing.html\"><span data-mv-early>早割・ファミリー価格：</span>Premium 年額 <span data-mv-price=\"{yearly}\">$25</span> <s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">早期アクセス終了後の通常価格：</span><span data-mv-price=\"{standardYearly}\">$39</span>/年</s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}%オフ\">36%オフ</span></a>",
-  "8f31b8a24d09": "ずっと無料",
   "dec67711980f": "メールをコンピュータに保管する、高速でプライベートなメールアプリ。サーバーからはいつでも削除でき、手元のコピーは残ります。",
   "89c401308101": "モバイルアプリは近日公開予定です。それまでは、コンピュータで MailVault をお使いください。",
-  "0dcb5faaf38a": "すべての機能が使えるアプリと、無制限の手動バックアップ。アカウントは不要です。",
   "5ddf90960cb8": "すべての形式 →",
   "f8b205f81b3e": "iOS と Android のアプリは近日公開予定です。",
   "3b8e9ee06cc4": "Premium でできること →",

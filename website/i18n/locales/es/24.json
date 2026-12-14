@@ -1,6 +1,5 @@
 {
   "96769d6c805a": "<span class=\"hm-badge-tag\">Acceso anticipado</span><span class=\"hm-badge-line\"><span>Premium desde <span data-mv-price=\"{yearly}\">$25</span>/año</span> <s class=\"hm-badge-was\" data-mv-early><span class=\"mv-sr-only\">Precio estándar tras el acceso anticipado: </span><span data-mv-price=\"{standardYearly}\">$39</span>/año</s> <span class=\"hm-badge-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}% de descuento\">36% de descuento</span></span><span class=\"hm-badge-spots\" data-mv-spots=\"{taken} de {cap} plazas ocupadas\" data-mv-spots-full=\"Las {cap} plazas están ocupadas\">Solo 100 plazas en total</span>",
-  "f92c7efa4dda": "Premium<span data-mv-early> · Precio anticipado y familiar</span>",
   "e33e42071ee6": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">Precio estándar tras el acceso anticipado: </span><span data-mv-price=\"{standardYearly}\">$39</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}% de descuento\">36% de descuento</span>",
   "cf3a3b0610da": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">Precio estándar tras el acceso anticipado: </span><span data-mv-price=\"{standardMonthly}\">$6</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdMonthlySavingsPercent}% de descuento\">33% de descuento</span>",
   "5ed3847c20c5": "<span class=\"hm-key-icon\" style=\"--hue:#10b981\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"5\" rx=\"1.5\"/><path d=\"M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4\"/></svg></span><strong>Tuyo para conservar</strong><span>Haz copias de seguridad y archiva el correo como archivos .eml sencillos en tu ordenador. Elimínalo del servidor y tu copia se queda.</span>",
@@ -40,11 +39,8 @@
   "166310280667": "<a href=\"/features/email-cleanup.html\">Una bandeja más ordenada <em class=\"hm-chip\">Premium</em></a>",
   "181096dbb376": "Hecha en Rust.<br><span class=\"hm-grad\">Ligera en tu ordenador.</span>",
   "36bdc2c52dcc": "Archivos sencillos.<br><span class=\"hm-grad\">Tu disco.</span>",
-  "ff3084b52354": "<a data-acquisition-event=\"home_cta\" data-acquisition-placement=\"final\" data-acquisition-destination=\"pricing\" href=\"/pricing.html\"><span data-mv-early>Precio anticipado y familiar: </span>Premium <span data-mv-price=\"{yearly}\">$25</span>/año <s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">Precio estándar tras el acceso anticipado: </span><span data-mv-price=\"{standardYearly}\">$39</span>/año</s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}% de descuento\">36% de descuento</span></a>",
-  "8f31b8a24d09": "Gratis para siempre",
   "dec67711980f": "Una app de correo rápida y privada que guarda tu correo en tu ordenador. Elimínalo del servidor cuando quieras: tu copia se queda.",
   "89c401308101": "Pronto habrá una app móvil. Hasta entonces, MailVault funciona en tu ordenador.",
-  "0dcb5faaf38a": "La app completa y copias manuales ilimitadas. Sin cuenta.",
   "5ddf90960cb8": "Todos los formatos →",
   "f8b205f81b3e": "Las apps de iOS y Android llegarán pronto.",
   "3b8e9ee06cc4": "Qué añade Premium →",

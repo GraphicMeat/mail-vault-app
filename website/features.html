@@ -70,11 +70,11 @@
       "name": "MailVault",
       "operatingSystem": "macOS, Windows, Linux",
       "applicationCategory": "BusinessApplication",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      }
+      "offers": [
+        { "@type": "Offer", "name": "MailVault Free", "price": "0", "priceCurrency": "USD" },
+        { "@type": "Offer", "name": "Premium monthly", "price": "4", "priceCurrency": "USD", "priceSpecification": { "@type": "UnitPriceSpecification", "price": "4", "priceCurrency": "USD", "billingDuration": "P1M" } },
+        { "@type": "Offer", "name": "Premium yearly", "price": "25", "priceCurrency": "USD", "priceSpecification": { "@type": "UnitPriceSpecification", "price": "25", "priceCurrency": "USD", "billingDuration": "P1Y" } }
+      ]
     },
     "breadcrumb": {
       "@type": "BreadcrumbList",
@@ -174,7 +174,7 @@
         Your inbox.<br><span class="lamp-text">With room to do more.</span>
       </h1>
       <p class="text-lg sm:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
-        Read your mail, keep a searchable copy, and take your archive with you. Manual backups are free forever; Premium takes care of the recurring jobs.
+        Read your mail, keep a searchable copy, and take your archive with you. The app and manual backups are free with no time limit; optional Premium takes care of the recurring jobs.
       </p>
     </div>
   </section>
@@ -976,7 +976,7 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
       <h2 class="text-3xl sm:text-4xl font-bold mb-4">Ready to try MailVault?</h2>
       <p class="text-lg text-slate-600 dark:text-slate-400 mb-8 max-w-2xl mx-auto">
-        Download for free and start reading, searching, and backing up your emails locally. Core features are free forever. Premium features like scheduled backups, migration, and auto-cleanup are <span data-mv-price="{monthly}/month or {yearly}/year">$4/month or $25/year</span>, with a 14-day free trial on the yearly plan.
+        Download for free and start reading, searching, and backing up your emails locally. The app is free with no time limit. Optional Premium features like scheduled backups, migration, and auto-cleanup are <span data-mv-price="{monthly}/month or {yearly}/year">$4/month or $25/year</span>, with a 14-day free trial on the yearly plan.
       </p>
       <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
         <a class="mv-button" data-hero-platform="mac" data-download="mac" href="https://github.com/GraphicMeat/mail-vault-app/releases/latest">Download for macOS</a><a class="mv-button" data-hero-platform="windows" data-download="windows" data-download-page href="/thank-you.html?platform=windows&amp;start=1" hidden>Download for Windows</a><a class="mv-button" data-hero-platform="linux" data-download="amd64" data-linux-deb href="https://github.com/GraphicMeat/mail-vault-app/releases/latest" hidden>Download for Linux (.deb)</a><a class="mv-button" data-hero-platform="mobile" href="/get-started.html?plan=free" hidden>Download MailVault</a>

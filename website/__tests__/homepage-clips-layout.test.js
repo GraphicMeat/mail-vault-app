@@ -101,11 +101,11 @@ describe('hero', () => {
     expect(rulesFor(plain, '.hm-badge')).toMatch(/flex-direction\s*:\s*column/);
   });
 
-  it('puts "Free forever" on its own line above the early access badge, not inside it', () => {
+  it('puts the freemium line on its own line above the early access badge, not inside it', () => {
     const free = hero.querySelector('.hm-free-label');
     const badge = hero.querySelector('.hm-badge');
     expect(free).not.toBeNull();
-    expect(text(free)).toBe('Free forever');
+    expect(text(free)).toBe('Free to use. Premium is optional.');
     expect(free.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(free.nextElementSibling).toBe(badge);
     expect(badge.contains(free)).toBe(false);
@@ -126,19 +126,20 @@ describe('hero', () => {
     expect(free.querySelector('.hm-offer-plans, [data-mv-price]')).toBeNull();
     // The free tier says what is free, once, right under the download.
     const line = free.querySelector('.hm-hero-actions ~ .hm-offer-free-line');
-    expect(text(line)).toBe('The full app and unlimited manual backups. No account.');
+    expect(text(line)).toBe('The email app, all your accounts, search and unlimited manual backups. No account, no trial.');
     // A quiet line between the tiers, no second card.
     expect(rulesFor(plain, '.hm-offer-premium')).toMatch(/border-top\s*:\s*1px solid/);
     expect(plain).not.toMatch(/\.hm-offer-plan\s*\{[^}]*(?:border|background)\s*:/);
   });
 
-  // Owner's call: "Free forever" reads at a glance next to the download, large
-  // and green, with what is free in a smaller line under it.
-  it('says "Free forever" large and green right under the download, then what is free in a smaller line', () => {
+  // Owner's call: the free tier reads at a glance next to the download, large
+  // and green, with what is free in a smaller line under it. "Free forever" was
+  // retired: next to a Premium price and a trial it read as a teaser.
+  it('says "Free, no time limit" large and green right under the download, then what is free in a smaller line', () => {
     const free = card.querySelector('.hm-offer-free');
     const title = free.querySelectorAll('.hm-offer-free-title');
     expect(title).toHaveLength(1);
-    expect(text(title[0])).toBe('Free forever');
+    expect(text(title[0])).toBe('Free, no time limit');
     // Directly under the button: only the phone-only lines (hidden on a computer) may sit between.
     let prev = title[0].previousElementSibling;
     while (prev && prev.matches('[data-hero-platform="mobile"]')) prev = prev.previousElementSibling;
@@ -153,13 +154,13 @@ describe('hero', () => {
     expect(size('.hm-offer .hm-offer-free-title')).toBeGreaterThan(size('.hm-offer .hm-offer-free-line') * 1.3);
     expect(rule).toMatch(/font-weight\s*:\s*7\d\d/);
     expect(rule).toMatch(/color\s*:\s*#86efac/);
-    // The old inline "Free forever:" lead-in is gone from the small line.
+    // No inline lead-in in the small line.
     expect(free.querySelector('.hm-offer-free-line strong')).toBeNull();
   });
 
   it('heads the Premium tier with its name, the Early Bird wording stepping aside once sold out', () => {
     const title = card.querySelector('.hm-offer-premium .hm-offer-head .hm-offer-title');
-    expect(text(title)).toBe('Premium · Early Bird & Family Pricing');
+    expect(text(title)).toBe('Optional Premium · Early Bird & Family Pricing');
     expect(title.hasAttribute('data-mv-early')).toBe(false);
     expect(text(title.querySelector('[data-mv-early]'))).toBe('· Early Bird & Family Pricing');
   });

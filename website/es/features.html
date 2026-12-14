@@ -70,11 +70,38 @@
     "name": "MailVault",
     "operatingSystem": "macOS, Windows, Linux",
     "applicationCategory": "BusinessApplication",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    }
+    "offers": [
+      {
+        "@type": "Offer",
+        "name": "MailVault gratis",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium mensual",
+        "price": "4",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "4",
+          "priceCurrency": "USD",
+          "billingDuration": "P1M"
+        }
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium anual",
+        "price": "25",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "25",
+          "priceCurrency": "USD",
+          "billingDuration": "P1Y"
+        }
+      }
+    ]
   },
   "breadcrumb": {
     "@type": "BreadcrumbList",
@@ -174,7 +201,7 @@
         Tu bandeja de entrada.<br><span class="lamp-text">Con espacio para hacer más.</span>
       </h1>
       <p class="text-lg sm:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
-        Lee tu correo, conserva una copia con búsqueda y lleva tu archivo contigo. Las copias manuales son gratis para siempre; Premium se ocupa de las tareas recurrentes.
+        Lee tu correo, conserva una copia con búsqueda y llévate tu archivo. La app y las copias manuales son gratis, sin límite de tiempo; Premium, opcional, se encarga de las tareas recurrentes.
       </p>
     </div>
   </section>
@@ -958,7 +985,7 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
       <h2 class="text-3xl sm:text-4xl font-bold mb-4">¿Listo para probar MailVault?</h2>
       <p class="text-lg text-slate-600 dark:text-slate-400 mb-8 max-w-2xl mx-auto">
-        Descárgalo gratis y empieza a leer, buscar y respaldar tu correo en local. Las funciones principales son gratis para siempre. Las funciones Premium, como las copias de seguridad programadas, la migración y la limpieza automática, cuestan <span data-mv-price="{monthly}/mes o {yearly}/año">$4/mes o $25/año</span>, con 14 días de prueba gratis en el plan anual.
+        Descarga la app gratis y empieza a leer, buscar y respaldar tus correos en local. La app es gratis, sin límite de tiempo. Las funciones Premium opcionales, como copias programadas, migración y limpieza automática, cuestan <span data-mv-price="{monthly}/mes o {yearly}/año">$4/mes o $25/año</span>, con 14 días de prueba gratis en el plan anual.
       </p>
       <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
         <a class="mv-button" data-hero-platform="mac" data-download="mac" href="https://github.com/GraphicMeat/mail-vault-app/releases/latest">Descargar para macOS</a><a class="mv-button" data-hero-platform="windows" data-download="windows" data-download-page href="/es/thank-you.html?platform=windows&amp;start=1" hidden>Descargar para Windows</a><a class="mv-button" data-hero-platform="linux" data-download="amd64" data-linux-deb href="https://github.com/GraphicMeat/mail-vault-app/releases/latest" hidden>Descargar para Linux (.deb)</a><a class="mv-button" data-hero-platform="mobile" href="/es/get-started.html?plan=free" hidden>Descargar MailVault</a>

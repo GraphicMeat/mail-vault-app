@@ -125,6 +125,5 @@
   "ee4d50a833a4": "O MailVault analisa o corpo do e-mail antes de ele ser exibido e remove os elementos de rastreamento do HTML. Nada é requisitado, então não há conexão nenhuma para o remetente registrar. A detecção e a remoção rodam inteiramente no seu aparelho &mdash; nenhuma parte de um e-mail é enviada a lugar nenhum.",
   "a4301348863b": "Consigo ver qual empresa estava me rastreando?",
   "d8a9e1d54aa3": "Sim. Toda mensagem com um rastreador ganha um símbolo ao lado do assunto. Ao clicar nele, aparecem o nome do fornecedor de rastreamento, a URL da requisição e o motivo do alerta. Essa detecção é gratuita para todo mundo que usa o MailVault; remover o rastreador faz parte do Premium.",
-  "457a373912f1": "O bloqueio de rastreadores é gratuito no MailVault?",
-  "cbfb310487e9": "A detecção é gratuita para sempre &mdash; você sempre vê que uma mensagem te rastreou e qual fornecedor enviou o rastreador. Remover o rastreador antes que ele carregue faz parte do MailVault Premium, $4/mês ou $25/ano, com 14 dias de teste grátis no plano anual."
+  "457a373912f1": "O bloqueio de rastreadores é gratuito no MailVault?"
 }

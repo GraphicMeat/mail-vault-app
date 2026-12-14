@@ -70,11 +70,38 @@
     "name": "MailVault",
     "operatingSystem": "macOS, Windows, Linux",
     "applicationCategory": "BusinessApplication",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    }
+    "offers": [
+      {
+        "@type": "Offer",
+        "name": "MailVault 무료",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium 월간",
+        "price": "4",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "4",
+          "priceCurrency": "USD",
+          "billingDuration": "P1M"
+        }
+      },
+      {
+        "@type": "Offer",
+        "name": "Premium 연간",
+        "price": "25",
+        "priceCurrency": "USD",
+        "priceSpecification": {
+          "@type": "UnitPriceSpecification",
+          "price": "25",
+          "priceCurrency": "USD",
+          "billingDuration": "P1Y"
+        }
+      }
+    ]
   },
   "breadcrumb": {
     "@type": "BreadcrumbList",
@@ -174,7 +201,7 @@
         받은편지함.<br><span class="lamp-text">더 많은 일을 할 여유를 갖게 됩니다.</span>
       </h1>
       <p class="text-lg sm:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
-        메일을 읽고, 검색 가능한 사본을 보관하며, 아카이브를 어디든 가져가세요. 수동 백업은 언제나 무료이고 Premium은 반복 작업을 처리합니다.
+        메일을 읽고, 검색할 수 있는 사본을 보관하고, 보관함을 가지고 다닐 수 있습니다. 앱과 수동 백업은 기간 제한 없이 무료이며, 반복 작업은 선택형 Premium이 맡습니다.
       </p>
     </div>
   </section>
@@ -958,7 +985,7 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
       <h2 class="text-3xl sm:text-4xl font-bold mb-4">MailVault를 써 보시겠습니까?</h2>
       <p class="text-lg text-slate-600 dark:text-slate-400 mb-8 max-w-2xl mx-auto">
-        무료로 내려받아 메일을 읽고, 검색하고, 로컬에 백업하기 시작하십시오. 핵심 기능은 영원히 무료입니다. 예약 백업, 이전, 자동 정리 같은 Premium 기능은 <span data-mv-price="{monthly}/월 또는 {yearly}/년">$4/월 또는 $25/년</span>이며, 연간 요금제에는 14일 무료 체험이 있습니다.
+        무료로 내려받아 메일을 읽고, 검색하고, 로컬에 백업하기 시작하십시오. 앱은 기간 제한 없이 무료입니다. 예약 백업, 이전, 자동 정리 같은 선택형 Premium 기능은 <span data-mv-price="{monthly}/월 또는 {yearly}/년">$4/월 또는 $25/년</span>이며, 연간 요금제에는 14일 무료 체험이 있습니다.
       </p>
       <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
         <a class="mv-button" data-hero-platform="mac" data-download="mac" href="https://github.com/GraphicMeat/mail-vault-app/releases/latest">macOS용 다운로드</a><a class="mv-button" data-hero-platform="windows" data-download="windows" data-download-page href="/ko/thank-you.html?platform=windows&amp;start=1" hidden>Windows용 다운로드</a><a class="mv-button" data-hero-platform="linux" data-download="amd64" data-linux-deb href="https://github.com/GraphicMeat/mail-vault-app/releases/latest" hidden>Linux용 다운로드 (.deb)</a><a class="mv-button" data-hero-platform="mobile" href="/ko/get-started.html?plan=free" hidden>MailVault 다운로드</a>

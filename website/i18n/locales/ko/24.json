@@ -1,6 +1,5 @@
 {
   "96769d6c805a": "<span class=\"hm-badge-tag\">얼리 액세스</span><span class=\"hm-badge-line\"><span>Premium <span data-mv-price=\"{yearly}\">$25</span>/년부터</span> <s class=\"hm-badge-was\" data-mv-early><span class=\"mv-sr-only\">얼리 액세스 이후 표준 요금: </span><span data-mv-price=\"{standardYearly}\">$39</span>/년</s> <span class=\"hm-badge-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}% 할인\">36% 할인</span></span><span class=\"hm-badge-spots\" data-mv-spots=\"얼리버드 {cap}자리 중 {taken}자리 마감\" data-mv-spots-full=\"얼리버드 {cap}자리가 모두 마감되었습니다\">총 100자리뿐</span>",
-  "f92c7efa4dda": "Premium<span data-mv-early> · 얼리버드 &amp; 가족 요금</span>",
   "e33e42071ee6": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">얼리 액세스 이후 표준 요금: </span><span data-mv-price=\"{standardYearly}\">$39</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}% 할인\">36% 할인</span>",
   "cf3a3b0610da": "<s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">얼리 액세스 이후 표준 요금: </span><span data-mv-price=\"{standardMonthly}\">$6</span></s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdMonthlySavingsPercent}% 할인\">33% 할인</span>",
   "5ed3847c20c5": "<span class=\"hm-key-icon\" style=\"--hue:#10b981\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"5\" rx=\"1.5\"/><path d=\"M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4\"/></svg></span><strong>직접 보관</strong><span>메일을 평범한 .eml 파일로 컴퓨터에 백업하고 보관합니다. 서버에서 지워도 내 사본은 그대로 남습니다.</span>",
@@ -40,11 +39,8 @@
   "166310280667": "<a href=\"/features/email-cleanup.html\">더 깔끔한 받은편지함 <em class=\"hm-chip\">Premium</em></a>",
   "181096dbb376": "Rust로 만들었습니다.<br><span class=\"hm-grad\">컴퓨터에 가볍습니다.</span>",
   "36bdc2c52dcc": "평범한 파일.<br><span class=\"hm-grad\">내 디스크에.</span>",
-  "ff3084b52354": "<a data-acquisition-event=\"home_cta\" data-acquisition-placement=\"final\" data-acquisition-destination=\"pricing\" href=\"/pricing.html\"><span data-mv-early>얼리버드 &amp; 가족 요금: </span>Premium <span data-mv-price=\"{yearly}\">$25</span>/년 <s class=\"hm-offer-was\" data-mv-early><span class=\"mv-sr-only\">얼리 액세스 이후 표준 요금: </span><span data-mv-price=\"{standardYearly}\">$39</span>/년</s> <span class=\"hm-offer-off\" data-mv-early data-mv-price=\"{earlyBirdSavingsPercent}% 할인\">36% 할인</span></a>",
-  "8f31b8a24d09": "영원히 무료",
   "dec67711980f": "컴퓨터에 메일을 보관하는 빠르고 프라이빗한 메일 앱입니다. 원할 때 서버에서 삭제해도 내 사본은 남습니다.",
   "89c401308101": "모바일 앱이 곧 출시됩니다. 그때까지 MailVault는 컴퓨터에서 실행됩니다.",
-  "0dcb5faaf38a": "전체 앱과 무제한 수동 백업. 계정 필요 없음.",
   "5ddf90960cb8": "모든 형식 →",
   "f8b205f81b3e": "iOS와 Android 앱이 곧 출시됩니다.",
   "3b8e9ee06cc4": "Premium이 더하는 것 →",
