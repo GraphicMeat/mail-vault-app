@@ -54,9 +54,7 @@ import { VaultAlertBanner } from './components/VaultAlertBanner';
 import { PortableDriveBanner } from './components/PortableIndicators';
 import { SearchIndexProgress } from './components/SearchIndexProgress';
 import { ViewsReindexNotice } from './components/ViewsReindexNotice';
-import { MboxUploadProgress } from './components/MboxUploadProgress';
-import { FolderMoveProgress } from './components/FolderMoveProgress';
-import { FormatMigrationProgress } from './components/FormatMigrationProgress';
+import { JobProgressChips } from './components/JobProgressChips';
 import { OfflineBanner } from './components/OfflineBanner';
 import { GraphImapBanner } from './components/GraphImapBanner';
 import { BugReportDialog } from './components/BugReportDialog';
@@ -961,9 +959,7 @@ function App() {
       <RestoreTray />
       <SearchIndexProgress />
       <ViewsReindexNotice />
-      <MboxUploadProgress onOpenAccounts={(accountId) => openSettings({ tab: 'accounts', accountId })} />
-      <FolderMoveProgress />
-      <FormatMigrationProgress />
+      <JobProgressChips onOpenAccounts={(accountId) => openSettings({ tab: 'accounts', accountId })} />
       <ShareUnlockModal onSubscribe={() => openSettings({ tab: 'billing' })} />
       <PendingActionsReminder />
       <BackupUpsellModal onUpgrade={() => openSettings({ tab: 'billing' })} />

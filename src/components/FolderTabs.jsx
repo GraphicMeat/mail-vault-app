@@ -98,11 +98,13 @@ function FolderTabsRow({ onOpenMail }) {
   }, [server, pinned, all, activeMailbox]);
   const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
   const tree = useMemo(() => buildMailboxTree(all), [all]);
+  const localTree = useMemo(() => buildMailboxTree(all, { local: true }), [all]);
   const expanded = useMemo(() => {
     const set = new Set(stored || []);
     for (const path of mailboxAncestors(activeMailbox, tree)) set.add(path);
+    for (const path of mailboxAncestors(activeMailbox, localTree)) set.add(path);
     return set;
-  }, [stored, activeMailbox, tree]);
+  }, [stored, activeMailbox, tree, localTree]);
   const toggle = path => {
     const next = new Set(expanded);
     if (next.has(path)) next.delete(path); else next.add(path);

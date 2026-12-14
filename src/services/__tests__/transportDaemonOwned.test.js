@@ -188,6 +188,8 @@ describe('daemon-owned commands', () => {
       'load_email_cache', 'load_email_cache_by_uids', 'load_email_cache_meta', 'load_email_cache_partial', 'load_email_cache_window',
       'load_graph_id_map', 'load_mailbox_cache',
       'local_index_append', 'local_index_read', 'local_index_remove',
+      // Outlook / Thunderbird import (mail_import_job.rs)
+      'mail_import_cancel', 'mail_import_discover', 'mail_import_scan', 'mail_import_start', 'mail_import_status',
       'mail_search_cancel', 'mail_search_start',
       'maildir_clear_cache', 'maildir_delete', 'maildir_delete_many',
       'maildir_exists', 'maildir_list',

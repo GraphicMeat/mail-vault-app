@@ -6,6 +6,15 @@ import { FolderColorPalette } from './FolderColorPalette';
 import { specialOrInbox, trashPathOf, folderDelimiter } from '../services/workflows/folderOps';
 
 /**
+ * Does the local folder at `path` hold folders of its own (an Outlook or
+ * Thunderbird import tree)? Read off the account's local folder list
+ * (`list_local_folders` rows), not the node's children: a folder tab chip
+ * carries none. Deleting it deletes them too.
+ */
+export const hasLocalSubfolders = (localFolders, path) => !!path
+  && (localFolders || []).some(f => f.name !== path && (f.parent === path || String(f.name).startsWith(`${path}/`)));
+
+/**
  * Right-click menu for one folder. `menu` = { node, x, y } or null.
  *
  * INBOX and every special-use folder can take a subfolder but cannot be
@@ -15,7 +24,9 @@ import { specialOrInbox, trashPathOf, folderDelimiter } from '../services/workfl
  *
  * A local folder (an MBOX import kept on this computer) is on no server: it
  * takes no subfolder and no rename, and its delete is the confirmed one into
- * the deleted bin. Not while an import runs (`importRunning`): the progress
+ * the deleted bin; a nested one (an Outlook or Thunderbird import tree) takes
+ * its subfolders with it, and says so (`localFolders`, the account's list).
+ * Not while an import runs (`importRunning`): the progress
  * does not name its folder, and deleting the one being filled would leave the
  * rest of the import in a folder nothing lists.
  *
@@ -29,7 +40,7 @@ import { specialOrInbox, trashPathOf, folderDelimiter } from '../services/workfl
  * an import runs either: the retire renames the original's vault folders,
  * which the import may be filling.
  */
-export function FolderContextMenu({ menu, mailboxes, onClose, onNewSubfolder, onRename, onMove, onDelete, onSetColor, onTogglePin, pinned = false, foreign = false, importRunning = false }) {
+export function FolderContextMenu({ menu, mailboxes, localFolders, onClose, onNewSubfolder, onRename, onMove, onDelete, onSetColor, onTogglePin, pinned = false, foreign = false, importRunning = false }) {
   const t = useT();
   if (!menu) return null;
   const { node, x, y } = menu;
@@ -52,7 +63,7 @@ export function FolderContextMenu({ menu, mailboxes, onClose, onNewSubfolder, on
   if (node.local) return (
     <Popover open onClose={onClose} style={{ top: y, left: x }} role="menu" data-testid="folder-context-menu">
       <MenuItem tone="danger" disabled={importRunning} onClick={() => { onClose(); onDelete(node, { permanent: true }); }}>
-        <Trash2 size={14} />{t('sidebar.deleteLocalFolder')}
+        <Trash2 size={14} />{t(hasLocalSubfolders(localFolders, node.path) ? 'sidebar.deleteLocalFolderTree' : 'sidebar.deleteLocalFolder')}
       </MenuItem>
       {colors}
     </Popover>

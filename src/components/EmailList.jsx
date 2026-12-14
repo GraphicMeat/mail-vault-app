@@ -20,6 +20,7 @@ import { rowStamp, groupBySender, getSenderName, filterUnread, threadRowMembers 
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
 import { listRowGround } from '../utils/listRowGround';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
+import { localFolderLeaf } from '../utils/localMailbox.js';
 import { formatCount } from '../utils/formatCount';
 import { Button } from './ui/Button';
 import { LinkAlertIcon } from './LinkAlertIcon';
@@ -190,6 +191,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const activeMailbox = useAccountStore(s => s.activeMailbox);
   const mailboxScope = useAccountStore(s => s.mailboxScope);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
+  const localTitle = useAccountStore(s => localFolderLeaf(s, s.activeMailbox));
   const viewMode = useUiStore(s => s.viewMode);
   const totalEmails = useMessageListStore(s => s.totalEmails);
   const selectedEmailId = useSelectionStore(s => s.selectedEmailId);
@@ -454,7 +456,6 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     deleteConfirmation.dismiss();
   }, [activeAccountId, activeMailbox]);
 
-
   // sortedEmails is already combined (server + local-only), flagged (isLocal, isArchived, source),
   // and sorted by updateSortedEmails(). Use directly to avoid redundant 17k-object spread + sort.
   // filterUnread hands back the very same array when the filter is off, so the
@@ -487,7 +488,6 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     }
     return count;
   }, [displayEmails]);
-
 
   // Threads unfolded in place (expandable mode). Reset with the list, and
   // whenever the mode changes: a folded row must not remember a stale unfold.
@@ -659,7 +659,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     : searchActive ? t('list.searchResults')
     : activeMailbox === 'UNIFIED' ? (unifiedGroup || t('sidebar.allInboxes'))
       : activeMailbox === 'INBOX' ? t('sidebar.inbox')
-        : decodeImapUtf7(activeMailbox.includes('.') ? activeMailbox.split('.').pop() : activeMailbox.includes('/') ? activeMailbox.split('/').pop() : activeMailbox);
+        : localTitle ?? decodeImapUtf7(activeMailbox.includes('.') ? activeMailbox.split('.').pop() : activeMailbox.includes('/') ? activeMailbox.split('/').pop() : activeMailbox);
   const mailboxSummary = viewLoading ? ''
     // A view's rows are its own: the folder behind it has no say in the count.
     : activeView && searchActive ? formatListCount({ shown: displayEmails.length, loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })

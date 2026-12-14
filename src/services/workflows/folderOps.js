@@ -14,7 +14,8 @@ import { isLocalMailbox } from './mailboxTree';
 import { encodeImapUtf7 } from '../../utils/imapUtf7';
 import { t as tr } from '../../i18n/index.js';
 
-export const folderDelimiter = (mailboxes) => mailboxes?.find(m => m.delimiter)?.delimiter || '/';
+// Server folders only: a merged list's local rows carry a "/" of their own.
+export const folderDelimiter = (mailboxes) => mailboxes?.find(m => m.delimiter && !m.local)?.delimiter || '/';
 export const trashPathOf = (mailboxes) => mailboxes?.find(m => m.specialUse === '\\Trash')?.path || null;
 export const specialOrInbox = (node) => node.path === 'INBOX' || !!node.specialUse;
 
@@ -130,11 +131,14 @@ export async function deleteLocalFolder(accountId, name) {
   await loadLocalFolders(accountId);
   const { useMailStore } = await import('./boundStore');
   const s = useMailStore.getState();
-  if (s.activeAccountId === accountId && s.activeMailbox === name) {
+  // The folders under it went too (a nested import tree): one of those open
+  // is as gone as the folder itself.
+  const open = s.activeMailbox === name || String(s.activeMailbox || '').startsWith(`${name}/`);
+  if (s.activeAccountId === accountId && open) {
     // A delete that answered ok went, whatever a failed relist left behind.
     // A refused one goes by the fresh listing: it can still have taken the
     // folder, and a reload of a folder no longer local goes to a server.
-    const gone = !failure || !isLocalMailbox(s.localFolders, accountId, name);
+    const gone = !failure || !isLocalMailbox(s.localFolders, accountId, s.activeMailbox);
     await (gone ? s.activateAccount(accountId, 'INBOX') : s.loadEmails());
   }
   if (failure) {

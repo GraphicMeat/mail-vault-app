@@ -378,10 +378,15 @@ export const FEATURES = Object.freeze({
     status: 'platform', title: 'Vault, backup, restore, migrations, bulk vault jobs',
     desktop: C('BackupToast.jsx', 'BulkSaveProgress.jsx', 'BulkOperationsModal.jsx', 'BulkOperationProgress.jsx',
       'BulkPendingOperationBanner.jsx', 'RestoreModal.jsx', 'RestoreTray.jsx', 'ChangeServerModal.jsx', 'MigrationToast.jsx',
-      'FormatMigrationProgress.jsx', 'MboxUploadProgress.jsx', 'PendingActionsReminder.jsx', 'VaultAlertBanner.jsx',
+      'FormatMigrationProgress.jsx', 'MboxUploadProgress.jsx', 'JobProgressChips.jsx', 'PendingActionsReminder.jsx', 'VaultAlertBanner.jsx',
       'email/MessageStateIcon.jsx', 'email/stateLegend.jsx', 'email/CustodyPutBack.jsx', 'sidebar/DownloadProgress.jsx', 'abd/', 'ShareUnlockModal.jsx',
       'scheduled/ScheduledFolderModal.jsx', 'onboarding/StorageStep.jsx'),
     why: 'The vault and backups live on desktop; the phone keeps a window of recent mail. Put back on server sends a vault copy back, so it stays with the vault.',
+  },
+  mailImport: {
+    status: 'platform', title: 'Import from Outlook (PST, OST, OLM) or Thunderbird',
+    desktop: C('MailImportProgress.jsx'),
+    why: 'Available on desktop: it reads Outlook files and Thunderbird profiles on the computer into the vault, which the phone does not keep.',
   },
   searchIndexJobs: {
     status: 'platform', title: 'Desktop search index and view reindex notices',

@@ -12,3 +12,13 @@
 export function isLocalMailbox(localFolders, accountId, path) {
   return !!path && !!localFolders?.[accountId]?.some(f => f.name === path || f.dir === path);
 }
+
+/**
+ * The name the list header gives a local folder of the account on screen:
+ * its key's last level (an Outlook / Thunderbird import tree is keyed
+ * `Root/Sub/Sub`, and a root may hold a "." of its own). Null for any other
+ * folder. `state` is the account store's.
+ */
+export function localFolderLeaf(state, path) {
+  return isLocalMailbox(state?.localFolders, state?.activeAccountId, path) ? String(path).split('/').pop() : null;
+}

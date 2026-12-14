@@ -633,6 +633,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const activeAccount = orderedAccounts.find(a => a.id === activeAccountId);
 
   const folderTree = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
+  const localFolderTree = useMemo(() => buildMailboxTree(shownMailboxes, { local: true }), [shownMailboxes]);
   // The collapsed rail has no "More folders" row: Pinned only and Smart draw there what their rule
   // keeps (Inbox, pins, the open folder, active ones), local folders always; the wide sidebar lists the rest.
   const railVisible = useMemo(() => {
@@ -653,8 +654,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const expandedFolders = useMemo(() => {
     const set = new Set(storedExpanded[activeAccountId] || []);
     for (const p of mailboxAncestors(activeMailbox, folderTree)) set.add(p);
+    // A nested local folder (an import tree) opens its parents the same way.
+    for (const p of mailboxAncestors(activeMailbox, localFolderTree)) set.add(p);
     return set;
-  }, [storedExpanded, activeAccountId, activeMailbox, folderTree]);
+  }, [storedExpanded, activeAccountId, activeMailbox, folderTree, localFolderTree]);
 
   // The subfolders an account has open: the saved ones, plus (for the account on screen) every parent
   // of the folder being read. The account tree opens any account's subfolders, so the account is named.

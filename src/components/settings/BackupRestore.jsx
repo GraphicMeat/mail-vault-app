@@ -10,14 +10,24 @@ import {
   Download,
   Upload,
   HardDrive,
+  Lock,
 } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
 import { send } from '../../services/transport';
 import * as mboxUpload from '../../services/mboxUpload';
 import MboxImportDialog from './MboxImportDialog';
+import MailImportDialog from './MailImportDialog';
+import { hasPremiumAccess } from '../../stores/settingsStore';
+import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
+import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 
-export default function BackupRestore() {
+export default function BackupRestore({ onUpgrade }) {
   const t = useT();
+  // Import from Outlook or Thunderbird is Premium: shown locked, never hidden.
+  const premium = useSettingsStore(s => hasPremiumAccess(s.billingProfile));
+  // A share grant unlocks Premium too: re-render when it changes.
+  useSettingsStore(s => s.shareGrant);
+  const priceBlurb = usePremiumPriceBlurb();
   const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
   const getOrderedAccounts = useSettingsStore(s => s.getOrderedAccounts);
   const accounts = useAccountStore(s => s.accounts);
@@ -27,6 +37,8 @@ export default function BackupRestore() {
   const [showExportChoice, setShowExportChoice] = useState(false);
   // The picked MBOX file and default account while the options dialog is open.
   const [mboxPick, setMboxPick] = useState(null);
+  // The default account while the Outlook / Thunderbird import dialog is open.
+  const [mailImportAccount, setMailImportAccount] = useState(null);
   const invoke = window.__TAURI__?.core?.invoke;
 
   const refreshDemoMailbox = async (accountId) => {
@@ -259,6 +271,20 @@ export default function BackupRestore() {
     }
   };
 
+  const handleMailImport = () => {
+    if (!invoke) {
+      alert(t('mailImport.desktopOnly'));
+      return;
+    }
+    if (!visibleAccounts.length) {
+      alert(t('mailImport.addAccountFirst'));
+      return;
+    }
+    // The account on screen, as for the MBOX import.
+    const { activeAccountId } = useMailStore.getState();
+    setMailImportAccount((visibleAccounts.find(a => a.id === activeAccountId) || visibleAccounts[0]).id);
+  };
+
   // "Import and restore to the server" is a daemon job: the start answers at
   // once and the corner chip (MboxUploadProgress) follows it from its events.
   // A file that already has an upload that stopped partway keeps the dialog
@@ -418,6 +444,37 @@ export default function BackupRestore() {
         </div>
       </div>
 
+      {/* Outlook (PST, OST, OLM) and Thunderbird import: Premium */}
+      <div className="settings-section">
+        <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
+          <HardDrive size={18} className="text-mail-accent-text" />
+          {t('settings.backup.restore.mailImportHeading')}
+        </h4>
+
+        <p className="text-sm text-mail-text-muted mb-4">{t('settings.backup.restore.mailImportIntro')}</p>
+
+        {premium ? (
+          <Button variant="subtle" className="w-full py-3" onClick={handleMailImport} data-testid="mail-import-open">
+            <Upload size={18} />
+            {t('settings.backup.restore.importOutlookThunderbird')}
+          </Button>
+        ) : (
+          <div data-testid="mail-import-locked" className="space-y-2 bg-mail-bg border border-mail-border rounded-lg p-3">
+            <p className="text-sm font-semibold text-mail-text flex items-center gap-2">
+              <Lock size={14} className="text-mail-accent-text" />
+              {t('common.premiumFeature')}
+            </p>
+            <p className="text-xs text-mail-text-muted">{t('settings.backup.restore.mailImportLocked')}</p>
+            {!IS_APPSTORE_BUILD && priceBlurb && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
+            {!IS_APPSTORE_BUILD && onUpgrade && (
+              <Button variant="primary" size="sm" pill className="text-xs font-semibold" onClick={onUpgrade} data-testid="mail-import-upgrade">
+                {t('common.upgrade')}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Export choice modal */}
       <Dialog
         open={showExportChoice}
@@ -441,6 +498,17 @@ export default function BackupRestore() {
           </Button>
         </div>
       </Dialog>
+
+      {/* Mounted per opening, so every import starts from fresh choices. The
+          chip (MailImportProgress, App) follows the job once it starts. */}
+      {mailImportAccount && (
+        <MailImportDialog
+          accounts={visibleAccounts}
+          defaultAccountId={mailImportAccount}
+          onCancel={() => setMailImportAccount(null)}
+          onStarted={() => setMailImportAccount(null)}
+        />
+      )}
 
       {/* Mounted per pick, so every file starts from fresh choices. */}
       {mboxPick && (

@@ -351,6 +351,10 @@ export function createDemoBackend({ initialSettings = {}, initialPendingOperatio
   let uploadSeq = 0;
   const folderMoves = new Map();
   let folderMoveSeq = 0;
+  // Outlook / Thunderbird imports (src-daemon/src/mail_import_job.rs): one
+  // sample message, a short simulated run.
+  const mailImports = new Map();
+  let mailImportSeq = 0;
   let settings = clone(initialSettings);
   let settingsVersion = 0;
   let backupRevision = 0;
@@ -2176,14 +2180,72 @@ export function createDemoBackend({ initialSettings = {}, initialPendingOperatio
         emit('folder-move-progress', folderMoveView(job, false));
         return { jobId: job.jobId, discarded: true };
       }
+      // No Outlook or Thunderbird lives in the browser: the dialog's file pick
+      // hands back a sample path (demo/tauri-dialog.js) and the scan reads it
+      // as one small store.
+      case 'mail_import_discover': return { candidates: [], thunderbirdRoots: [], outlookDirs: [], simulated: true };
+      case 'mail_import_scan': {
+        const path = String(args.sourcePath || '');
+        const ext = (path.match(/\.(pst|ost|olm)$/i) || [])[1]?.toLowerCase();
+        if (!ext && !path.startsWith('browser-')) throw new Error(`E_MAIL_IMPORT_UNKNOWN_FORMAT: ${path}`);
+        return {
+          kind: ext || 'thunderbirdProfile', accounts: [],
+          folders: [{ path: ['Inbox'], role: 'inbox', count: 1, account: null }, { path: ['Inbox', 'Projects'], role: null, count: 0, account: null }],
+          total: 1, simulated: true,
+        };
+      }
+      case 'mail_import_start': {
+        const target = args.accountId || ACCOUNT_IDS[0];
+        const running = [...mailImports.values()].find(job => job.accountId === target && job.timer);
+        if (running) throw new Error(`E_MAIL_IMPORT_RUNNING: ${running.jobId}`);
+        const job = { jobId: `demo-mail-import-${mailImportSeq += 1}`, accountId: target, mode: args.mode, fallback: args.fallbackMailbox || 'INBOX', timer: null };
+        const view = (active) => ({ jobId: job.jobId, accountId: target, active, foldersDone: active ? 0 : 2, foldersTotal: 2, completed: active ? 0 : 1, total: 1, skippedCount: 0, failedCount: 0, skippedNonMail: 0, currentFolder: 'Inbox' });
+        mailImports.set(job.jobId, job);
+        emit('mail-import-progress', view(true));
+        job.timer = setTimeout(() => {
+          job.timer = null;
+          const sample = (mailbox, uid) => messages.push(makeMessage({ accountId: target, mailbox, uid, from: plain({ name: 'Outlook sample', address: 'imported@mailvault.demo' }), subject: 'Imported sample Outlook message', text: 'This fictional message demonstrates an Outlook or Thunderbird import in the browser.', vault: true, server: false, messageId: `<${job.jobId}@mailvault.demo>` }, sessionNow));
+          let rootFolder = null;
+          if (job.mode === 'folders') {
+            const day = new Date(sessionNow).toISOString().slice(0, 10);
+            const taken = new Set((localFolders.get(target) || []).map(folder => folder.name));
+            let n = 1;
+            while (taken.has(n === 1 ? `Outlook ${day}` : `Outlook ${day} ${n}`)) n += 1;
+            const root = n === 1 ? `Outlook ${day}` : `Outlook ${day} ${n}`;
+            const made = [[root, null], [`${root}/Inbox`, root], [`${root}/Inbox/Projects`, `${root}/Inbox`]]
+              .map(([name, parent], i) => ({ name, dir: name.replace(/[ /]/g, '_'), kind: 'import', created: sessionNow + i, source: 'Outlook.pst', ...(parent ? { parent } : {}) }));
+            localFolders.set(target, [...(localFolders.get(target) || []), ...made]);
+            sample(`${root}/Inbox`, 1);
+            rootFolder = { name: root, dir: made[0].dir };
+          } else {
+            sample(job.fallback, Math.max(0, ...messages.filter(row => row.accountId === target).map(row => row.uid)) + 1);
+          }
+          emit('mail-import-progress', { ...view(false), cancelled: false, result: { imported: 1, skipped: 0, failed: 0, skippedNonMail: 0, expunged: 0, folders: [{ mailbox: rootFolder ? `${rootFolder.name}/Inbox` : job.fallback, imported: 1, skipped: 0 }], ...(rootFolder ? { rootFolder } : {}) } });
+          emit('demo:state', { type: 'import' });
+        }, 900);
+        return { jobId: job.jobId };
+      }
+      case 'mail_import_status': return { jobs: [] };
+      case 'mail_import_cancel': {
+        const job = mailImports.get(args.jobId);
+        if (!job) throw new Error(`E_MAIL_IMPORT_NOT_FOUND: ${args.jobId}`);
+        if (job.timer) {
+          clearTimeout(job.timer);
+          job.timer = null;
+          emit('mail-import-progress', { jobId: job.jobId, accountId: job.accountId, active: false, foldersDone: 0, foldersTotal: 2, completed: 0, total: 1, skippedCount: 0, failedCount: 0, skippedNonMail: 0, currentFolder: '', cancelled: true, result: { imported: 0, skipped: 0, failed: 0, skippedNonMail: 0, expunged: 0, folders: [] } });
+        }
+        return { jobId: job.jobId, cancelled: true };
+      }
       case 'list_local_folders': return clone(localFolders.get(args.accountId) || []);
       case 'delete_local_folder': {
         const folders = localFolders.get(args.accountId) || [];
         const folder = folders.find(item => item.name === args.name || item.dir === args.name);
         if (!folder) throw new Error(`E_NOT_LOCAL_FOLDER: ${args.name} is not a local folder`);
-        const rows = local(args.accountId, folder.name);
+        // A nested folder (an Outlook or Thunderbird import tree) goes with its subfolders.
+        const gone = folders.filter(item => item === folder || item.name.startsWith(`${folder.name}/`));
+        const rows = gone.flatMap(item => local(args.accountId, item.name));
         rows.forEach(row => { row.vaultPresent = false; });
-        localFolders.set(args.accountId, folders.filter(item => item !== folder));
+        localFolders.set(args.accountId, folders.filter(item => !gone.includes(item)));
         emit('demo:state', { type: 'vault-delete-many' });
         return { dir: folder.dir, deleted: rows.length };
       }

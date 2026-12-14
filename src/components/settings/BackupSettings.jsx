@@ -28,7 +28,7 @@ export default function BackupSettings({ initialAccountId = null, initialSubTab 
   return (
     <SettingsTabs tabs={backupSubTabs()} value={activeSubTab} onChange={value => { setActiveSubTab(value); onSubTabChange?.(value); }}
       label={t('settings.tab.backup')}>
-        {activeSubTab === 'restore' && <BackupRestore />}
+        {activeSubTab === 'restore' && <BackupRestore onUpgrade={onUpgrade} />}
         {activeSubTab === 'config' && <BackupConfig onUpgrade={onUpgrade} />}
         {activeSubTab === 'schedule' && (
           <BackupSchedule initialAccountId={initialAccountId} onUpgrade={onUpgrade} />

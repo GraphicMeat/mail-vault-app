@@ -52,11 +52,12 @@ function useUnseenOf(counts) {
   return path => Math.max(0, (counts?.[path]?.unseen || 0) - (held?.[`${accountId}|${path}`] || 0));
 }
 
-// The vault-only folders (MBOX imports kept on this computer, merged in as
-// `local` rows by withLocalFolders) as tree nodes: no parent, no children.
-// buildMailboxTree leaves them out; they are drawn in a group of their own.
-const localNodes = (mailboxes) => (mailboxes || []).filter(m => m.local)
-  .map(m => ({ ...m, depth: 0, children: [] }));
+// The vault-only folders (merged in as `local` rows by withLocalFolders):
+// MBOX imports kept on this computer, flat, and Outlook / Thunderbird imports
+// as separate folders, one root each with the source tree nested under it.
+// buildMailboxTree leaves them out of the server tree; they are drawn as a
+// tree of their own, in a group of their own.
+const localTree = (mailboxes) => buildMailboxTree(mailboxes, { local: true });
 
 /**
  * "On this computer": the local folders after the server's tree. The group
@@ -247,9 +248,9 @@ export function FolderTree({ accountId = null, pinned = null, ...props }) {
  */
 function useShownTree(mailboxes, visiblePaths, reveal, expanded) {
   const all = useMemo(() => buildMailboxTree(mailboxes), [mailboxes]);
-  const allLocal = useMemo(() => localNodes(mailboxes), [mailboxes]);
+  const allLocal = useMemo(() => localTree(mailboxes), [mailboxes]);
   const tree = useMemo(() => (visiblePaths ? pruneFolderTree(all, visiblePaths) : all), [all, visiblePaths]);
-  const local = useMemo(() => (visiblePaths ? allLocal.filter(node => visiblePaths.has(node.path)) : allLocal), [allLocal, visiblePaths]);
+  const local = useMemo(() => (visiblePaths ? pruneFolderTree(allLocal, visiblePaths) : allLocal), [allLocal, visiblePaths]);
   const open = useMemo(() => (reveal?.size ? new Set([...expanded, ...reveal]) : expanded), [expanded, reveal]);
   return { all, allLocal, tree, local, open };
 }
@@ -378,8 +379,8 @@ function FolderBubblesBody({
     <div className="sidebar-folder-bubbles flex flex-col gap-1.5">
       <BubbleLevel nodes={tree} trail={[]} {...rest} />
       <LocalGroup nodes={local}>
-        <div className="sidebar-folder-bubbles flex flex-wrap gap-1.5">
-          {local.map(n => <FolderChip key={n.path} node={n} trail={[]} {...rest} />)}
+        <div className="sidebar-folder-bubbles flex flex-col gap-1.5">
+          <BubbleLevel nodes={local} trail={[]} {...rest} />
         </div>
       </LocalGroup>
     </div>

@@ -45,8 +45,10 @@ export function AccountFolders({
     if (!plan.visible) return null;
     const out = new Set();
     for (const path of [...pinned, activeMailbox]) for (const parent of mailboxAncestors(path, tree)) out.add(parent);
+    // A nested local folder (an import tree) open: its parents too.
+    for (const parent of mailboxAncestors(activeMailbox, buildMailboxTree(list, { local: true }))) out.add(parent);
     return out;
-  }, [plan.visible, tree, pinned, activeMailbox]);
+  }, [plan.visible, tree, list, pinned, activeMailbox]);
 
   // No saved list yet (an account never opened on this computer): its Inbox is one click away, and
   // opening it fetches the list.

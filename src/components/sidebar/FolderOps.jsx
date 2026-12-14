@@ -4,7 +4,8 @@
 import React from 'react';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
-import { FolderContextMenu } from '../FolderContextMenu';
+import { FolderContextMenu, hasLocalSubfolders } from '../FolderContextMenu';
+import { runningAccounts } from '../../services/mailImport';
 import { FolderNameDialog } from '../FolderNameDialog';
 import { MoveFolderDialog } from '../MoveFolderDialog';
 import { useMailStore } from '../../stores/mailStore';
@@ -35,14 +36,17 @@ export function FolderOps({ onOpenSettings }) {
   const t = useT();
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const mailboxes = useAccountStore(s => s.mailboxes);
+  const localFolders = useAccountStore(s => s.localFolders?.[s.activeAccountId]);
   // An import in progress may be filling one of them (see FolderContextMenu).
-  const importRunning = useAccountStore(s => !!s.exportProgress?.active && s.exportProgress.mode === 'import');
+  const mboxImporting = useAccountStore(s => !!s.exportProgress?.active && s.exportProgress.mode === 'import');
   const menu = useFolderOpsStore(s => s.menu);
   const nameDialog = useFolderOpsStore(s => s.nameDialog);
   const moveDialog = useFolderOpsStore(s => s.moveDialog);
   const confirmDelete = useFolderOpsStore(s => s.confirmDelete);
   const ops = useFolderOpsStore.getState();
   const menuAccount = menu?.accountId || activeAccountId;
+  // An Outlook / Thunderbird import of this account, read when the menu opens.
+  const importRunning = mboxImporting || runningAccounts.has(menuAccount);
   const pins = useSettingsStore(s => s.pinnedFolders?.[menuAccount]) || NO_PINS;
 
   const submitFolderName = (name) => {
@@ -69,6 +73,7 @@ export function FolderOps({ onOpenSettings }) {
       <FolderContextMenu
         menu={menu}
         mailboxes={mailboxes}
+        localFolders={localFolders}
         onClose={ops.closeFolderMenu}
         onNewSubfolder={ops.openNewFolder}
         onRename={ops.openRenameFolder}
@@ -104,7 +109,10 @@ export function FolderOps({ onOpenSettings }) {
         size="sm"
         title={t(confirmDelete?.local ? 'sidebar.deleteLocalFolderTitle' : 'sidebar.deleteFolderForever')}
         description={confirmDelete
-          ? t(confirmDelete.local ? 'sidebar.deleteLocalFolderConfirm' : 'sidebar.deleteFolderConfirm', { name: mailboxLabel(confirmDelete.name) })
+          ? t(!confirmDelete.local ? 'sidebar.deleteFolderConfirm'
+            : hasLocalSubfolders(localFolders, confirmDelete.path) ? 'sidebar.deleteLocalFolderTreeConfirm' : 'sidebar.deleteLocalFolderConfirm',
+          // A local folder by its whole path: a nested one's leaf ("Inbox") alone names nothing.
+          { name: mailboxLabel(confirmDelete.local ? confirmDelete.path : confirmDelete.name) })
           : null}
         footer={
           <>

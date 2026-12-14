@@ -70,6 +70,7 @@ const ALLOWLIST = new Set([
   // storage.addCleanupRule, the other two via the settings listed right under them
   'settings.storage.autoCleanupHeading', 'settings.backup.config.scopeStorageHeading',
   'settings.backup.restore.mboxImportExportHeading',
+  'settings.backup.restore.mailImportHeading', // found as settings.backup.restore.importOutlookThunderbird
   'settings.migration.selectDestinationAccount', 'settings.migration.selectFoldersMigrate',
   'settings.language.title', 'settings.logs.applicationLogs', 'settings.templates.emailTemplates',
   // duplicate labels for a setting already indexed under a different key
@@ -95,6 +96,8 @@ const ALLOWLIST = new Set([
   'settings.accounts.signatureSourceLabel', 'settings.accounts.signatureView',
   // choices for one MBOX import in its options dialog, not settings
   'settings.backup.restore.mboxAccount', 'settings.backup.restore.mboxUseLabels',
+  // and for one Outlook or Thunderbird import in its dialog
+  'mailImport.account', 'mailImport.fallback',
   'settings.storage.hoarderOrBackup', // info-popover trigger explaining the download modes, not a setting
   // page chrome, not settings
   'settingsPage.close', 'settingsPage.restore',

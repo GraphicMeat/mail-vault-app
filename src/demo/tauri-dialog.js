@@ -13,6 +13,7 @@ export async function open(options = {}) {
   const extensions = (options.filters || []).flatMap(filter => filter.extensions || []).map(ext => String(ext).toLowerCase());
   if (extensions.includes('zip')) return 'browser-sample/mailvault-demo-backup.zip';
   if (extensions.includes('mbox')) return 'browser-sample/mailvault-demo.mbox';
+  if (extensions.includes('pst')) return 'browser-sample/Outlook.pst';
   throw new demoBackend.DemoUnsupportedError('native_open_dialog');
 }
 

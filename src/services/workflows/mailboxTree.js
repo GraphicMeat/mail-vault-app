@@ -113,17 +113,19 @@ function sortLevel(nodes) {
  * server's own, because it is simultaneously the SELECT argument and the
  * on-disk vault directory name — only where a row is *drawn* changes here.
  */
-export function buildMailboxTree(mailboxes) {
-  // Local folders are drawn in a group of their own (FolderTree). One of them
-  // in here would also stop an INBOX-prefixed namespace being lifted below.
-  const flat = (mailboxes || []).filter(m => !m.local);
+export function buildMailboxTree(mailboxes, { local = false } = {}) {
+  // Local folders are drawn in a group of their own (FolderTree), built by a
+  // call of their own (`local: true`). One of them in the server tree would
+  // also stop an INBOX-prefixed namespace being lifted below.
+  const flat = (mailboxes || []).filter(m => !!m.local === local);
   if (!flat.length) return [];
 
   // Dovecot-style servers put every mailbox under INBOX. Drawing the reader's
   // own folders one click inside a collapsed INBOX is what made those accounts
   // look like they had a single mailbox. Lift the prefix — but only when it is
-  // genuinely the namespace, i.e. nothing at all lives outside it.
-  const prefixed = isInboxPrefixed(flat);
+  // genuinely the namespace, i.e. nothing at all lives outside it. Local
+  // folders have no namespace: an import root is never lifted away.
+  const prefixed = !local && isInboxPrefixed(flat);
 
   const roots = [];
   const byKey = new Map();
@@ -205,16 +207,40 @@ export function buildMailboxTree(mailboxes) {
 }
 
 /**
- * The account's vault-only folders (MBOX import mode 3, `list_local_folders`)
- * after its server list, as `local` rows addressed by their display name: the
- * daemon derives the folder's directory from that name, the way it does a
- * server folder's. Merged where the sidebar draws, never into the stored list.
+ * The account's vault-only folders (`list_local_folders`: MBOX imports kept
+ * on this computer, and Outlook / Thunderbird imports as separate folders)
+ * after its server list, as `local` rows addressed by their key, the display
+ * name the daemon derives the folder's directory from. Merged where the
+ * sidebar draws, never into the stored list.
+ *
+ * A nested folder's key is its whole path, `Root/Sub/Sub`, and `parent` names
+ * the folder it sits in: its row is drawn by its leaf under that parent
+ * (`delimiter: '/'`, so buildMailboxTree nests it). A folder whose parent is
+ * gone (a delete cut short) is drawn at the top level under its whole key,
+ * never under a stand-in parent that opens nothing. The flat MBOX folders
+ * carry no `/` and stay flat.
  */
 export function withLocalFolders(mailboxes, folders) {
   if (!folders?.length) return mailboxes;
-  return [...(mailboxes || []), ...folders.map(f => ({
-    name: f.name, path: f.name, delimiter: null, specialUse: null, local: true,
-  }))];
+  const byKey = new Map(folders.map(f => [f.name, f]));
+  // Nested only when the whole chain up to a root lists: a folder under an
+  // orphan is an orphan too, never filed under a stand-in.
+  const anchored = new Map();
+  const isAnchored = (f, depth = 0) => {
+    if (!f.parent) return true;
+    if (anchored.has(f.name)) return anchored.get(f.name);
+    const up = byKey.get(f.parent);
+    const ok = !!up && depth < 64 && String(f.name).startsWith(`${f.parent}/`) && isAnchored(up, depth + 1);
+    anchored.set(f.name, ok);
+    return ok;
+  };
+  return [...(mailboxes || []), ...folders.map(f => {
+    const nested = !!f.parent && isAnchored(f);
+    return nested
+      ? { name: f.name.slice(f.parent.length + 1), path: f.name, delimiter: '/', specialUse: null, local: true, parent: f.parent }
+      // `delimiter: null`: the key is one name, a `/` in an orphan's included.
+      : { name: f.name, path: f.name, delimiter: f.parent ? null : '/', specialUse: null, local: true };
+  })];
 }
 
 // Lives in utils/ so the stores can ask it without importing a workflow.
@@ -240,12 +266,17 @@ export function mailboxDescendants(path, mailboxes = []) {
   // the bug: one folder outside it (a Public namespace, a stray Archive) and
   // the fan-out was back.
   if (isInbox(path)) return [path];
-  const delim = flat.find(m => m.path === path)?.delimiter
-    || flat.find(m => m.delimiter)?.delimiter
+  // A branch stays on its own side: a local folder's subtree is local folders
+  // only, a server folder's is server folders, and a server listing with no
+  // delimiter never borrows the local "/".
+  const root = flat.find(m => m.path === path);
+  const side = flat.filter(m => !!m.local === !!root?.local);
+  const delim = root?.delimiter
+    || side.find(m => m.delimiter)?.delimiter
     || '.';
   const prefix = path + delim;
   const out = [path];
-  for (const m of flat) {
+  for (const m of side) {
     if (m.path !== path && String(m.path).startsWith(prefix)) out.push(m.path);
   }
   return out;

@@ -385,6 +385,7 @@ export const settingSearchGroups = [
     ['settings.backup.restore.importBackup', 'import backup zip vault restore'],
     ['settings.backup.restore.exportMbox', 'export mbox file standard format'],
     ['settings.backup.restore.importMbox', 'import mbox file standard format'],
+    ['settings.backup.restore.importOutlookThunderbird', 'import outlook thunderbird pst ost olm profile migrate move mail from another app'],
   ] },
   { id: 'backup', section: 'config', sectionKey: 'settings.backup.backupSettings', settings: [
     ['settings.mailLocation.whereMailStored', 'storage location where mail stored folder move backup'],
@@ -505,7 +506,8 @@ const NOT_ON_PHONE = {
     'settings.notifications.backupNotifications', 'settings.notifications.notifyWhenBackupCompletes', 'settings.notifications.notifyWhenBackupFails',
     'settings.storage.addCleanupRule', 'settings.ai.customCategories', 'settings.ai.learnedRules',
     'settings.backup.importExport.zipHeading', 'settings.backup.restore.exportBackup', 'settings.backup.restore.importBackup',
-    'settings.backup.restore.exportMbox', 'settings.backup.restore.importMbox', 'settings.mailLocation.whereMailStored',
+    'settings.backup.restore.exportMbox', 'settings.backup.restore.importMbox', 'settings.backup.restore.importOutlookThunderbird',
+    'settings.mailLocation.whereMailStored',
     'settings.backup.config.scopeLabel', 'settings.backup.config.storageLabel', 'settings.backup.schedule.automaticBackup',
     'settings.backup.schedule.backupFrequency', 'settings.backup.schedule.pickHours', 'settings.backup.schedule.mailboxConcurrency',
     'settings.backup.abd.backupCard.title', 'settings.backup.abd.archiveCard.title',
