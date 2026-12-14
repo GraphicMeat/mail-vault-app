@@ -31,4 +31,6 @@ execFileSync('node', [path.join(root, 'scripts/website-media-policy.mjs'), '--wr
 extract();
 carryNumberChanges(root, corpusBefore);
 seedPremiumCatalog(root);
+// Old copy's translations go, so `i18n.mjs check` passes on the release commit.
+execFileSync('node', [path.join(root, 'website/i18n/i18n.mjs'), 'prune'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
 for (const f of new Set([...changed, 'pricing.html'])) console.log(f);

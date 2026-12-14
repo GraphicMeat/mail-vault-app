@@ -5,7 +5,18 @@
       "after": "2.27.0",
       "file": "blog/best-mailstore-alternative-2027.html",
       "find": "<tr><td>Import PST files</td><td>✅</td><td>❌</td></tr>",
-      "replace": "<tr><td>Import PST files</td><td>✅</td><td>✅ Premium</td></tr>"
+      "replace": "<tr><td>Import PST files</td><td>✅</td><td>✅ with Premium</td></tr>",
+      "block": "✅ with Premium",
+      "translations": {
+        "de": "✅ mit Premium",
+        "fr": "✅ avec Premium",
+        "es": "✅ con Premium",
+        "it": "✅ con Premium",
+        "ja": "✅ Premium で",
+        "ko": "✅ Premium 필요",
+        "zh": "✅ 需 Premium",
+        "pt-br": "✅ com Premium"
+      }
     },
     {
       "after": "2.27.0",

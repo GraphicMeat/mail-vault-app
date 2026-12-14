@@ -6,7 +6,7 @@
  * remembers.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { versionGreater, dueEntries, applyEntry, applyPending, carryNumberChanges } from '../../scripts/release-pending.mjs';
@@ -103,13 +103,12 @@ describe('carryNumberChanges', () => {
 describe('website/release-pending.json', () => {
   const { entries } = JSON.parse(readFileSync('website/release-pending.json', 'utf8'));
 
-  it('holds the Outlook and Thunderbird import copy for the release after 2.27.0', () => {
-    expect(entries.length).toBeGreaterThan(0);
-    for (const e of entries) expect(e.after).toBe('2.27.0');
-    expect(new Set(entries.map((e) => e.file))).toEqual(new Set([
-      'blog/best-mailstore-alternative-2027.html', 'blog/export-outlook-to-pst.html',
-      'compare/mailvault-vs-mailstore-home.html', 'guides/mailstore-alternative-mac.html',
-    ]));
+  // An entry the current version has passed means a release went out without
+  // bump-version.sh applying it: the pages still say what stopped being true.
+  it('holds nothing the current version should already have applied', () => {
+    const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+    for (const e of entries) expect(versionGreater(version, e.after), `${e.file} waits on ${e.after}`).toBe(false);
+    for (const e of entries) expect(existsSync(`website/${e.file}`), e.file).toBe(true);
   });
 
   it('finds each piece of old text exactly once, and stays applicable as a whole', () => {
