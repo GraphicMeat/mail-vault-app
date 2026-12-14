@@ -4,7 +4,15 @@ import re,json,html
 root=Path(__file__).resolve().parents[1]
 source=(root/'src/data/premiumFeatures.js').read_text()
 strings=json.loads((root/'src/i18n/locales/en.json').read_text())
-features=re.findall(r"\{ id: '([^']+)'.*?titleKey: '([^']+)'.*?blurbKey: '([^']+)'.*?shot: (null|'[^']+')",source)
+version=tuple(map(int,json.loads((root/'package.json').read_text())['version'].split('.')))
+features=[]
+for line in source.splitlines():
+ m=re.search(r"\{ id: '([^']+)'.*?titleKey: '([^']+)'.*?blurbKey: '([^']+)'.*?shot: (null|'[^']+')",line)
+ if not m:continue
+ # In the app, not in a release yet: the page sells it once bump-version.sh stamps a later version.
+ after=re.search(r"releasedAfter: '([\d.]+)'",line)
+ if after and version<=tuple(map(int,after.group(1).split('.'))):continue
+ features.append(m.groups())
 links=[];details=[]
 for ident,titleKey,blurbKey,shot in features:
  title=html.escape(strings[titleKey]);blurb=html.escape(strings[blurbKey]);target='premium-'+ident
@@ -32,6 +40,7 @@ s=s[:a]+'<!-- premium-catalog:start -->'+catalog+'<!-- premium-catalog:end -->'+
 # an eleventh feature left the page still advertising ten.
 s=re.sub(r'<p class="mv-small">Everything in Free, plus these \d+ features\. Select one to see how it works\.</p>','',s)
 s=s.replace('<ul class="mv-premium-links">',f'<p class="mv-small">Everything in Free, plus these {len(features)} features. Select one to see how it works.</p><ul class="mv-premium-links">',1)
+s=re.sub(r'All \d+ Premium features ↓',f'All {len(features)} Premium features ↓',s)
 if '/assets/premium-features.js' not in s:s=s.replace('</body>','<script defer src="/assets/premium-features.js"></script>\n</body>')
 p.write_text(s)
 print('Generated',len(features),'Premium features from the app catalog')

@@ -91,6 +91,15 @@ if [[ -f "$ROOT/scripts/generate-changelog.cjs" ]]; then
   echo "  website/changelog.html  → regenerated"
 fi
 
+# ── Website copy that becomes true with this release ──
+# website/release-pending.json waits on a version; the pricing catalog shows features
+# whose releasedAfter this version passes. Prints the English pages it changed.
+PENDING_PAGES=""
+if [[ -f "$ROOT/scripts/apply-release-pending.mjs" ]]; then
+  PENDING_PAGES=$(cd "$ROOT" && node scripts/apply-release-pending.mjs "$NEW")
+  echo "  website release-pending copy and pricing catalog → applied for $NEW"
+fi
+
 # ── Homepage JSON-LD and the locale pages built from it ──
 # Locale homepages copy these two values, and a test compares them byte for byte.
 sed -i '' 's/"softwareVersion": *"[^"]*"/"softwareVersion": "'"$NEW"'"/; s/"datePublished": *"[^"]*"/"datePublished": "'"$TODAY"'"/' "$ROOT/website/index.html"
@@ -131,6 +140,13 @@ fi
 
 # The release commit's own file list does not name these, so they go in here.
 git -C "$ROOT" add -- 'website/*/index.html' website/sitemap.xml
+if [[ -n "$PENDING_PAGES" ]]; then
+  while IFS= read -r page; do
+    [[ -n "$page" ]] || continue
+    git -C "$ROOT" add -A -- "website/$page" $(cd "$ROOT" && ls -d website/*/"$page" 2>/dev/null)
+  done <<< "$PENDING_PAGES"
+  git -C "$ROOT" add -A -- website/release-pending.json website/i18n
+fi
 
 echo ""
 echo "Updated files:"

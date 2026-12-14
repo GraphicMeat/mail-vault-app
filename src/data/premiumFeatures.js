@@ -1,6 +1,7 @@
 import {
   CalendarClock, ShieldCheck, Sparkles, Clock, EyeOff,
   Trash2, ArrowLeftRight, Server, Image, Timer, AlarmClock, Monitor, FileSearch, Gauge, HardDrive, Usb, Paperclip, Bell, DatabaseBackup,
+  Shield, Archive, FolderInput,
 } from 'lucide-react';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
 
@@ -16,6 +17,9 @@ import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
  * property of the plan itself.
  * `shot` is the basename under `src/assets/premium/<locale>/`. `section`: the tab of `tab` the
  * feature lives on, so Open lands there (and peeks in Regular when that page leaves it out).
+ * `releasedAfter`: the feature is in the app but not in a release newer than that version
+ * yet, so the website catalog (scripts/generate-premium-web.py) leaves it out until
+ * bump-version.sh stamps a later version. Harmless to leave once released.
  */
 export const PREMIUM_FEATURES = Object.freeze([
   { id: 'backup-schedule',  icon: CalendarClock,  titleKey: 'premium.backupSchedule.title',  blurbKey: 'premium.backupSchedule.blurb',  shot: 'premium-backup-schedule',  tab: 'backup', section: 'schedule' },
@@ -27,8 +31,11 @@ export const PREMIUM_FEATURES = Object.freeze([
   { id: 'cleanup',          icon: Sparkles,       titleKey: 'premium.cleanup.title',         blurbKey: 'premium.cleanup.blurb',         shot: 'premium-cleanup',          tab: 'cleanup' },
   { id: 'time-capsule',     icon: Clock,          titleKey: 'premium.timeCapsule.title',     blurbKey: 'premium.timeCapsule.blurb',     shot: 'premium-time-capsule',     tab: 'time-capsule' },
   { id: 'tracker-blocking', icon: EyeOff,         titleKey: 'premium.trackerBlocking.title', blurbKey: 'premium.trackerBlocking.blurb', shot: 'premium-tracker-blocking', tab: 'tracking' },
+  { id: 'privacy-mode',     icon: Shield,         titleKey: 'premium.privacyMode.title',     blurbKey: 'premium.privacyMode.blurb',     shot: null,                       tab: null },
   { id: 'auto-cleanup',     icon: Trash2,         titleKey: 'premium.autoCleanup.title',     blurbKey: 'premium.autoCleanup.blurb',     shot: 'premium-auto-cleanup',     tab: 'storage' },
+  { id: 'archive-delete',   icon: Archive,        titleKey: 'premium.archiveDelete.title',   blurbKey: 'premium.archiveDelete.blurb',   shot: null,                       tab: 'backup', section: 'abd' },
   { id: 'migration',        icon: ArrowLeftRight, titleKey: 'premium.migration.title',       blurbKey: 'premium.migration.blurb',       shot: 'premium-migration',        tab: 'migration' },
+  { id: 'mail-import',      icon: FolderInput,    titleKey: 'premium.mailImport.title',      blurbKey: 'premium.mailImport.blurb',      shot: null,                       tab: 'backup', section: 'restore', releasedAfter: '2.27.0' },
   { id: 'server-change',    icon: Server,         titleKey: 'premium.serverChange.title',    blurbKey: 'premium.serverChange.blurb',    shot: 'premium-server-change',    tab: 'accounts' },
   { id: 'export-image',     icon: Image,          titleKey: 'premium.exportImage.title',     blurbKey: 'premium.exportImage.blurb',     shot: 'premium-export-image',     tab: null },
   { id: 'focus-session',    icon: Timer,          titleKey: 'premium.focusSession.title',    blurbKey: 'premium.focusSession.blurb',    shot: 'premium-focus-session',    tab: null },

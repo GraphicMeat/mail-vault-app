@@ -106,6 +106,8 @@ export function validateMedia(html, records = manifest.captures) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { sourcePages, sourceHtml } = await import('../website/i18n/i18n.mjs');
   const write = process.argv.includes('--write');
+  // --only <page>: write just that page (the release step regenerates pricing.html alone).
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
   const translations = [], unresolved = new Set();
   const pages = sourcePages().map(rel => [rel, sourceHtml(rel)]);
   const descriptions = new Map();
@@ -117,7 +119,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const result = tagMedia(html, manifest.captures, descriptions);
     result.unresolved.forEach(src => unresolved.add(src));
     translations.push(...result.translations);
-    if (write) fs.writeFileSync(path.join(ROOT, 'website', rel), result.html);
+    if (write && (!only || rel === only)) fs.writeFileSync(path.join(ROOT, 'website', rel), result.html);
   }
   console.log(JSON.stringify({ translations: [...new Map(translations.map(row => [row.to, row])).values()], unresolved: [...unresolved].sort() }, null, 2));
   if (unresolved.size) process.exitCode = 1;

@@ -1,0 +1,187 @@
+{
+  "_comment": "Website copy that becomes true with the next release. scripts/apply-release-pending.mjs (run by bump-version.sh) applies each entry once the stamped version is greater than `after`, moves `translations` into the locale files under the extracted key of `block`, and removes the entry. tests/unit/releasePending.test.js keeps every `find` applicable.",
+  "entries": [
+    {
+      "after": "2.27.0",
+      "file": "blog/best-mailstore-alternative-2027.html",
+      "find": "<tr><td>Import PST files</td><td>✅</td><td>❌</td></tr>",
+      "replace": "<tr><td>Import PST files</td><td>✅</td><td>✅ Premium</td></tr>"
+    },
+    {
+      "after": "2.27.0",
+      "file": "blog/best-mailstore-alternative-2027.html",
+      "find": "<tr><td>Import Outlook or Thunderbird profiles</td><td>✅</td><td>❌</td></tr>",
+      "replace": "<tr><td>Import Outlook or Thunderbird profiles</td><td>✅</td><td>Thunderbird profiles, and Outlook through PST or OLM files (Premium)</td></tr>",
+      "block": "Thunderbird profiles, and Outlook through PST or OLM files (Premium)",
+      "translations": {
+        "de": "Thunderbird-Profile und Outlook über PST- oder OLM-Dateien (Premium)",
+        "fr": "Profils Thunderbird, et Outlook via des fichiers PST ou OLM (Premium)",
+        "es": "Perfiles de Thunderbird, y Outlook mediante archivos PST u OLM (Premium)",
+        "it": "Profili Thunderbird, e Outlook tramite file PST o OLM (Premium)",
+        "ja": "Thunderbirdプロファイル、およびPSTまたはOLMファイル経由のOutlook（Premium）",
+        "ko": "Thunderbird 프로필, 그리고 PST 또는 OLM 파일을 통한 Outlook (Premium)",
+        "pt-br": "Perfis do Thunderbird, e Outlook por arquivos PST ou OLM (Premium)",
+        "zh": "Thunderbird 配置文件，以及通过 PST 或 OLM 文件导入 Outlook（Premium）"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "blog/best-mailstore-alternative-2027.html",
+      "find": "<li><p>It cannot read PST files, Outlook profiles or Thunderbird profiles. If your old mail only exists in those, MailStore Home or another converter has to get it out first.</p></li>",
+      "replace": "<li><p>It imports only the mail from PST and OLM files and Thunderbird profiles, and only with Premium. Contacts, calendars and tasks stay behind.</p></li>",
+      "block": "It imports only the mail from PST and OLM files and Thunderbird profiles, and only with Premium. Contacts, calendars and tasks stay behind.",
+      "translations": {
+        "de": "Es importiert nur die E-Mails aus PST- und OLM-Dateien und Thunderbird-Profilen, und das nur mit Premium. Kontakte, Kalender und Aufgaben bleiben zurück.",
+        "fr": "Il importe uniquement les e-mails des fichiers PST et OLM et des profils Thunderbird, et seulement avec Premium. Les contacts, calendriers et tâches ne sont pas repris.",
+        "es": "Importa solo el correo de archivos PST y OLM y de perfiles de Thunderbird, y solo con Premium. Los contactos, calendarios y tareas se quedan fuera.",
+        "it": "Importa solo la posta dei file PST e OLM e dei profili Thunderbird, e solo con Premium. Contatti, calendari e attività restano fuori.",
+        "ja": "読み込めるのは、PST・OLMファイルとThunderbirdプロファイルのメールだけで、Premiumが必要です。連絡先、カレンダー、タスクは読み込まれません。",
+        "ko": "PST·OLM 파일과 Thunderbird 프로필의 메일만 가져오며, Premium에서만 가능합니다. 연락처, 캘린더, 작업은 가져오지 않습니다.",
+        "pt-br": "Ele importa apenas os e-mails de arquivos PST e OLM e de perfis do Thunderbird, e só com o Premium. Contatos, calendários e tarefas ficam de fora.",
+        "zh": "它只导入 PST 和 OLM 文件以及 Thunderbird 配置文件中的邮件，而且仅限 Premium。联系人、日历和任务不会导入。"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "blog/export-outlook-to-pst.html",
+      "find": "<p>If the messages are still in your Outlook mailbox, MailVault can save them as individual .eml files for local search and offline access after archiving. MailVault does not import PST files. Keep the PST and use Outlook to access it if that file is your only copy.</p>",
+      "replace": "<p>If the messages are still in your Outlook mailbox, MailVault can save them as individual .eml files for local search and offline access after archiving. With Premium, MailVault also imports the mail in a PST file, leaving out contacts and calendar items. Keep the PST and use Outlook to access it if that file is your only copy.</p>",
+      "block": "If the messages are still in your Outlook mailbox, MailVault can save them as individual .eml files for local search and offline access after archiving. With Premium, MailVault also imports the mail in a PST file, leaving out contacts and calendar items. Keep the PST and use Outlook to access it if that file is your only copy.",
+      "translations": {
+        "de": "Liegen die Nachrichten noch in deinem Outlook-Postfach, kann MailVault sie nach dem Archivieren als einzelne .eml-Dateien für die lokale Suche und den Offline-Zugriff speichern. Mit Premium importiert MailVault außerdem die E-Mails aus einer PST-Datei, ohne Kontakte und Kalendereinträge. Behalte die PST-Datei und greife mit Outlook darauf zu, wenn sie deine einzige Kopie ist.",
+        "fr": "Si les messages sont encore dans votre boîte Outlook, MailVault peut les enregistrer après l'archivage sous forme de fichiers .eml individuels pour la recherche locale et l'accès hors ligne. Avec Premium, MailVault importe aussi les e-mails d'un fichier PST, sans les contacts ni les éléments de calendrier. Conservez le fichier PST et utilisez Outlook pour y accéder s'il s'agit de votre seule copie.",
+        "es": "Si los mensajes siguen en tu buzón de Outlook, MailVault puede guardarlos como archivos .eml individuales para la búsqueda local y el acceso sin conexión después de archivarlos. Con Premium, MailVault también importa el correo de un archivo PST, sin contactos ni elementos del calendario. Conserva el PST y usa Outlook para acceder a él si ese archivo es tu única copia.",
+        "it": "Se i messaggi sono ancora nella tua casella Outlook, dopo l'archiviazione MailVault può salvarli come singoli file .eml per la ricerca locale e l'accesso offline. Con Premium, MailVault importa anche la posta di un file PST, senza contatti ed elementi del calendario. Conserva il PST e usa Outlook per accedervi se quel file è la tua unica copia.",
+        "ja": "メッセージがまだOutlookのメールボックスにある場合、MailVaultはアーカイブ後に、ローカル検索とオフライン利用のため、個別の.emlファイルとして保存できます。Premiumでは、PSTファイル内のメールも読み込めます（連絡先とカレンダー項目は除きます）。そのファイルが唯一のコピーである場合は、PSTを残し、Outlookで開いてください。",
+        "ko": "메시지가 아직 Outlook 사서함에 있다면, MailVault는 보관한 뒤 로컬 검색과 오프라인 접근을 위해 개별 .eml 파일로 저장할 수 있습니다. Premium에서는 PST 파일의 메일도 가져옵니다(연락처와 캘린더 항목은 제외). 그 파일이 유일한 사본이라면 PST를 그대로 두고 Outlook으로 여십시오.",
+        "pt-br": "Se as mensagens ainda estiverem na sua caixa do Outlook, o MailVault pode salvá-las como arquivos .eml individuais para busca local e acesso offline depois de arquivar. Com o Premium, o MailVault também importa os e-mails de um arquivo PST, sem contatos nem itens de calendário. Guarde o PST e use o Outlook para acessá-lo se esse arquivo for a sua única cópia.",
+        "zh": "如果邮件仍在你的 Outlook 邮箱里，MailVault 可以在归档后把它们保存为单独的 .eml 文件，用于本地搜索和离线访问。使用 Premium 时，MailVault 还能导入 PST 文件中的邮件，不包括联系人和日历项目。如果该文件是你唯一的副本，请保留 PST 并用 Outlook 访问它。"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "compare/mailvault-vs-mailstore-home.html",
+      "find": "\"text\": \"No. MailVault imports MBOX files and connects to Gmail, Microsoft 365, Outlook.com and IMAP accounts. If your old mail is in PST files, MailStore Home on Windows can archive them.\"",
+      "replace": "\"text\": \"Yes, with Premium. MailVault imports the mail in PST and Mac Outlook OLM files and in Thunderbird profiles; contacts, calendars and tasks are left out. It also imports MBOX files and connects to Gmail, Microsoft 365, Outlook.com and IMAP accounts.\"",
+      "block": "Yes, with Premium. MailVault imports the mail in PST and Mac Outlook OLM files and in Thunderbird profiles; contacts, calendars and tasks are left out. It also imports MBOX files and connects to Gmail, Microsoft 365, Outlook.com and IMAP accounts.",
+      "translations": {
+        "de": "Ja, mit Premium. MailVault importiert die E-Mails aus PST- und Mac-Outlook-OLM-Dateien sowie aus Thunderbird-Profilen; Kontakte, Kalender und Aufgaben bleiben außen vor. Außerdem importiert es MBOX-Dateien und verbindet sich mit Gmail-, Microsoft-365-, Outlook.com- und IMAP-Konten.",
+        "fr": "Oui, avec Premium. MailVault importe les e-mails des fichiers PST et OLM d'Outlook pour Mac et des profils Thunderbird ; les contacts, calendriers et tâches ne sont pas repris. Il importe aussi les fichiers MBOX et se connecte aux comptes Gmail, Microsoft 365, Outlook.com et IMAP.",
+        "es": "Sí, con Premium. MailVault importa el correo de archivos PST y OLM de Outlook para Mac y de perfiles de Thunderbird; los contactos, calendarios y tareas se dejan fuera. También importa archivos MBOX y se conecta a cuentas de Gmail, Microsoft 365, Outlook.com e IMAP.",
+        "it": "Sì, con Premium. MailVault importa la posta dei file PST e OLM di Outlook per Mac e dei profili Thunderbird; contatti, calendari e attività restano fuori. Importa anche file MBOX e si collega ad account Gmail, Microsoft 365, Outlook.com e IMAP.",
+        "ja": "はい、Premiumで可能です。MailVaultは、PSTファイルとMac版OutlookのOLMファイル、およびThunderbirdプロファイルのメールを読み込みます。連絡先、カレンダー、タスクは対象外です。MBOXファイルの読み込みにも対応し、Gmail、Microsoft 365、Outlook.com、IMAPアカウントに接続できます。",
+        "ko": "예, Premium에서 가능합니다. MailVault는 PST 파일과 Mac용 Outlook의 OLM 파일, 그리고 Thunderbird 프로필의 메일을 가져옵니다. 연락처, 캘린더, 작업은 제외됩니다. MBOX 파일도 가져오며 Gmail, Microsoft 365, Outlook.com, IMAP 계정에 연결합니다.",
+        "pt-br": "Sim, com o Premium. O MailVault importa os e-mails de arquivos PST e OLM do Outlook para Mac e de perfis do Thunderbird; contatos, calendários e tarefas ficam de fora. Ele também importa arquivos MBOX e se conecta a contas do Gmail, Microsoft 365, Outlook.com e IMAP.",
+        "zh": "可以，需要 Premium。MailVault 会导入 PST 文件、Mac 版 Outlook 的 OLM 文件以及 Thunderbird 配置文件中的邮件；联系人、日历和任务不会导入。它还能导入 MBOX 文件，并连接 Gmail、Microsoft 365、Outlook.com 和 IMAP 账户。"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "compare/mailvault-vs-mailstore-home.html",
+      "find": "<p>No. MailVault imports MBOX files and connects to Gmail, Microsoft 365, Outlook.com and IMAP accounts. If your old mail is in PST files, MailStore Home on Windows can archive them.</p>",
+      "replace": "<p>Yes, with Premium. MailVault imports the mail in PST and Mac Outlook OLM files and in Thunderbird profiles; contacts, calendars and tasks are left out. It also imports MBOX files and connects to Gmail, Microsoft 365, Outlook.com and IMAP accounts.</p>"
+    },
+    {
+      "after": "2.27.0",
+      "file": "compare/mailvault-vs-mailstore-home.html",
+      "find": "<td class=\"py-3\">Gmail, Microsoft 365, Outlook.com and any IMAP account; MBOX files such as Google Takeout exports</td>",
+      "replace": "<td class=\"py-3\">Gmail, Microsoft 365, Outlook.com and any IMAP account; MBOX files such as Google Takeout exports; with Premium, PST and OLM files and Thunderbird profiles</td>",
+      "block": "Gmail, Microsoft 365, Outlook.com and any IMAP account; MBOX files such as Google Takeout exports; with Premium, PST and OLM files and Thunderbird profiles",
+      "translations": {
+        "de": "Gmail, Microsoft 365, Outlook.com und jedes IMAP-Konto; MBOX-Dateien wie Google-Takeout-Exporte; mit Premium PST- und OLM-Dateien und Thunderbird-Profile",
+        "fr": "Gmail, Microsoft 365, Outlook.com et tout compte IMAP ; fichiers MBOX comme les exports Google Takeout ; avec Premium, fichiers PST et OLM et profils Thunderbird",
+        "es": "Gmail, Microsoft 365, Outlook.com y cualquier cuenta IMAP; archivos MBOX como las exportaciones de Google Takeout; con Premium, archivos PST y OLM y perfiles de Thunderbird",
+        "it": "Gmail, Microsoft 365, Outlook.com e qualsiasi account IMAP; file MBOX come le esportazioni di Google Takeout; con Premium, file PST e OLM e profili Thunderbird",
+        "ja": "Gmail、Microsoft 365、Outlook.com、および任意のIMAPアカウント。Google TakeoutのエクスポートなどのMBOXファイル。Premiumでは、PST・OLMファイルとThunderbirdプロファイル",
+        "ko": "Gmail, Microsoft 365, Outlook.com 및 모든 IMAP 계정, Google Takeout 내보내기 같은 MBOX 파일, Premium에서는 PST·OLM 파일과 Thunderbird 프로필",
+        "pt-br": "Gmail, Microsoft 365, Outlook.com e qualquer conta IMAP; arquivos MBOX como as exportações do Google Takeout; com o Premium, arquivos PST e OLM e perfis do Thunderbird",
+        "zh": "Gmail、Microsoft 365、Outlook.com 和任何 IMAP 账户；MBOX 文件，例如 Google Takeout 导出；使用 Premium 时，还有 PST 和 OLM 文件以及 Thunderbird 配置文件"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "compare/mailvault-vs-mailstore-home.html",
+      "find": "<li><strong>More sources, especially on Windows.</strong> It reads Outlook profiles, PST files, Exchange Server mailboxes, Windows Mail and Thunderbird profiles. MailVault cannot read PST files at all.</li>",
+      "replace": "<li><strong>More sources, especially on Windows.</strong> It reads Outlook profiles, PST files, Exchange Server mailboxes, Windows Mail and Thunderbird profiles. MailVault imports PST and OLM files and Thunderbird profiles only with Premium, and cannot read Outlook profiles, Exchange Server mailboxes or Windows Mail.</li>",
+      "block": "<strong>More sources, especially on Windows.</strong> It reads Outlook profiles, PST files, Exchange Server mailboxes, Windows Mail and Thunderbird profiles. MailVault imports PST and OLM files and Thunderbird profiles only with Premium, and cannot read Outlook profiles, Exchange Server mailboxes or Windows Mail.",
+      "translations": {
+        "de": "<strong>Mehr Quellen, besonders unter Windows.</strong> Es liest Outlook-Profile, PST-Dateien, Exchange-Server-Postfächer, Windows Mail und Thunderbird-Profile. MailVault importiert PST- und OLM-Dateien und Thunderbird-Profile nur mit Premium und kann keine Outlook-Profile, Exchange-Server-Postfächer oder Windows Mail lesen.",
+        "fr": "<strong>Plus de sources, surtout sous Windows.</strong> Il lit les profils Outlook, les fichiers PST, les boîtes Exchange Server, Windows Mail et les profils Thunderbird. MailVault n'importe les fichiers PST et OLM et les profils Thunderbird qu'avec Premium, et ne peut pas lire les profils Outlook, les boîtes Exchange Server ni Windows Mail.",
+        "es": "<strong>Más orígenes, sobre todo en Windows.</strong> Lee perfiles de Outlook, archivos PST, buzones de Exchange Server, Windows Mail y perfiles de Thunderbird. MailVault importa archivos PST y OLM y perfiles de Thunderbird solo con Premium, y no puede leer perfiles de Outlook, buzones de Exchange Server ni Windows Mail.",
+        "it": "<strong>Più origini, soprattutto su Windows.</strong> Legge profili Outlook, file PST, caselle di Exchange Server, Windows Mail e profili Thunderbird. MailVault importa file PST e OLM e profili Thunderbird solo con Premium e non può leggere profili Outlook, caselle di Exchange Server o Windows Mail.",
+        "ja": "<strong>より多くの取り込み元に対応（特にWindows）。</strong>Outlookプロファイル、PSTファイル、Exchange Serverのメールボックス、Windows Mail、Thunderbirdプロファイルを読み込めます。MailVaultがPST・OLMファイルとThunderbirdプロファイルを読み込めるのはPremiumのみで、Outlookプロファイル、Exchange Serverのメールボックス、Windows Mailは読み込めません。",
+        "ko": "<strong>더 많은 가져오기 원본, 특히 Windows에서.</strong> Outlook 프로필, PST 파일, Exchange Server 사서함, Windows Mail, Thunderbird 프로필을 읽습니다. MailVault는 PST·OLM 파일과 Thunderbird 프로필을 Premium에서만 가져오며, Outlook 프로필, Exchange Server 사서함, Windows Mail은 읽을 수 없습니다.",
+        "pt-br": "<strong>Mais origens, principalmente no Windows.</strong> Ele lê perfis do Outlook, arquivos PST, caixas do Exchange Server, Windows Mail e perfis do Thunderbird. O MailVault importa arquivos PST e OLM e perfis do Thunderbird só com o Premium, e não consegue ler perfis do Outlook, caixas do Exchange Server nem o Windows Mail.",
+        "zh": "<strong>支持更多来源，尤其是在 Windows 上。</strong>它能读取 Outlook 配置文件、PST 文件、Exchange Server 邮箱、Windows Mail 和 Thunderbird 配置文件。MailVault 只有在 Premium 下才能导入 PST 和 OLM 文件以及 Thunderbird 配置文件，无法读取 Outlook 配置文件、Exchange Server 邮箱或 Windows Mail。"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "compare/mailvault-vs-mailstore-home.html",
+      "find": "<li><strong>Pick MailStore Home</strong> if you are on Windows, have PST files or Outlook and Thunderbird profiles to pull from, want free attachment search and free delete rules, and are happy with an archive-only tool.</li>",
+      "replace": "<li><strong>Pick MailStore Home</strong> if you are on Windows, want to import PST files or Outlook and Thunderbird profiles for free, want free attachment search and free delete rules, and are happy with an archive-only tool.</li>",
+      "block": "<strong>Pick MailStore Home</strong> if you are on Windows, want to import PST files or Outlook and Thunderbird profiles for free, want free attachment search and free delete rules, and are happy with an archive-only tool.",
+      "translations": {
+        "de": "<strong>Wähle MailStore Home</strong>, wenn du Windows nutzt, PST-Dateien oder Outlook- und Thunderbird-Profile kostenlos importieren möchtest, kostenlose Anhangssuche und kostenlose Löschregeln willst und mit einem reinen Archivierungswerkzeug zufrieden bist.",
+        "fr": "<strong>Choisissez MailStore Home</strong> si vous utilisez Windows, voulez importer gratuitement des fichiers PST ou des profils Outlook et Thunderbird, voulez la recherche dans les pièces jointes et les règles de suppression gratuites, et vous contentez d'un outil d'archivage seul.",
+        "es": "<strong>Elige MailStore Home</strong> si usas Windows, quieres importar gratis archivos PST o perfiles de Outlook y Thunderbird, quieres búsqueda de adjuntos y reglas de eliminación gratuitas, y te basta una herramienta solo de archivado.",
+        "it": "<strong>Scegli MailStore Home</strong> se usi Windows, vuoi importare gratis file PST o profili Outlook e Thunderbird, vuoi la ricerca negli allegati e le regole di eliminazione gratuite e ti basta uno strumento solo per l'archiviazione.",
+        "ja": "<strong>MailStore Homeを選ぶ場合</strong>：Windowsを使っていて、PSTファイルやOutlook・Thunderbirdプロファイルを無料で読み込みたい、添付ファイル検索と削除ルールも無料で使いたい、アーカイブ専用のツールで足りる、という方です。",
+        "ko": "<strong>MailStore Home을 선택하십시오.</strong> Windows를 쓰고, PST 파일이나 Outlook·Thunderbird 프로필을 무료로 가져오고 싶고, 첨부파일 검색과 삭제 규칙도 무료로 쓰고 싶으며, 보관 전용 도구로 충분하다면 알맞습니다.",
+        "pt-br": "<strong>Escolha o MailStore Home</strong> se você usa Windows, quer importar de graça arquivos PST ou perfis do Outlook e do Thunderbird, quer busca de anexos e regras de exclusão gratuitas e se contenta com uma ferramenta só de arquivamento.",
+        "zh": "<strong>选择 MailStore Home</strong>，如果你用的是 Windows，想免费导入 PST 文件或 Outlook 和 Thunderbird 配置文件，想要免费的附件搜索和删除规则，并且接受只做归档的工具。"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "guides/mailstore-alternative-mac.html",
+      "find": "<td class=\"py-3 px-4\">No PST; MBOX import instead</td>",
+      "replace": "<td class=\"py-3 px-4\">PST, OLM and Thunderbird import with Premium; MBOX import; no Exchange</td>",
+      "block": "PST, OLM and Thunderbird import with Premium; MBOX import; no Exchange",
+      "translations": {
+        "de": "PST-, OLM- und Thunderbird-Import mit Premium; MBOX-Import; kein Exchange",
+        "fr": "Import PST, OLM et Thunderbird avec Premium ; import MBOX ; pas d'Exchange",
+        "es": "Importación de PST, OLM y Thunderbird con Premium; importación de MBOX; sin Exchange",
+        "it": "Importazione di PST, OLM e Thunderbird con Premium; importazione MBOX; niente Exchange",
+        "ja": "PST・OLM・ThunderbirdのインポートはPremium。MBOXインポートに対応。Exchangeは非対応",
+        "ko": "PST·OLM·Thunderbird 가져오기는 Premium, MBOX 가져오기 지원, Exchange 미지원",
+        "pt-br": "Importação de PST, OLM e Thunderbird com o Premium; importação de MBOX; sem Exchange",
+        "zh": "Premium 支持 PST、OLM 和 Thunderbird 导入；支持 MBOX 导入；不支持 Exchange"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "guides/mailstore-alternative-mac.html",
+      "find": "<li><strong>PST and Exchange import</strong>: if you have Outlook PST files or need to archive from an Exchange server directly, MailStore supports these sources. MailVault connects over IMAP or Microsoft Graph and imports MBOX files, but it cannot read PST files.</li>",
+      "replace": "<li><strong>PST and Exchange import</strong>: if you have Outlook PST files or need to archive from an Exchange server directly, MailStore supports these sources for free. MailVault imports PST files only with Premium, and connects over IMAP or Microsoft Graph instead of archiving from an Exchange server directly.</li>",
+      "block": "<strong>PST and Exchange import</strong>: if you have Outlook PST files or need to archive from an Exchange server directly, MailStore supports these sources for free. MailVault imports PST files only with Premium, and connects over IMAP or Microsoft Graph instead of archiving from an Exchange server directly.",
+      "translations": {
+        "de": "<strong>PST- und Exchange-Import</strong>: Wenn du Outlook-PST-Dateien hast oder direkt von einem Exchange-Server archivieren musst, unterstützt MailStore diese Quellen kostenlos. MailVault importiert PST-Dateien nur mit Premium und verbindet sich über IMAP oder Microsoft Graph, statt direkt von einem Exchange-Server zu archivieren.",
+        "fr": "<strong>Import PST et Exchange</strong> : si vous avez des fichiers PST Outlook ou devez archiver directement depuis un serveur Exchange, MailStore prend en charge ces sources gratuitement. MailVault n'importe les fichiers PST qu'avec Premium, et se connecte via IMAP ou Microsoft Graph au lieu d'archiver directement depuis un serveur Exchange.",
+        "es": "<strong>Importación de PST y Exchange</strong>: si tienes archivos PST de Outlook o necesitas archivar directamente desde un servidor Exchange, MailStore admite esos orígenes gratis. MailVault importa archivos PST solo con Premium, y se conecta por IMAP o Microsoft Graph en lugar de archivar directamente desde un servidor Exchange.",
+        "it": "<strong>Importazione di PST ed Exchange</strong>: se hai file PST di Outlook o devi archiviare direttamente da un server Exchange, MailStore supporta queste origini gratis. MailVault importa i file PST solo con Premium e si collega tramite IMAP o Microsoft Graph invece di archiviare direttamente da un server Exchange.",
+        "ja": "<strong>PSTとExchangeの読み込み</strong>：OutlookのPSTファイルがある場合や、Exchangeサーバーから直接アーカイブする必要がある場合、MailStoreはこれらの取り込み元に無料で対応しています。MailVaultがPSTファイルを読み込めるのはPremiumのみで、Exchangeサーバーから直接アーカイブする代わりに、IMAPまたはMicrosoft Graphで接続します。",
+        "ko": "<strong>PST 및 Exchange 가져오기</strong>: Outlook PST 파일이 있거나 Exchange 서버에서 직접 보관해야 한다면, MailStore는 이 원본들을 무료로 지원합니다. MailVault는 PST 파일을 Premium에서만 가져오며, Exchange 서버에서 직접 보관하는 대신 IMAP 또는 Microsoft Graph로 연결합니다.",
+        "pt-br": "<strong>Importação de PST e Exchange</strong>: se você tem arquivos PST do Outlook ou precisa arquivar direto de um servidor Exchange, o MailStore oferece essas origens de graça. O MailVault importa arquivos PST só com o Premium e se conecta por IMAP ou Microsoft Graph, em vez de arquivar direto de um servidor Exchange.",
+        "zh": "<strong>PST 和 Exchange 导入</strong>：如果你有 Outlook 的 PST 文件，或需要直接从 Exchange 服务器归档，MailStore 可免费支持这些来源。MailVault 只有在 Premium 下才能导入 PST 文件，并通过 IMAP 或 Microsoft Graph 连接，而不是直接从 Exchange 服务器归档。"
+      }
+    },
+    {
+      "after": "2.27.0",
+      "file": "guides/mailstore-alternative-mac.html",
+      "find": "If your old mail is in PST files, MailStore Home on Windows can read them. For personal",
+      "replace": "If your old mail is in PST files, MailVault Premium imports their mail, and MailStore Home on Windows reads them for free. For personal",
+      "block": "If you need compliance features for a company, read <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server alternatives</a>. If your old mail is in PST files, MailVault Premium imports their mail, and MailStore Home on Windows reads them for free. For personal email archiving on a Mac, MailVault does the job, and the core app is free.",
+      "translations": {
+        "de": "Wenn du Compliance-Funktionen für ein Unternehmen brauchst, lies <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Alternativen zu MailStore Server</a>. Liegt deine alte Post in PST-Dateien, importiert MailVault Premium deren E-Mails, und MailStore Home unter Windows liest sie kostenlos. Für die persönliche E-Mail-Archivierung auf einem Mac erledigt MailVault die Aufgabe, und die Kern-App ist kostenlos.",
+        "fr": "Si vous avez besoin de fonctions de conformité pour une entreprise, lisez <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">les alternatives à MailStore Server</a>. Si vos anciens e-mails sont dans des fichiers PST, MailVault Premium les importe, et MailStore Home sous Windows les lit gratuitement. Pour l'archivage d'e-mails personnels sur un Mac, MailVault fait le travail, et l'app de base est gratuite.",
+        "es": "Si necesitas funciones de cumplimiento normativo para una empresa, lee <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">alternativas a MailStore Server</a>. Si tu correo antiguo está en archivos PST, MailVault Premium importa su correo, y MailStore Home en Windows los lee gratis. Para archivar correo personal en un Mac, MailVault cumple, y la app básica es gratuita.",
+        "it": "Se ti servono funzioni di conformità per un'azienda, leggi <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">le alternative a MailStore Server</a>. Se la tua vecchia posta è in file PST, MailVault Premium ne importa la posta, e MailStore Home su Windows li legge gratis. Per l'archiviazione personale della posta su un Mac, MailVault fa il suo lavoro, e l'app di base è gratuita.",
+        "ja": "企業向けのコンプライアンス機能が必要な場合は、<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Serverの代替</a>をご覧ください。古いメールがPSTファイルにある場合、MailVault Premiumならそのメールを読み込めます。WindowsのMailStore Homeなら無料で読み込めます。Macでの個人のメールのアーカイブなら、MailVaultで足ります。基本のアプリは無料です。",
+        "ko": "기업용 규정 준수 기능이 필요하다면 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 대안</a>을 읽어 보십시오. 오래된 메일이 PST 파일에 있다면 MailVault Premium이 그 메일을 가져오고, Windows의 MailStore Home은 무료로 읽습니다. Mac에서 개인 메일을 보관하는 용도라면 MailVault로 충분하며, 기본 앱은 무료입니다.",
+        "pt-br": "Se você precisa de recursos de conformidade para uma empresa, leia <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">alternativas ao MailStore Server</a>. Se o seu e-mail antigo está em arquivos PST, o MailVault Premium importa os e-mails deles, e o MailStore Home no Windows os lê de graça. Para arquivar e-mails pessoais em um Mac, o MailVault resolve, e o app básico é gratuito.",
+        "zh": "如果你需要面向企业的合规功能，请阅读<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代方案</a>。如果你的旧邮件在 PST 文件里，MailVault Premium 可以导入其中的邮件，Windows 上的 MailStore Home 则可免费读取。在 Mac 上做个人邮件归档，MailVault 就能胜任，而且核心应用是免费的。"
+      }
+    }
+  ]
+}

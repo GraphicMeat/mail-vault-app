@@ -69,6 +69,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - `CHANGELOG.md` is for app changes, not website-only edits.
 - New changelog entries belong under `## [Unreleased]`.
 - Use the bump-version script for releases instead of hand-editing version files.
+- Website copy that only becomes true with the next release (a feature on main, not yet shipped) goes in `website/release-pending.json`, with its translations; `bump-version.sh` applies it in the release commit. A Premium feature not yet released gets `releasedAfter: '<current version>'` in `src/data/premiumFeatures.js`, so the pricing catalog adds it at release.
 - Keep root `index.html` in sync with `website/index.html` when homepage content changes.
 - If a change affects product messaging or discoverability, consider whether `README.md`, `website/index.html`, and `website/faq.html` should also be updated.
 

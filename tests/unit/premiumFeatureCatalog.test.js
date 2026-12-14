@@ -11,11 +11,18 @@ describe('premium feature catalog', () => {
   it('covers every premium feature the product sells', () => {
     expect(PREMIUM_FEATURES.map(f => f.id)).toEqual([
       'backup-schedule', 'backup-health', 'external-backup', 'cleanup', 'time-capsule',
-      'tracker-blocking', 'auto-cleanup', 'migration', 'server-change',
+      'tracker-blocking', 'privacy-mode', 'auto-cleanup', 'archive-delete', 'migration', 'mail-import', 'server-change',
       'export-image', 'focus-session', 'scheduled-send', 'follow-up-reminder', 'attachment-reminder',
       'devices', 'attachment-search',
       'fast-multi-folder-search', 'hoarder', 'portable',
     ]);
+  });
+
+  // Outlook and Thunderbird import is in the app before it is in a release; the
+  // website catalog leaves it out until the version that ships it.
+  it('marks features that are not released yet with the version they follow', () => {
+    const pending = PREMIUM_FEATURES.filter(f => f.releasedAfter).map(f => [f.id, f.releasedAfter]);
+    expect(pending).toEqual([['mail-import', '2.27.0']]);
   });
 
   // A renamed settings tab otherwise leaves an Open button that navigates nowhere.

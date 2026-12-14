@@ -49,7 +49,7 @@ const PROJECT_YML = (version, code) => `        CFBundleShortVersionString: ${ve
         CFBundleVersion: "${code}"
 `;
 
-function fixture(buildStub, { version = '1.2.3', bump = 'patch' } = {}) {
+function fixture(buildStub, { version = '1.2.3', bump = 'patch', extra = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'mv-bump-'));
   roots.push(root);
   const old = homepage(version, '2020-01-01');
@@ -72,13 +72,14 @@ function fixture(buildStub, { version = '1.2.3', bump = 'patch' } = {}) {
     'website/i18n/i18n.mjs': buildStub,
     // No registry: Cargo.lock is not what this covers.
     'stub-bin/cargo': '#!/bin/sh\nexit 0\n',
+    ...extra,
   };
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), body);
   }
   chmodSync(join(root, 'stub-bin/cargo'), 0o755);
-  mkdirSync(join(root, 'scripts'));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
   cpSync('scripts/bump-version.sh', join(root, 'scripts/bump-version.sh'));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
   git('init', '-q');
@@ -116,6 +117,28 @@ describe.skipIf(process.platform !== 'darwin')('bump-version.sh', () => {
     // Older drift stays visible in the tree instead of riding along in a release.
     expect(staged).not.toContain('website/de/about.html');
     expect(git('status', '--porcelain', '--', 'website/de/about.html').trim()).toBe('M website/de/about.html');
+  });
+
+  // Copy that only becomes true with this release waits in website/release-pending.json.
+  it('applies release-pending website copy with the new version and stages the pages it changed', () => {
+    const APPLY_STUB = `import fs from 'node:fs';
+const v = process.argv[2];
+const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+fs.mkdirSync('website/blog', { recursive: true });
+fs.mkdirSync('website/de/blog', { recursive: true });
+fs.writeFileSync('website/blog/x.html', 'applied ' + v + ' package ' + pkg + '\\n');
+fs.writeFileSync('website/de/blog/x.html', 'built\\n');
+fs.writeFileSync('website/release-pending.json', '{ "entries": [] }\\n');
+console.log('blog/x.html');
+`;
+    const { run, read, git } = fixture(BUILD_STUB, { extra: {
+      'scripts/apply-release-pending.mjs': APPLY_STUB,
+      'website/release-pending.json': '{ "entries": [1] }\n',
+    } });
+    expect(run.status, run.stderr + run.stdout).toBe(0);
+    expect(read('website/blog/x.html')).toBe('applied 1.2.4 package 1.2.4\n');
+    const staged = git('diff', '--cached', '--name-only').trim().split('\n');
+    expect(staged).toEqual(expect.arrayContaining(['website/blog/x.html', 'website/de/blog/x.html', 'website/release-pending.json']));
   });
 
   it('fails the bump when a locale homepage still names the old version', () => {
