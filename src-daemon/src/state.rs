@@ -220,6 +220,9 @@ pub struct DaemonState {
     /// The mbox-to-server upload job of each account (`mbox_upload_job`):
     /// running, or held in place until a resume.
     pub(crate) mbox_uploads: crate::mbox_upload_job::Uploads,
+    /// The Outlook and Thunderbird import of each account
+    /// (`mail_import_job`): the running job, and the last one's outcome.
+    pub(crate) mail_imports: crate::mail_import_job::MailImports,
     /// Folder moves (`folder_move_job`): the live jobs, running or held, and
     /// the `folder-move` thread they run on.
     pub(crate) folder_moves: crate::folder_move_job::FolderMoves,

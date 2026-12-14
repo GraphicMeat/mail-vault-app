@@ -919,7 +919,7 @@ mod tests {
         seed_file(v.path(), "acct1", "INBOX", 1, &["A"], b"server mail");
         seed_file(v.path(), "acct1", "MBOX import 2026-09-29", 3_221_225_472, &["A"], b"imported mail");
         let folder = mailvault_core::vault_files::cur_path(v.path(), "acct1", "MBOX import 2026-09-29").parent().unwrap().to_path_buf();
-        let marker = mailvault_core::local_folder::Marker { kind: "import".into(), name: "MBOX import 2026-09-29".into(), created: 1, source: "t.mbox".into() };
+        let marker = mailvault_core::local_folder::Marker { kind: "import".into(), name: "MBOX import 2026-09-29".into(), created: 1, source: "t.mbox".into(), parent: None };
         mailvault_core::local_folder::write_marker(&folder, &marker).unwrap();
         let entries = vec![AccountsJsonEntry { id: "acct1".into(), email: Some("a@test.com".into()), imap_server: None, smtp_server: None, created_at: None }];
         let dest = tempfile::tempdir().unwrap().keep().join("out.zip");

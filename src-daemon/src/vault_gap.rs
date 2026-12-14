@@ -931,6 +931,7 @@ mod tests {
             name: name.to_string(),
             created: 1,
             source: "takeout.mbox".to_string(),
+            parent: None,
         };
         mailvault_core::local_folder::write_marker(&folder, &marker).unwrap();
         let got = count_of(&r.s).await;

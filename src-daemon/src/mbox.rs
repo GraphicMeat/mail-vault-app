@@ -432,11 +432,252 @@ impl Dest {
         }
         let mut server = import_rehome::ServerView::default();
         if let Err(e) = cached_rows(state, account_id, &mailbox, CACHE_CHUNK, |rows| server.extend(&rows)) {
-            warn!("import_mbox: the header cache of a folder is unreadable, its server rows are not checked: {e}");
+            warn!("import: the header cache of a folder is unreadable, its server rows are not checked: {e}");
             server = import_rehome::ServerView::default();
         }
         Dest { mailbox, dir, max_uid, server, known: None, listed: false, broken: false, imported: 0, skipped: 0 }
     }
+}
+
+/// How the sink knows a message the folder already holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dedupe {
+    /// The source's original bytes (an mbox, a Thunderbird store): a vault
+    /// copy with the same Message-ID decides by Subject and body
+    /// (`same_as_copy`); with none, the header cache by Subject and Date.
+    Body,
+    /// Bytes rebuilt from a non-MIME store (PST, OST, OLM), which never equal
+    /// another copy: a vault copy OR a header cache row with the same
+    /// Message-ID, Subject and Date is the same message.
+    Header,
+}
+
+/// What became of one message handed to the sink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Put {
+    Imported,
+    /// The folder already holds it.
+    Skipped,
+    /// Its folder cannot be written; the import goes on with the others.
+    Failed,
+    /// Nothing more can land (a full disk, a closed vault gate): stop.
+    Stop,
+}
+
+/// What a sink leaves once its import is over (its counts are `counts`).
+pub(crate) struct SinkTotals {
+    /// The first write that failed: the run's error when nothing landed.
+    pub(crate) write_error: Option<String>,
+    /// Per destination folder, in the order the import first routed to it.
+    pub(crate) folders: Vec<FolderCount>,
+}
+
+/// The writing half of every import into the vault (mbox in `local` and
+/// `folder` mode, the Outlook and Thunderbird import job): one destination
+/// per vault dir, each with its own uid allocator in the import range and
+/// its own dedupe; every message written atomically under
+/// `common::with_mailbox_write`, one message per lock; a folder that cannot
+/// take a message is skipped from then on; a full disk or a closed gate stops.
+pub(crate) struct ImportSink {
+    state: Arc<DaemonState>,
+    root: PathBuf,
+    account_id: String,
+    safe_account_id: String,
+    account_dir: PathBuf,
+    dests: Vec<Dest>,
+    by_dir: HashMap<String, usize>,
+    imported: u32,
+    skipped: u32,
+    failed: u32,
+    write_error: Option<String>,
+}
+
+impl ImportSink {
+    /// Decision 10: a single up-front read-only check of the vault; the
+    /// actual per-message write is gated in `put`.
+    pub(crate) fn new(state: &Arc<DaemonState>, account_id: &str) -> Result<Self, String> {
+        let root = common::vault_root(state)?;
+        // account_id joins a filesystem path same as mailbox does, so it gets
+        // the same sanitizer (belt and braces: `vault_files::account_dir`
+        // already keeps any id inside the Maildir tree).
+        let safe_account_id = common::sanitize_mailbox_name(account_id);
+        let account_dir = mailvault_core::vault_files::account_dir(&root.join("Maildir"), &safe_account_id);
+        Ok(ImportSink {
+            state: Arc::clone(state),
+            root,
+            account_id: account_id.to_string(),
+            safe_account_id,
+            account_dir,
+            dests: Vec::new(),
+            by_dir: HashMap::new(),
+            imported: 0,
+            skipped: 0,
+            failed: 0,
+            write_error: None,
+        })
+    }
+
+    /// Messages written, skipped as already there, failed so far.
+    pub(crate) fn counts(&self) -> (u32, u32, u32) {
+        (self.imported, self.skipped, self.failed)
+    }
+
+    /// Hands one message to the folder `mailbox` (vault dir `dir`, a
+    /// `vault_dir_name` output) with `flags`.
+    pub(crate) fn put(&mut self, mailbox: &str, dir: &str, raw: &[u8], flags: &[String], dedupe: Dedupe) -> Put {
+        let (state, account_dir, account_id) = (&self.state, &self.account_dir, &self.account_id);
+        // One destination per vault dir, never per name: two names that
+        // share a dir must share its uid allocator.
+        let i = *self.by_dir.entry(dir.to_string()).or_insert_with(|| {
+            self.dests.push(Dest::open(state, account_dir, account_id, mailbox.to_string(), dir.to_string()));
+            self.dests.len() - 1
+        });
+        let d = &mut self.dests[i];
+        // A folder that already refused a write is not tried again.
+        if d.broken {
+            self.failed += 1;
+            return Put::Failed;
+        }
+
+        // A message the folder already holds is not written twice: not the
+        // same file imported again, not a duplicate inside the file, not mail
+        // the server lists there. Each folder answers for itself.
+        let head = import_rehome::head_of(raw);
+        if let Some(id) = &head.id {
+            let copies = d.known.get_or_insert_with(|| folder_message_ids(&account_dir.join(&d.dir)));
+            let same = match dedupe {
+                // A copy in the folder decides by its content; with none, the
+                // server's header decides by Subject and Date.
+                Dedupe::Body => {
+                    let body = import_rehome::body_of(raw);
+                    match copies.get(id) {
+                        Some(paths) => paths.iter().any(|p| import_rehome::same_as_copy(&head, &body, p)),
+                        None => d.server.lists_same(&head),
+                    }
+                }
+                Dedupe::Header => copies.get(id).is_some_and(|paths| paths.iter().any(|p| same_head(&head, p))) || d.server.lists_same(&head),
+            };
+            if same {
+                d.skipped += 1;
+                self.skipped += 1;
+                return Put::Skipped;
+            }
+        }
+
+        let (root, safe_account_id) = (&self.root, &self.safe_account_id);
+        if !d.listed {
+            // One listing, outside the mailbox lock (a registry listing takes
+            // it), so the registry answers for this folder's uids below.
+            d.listed = state.vault_registry.files(root, safe_account_id, &d.dir).is_some();
+        }
+
+        // Decision 10: the gate is re-acquired here, once per message, never
+        // once around the whole import. A refusal (e.g. the vault closing
+        // mid-import for a move) stops the import cleanly instead of
+        // propagating as a hard error, matching backup_zip::import's
+        // "resilient over noisy" precedent.
+        //
+        // Under the vault registry's lock for the folder (keyed by the
+        // sanitized names, the directory itself), and each file lands as a
+        // row right after its write. A write that fails inside the gate is
+        // `Ok(Err(..))`: the folder's own failure, or a full disk.
+        let write_result = common::with_mailbox_write(state, safe_account_id, &d.dir, |root| -> Result<Result<PathBuf, WriteFail>, String> {
+            // `d.dir` is a `vault_dir_name` output, which that function keeps
+            // as it is, so the store's mailbox directory is this folder's.
+            let folder = message_store::mailbox_dir(root, safe_account_id, &d.dir);
+            if let Err(e) = message_store::create_messages_dir(root, safe_account_id, &d.dir) {
+                return Ok(Err(WriteFail::of("Failed to create maildir", e)));
+            }
+
+            // The next uid no file holds, under any flags: another writer (the
+            // rehome pass, a second import) may have taken some since `open`
+            // seeded the allocator. The registry answers while it holds the
+            // folder (`known` takes no mailbox lock); otherwise the disk does.
+            let mut uid = d.max_uid;
+            loop {
+                let Some(next) = uid.checked_add(1) else { return Ok(Err(WriteFail::Folder("The import uid range is full".into()))) };
+                uid = next;
+                let taken = match state.vault_registry.known(safe_account_id, &d.dir, uid) {
+                    Some(row) => row.is_some(),
+                    None => {
+                        d.listed = false;
+                        uid_on_disk(&folder, uid)
+                    }
+                };
+                if !taken {
+                    break;
+                }
+            }
+            // Spent even if the write below fails: a uid is never reused.
+            d.max_uid = uid;
+            #[cfg(test)]
+            if let Some(kind) = WRITE_FAULT.with(|f| f.borrow().as_ref().filter(|(dir, _)| *dir == d.dir).map(|(_, kind)| *kind)) {
+                return Ok(Err(WriteFail::of("Failed to write .eml", kind.into())));
+            }
+            // Atomic: readers that take no lock (the backup's mirror copy)
+            // list this folder mid-import and copy once what they find, so the
+            // uid name appears only with the whole message behind it. A failed
+            // write leaves nothing under it: at most a dot-prefixed temp no
+            // uid scanner reads, so the registry has nothing to correct.
+            let dest = match message_store::write_new(root, safe_account_id, &d.dir, uid, raw, flags, true) {
+                Ok(dest) => dest,
+                Err(e) => return Ok(Err(WriteFail::of("Failed to write .eml", e))),
+            };
+            state.vault_registry.upsert(safe_account_id, &d.dir, uid, &dest);
+            Ok(Ok(dest))
+        });
+
+        match write_result {
+            Ok(Ok(dest)) => {
+                d.imported += 1;
+                self.imported += 1;
+                if let (Some(id), Some(known)) = (head.id, d.known.as_mut()) {
+                    known.entry(id).or_default().push(dest);
+                }
+                Put::Imported
+            }
+            // This folder cannot take a message (a name the file system
+            // refuses, a file where its dir belongs, a spent uid range): its
+            // messages count as failed, the other folders go on.
+            Ok(Err(WriteFail::Folder(e))) => {
+                warn!("import: a folder of {safe_account_id} cannot be written, its messages count as failed: {e}");
+                d.broken = true;
+                self.failed += 1;
+                self.write_error.get_or_insert(e);
+                Put::Failed
+            }
+            Ok(Err(WriteFail::Disk(e))) => {
+                warn!("import: the disk is full, stopping the import early: {e}");
+                self.failed += 1;
+                self.write_error.get_or_insert(e);
+                Put::Stop
+            }
+            Err(e) => {
+                warn!("import: the vault gate refused a write, stopping the import early: {e}");
+                self.write_error.get_or_insert(e);
+                Put::Stop
+            }
+        }
+    }
+
+    /// The totals. When anything landed, the search index is asked for a
+    /// full pass (decision 9: a whole mailbox of new files, the in-process
+    /// equivalent of the app's own sweep_index_soon()).
+    pub(crate) fn finish(self) -> SinkTotals {
+        if self.imported > 0 {
+            crate::search_index::sweep_soon(&self.state.search_index);
+        }
+        SinkTotals {
+            write_error: self.write_error,
+            folders: self.dests.into_iter().map(|d| FolderCount { mailbox: d.mailbox, imported: d.imported, skipped: d.skipped }).collect(),
+        }
+    }
+}
+
+/// Whether the vault file at `copy` carries `head`'s Message-ID, Subject and
+/// Date: the same message whatever its bytes (the header-cache rule).
+fn same_head(head: &import_rehome::Head, copy: &Path) -> bool {
+    import_rehome::read_head(copy).is_some_and(|c| c.id == head.id && c.subject == head.subject && c.date_secs == head.date_secs)
 }
 
 /// Takeout labels as vault flags: archived like every import, flagged for
@@ -462,34 +703,17 @@ fn import_from(
     labels_mode: Labels,
     emit: impl Fn(&str, Value),
 ) -> Result<MboxImportResult, String> {
-    // Decision 10: a single up-front read-only check of the vault; the actual
-    // per-message write is gated below, inside the loop.
-    let root = common::vault_root(state)?;
-    // account_id joins a filesystem path same as mailbox does, so it gets
-    // the same sanitizer (belt and braces: `vault_files::account_dir` already
-    // keeps any id inside the Maildir tree).
-    let safe_account_id = common::sanitize_mailbox_name(&account_id);
-    let account_dir = mailvault_core::vault_files::account_dir(&root.join("Maildir"), &safe_account_id);
+    let mut sink = ImportSink::new(state, &account_id)?;
 
     // Folder dirs come from core's `vault_dir_name`, the function sync writes
     // with, which also keeps a `.` or `..` name inside the account dir. With
     // no folder list every message goes to `mailbox`.
     let folders = if labels_mode == Labels::Route { account_folders(state, &account_id)? } else { Vec::new() };
     let fallback_dir = vault_dir_name(&mailbox);
-    // One destination per vault dir, never per name: two names that share a
-    // dir must share its uid allocator.
-    let mut dests: Vec<Dest> = Vec::new();
-    let mut by_dir: HashMap<String, usize> = HashMap::new();
 
     // The message count is unknown until the stream ends: `total` stays 0
     // while active (as export does) and progress runs on bytes.
     emit("mbox-import-progress", json!({"total": 0, "completed": 0, "active": true, "bytesDone": 0, "bytesTotal": bytes_total}));
-
-    let mut email_count: u32 = 0;
-    let mut skipped_count: u32 = 0;
-    let mut failed_count: u32 = 0;
-    // The first write that failed: the run's error when nothing landed.
-    let mut write_error: Option<String> = None;
 
     let streamed = for_each_mbox_message(reader, |msg_raw, bytes_done| {
         let unescaped = mbox_unescape_from(msg_raw);
@@ -499,40 +723,6 @@ fn import_from(
             // Without `create_missing` there is no `Create`: mode 2 never makes a folder (D3).
             takeout::Home::Create(_) | takeout::Home::Fallback => (mailbox.clone(), fallback_dir.clone()),
         };
-        let i = *by_dir.entry(dir.clone()).or_insert_with(|| {
-            dests.push(Dest::open(state, &account_dir, &account_id, name, dir));
-            dests.len() - 1
-        });
-        let d = &mut dests[i];
-        // A folder that already refused a write is not tried again.
-        if d.broken {
-            failed_count += 1;
-            return true;
-        }
-
-        // A message the folder already holds is not written twice: not the
-        // same file imported again, not a duplicate inside the file, not mail
-        // the server lists there. Each folder answers for itself.
-        let head = import_rehome::head_of(&unescaped);
-        if let Some(id) = &head.id {
-            let copies = d.known.get_or_insert_with(|| folder_message_ids(&account_dir.join(&d.dir)));
-            let body = import_rehome::body_of(&unescaped);
-            // A copy in the folder decides by its content; with none, the
-            // server's header decides by Subject and Date.
-            let same = match copies.get(id) {
-                Some(paths) => paths.iter().any(|p| import_rehome::same_as_copy(&head, &body, p)),
-                None => d.server.lists_same(&head),
-            };
-            if same {
-                d.skipped += 1;
-                skipped_count += 1;
-                if (email_count + skipped_count) % 50 == 0 {
-                    emit("mbox-import-progress", json!({"total": 0, "completed": email_count, "active": true, "bytesDone": bytes_done, "bytesTotal": bytes_total, "skippedCount": skipped_count}));
-                }
-                return true;
-            }
-        }
-
         // Decision 3: "archived" always, so vault_files::clear_cache does not
         // treat mbox-imported mail as disposable cache; the label flags only
         // when labels were asked for, so the old call shape writes what it did.
@@ -541,104 +731,19 @@ fn import_from(
             Labels::FlagsOnly if !labels.is_empty() => label_flags(&labels),
             _ => vec!["archived".to_string()],
         };
-
-        if !d.listed {
-            // One listing, outside the mailbox lock (a registry listing takes
-            // it), so the registry answers for this folder's uids below.
-            d.listed = state.vault_registry.files(&root, &safe_account_id, &d.dir).is_some();
-        }
-
-        // Decision 10: the gate is re-acquired here, inside the loop, once
-        // per message, never once around the whole import. A refusal (e.g.
-        // the vault closing mid-import for a move) stops the loop cleanly
-        // instead of propagating as a hard error, matching
-        // backup_zip::import's "resilient over noisy" precedent.
-        //
-        // Under the vault registry's lock for the folder (keyed by the
-        // sanitized names, the directory itself), and each file lands as a
-        // row right after its write. A write that fails inside the gate is
-        // `Ok(Err(..))`: the folder's own failure, or a full disk.
-        let write_result = common::with_mailbox_write(state, &safe_account_id, &d.dir, |root| -> Result<Result<PathBuf, WriteFail>, String> {
-            // `d.dir` is a `vault_dir_name` output, which that function keeps
-            // as it is, so the store's mailbox directory is this folder's.
-            let folder = message_store::mailbox_dir(root, &safe_account_id, &d.dir);
-            if let Err(e) = message_store::create_messages_dir(root, &safe_account_id, &d.dir) {
-                return Ok(Err(WriteFail::of("Failed to create maildir", e)));
-            }
-
-            // The next uid no file holds, under any flags: another writer (the
-            // rehome pass, a second import) may have taken some since `open`
-            // seeded the allocator. The registry answers while it holds the
-            // folder (`known` takes no mailbox lock); otherwise the disk does.
-            let mut uid = d.max_uid;
-            loop {
-                let Some(next) = uid.checked_add(1) else { return Ok(Err(WriteFail::Folder("The import uid range is full".into()))) };
-                uid = next;
-                let taken = match state.vault_registry.known(&safe_account_id, &d.dir, uid) {
-                    Some(row) => row.is_some(),
-                    None => {
-                        d.listed = false;
-                        uid_on_disk(&folder, uid)
-                    }
-                };
-                if !taken {
-                    break;
-                }
-            }
-            // Spent even if the write below fails: a uid is never reused.
-            d.max_uid = uid;
-            #[cfg(test)]
-            if let Some(kind) = WRITE_FAULT.with(|f| f.borrow().as_ref().filter(|(dir, _)| *dir == d.dir).map(|(_, kind)| *kind)) {
-                return Ok(Err(WriteFail::of("Failed to write .eml", kind.into())));
-            }
-            // Atomic: readers that take no lock (the backup's mirror copy)
-            // list this folder mid-import and copy once what they find, so the
-            // uid name appears only with the whole message behind it. A failed
-            // write leaves nothing under it: at most a dot-prefixed temp no
-            // uid scanner reads, so the registry has nothing to correct.
-            let dest = match message_store::write_new(root, &safe_account_id, &d.dir, uid, &unescaped, &flags, true) {
-                Ok(dest) => dest,
-                Err(e) => return Ok(Err(WriteFail::of("Failed to write .eml", e))),
-            };
-            state.vault_registry.upsert(&safe_account_id, &d.dir, uid, &dest);
-            Ok(Ok(dest))
-        });
-
-        match write_result {
-            Ok(Ok(dest)) => {
-                d.imported += 1;
-                email_count += 1;
-                if let (Some(id), Some(known)) = (head.id, d.known.as_mut()) {
-                    known.entry(id).or_default().push(dest);
-                }
-                if (email_count + skipped_count) % 50 == 0 {
-                    emit("mbox-import-progress", json!({"total": 0, "completed": email_count, "active": true, "bytesDone": bytes_done, "bytesTotal": bytes_total, "skippedCount": skipped_count}));
+        match sink.put(&name, &dir, &unescaped, &flags, Dedupe::Body) {
+            Put::Imported | Put::Skipped => {
+                let (imported, skipped, _) = sink.counts();
+                if (imported + skipped) % 50 == 0 {
+                    emit("mbox-import-progress", json!({"total": 0, "completed": imported, "active": true, "bytesDone": bytes_done, "bytesTotal": bytes_total, "skippedCount": skipped}));
                 }
                 true
             }
-            // This folder cannot take a message (a name the file system
-            // refuses, a file where its dir belongs, a spent uid range): its
-            // messages count as failed, the other folders go on.
-            Ok(Err(WriteFail::Folder(e))) => {
-                warn!("import_mbox: a folder of {safe_account_id} cannot be written, its messages count as failed: {e}");
-                d.broken = true;
-                failed_count += 1;
-                write_error.get_or_insert(e);
-                true
-            }
-            Ok(Err(WriteFail::Disk(e))) => {
-                warn!("import_mbox: the disk is full, stopping the import early: {e}");
-                failed_count += 1;
-                write_error.get_or_insert(e);
-                false
-            }
-            Err(e) => {
-                warn!("import_mbox: the vault gate refused a write, stopping the import early: {e}");
-                write_error.get_or_insert(e);
-                false
-            }
+            Put::Failed => true,
+            Put::Stop => false,
         }
     });
+    let (email_count, skipped_count, failed_count) = sink.counts();
     // What already landed stays landed: an error here would tell the user
     // nothing changed. Only a run that got through no message is a failure.
     if let Err(e) = streamed {
@@ -647,7 +752,8 @@ fn import_from(
         }
         warn!("import_mbox: read failed after {} messages, keeping them: {}", email_count, e);
     }
-    if let (0, 0, Some(e)) = (email_count, skipped_count, write_error) {
+    let totals = sink.finish();
+    if let (0, 0, Some(e)) = (email_count, skipped_count, totals.write_error) {
         return Err(e);
     }
 
@@ -659,19 +765,13 @@ fn import_from(
     info!(
         "MBOX imported: {} emails into {} folder(s) of {}, {} already there skipped, {} failed",
         email_count,
-        dests.len(),
+        totals.folders.len(),
         account_id,
         skipped_count,
         failed_count
     );
-    if email_count > 0 {
-        // Decision 9: a whole mailbox of new files, the in-process
-        // equivalent of the app's own sweep_index_soon() full pass.
-        crate::search_index::sweep_soon(&state.search_index);
-    }
 
-    let per_folder = dests.into_iter().map(|d| FolderCount { mailbox: d.mailbox, imported: d.imported, skipped: d.skipped }).collect();
-    Ok(MboxImportResult { email_count, account_id, mailbox, skipped_count, failed_count, folders: per_folder, folders_known: !folders.is_empty(), folder: None })
+    Ok(MboxImportResult { email_count, account_id, mailbox, skipped_count, failed_count, folders: totals.folders, folders_known: !folders.is_empty(), folder: None })
 }
 
 /// Import an mbox as a folder of its own, kept only in the vault (mode 3): a
@@ -733,44 +833,99 @@ pub fn list_local_folders(state: &Arc<DaemonState>, account_id: &str) -> Result<
     let account_dir = local_account_dir(&root, &common::sanitize_mailbox_name(account_id));
     let folders = local_folder::list(&account_dir).map_err(|e| format!("Failed to list local folders: {e}"))?;
     Ok(Value::Array(
-        folders.into_iter().map(|(dir, m)| json!({"name": m.name, "dir": dir, "kind": m.kind, "created": m.created, "source": m.source})).collect(),
+        folders
+            .into_iter()
+            .map(|(dir, m)| {
+                let mut row = json!({"name": m.name, "dir": dir, "kind": m.kind, "created": m.created, "source": m.source});
+                // A nested folder (an Outlook or Thunderbird import tree) names
+                // its parent; a flat one lists exactly as before.
+                if let Some(parent) = m.parent {
+                    row["parent"] = json!(parent);
+                }
+                row
+            })
+            .collect(),
     ))
 }
 
-/// Delete a vault-only folder: every message into the deleted-mail bin the
-/// way a local-only message's delete puts it there (`maildir_delete` with
-/// `bin`: capture, then `vault_files::delete`, which updates the registry and
-/// through it the search index), then the folder with its marker. Only a
-/// folder whose marker says an import made it: never a server folder's
-/// directory, an unmarked one, or a symlink. `name` is the display name or
-/// the dir (`vault_dir_name` maps both to the dir). A folder already gone is
-/// a success.
+/// Delete a vault-only folder and every folder nested under it: each
+/// message into the deleted-mail bin the way a local-only message's delete
+/// puts it there (`maildir_delete` with `bin`: capture, then
+/// `vault_files::delete`, which updates the registry and through it the
+/// search index), then the folder with its marker. The deepest folders go
+/// first and the asked one last, so a delete cut short leaves a tree that
+/// still lists and can be deleted again. Only folders whose marker says an
+/// import made them: never a server folder's directory, an unmarked one, or
+/// a symlink. `name` is the display name (a nested folder's key is its whole
+/// path, `<root>/<sub>`) or the dir (`vault_dir_name` maps both to the dir).
+/// A folder already gone is a success. `deleted` counts the messages of the
+/// whole subtree.
 pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, name: &str) -> Result<Value, String> {
     let safe_account_id = common::sanitize_mailbox_name(account_id);
     let dir = vault_dir_name(name);
     let (st, acct, d) = (Arc::clone(state), safe_account_id.clone(), dir.clone());
+    // The folder's own key and every descendant's dir, deepest first.
+    let found = blocking(move || -> Result<Option<Vec<String>>, String> {
+        let root = common::vault_root(&st)?;
+        let account_dir = local_account_dir(&root, &acct);
+        let Some(key) = import_marker_of(&account_dir, &d)? else { return Ok(None) };
+        let prefix = format!("{key}/");
+        let mut under: Vec<(usize, String)> = local_folder::list(&account_dir)
+            .map_err(|e| format!("Failed to list local folders: {e}"))?
+            .into_iter()
+            .filter(|(_, m)| m.kind == local_folder::KIND_IMPORT && m.name.starts_with(&prefix))
+            .map(|(dir, m)| (m.name.matches('/').count(), dir))
+            .collect();
+        under.sort_by(|a, b| b.cmp(a));
+        Ok(Some(under.into_iter().map(|(_, dir)| dir).collect()))
+    })
+    .await
+    .and_then(|r| r)?;
+    let Some(descendants) = found else {
+        return Ok(json!({"dir": dir, "deleted": 0}));
+    };
+    let mut deleted = 0u32;
+    for child in descendants.iter().chain(std::iter::once(&dir)) {
+        deleted += delete_one_local_folder(state, &safe_account_id, child, deleted).await?;
+    }
+    info!("local folder {dir} of {safe_account_id} deleted with {} folder(s) under it, {deleted} message(s) into the deleted bin", descendants.len());
+    Ok(json!({"dir": dir, "deleted": deleted}))
+}
+
+/// The key (display name) of the import folder at `account_dir/dir`;
+/// `None` when nothing is there. Anything there that is not a folder with an
+/// import marker is `E_NOT_LOCAL_FOLDER`.
+fn import_marker_of(account_dir: &Path, dir: &str) -> Result<Option<String>, String> {
+    match std::fs::symlink_metadata(account_dir.join(dir)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Failed to read the folder {dir}: {e}")),
+        Ok(meta) if !meta.is_dir() => return Err(format!("{E_NOT_LOCAL_FOLDER}: {dir} is not a folder")),
+        Ok(_) => {}
+    }
+    match local_folder::read_marker(account_dir, dir) {
+        Ok(Some(m)) if m.kind == local_folder::KIND_IMPORT => Ok(Some(m.name)),
+        Ok(_) => Err(format!("{E_NOT_LOCAL_FOLDER}: {dir} carries no import marker")),
+        Err(e) => Err(format!("{E_NOT_LOCAL_FOLDER}: {dir}: {e}")),
+    }
+}
+
+/// One folder of `delete_local_folder`: its messages into the bin, then the
+/// folder. How many messages went. `before` counts what the delete already
+/// moved, for the error a folder left with mail answers.
+async fn delete_one_local_folder(state: &Arc<DaemonState>, safe_account_id: &str, dir: &str, before: u32) -> Result<u32, String> {
+    let (st, acct, d) = (Arc::clone(state), safe_account_id.to_string(), dir.to_string());
     let found = blocking(move || -> Result<Option<(String, Vec<u32>)>, String> {
         let root = common::vault_root(&st)?;
         let account_dir = local_account_dir(&root, &acct);
-        match std::fs::symlink_metadata(account_dir.join(&d)) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("Failed to read the folder {d}: {e}")),
-            Ok(meta) if !meta.is_dir() => return Err(format!("{E_NOT_LOCAL_FOLDER}: {d} is not a folder")),
-            Ok(_) => {}
-        }
-        let marker = match local_folder::read_marker(&account_dir, &d) {
-            Ok(Some(m)) if m.kind == local_folder::KIND_IMPORT => m,
-            Ok(_) => return Err(format!("{E_NOT_LOCAL_FOLDER}: {d} carries no import marker")),
-            Err(e) => return Err(format!("{E_NOT_LOCAL_FOLDER}: {d}: {e}")),
-        };
+        let Some(folder_name) = import_marker_of(&account_dir, &d)? else { return Ok(None) };
         // One registry listing, outside the mailbox lock (it takes it).
         let files = st.vault_registry.files(&root, &acct, &d).ok_or_else(|| format!("Failed to list the folder {d}"))?;
-        Ok(Some((marker.name, files.into_iter().map(|f| f.0).collect())))
+        Ok(Some((folder_name, files.into_iter().map(|f| f.0).collect())))
     })
     .await
     .and_then(|r| r)?;
     let Some((folder_name, uids)) = found else {
-        return Ok(json!({"dir": dir, "deleted": 0}));
+        return Ok(0);
     };
 
     // One message per unit: its capture, then its removal under the
@@ -779,12 +934,12 @@ pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, nam
     let mut removed = false;
     let result = async {
         for uid in uids {
-            let kept = match capture(state, &safe_account_id, &folder_name, uid, Source::Local).await {
+            let kept = match capture(state, safe_account_id, &folder_name, uid, Source::Local).await {
                 Ok(Some((_, true))) => true,
                 // The bin already held a copy under this key: a delete cut off
                 // after its capture, or a deleted folder of the same name whose
                 // uid came back. Only these very bytes count as kept.
-                Ok(Some((bin_id, false))) => kept_as_is(state, &safe_account_id, &folder_name, uid, bin_id).await,
+                Ok(Some((bin_id, false))) => kept_as_is(state, safe_account_id, &folder_name, uid, bin_id).await,
                 // `Source::Local` reads nothing into this too: leave the message,
                 // the folder then stays and the delete says so.
                 Ok(None) => false,
@@ -793,7 +948,7 @@ pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, nam
             if !kept {
                 continue;
             }
-            let (st, acct, n) = (Arc::clone(state), safe_account_id.clone(), folder_name.clone());
+            let (st, acct, n) = (Arc::clone(state), safe_account_id.to_string(), folder_name.clone());
             blocking(move || common::with_mailbox_write(&st, &acct, &n, |root| mailvault_core::vault_files::delete(&st.vault_registry, root, &acct, &n, uid)))
                 .await
                 .and_then(|r| r)?;
@@ -801,7 +956,7 @@ pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, nam
         }
 
         // The folder goes last, under its lock, and only with no mail left in it.
-        let (st, acct, d) = (Arc::clone(state), safe_account_id.clone(), dir.clone());
+        let (st, acct, d) = (Arc::clone(state), safe_account_id.to_string(), dir.to_string());
         removed = blocking(move || {
             common::with_mailbox_write(&st, &acct, &d, |root| {
                 let folder = local_account_dir(root, &acct).join(&d);
@@ -816,7 +971,7 @@ pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, nam
         .await
         .and_then(|r| r)?;
         if !removed {
-            return Err(format!("{E_LOCAL_FOLDER_NOT_EMPTY}: {deleted} moved to the deleted bin, some mail is left in {dir}"));
+            return Err(format!("{E_LOCAL_FOLDER_NOT_EMPTY}: {} moved to the deleted bin, some mail is left in {dir}", before + deleted));
         }
         Ok(())
     }
@@ -830,8 +985,7 @@ pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, nam
         crate::search_index::sweep_soon(&state.search_index);
     }
     result?;
-    info!("local folder {dir} of {safe_account_id} deleted, {deleted} message(s) into the deleted bin");
-    Ok(json!({"dir": dir, "deleted": deleted}))
+    Ok(deleted)
 }
 
 /// Whether the bin copy `bin_id` holds exactly the vault's bytes for `uid`.

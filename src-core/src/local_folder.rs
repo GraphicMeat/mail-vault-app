@@ -28,6 +28,12 @@ pub struct Marker {
     pub created: u64,
     /// The imported file's name, without its path.
     pub source: String,
+    /// A nested folder's parent: the key (marker `name`) of the folder it
+    /// sits under. A folder of an Outlook or Thunderbird import tree has one;
+    /// an import root and every MBOX import folder have none, and a marker
+    /// written before nesting existed reads as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 /// `MBOX import <date>` for the first folder of a day, then ` 2`, ` 3`, ...
@@ -66,16 +72,25 @@ pub fn read_marker(account_dir: &Path, dir: &str) -> Result<Option<Marker>, Stri
 }
 
 /// Makes the next free `MBOX import <date>` folder in `account_dir`, marker
-/// included, and returns the marker and the directory. A name is free when
-/// nothing at all sits at its directory: `create_dir` is the test, so any
-/// existing entry counts (a server folder's directory, one whose name
-/// sanitizes the same, a stray file) and two imports never share a folder.
+/// included, and returns the marker and the directory (`claim_folder`).
 pub fn create_import_folder(account_dir: &Path, date: &str, source: &str, created: u64) -> std::io::Result<(Marker, String)> {
+    claim_folder(account_dir, &import_folder_name(date, 1), source, created, None)
+}
+
+/// Makes the folder `name` in `account_dir`, or `name 2`, `name 3`, ... when
+/// that is taken, marker included (with `parent`), and returns the marker
+/// and the directory. A name is free when nothing at all sits at its
+/// directory: `create_dir` is the test, so any existing entry counts (a
+/// server folder's directory, one whose name sanitizes the same, a stray
+/// file) and two imports never share a folder. A nested folder's `name` is
+/// its whole display path (`<root>/<sub>`), so its directory is a sibling of
+/// its parent's.
+pub fn claim_folder(account_dir: &Path, name: &str, source: &str, created: u64, parent: Option<&str>) -> std::io::Result<(Marker, String)> {
     fs::create_dir_all(account_dir)?;
     let mut n = 1;
     loop {
-        let name = import_folder_name(date, n);
-        let dir = vault_dir_name(&name);
+        let claimed = if n <= 1 { name.to_string() } else { format!("{name} {n}") };
+        let dir = vault_dir_name(&claimed);
         let folder = account_dir.join(&dir);
         match fs::create_dir(&folder) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -84,7 +99,7 @@ pub fn create_import_folder(account_dir: &Path, date: &str, source: &str, create
             }
             other => other?,
         }
-        let marker = Marker { kind: KIND_IMPORT.to_string(), name, created, source: source.to_string() };
+        let marker = Marker { kind: KIND_IMPORT.to_string(), name: claimed, created, source: source.to_string(), parent: parent.map(str::to_string) };
         if let Err(e) = write_marker(&folder, &marker) {
             let _ = fs::remove_dir(&folder);
             return Err(e);
@@ -159,7 +174,48 @@ mod tests {
     const DAY: &str = "2026-09-29";
 
     fn marker(name: &str, created: u64) -> Marker {
-        Marker { kind: KIND_IMPORT.into(), name: name.into(), created, source: "takeout.mbox".into() }
+        Marker { kind: KIND_IMPORT.into(), name: name.into(), created, source: "takeout.mbox".into(), parent: None }
+    }
+
+    /// A nested folder's key is its display path; its directory sits beside
+    /// its parent's, its marker names the parent, and a taken name (another
+    /// import's, or a key that sanitizes to the same directory) gets ` 2`.
+    #[test]
+    fn a_claimed_folder_records_its_parent_and_counts_up_on_a_clash() {
+        let t = tempfile::tempdir().unwrap();
+        let acct = t.path().join("acct");
+        let (root, root_dir) = claim_folder(&acct, "Outlook 2026-12-14", "Outlook.pst", 7, None).unwrap();
+        assert_eq!((root.name.as_str(), root_dir.as_str(), root.parent.as_deref()), ("Outlook 2026-12-14", "Outlook_2026-12-14", None));
+        let (child, child_dir) = claim_folder(&acct, "Outlook 2026-12-14/Inbox", "Outlook.pst", 7, Some("Outlook 2026-12-14")).unwrap();
+        assert_eq!(child_dir, "Outlook_2026-12-14_Inbox");
+        assert_eq!(child.parent.as_deref(), Some("Outlook 2026-12-14"));
+        assert_eq!(read_marker(&acct, &child_dir).unwrap(), Some(child.clone()));
+        let on_disk: Value = serde_json::from_str(&fs::read_to_string(acct.join(&child_dir).join(MARKER_FILE)).unwrap()).unwrap();
+        assert_eq!(on_disk["parent"], json!("Outlook 2026-12-14"));
+
+        let (_, spaced_dir) = claim_folder(&acct, "Outlook 2026-12-14/a b", "Outlook.pst", 7, Some("Outlook 2026-12-14")).unwrap();
+        assert_eq!(spaced_dir, "Outlook_2026-12-14_a_b");
+        let (clash, clash_dir) = claim_folder(&acct, "Outlook 2026-12-14/a_b", "Outlook.pst", 7, Some("Outlook 2026-12-14")).unwrap();
+        assert_eq!((clash.name.as_str(), clash_dir.as_str()), ("Outlook 2026-12-14/a_b 2", "Outlook_2026-12-14_a_b_2"));
+        assert_eq!(clash.parent.as_deref(), Some("Outlook 2026-12-14"));
+        let (again, again_dir) = claim_folder(&acct, "Outlook 2026-12-14", "Outlook.pst", 8, None).unwrap();
+        assert_eq!((again.name.as_str(), again_dir.as_str()), ("Outlook 2026-12-14 2", "Outlook_2026-12-14_2"));
+        assert_eq!(list(&acct).unwrap().len(), 5);
+    }
+
+    /// A marker from before nesting (no `parent`) still reads, and one
+    /// without a parent is written without the key, as before.
+    #[test]
+    fn a_marker_without_a_parent_reads_and_writes_as_before() {
+        let t = tempfile::tempdir().unwrap();
+        let acct = t.path();
+        fs::create_dir_all(acct.join("MBOX_import_2026-09-29")).unwrap();
+        fs::write(acct.join("MBOX_import_2026-09-29").join(MARKER_FILE), br#"{"kind":"import","name":"MBOX import 2026-09-29","created":5,"source":"a.mbox"}"#).unwrap();
+        assert_eq!(read_marker(acct, "MBOX_import_2026-09-29").unwrap().map(|m| m.parent), Some(None));
+        let (m, d) = create_import_folder(&acct.join("b"), DAY, "a.mbox", 1).unwrap();
+        assert_eq!(m.parent, None);
+        let on_disk: Value = serde_json::from_str(&fs::read_to_string(acct.join("b").join(&d).join(MARKER_FILE)).unwrap()).unwrap();
+        assert!(on_disk.get("parent").is_none(), "{on_disk}");
     }
 
     /// A marked folder `name` in `account_dir`, the way an import leaves it.

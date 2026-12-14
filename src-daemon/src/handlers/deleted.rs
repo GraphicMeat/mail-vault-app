@@ -512,6 +512,8 @@ fn mark_local_folder_again(root: &std::path::Path, account_id: &str, mailbox: &s
         name: mailbox.to_string(),
         created: mailvault_core::clock::now_ms_u64(),
         source: "recovered".to_string(),
+        // A nested folder's key is its display path: its parent is the path above it.
+        parent: mailbox.rsplit_once('/').map(|(parent, _)| parent.to_string()),
     };
     match local_folder::write_marker(&account_dir.join(&dir), &marker) {
         Ok(()) => info!("[deleted] a recover brought back the local folder {dir} of {account_id}"),

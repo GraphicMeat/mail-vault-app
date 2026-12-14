@@ -2882,7 +2882,7 @@ mod tests {
             seed_selection(&state,"INBOX");seed_purge_file(&state,PURGE_RAW);
             let server=MockImap::start(Scenario::new().mailbox(inbox(1)));let cfg=purge_credentials(&state,&server);
             if import {
-                mailvault_core::local_folder::write_marker(&mailvault_core::message_store::mailbox_dir(dir.path(),"acc","INBOX"),&mailvault_core::local_folder::Marker{kind:"import".into(),name:"INBOX".into(),created:1,source:"native.mbox".into()}).unwrap();
+                mailvault_core::local_folder::write_marker(&mailvault_core::message_store::mailbox_dir(dir.path(),"acc","INBOX"),&mailvault_core::local_folder::Marker{kind:"import".into(),name:"INBOX".into(),created:1,source:"native.mbox".into(),parent:None}).unwrap();
             } else {state.vault_closed.store(true,Ordering::SeqCst);}
             let reply=handle_request_for_test(&state,"bulk.start",json!({"operationId":"excluded","type":"delete_everywhere","scope":original_scope(&cfg,"INBOX",Some("selected@test")),"externalStatus":"unavailable"})).await;
             assert!(reply.error.is_none());let pending=wait_drained(&state).await;
@@ -3818,6 +3818,7 @@ mod tests {
                 name: "INBOX".into(),
                 created: 1,
                 source: "selected.mbox".into(),
+                parent: None,
             },
         )
         .unwrap();

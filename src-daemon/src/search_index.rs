@@ -3119,7 +3119,7 @@ mod tests {
     /// marker names it, and no server lists it.
     fn mark_local(root: &std::path::Path, account: &str, name: &str) {
         let folder = root.join("Maildir").join(account).join(mailvault_core::search_index::text::vault_dir_name(name));
-        let marker = mailvault_core::local_folder::Marker { kind: "import".into(), name: name.into(), created: 1, source: "t.mbox".into() };
+        let marker = mailvault_core::local_folder::Marker { kind: "import".into(), name: name.into(), created: 1, source: "t.mbox".into(), parent: None };
         mailvault_core::local_folder::write_marker(&folder, &marker).unwrap();
     }
 

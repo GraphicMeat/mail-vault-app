@@ -506,10 +506,18 @@ fn reply_timeout_is_none_for_export_mbox_all_and_import_mbox() {
 fn reply_timeout_gives_the_mbox_option_and_upload_routes_thirty_seconds() {
     for method in [
         "mbox_probe", "list_local_folders", "mbox_upload_status", "mbox_upload_pause", "mbox_upload_resume",
-        "mbox_upload_cancel", "mbox_upload_discard", "vault_gap_save",
+        "mbox_upload_cancel", "mbox_upload_discard", "vault_gap_save", "mail_import_discover", "mail_import_start",
+        "mail_import_status", "mail_import_cancel",
     ] {
         assert_eq!(crate::reply_timeout(method), Some(std::time::Duration::from_secs(30)), "method={method}");
     }
+}
+
+/// The Outlook and Thunderbird import's folder walk reads a whole PST's
+/// folder tree: two minutes, as the other single-pass readers.
+#[test]
+fn reply_timeout_gives_mail_import_scan_two_minutes() {
+    assert_eq!(crate::reply_timeout("mail_import_scan"), Some(std::time::Duration::from_secs(120)));
 }
 
 /// The first count of a very large folder is slow; two minutes, as the

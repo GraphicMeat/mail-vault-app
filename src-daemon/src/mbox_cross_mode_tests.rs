@@ -590,7 +590,7 @@ async fn importing_into_one_account_never_reads_or_writes_another() {
     std::fs::create_dir_all(&inbox).unwrap();
     std::fs::write(inbox.join("1:2,S.eml"), msg("old@x", "old one")).unwrap();
     std::fs::write(inbox.join(vault_files::build_maildir_filename(IMPORT_UID_BASE, &["archived".to_string()])), msg("a@x", "one")).unwrap();
-    let marker = local_folder::Marker { kind: local_folder::KIND_IMPORT.into(), name: "MBOX import 2020-01-01".into(), created: 1, source: "old.mbox".into() };
+    let marker = local_folder::Marker { kind: local_folder::KIND_IMPORT.into(), name: "MBOX import 2020-01-01".into(), created: 1, source: "old.mbox".into(), parent: None };
     let theirs = account_dir(&rig, other).join("MBOX_import_2020-01-01");
     std::fs::create_dir_all(theirs.join("cur")).unwrap();
     std::fs::write(theirs.join("cur").join(vault_files::build_maildir_filename(IMPORT_UID_BASE, &["archived".to_string()])), msg("z@x", "theirs")).unwrap();

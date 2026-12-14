@@ -169,7 +169,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             }
             done(id, mbox_upload_job::resume(state, job_id, source_path).await)
         }
-        _ => return None,
+        // The Outlook and Thunderbird import shares this domain's rows.
+        _ => return crate::handlers::mail_import::route(state, method, params, id).await,
     })
 }
 
@@ -558,7 +559,7 @@ mod tests {
             let file = mailvault_core::vault_files::build_maildir_filename(IMPORT_UID_BASE + i as u32, &["archived".to_string()]);
             std::fs::write(cur.join(file), body).unwrap();
         }
-        let marker = local_folder::Marker { kind: kind.into(), name: name.into(), created: 42, source: "t.mbox".into() };
+        let marker = local_folder::Marker { kind: kind.into(), name: name.into(), created: 42, source: "t.mbox".into(), parent: None };
         local_folder::write_marker(cur.parent().unwrap(), &marker).unwrap();
         vault_dir_name(name)
     }
@@ -884,6 +885,66 @@ mod tests {
         assert!(asked.contains(&Signal::Sweep), "a full pass must be asked for: {asked:?}");
         full_pass();
         assert_eq!(rows(), 0, "no search row of the deleted folder is left");
+    }
+
+    /// A folder of a nested import tree: its key is the display path, its
+    /// marker names its parent, its mail sits at the import uids.
+    fn nested_folder(root: &Path, key: &str, parent: Option<&str>, bodies: &[&str]) -> String {
+        let fdir = local_folder_with(root, key, "import", bodies);
+        let marker = local_folder::Marker { kind: "import".into(), name: key.into(), created: 42, source: "Outlook.pst".into(), parent: parent.map(str::to_string) };
+        local_folder::write_marker(&account_dir(root).join(&fdir), &marker).unwrap();
+        fdir
+    }
+
+    /// Deleting a key takes the folder and every folder under it, each
+    /// message into the bin under its own folder's key, and nothing else: not
+    /// a sibling import whose name only starts the same ("Root 2"), not the
+    /// root when a child is deleted.
+    #[tokio::test]
+    async fn deleting_a_nested_folder_removes_it_and_every_descendant_into_the_bin() {
+        let (v, _a, s) = st(true);
+        let root = nested_folder(v.path(), "Outlook 2026-12-14", None, &[]);
+        let inbox = nested_folder(v.path(), "Outlook 2026-12-14/Inbox", Some("Outlook 2026-12-14"), &[&msg_with_id("a@x", "one")]);
+        let deep = nested_folder(v.path(), "Outlook 2026-12-14/Inbox/2025", Some("Outlook 2026-12-14/Inbox"), &[&msg_with_id("b@x", "two")]);
+        let sent = nested_folder(v.path(), "Outlook 2026-12-14/Sent", Some("Outlook 2026-12-14"), &[&msg_with_id("c@x", "three")]);
+        let other = nested_folder(v.path(), "Outlook 2026-12-14 2", None, &[&msg_with_id("d@x", "four")]);
+        let other_child = nested_folder(v.path(), "Outlook 2026-12-14 2/Inbox", Some("Outlook 2026-12-14 2"), &[&msg_with_id("e@x", "five")]);
+
+        let child = delete_folder(&s, "Outlook 2026-12-14/Inbox").await;
+        assert_eq!(child.result.expect("deleted"), json!({"dir": inbox, "deleted": 2}));
+        for gone in [&inbox, &deep] {
+            assert!(!account_dir(v.path()).join(gone).exists(), "{gone} is gone");
+        }
+        for kept in [&root, &sent, &other, &other_child] {
+            assert!(account_dir(v.path()).join(kept).join(local_folder::MARKER_FILE).exists(), "{kept} stays");
+        }
+        let mut bins: Vec<(String, u32)> = binned(&s).iter().map(|d| (d.mailbox.clone(), d.uid)).collect();
+        bins.sort();
+        assert_eq!(bins, vec![("Outlook 2026-12-14/Inbox".to_string(), IMPORT_UID_BASE), ("Outlook 2026-12-14/Inbox/2025".to_string(), IMPORT_UID_BASE)]);
+
+        let whole = delete_folder(&s, &root).await;
+        assert_eq!(whole.result.expect("deleted by its dir"), json!({"dir": root, "deleted": 1}));
+        assert!(!account_dir(v.path()).join(&root).exists() && !account_dir(v.path()).join(&sent).exists());
+        let left: Vec<Value> = listed(&s).await.as_array().unwrap().iter().map(|f| f["name"].clone()).collect();
+        assert_eq!(left, vec![json!("Outlook 2026-12-14 2"), json!("Outlook 2026-12-14 2/Inbox")]);
+    }
+
+    /// A nested folder lists with its parent; a flat MBOX import folder lists
+    /// exactly as before, with no `parent` key.
+    #[tokio::test]
+    async fn list_local_folders_reports_a_nested_folders_parent() {
+        let (v, _a, s) = st(true);
+        let root = nested_folder(v.path(), "Outlook 2026-12-14", None, &[]);
+        let inbox = nested_folder(v.path(), "Outlook 2026-12-14/Inbox", Some("Outlook 2026-12-14"), &[]);
+        let mut got = listed(&s).await.as_array().unwrap().clone();
+        got.sort_by_key(|f| f["dir"].as_str().unwrap().to_string());
+        assert_eq!(
+            got,
+            vec![
+                json!({"name": "Outlook 2026-12-14", "dir": root, "kind": "import", "created": 42, "source": "Outlook.pst"}),
+                json!({"name": "Outlook 2026-12-14/Inbox", "dir": inbox, "kind": "import", "created": 42, "source": "Outlook.pst", "parent": "Outlook 2026-12-14"}),
+            ]
+        );
     }
 
     #[tokio::test]

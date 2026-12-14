@@ -1205,7 +1205,7 @@ mod tests {
         let name = "MBOX import 2026-09-29";
         let dir = seed_import_twin(&s, v.path(), name);
         maildir::write_generation(&dir, 2).unwrap();
-        let marker = mailvault_core::local_folder::Marker { kind: "import".into(), name: name.into(), created: 1, source: "t.mbox".into() };
+        let marker = mailvault_core::local_folder::Marker { kind: "import".into(), name: name.into(), created: 1, source: "t.mbox".into(), parent: None };
         mailvault_core::local_folder::write_marker(&dir, &marker).unwrap();
 
         assert!(rehome_imports_for(&s, "acc", name).unwrap().is_none());

@@ -205,6 +205,7 @@ impl DaemonState {
             raw_messages: Default::default(),
             import_rehome_running: Default::default(),
             mbox_uploads: Default::default(),
+            mail_imports: Default::default(),
             folder_moves: Default::default(),
             format_migration: Default::default(),
             net_log: Arc::new(mailvault_core::net_log::NetLog::start(&app_dir_for_index)),

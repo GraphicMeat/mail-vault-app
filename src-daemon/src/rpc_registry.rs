@@ -250,6 +250,14 @@ const INLINE_EXPORT_IMPORT: Budget = Budget::Unbounded;
 /// answers at once.
 const MBOX_OPTIONS: Budget = secs(30);
 
+/// The Outlook and Thunderbird import's folder walk: a PST's folder tree with
+/// each folder's content count, an OLM's zip directory, a Thunderbird
+/// profile's directory tree. No message is read, but a large PST on a slow
+/// drive takes longer than the option reads above. `mail_import_start`
+/// (a format check and the job's spawn), `_status`, `_cancel` and
+/// `_discover` (a few directory listings) are `MBOX_OPTIONS`.
+const MAIL_IMPORT_SCAN: Budget = BIG_READ;
+
 /// Reads every cached header row of the account against the vault before it
 /// answers: the first count of a very large folder is slow.
 const VAULT_GAP_COUNT: Budget = secs(120);
@@ -531,6 +539,11 @@ pub(crate) const METHODS: &[Method] = &[
     row("local_index_read", Domain::Custody, ONE_ROW),
     row("local_index_remove", Domain::Custody, ONE_ROW),
     row("logs.set_verbosity", Domain::Daemon, LEGACY),
+    row("mail_import_cancel", Domain::Mbox, MBOX_OPTIONS),
+    row("mail_import_discover", Domain::Mbox, MBOX_OPTIONS),
+    row("mail_import_scan", Domain::Mbox, MAIL_IMPORT_SCAN),
+    row("mail_import_start", Domain::Mbox, MBOX_OPTIONS),
+    row("mail_import_status", Domain::Mbox, MBOX_OPTIONS),
     row("mail_search_cancel", Domain::MailSearch, ONE_ROW),
     row("mail_search_start", Domain::MailSearch, ONE_ROW).foreground(),
     row("mailboxes.load", Domain::Mailboxes, LEGACY),
@@ -933,7 +946,7 @@ mod tests {
         (Domain::Unsubscribe, &["src/handlers/unsubscribe.rs"]),
         (Domain::Deleted, &["src/handlers/deleted.rs"]),
         (Domain::BackupZip, &["src/handlers/backup_zip.rs"]),
-        (Domain::Mbox, &["src/handlers/mbox.rs"]),
+        (Domain::Mbox, &["src/handlers/mbox.rs", "src/handlers/mail_import.rs"]),
         (Domain::Migration, &["src/handlers/migration.rs"]),
         (Domain::FolderMove, &["src/handlers/folder_move.rs"]),
         (Domain::Restore, &["src/handlers/restore.rs"]),

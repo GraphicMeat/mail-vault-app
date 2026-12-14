@@ -40,6 +40,7 @@ pub(crate) mod insights_aggregate;
 pub(crate) mod journal;
 pub(crate) mod bulk;
 pub(crate) mod mail_search;
+pub(crate) mod mail_import;
 pub(crate) mod mailboxes;
 pub(crate) mod mbox;
 pub(crate) mod message;

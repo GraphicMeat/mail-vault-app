@@ -30,6 +30,7 @@
     "import-progress",
     "insights-build-progress",
     "keychain-status",
+    "mail-import-progress",
     "mail-search-progress",
     "mbox-export-progress",
     "mbox-import-progress",
@@ -106,6 +107,7 @@
   "unheard": {
     "accounts-changed": "emitted after every account document write ({ids, version}); no window listens for it",
     "bulk-operation-progress": "frames of the legacy bulk_delete_emails route; the UI follows bulk-progress from the native bulk worker since 424523234",
-    "daemon-ping": "the channel keepalive; it proves the stream is alive and carries nothing to show"
+    "daemon-ping": "the channel keepalive; it proves the stream is alive and carries nothing to show",
+    "mail-import-progress": "the Outlook and Thunderbird import job's progress; the dialog and chip that follow it come in the UI half of the feature"
   }
 }

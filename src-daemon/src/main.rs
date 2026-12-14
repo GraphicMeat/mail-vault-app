@@ -53,6 +53,7 @@ mod inference;
 mod insights;
 mod ipc;
 mod job_support;
+mod mail_import_job;
 #[cfg(test)]
 mod test_gates;
 mod jmap_push;
@@ -683,6 +684,7 @@ async fn daemon_main() {
         raw_messages: raw_message::RawMessages::default(),
         import_rehome_running: Default::default(),
         mbox_uploads: Default::default(),
+        mail_imports: Default::default(),
         folder_moves: Default::default(),
         format_migration: Default::default(),
         net_log,
