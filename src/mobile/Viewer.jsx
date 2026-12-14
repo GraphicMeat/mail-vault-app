@@ -558,9 +558,10 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   }, []);
   const autoImages = useMobileStore((s) => s.prefs.holdExternalContent === false);
   const remoteOn = allowRemote || Boolean(autoImages && body && !((body.trackers || 0) > 0 && !body.trackersStripped));
+  const textScale = useMobileStore((s) => s.prefs.textScale);
   const srcDoc = useMemo(
-    () => (prepared ? assembleMailFrame(prepared, { allowRemote: remoteOn, theme, trackerLabel }) : null),
-    [prepared, remoteOn, theme, trackerLabel],
+    () => (prepared ? assembleMailFrame(prepared, { allowRemote: remoteOn, theme, trackerLabel, textScale }) : null),
+    [prepared, remoteOn, theme, trackerLabel, textScale],
   );
   // Every part is a chip, except an inline image the frame draws.
   const attachments = useMemo(

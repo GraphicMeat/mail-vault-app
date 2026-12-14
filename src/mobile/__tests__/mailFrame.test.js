@@ -340,6 +340,15 @@ describe('buildMailFrame', () => {
     expect(assembleMailFrame(text, { theme: 'dark' })).toBe(buildMailFrame({ html: null, text: 'hi https://x.test/', theme: 'dark' }));
   });
 
+  it('sets the body text at Apple Mail\'s 17px, scaled by the text size', () => {
+    const text = prepareMailBody({ html: null, text: 'hi' });
+    const bodyFont = (doc) => parse(doc).querySelector('style[data-mv-frame]').textContent.match(/body\{[^}]*font:([0-9.]+px)/)[1];
+    expect(bodyFont(assembleMailFrame(text))).toBe('17px');
+    expect(bodyFont(assembleMailFrame(text, { textScale: 1.5 }))).toBe('25.5px');
+    // A value the phone does not have is the default.
+    expect(bodyFont(assembleMailFrame(text, { textScale: 7 }))).toBe('17px');
+  });
+
   it('prefers html over text and copes with neither', () => {
     expect(parse(build({ html: '<p>H</p>', text: 'T' })).body.textContent).toBe('H');
     expect(parse(build({ html: '', text: 'T' })).querySelector('pre').textContent).toBe('T');

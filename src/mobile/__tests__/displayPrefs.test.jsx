@@ -33,33 +33,35 @@ describe('desktop parity', () => {
 });
 
 describe('text size and font', () => {
-  it('scale the root font size and set the font stack; the default leaves the size alone', () => {
+  it('scale the root font size from the phone base (Apple Mail\'s default sizes) and set the font stack', () => {
     const root = document.createElement('html');
     applyLook({ ...PREF_DEFAULTS, textScale: 1.25, appFont: 'atkinson' }, root);
-    expect(root.style.fontSize).toBe('20px');
+    expect(root.style.fontSize).toBe('25px');
     expect(root.style.getPropertyValue('--app-font')).toContain('Atkinson Hyperlegible Next');
+    // The default is the base: body text 17.5px, a row's date and preview 15px, as Apple Mail's.
     applyLook({ ...PREF_DEFAULTS, appFont: 'system' }, root);
-    expect(root.style.fontSize).toBe('');
+    expect(root.style.fontSize).toBe('20px');
     expect(root.style.getPropertyValue('--app-font')).toContain('system-ui');
     // A value the phone does not have is the default.
     applyLook({ ...PREF_DEFAULTS, textScale: 7, appFont: 'google:Lobster' }, root);
-    expect(root.style.fontSize).toBe('');
+    expect(root.style.fontSize).toBe('20px');
     expect(root.style.getPropertyValue('--app-font')).toContain('Instrument Sans');
   });
 });
 
 describe('list rows', () => {
-  it('the default row is the row the phone always had', () => {
-    expect(rowHeight(PREF_DEFAULTS)).toBe(76);
-    expect(ROW_HEIGHT).toBe(76);
+  it('the default row fits its lines at the phone base', () => {
+    // (sender 25 + subject 25 + one preview line 22.5) rounded up, plus 18 of padding.
+    expect(rowHeight(PREF_DEFAULTS)).toBe(91);
+    expect(ROW_HEIGHT).toBe(91);
   });
 
   it('density, preview lines and text size set the height, never under the tap minimum', () => {
     const h = (p) => rowHeight({ ...PREF_DEFAULTS, ...p });
-    expect(h({ listDensity: 'compact' })).toBeLessThan(76);
-    expect(h({ listPreviewLines: 0 })).toBeLessThan(76);
+    expect(h({ listDensity: 'compact' })).toBeLessThan(91);
+    expect(h({ listPreviewLines: 0 })).toBeLessThan(91);
     expect(h({ listPreviewLines: 3 })).toBeGreaterThan(h({ listPreviewLines: 2 }));
-    expect(h({ textScale: 1.5 })).toBeGreaterThan(76);
+    expect(h({ textScale: 1.5 })).toBeGreaterThan(91);
     expect(h({ textScale: 0.9, listDensity: 'compact', listPreviewLines: 0 })).toBeGreaterThanOrEqual(44);
   });
 

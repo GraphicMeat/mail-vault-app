@@ -47,6 +47,7 @@
 import { suppressDarkScheme } from '../shared/darkScheme.js';
 import { hasAddressBody, isUrlStart, trimUrl } from '../shared/linkUrls.js';
 import { signatureFoldTargets, SIGNATURE_TOGGLE_CSS } from '../utils/foldDetection.js';
+import { TEXT_SCALES } from './prefs.js';
 
 const CSP_BASE = "default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:";
 const CSP_TAIL = "; font-src data:; form-action 'none'";
@@ -117,10 +118,14 @@ const LINK_CSS = [
   'a[data-link-alert="yellow"]{outline:2px solid rgba(245,158,11,.3)!important;outline-offset:2px!important;border-radius:2px!important}',
 ];
 
-function frameCss({ colors, trackerLabel }) {
+/** The frame's body text: Apple Mail's 17px, scaled by the text size preference (the frame is
+ *  its own document, so the page's root font size does not reach it). */
+const bodyFontPx = (scale) => 17 * (TEXT_SCALES.includes(scale) ? scale : 1);
+
+function frameCss({ colors, trackerLabel, textScale }) {
   return [
     `:root{color-scheme:${colors.scheme};background:${colors.bg};color:${colors.fg}}`,
-    'body{margin:0;padding:12px 16px 24px;font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}',
+    `body{margin:0;padding:12px 16px 24px;font:${bodyFontPx(textScale)}px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}`,
     'img,video{max-width:100%;height:auto}',
     'table{max-width:100%}',
     `a{color:${colors.link}}`,
@@ -348,12 +353,12 @@ const textMarkup = (text) =>
 const PREFIX = /^<!doctype html><html(?: (?:lang|dir)="[A-Za-z0-9-]*")*><head>/;
 
 /** Our part of <head>, in the order the frame must see it: the CSP first. */
-function frameHead(prepared, { allowRemote = false, theme = 'light', trackerLabel = '' }) {
+function frameHead(prepared, { allowRemote = false, theme = 'light', trackerLabel = '', textScale = 1 }) {
   const colors = prepared.kind === 'html' ? PAPER : THEMES[theme] || THEMES.light;
   return `<meta http-equiv="Content-Security-Policy" content="${frameCsp(allowRemote)}">`
     + '<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">'
     + '<base target="_blank">'
-    + `<style data-mv-frame="">${frameCss({ colors, trackerLabel })}</style>`;
+    + `<style data-mv-frame="">${frameCss({ colors, trackerLabel, textScale })}</style>`;
 }
 
 /** Puts our head into a prepared body: string work only, no parse. */

@@ -5,6 +5,9 @@
    Safe areas: env(safe-area-inset-*) on iOS; the Android WebView reports 0 there, so the shell
    (gen/android MainActivity) sets --mv-inset-* instead. --mv-safe-* takes the larger of the two. */
 :root {
+  /* The phone's base text size (prefs.js PHONE_TEXT_BASE) for the first paint; applyLook then sets
+     it with the text size preference. */
+  font-size: 20px;
   --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px));
   --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px));
   --mv-safe-bottom: max(env(safe-area-inset-bottom), var(--mv-inset-bottom, 0px));

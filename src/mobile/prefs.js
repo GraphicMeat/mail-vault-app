@@ -127,6 +127,11 @@ export const THEMES = ['system', 'light', 'dark'];
 export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'];
 /** Desktop's `TEXT_SCALES` (src/utils/appFont.js; a test keeps them equal). */
 export const TEXT_SCALES = [0.9, 1, 1.1, 1.25, 1.5];
+/** The phone's text at size 1 next to desktop's: a 20px root, so body text is 17.5px and a row's
+ *  date and preview 15px, Apple Mail's default sizes (a phone reads at arm's length). mobile.css
+ *  sets the same root for the first paint. */
+export const PHONE_TEXT_BASE = 1.25;
+const textScale = (p) => PHONE_TEXT_BASE * (TEXT_SCALES.includes(p?.textScale) ? p.textScale : 1);
 /**
  * Desktop's bundled `APP_FONTS` (src/utils/appFont.js, copied: that module loads Google fonts
  * through the desktop daemon). Every family ships in styles/fonts.css; the phone fetches none.
@@ -159,14 +164,15 @@ export function fontStack(id) {
 /**
  * A list row's height in px (every row the same, so the virtualizer never measures): the sender
  * and subject lines, `listPreviewLines` lines of the message's text, all scaled by `textScale`,
- * and the padding `listDensity` gives. The defaults are the phone's row as it was (76).
+ * and the padding `listDensity` gives, at the phone's base text size (PHONE_TEXT_BASE).
  */
 export function rowHeight(prefs) {
   const p = prefs || PREF_DEFAULTS;
   // One-line rows (desktop's `default` message rows): sender, subject and date on one line.
   const single = p.emailListStyle === 'default';
   const lines = single ? 0 : PREVIEW_LINES.includes(p.listPreviewLines) ? p.listPreviewLines : 1;
-  const text = ((single ? 22 : 40) + 18 * lines) * (TEXT_SCALES.includes(p.textScale) ? p.textScale : 1);
+  // The line heights mobile.css gives in rem, at a 16px rem.
+  const text = ((single ? 22 : 40) + 18 * lines) * textScale(p);
   return Math.ceil(text) + (p.listDensity === 'compact' ? 10 : 18);
 }
 
@@ -337,10 +343,8 @@ export function applyLook(prefs, root = typeof document !== 'undefined' ? docume
   root.setAttribute('data-palette', PALETTES.includes(p.palette) ? p.palette : 'indigo');
   // Text size: the CSS sizes text in rem, so the root's font size scales it all (rows grow with
   // it, rowHeight). Font: the stack mobile.css's --mv-font reads.
-  const scale = TEXT_SCALES.includes(p.textScale) ? p.textScale : 1;
   if (root.style) {
-    if (scale === 1) root.style.removeProperty('font-size');
-    else root.style.setProperty('font-size', `${16 * scale}px`);
+    root.style.setProperty('font-size', `${16 * textScale(p)}px`);
     root.style.setProperty('--app-font', fontStack(p.appFont));
   }
 }

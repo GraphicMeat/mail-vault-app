@@ -93,7 +93,7 @@ describe('refreshOnLaunch', () => {
   it('the text size reaches the page before the first list', async () => {
     engine.prefs = { textScale: 1.5, appFont: 'inter' };
     await launch();
-    expect(document.documentElement.style.fontSize).toBe('24px');
+    expect(document.documentElement.style.fontSize).toBe('30px');
     expect(document.documentElement.style.getPropertyValue('--app-font')).toContain('Inter');
   });
 });
