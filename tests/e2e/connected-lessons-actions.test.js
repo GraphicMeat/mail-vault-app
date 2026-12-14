@@ -277,11 +277,34 @@ describe('Lessons picked in Settings, and every action in them', function () {
 
   it('Delete on the thread removes every lesson', async function () {
     await waitThread(async () => (await threadRow()) !== null, 'the thread is not in All inboxes to delete', 60_000);
-    await browser.execute((subject) => {
-      const row = [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
-        .find((r) => r.innerText.includes(subject));
-      row?.querySelector('[data-testid="lifecycle-list-delete"], [data-testid="lifecycle-dismiss"]')?.click();
+    // No Delete button of its own: the row's actions are the user's row actions for mail (this
+    // harness: a favourite and a menu), offering only Mark as read and Delete.
+    const offered = await browser.execute((subject) => {
+      const row = [...document.querySelectorAll('[data-testid="lifecycle-list-row"]')].find((r) => r.innerText.includes(subject));
+      const box = row?.querySelector('[data-testid="lifecycle-row-actions"]');
+      if (!box) return null;
+      const trigger = [...box.querySelectorAll('button[aria-haspopup]')][0];
+      trigger?.click();
+      return {
+        own: !!row.querySelector('[data-testid="lifecycle-list-delete"]'),
+        buttons: [...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean),
+      };
     }, THREAD);
+    expect(offered).toBeTruthy();
+    expect(offered.own).toBe(false);
+    await browser.pause(300);
+    // A wheel's wedges are icon-only: their name is the aria-label.
+    const items = await browser.execute(() => [...document.querySelectorAll('[role="menuitem"]')]
+      .map((i) => i.textContent.trim() || i.getAttribute('aria-label') || '').filter(Boolean));
+    const all = [...new Set([...offered.buttons, ...items])].filter((l) => !/quick actions/i.test(l));
+    expect(all.length).toBeGreaterThan(0);
+    all.forEach((label) => expect(['Mark as read', 'Delete']).toContain(label));
+    expect(all).toContain('Delete');
+    await browser.execute(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find((i) => (i.textContent.trim() || i.getAttribute('aria-label')) === 'Delete');
+      if (item) { item.click(); return; }
+      [...document.querySelectorAll('[data-testid="lifecycle-row-actions"] button')].find((b) => b.getAttribute('aria-label') === 'Delete')?.click();
+    });
     await waitThread(async () => (await threadRow()) === null, 'Delete left the lessons\' thread in All inboxes', 60_000);
   });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Trash2 } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -7,6 +7,7 @@ import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, c
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { placeTips, listRowTime } from '../utils/tipPlacement';
+import { LifecycleRowActions } from './LifecycleRowActions';
 
 const NONE = [];
 
@@ -33,19 +34,22 @@ export function dismissLifecycleRow(row) {
 
 /**
  * The view the notes from MailVault are drawn in (lifecycleStore `lifecycleInView`): the list's
- * mailbox and account, and the account on top of the sidebar's list.
+ * mailbox, account and account group, and the account on top of the sidebar's list with its group.
  */
 export function useLifecycleView() {
   const activeMailbox = useMailStore((s) => s.activeMailbox);
   const unifiedFolder = useMailStore((s) => s.unifiedFolder);
+  const unifiedGroup = useMailStore((s) => s.unifiedGroup);
   const mailboxScope = useMailStore((s) => s.mailboxScope);
   const activeAccountId = useMailStore((s) => s.activeAccountId);
   const accounts = useMailStore((s) => s.accounts);
   const accountOrder = useSettingsStore((s) => s.accountOrder);
   const hiddenAccounts = useSettingsStore((s) => s.hiddenAccounts);
+  const accountGroups = useSettingsStore((s) => s.accountGroups);
   const top = React.useMemo(() => topAccountId(accounts), [accounts, accountOrder, hiddenAccounts]);
-  return React.useMemo(() => ({ activeMailbox, unifiedFolder, mailboxScope, activeAccountId, topAccountId: top }),
-    [activeMailbox, unifiedFolder, mailboxScope, activeAccountId, top]);
+  const topGroup = (top && accountGroups?.[top]) || null;
+  return React.useMemo(() => ({ activeMailbox, unifiedFolder, unifiedGroup, mailboxScope, activeAccountId, topAccountId: top, topGroup }),
+    [activeMailbox, unifiedFolder, unifiedGroup, mailboxScope, activeAccountId, top, topGroup]);
 }
 
 /**
@@ -78,7 +82,8 @@ export function LifecycleListTail({ rows, ...rowProps }) {
 /**
  * A daily tip as a row of the inbox list, at its delivery time among the mail (EmailList places it,
  * utils/tipPlacement.js). It reads as a mail from MailVault: bold while unread, plain once read, and
- * it stays until its own Delete removes it. It is NOT a row of the list: no `.virtual-row` (the
+ * it stays until Delete removes it. Its actions are the user's row actions (LifecycleRowActions),
+ * narrowed to Mark as read and Delete. It is NOT a row of the list: no `.virtual-row` (the
  * swipe and the row actions find rows by it), no selection key, nothing draggable, and a Delete key
  * on it deletes the tip, never the email the list has selected. `height`: the list's row height;
  * `compact`: its two-line layout; `dense`: compact density; `threadSlot`: the rows keep a column for
@@ -97,8 +102,8 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
   const weight = unread ? 'font-semibold text-mail-text' : 'text-mail-text';
   const remove = () => dismissLifecycleRow(row);
   const onKeyDown = (event) => {
-    // The app's Delete shortcut deletes the selected email: on a tip (its own Delete button
-    // included), Delete and Backspace are the tip's own.
+    // The app's Delete shortcut deletes the selected email: on a tip (its actions included),
+    // Delete and Backspace are the tip's own.
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       event.stopPropagation();
@@ -119,15 +124,10 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
       </div>
     </div>
   );
-  // Its Delete shows on the row a pointer or the keyboard is on, where a mail row shows its buttons.
-  const deleteButton = (
-    <button type="button" data-testid="lifecycle-list-delete" aria-label={t('common.delete')} title={t('common.delete')}
-      onClick={(event) => { event.stopPropagation(); remove(); }}
-      className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-mail-border bg-mail-surface text-xs text-mail-text-muted shadow-sm
-        opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:text-mail-text hover:bg-mail-surface-hover
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent">
-      <Trash2 size={13} aria-hidden="true" />{t('common.delete')}
-    </button>
+  // Its actions are the user's row actions for mail, narrowed to Mark as read and Delete.
+  const markRead = () => useLifecycleStore.getState().markSeen(row.threadIds || [row.id]);
+  const actions = (
+    <LifecycleRowActions identity={row.id} unread={unread} onRead={markRead} onDelete={remove} display={compact ? 'icon-only' : undefined} />
   );
   return (
     <div data-testid="lifecycle-list-row" data-lifecycle-row="" data-unread={String(unread)} role="button" tabIndex={0}
@@ -162,7 +162,7 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
           </div>
         </>
       )}
-      {deleteButton}
+      {actions}
     </div>
   );
 }

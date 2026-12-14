@@ -25,6 +25,7 @@ const { LifecycleListRow, useListTips } = await import('../LifecycleListRows');
 const { LifecyclePinnedRows } = await import('../LifecyclePinnedRows');
 const { LifecycleMessageView } = await import('../LifecycleMessageView');
 const { formatDateTime } = await import('../../utils/dateFormat');
+const { DEFAULT_QUICK_ACTIONS } = await import('../../utils/quickActions');
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 1, 9);
@@ -76,6 +77,16 @@ describe('the lessons as one thread', () => {
     useSettingsStore.setState({ hiddenAccounts: { b: true } });
     useMailStore.setState({ activeAccountId: 'a' });
     expect(shown()).toEqual(['tip:3']);
+    // An account group's inbox shows it only when the group holds the top account (a).
+    useSettingsStore.setState({ hiddenAccounts: {}, accountOrder: ['a', 'b'], accountGroups: { a: 'work', b: 'home' } });
+    useMailStore.setState({ activeMailbox: 'UNIFIED', unifiedFolder: 'INBOX', unifiedGroup: 'work' });
+    expect(shown()).toEqual(['tip:3']);
+    useMailStore.setState({ unifiedGroup: 'home' });
+    expect(shown()).toEqual([]);
+    useMailStore.setState({ unifiedGroup: null });
+    expect(shown()).toEqual(['tip:3']);
+    useSettingsStore.setState({ accountGroups: {} });
+    useMailStore.setState({ activeMailbox: 'INBOX', unifiedFolder: null, activeAccountId: 'a' });
     cleanup();
     useMailStore.setState({ activeAccountId: 'b' });
     render(<LifecyclePinnedRows tips />);
@@ -105,8 +116,10 @@ describe('the lessons as one thread', () => {
 
   it('its Delete removes every lesson of the thread, and nothing else', () => {
     const [head] = collapseTips(L().rows);
+    useSettingsStore.setState({ quickActions: { ...DEFAULT_QUICK_ACTIONS, defaults: { ...DEFAULT_QUICK_ACTIONS.defaults,
+      row: { ...DEFAULT_QUICK_ACTIONS.defaults.row, mode: 'inline', entries: [{ id: 'deleteServer', action: 'deleteServer' }] } } } });
     render(<LifecycleListRow row={head} height={52} compact />);
-    fireEvent.click(screen.getByTestId('lifecycle-list-delete'));
+    fireEvent.click(screen.getByRole('button', { name: t('common.delete') }));
     expect(api.lifecycleDismiss.mock.calls.map((c) => c[0]).sort()).toEqual(['tip:1', 'tip:2', 'tip:3']);
     expect(L().rows.map((r) => r.id)).toEqual(['free-nudge']);
   });

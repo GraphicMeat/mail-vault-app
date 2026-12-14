@@ -351,7 +351,7 @@ export const FEATURES = Object.freeze({
   },
   dailyTips: {
     status: 'skip', approved: null, title: 'Daily tips and the setup quiz',
-    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonStopDialog.jsx', 'tips/LessonExplainer.jsx', 'tips/LessonSamples.jsx', 'tips/KeepSample.jsx', 'tips/GroupsSample.jsx', 'tips/SafetySample.jsx', 'tips/NetworkSample.jsx', 'tips/sampleRows.jsx', 'LifecycleListRows.jsx'),
+    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonStopDialog.jsx', 'tips/LessonExplainer.jsx', 'tips/LessonSamples.jsx', 'tips/KeepSample.jsx', 'tips/GroupsSample.jsx', 'tips/SafetySample.jsx', 'tips/NetworkSample.jsx', 'tips/sampleRows.jsx', 'LifecycleListRows.jsx', 'LifecycleRowActions.jsx'),
     why: 'The tips teach the desktop app (its sidebar, reading pane and settings); the phone has no tips.',
   },
   signatureImages: {

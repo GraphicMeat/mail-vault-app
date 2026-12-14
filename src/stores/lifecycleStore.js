@@ -79,13 +79,15 @@ export function topAccountId(accounts, settings = useSettingsStore.getState()) {
 }
 
 /**
- * The rows shown in a view: All inboxes, and the INBOX of the account on top of the list
- * (`view.topAccountId`), nothing else. The notes from MailVault are one mailbox's mail, not every
- * account's.
+ * The rows shown in a view. The notes from MailVault are mail in one inbox, the account on top of
+ * the list (`view.topAccountId`), so they show where that inbox's mail shows: its INBOX, All
+ * inboxes, and an account group's inbox only when the group holds that account
+ * (`view.unifiedGroup` against `view.topGroup`). Nothing else.
  */
 export function lifecycleInView(view, rows) {
   if (!showsFollowUps(view)) return [];
-  return view.activeMailbox === 'UNIFIED' || (view.activeAccountId && view.activeAccountId === view.topAccountId) ? rows : [];
+  if (view.activeMailbox === 'UNIFIED') return view.unifiedGroup == null || view.unifiedGroup === view.topGroup ? rows : [];
+  return view.activeAccountId && view.activeAccountId === view.topAccountId ? rows : [];
 }
 
 /**
@@ -206,6 +208,14 @@ export const useLifecycleStore = create((set, get) => ({
     if (!row) return;
     set({ openId: id, quizOpen: false, peek: null, rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
     if (!row.seen) lifecycleMarkSeen(id).catch(() => {});
+  },
+
+  /** Mark as read on a row (the lessons' thread: every lesson in it), without opening it. */
+  markSeen(ids) {
+    const unseen = get().rows.filter((r) => ids.includes(r.id) && !r.seen).map((r) => r.id);
+    if (!unseen.length) return;
+    set({ rows: get().rows.map((r) => (unseen.includes(r.id) ? { ...r, seen: true } : r)) });
+    unseen.forEach((id) => lifecycleMarkSeen(id).catch(() => {}));
   },
 
   close() {

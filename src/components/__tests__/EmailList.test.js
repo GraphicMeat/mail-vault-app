@@ -3557,7 +3557,7 @@ describe('daily tips sit in the inbox list among the mail', () => {
       // The lessons' thread: its Delete removes every lesson in it.
       lifecycle.setState({ rows: [tip(1, 4), tip(2, 0.5)] });
       view = await drawList();
-      fireEvent.click(tipRows()[0].querySelector('[data-testid="lifecycle-list-delete"]'));
+      fireEvent.keyDown(tipRows()[0], { key: 'Delete' });
       expect(lifecycle.getState().rows).toEqual([]);
       expect(tipRows()).toHaveLength(0);
       for (const fn of ['deleteEmailFromServer', 'removeLocalEmail', 'setEmailsSelected', 'selectEmail']) expect(mail[fn], fn).not.toHaveBeenCalled();
