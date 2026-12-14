@@ -405,7 +405,13 @@ fn run_job(shared: &Shared, job: &Job, inbox_done: &dyn Fn()) -> (Ended, bool) {
         shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "error", "code": Code::NeedsAuth.as_str() }));
         return (Ended::Failed(Code::NeedsAuth.as_str()), false);
     }
-    shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "syncing" }));
+    // A download pass fetches bodies of mail already listed, not new mail: the page's "Checking"
+    // line is for checks only. The foreground downloader runs one per account after every check,
+    // which kept the header checking with nothing left to check.
+    let announce = !job.download;
+    if announce {
+        shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "syncing" }));
+    }
     let gave_way = std::cell::Cell::new(false);
     let out = sync_job_with(shared, job, &gave_way, inbox_done);
     if let Err(Fail::Code(code, why)) = &out {
@@ -425,7 +431,9 @@ fn run_job(shared: &Shared, job: &Job, inbox_done: &dyn Fn()) -> (Ended, bool) {
             (end, Ended::Failed(code.as_str()))
         }
     };
-    shared.emit(SYNC_STATE, end);
+    if announce {
+        shared.emit(SYNC_STATE, end);
+    }
     // Data usage: the pass's bytes kept, a limit near warned of (at most every 30 s).
     crate::usage::tick_soon(shared);
     (ended, gave_way.get())
@@ -1742,6 +1750,55 @@ mod tests {
             Err(Fail::Code(code, why)) => panic!("sync failed: {} {why}", code.as_str()),
             Err(_) => panic!("sync stopped early"),
         }
+    }
+
+    /// A download pass fetches bodies of mail already listed: it is not a check for new mail, so
+    /// it tells the page nothing. The foreground downloader runs one per account after every
+    /// check, and each one used to put "Checking N accounts" back in the list header.
+    #[test]
+    fn a_download_pass_reports_no_sync_state() {
+        use mock_imap::state::{Mailbox, Message};
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let mut mb = Mailbox::new("INBOX");
+        for uid in 1..=3u32 {
+            mb.add(
+                Message::new(uid, format!("From: a <a@example.com>\nSubject: s{uid}\nMessage-ID: <d{uid}@x>\n\nbody {uid}\n"))
+                    .with_internal_ms(now_ms() - DAY_MS + uid as i64),
+            );
+        }
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        e.set_front_downloads_for_tests(false);
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let account = added["account"]["id"].as_str().unwrap().to_string();
+        sync_ok(&e, &account, Some("INBOX"));
+
+        // Only what this thread's pass says: the worker's own passes run on another thread.
+        let here = std::thread::current().id();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        e.set_event_sink(move |name, payload| {
+            if name == SYNC_STATE && std::thread::current().id() == here {
+                sink.lock().unwrap().push(payload);
+            }
+        });
+        crate::background::set_in_front(e.shared(), true);
+        let job = Job { account: account.clone(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(Instant::now() + std::time::Duration::from_secs(30)) };
+        let (ended, _) = run_job(e.shared(), &job, &|| {});
+        assert!(matches!(ended, Ended::Done));
+        assert_eq!(*seen.lock().unwrap(), Vec::<Value>::new());
+
+        // A check still reports its start and end.
+        run_job(e.shared(), &Job::new(&account, Some("INBOX")), &|| {});
+        let states: Vec<String> = seen.lock().unwrap().iter().map(|v| v["state"].as_str().unwrap_or("").to_string()).collect();
+        assert_eq!(states, ["syncing", "idle"]);
     }
 
     /// Removing a window whose messages own more than 200 body and attachment rows stays inside

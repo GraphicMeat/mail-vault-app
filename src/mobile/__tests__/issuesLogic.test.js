@@ -52,7 +52,10 @@ describe('statusLine', () => {
 
   it('syncing names how many accounts are being checked, one account just "mail"', () => {
     expect(statusLine({ state: 'syncing', at: NOW }, { now: NOW, accountCount: 1 })).toEqual({ kind: 'syncing', key: 'mobile.status.checking', params: {} });
-    expect(statusLine({ state: 'syncing', at: NOW }, { now: NOW, accountCount: 18 })).toEqual({ kind: 'syncing', key: 'mobile.status.checkingMany', params: { accounts: 18 } });
+    expect(statusLine({ state: 'syncing', at: NOW, syncing: 18 }, { now: NOW, accountCount: 18 })).toEqual({ kind: 'syncing', key: 'mobile.status.checkingMany', params: { accounts: 18 } });
+    // The accounts still being checked, not every account shown: the line counts down.
+    expect(statusLine({ state: 'syncing', at: NOW, syncing: 3 }, { now: NOW, accountCount: 18 })).toEqual({ kind: 'syncing', key: 'mobile.status.checkingMany', params: { accounts: 3 } });
+    expect(statusLine({ state: 'syncing', at: NOW, syncing: 1 }, { now: NOW, accountCount: 18 })).toEqual({ kind: 'syncing', key: 'mobile.status.checking', params: {} });
   });
 
   it('idle says when it last updated, in minutes, hours and days', () => {
@@ -71,5 +74,26 @@ describe('statusLine', () => {
     expect(agoParts(NOW + 5_000, NOW)).toEqual({ key: 'mobile.status.updatedNow', params: {} });
     expect(agoParts(NOW - 59_000, NOW).key).toBe('mobile.status.updatedNow');
     expect(agoParts(NOW - 60_000, NOW)).toEqual({ key: 'mobile.status.updatedMinutes', params: { minutes: 1 } });
+  });
+});
+
+describe('combinedSync', () => {
+  it('counts the accounts still being checked', async () => {
+    const { combinedSync } = await import('../syncSummary.js');
+    const at = 5;
+    const states = { a: { state: 'syncing', at }, b: { state: 'idle', at }, c: { state: 'syncing', at } };
+    expect(combinedSync(states, ['a', 'b', 'c'])).toMatchObject({ state: 'syncing', syncing: 2 });
+    expect(combinedSync({ ...states, a: { state: 'idle', at }, c: { state: 'idle', at } }, ['a', 'b', 'c'])).toMatchObject({ state: 'idle', syncing: 0 });
+  });
+});
+
+describe('the status line', () => {
+  it('is one line: it never wraps, a long one ends in an ellipsis', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const css = readFileSync(resolve(process.cwd(), 'src/mobile/mobile.css'), 'utf8');
+    const rule = css.match(/\n\.mv-status-line \{[^}]*\}/)[0];
+    expect(rule).toMatch(/white-space: nowrap/);
+    expect(css).toMatch(/\.mv-status-line > \[role="status"\] \{[^}]*text-overflow: ellipsis/);
   });
 });

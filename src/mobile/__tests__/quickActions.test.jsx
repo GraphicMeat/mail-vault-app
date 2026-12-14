@@ -117,6 +117,19 @@ describe('viewer bar', () => {
     expect(moreActions()).toEqual(['toggleRead', 'flag', 'move', 'spam', 'replyAll', 'forward']);
   });
 
+  it('every row of More is an icon and its label, whatever the bar shows', () => {
+    withBar(['reply']);
+    useMobileStore.setState((s) => ({ prefs: { ...s.prefs, actionButtonDisplay: 'text-only' } }));
+    view();
+    fireEvent.click(document.querySelector('[data-mv-tool="more"]'));
+    const rows = [...document.querySelectorAll('.mv-sheet__actions > button')];
+    expect(rows.length).toBeGreaterThan(5);
+    for (const b of rows) {
+      expect(b.querySelector('svg'), b.textContent).toBeTruthy();
+      expect(b.textContent.trim()).not.toBe('');
+    }
+  });
+
   it('runs a toggle from More', () => {
     withBar(['reply']);
     const onAction = vi.fn(async () => ({ ok: true }));

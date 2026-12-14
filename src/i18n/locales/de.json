@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "Erneut versuchen",
   "mobile.status.checking": "Suche nach neuen E-Mails",
   "mobile.status.checkingMany": "{{accounts}} Konten werden geprüft",
+  "mobile.status.alreadyChecking": "E-Mails werden bereits abgerufen",
   "mobile.status.updatedNow": "Gerade aktualisiert",
   "mobile.status.updatedMinutes": "Vor {{minutes}} Min. aktualisiert",
   "mobile.status.updatedHours": "Vor {{hours}} Std. aktualisiert",

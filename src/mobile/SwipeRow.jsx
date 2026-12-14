@@ -1,6 +1,6 @@
 // A list row that swipes. Dragging the row sideways reveals an action under it: the leading edge
-// (start side) and the trailing edge each have one. Let go past SWIPE_OPEN / 2 and the row stays
-// open on that button (44pt and up, tap it to act); let go past FULL_SWIPE of the row's width and
+// (start side) and the trailing edge each have one, its icon and label on one line. Let go past
+// SWIPE_OPEN / 2 and the row stays open on that button, as wide as they need (tap it to act); let go past FULL_SWIPE of the row's width and
 // the action runs at once. The drag writes the row's transform straight to the element (no React
 // render, no layout per frame); the snap is a CSS transition, off under reduced motion.
 // An action is in the DOM only for the side being dragged open, open, or still sliding closed
@@ -14,8 +14,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { haptic } from './haptics.js';
 import { inEdgeZone } from './gestures/recognizers.js';
 
-/** How far (px) an open row stays slid: the width of the revealed button. */
+/** How far (px) an open row stays slid, at the least: a wider icon and label slide it further. */
 export const SWIPE_OPEN = 88;
+/** Space between the label and the row's edge, and the edge padding when none can be read. */
+const ACT_PAD = 12;
 /** Share of the row's width past which letting go runs the action. */
 export const FULL_SWIPE = 0.55;
 /** Movement (px) before a drag picks an axis. */
@@ -61,12 +63,23 @@ export default function SwipeRow({ leading, trailing, onAction, initialOpen = nu
     return rtl.current;
   }, []);
 
+  // How far a side opens: its icon and label on one line with their padding, never under SWIPE_OPEN.
+  // The edge side's padding is the button's own (it takes the safe area in landscape).
+  const openWidth = useCallback((side) => {
+    const button = root.current?.querySelector(`[data-mv-swipe-action="${side}"]`);
+    const face = button?.querySelector('.mv-swipe__inner');
+    if (!face) return SWIPE_OPEN;
+    const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(button) : null;
+    const edge = parseFloat(side === 'leading' ? style?.paddingInlineStart : style?.paddingInlineEnd);
+    return Math.max(SWIPE_OPEN, face.offsetWidth + (Number.isFinite(edge) && edge > 0 ? edge : ACT_PAD) + ACT_PAD);
+  }, []);
+
   // Physical offset for a side: the leading side is on the right in a right-to-left layout.
   const offsetFor = useCallback((side) => {
     if (!side) return 0;
     const sign = side === 'leading' ? 1 : -1;
-    return sign * (rtlNow() ? -1 : 1) * SWIPE_OPEN;
-  }, [rtlNow]);
+    return sign * (rtlNow() ? -1 : 1) * openWidth(side);
+  }, [rtlNow, openWidth]);
 
   const place = useCallback((x, animate) => {
     const el = content.current;
@@ -203,8 +216,10 @@ export default function SwipeRow({ leading, trailing, onAction, initialOpen = nu
       aria-hidden={open === side ? undefined : 'true'}
       onClick={(e) => { e.stopPropagation(); run(side); }}
     >
-      {spec.icon}
-      <span className="mv-swipe__label">{spec.label}</span>
+      <span className="mv-swipe__inner">
+        {spec.icon}
+        <span className="mv-swipe__label">{spec.label}</span>
+      </span>
     </button>
   );
 

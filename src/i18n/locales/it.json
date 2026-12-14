@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "Riprova",
   "mobile.status.checking": "Controllo della posta",
   "mobile.status.checkingMany": "Controllo di {{accounts}} account",
+  "mobile.status.alreadyChecking": "Controllo della posta già in corso",
   "mobile.status.updatedNow": "Aggiornato adesso",
   "mobile.status.updatedMinutes": "Aggiornato {{minutes}} min fa",
   "mobile.status.updatedHours": "Aggiornato {{hours}} h fa",

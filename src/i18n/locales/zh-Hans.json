@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "重试",
   "mobile.status.checking": "正在检查邮件",
   "mobile.status.checkingMany": "正在检查 {{accounts}} 个账户",
+  "mobile.status.alreadyChecking": "正在检查邮件",
   "mobile.status.updatedNow": "刚刚更新",
   "mobile.status.updatedMinutes": "{{minutes}} 分钟前更新",
   "mobile.status.updatedHours": "{{hours}} 小时前更新",

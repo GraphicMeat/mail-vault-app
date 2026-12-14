@@ -6,13 +6,14 @@ import React from 'react';
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { t } from '../i18n.js';
 
-const engine = vi.hoisted(() => ({ calls: [], reply: null, inline: null, quick: null, ai: {} }));
+const engine = vi.hoisted(() => ({ calls: [], reply: null, inline: null, quick: null, ai: {}, events: {} }));
 
 vi.mock('../transport.js', () => ({
   daemonCall: vi.fn(async (method, params = {}) => {
     engine.calls.push([method, params]);
     if (method === 'mobile.message.inlineImages' && engine.inline) return engine.inline;
-    if (method === 'mobile.attachment.fetch' && engine.inline) return { jobId: 1 };
+    // Job ids from the section, so each fetch's events can be told apart: 1.3 is job 13.
+    if (method === 'mobile.attachment.fetch' && engine.inline) return { jobId: Number(String(params.section).replace('.', '')) || 1 };
     if (method === 'mobile.ai.quickReplies' && engine.quick) return engine.quick;
     if (method in engine.ai) return engine.ai[method];
     if (method !== 'mobile.message.body') throw Object.assign(new Error(method), { code: 'UNSUPPORTED' });
@@ -20,7 +21,7 @@ vi.mock('../transport.js', () => ({
     if (r instanceof Error) throw r;
     return r;
   }),
-  listen: vi.fn(() => () => {}),
+  listen: vi.fn((name, handler) => { engine.events[name] = handler; return () => {}; }),
   openFile: vi.fn(async () => {}),
   shareFile: vi.fn(async () => {}),
 }));
@@ -514,6 +515,51 @@ describe('Viewer', () => {
     await act(async () => { answer({ images: { 'logo@x': PNG }, missing: [] }); });
     await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain(PNG));
     expect(frame()).not.toBe(first);
+  });
+
+  // Each image that finished downloading used to put the mail in a new frame: a mail with several
+  // reloaded again and again while it was read (and lost a pinch zoom each time).
+  it('inline images fetched after the body arrive together, in one more frame', async () => {
+    const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+    const part = (section, cid) => ({ section, filename: `${cid}.png`, mime: 'image/png', size: 90, contentId: `<${cid}@x>`, kind: 'file' });
+    engine.reply = body({
+      html: '<p><img src="cid:a@x"><img src="cid:b@x"><img src="cid:c@x"></p>',
+      attachments: [part('1.2', 'a'), part('1.3', 'b'), part('1.4', 'c')],
+    });
+    engine.inline = { images: { 'a@x': PNG }, missing: ['1.3', '1.4'] };
+    renderViewer();
+    await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain(PNG));
+    await waitFor(() => expect(engine.calls.filter(([m]) => m === 'mobile.attachment.fetch')).toHaveLength(2));
+    await settle();
+    const frames = new Set([frame()]);
+    engine.inline = { images: { 'a@x': PNG, 'b@x': PNG }, missing: ['1.4'] };
+    await act(async () => { engine.events['mobile.attachment.done']?.({ jobId: 13 }); });
+    await settle();
+    frames.add(frame());
+    expect(frame().getAttribute('srcdoc')).toContain('cid:b@x');
+    engine.inline = { images: { 'a@x': PNG, 'b@x': PNG, 'c@x': PNG }, missing: [] };
+    await act(async () => { engine.events['mobile.attachment.done']?.({ jobId: 14 }); });
+    await waitFor(() => expect(frame().getAttribute('srcdoc')).not.toContain('cid:c@x'));
+    frames.add(frame());
+    expect(frame().getAttribute('srcdoc')).not.toContain('cid:b@x');
+    expect(frames.size).toBe(2);
+  });
+
+  // A frame whose document changes (here the text size) loads again. On the same frame that load
+  // counted as a tap on a guarded link and reloaded the mail once more: a new document is a new frame.
+  it('a changed document is a new frame, and its load reloads nothing', async () => {
+    renderViewer();
+    await waitFor(() => expect(frame()).toBeTruthy());
+    await settle();
+    const first = frame();
+    const before = first.getAttribute('srcdoc');
+    act(() => { useMobileStore.setState((st) => ({ prefs: { ...st.prefs, textScale: 1.5 } })); });
+    await settle();
+    expect(frame().getAttribute('srcdoc')).not.toBe(before);
+    // A new frame for the new document, so the load count starts again with it.
+    expect(frame()).not.toBe(first);
+    expect(document.querySelector('[data-mv-link-sheet]')).toBeNull();
+    act(() => { useMobileStore.setState((st) => ({ prefs: { ...st.prefs, textScale: 1 } })); });
   });
 
   it('an error shows the reason and retries', async () => {

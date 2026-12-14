@@ -153,6 +153,8 @@ body {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
   font-size: 0.75rem;
   font-weight: 500;
   color: var(--mail-text-muted);
@@ -166,6 +168,7 @@ body {
   border-radius: 50%;
   animation: mv-spin 0.8s linear infinite;
 }
+.mv-status-line > [role="status"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mv-status-line__retry { min-height: 28px; padding: 0; color: var(--mv-danger); font-weight: 600; text-align: start; }
 
 .mv-avatar { outline: 2px solid var(--mail-surface); }
@@ -250,7 +253,6 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
   border: 0;
   color: #fff;
   font: inherit;
@@ -263,8 +265,10 @@ body {
 .mv-swipe__act--delete { background: var(--mv-swipe-delete); }
 .mv-swipe__act--flag { background: var(--mv-flag); }
 .mv-swipe__act--move { background: var(--mail-accent-fill); }
+/* Icon and label on one line, as wide as they need (SwipeRow.jsx opens the row that far). */
+.mv-swipe__inner { display: inline-flex; align-items: center; gap: 6px; }
 .mv-swipe__act svg { flex: none; }
-.mv-swipe__label { max-width: 76px; text-align: center; line-height: 1.2; }
+.mv-swipe__label { white-space: nowrap; line-height: 1.2; }
 .mv-row {
   position: absolute;
   inset: 0;
@@ -1136,6 +1140,9 @@ body {
 /* A sheet of plain actions (leave compose, attach, the viewer's More). */
 .mv-sheet__actions { display: flex; flex-direction: column; padding: 4px 0; }
 .mv-sheet__action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-height: 52px;
   padding: 0 12px;
   border: 0;
@@ -1146,6 +1153,8 @@ body {
   font-size: 1rem;
   text-align: start;
 }
+.mv-sheet__action > svg { flex: none; color: var(--mail-text-muted); }
+.mv-sheet__action--danger > svg { color: inherit; }
 .mv-sheet__action:active { background: var(--mail-surface-hover); }
 .mv-sheet__action--danger { color: var(--mv-danger); }
 

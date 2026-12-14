@@ -48,7 +48,7 @@ import AttachmentChip from './AttachmentChip.jsx';
 import { useBackLayer } from './backStack.js';
 import { useStepSwipe } from './gestures/useStepSwipe.js';
 import { useStepSlide } from './gestures/useStepSlide.js';
-import { BackButton, CloseIcon, EnvelopeIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon, SnoozeIcon } from './icons.jsx';
+import { AiIcon, BackButton, CloseIcon, EnvelopeIcon, ExportIcon, TagIcon, ViewIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon, SnoozeIcon } from './icons.jsx';
 import { junkFolder, splitReader } from './quickActions.js';
 import { readerRoom, useWidth, widenBar } from './layout.js';
 import { openPaywall } from './premium.js';
@@ -242,7 +242,8 @@ function Toolbar({ bar, seen, flagged, onRun, onMore }) {
   );
 }
 
-/** More: every action the bar does not show. Reply, Reply all and Forward keep `data-mv-compose-mode`. */
+/** More: every action the bar does not show, each an icon and its label whatever the bar's
+ *  `actionButtonDisplay` (a list of words alone reads slower). Reply, Reply all and Forward keep `data-mv-compose-mode`. */
 function MoreSheet({ actions, seen, flagged, onPick, onClose, onSummarize, onTags, onViewBuilder, onExport }) {
   const t = useT();
   return (
@@ -258,26 +259,31 @@ function MoreSheet({ actions, seen, flagged, onPick, onClose, onSummarize, onTag
             data-mv-more-action={action}
             onClick={() => onPick(action)}
           >
+            <ActionIcon action={action} seen={seen} flagged={flagged} />
             {t(actionLabelKey(action, seen, flagged))}
           </button>
         ))}
         {onSummarize && (
           <button type="button" className="mv-sheet__action" data-mv-ai-action="summarize" onClick={onSummarize}>
+            <AiIcon />
             {t('ai.actions.summarize')}
           </button>
         )}
         {onTags && (
           <button type="button" className="mv-sheet__action" data-mv-tags-open onClick={onTags}>
+            <TagIcon />
             {t('quickActions.action.tag')}
           </button>
         )}
         {onViewBuilder && (
           <button type="button" className="mv-sheet__action" data-mv-view-builder onClick={onViewBuilder}>
+            <ViewIcon />
             {t('viewBuilder.open')}
           </button>
         )}
         {onExport && (
           <button type="button" className="mv-sheet__action" data-mv-export-open onClick={onExport}>
+            <ExportIcon />
             {t('export.dialog.exportMessageTitle')}
           </button>
         )}
@@ -563,6 +569,11 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
     () => (prepared ? assembleMailFrame(prepared, { allowRemote: remoteOn, theme, trackerLabel, textScale }) : null),
     [prepared, remoteOn, theme, trackerLabel, textScale],
   );
+  // Every new document is a new frame (WKWebView drops a second srcdoc change made while the first
+  // loads), and its load count starts again with it: the same frame loading a changed document
+  // counted that load as a tap on a guarded link and put the mail back once more.
+  const docSeq = useRef(0);
+  const docId = useMemo(() => { docSeq.current += 1; return docSeq.current; }, [srcDoc]);
   // Every part is a chip, except an inline image the frame draws.
   const attachments = useMemo(
     () => allAttachments.filter((a) => !(a.contentId && images?.[bareContentId(a.contentId)] && htmlReferencesCid(rawHtml, a.contentId))),
@@ -657,7 +668,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
       {srcDoc && (
         <div className="mv-viewer__framebox">
           <iframe
-            key={`${remoteOn ? 'remote' : 'local'}-${theme}-${images ? Object.keys(images).length : 0}-${frameRun}`}
+            key={`${docId}-${frameRun}`}
             className="mv-viewer__frame"
             title={t('mobile.viewer.frameTitle')}
             sandbox={FRAME_SANDBOX}

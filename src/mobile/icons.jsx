@@ -6,8 +6,8 @@ import React from 'react';
 import {
   AlarmClock,
   Bell, BookTemplate, BookmarkCheck, BookmarkPlus, Check, ChevronDown, ChevronLeft, Clock, Eye, EyeOff,
-  FileText, FolderInput, Forward, Inbox, Mail, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
-  Plus, RefreshCw, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Trash2, Users, X,
+  FileText, FolderInput, Forward, Inbox, ListFilter, Mail, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
+  Plus, RefreshCw, Share, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Tag, Trash2, Users, X,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { useT } from './i18n.js';
@@ -81,6 +81,10 @@ export const BellIcon = glyph(Bell);
 export const TemplateIcon = glyph(BookTemplate);
 /** Compose's AI actions: desktop's AiComposeActions glyph. */
 export const AiIcon = glyph(Sparkles);
+/** The viewer's More: the message's tags, a view built from it, its export. */
+export const TagIcon = glyph(Tag);
+export const ViewIcon = glyph(ListFilter);
+export const ExportIcon = glyph(Share);
 
 /**
  * The back control every full-screen layer starts with: a 44px ghost icon button with a chevron

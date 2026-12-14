@@ -170,7 +170,9 @@
 .keep-x:hover, .keep-x:focus-visible { background: var(--mail-surface-hover, var(--mail-accent-tint)); color: var(--mail-text); }
 
 @media (pointer: coarse) {
-  .keep-bubble { min-height: 48px; }
+  /* A finger on a pill drags the dock (KeepDockView.jsx usePillDrag): the page must not take the
+     move as a pan and cancel it. */
+  .keep-bubble { min-height: 48px; touch-action: none; }
   .keep-bubble-close { width: 44px; height: 44px; margin-right: 0; }
   .keep-grip { width: 44px; height: 24px; }
   .keep-x { width: 44px; height: 44px; }

@@ -21,8 +21,10 @@ export function agoParts(at, now) {
 export function statusLine(sync, { now = Date.now(), accountCount = 1 } = {}) {
   if (!sync) return null;
   if (sync.state === 'syncing') {
-    return accountCount > 1
-      ? { kind: 'syncing', key: 'mobile.status.checkingMany', params: { accounts: accountCount } }
+    // The accounts still being checked (combinedSync), else every account the line stands for.
+    const checking = Number.isInteger(sync.syncing) ? sync.syncing : accountCount;
+    return checking > 1
+      ? { kind: 'syncing', key: 'mobile.status.checkingMany', params: { accounts: checking } }
       : { kind: 'syncing', key: 'mobile.status.checking', params: {} };
   }
   if (sync.state === 'error') return { kind: 'error', key: 'mobile.status.failed', params: {} };

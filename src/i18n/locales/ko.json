@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "다시 시도",
   "mobile.status.checking": "메일 확인 중",
   "mobile.status.checkingMany": "계정 {{accounts}}개 확인 중",
+  "mobile.status.alreadyChecking": "이미 메일을 확인하는 중입니다",
   "mobile.status.updatedNow": "방금 업데이트됨",
   "mobile.status.updatedMinutes": "{{minutes}}분 전 업데이트됨",
   "mobile.status.updatedHours": "{{hours}}시간 전 업데이트됨",

@@ -341,6 +341,34 @@ describe('KeepDockView', () => {
     expect(onMove.mock.calls[0][0].side).toBe('left');
   });
 
+  it('a finger dragging a pill moves the dock, and the drag opens nothing', () => {
+    const { onMove, onOpen } = setup();
+    vi.spyOn(screen.getByTestId('keep-dock'), 'getBoundingClientRect')
+      .mockReturnValue({ left: 100, top: 200, width: 48, height: 120, right: 148, bottom: 320 });
+    fireEvent.pointerDown(lenaBubble(), { pointerType: 'touch', clientX: 300, clientY: 300, pointerId: 4 });
+    fireEvent.pointerMove(lenaBubble(), { pointerType: 'touch', clientX: 200, clientY: 320, pointerId: 4 });
+    fireEvent.pointerUp(lenaBubble(), { pointerType: 'touch', clientX: 200, clientY: 320, pointerId: 4 });
+    fireEvent.click(lenaBubble());
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove.mock.calls[0][0].side).toBe('left');
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('a finger that barely moves on a pill still taps it', () => {
+    const { onMove, onOpen } = setup();
+    fireEvent.pointerDown(lenaBubble(), { pointerType: 'touch', clientX: 300, clientY: 300, pointerId: 4 });
+    fireEvent.pointerMove(lenaBubble(), { pointerType: 'touch', clientX: 303, clientY: 302, pointerId: 4 });
+    fireEvent.pointerUp(lenaBubble(), { pointerType: 'touch', clientX: 303, clientY: 302, pointerId: 4 });
+    fireEvent.click(lenaBubble());
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledWith(lenaItems[0]);
+  });
+
+  it('a pill takes a finger for itself, so the page never pans the drag away', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/keep.css'), 'utf8');
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^}]*\.keep-bubble \{[^}]*touch-action: none/);
+  });
+
   it('pressing a bubble does not move the dock', () => {
     const { onMove } = setup();
     fireEvent.pointerDown(samBubble(), { pointerType: 'mouse' });

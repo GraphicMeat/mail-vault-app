@@ -505,8 +505,14 @@ function App() {
     return () => clearTimeout(timer);
   }, [pulled, sync]);
 
+  // One spinner at a time: a pull while the header already says it is checking adds no spinner of
+  // its own, only a passing notice; the pull's spinner gives way once the header's takes over
+  // (`refreshing`). The pull still asks: the running pass may be another folder or account's.
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
   const onRefresh = useCallback(() => {
-    setPulled(Date.now());
+    if (syncRef.current?.state === 'syncing') useMobileStore.getState().showNotice('mobile.status.alreadyChecking');
+    else setPulled(Date.now());
     useMobileStore.getState().refresh();
   }, []);
   // Every path that opens a message comes here: it marks the message read as `markAsReadMode`
@@ -1190,7 +1196,7 @@ function App() {
           wheel={rowWheel}
           accountOf={accountOf}
           onRefresh={onRefresh}
-          refreshing={Boolean(pulled)}
+          refreshing={Boolean(pulled) && sync?.state !== 'syncing'}
           demoSwipe={DEMO_SWIPE}
           emptyNote={folderDrafts.length === 0}
           active={activeRow}
@@ -1263,7 +1269,9 @@ function App() {
       )}
       {thread && (
         <ThreadView
-          key={`${thread.accountId}/${thread.folder}/${thread.row.uid}`}
+          // Its own key space: the viewer's key names the same message when the head is opened, and
+          // two siblings with one key left a stranded conversation that Back could not close.
+          key={`thread:${thread.accountId}/${thread.folder}/${thread.row.uid}`}
           accountId={thread.accountId}
           folder={thread.folder}
           row={thread.row}
@@ -1280,7 +1288,7 @@ function App() {
       {contactsOpen && <Contacts onEmail={onEmailContact} onClose={closeContacts} />}
       {open && (
         <Viewer
-          key={`${open.accountId}/${open.folder}/${open.row.uid}`}
+          key={`viewer:${open.accountId}/${open.folder}/${open.row.uid}`}
           accountId={open.accountId}
           folder={open.folder}
           row={open.row}

@@ -8,7 +8,8 @@
 // - `expandedKey`: the group whose panel the app holds open (a tap); `onExpand(key | null)` asks to
 //   change it. Mouse hover and keyboard focus peek a group's panel without asking the app. One email
 //   has no panel: its pill already says what it is, and a click or tap opens it.
-// - `onOpen(item)`, `onRemove(id)` (one email), `onCloseStack(key)` (the whole pill), `onMove(dock)`.
+// - `onOpen(item)`, `onRemove(id)` (one email), `onCloseStack(key)` (the whole pill), `onMove(dock)`:
+//   the grip moves the dock, and a finger moves it from any pill too.
 // - `contained`: drawn inside a window of its own (a lesson's sample), at its top edge, not moved.
 // Nothing here removes by clicking a pill: only the X buttons beside it and in the panel remove.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -55,18 +56,74 @@ function useDismissPanels(rootRef, active, dismiss) {
   }, [active, dismiss, rootRef]);
 }
 
+/** The dock follows a drag by a transform; let go, it snaps to the nearer side at that height. */
+const shiftDock = (root, dx, dy) => { root.style.transform = `translate(${dx}px, ${dy}px)`; };
+function dropDock(root, onMove) {
+  const rect = root.getBoundingClientRect();
+  root.style.transform = '';
+  onMove(snapDock(rect, { width: window.innerWidth, height: window.innerHeight }));
+}
+
+// How far (px) a finger on a pill travels before it moves the dock instead of tapping the pill.
+const PILL_DRAG_SLOP = 10;
+// The click a pill drag can still end in is not a tap: swallowed for this long.
+const CLICK_SWALLOW_MS = 400;
+
+/**
+ * A finger moves the dock from any pill, not only the grip: on a phone the grip is a thin strip a
+ * finger rarely finds. A finger that stays within the slop taps the pill as before; mouse and pen
+ * keep the grip alone (a mouse press on a pill opens or folds it). Handlers for the dock's root.
+ */
+function usePillDrag(rootRef, onMove, off) {
+  const drag = useRef(null);
+  const swallowUntil = useRef(0);
+  if (off) return {};
+  const reset = () => {
+    drag.current = null;
+    if (rootRef.current) rootRef.current.style.transform = '';
+  };
+  return {
+    onPointerDown: event => {
+      if (!isTouch(event.pointerType) || !event.target.closest?.('.keep-bubble')) return;
+      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
+    },
+    onPointerMove: event => {
+      const d = drag.current;
+      if (!d || event.pointerId !== d.id) return;
+      const dx = event.clientX - d.x;
+      const dy = event.clientY - d.y;
+      if (!d.moving) {
+        if (Math.hypot(dx, dy) < PILL_DRAG_SLOP) return;
+        d.moving = true;
+        try { rootRef.current.setPointerCapture?.(event.pointerId); } catch { /* the drag still follows the finger */ }
+      }
+      shiftDock(rootRef.current, dx, dy);
+    },
+    onPointerUp: event => {
+      const d = drag.current;
+      if (!d || event.pointerId !== d.id) return;
+      drag.current = null;
+      if (!d.moving) return;
+      swallowUntil.current = Date.now() + CLICK_SWALLOW_MS;
+      dropDock(rootRef.current, onMove);
+    },
+    onPointerCancel: reset,
+    onClickCapture: event => {
+      if (Date.now() >= swallowUntil.current) return;
+      swallowUntil.current = 0;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+}
+
 /** The handle that moves the dock: a drag drops it on the nearer side, arrow keys nudge it. */
 function Grip({ dock, rootRef, onMove }) {
   const t = useT();
   const start = useRef(null);
   const moved = useRef(false);
-  const shift = (dx, dy) => { rootRef.current.style.transform = `translate(${dx}px, ${dy}px)`; };
-  const drop = () => {
-    const root = rootRef.current;
-    const rect = root.getBoundingClientRect();
-    root.style.transform = '';
-    onMove(snapDock(rect, { width: window.innerWidth, height: window.innerHeight }));
-  };
+  const shift = (dx, dy) => shiftDock(rootRef.current, dx, dy);
+  const drop = () => dropDock(rootRef.current, onMove);
   return (
     <button
       type="button"
@@ -217,6 +274,7 @@ export function KeepDockView({ stacks, dock, expandedKey, onExpand, onOpen, onRe
   const [peekKey, setPeekKey] = useExpandedStack(stacks);
   const dismiss = useCallback(() => { setPeekKey(null); onExpand(null); }, [onExpand]);
   useDismissPanels(rootRef, Boolean(expandedKey || peekKey), dismiss);
+  const pillDrag = usePillDrag(rootRef, onMove, contained);
   if (!stacks.length) return null;
   return (
     <div
@@ -231,6 +289,7 @@ export function KeepDockView({ stacks, dock, expandedKey, onExpand, onOpen, onRe
       // --keep-top is the dock's height; keep.css lifts it clear of a phone's status bar. `contained`
       // (a lesson's sample window) sits at the top of its window, which keep.css makes its frame.
       style={contained ? undefined : { '--keep-top': `${dock.top * 100}vh`, maxHeight: `calc(100vh - max(var(--keep-top), var(--keep-top-inset, 0px)) - ${BOTTOM_CLEARANCE}px)` }}
+      {...pillDrag}
     >
       {!contained && <Grip dock={dock} rootRef={rootRef} onMove={onMove} />}
       {stacks.map(stack => (

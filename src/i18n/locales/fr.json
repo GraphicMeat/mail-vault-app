@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "Réessayer",
   "mobile.status.checking": "Recherche de courrier",
   "mobile.status.checkingMany": "Vérification de {{accounts}} comptes",
+  "mobile.status.alreadyChecking": "Vérification du courrier déjà en cours",
   "mobile.status.updatedNow": "Mis à jour à l'instant",
   "mobile.status.updatedMinutes": "Mis à jour il y a {{minutes}} min",
   "mobile.status.updatedHours": "Mis à jour il y a {{hours}} h",

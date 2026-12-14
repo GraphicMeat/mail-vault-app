@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "再試行",
   "mobile.status.checking": "メールを確認中",
   "mobile.status.checkingMany": "{{accounts}} 件のアカウントを確認中",
+  "mobile.status.alreadyChecking": "メールを確認中です",
   "mobile.status.updatedNow": "たった今更新",
   "mobile.status.updatedMinutes": "{{minutes}} 分前に更新",
   "mobile.status.updatedHours": "{{hours}} 時間前に更新",

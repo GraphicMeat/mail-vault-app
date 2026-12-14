@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "Reintentar",
   "mobile.status.checking": "Buscando correo",
   "mobile.status.checkingMany": "Revisando {{accounts}} cuentas",
+  "mobile.status.alreadyChecking": "Ya se está comprobando el correo",
   "mobile.status.updatedNow": "Actualizado ahora",
   "mobile.status.updatedMinutes": "Actualizado hace {{minutes}} min",
   "mobile.status.updatedHours": "Actualizado hace {{hours}} h",

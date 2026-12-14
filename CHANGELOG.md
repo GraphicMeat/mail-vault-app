@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, a swiped row shows its action's icon and name on one line, and opens as wide as the name needs.
+- Changed: every action in an email's More menu on the phone has its icon next to its name.
+- Changed: on the phone, the bookmarks dock moves with a finger dragged on any of its pills, not only on the thin grip above them.
+- Changed: the phone's list header shows one loading indicator. Its line stays on one line and counts the accounts still being checked. Pulling to refresh while a check is running shows "Already checking for mail" instead of a second spinner.
+- Fixed: on the phone, the header said "Checking N accounts" for as long as the app downloaded mail for offline reading, which could be nonstop. Only checks for new mail show there now.
+- Fixed: on the phone, an email with several pictures inside it reloaded once for each picture as it arrived, and lost a zoom each time. The pictures already on the phone show at once and the rest arrive together.
+- Fixed: on the phone, closing a conversation's newest email could leave the conversation stuck open, with Back doing nothing (seen after folding an iPhone Duo).
 - Changed: on iPhone, iPad and Android, text is larger at every text size: the default now matches Apple Mail's default sizes (message list sender and subject 17.5pt, date and preview 15pt), and the message body follows Settings > Appearance > Text size too (17pt at the default). If you had raised the text size, pick a smaller one to get your old look back.
 - Added: import from Outlook and Thunderbird (Premium). Settings > Backup > Import & Export reads PST, OST and OLM files and Thunderbird profiles: choose the file or profile folder (MailVault suggests the ones it finds), see its folders and message count, then import into your account's existing folders (Inbox to Inbox; mail with no matching folder goes to a folder you pick; mail already there is skipped) or as separate folders that keep the source's folder tree under On this computer. Calendar items, contacts and tasks are left out. The import runs in the background with a progress chip you can cancel; nothing is uploaded to your server. The new Outlook keeps no mail file: on a Mac, export to an .olm file first.
 - Changed: folders under On this computer can now hold folders of their own, which open and close like server folders; deleting one deletes the folders inside it too, and says so.

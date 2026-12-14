@@ -469,9 +469,12 @@ describe('All Inboxes in the app', () => {
 
   it('shows another inbox\'s sync and its failure, not only the account in front', async () => {
     await mountUnified();
-    await syncState('a1', 'idle');
+    await syncState('a1', 'syncing');
     await syncState('a2', 'syncing');
     expect(screen.getByText(t('mobile.status.checkingMany', { accounts: 2 }))).toBeTruthy();
+    // The count is the accounts still being checked, so it goes down as they finish.
+    await syncState('a1', 'idle');
+    expect(screen.getByText(t('mobile.status.checking'))).toBeTruthy();
     await syncState('a2', 'error', 'NETWORK');
     const chip = screen.getByRole('button', { name: t('mobile.status.failed') });
     expect(chip).toBeTruthy();
@@ -483,7 +486,7 @@ describe('All Inboxes in the app', () => {
     expect(screen.queryByRole('button', { name: t('mobile.status.failed') })).toBeNull();
   });
 
-  it('the pull spinner runs until every account\'s pass is done', async () => {
+  it('one spinner at a time: a pull spins only until the header says it is checking', async () => {
     await mountUnified();
     const list = document.querySelector('.mv-list');
     fireEvent.touchStart(list, { touches: [{ clientY: 0 }] });
@@ -493,11 +496,29 @@ describe('All Inboxes in the app', () => {
     // The rows make room for the spinner instead of sitting under it.
     expect(list.style.transform).toBe(`translateY(${PULL_REST}px)`);
     await later();
-    await syncState('a1', 'idle');
-    expect(document.querySelector('.mv-pull--busy')).toBeTruthy();
-    await syncState('a2', 'idle');
+    await syncState('a1', 'syncing');
+    // The header's line now says it: the pull's own spinner goes, the rows go back up.
     expect(document.querySelector('.mv-pull--busy')).toBeNull();
+    expect(document.querySelectorAll('.mv-pull__spinner, .mv-status-line__spinner')).toHaveLength(1);
     expect(list.style.transform).toBe('');
+    await syncState('a1', 'idle');
+    await syncState('a2', 'idle');
+    expect(document.querySelectorAll('.mv-pull__spinner, .mv-status-line__spinner')).toHaveLength(0);
+  });
+
+  it('a pull while the header is already checking says so in a passing notice, with no second spinner, and still asks', async () => {
+    await mountUnified();
+    await syncState('a1', 'syncing');
+    engine.calls = [];
+    const list = document.querySelector('.mv-list');
+    fireEvent.touchStart(list, { touches: [{ clientY: 0 }] });
+    fireEvent.touchMove(list, { touches: [{ clientY: 300 }] });
+    await act(async () => { fireEvent.touchEnd(list, { touches: [] }); });
+    expect(document.querySelector('.mv-pull--busy')).toBeNull();
+    expect(document.querySelectorAll('.mv-pull__spinner, .mv-status-line__spinner')).toHaveLength(1);
+    expect(screen.getByText(t('mobile.status.alreadyChecking'))).toBeTruthy();
+    // The pass running may be another folder's or account's: the pull still asks for every inbox.
+    expect(callsOf('mobile.sync.refresh')).toEqual([{ accountId: 'a1' }, { accountId: 'a2' }]);
   });
 
   it('the header names no one account: its button says All Inboxes and still opens the accounts', async () => {
@@ -549,8 +570,12 @@ describe('All Inboxes in the app', () => {
     await syncState('a2', 'idle');
     const line = () => document.querySelector('.mv-header [data-mv-status-line]');
     expect(line().textContent).toContain(t('mobile.status.updatedNow'));
+    // One of the two accounts being checked: the line counts what is still checking.
     await syncState('a2', 'syncing');
+    expect(line().textContent).toContain(t('mobile.status.checking'));
+    await syncState('a1', 'syncing');
     expect(line().textContent).toContain(t('mobile.status.checkingMany', { accounts: 2 }));
+    await syncState('a1', 'idle');
     await syncState('a2', 'error', 'NETWORK');
     expect(within(line()).getByRole('button', { name: t('mobile.status.failed') })).toBeTruthy();
     await syncState('a2', 'idle');

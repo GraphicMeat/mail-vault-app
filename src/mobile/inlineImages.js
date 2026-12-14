@@ -26,6 +26,9 @@ export function withInlineImages(html, images) {
  * The message's inline images as `{contentId: dataUrl}` (null while none are known). Asks the
  * engine only when the html references a part by `cid:`; fetches the ones it lacks, once each.
  */
+/** The longest the images fetched after the body wait for one another (ms). */
+export const INLINE_WAIT_MS = 8000;
+
 export function useInlineImages({ accountId, folder, uid, html, attachments }) {
   const wanted = useMemo(() => referencedParts(html, attachments).length > 0, [html, attachments]);
   const [images, setImages] = useState(null);
@@ -35,6 +38,19 @@ export function useInlineImages({ accountId, folder, uid, html, attachments }) {
     let live = true;
     const stops = [];
     const fetching = new Set();
+    // Parts still downloading. Each image that arrives on its own would put the mail in a new
+    // frame (a reload, a lost pinch zoom) once per image: what was on the phone shows at once,
+    // the rest together, once every download has ended.
+    let pending = 0;
+    let capTimer = null;
+    const settled = () => {
+      pending -= 1;
+      if (pending === 0 && live) {
+        clearTimeout(capTimer);
+        capTimer = null;
+        ask();
+      }
+    };
     const ask = async () => {
       let got;
       try {
@@ -47,19 +63,28 @@ export function useInlineImages({ accountId, folder, uid, html, attachments }) {
       for (const section of got?.missing || []) {
         if (fetching.has(section)) continue;
         fetching.add(section);
+        pending += 1;
+        // A download that never ends must not hold the others back: what arrived shows by then.
+        if (!capTimer) capTimer = setTimeout(() => { capTimer = null; if (live && pending > 0) ask(); }, INLINE_WAIT_MS);
         ensureAttachmentEvents();
         daemonCall('mobile.attachment.fetch', { accountId, folder, uid, section }).then(
           ({ jobId }) => {
             if (!live) return;
-            stops.push(watchJob(jobId, (kind) => { if (kind === 'done' && live) ask(); }));
+            let ended = false;
+            stops.push(watchJob(jobId, (kind) => {
+              if (ended || (kind !== 'done' && kind !== 'failed')) return;
+              ended = true;
+              settled();
+            }));
           },
-          () => {},
+          () => settled(),
         );
       }
     };
     ask();
     return () => {
       live = false;
+      clearTimeout(capTimer);
       for (const stop of stops) stop();
     };
   }, [wanted, accountId, folder, uid]);

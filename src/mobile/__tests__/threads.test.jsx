@@ -122,6 +122,23 @@ describe('conversations', () => {
     expect(document.querySelector('[data-mv-thread]')).toBeNull();
   });
 
+  it('the conversation\'s own head message opened and closed: Back still leaves the conversation', async () => {
+    // The head (uid 3) is the row the conversation opened from: the viewer and the conversation
+    // stood for the same message, and a shared React key left a stranded conversation layer.
+    const App = await fresh();
+    render(<App />);
+    await waitFor(() => expect(listRow()).toBeTruthy());
+    await act(async () => { fireEvent.click(listRow()); });
+    await waitFor(() => expect(document.querySelectorAll('[data-mv-thread] [data-loaded="1"]')).toHaveLength(3));
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-thread] [data-index="2"]')); });
+    await waitFor(() => expect(callsOf('mobile.message.body')).toHaveLength(1));
+    expect(callsOf('mobile.message.body')[0]).toMatchObject({ uid: 3 });
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-viewer-close]')); });
+    expect(document.querySelectorAll('[data-mv-thread]')).toHaveLength(1);
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-thread-close]')); });
+    expect(document.querySelector('[data-mv-thread]')).toBeNull();
+  });
+
   it('newest first when the preference says so', async () => {
     engine.prefs = { threadSortOrder: 'newest-first' };
     const App = await fresh();

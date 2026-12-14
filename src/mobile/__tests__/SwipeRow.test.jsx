@@ -138,3 +138,22 @@ describe('SwipeRow renders an action only for the side being revealed', () => {
     expect(css).toMatch(/\.mv-swipe\[data-side\] \.mv-row \{[^}]*will-change: transform/);
   });
 });
+
+describe('SwipeRow action face', () => {
+  it('icon and label sit on one line, the label never wraps', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/mobile/mobile.css'), 'utf8');
+    expect(css).toMatch(/\.mv-swipe__inner \{[^}]*display: inline-flex[^}]*align-items: center/);
+    expect(css).toMatch(/\.mv-swipe__label \{[^}]*white-space: nowrap/);
+  });
+
+  it('an open row slides as far as its icon and label need, never less than SWIPE_OPEN', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function width() {
+      return this.classList?.contains('mv-swipe__inner') ? 150 : 375;
+    });
+    const { row, container } = renderSwipe();
+    dragRow(row, 60);
+    expect(container.querySelector('[data-mv-swipe-action="leading"] .mv-swipe__inner')).toBeTruthy();
+    // 150 of icon and label, 12px of padding each side.
+    expect(row.style.transform).toContain('174px');
+  });
+});

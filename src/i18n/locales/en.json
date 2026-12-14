@@ -4731,6 +4731,7 @@
   "mobile.refused.retry": "Try again",
   "mobile.status.checking": "Checking mail",
   "mobile.status.checkingMany": "Checking {{accounts}} accounts",
+  "mobile.status.alreadyChecking": "Already checking for mail",
   "mobile.status.updatedNow": "Updated just now",
   "mobile.status.updatedMinutes": "Updated {{minutes}} min ago",
   "mobile.status.updatedHours": "Updated {{hours}} h ago",
