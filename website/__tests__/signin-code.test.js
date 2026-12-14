@@ -366,6 +366,23 @@ describe('signin mail', () => {
     expect(text).not.toMatch(/phone|Handy|téléphone|teléfono|telefono|スマートフォン|휴대폰|手机|celular/i);
     expect(text).toContain(c.autofill);
   });
+  // A reader with two codes thought they had bought Premium twice: the mail says what a code is.
+  it.each(LANGS)('%s explains the code is a sign-in, not a purchase or a second account', (lang) => {
+    const c = mail.COPY[lang === 'pt-BR' ? 'pt-br' : lang] || mail.COPY[lang];
+    const { text, html } = mail.buildSigninCodeEmail(lang, '482913');
+    for (const key of ['whatTitle', 'whatIs', 'whatEvery']) {
+      expect(typeof c[key], key).toBe('string');
+      expect(c[key].length, key).toBeGreaterThan(5);
+      expect(c[key], key).not.toContain('—');
+      expect(text).toContain(c[key]);
+      expect(html).toContain(require('../api/send-link-email.js').escapeHtml(c[key]));
+    }
+  });
+  it('English explanation says it is not a payment and opens the same Premium', () => {
+    const { text } = mail.buildSigninCodeEmail('en', '482913');
+    expect(text).toContain("It isn't a payment, and it doesn't create a new account or a second subscription.");
+    expect(text).toContain('Every code opens the same Premium.');
+  });
   it('fits a phone screen: fluid width, a picture that scales, a smaller code under 520px', () => {
     const { html } = mail.buildSigninCodeEmail('en', '482913');
     expect(html).toContain('name="viewport"');
