@@ -168,3 +168,101 @@ fn one_account_directory_reads_as_a_folder_store() {
     let (messages, _) = read(&local, None);
     assert_eq!(messages.len(), 3);
 }
+
+/// A message Thunderbird downloaded only in part (`X-Mozilla-Status`
+/// 0x0400: POP "download headers only", or an IMAP body never fetched) has
+/// no body on disk: it is not imported, and counted as `partial`.
+#[test]
+fn a_partly_downloaded_message_is_left_out_and_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("Local Folders");
+    write(&local.join("Inbox"), format!("{}{}", msg("0401", "partial", "headers only"), msg("0001", "whole", "all of it")).as_bytes());
+    write(&local.join("Inbox.msf"), b"// mork");
+    let (messages, summary) = read(&local, None);
+    assert_eq!(messages.iter().map(subject).collect::<Vec<_>>(), vec!["whole".to_string()]);
+    assert_eq!((summary.messages, summary.partial, summary.failed), (1, 1, 0));
+}
+
+/// A symlink is never followed inside a store: a `.sbd` pointing back at
+/// its own directory would walk the same folders again level after level,
+/// and a folder file linking elsewhere reads what the user never picked.
+#[cfg(unix)]
+#[test]
+fn symlinks_inside_a_store_are_not_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let local = dir.path().join("Local Folders");
+    write(&local.join("Inbox"), msg("0000", "inbox", "one").as_bytes());
+    write(&local.join("Inbox.msf"), b"// mork");
+    std::os::unix::fs::symlink(&local, local.join("Inbox.sbd")).unwrap();
+    write(&outside.path().join("Secret"), msg("0000", "secret", "elsewhere").as_bytes());
+    std::os::unix::fs::symlink(outside.path().join("Secret"), local.join("Linked")).unwrap();
+    write(&local.join("Linked.msf"), b"// mork");
+    let s = scan(&local).expect("scan");
+    let paths: Vec<String> = s.folders.iter().map(|f| f.path.join("/")).collect();
+    assert_eq!(paths, vec!["Inbox".to_string()]);
+    let (messages, _) = read(&local, None);
+    assert_eq!(messages.iter().map(subject).collect::<Vec<_>>(), vec!["inbox".to_string()]);
+}
+
+/// Gives a path its mode back when the test ends, pass or fail, so the
+/// temporary directory can be removed.
+#[cfg(unix)]
+struct Mode(std::path::PathBuf, u32);
+
+#[cfg(unix)]
+impl Mode {
+    fn set(path: &Path, mode: u32) -> Option<Mode> {
+        use std::os::unix::fs::PermissionsExt;
+        let old = std::fs::metadata(path).unwrap().permissions().mode();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        let guard = Mode(path.to_path_buf(), old);
+        // Root reads through any mode: nothing to test there.
+        let denied = if path.is_dir() { std::fs::read_dir(path).is_err() } else { std::fs::File::open(path).is_err() };
+        denied.then_some(guard)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Mode {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(self.1));
+    }
+}
+
+/// A store the OS will not let MailVault read (a sandbox, snap confinement,
+/// permissions) is ACCESS_DENIED, so the app offers the picker: never
+/// "unknown format", never a "success" with nothing in it.
+#[cfg(unix)]
+#[test]
+fn a_store_the_os_will_not_let_us_read_is_access_denied() {
+    let denied = |r: Result<mailvault_core::mail_import::Scan, String>| r.err().is_some_and(|e| e.starts_with(mailvault_core::mail_import::E_MAIL_IMPORT_ACCESS_DENIED));
+
+    // The picked directory itself.
+    let dir = tempfile::tempdir().unwrap();
+    profile(dir.path());
+    if let Some(_m) = Mode::set(dir.path(), 0o000) {
+        assert!(detect(dir.path()).err().is_some_and(|e| e.starts_with(mailvault_core::mail_import::E_MAIL_IMPORT_ACCESS_DENIED)), "{:?}", detect(dir.path()));
+        assert!(denied(scan(dir.path())), "{:?}", scan(dir.path()));
+    }
+
+    // A profile whose Mail directory may not be listed.
+    let dir = tempfile::tempdir().unwrap();
+    profile(dir.path());
+    std::fs::remove_dir_all(dir.path().join("ImapMail")).unwrap();
+    if let Some(_m) = Mode::set(&dir.path().join("Mail"), 0o000) {
+        assert!(denied(scan(dir.path())), "{:?}", scan(dir.path()));
+    }
+
+    // A store whose folder files may be listed but not opened.
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("Local Folders");
+    write(&local.join("Inbox"), msg("0000", "inbox", "one").as_bytes());
+    write(&local.join("Inbox.msf"), b"// mork");
+    if let Some(_m) = Mode::set(&local.join("Inbox"), 0o000) {
+        assert!(denied(scan(&local)), "{:?}", scan(&local));
+        let read = for_each_message(&local, None, |_, _| true);
+        assert!(read.as_ref().err().is_some_and(|e| e.starts_with(mailvault_core::mail_import::E_MAIL_IMPORT_ACCESS_DENIED)), "{read:?}");
+    }
+}

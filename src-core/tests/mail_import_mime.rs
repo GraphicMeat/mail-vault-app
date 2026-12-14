@@ -1,7 +1,7 @@
 //! `mapi_mime::build`: a message rebuilt from MAPI-style parts, read back
 //! with `mailparse`.
 
-use mailvault_core::mail_import::mapi_mime::{build, fallback_message_id, Address, Attachment, AttachmentBody, MessageParts};
+use mailvault_core::mail_import::mapi_mime::{build, fallback_message_id, smime_entity, Address, Attachment, AttachmentBody, MessageParts};
 
 #[path = "support/mail_parts.rs"]
 mod mail_parts;
@@ -181,4 +181,87 @@ fn a_body_less_message_still_parses() {
     assert_eq!(top_type(&raw), "text/plain");
     assert!(header(&raw, "Message-ID").is_some(), "always one Message-ID");
     assert!(header(&raw, "Date").is_none(), "no invented date");
+}
+
+/// The header section of `raw`, up to its blank line.
+fn head_text(raw: &[u8]) -> String {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(raw.len());
+    String::from_utf8_lossy(&raw[..end]).into_owned()
+}
+
+/// A store's raw values (Message-ID, an address, a Content-ID) never break
+/// a header line: a CR or LF in them cannot start a header of its own.
+#[test]
+fn raw_header_values_cannot_inject_a_header() {
+    let parts = MessageParts {
+        from: Some(addr("Ann", "ann@example.test\r\nBcc: evil1@example.test")),
+        to: vec![addr("", "bob@example.test\nX-Evil: 2")],
+        message_id: Some("<id@example.test>\r\nX-Evil: 3".into()),
+        text: Some("body".into()),
+        attachments: vec![Attachment {
+            filename: "a.bin".into(),
+            mime_type: Some("application/octet-stream".into()),
+            content_id: Some("pic@x\r\nX-Evil: 4".into()),
+            body: AttachmentBody::Bytes(vec![1, 2, 3]),
+        }],
+        ..Default::default()
+    };
+    let raw = build(&parts);
+    assert_wire_clean(&raw);
+    let text = String::from_utf8_lossy(&raw);
+    for evil in ["Bcc: evil1", "X-Evil: 2", "X-Evil: 3", "X-Evil: 4"] {
+        assert!(!text.contains(&format!("\n{evil}")), "{evil} became a header line:\n{text}");
+    }
+    assert_eq!(header_count(&raw, "Bcc"), 0);
+    // Clean values are written exactly as before.
+    assert_eq!(build(&basic()), build(&basic()));
+    assert_eq!(header(&build(&basic()), "Message-ID").as_deref(), Some("<a1@example.test>"));
+}
+
+/// Every Content-* field of the stored header block goes: the body is
+/// rebuilt, so the old Disposition, ID or Description would describe
+/// something else. A bare CR inside a stored line cannot split it.
+#[test]
+fn every_content_field_of_the_stored_headers_is_dropped() {
+    let parts = MessageParts {
+        transport_headers: Some(
+            concat!(
+                "Subject: Original\r\n",
+                "Content-Disposition: attachment; filename=old.bin\r\n",
+                "Content-ID: <old@example.test>\r\n",
+                "Content-Description: the old body\r\n",
+                "Content-Language: en-US\r\n",
+                "X-Bare: one\rX-Evil: 5\r\n",
+                "X-Keep: yes\r\n",
+                "\r\n",
+            )
+            .into(),
+        ),
+        text: Some("body".into()),
+        ..Default::default()
+    };
+    let raw = build(&parts);
+    assert_wire_clean(&raw);
+    for gone in ["Content-Disposition", "Content-ID", "Content-Description", "Content-Language"] {
+        assert_eq!(header_count(&raw, gone), 0, "{gone} kept:\n{}", head_text(&raw));
+    }
+    assert_eq!(header(&raw, "X-Keep").as_deref(), Some("yes"));
+    let head = head_text(&raw);
+    assert!(!head.replace("\r\n", "").contains('\r'), "a bare CR stays in the header:\n{head:?}");
+}
+
+/// The opaque S/MIME entity quotes its file name like any other, and says
+/// what the PKCS #7 content is: signed-data or enveloped-data by the
+/// ContentInfo's OID, no smime-type when neither is found.
+#[test]
+fn an_opaque_smime_entity_quotes_its_name_and_types_itself_by_its_content() {
+    let der = |last: u8| vec![0x30, 0x80, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, last, 0xA0, 0x80, 0x00, 0x00];
+    let signed = String::from_utf8(smime_entity("evil\".p7m\r\nX-Evil: 1", &der(0x02))).unwrap();
+    assert!(!signed.contains("\nX-Evil"), "{signed}");
+    assert!(signed.contains("smime-type=signed-data"), "{signed}");
+    let enveloped = String::from_utf8(smime_entity("smime.p7m", &der(0x03))).unwrap();
+    assert!(enveloped.contains("smime-type=enveloped-data"), "{enveloped}");
+    let unknown = String::from_utf8(smime_entity("", b"not a pkcs7 blob")).unwrap();
+    assert!(!unknown.contains("smime-type"), "{unknown}");
+    assert!(unknown.contains("smime.p7m"), "{unknown}");
 }

@@ -801,6 +801,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "This is not a folder kept on this computer, so nothing was deleted.",
   "errors.E_NOT_MBOX": "This file is not an MBOX mailbox, so nothing was imported. Pick the .mbox file your mail app or Google Takeout exported.",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "Some emails in this folder could not be moved to Deleted emails, so the folder was kept with them.",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "An import into this account is still running. Delete the folder when it has finished.",
   "errors.E_SCHEDULED_NOT_EDITABLE": "This scheduled email is already being sent or is no longer scheduled",
   "errors.E_BIN_CAPTURE": "Could not keep a copy of this email before deleting it, so it was not deleted.",
   "errors.E_BIN_CAPTURE_FETCH": "The mail server did not hand over this email, so MailVault could not keep a copy first. Try again on a better connection. The email was not deleted.",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "Folder {{done}} of {{total}}: {{name}}",
   "mailImport.chip.counts": "{{imported}} imported, {{skipped}} already there, {{failed}} failed",
   "mailImport.chip.nonMail": "Calendar items, contacts and tasks left out: {{n}}",
+  "mailImport.chip.partial": "Messages Thunderbird had only partly downloaded, left out: {{n}}",
   "sidebar.deleteLocalFolderTree": "Delete folder and subfolders…",
   "sidebar.deleteLocalFolderTreeConfirm": "\"{{name}}\" and every folder in it are removed from this computer. Their emails go to Deleted emails, where you can still recover them for a while.",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "This is not an Outlook file or a Thunderbird profile MailVault can read.",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault may not read this location. Choose it with the buttons above.",
   "errors.E_MAIL_IMPORT_RUNNING": "An import into this account is already running.",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "That import has already ended.",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault does not know this account's folder list yet. Open the account once so it syncs, or import as separate folders.",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault could not create the folders for this import.",
   "mailImport.desktopOnly": "Importing from Outlook or Thunderbird is only available in the desktop app.",
   "mailImport.addAccountFirst": "Add an email account first: imported mail has to land in one."
 }

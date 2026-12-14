@@ -138,6 +138,13 @@ describe('the mail import chip', () => {
     expect(job()).toBeNull();
   });
 
+  it('counts the messages Thunderbird had only partly downloaded', async () => {
+    render(<MailImportProgress />);
+    await waitFor(() => expect(listeners['mail-import-progress']?.size).toBe(1));
+    emit('mail-import-progress', finished({ result: { ...finished().result, partial: 4 } }));
+    expect(job().textContent).toContain('only partly downloaded, left out: 4');
+  });
+
   it('a run that failed says why in catalog words', async () => {
     render(<MailImportProgress />);
     await waitFor(() => expect(listeners['mail-import-progress']?.size).toBe(1));

@@ -22,6 +22,7 @@ const CATALOGS = { en, de, es, fr, it: itIT, ja, ko, 'pt-BR': ptBR, 'zh-Hans': z
 const DAEMON_CODES = [
   'E_MAIL_IMPORT_UNKNOWN_FORMAT', 'E_MAIL_IMPORT_UNREADABLE', 'E_MAIL_IMPORT_LOCKED',
   'E_MAIL_IMPORT_ACCESS_DENIED', 'E_MAIL_IMPORT_RUNNING', 'E_MAIL_IMPORT_NOT_FOUND',
+  'E_MAIL_IMPORT_NO_FOLDERS', 'E_MAIL_IMPORT_FOLDER_FAILED', 'E_LOCAL_FOLDER_IMPORT_RUNNING',
 ];
 const KEYS = [
   ...DAEMON_CODES.map((c) => `errors.${c}`),
@@ -35,7 +36,7 @@ const KEYS = [
   'mailImport.sourceAccounts', 'mailImport.account', 'mailImport.modeLocal', 'mailImport.modeLocalHint',
   'mailImport.modeFolders', 'mailImport.modeFoldersHint', 'mailImport.fallback', 'mailImport.start', 'mailImport.failed',
   'mailImport.chip.title', 'mailImport.chip.titleDone', 'mailImport.chip.titleCancelled', 'mailImport.chip.titleFailed',
-  'mailImport.chip.folder', 'mailImport.chip.counts', 'mailImport.chip.nonMail',
+  'mailImport.chip.folder', 'mailImport.chip.counts', 'mailImport.chip.nonMail', 'mailImport.chip.partial',
   'sidebar.deleteLocalFolderTree', 'sidebar.deleteLocalFolderTreeConfirm',
 ];
 

@@ -113,6 +113,9 @@ pub struct MboxProbe {
 /// A delete asked of a directory with no import marker (a server folder's,
 /// an unmarked one, a symlink); the app shows `errors.E_NOT_LOCAL_FOLDER`.
 const E_NOT_LOCAL_FOLDER: &str = "E_NOT_LOCAL_FOLDER";
+/// A delete of a local folder while an Outlook or Thunderbird import into the
+/// account runs: it may be filling that very folder.
+pub(crate) const E_LOCAL_FOLDER_IMPORT_RUNNING: &str = "E_LOCAL_FOLDER_IMPORT_RUNNING";
 /// A local folder whose delete left mail in it (one message whose bin copy
 /// could not be made or matched); it stays listed and can be deleted again.
 const E_LOCAL_FOLDER_NOT_EMPTY: &str = "E_LOCAL_FOLDER_NOT_EMPTY";
@@ -405,6 +408,9 @@ struct Dest {
     server: import_rehome::ServerView,
     /// Message-ID -> copies in the folder, read on the first message with an id.
     known: Option<HashMap<String, Vec<PathBuf>>>,
+    /// (Subject, Date) -> copies in the folder that carry no Message-ID, read
+    /// on the first message without one.
+    no_id: Option<HashMap<(String, Option<i64>), Vec<PathBuf>>>,
     /// The vault registry holds this folder, so it can say whether a uid is
     /// taken without a directory scan. Cleared when it stops answering.
     listed: bool,
@@ -435,7 +441,7 @@ impl Dest {
             warn!("import: the header cache of a folder is unreadable, its server rows are not checked: {e}");
             server = import_rehome::ServerView::default();
         }
-        Dest { mailbox, dir, max_uid, server, known: None, listed: false, broken: false, imported: 0, skipped: 0 }
+        Dest { mailbox, dir, max_uid, server, known: None, no_id: None, listed: false, broken: false, imported: 0, skipped: 0 }
     }
 }
 
@@ -449,6 +455,10 @@ pub(crate) enum Dedupe {
     /// Bytes rebuilt from a non-MIME store (PST, OST, OLM), which never equal
     /// another copy: a vault copy OR a header cache row with the same
     /// Message-ID, Subject and Date is the same message.
+    ///
+    /// A message without a Message-ID, under either: a copy in the folder
+    /// without one, with the same Subject and Date and the very same body,
+    /// or a header cache row without one at the same Subject and Date.
     Header,
 }
 
@@ -490,6 +500,9 @@ pub(crate) struct ImportSink {
     skipped: u32,
     failed: u32,
     write_error: Option<String>,
+    /// Every target must still carry its local folder marker (an import's
+    /// own nested folders): a folder deleted mid-import is not made again.
+    require_marker: bool,
 }
 
 impl ImportSink {
@@ -514,7 +527,13 @@ impl ImportSink {
             skipped: 0,
             failed: 0,
             write_error: None,
+            require_marker: false,
         })
+    }
+
+    /// Writes only into folders that still carry their local folder marker.
+    pub(crate) fn require_marker(&mut self) {
+        self.require_marker = true;
     }
 
     /// Messages written, skipped as already there, failed so far.
@@ -562,9 +581,24 @@ impl ImportSink {
                 self.skipped += 1;
                 return Put::Skipped;
             }
+        } else {
+            // No Message-ID (a chat, a draft, a hand-made message): the same
+            // message is a copy here that has none either, with the same
+            // Subject and Date and the very same body, or a server row
+            // without one at the same Subject and Date. So a re-run skips it,
+            // and two that share a Subject and Date but not a body both land.
+            let copies = d.no_id.get_or_insert_with(|| folder_copies_without_id(&account_dir.join(&d.dir)));
+            let body = import_rehome::body_of(raw);
+            let same = copies.get(&(head.subject.clone(), head.date_secs)).is_some_and(|paths| paths.iter().any(|p| same_without_id(&body, p)))
+                || d.server.lists_same(&head);
+            if same {
+                d.skipped += 1;
+                self.skipped += 1;
+                return Put::Skipped;
+            }
         }
 
-        let (root, safe_account_id) = (&self.root, &self.safe_account_id);
+        let (root, safe_account_id, require_marker) = (&self.root, &self.safe_account_id, self.require_marker);
         if !d.listed {
             // One listing, outside the mailbox lock (a registry listing takes
             // it), so the registry answers for this folder's uids below.
@@ -585,6 +619,12 @@ impl ImportSink {
             // `d.dir` is a `vault_dir_name` output, which that function keeps
             // as it is, so the store's mailbox directory is this folder's.
             let folder = message_store::mailbox_dir(root, safe_account_id, &d.dir);
+            // A folder of an import's own tree that lost its marker was
+            // deleted under the import: making its directory again would
+            // leave mail in a folder no view lists.
+            if require_marker && !std::fs::symlink_metadata(folder.join(local_folder::MARKER_FILE)).is_ok_and(|m| m.is_file()) {
+                return Ok(Err(WriteFail::Folder(format!("the local folder {} is gone", d.dir))));
+            }
             if let Err(e) = message_store::create_messages_dir(root, safe_account_id, &d.dir) {
                 return Ok(Err(WriteFail::of("Failed to create maildir", e)));
             }
@@ -631,8 +671,10 @@ impl ImportSink {
             Ok(Ok(dest)) => {
                 d.imported += 1;
                 self.imported += 1;
-                if let (Some(id), Some(known)) = (head.id, d.known.as_mut()) {
-                    known.entry(id).or_default().push(dest);
+                match (head.id, d.known.as_mut(), d.no_id.as_mut()) {
+                    (Some(id), Some(known), _) => known.entry(id).or_default().push(dest),
+                    (None, _, Some(no_id)) => no_id.entry((head.subject, head.date_secs)).or_default().push(dest),
+                    _ => {}
                 }
                 Put::Imported
             }
@@ -859,8 +901,16 @@ pub fn list_local_folders(state: &Arc<DaemonState>, account_id: &str) -> Result<
 /// a symlink. `name` is the display name (a nested folder's key is its whole
 /// path, `<root>/<sub>`) or the dir (`vault_dir_name` maps both to the dir).
 /// A folder already gone is a success. `deleted` counts the messages of the
-/// whole subtree.
+/// whole subtree. Refused (`E_LOCAL_FOLDER_IMPORT_RUNNING`) while an Outlook
+/// or Thunderbird import into the account runs.
 pub async fn delete_local_folder(state: &Arc<DaemonState>, account_id: &str, name: &str) -> Result<Value, String> {
+    // An Outlook or Thunderbird import into the account may be filling this
+    // very folder (or one under it): the delete waits for it to end. An MBOX
+    // import as a folder runs inside its own request and makes a new folder,
+    // which no delete can name before that request answers.
+    if crate::mail_import_job::running(state, account_id) {
+        return Err(format!("{E_LOCAL_FOLDER_IMPORT_RUNNING}: an import into {account_id} is running"));
+    }
     let safe_account_id = common::sanitize_mailbox_name(account_id);
     let dir = vault_dir_name(name);
     let (st, acct, d) = (Arc::clone(state), safe_account_id.clone(), dir.clone());
@@ -1003,6 +1053,23 @@ async fn kept_as_is(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, u
 
 /// Message-ID -> every vault file of the mailbox directory `folder` carrying
 /// it (`message_store::info_files_at`), one bounded header read per file.
+/// Every copy in `folder` that carries no Message-ID, by its (Subject, Date).
+fn folder_copies_without_id(folder: &Path) -> HashMap<(String, Option<i64>), Vec<PathBuf>> {
+    let mut copies: HashMap<(String, Option<i64>), Vec<PathBuf>> = HashMap::new();
+    for (_, path) in message_store::info_files_at(folder) {
+        if let Some(head) = import_rehome::read_head(&path).filter(|h| h.id.is_none()) {
+            copies.entry((head.subject, head.date_secs)).or_default().push(path);
+        }
+    }
+    copies
+}
+
+/// Whether the copy at `path` (already matched by Subject and Date) holds
+/// the very same body.
+fn same_without_id(body: &[u8], path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|raw| import_rehome::body_of(&raw) == body)
+}
+
 fn folder_message_ids(folder: &Path) -> HashMap<String, Vec<PathBuf>> {
     let mut ids: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for (_, path) in message_store::info_files_at(folder) {

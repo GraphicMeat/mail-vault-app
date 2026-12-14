@@ -119,6 +119,9 @@ pub struct Progress {
     pub skipped_non_mail: u64,
     pub expunged: u64,
     pub failed: u64,
+    /// Thunderbird messages it downloaded only in part (`X-Mozilla-Status`
+    /// 0x0400): their bodies are not on disk, so they are not imported.
+    pub partial: u64,
     pub current_folder: Vec<String>,
 }
 
@@ -130,6 +133,7 @@ pub struct Summary {
     pub skipped_non_mail: u64,
     pub expunged: u64,
     pub failed: u64,
+    pub partial: u64,
     pub folders: u32,
     pub stopped: bool,
 }
@@ -142,6 +146,9 @@ pub struct Summary {
 pub fn detect(path: &Path) -> Result<SourceKind, String> {
     let meta = std::fs::metadata(path).map_err(|e| io_error(path, &e))?;
     if meta.is_dir() {
+        // A directory the OS will not let us list is refused as that, never
+        // read as "none of the formats" (every probe below would say no).
+        std::fs::read_dir(path).map_err(|e| io_error(path, &e))?;
         if path.join("prefs.js").is_file() || path.join("Mail").is_dir() || path.join("ImapMail").is_dir() {
             return Ok(SourceKind::ThunderbirdProfile);
         }
@@ -228,6 +235,7 @@ impl Progress {
             skipped_non_mail: self.skipped_non_mail,
             expunged: self.expunged,
             failed: self.failed,
+            partial: self.partial,
             folders: self.folders_done,
             stopped,
         }

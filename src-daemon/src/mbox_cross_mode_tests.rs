@@ -809,3 +809,33 @@ async fn a_message_recovered_into_a_deleted_local_folder_brings_the_folder_back(
     assert!(!inbox.parent().unwrap().join(local_folder::MARKER_FILE).exists(), "INBOX got no marker");
     assert_eq!(local_folders(&rig, "acct1").await.as_array().map(Vec::len), Some(1), "only the recovered local folder lists");
 }
+
+/// A message of a deleted NESTED local folder (an Outlook or Thunderbird
+/// import tree, keyed by its whole path) recovered as a local copy brings
+/// that folder back with a marker that names its parent: the key above it.
+#[tokio::test]
+async fn a_message_recovered_into_a_deleted_nested_local_folder_marks_its_parent() {
+    use mailvault_core::app_db::{self, deleted as bin};
+    let rig = setup(gmail(), fast());
+    save_listing(&rig.s, "acct1", &["INBOX"]);
+    let acct = account_dir(&rig, "acct1");
+    let root = "Outlook 2026-12-14";
+    let key = format!("{root}/Inbox/2025");
+    local_folder::claim_folder(&acct, root, "Outlook.pst", 1, None).unwrap();
+    local_folder::claim_folder(&acct, &format!("{root}/Inbox"), "Outlook.pst", 1, Some(root)).unwrap();
+    let (_, dir) = local_folder::claim_folder(&acct, &key, "Outlook.pst", 1, Some(&format!("{root}/Inbox"))).unwrap();
+    std::fs::create_dir_all(acct.join(&dir).join("cur")).unwrap();
+    std::fs::write(acct.join(&dir).join("cur").join(vault_files::build_maildir_filename(IMPORT_UID_BASE, &["archived".to_string()])), msg("n@x", "nested")).unwrap();
+
+    let deleted = ok(call(&rig.s, "delete_local_folder", json!({"accountId": "acct1", "name": root})).await);
+    assert_eq!(deleted["deleted"], json!(1));
+    assert_eq!(local_folders(&rig, "acct1").await, json!([]));
+    let row = app_db::with(&rig.s.app_dir, |c| bin::list(c, &rig.s.app_dir)).unwrap().pop().expect("the message is in the bin");
+    assert_eq!(row.mailbox, key);
+
+    let out = ok(call(&rig.s, "deleted.recover", json!({"ids": [row.id], "target": "local"})).await);
+    assert_eq!(out["failed"], json!([]), "{out}");
+    let listed = local_folders(&rig, "acct1").await;
+    let back = listed.as_array().and_then(|a| a.first()).cloned().unwrap_or_else(|| panic!("the folder lists again: {listed}"));
+    assert_eq!((back["name"].clone(), back["dir"].clone(), back["parent"].clone()), (json!(key), json!(dir), json!(format!("{root}/Inbox"))), "{listed}");
+}

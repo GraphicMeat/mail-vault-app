@@ -54,7 +54,15 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Some(Value::Array(ids)) if ids.iter().all(Value::is_string) => Some(ids.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
                 Some(other) => return invalid(id, format!("sourceAccounts must be a list of ids, not {other}")),
             };
-            let request = Request { source_path: PathBuf::from(source_path), account_id, mode, fallback: opt_str_arg(params, "fallbackMailbox"), source_accounts };
+            let request = Request {
+                source_path: PathBuf::from(source_path),
+                account_id,
+                mode,
+                fallback: opt_str_arg(params, "fallbackMailbox"),
+                source_accounts,
+                #[cfg(test)]
+                panic_after: None,
+            };
             let state = Arc::clone(state);
             done(id, blocking(move || mail_import_job::start(&state, request)).await.and_then(|r| r))
         }

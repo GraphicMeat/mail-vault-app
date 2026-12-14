@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "이 컴퓨터에 보관된 폴더가 아니므로 아무것도 삭제하지 않았습니다.",
   "errors.E_NOT_MBOX": "이 파일은 MBOX 메일함이 아니어서 아무것도 가져오지 않았습니다. 메일 앱이나 Google Takeout에서 내보낸 .mbox 파일을 선택하세요.",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "이 폴더의 일부 이메일을 삭제한 이메일로 옮기지 못해 폴더를 그 이메일과 함께 남겨 두었습니다.",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "이 계정으로 가져오기가 아직 진행 중입니다. 끝난 뒤에 폴더를 삭제하세요.",
   "errors.E_SCHEDULED_NOT_EDITABLE": "이 예약 이메일은 이미 발송 중이거나 더 이상 예약되어 있지 않습니다",
   "errors.E_BIN_CAPTURE": "삭제하기 전에 이 이메일의 사본을 보관하지 못해 삭제하지 않았습니다.",
   "errors.E_BIN_CAPTURE_FETCH": "메일 서버가 이 이메일을 넘겨주지 않아 MailVault가 먼저 사본을 보관하지 못했습니다. 더 나은 연결에서 다시 시도해 주세요. 이메일은 삭제되지 않았습니다.",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "폴더 {{done}}/{{total}}: {{name}}",
   "mailImport.chip.counts": "{{imported}}개 가져옴, {{skipped}}개 이미 있음, {{failed}}개 실패",
   "mailImport.chip.nonMail": "제외한 일정, 연락처, 작업: {{n}}",
+  "mailImport.chip.partial": "Thunderbird가 일부만 다운로드해 제외한 메시지: {{n}}",
   "sidebar.deleteLocalFolderTree": "폴더 및 하위 폴더 삭제…",
   "sidebar.deleteLocalFolderTreeConfirm": "\"{{name}}\"과(와) 그 안의 모든 폴더를 이 컴퓨터에서 삭제합니다. 메일은 삭제된 메일로 이동하며 한동안 복구할 수 있습니다.",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "MailVault가 읽을 수 있는 Outlook 파일이나 Thunderbird 프로필이 아닙니다.",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault에 이 위치를 읽을 권한이 없습니다. 위의 버튼으로 선택하세요.",
   "errors.E_MAIL_IMPORT_RUNNING": "이 계정으로 가져오기가 이미 진행 중입니다.",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "해당 가져오기는 이미 끝났습니다.",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault가 아직 이 계정의 폴더 목록을 모릅니다. 계정을 한 번 열어 동기화하거나 별도 폴더로 가져오세요.",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault가 이 가져오기용 폴더를 만들지 못했습니다.",
   "mailImport.desktopOnly": "Outlook 또는 Thunderbird에서 가져오기는 데스크톱 앱에서만 할 수 있습니다.",
   "mailImport.addAccountFirst": "먼저 이메일 계정을 추가하세요. 가져온 메일을 넣을 계정이 필요합니다."
 }

@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "このコンピュータに保存されたフォルダではないため、何も削除しませんでした。",
   "errors.E_NOT_MBOX": "このファイルは MBOX メールボックスではないため、何も読み込まれませんでした。メールアプリまたは Google Takeout が書き出した .mbox ファイルを選んでください。",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "このフォルダの一部のメールを「削除したメール」に移せなかったため、フォルダはそのメールとともに残しました。",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "このアカウントへの読み込みがまだ実行中です。終了してからフォルダを削除してください。",
   "errors.E_SCHEDULED_NOT_EDITABLE": "この予約メールはすでに送信中か、予約が解除されています",
   "errors.E_BIN_CAPTURE": "削除する前にこのメールのコピーを保管できなかったため、削除しませんでした。",
   "errors.E_BIN_CAPTURE_FETCH": "メールサーバーがこのメールを渡さなかったため、MailVault は先にコピーを保管できませんでした。より良い接続で、もう一度お試しください。メールは削除されていません。",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "フォルダ {{done}}/{{total}}: {{name}}",
   "mailImport.chip.counts": "{{imported}} 件読み込み、{{skipped}} 件は既存、{{failed}} 件失敗",
   "mailImport.chip.nonMail": "除外した予定・連絡先・タスク: {{n}}",
+  "mailImport.chip.partial": "Thunderbird が一部しかダウンロードしていなかったため除外したメッセージ: {{n}}",
   "sidebar.deleteLocalFolderTree": "フォルダとサブフォルダを削除…",
   "sidebar.deleteLocalFolderTreeConfirm": "「{{name}}」とその中のすべてのフォルダをこのコンピュータから削除します。メールは削除済みメールに移り、しばらくは復元できます。",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "MailVault が読める Outlook ファイルまたは Thunderbird プロファイルではありません。",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault にはこの場所を読む許可がありません。上のボタンで選択してください。",
   "errors.E_MAIL_IMPORT_RUNNING": "このアカウントへの読み込みはすでに実行中です。",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "その読み込みはすでに終了しています。",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault はこのアカウントのフォルダ一覧をまだ把握していません。一度アカウントを開いて同期するか、別フォルダとして読み込んでください。",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault はこの読み込み用のフォルダを作成できませんでした。",
   "mailImport.desktopOnly": "Outlook または Thunderbird からの読み込みはデスクトップアプリでのみ使えます。",
   "mailImport.addAccountFirst": "先にメールアカウントを追加してください。読み込んだメールの保存先が必要です。"
 }

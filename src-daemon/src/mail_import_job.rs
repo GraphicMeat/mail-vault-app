@@ -32,7 +32,6 @@ use crate::mbox::{Dedupe, ImportSink, Put};
 use crate::state::DaemonState;
 use mailvault_core::local_folder;
 use mailvault_core::mail_import::{self, ImportedMessage, Progress, SourceFolder};
-use mailvault_core::search_index::text::vault_dir_name;
 use mailvault_core::takeout::{FolderRef, Role};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -47,6 +46,11 @@ pub(crate) const EVENT: &str = "mail-import-progress";
 pub const E_MAIL_IMPORT_RUNNING: &str = "E_MAIL_IMPORT_RUNNING";
 /// No job of that id runs in this daemon.
 pub const E_MAIL_IMPORT_NOT_FOUND: &str = "E_MAIL_IMPORT_NOT_FOUND";
+/// `local` mode: the account's folder list is not known (never synced), so
+/// nothing could be routed.
+pub const E_MAIL_IMPORT_NO_FOLDERS: &str = "E_MAIL_IMPORT_NO_FOLDERS";
+/// `folders` mode: the new root folder could not be made in the vault.
+pub const E_MAIL_IMPORT_FOLDER_FAILED: &str = "E_MAIL_IMPORT_FOLDER_FAILED";
 
 /// At most two progress events a second.
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
@@ -78,6 +82,9 @@ pub(crate) struct Request {
     /// The source accounts to read (Thunderbird servers, OLM accounts);
     /// `None` reads them all.
     pub(crate) source_accounts: Option<Vec<String>>,
+    /// A test's panic once this many messages are handled.
+    #[cfg(test)]
+    pub(crate) panic_after: Option<u64>,
 }
 
 /// A running import: its cancel flag and its last progress payload.
@@ -140,6 +147,11 @@ pub(crate) fn start(state: &Arc<DaemonState>, req: Request) -> Result<Value, Str
     }
     common::vault_root(state)?;
     mail_import::detect(&req.source_path)?;
+    // `local` mode routes by the account's folder list: without one there
+    // is nowhere to route, so the start is refused here, before any job.
+    if req.mode == Mode::Local {
+        LocalRouting::new(state, &req)?;
+    }
     let original = state.account_lifecycle.capture(&req.account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
     let owner = state.account_lifecycle.try_operation(std::slice::from_ref(&original)).map_err(|_| "errors.keychainBusy".to_owned())?;
     let mut jobs = lock(&state.mail_imports.jobs);
@@ -155,7 +167,13 @@ pub(crate) fn start(state: &Arc<DaemonState>, req: Request) -> Result<Value, Str
             background_qos();
             let _owner = owner;
             let registered = Registered(Arc::clone(&st), Arc::clone(&worker));
-            let last = run(&st, &req, &worker);
+            // A panic in a reader or the sink still ends the job: its last
+            // payload goes out, inactive and with an error code, and is kept.
+            let last = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&st, &req, &worker))).unwrap_or_else(|panic| {
+                let what = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
+                warn!("[mail_import] {}: the import stopped on a panic: {what}", worker.account_id);
+                panicked(&worker)
+            });
             lock(&st.mail_imports.last).insert(worker.account_id.clone(), last.clone());
             drop(registered);
             st.events.emit(EVENT, last);
@@ -164,6 +182,26 @@ pub(crate) fn start(state: &Arc<DaemonState>, req: Request) -> Result<Value, Str
     let id = job.id.clone();
     jobs.insert(job.account_id.clone(), job);
     Ok(json!({"jobId": id}))
+}
+
+/// The last payload of a job whose thread panicked: its last published
+/// progress, inactive, with `E_MAIL_IMPORT_UNREADABLE`. No `result`: the
+/// counts it had are in the progress fields.
+fn panicked(job: &Job) -> Value {
+    let mut last = lock(&job.view).clone();
+    if !last.is_object() {
+        last = view(job, false, &Counts::default());
+    }
+    last["active"] = json!(false);
+    last["cancelled"] = json!(job.cancelled());
+    last["error"] = json!(format!("{}: the import stopped on an internal error", mail_import::E_MAIL_IMPORT_UNREADABLE));
+    last
+}
+
+/// Whether `account_id` has an import running in this daemon (a local
+/// folder delete waits for it: the import may be filling that folder).
+pub(crate) fn running(state: &DaemonState, account_id: &str) -> bool {
+    lock(&state.mail_imports.jobs).contains_key(account_id)
 }
 
 /// `{jobs: [...]}`: each account's running job (`active: true`), else its
@@ -232,8 +270,8 @@ struct Outcome {
 
 /// Runs the import on the calling thread and answers the final payload:
 /// the progress fields with `active: false`, then `result` (`imported`,
-/// `skipped`, `failed`, `skippedNonMail`, `expunged`, `folders`, and
-/// `rootFolder` in `folders` mode), `cancelled`, and `error` when the run
+/// `skipped`, `failed`, `skippedNonMail`, `expunged`, `partial`, `folders`,
+/// and `rootFolder` in `folders` mode), `cancelled`, and `error` when the run
 /// failed (an `E_MAIL_IMPORT_*` code, or the vault's).
 pub(crate) fn run(state: &Arc<DaemonState>, req: &Request, job: &Job) -> Value {
     let mut counts = Counts::default();
@@ -246,6 +284,7 @@ pub(crate) fn run(state: &Arc<DaemonState>, req: &Request, job: &Job) -> Value {
         "failed": failed,
         "skippedNonMail": counts.source.skipped_non_mail,
         "expunged": counts.source.expunged,
+        "partial": counts.source.partial,
         "folders": outcome.folders,
     });
     if let Some((name, dir)) = &outcome.root {
@@ -286,6 +325,9 @@ fn run_inner(state: &Arc<DaemonState>, req: &Request, job: &Job, counts: &mut Co
     counts.total = selected.iter().try_fold(0u64, |sum, f| f.count.map(|n| sum + u64::from(n)));
     counts.source.folders_total = u32::try_from(selected.len()).unwrap_or(u32::MAX);
     publish(state, job, counts);
+    if job.cancelled() {
+        return Outcome::default();
+    }
 
     let mut sink = match ImportSink::new(state, &req.account_id) {
         Ok(sink) => sink,
@@ -296,11 +338,23 @@ fn run_inner(state: &Arc<DaemonState>, req: &Request, job: &Job, counts: &mut Co
             Ok(r) => Routing::Local(r),
             Err(e) => return failed(e),
         },
-        Mode::Folders => match FolderTree::build(state, req, &scan, &selected) {
-            Ok(tree) => Routing::Folders(tree),
-            Err(e) => return failed(e),
-        },
+        Mode::Folders => {
+            // Every write goes where the tree's marker still is: a folder
+            // deleted under the run is not made again, unmarked.
+            sink.require_marker();
+            match FolderTree::build(state, req, job, &scan, &selected) {
+                Ok(tree) => Routing::Folders(tree),
+                Err(e) => return failed(e),
+            }
+        }
     };
+    // A cancel while the tree was made: nothing landed, nothing stays.
+    if job.cancelled() {
+        if let Routing::Folders(tree) = &routing {
+            tree.remove_empty(state);
+        }
+        return Outcome::default();
+    }
 
     let mut throttle = ProgressThrottle::default();
     let mut tree_failed = 0u32;
@@ -333,6 +387,10 @@ fn run_inner(state: &Arc<DaemonState>, req: &Request, job: &Job, counts: &mut Co
         if job.stop_after.is_some_and(|n| u64::from(imported + skipped + sink_failed + tree_failed) >= n) {
             job.cancel.store(true, Ordering::SeqCst);
         }
+        #[cfg(test)]
+        if req.panic_after.is_some_and(|n| u64::from(imported + skipped + sink_failed + tree_failed) >= n) {
+            panic!("a test's panic inside the import");
+        }
         if throttle.should_emit(false, PROGRESS_EVERY, Instant::now()) {
             publish(state, job, counts);
         }
@@ -355,22 +413,22 @@ fn run_inner(state: &Arc<DaemonState>, req: &Request, job: &Job, counts: &mut Co
         Ok(summary) => {
             counts.source.skipped_non_mail = summary.skipped_non_mail;
             counts.source.expunged = summary.expunged;
+            counts.source.partial = summary.partial;
             counts.source.failed = summary.failed;
             counts.source.folders_done = summary.folders;
             if stopped {
                 outcome.error = totals.write_error;
             }
         }
-        Err(e) => {
-            // The source would not open after its scan did: an empty tree
-            // goes with the error, as an mbox folder import's does.
-            if counts.imported + counts.skipped == 0 {
-                if let Routing::Folders(tree) = &routing {
-                    tree.remove_empty(state);
-                    outcome.root = None;
-                }
-            }
-            outcome.error = Some(e);
+        Err(e) => outcome.error = Some(e),
+    }
+    // A run that ends early (an error, a stop, a cancel) with nothing landed
+    // leaves no empty tree behind, as an mbox folder import's error does.
+    let early = outcome.error.is_some() || stopped || job.cancelled();
+    if early && counts.imported + counts.skipped == 0 {
+        if let Routing::Folders(tree) = &routing {
+            tree.remove_empty(state);
+            outcome.root = None;
         }
     }
     outcome
@@ -418,18 +476,26 @@ struct LocalRouting {
 }
 
 impl LocalRouting {
+    /// The account's folders, and the fallback: the one the request names
+    /// when the account lists it, else the account's Inbox. Never a folder
+    /// the account does not list (no folder is made in `local` mode). An
+    /// account with no folder list at all (never synced) is
+    /// `E_MAIL_IMPORT_NO_FOLDERS`: there is nowhere to route.
     fn new(state: &Arc<DaemonState>, req: &Request) -> Result<Self, String> {
         // A list that cannot be read is an error, never "none": everything
         // would go to the fallback.
         let listing = crate::handlers::cache::load_mailbox_listing(state, &req.account_id)?;
         let folders = listing.map(|l| mailvault_core::takeout::folder_refs_from_listing(&l)).unwrap_or_default();
-        let fallback = req.fallback.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| {
-            folders.iter().find(|f| f.role == Role::Inbox).map_or_else(|| "INBOX".to_string(), |f| f.path.clone())
-        });
-        let fallback = match folders.iter().find(|f| f.path == fallback) {
-            Some(f) => Target { mailbox: f.path.clone(), dir: f.dir.clone() },
-            None => Target { dir: vault_dir_name(&fallback), mailbox: fallback },
-        };
+        let wanted = req.fallback.as_deref().filter(|f| !f.is_empty());
+        let fallback = wanted
+            .and_then(|w| folders.iter().find(|f| f.path == w))
+            .or_else(|| folders.iter().find(|f| f.role == Role::Inbox))
+            .or_else(|| folders.iter().find(|f| f.path.eq_ignore_ascii_case("INBOX")))
+            .map(|f| Target { mailbox: f.path.clone(), dir: f.dir.clone() })
+            .ok_or_else(|| format!("{E_MAIL_IMPORT_NO_FOLDERS}: the folder list of {} is not known", req.account_id))?;
+        if let Some(w) = wanted.filter(|w| *w != fallback.mailbox) {
+            warn!("[mail_import] the fallback {w:?} is not a folder of {}, the Inbox takes that mail", req.account_id);
+        }
         Ok(LocalRouting { folders, fallback, known: HashMap::new() })
     }
 
@@ -485,8 +551,46 @@ pub(crate) fn folder_segment(name: &str) -> String {
     }
 }
 
+/// The longest key a tree folder gets, in bytes. Its directory is
+/// `vault_dir_name(key)`, never longer than the key (each character stays or
+/// becomes one `_`), and a file system takes 255 bytes a name: this leaves
+/// room for the ` N` a clash adds and Windows' reserved-name `_`.
+const KEY_MAX: usize = 200;
+/// The longest one level of a key gets, in bytes (CJK costs three a letter).
+const SEGMENT_MAX: usize = 64;
+/// The longest a root's source name gets, before ` <date>`.
+const ROOT_BASE_MAX: usize = 64;
+/// `~` and eight hex digits.
+const HASH_SUFFIX: usize = 9;
+
+/// `name` cut to at most `max` bytes: as it is when it fits, else its head
+/// and `~<8 hex>` of `whole` (the full source path), so two long names that
+/// start alike stay apart and a re-run cuts the same way. `None` when not
+/// even the hash fits.
+fn bounded(name: &str, max: usize, whole: &str) -> Option<String> {
+    if name.len() <= max {
+        return Some(name.to_string());
+    }
+    if max < HASH_SUFFIX {
+        return None;
+    }
+    use sha2::Digest;
+    let hash: String = sha2::Sha256::digest(whole.as_bytes())[..4].iter().map(|b| format!("{b:02x}")).collect();
+    let mut cut = max - HASH_SUFFIX;
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    Some(format!("{}~{hash}", name[..cut].trim_end()))
+}
+
 /// The vault-only tree of a `folders` run: the root, and each source folder
 /// (per source account) mapped to its folder.
+///
+/// Keys stay under `KEY_MAX` bytes, each still `<parent key>/<level>`: a
+/// level is cut (`bounded`) to half the room left under its parent (at most
+/// `SEGMENT_MAX`), and a folder
+/// with no room left fails, with its subtree. A folder that cannot be made
+/// fails alone: its messages count as failed, the rest of the tree imports.
 struct FolderTree {
     account_id: String,
     root: (String, String),
@@ -496,13 +600,17 @@ struct FolderTree {
     /// (source account, source path) -> target. The root is the empty path
     /// of no account.
     made: HashMap<(Option<String>, Vec<String>), Target>,
+    /// Folders that could not be made, and why: not tried again per message.
+    broken: HashMap<(Option<String>, Vec<String>), String>,
     /// Every folder made, in the order made (parents first).
     order: Vec<String>,
 }
 
 impl FolderTree {
-    /// Claims the root and makes every selected source folder, parents first.
-    fn build(state: &Arc<DaemonState>, req: &Request, scan: &mail_import::Scan, folders: &[&SourceFolder]) -> Result<Self, String> {
+    /// Claims the root and makes every selected source folder, parents
+    /// first. Only a root that cannot be made is an error
+    /// (`E_MAIL_IMPORT_FOLDER_FAILED`); a cancel stops the making.
+    fn build(state: &Arc<DaemonState>, req: &Request, job: &Job, scan: &mail_import::Scan, folders: &[&SourceFolder]) -> Result<Self, String> {
         let source = req.source_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let base = if req.source_path.is_dir() {
             source.clone()
@@ -510,8 +618,10 @@ impl FolderTree {
             req.source_path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| source.clone())
         };
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-        let root_name = format!("{} {today}", folder_segment(&base));
-        let (marker, dir) = claim(state, &req.account_id, &root_name, &source, None)?;
+        let base = folder_segment(&base);
+        let base = bounded(&base, ROOT_BASE_MAX, &base).unwrap_or(base);
+        let root_name = format!("{base} {today}");
+        let (marker, dir) = claim(state, &req.account_id, &root_name, &source, None).map_err(|e| format!("{E_MAIL_IMPORT_FOLDER_FAILED}: {e}"))?;
         let accounts: Vec<&mail_import::SourceAccount> = scan.accounts.iter().filter(|a| account_selected(req, Some(&a.id))).collect();
         let account_levels = if accounts.len() > 1 { accounts.iter().map(|a| (a.id.clone(), folder_segment(&a.label))).collect() } else { HashMap::new() };
         let mut tree = FolderTree {
@@ -520,35 +630,68 @@ impl FolderTree {
             source,
             account_levels,
             made: HashMap::new(),
+            broken: HashMap::new(),
             order: vec![dir.clone()],
         };
         for f in folders {
-            tree.ensure(state, f.account.as_deref(), &f.path)?;
+            if job.cancelled() {
+                break;
+            }
+            if let Err(e) = tree.ensure(state, f.account.as_deref(), &f.path) {
+                warn!("[mail_import] a folder of the tree could not be made, its messages will count as failed: {e}");
+            }
         }
         Ok(tree)
     }
 
     /// The folder of `account`'s source folder `path`, made with any missing
     /// parent. A key whose directory is taken (two names that sanitize the
-    /// same) gets ` 2`, and its children sit under that key.
+    /// same) gets ` 2`, and its children sit under that key. A folder whose
+    /// parent failed fails too.
     fn ensure(&mut self, state: &Arc<DaemonState>, account: Option<&str>, path: &[String]) -> Result<Target, String> {
         let level = account.and_then(|a| self.account_levels.get(a).cloned());
         let account_key = level.as_ref().and(account.map(str::to_string));
-        if let Some(t) = self.made.get(&(account_key.clone(), path.to_vec())) {
+        let key = (account_key.clone(), path.to_vec());
+        if let Some(t) = self.made.get(&key) {
             return Ok(t.clone());
         }
-        let parent = match (path.split_last(), &level) {
+        if let Some(e) = self.broken.get(&key) {
+            return Err(e.clone());
+        }
+        let made = self.ensure_new(state, account, path, &level, &account_key);
+        match &made {
+            Ok(t) => {
+                self.made.insert(key, t.clone());
+            }
+            Err(e) => {
+                self.broken.insert(key, e.clone());
+            }
+        }
+        made
+    }
+
+    fn ensure_new(&mut self, state: &Arc<DaemonState>, account: Option<&str>, path: &[String], level: &Option<String>, account_key: &Option<String>) -> Result<Target, String> {
+        let parent = match (path.split_last(), level) {
             (Some((_, above)), _) if !above.is_empty() => self.ensure(state, account, above)?,
             // A top-level folder sits under its account's level, or the root.
             (Some(_), Some(level)) => {
                 let key = (account_key.clone(), Vec::new());
-                match self.made.get(&key) {
-                    Some(t) => t.clone(),
-                    None => {
+                match (self.made.get(&key), self.broken.get(&key)) {
+                    (Some(t), _) => t.clone(),
+                    (None, Some(e)) => return Err(e.clone()),
+                    (None, None) => {
                         let root = self.root.0.clone();
-                        let t = self.make(state, &root, level)?;
-                        self.made.insert(key, t.clone());
-                        t
+                        let made = self.make(state, &root, level, account.unwrap_or(level.as_str()));
+                        match made {
+                            Ok(t) => {
+                                self.made.insert(key, t.clone());
+                                t
+                            }
+                            Err(e) => {
+                                self.broken.insert(key, e.clone());
+                                return Err(e);
+                            }
+                        }
                     }
                 }
             }
@@ -556,16 +699,21 @@ impl FolderTree {
             (None, _) => return Ok(self.root_target()),
         };
         let name = path.last().map(|n| folder_segment(n)).unwrap_or_default();
-        let t = self.make(state, &parent.mailbox, &name)?;
-        self.made.insert((account_key, path.to_vec()), t.clone());
-        Ok(t)
+        let whole = format!("{}\u{0}{}", account.unwrap_or(""), path.join("\u{0}"));
+        self.make(state, &parent.mailbox, &name, &whole)
     }
 
     fn root_target(&self) -> Target {
         Target { mailbox: self.root.0.clone(), dir: self.root.1.clone() }
     }
 
-    fn make(&mut self, state: &Arc<DaemonState>, parent: &str, name: &str) -> Result<Target, String> {
+    /// Claims `<parent>/<name>`, `name` cut to the room left under `KEY_MAX`.
+    fn make(&mut self, state: &Arc<DaemonState>, parent: &str, name: &str, whole: &str) -> Result<Target, String> {
+        // A level takes at most half the room left, so the levels under it
+        // still fit; the last ones take what is left, down to a hash alone.
+        let left = KEY_MAX.saturating_sub(parent.len() + 1);
+        let room = (left / 2).min(SEGMENT_MAX).max(left.min(HASH_SUFFIX));
+        let name = bounded(name, room, whole).ok_or_else(|| format!("the folder {name:?} sits too deep under {parent:?} for a folder name"))?;
         let (marker, dir) = claim(state, &self.account_id, &format!("{parent}/{name}"), &self.source, Some(parent))?;
         self.order.push(dir.clone());
         Ok(Target { mailbox: marker.name, dir })
@@ -743,6 +891,12 @@ mod tests {
         crate::custody::with_conn(s, |c| mailvault_core::custody::cache::save_mailboxes(c, ACCT, &listing.to_string())).unwrap();
     }
 
+    /// The folder list a synced account has: its Inbox, and `Imported` (the
+    /// fallback the tests' requests name).
+    fn listed_with_imported(s: &Arc<DaemonState>) {
+        save_listing(s, &json!({"mailboxes": [mb("INBOX", Some("\\Inbox")), mb("Imported", None)]}));
+    }
+
     fn mb(path: &str, su: Option<&str>) -> Value {
         json!({"name": path, "path": path, "specialUse": su, "flags": [], "delimiter": "/", "noselect": false, "children": []})
     }
@@ -754,6 +908,7 @@ mod tests {
             mode,
             fallback: Some("Imported".into()),
             source_accounts: accounts.map(|a| a.iter().map(|s| s.to_string()).collect()),
+            panic_after: None,
         }
     }
 
@@ -837,6 +992,7 @@ mod tests {
     #[test]
     fn a_second_local_run_of_a_pst_skips_every_message() {
         let (v, _a, s) = state();
+        listed_with_imported(&s);
         let r = req(fixture("workshop.pst"), Mode::Local, None);
         let first = run_now(&s, &r);
         assert_eq!((first["result"]["imported"].clone(), first["result"]["skipped"].clone()), (json!(8), json!(0)), "{first}");
@@ -854,6 +1010,7 @@ mod tests {
     #[test]
     fn a_converted_message_whose_vault_copy_has_its_id_subject_and_date_is_skipped() {
         let (v, _a, s) = state();
+        listed_with_imported(&s);
         let first = &converted(&fixture("workshop.pst"))[0];
         let copy = format!(
             "Message-ID: {}\r\nSubject: {}\r\nDate: {}\r\nFrom: someone@example.test\r\n\r\nThe server's own bytes, nothing like the rebuilt ones.\r\n",
@@ -873,6 +1030,7 @@ mod tests {
     #[test]
     fn a_converted_message_the_header_cache_lists_is_skipped() {
         let (v, _a, s) = state();
+        listed_with_imported(&s);
         let first = &converted(&fixture("workshop.pst"))[0];
         let id = header(&first.raw, "Message-ID");
         let other = format!("Message-ID: {id}\r\nSubject: another message\r\n\r\nother\r\n");
@@ -960,6 +1118,7 @@ mod tests {
     #[test]
     fn cancel_stops_between_messages_and_keeps_what_landed() {
         let (v, _a, s) = state();
+        listed_with_imported(&s);
         let mut job = Job::new("job-c", ACCT);
         job.stop_after = Some(2);
         let r = run(&s, &req(fixture("workshop.pst"), Mode::Local, None), &job);
@@ -995,6 +1154,7 @@ mod tests {
     #[test]
     fn start_answers_at_once_and_the_last_event_carries_the_result() {
         let (_v, _a, s) = state();
+        listed_with_imported(&s);
         let mut rx = s.events.subscribe();
         let started = start(&s, req(fixture("workshop.pst"), Mode::Local, None)).expect("started");
         let job_id = started["jobId"].as_str().expect("a job id").to_string();
@@ -1018,6 +1178,7 @@ mod tests {
     #[test]
     fn a_second_start_on_a_busy_account_is_refused() {
         let (_v, _a, s) = state();
+        listed_with_imported(&s);
         lock(&s.mail_imports.jobs).insert(ACCT.into(), Arc::new(Job::new("busy-1", ACCT)));
         let err = start(&s, req(fixture("workshop.pst"), Mode::Local, None)).unwrap_err();
         assert_eq!(err, format!("{E_MAIL_IMPORT_RUNNING}: busy-1"));
@@ -1052,5 +1213,179 @@ mod tests {
         assert_eq!(deleted["role"], json!("trash"));
         assert!(v["total"].is_u64(), "{v}");
         assert_eq!(v["accounts"], json!([]));
+    }
+    // ── fix wave ────────────────────────────────────────────────────────────
+
+    fn tb_store(dir: &Path) -> PathBuf {
+        let local = dir.join("Local Folders");
+        std::fs::create_dir_all(&local).unwrap();
+        local
+    }
+
+    /// A fallback the account does not list (gone since the dialog read the
+    /// list, or never there) is no folder to make: the Inbox takes that mail.
+    #[test]
+    fn local_mode_with_a_fallback_the_account_does_not_list_takes_the_inbox() {
+        let (v, _a, s) = state();
+        save_listing(&s, &json!({"mailboxes": [mb("INBOX", Some("\\Inbox")), mb("Work", None)]}));
+        let src = tempfile::tempdir().unwrap();
+        let local = tb_store(src.path());
+        write(&local.join("Odd"), tb_msg("0000", "odd").as_bytes());
+        write(&local.join("Odd.msf"), b"// mork");
+        let mut r = req(local, Mode::Local, None);
+        r.fallback = Some("Gone".into());
+        let out = run_now(&s, &r);
+        assert_eq!(out["result"]["imported"], json!(1), "{out}");
+        assert_eq!(subjects(v.path(), "INBOX"), vec!["odd"]);
+        assert!(!account_dir(v.path()).join("Gone").exists(), "no folder is made");
+    }
+
+    /// An account whose folder list was never read routes nothing: the start
+    /// is refused, never a run that puts everything in one made-up folder.
+    #[test]
+    fn local_mode_without_a_folder_list_is_refused() {
+        let (v, _a, s) = state();
+        let started = start(&s, req(fixture("workshop.pst"), Mode::Local, None));
+        assert!(started.as_ref().err().is_some_and(|e| e.starts_with(E_MAIL_IMPORT_NO_FOLDERS)), "{started:?}");
+        assert!(lock(&s.mail_imports.jobs).is_empty());
+        let r = run_now(&s, &req(fixture("workshop.pst"), Mode::Local, None));
+        assert!(r["error"].as_str().is_some_and(|e| e.starts_with(E_MAIL_IMPORT_NO_FOLDERS)), "{r}");
+        assert!(files(v.path(), "Imported").is_empty());
+    }
+
+    /// Thunderbird keeps the original bytes, and some have no Message-ID (a
+    /// chat, a draft, a hand-made message): a second run skips them too. A
+    /// copy is the same message by Subject, Date and the very same body, so
+    /// two that share a Subject and Date but not a body both land.
+    #[test]
+    fn a_second_local_run_skips_thunderbird_messages_without_a_message_id() {
+        let (v, _a, s) = state();
+        save_listing(&s, &json!({"mailboxes": [mb("INBOX", Some("\\Inbox"))]}));
+        let src = tempfile::tempdir().unwrap();
+        let local = tb_store(src.path());
+        let no_id = |subject: &str, body: &str| {
+            format!("From - Mon Jan  1 00:00:00 2024\r\nX-Mozilla-Status: 0001\r\nFrom: a@example.test\r\nSubject: {subject}\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\n\r\n{body}\r\n\r\n")
+        };
+        write(&local.join("Inbox"), format!("{}{}{}", no_id("same", "first body"), no_id("same", "second body"), no_id("other", "x")).as_bytes());
+        write(&local.join("Inbox.msf"), b"// mork");
+        let r = req(local, Mode::Local, None);
+        let first = run_now(&s, &r);
+        assert_eq!((first["result"]["imported"].clone(), first["result"]["skipped"].clone()), (json!(3), json!(0)), "{first}");
+        let again = run_now(&s, &r);
+        assert_eq!((again["result"]["imported"].clone(), again["result"]["skipped"].clone()), (json!(0), json!(3)), "{again}");
+        assert_eq!(files(v.path(), "INBOX").len(), 3);
+    }
+
+    /// A deep source tree, or long names (CJK costs three bytes a letter),
+    /// would give a folder key whose directory the file system refuses
+    /// (255 bytes a name). Every key is bounded so its directory fits, each
+    /// still under its parent's key, and the whole tree imports.
+    #[test]
+    fn folders_mode_bounds_every_folder_of_a_deep_tree_with_long_names() {
+        let (v, _a, s) = state();
+        let src = tempfile::tempdir().unwrap();
+        let local = tb_store(src.path());
+        let long = "日本語のフォルダ名はとても長くなることがあります".repeat(2);
+        write(&local.join("Inbox"), b"");
+        write(&local.join("Inbox.msf"), b"// mork");
+        let (mut dir, mut name) = (local.clone(), "Inbox".to_string());
+        for level in 0..5 {
+            dir = dir.join(format!("{name}.sbd"));
+            name = format!("{level}{long}");
+            let body = if level == 4 { tb_msg("0000", "deep") } else { String::new() };
+            write(&dir.join(&name), body.as_bytes());
+            write(&dir.join(format!("{name}.msf")), b"// mork");
+        }
+        let r = run_now(&s, &req(local, Mode::Folders, None));
+        assert!(r["error"].is_null(), "{r}");
+        assert_eq!(r["result"]["imported"], json!(1), "{r}");
+        let tree = local_folder::list(&account_dir(v.path())).unwrap();
+        assert_eq!(tree.len(), 7, "the root, Inbox and five levels: {tree:?}");
+        let keys: Vec<String> = tree.iter().map(|(_, m)| m.name.clone()).collect();
+        for (dir, m) in &tree {
+            assert!(dir.len() <= 255, "{} bytes: {dir}", dir.len());
+            assert_eq!(&vault_dir_name(&m.name), dir);
+            if let Some(parent) = &m.parent {
+                assert!(m.name.starts_with(&format!("{parent}/")), "{} under {parent}", m.name);
+                assert!(keys.contains(parent), "{parent} lists");
+            }
+        }
+        let deep: Vec<String> = tree.iter().flat_map(|(dir, _)| subjects(v.path(), dir)).collect();
+        assert_eq!(deep, vec!["deep"]);
+    }
+
+    /// The root folder of a `folders` run that cannot be made is the run's
+    /// error, as a code the app has words for.
+    #[test]
+    fn a_root_folder_that_cannot_be_made_is_an_import_error_code() {
+        let (v, _a, s) = state();
+        let acct = account_dir(v.path());
+        std::fs::create_dir_all(acct.parent().unwrap()).unwrap();
+        std::fs::write(&acct, b"a file where the account's folder belongs").unwrap();
+        let r = run_now(&s, &req(fixture("workshop.pst"), Mode::Folders, None));
+        assert!(r["error"].as_str().is_some_and(|e| e.starts_with(E_MAIL_IMPORT_FOLDER_FAILED)), "{r}");
+    }
+
+    /// A local folder is not deleted while an import into its account runs:
+    /// the import may be filling it.
+    #[tokio::test]
+    async fn a_local_folder_is_not_deleted_while_an_import_into_its_account_runs() {
+        let (v, _a, s) = state();
+        let (marker, dir) = local_folder::claim_folder(&account_dir(v.path()), "Outlook 2026-12-14", "Outlook.pst", 1, None).unwrap();
+        lock(&s.mail_imports.jobs).insert(ACCT.into(), Arc::new(Job::new("run-1", ACCT)));
+        let refused = crate::mbox::delete_local_folder(&s, ACCT, &marker.name).await;
+        assert!(refused.as_ref().err().is_some_and(|e| e.starts_with(crate::mbox::E_LOCAL_FOLDER_IMPORT_RUNNING)), "{refused:?}");
+        assert!(account_dir(v.path()).join(&dir).join(local_folder::MARKER_FILE).exists());
+        lock(&s.mail_imports.jobs).clear();
+        assert!(crate::mbox::delete_local_folder(&s, ACCT, &marker.name).await.is_ok());
+    }
+
+    /// The sink of a `folders` run writes only where the import's marker
+    /// still is: a folder deleted under it is not made again, unmarked.
+    #[test]
+    fn a_sink_that_requires_markers_writes_nothing_where_the_marker_is_gone() {
+        let (v, _a, s) = state();
+        let mut sink = ImportSink::new(&s, ACCT).unwrap();
+        sink.require_marker();
+        let raw = b"Message-ID: <m@example.test>\r\nSubject: s\r\n\r\nbody\r\n";
+        let flags = vec!["archived".to_string()];
+        assert_eq!(sink.put("Gone/Inbox", "Gone_Inbox", raw, &flags, Dedupe::Body), Put::Failed);
+        assert!(!account_dir(v.path()).join("Gone_Inbox").exists());
+        let (_, dir) = local_folder::claim_folder(&account_dir(v.path()), "Kept", "x.pst", 1, None).unwrap();
+        assert_eq!(sink.put("Kept", &dir, raw, &flags, Dedupe::Body), Put::Imported);
+    }
+
+    /// A panic inside the job still ends it: one last inactive event with an
+    /// error code, which `status` keeps.
+    #[test]
+    fn a_panic_in_the_job_still_ends_it_with_a_last_event() {
+        let (_v, _a, s) = state();
+        listed_with_imported(&s);
+        let mut rx = s.events.subscribe();
+        let mut r = req(fixture("workshop.pst"), Mode::Local, None);
+        r.panic_after = Some(2);
+        let started = start(&s, r).expect("started");
+        let job_id = started["jobId"].as_str().expect("a job id").to_string();
+        let (_, last) = final_event(&mut rx, &job_id);
+        assert!(last["error"].as_str().is_some_and(|e| e.starts_with(mail_import::E_MAIL_IMPORT_UNREADABLE)), "{last}");
+        let until = Instant::now() + Duration::from_secs(10);
+        while lock(&s.mail_imports.jobs).contains_key(ACCT) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let st = status(&s, Some(ACCT));
+        assert_eq!(st["jobs"][0]["error"], last["error"], "{st}");
+    }
+
+    /// A message Thunderbird downloaded only in part is counted in the result.
+    #[test]
+    fn a_partly_downloaded_thunderbird_message_is_counted_in_the_result() {
+        let (_v, _a, s) = state();
+        save_listing(&s, &json!({"mailboxes": [mb("INBOX", Some("\\Inbox"))]}));
+        let src = tempfile::tempdir().unwrap();
+        let local = tb_store(src.path());
+        write(&local.join("Inbox"), format!("{}{}", tb_msg("0401", "partial"), tb_msg("0001", "whole")).as_bytes());
+        write(&local.join("Inbox.msf"), b"// mork");
+        let r = run_now(&s, &req(local, Mode::Local, None));
+        assert_eq!((r["result"]["imported"].clone(), r["result"]["partial"].clone()), (json!(1), json!(1)), "{r}");
     }
 }

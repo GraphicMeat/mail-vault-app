@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "这不是保存在此电脑上的文件夹，因此没有删除任何内容。",
   "errors.E_NOT_MBOX": "此文件不是 MBOX 邮箱，因此未导入任何内容。请选择邮件应用或 Google Takeout 导出的 .mbox 文件。",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "此文件夹中的部分邮件无法移到“已删除的邮件”，因此保留了该文件夹及这些邮件。",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "此账户的导入仍在进行中。请在导入结束后再删除该文件夹。",
   "errors.E_SCHEDULED_NOT_EDITABLE": "此定时邮件已在发送中或已不再定时",
   "errors.E_BIN_CAPTURE": "删除前无法保留这封邮件的副本，因此没有删除。",
   "errors.E_BIN_CAPTURE_FETCH": "邮件服务器未能提供这封邮件，因此 MailVault 无法先保留副本。请在更好的网络连接下重试。这封邮件没有被删除。",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "文件夹 {{done}}/{{total}}：{{name}}",
   "mailImport.chip.counts": "已导入 {{imported}}，已存在 {{skipped}}，失败 {{failed}}",
   "mailImport.chip.nonMail": "未导入的日历项、联系人和任务：{{n}}",
+  "mailImport.chip.partial": "Thunderbird 只下载了部分内容而未导入的邮件：{{n}}",
   "sidebar.deleteLocalFolderTree": "删除文件夹及子文件夹…",
   "sidebar.deleteLocalFolderTreeConfirm": "“{{name}}”及其中的所有文件夹将从这台电脑移除。其中的邮件会进入“已删除邮件”，一段时间内仍可恢复。",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "这不是 MailVault 能读取的 Outlook 文件或 Thunderbird 配置文件。",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault 无权读取此位置。请用上方的按钮选择它。",
   "errors.E_MAIL_IMPORT_RUNNING": "此账户已有导入正在进行。",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "该导入已经结束。",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault 还不知道此账户的文件夹列表。请先打开该账户一次以完成同步，或作为单独的文件夹导入。",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault 无法为此次导入创建文件夹。",
   "mailImport.desktopOnly": "从 Outlook 或 Thunderbird 导入仅在桌面应用中可用。",
   "mailImport.addAccountFirst": "请先添加一个邮箱账户：导入的邮件需要放入其中。"
 }

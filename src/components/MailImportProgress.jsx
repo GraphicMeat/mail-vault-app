@@ -154,6 +154,7 @@ function ImportRow({ job, refused, onCancel, onDismiss }) {
         {t('mailImport.chip.counts', { imported: formatCount(counts.imported || 0), skipped: formatCount(counts.skipped || 0), failed: formatCount(counts.failed || 0) })}
       </p>
       {nonMail > 0 && <p className="mt-1 text-xs text-mail-text-muted">{t('mailImport.chip.nonMail', { n: formatCount(nonMail) })}</p>}
+      {result?.partial > 0 && <p className="mt-1 text-xs text-mail-text-muted">{t('mailImport.chip.partial', { n: formatCount(result.partial) })}</p>}
       {f === 'running' && (
         <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={title}
           className="mt-2 h-1.5 rounded-full bg-mail-border overflow-hidden">

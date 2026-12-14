@@ -30,6 +30,8 @@ describe('the mail import service', () => {
       ['E_MAIL_IMPORT_ACCESS_DENIED: /Users/x', 'errors.E_MAIL_IMPORT_ACCESS_DENIED'],
       ['E_MAIL_IMPORT_RUNNING: job-1', 'errors.E_MAIL_IMPORT_RUNNING'],
       ['E_MAIL_IMPORT_NOT_FOUND: job-1', 'errors.E_MAIL_IMPORT_NOT_FOUND'],
+      ['E_MAIL_IMPORT_NO_FOLDERS: acct1', 'errors.E_MAIL_IMPORT_NO_FOLDERS'],
+      ['E_MAIL_IMPORT_FOLDER_FAILED: Failed to create the import folder', 'errors.E_MAIL_IMPORT_FOLDER_FAILED'],
       ['E_VAULT_UNAVAILABLE: closed', 'errors.E_VAULT_UNAVAILABLE'],
       ['errors.keychainBusy', 'errors.keychainBusy'],
       ['custody store unavailable: closed', 'mailImport.failed'],

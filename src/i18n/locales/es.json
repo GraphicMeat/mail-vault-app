@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "No es una carpeta guardada en este ordenador, así que no se ha eliminado nada.",
   "errors.E_NOT_MBOX": "Este archivo no es un buzón MBOX, así que no se importó nada. Elige el archivo .mbox que exportó tu aplicación de correo o Google Takeout.",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "Algunos correos de esta carpeta no se pudieron mover a Correos eliminados, así que la carpeta se ha conservado con ellos.",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "Todavía hay una importación en curso en esta cuenta. Elimina la carpeta cuando termine.",
   "errors.E_SCHEDULED_NOT_EDITABLE": "Este correo programado ya se está enviando o ya no está programado",
   "errors.E_BIN_CAPTURE": "No se pudo guardar una copia de este correo antes de eliminarlo, así que no se ha eliminado.",
   "errors.E_BIN_CAPTURE_FETCH": "El servidor de correo no entregó este correo, así que MailVault no pudo guardar una copia antes. Inténtalo de nuevo con una conexión mejor. El correo no se ha eliminado.",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "Carpeta {{done}} de {{total}}: {{name}}",
   "mailImport.chip.counts": "{{imported}} importados, {{skipped}} ya estaban, {{failed}} fallidos",
   "mailImport.chip.nonMail": "Eventos, contactos y tareas omitidos: {{n}}",
+  "mailImport.chip.partial": "Mensajes que Thunderbird solo había descargado en parte, omitidos: {{n}}",
   "sidebar.deleteLocalFolderTree": "Eliminar carpeta y subcarpetas…",
   "sidebar.deleteLocalFolderTreeConfirm": "\"{{name}}\" y todas sus carpetas se quitan de este ordenador. Sus correos van a Correos eliminados, donde aún puedes recuperarlos durante un tiempo.",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "No es un archivo de Outlook ni un perfil de Thunderbird que MailVault pueda leer.",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault no tiene permiso para leer esta ubicación. Elígela con los botones de arriba.",
   "errors.E_MAIL_IMPORT_RUNNING": "Ya hay una importación en curso en esta cuenta.",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "Esa importación ya terminó.",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault aún no conoce la lista de carpetas de esta cuenta. Abre la cuenta una vez para que se sincronice, o importa como carpetas separadas.",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault no pudo crear las carpetas de esta importación.",
   "mailImport.desktopOnly": "Importar desde Outlook o Thunderbird solo está disponible en la app de escritorio.",
   "mailImport.addAccountFirst": "Añade primero una cuenta de correo: el correo importado tiene que ir a alguna."
 }

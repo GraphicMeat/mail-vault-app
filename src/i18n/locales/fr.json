@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "Ce n'est pas un dossier conservé sur cet ordinateur : rien n'a été supprimé.",
   "errors.E_NOT_MBOX": "Ce fichier n'est pas une boîte aux lettres MBOX, rien n'a donc été importé. Choisissez le fichier .mbox exporté par votre application de messagerie ou Google Takeout.",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "Certains e-mails de ce dossier n'ont pas pu aller dans E-mails supprimés : le dossier est conservé avec eux.",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "Un import dans ce compte est encore en cours. Supprimez le dossier une fois qu'il est terminé.",
   "errors.E_SCHEDULED_NOT_EDITABLE": "Cet e-mail programmé est déjà en cours d'envoi ou n'est plus programmé",
   "errors.E_BIN_CAPTURE": "Impossible de conserver une copie de cet e-mail avant de le supprimer : il n'a donc pas été supprimé.",
   "errors.E_BIN_CAPTURE_FETCH": "Le serveur de messagerie n'a pas transmis cet e-mail, donc MailVault n'a pas pu en conserver une copie avant. Réessayez avec une meilleure connexion. L'e-mail n'a pas été supprimé.",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "Dossier {{done}} sur {{total}} : {{name}}",
   "mailImport.chip.counts": "{{imported}} importés, {{skipped}} déjà présents, {{failed}} en échec",
   "mailImport.chip.nonMail": "Événements, contacts et tâches ignorés : {{n}}",
+  "mailImport.chip.partial": "Messages que Thunderbird n'avait téléchargés qu'en partie, ignorés : {{n}}",
   "sidebar.deleteLocalFolderTree": "Supprimer le dossier et ses sous-dossiers…",
   "sidebar.deleteLocalFolderTreeConfirm": "« {{name}} » et tous ses dossiers sont retirés de cet ordinateur. Leurs e-mails vont dans E-mails supprimés, où vous pouvez encore les récupérer un temps.",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "Ce n'est pas un fichier Outlook ni un profil Thunderbird que MailVault sait lire.",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault n'a pas le droit de lire cet emplacement. Choisissez-le avec les boutons ci-dessus.",
   "errors.E_MAIL_IMPORT_RUNNING": "Un import vers ce compte est déjà en cours.",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "Cet import est déjà terminé.",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault ne connaît pas encore la liste des dossiers de ce compte. Ouvrez le compte une fois pour qu'il se synchronise, ou importez en dossiers séparés.",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault n'a pas pu créer les dossiers de cet import.",
   "mailImport.desktopOnly": "L'import depuis Outlook ou Thunderbird n'est disponible que dans l'app de bureau.",
   "mailImport.addAccountFirst": "Ajoutez d'abord un compte e-mail : le courrier importé doit arriver dans l'un d'eux."
 }

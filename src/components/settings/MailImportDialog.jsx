@@ -105,7 +105,12 @@ export default function MailImportDialog({ accounts, defaultAccountId, onCancel,
   const scan = source?.scan;
   const manyAccounts = (scan?.accounts?.length || 0) > 1;
   const toggle = (accountKey) => setTicked((cur) => (cur.includes(accountKey) ? cur.filter((k) => k !== accountKey) : [...cur, accountKey]));
-  const canStart = step === 'options' && !busy && (!manyAccounts || ticked.length > 0);
+  // Into the existing folders, the daemon routes by the account's folder
+  // list: Start waits for it, and an account with none yet (never synced)
+  // can only import as separate folders.
+  const noFolders = mode === 'local' && Array.isArray(folders) && folders.length === 0;
+  const foldersReady = mode !== 'local' || (Array.isArray(folders) && folders.length > 0);
+  const canStart = step === 'options' && !busy && foldersReady && (!manyAccounts || ticked.length > 0);
 
   const startImport = async () => {
     setBusy(true);
@@ -231,7 +236,11 @@ export default function MailImportDialog({ accounts, defaultAccountId, onCancel,
             ))}
           </div>
 
-          {mode === 'local' && (
+          {noFolders && (
+            <p className="text-sm text-mail-text-muted" data-testid="mail-import-no-folders">{t('errors.E_MAIL_IMPORT_NO_FOLDERS')}</p>
+          )}
+
+          {mode === 'local' && !noFolders && (
             <div>
               <label htmlFor={`${id}-fallback`} className="block mb-1 text-sm text-mail-text-muted">{t('mailImport.fallback')}</label>
               <select id={`${id}-fallback`} value={fallback} onChange={(e) => setFallback(e.target.value)} data-testid="mail-import-fallback"

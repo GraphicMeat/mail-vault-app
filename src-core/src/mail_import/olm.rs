@@ -176,7 +176,13 @@ pub(crate) fn for_each(path: &Path, filter: Option<&[String]>, f: &mut dyn FnMut
         let role = folder.last().and_then(|n| role_of(n));
         for &index in files {
             let emails = match read_entry(&mut archive, index).map(|xml| parse_emails(&String::from_utf8_lossy(&xml))) {
-                Ok(emails) => emails,
+                Ok((emails, None)) => emails,
+                Ok((emails, Some(e))) => {
+                    // What follows the break is unknown: at least one message is lost.
+                    tracing::warn!("[mail-import] OLM {} breaks after {} message(s): {e}", layout.names[index], emails.len());
+                    progress.failed += 1;
+                    emails
+                }
                 Err(e) => {
                     tracing::warn!("[mail-import] OLM {} unreadable: {e}", layout.names[index]);
                     progress.failed += 1;
@@ -207,9 +213,23 @@ pub(crate) fn for_each(path: &Path, filter: Option<&[String]>, f: &mut dyn FnMut
 }
 
 fn read_entry(archive: &mut Archive, index: usize) -> Result<Vec<u8>, String> {
+    read_entry_capped(archive, index, MAX_MESSAGE_XML)
+}
+
+/// One entry whole, or an error: one larger than `cap` is refused before
+/// it is read, and one that reads shorter than the zip says is truncated.
+/// Never the first bytes passed off as the whole.
+fn read_entry_capped(archive: &mut Archive, index: usize, cap: u64) -> Result<Vec<u8>, String> {
     let file = archive.by_index(index).map_err(|e| e.to_string())?;
-    let mut bytes = Vec::new();
-    file.take(MAX_MESSAGE_XML).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let size = file.size();
+    if size > cap {
+        return Err(format!("{} bytes, over the {cap} bytes read", size));
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    file.take(cap + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != size {
+        return Err(format!("read {} of {size} bytes", bytes.len()));
+    }
     Ok(bytes)
 }
 
@@ -233,15 +253,22 @@ fn attrs(e: &BytesStart) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn parse_emails(xml: &str) -> Vec<Email> {
+/// The `<email>` elements of one message file, and the XML error that cut
+/// the file short, if one did (the elements before it are kept).
+fn parse_emails(xml: &str) -> (Vec<Email>, Option<String>) {
     let mut reader = quick_xml::Reader::from_str(xml);
     let mut out = Vec::new();
     let mut current: Option<Email> = None;
     // Element names inside the current <email>.
     let mut stack: Vec<String> = Vec::new();
+    let mut broken = None;
     loop {
         let event = match reader.read_event() {
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                broken = Some(e.to_string());
+                break;
+            }
             Ok(e) => e,
         };
         match event {
@@ -305,7 +332,11 @@ fn parse_emails(xml: &str) -> Vec<Email> {
             _ => {}
         }
     }
-    out
+    // An <email> still open at the end of the file was cut off.
+    if current.is_some() && broken.is_none() {
+        broken = Some("the file ends inside an <email>".to_string());
+    }
+    (out, broken)
 }
 
 /// `1E0`, `0E0`, `1`, `true`: OLM booleans and numbers are written as floats.
@@ -350,7 +381,10 @@ fn addresses(email: &Email, element: &str) -> Vec<Address> {
         .unwrap_or_default()
 }
 
-/// `2026-10-03T07:29:07` (no zone in the export; read as UTC) as Unix seconds.
+/// `2026-10-03T07:29:07` (no zone in the export) as Unix seconds. The times
+/// are UTC: the committed fixture's Calendar.xml stores an event the
+/// producer made at 09:00 Europe/Warsaw on 2026-10-18 (CEST, UTC+2) as
+/// `2026-10-18T07:00:00`.
 fn olm_time(v: Option<&String>) -> Option<i64> {
     let v = v?.trim();
     chrono::NaiveDateTime::parse_from_str(v, "%Y-%m-%dT%H:%M:%S")
@@ -403,5 +437,33 @@ fn convert(email: &Email, archive: &mut Archive, index_of: &HashMap<String, usiz
         // Outlook for Mac: 1 = flagged, 2 = completed.
         flagged: number(field("OPFMessageCopyGetFlagStatus")) == Some(1.0),
         draft: outgoing && !sent,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    /// A zip holding one entry of `len` bytes.
+    fn zip_of(len: usize) -> (tempfile::TempDir, Archive) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.olm");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        w.start_file("Local/com.microsoft.__Messages/Inbox/message_00000.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(&vec![b'x'; len]).unwrap();
+        w.finish().unwrap();
+        let archive = open(&path).unwrap();
+        (dir, archive)
+    }
+
+    /// An entry larger than the cap is an error, never its first bytes
+    /// passed off as the whole.
+    #[test]
+    fn an_entry_over_the_cap_is_refused_not_cut_short() {
+        let (_d, mut archive) = zip_of(64);
+        assert_eq!(read_entry_capped(&mut archive, 0, 64).map(|b| b.len()), Ok(64));
+        let cut = read_entry_capped(&mut archive, 0, 16);
+        assert!(cut.is_err(), "{:?}", cut.map(|b| b.len()));
     }
 }

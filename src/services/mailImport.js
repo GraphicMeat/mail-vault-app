@@ -32,7 +32,8 @@ const text = (e) => String(e?.message ?? e ?? '');
 // and internals, and never reaches the user.
 const CODES = [
   'E_MAIL_IMPORT_UNKNOWN_FORMAT', 'E_MAIL_IMPORT_UNREADABLE', 'E_MAIL_IMPORT_LOCKED', 'E_MAIL_IMPORT_ACCESS_DENIED',
-  'E_MAIL_IMPORT_RUNNING', 'E_MAIL_IMPORT_NOT_FOUND', 'E_VAULT_UNAVAILABLE',
+  'E_MAIL_IMPORT_RUNNING', 'E_MAIL_IMPORT_NOT_FOUND', 'E_MAIL_IMPORT_NO_FOLDERS', 'E_MAIL_IMPORT_FOLDER_FAILED',
+  'E_VAULT_UNAVAILABLE',
 ];
 export function errorKey(e, fallback = 'mailImport.failed') {
   const msg = text(e);

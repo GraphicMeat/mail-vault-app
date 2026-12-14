@@ -19,6 +19,7 @@ const store = vi.hoisted(() => {
 vi.mock('../boundStore', () => ({ useMailStore: store }));
 
 const { deleteLocalFolder, folderDelimiter } = await import('../folderOps');
+const en = (await import('../../../i18n/locales/en.json')).default;
 
 const ROOT = 'me 2026-12-14';
 let activateAccount;
@@ -40,5 +41,13 @@ describe('deleting a local folder with folders under it', () => {
 
   it('a server listing that carries no delimiter does not take the local "/"', () => {
     expect(folderDelimiter([{ path: 'INBOX', delimiter: null }, { path: `${ROOT}/Inbox`, delimiter: '/', local: true }, { path: 'a.b', delimiter: '.' }])).toBe('.');
+  });
+
+  it('a delete refused while an import into the account runs says so in catalog words', async () => {
+    api.deleteLocalFolder.mockRejectedValue(new Error('E_LOCAL_FOLDER_IMPORT_RUNNING: acct'));
+    store.reset({ activeAccountId: 'acct', activeMailbox: 'INBOX', localFolders: {}, activateAccount, loadEmails });
+    const refused = await deleteLocalFolder('acct', ROOT).then(() => null, (e) => e);
+    expect(en['errors.E_LOCAL_FOLDER_IMPORT_RUNNING']).toBeTruthy();
+    expect(refused?.message).toBe(en['errors.E_LOCAL_FOLDER_IMPORT_RUNNING']);
   });
 });

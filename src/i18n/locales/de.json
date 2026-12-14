@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "Das ist kein Ordner auf diesem Computer, daher wurde nichts gelöscht.",
   "errors.E_NOT_MBOX": "Diese Datei ist kein MBOX-Postfach, daher wurde nichts importiert. Wähle die .mbox-Datei, die dein Mailprogramm oder Google Takeout exportiert hat.",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "Einige E-Mails in diesem Ordner konnten nicht unter Gelöschte E-Mails verschoben werden, daher bleibt der Ordner mit ihnen erhalten.",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "Ein Import in dieses Konto läuft noch. Lösche den Ordner, wenn er fertig ist.",
   "errors.E_SCHEDULED_NOT_EDITABLE": "Diese geplante E-Mail wird bereits gesendet oder ist nicht mehr geplant",
   "errors.E_BIN_CAPTURE": "Von dieser E-Mail konnte vor dem Löschen keine Kopie aufbewahrt werden, daher wurde sie nicht gelöscht.",
   "errors.E_BIN_CAPTURE_FETCH": "Der Mailserver hat diese E-Mail nicht herausgegeben, daher konnte MailVault vorher keine Kopie aufbewahren. Versuche es mit einer besseren Verbindung erneut. Die E-Mail wurde nicht gelöscht.",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "Ordner {{done}} von {{total}}: {{name}}",
   "mailImport.chip.counts": "{{imported}} importiert, {{skipped}} schon vorhanden, {{failed}} fehlgeschlagen",
   "mailImport.chip.nonMail": "Ausgelassene Termine, Kontakte und Aufgaben: {{n}}",
+  "mailImport.chip.partial": "Ausgelassene Nachrichten, die Thunderbird nur teilweise heruntergeladen hatte: {{n}}",
   "sidebar.deleteLocalFolderTree": "Ordner und Unterordner löschen…",
   "sidebar.deleteLocalFolderTreeConfirm": "\"{{name}}\" und alle Ordner darin werden von diesem Computer entfernt. Ihre E-Mails kommen in Gelöschte E-Mails, wo du sie noch eine Weile wiederherstellen kannst.",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "Das ist keine Outlook-Datei und kein Thunderbird-Profil, das MailVault lesen kann.",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "MailVault darf diesen Ort nicht lesen. Wähle ihn mit den Schaltflächen oben.",
   "errors.E_MAIL_IMPORT_RUNNING": "Ein Import in dieses Konto läuft bereits.",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "Dieser Import ist bereits beendet.",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault kennt die Ordnerliste dieses Kontos noch nicht. Öffne das Konto einmal, damit es synchronisiert, oder importiere als separate Ordner.",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault konnte die Ordner für diesen Import nicht anlegen.",
   "mailImport.desktopOnly": "Der Import aus Outlook oder Thunderbird ist nur in der Desktop-App verfügbar.",
   "mailImport.addAccountFirst": "Füge zuerst ein E-Mail-Konto hinzu: Importierte E-Mails brauchen ein Ziel."
 }

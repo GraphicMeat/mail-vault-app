@@ -3,9 +3,12 @@
 //! keep a stored header block verbatim or set Date and Message-ID freely.
 //!
 //! When the store kept the original headers (`PR_TRANSPORT_MESSAGE_HEADERS`)
-//! they are kept as they were, minus `Content-Type`,
-//! `Content-Transfer-Encoding` and `MIME-Version`: the body is rebuilt here,
-//! so the old boundary would be a lie. Otherwise the headers are synthesized.
+//! they are kept as they were, minus every `Content-*` field and
+//! `MIME-Version`: the body is rebuilt here, so the old boundary,
+//! disposition or ID would be a lie. Otherwise the headers are synthesized.
+//! A raw value a store hands over (an address, a Message-ID, a Content-ID,
+//! a stored header line) never carries a control character into a header:
+//! a CR or LF in it cannot start a header of its own (`header_safe`).
 //! Non-ASCII header text is RFC 2047 encoded, non-ASCII file names RFC 2231,
 //! every body base64, every line CRLF. The output is deterministic: the same
 //! parts always build the same bytes, so a re-run dedupes.
@@ -79,6 +82,48 @@ pub fn build(parts: &MessageParts) -> Vec<u8> {
 pub fn fallback_message_id(key: &[u8]) -> String {
     let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
     format!("<pst.{hex}@mailvault.import>")
+}
+
+/// The opaque S/MIME entity of an encrypted or opaque-signed message:
+/// `application/pkcs7-mime` holding `bytes` (the `smime.p7m` attachment).
+/// `smime-type` comes from the PKCS #7 ContentInfo's content type OID
+/// (signedData or envelopedData), and is left out when neither is found.
+pub fn smime_entity(filename: &str, bytes: &[u8]) -> Vec<u8> {
+    let name = filename.trim();
+    let name = if name.is_empty() { "smime.p7m" } else { name };
+    let smime_type = match pkcs7_content_type(bytes) {
+        Some(2) => "; smime-type=signed-data",
+        Some(3) => "; smime-type=enveloped-data",
+        _ => "",
+    };
+    let mut entity = format!(
+        "Content-Type: application/pkcs7-mime{smime_type};\r\n {}\r\nContent-Disposition: attachment;\r\n {}\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+        name_param(name),
+        filename_param(name)
+    )
+    .into_bytes();
+    entity.extend_from_slice(&base64_lines(bytes));
+    entity
+}
+
+/// The last arc of a PKCS #7 content type OID (`1.2.840.113549.1.7.N`)
+/// near the start of a ContentInfo: 2 signedData, 3 envelopedData.
+fn pkcs7_content_type(bytes: &[u8]) -> Option<u8> {
+    const OID: [u8; 10] = [0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07];
+    let head = &bytes[..bytes.len().min(32)];
+    head.windows(OID.len() + 1).find(|w| w[..OID.len()] == OID).map(|w| w[OID.len()])
+}
+
+/// A raw value from a store (an address, a Message-ID, a Content-ID) made
+/// safe to write inside one header line: control characters (CR, LF, NUL,
+/// ...) are dropped, so the value can never end its line and start a
+/// header of its own. Clean values come back unchanged.
+pub fn header_safe(value: &str) -> std::borrow::Cow<'_, str> {
+    if value.chars().any(char::is_control) {
+        std::borrow::Cow::Owned(value.chars().filter(|c| !c.is_control()).collect())
+    } else {
+        std::borrow::Cow::Borrowed(value)
+    }
 }
 
 /// A MIME entity: its header lines (each without CRLF) and its body.
@@ -182,24 +227,32 @@ fn kept_transport_fields(block: &str) -> Vec<String> {
         if line.starts_with([' ', '\t']) {
             if let Some(last) = fields.last_mut() {
                 last.push_str("\r\n");
-                last.push_str(line);
+                last.push_str(&line_safe(line));
             }
             continue;
         }
         if !line.contains(':') {
             continue;
         }
-        fields.push(line.to_string());
+        fields.push(line_safe(line));
     }
+    // Every Content-* field describes the old body, which is rebuilt here.
     fields.retain(|f| {
         let name = f.split_once(':').map(|(n, _)| n.trim().to_ascii_lowercase()).unwrap_or_default();
-        !matches!(name.as_str(), "content-type" | "content-transfer-encoding" | "mime-version")
+        !(name.starts_with("content-") || name == "mime-version")
     });
     fields
 }
 
+/// One stored header line with every control character but a tab made a
+/// space: a bare CR inside it cannot split it in two.
+fn line_safe(line: &str) -> String {
+    line.chars().map(|c| if c.is_control() && c != '\t' { ' ' } else { c }).collect()
+}
+
 fn message_id(parts: &MessageParts) -> String {
-    if let Some(id) = parts.message_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+    let id = parts.message_id.as_deref().map(header_safe);
+    if let Some(id) = id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         return if id.starts_with('<') { id.to_string() } else { format!("<{id}>") };
     }
     if let Some(key) = parts.id_key.as_deref().filter(|k| !k.is_empty()) {
@@ -272,9 +325,11 @@ fn quoted(s: &str) -> String {
 }
 
 fn mailbox(a: &Address) -> Option<String> {
-    let email = a.email.trim();
+    let email = header_safe(&a.email);
+    let email = email.trim();
     let name = a.name.trim();
-    let email = if email.is_empty() && name.contains('@') && !name.contains(' ') { name } else { email };
+    let bare_name = header_safe(name);
+    let email = if email.is_empty() && name.contains('@') && !name.contains(' ') { bare_name.trim() } else { email };
     if email.is_empty() {
         return None;
     }
@@ -444,7 +499,8 @@ fn attachment_entity(att: &Attachment, inline: bool, depth: usize, boundaries: &
             raw
         }
     };
-    if let Some(cid) = att.content_id.as_deref().map(|c| c.trim().trim_start_matches('<').trim_end_matches('>')).filter(|c| !c.is_empty()) {
+    let cid = att.content_id.as_deref().map(header_safe);
+    if let Some(cid) = cid.as_deref().map(|c| c.trim().trim_start_matches('<').trim_end_matches('>')).filter(|c| !c.is_empty()) {
         headers.push(format!("Content-ID: <{cid}>"));
     }
     Some(Entity { headers, body })

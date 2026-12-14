@@ -53,9 +53,10 @@ const TB_SCAN = {
 let scanReply;
 let startReply;
 let discoverReply;
+let cacheReply;
 const sendImpl = (cmd, args) => {
   if (cmd === 'get_app_data_dir') return Promise.resolve('/data');
-  if (cmd === 'load_mailbox_cache') return Promise.resolve(JSON.stringify({ mailboxes: PLAIN_LIST, fetchedAt: 1 }));
+  if (cmd === 'load_mailbox_cache') return cacheReply(args);
   if (cmd === 'mail_import_discover') return discoverReply();
   if (cmd === 'mail_import_scan') return scanReply(args);
   if (cmd === 'mail_import_start') return startReply(args);
@@ -82,6 +83,7 @@ beforeEach(() => {
   scanReply = (args) => Promise.resolve(args.sourcePath === PST ? PST_SCAN : TB_SCAN);
   startReply = () => Promise.resolve({ jobId: 'job-1' });
   discoverReply = () => Promise.resolve(DISCOVERED);
+  cacheReply = () => Promise.resolve(JSON.stringify({ mailboxes: PLAIN_LIST, fetchedAt: 1 }));
   sendMock.mockClear();
   sendMock.mockImplementation(sendImpl);
   openMock.mockReset();
@@ -268,6 +270,37 @@ describe('after the scan', () => {
     expect(error.textContent).toContain('already running');
     expect(error.textContent).not.toContain('job-0');
     expect(screen.getByTestId('mail-import-dialog')).toBeTruthy();
+  });
+
+  it('into the existing folders, Start waits for the account\'s folder list', async () => {
+    const waiting = [];
+    const release = () => waiting.splice(0).forEach((resolve) => resolve(JSON.stringify({ mailboxes: PLAIN_LIST, fetchedAt: 1 })));
+    cacheReply = () => new Promise((resolve) => { waiting.push(resolve); });
+    useMailStore.setState({ activeAccountId: TWO.id });
+    const dialog = await openDialog();
+    await pickPst(dialog);
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+    expect(startButton(dialog).disabled).toBe(true);
+    // As separate folders needs no list.
+    fireEvent.click(modeButton(dialog, 'folders'));
+    expect(startButton(dialog).disabled).toBe(false);
+    fireEvent.click(modeButton(dialog, 'local'));
+    expect(startButton(dialog).disabled).toBe(true);
+    release();
+    await waitFor(() => expect(startButton(dialog).disabled).toBe(false));
+  });
+
+  it('into the existing folders of an account with no folder list yet, it cannot start and says why', async () => {
+    cacheReply = () => Promise.resolve(null);
+    useMailStore.setState({ activeAccountId: TWO.id });
+    const dialog = await openDialog();
+    await pickPst(dialog);
+    const why = await within(dialog).findByTestId('mail-import-no-folders');
+    expect(why.textContent).toContain('folder list');
+    expect(startButton(dialog).disabled).toBe(true);
+    fireEvent.click(modeButton(dialog, 'folders'));
+    expect(startButton(dialog).disabled).toBe(false);
+    expect(within(dialog).queryByTestId('mail-import-no-folders')).toBeNull();
   });
 
   it('cancel closes the dialog and starts nothing', async () => {

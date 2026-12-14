@@ -800,6 +800,7 @@
   "errors.E_NOT_LOCAL_FOLDER": "Esta não é uma pasta guardada neste computador, então nada foi excluído.",
   "errors.E_NOT_MBOX": "Este arquivo não é uma caixa de correio MBOX, então nada foi importado. Escolha o arquivo .mbox exportado pelo seu app de e-mail ou pelo Google Takeout.",
   "errors.E_LOCAL_FOLDER_NOT_EMPTY": "Alguns e-mails desta pasta não puderam ir para E-mails excluídos, então a pasta foi mantida com eles.",
+  "errors.E_LOCAL_FOLDER_IMPORT_RUNNING": "Uma importação para esta conta ainda está em andamento. Exclua a pasta quando ela terminar.",
   "errors.E_SCHEDULED_NOT_EDITABLE": "Este e-mail agendado já está sendo enviado ou não está mais agendado",
   "errors.E_BIN_CAPTURE": "Não foi possível guardar uma cópia deste e-mail antes de excluí-lo, então ele não foi excluído.",
   "errors.E_BIN_CAPTURE_FETCH": "O servidor de e-mail não entregou este e-mail, então o MailVault não conseguiu guardar uma cópia antes. Tente novamente com uma conexão melhor. O e-mail não foi excluído.",
@@ -5536,6 +5537,7 @@
   "mailImport.chip.folder": "Pasta {{done}} de {{total}}: {{name}}",
   "mailImport.chip.counts": "{{imported}} importados, {{skipped}} já existentes, {{failed}} com falha",
   "mailImport.chip.nonMail": "Eventos, contatos e tarefas deixados de fora: {{n}}",
+  "mailImport.chip.partial": "Mensagens que o Thunderbird baixou só em parte, deixadas de fora: {{n}}",
   "sidebar.deleteLocalFolderTree": "Excluir pasta e subpastas…",
   "sidebar.deleteLocalFolderTreeConfirm": "\"{{name}}\" e todas as pastas dentro dela são removidas deste computador. Os e-mails vão para E-mails excluídos, onde ainda dá para recuperá-los por um tempo.",
   "errors.E_MAIL_IMPORT_UNKNOWN_FORMAT": "Não é um arquivo do Outlook nem um perfil do Thunderbird que o MailVault consiga ler.",
@@ -5544,6 +5546,8 @@
   "errors.E_MAIL_IMPORT_ACCESS_DENIED": "O MailVault não tem permissão para ler este local. Escolha-o com os botões acima.",
   "errors.E_MAIL_IMPORT_RUNNING": "Já há uma importação em andamento nesta conta.",
   "errors.E_MAIL_IMPORT_NOT_FOUND": "Essa importação já terminou.",
+  "errors.E_MAIL_IMPORT_NO_FOLDERS": "O MailVault ainda não conhece a lista de pastas desta conta. Abra a conta uma vez para que ela sincronize, ou importe como pastas separadas.",
+  "errors.E_MAIL_IMPORT_FOLDER_FAILED": "O MailVault não conseguiu criar as pastas desta importação.",
   "mailImport.desktopOnly": "Importar do Outlook ou Thunderbird só está disponível no app para computador.",
   "mailImport.addAccountFirst": "Adicione primeiro uma conta de e-mail: os e-mails importados precisam ir para uma."
 }

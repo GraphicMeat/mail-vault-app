@@ -93,3 +93,28 @@ fn an_account_filter_leaves_other_accounts_out() {
     assert!(read_all(Some(&["Accounts/someone@example.test".to_string()])).is_empty());
     assert_eq!(read_all(Some(&["Local".to_string()])).len(), 1);
 }
+
+/// A message XML that stops parsing part way (truncated, or broken by
+/// whoever wrote it) keeps the messages before the break and counts what it
+/// could not read as failed, never as a clean success.
+#[test]
+fn a_message_file_that_breaks_mid_way_counts_as_failed() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.olm");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    w.start_file("Local/com.microsoft.__Messages/Inbox/message_00000.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    w.write_all(
+        b"<emails><email><OPFMessageCopySubject>one</OPFMessageCopySubject><OPFMessageCopyMessageID>one@x</OPFMessageCopyMessageID></email><email><OPFMessageCopySubject>two</Broken></email></emails>",
+    )
+    .unwrap();
+    w.finish().unwrap();
+    let mut subjects = Vec::new();
+    let summary = for_each_message(&path, None, |m, _| {
+        subjects.push(header(&m.raw, "Subject").unwrap_or_default());
+        true
+    })
+    .expect("read");
+    assert_eq!(subjects, vec!["one".to_string()]);
+    assert!(summary.failed >= 1, "{summary:?}");
+}

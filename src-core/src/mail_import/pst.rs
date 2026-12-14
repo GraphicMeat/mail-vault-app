@@ -8,6 +8,7 @@
 //! counted as `skipped_non_mail`. Folder roles come from the store's
 //! special-folder entry IDs, never from the (localized) folder names.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
@@ -82,6 +83,10 @@ const ATTACH_EMBEDDED_MSG: i32 = 5;
 const REN_JUNK: usize = 4;
 /// Folder nesting deeper than this is not followed (a corrupt hierarchy could loop).
 const MAX_FOLDER_DEPTH: usize = 64;
+/// Embedded messages opened for one top-level message, at any depth: a
+/// corrupt attachment table that names the same embedded node again and
+/// again (or a fan-out at every level) cannot make one message endless.
+const MAX_EMBEDDED_PER_MESSAGE: usize = 64;
 
 // ---- store access --------------------------------------------------------
 
@@ -307,10 +312,17 @@ fn walk_folders(store: &PstStore) -> io::Result<Vec<FolderInfo>> {
     if let Ok(root) = store.open_folder(NID_ROOT_FOLDER) {
         special.read_folder_props(root.as_ref());
     }
-    let ipm = dyn_store.open_folder(&props.ipm_sub_tree_entry_id()?)?;
+    // An ANSI store's folder names are in the code page the store says it
+    // was written in, when it says one; windows-1252 otherwise.
+    let cp = as_i32(props.get(PR_MESSAGE_CODEPAGE)).or_else(|| as_i32(props.get(PR_INTERNET_CPID))).and_then(|c| u32::try_from(c).ok());
+    let ipm_id = props.ipm_sub_tree_entry_id()?;
+    let ipm = dyn_store.open_folder(&ipm_id)?;
     special.read_folder_props(ipm.as_ref());
 
     let mut out = Vec::new();
+    // Every folder node is walked once: a corrupt hierarchy that lists a
+    // folder under itself, or one folder under many parents, ends here.
+    let mut visited: HashSet<u32> = HashSet::from([u32::from(ipm_id.node_id())]);
     let mut stack: Vec<(Rc<dyn Folder>, Vec<String>, usize)> = vec![(ipm, Vec::new(), 0)];
     let mut inbox_found = false;
     while let Some((folder, path, depth)) = stack.pop() {
@@ -321,8 +333,11 @@ fn walk_folders(store: &PstStore) -> io::Result<Vec<FolderInfo>> {
             if !matches!(node.id_type(), Ok(NodeIdType::NormalFolder)) {
                 continue;
             }
+            if !visited.insert(u32::from(node)) {
+                tracing::warn!("[mail-import] PST folder {:#x} listed twice, walked once", u32::from(node));
+                continue;
+            }
             let Ok(child) = store.open_folder(node) else { continue };
-            let cp = None;
             let name = as_string(child.properties().get(PR_DISPLAY_NAME), cp).unwrap_or_else(|| format!("Folder {}", u32::from(node)));
             let class = as_string(child.properties().get(PR_CONTAINER_CLASS), cp);
             let count = as_i32(child.properties().get(PR_CONTENT_COUNT)).unwrap_or(0).max(0) as u32;
@@ -409,7 +424,8 @@ pub(crate) fn for_each(path: &Path, _kind: SourceKind, f: &mut dyn FnMut(Importe
                 }
                 let flags = as_i32(props.get(PR_MESSAGE_FLAGS)).unwrap_or(0);
                 let flagged = as_i32(props.get(PR_FLAG_STATUS)) == Some(FLAG_STATUS_FLAGGED);
-                let parts = match message_parts(&message, 0) {
+                let mut embed_budget = MAX_EMBEDDED_PER_MESSAGE;
+                let parts = match message_parts(&message, 0, &mut embed_budget) {
                     Ok(p) => p,
                     Err(e) => {
                         tracing::warn!("[mail-import] PST message {:#x} not converted: {e}", u32::from(node));
@@ -452,7 +468,7 @@ fn address(name: Option<String>, email: Option<String>, addrtype: Option<String>
 }
 
 /// The MIME parts of one message (and, recursively, its embedded messages).
-fn message_parts(message: &PstMsg, depth: usize) -> io::Result<MessageParts> {
+fn message_parts(message: &PstMsg, depth: usize, embed_budget: &mut usize) -> io::Result<MessageParts> {
     let props = message.msg().properties();
     let cpid = as_i32(props.get(PR_MESSAGE_CODEPAGE)).or_else(|| as_i32(props.get(PR_INTERNET_CPID))).and_then(|c| u32::try_from(c).ok());
     let html_cpid = as_i32(props.get(PR_INTERNET_CPID)).and_then(|c| u32::try_from(c).ok()).or(cpid);
@@ -526,7 +542,7 @@ fn message_parts(message: &PstMsg, depth: usize) -> io::Result<MessageParts> {
         for row in table.rows_matrix() {
             let sub_node = NodeId::from(u32::from(row.id()));
             let row_method = as_i32(find(&row_values(table.as_ref(), row), PR_ATTACH_METHOD));
-            match attachment(message, sub_node, row_method, depth, cpid) {
+            match attachment(message, sub_node, row_method, depth, cpid, embed_budget) {
                 Ok(Some(a)) => parts.attachments.push(a),
                 Ok(None) => {}
                 Err(e) => tracing::warn!("[mail-import] attachment {:#x} not read: {e}", u32::from(sub_node)),
@@ -542,18 +558,7 @@ fn message_parts(message: &PstMsg, depth: usize) -> io::Result<MessageParts> {
             parts.mime_body = Some(if mime.starts_with("multipart/signed") && contains(bytes, b"Content-Type") {
                 bytes.clone()
             } else {
-                let name = if filename.is_empty() { "smime.p7m" } else { filename.as_str() };
-                let mut entity = format!(
-                    "Content-Type: application/pkcs7-mime; smime-type=enveloped-data;\r\n name=\"{name}\"\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-                )
-                .into_bytes();
-                use base64::Engine as _;
-                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-                for chunk in encoded.as_bytes().chunks(76) {
-                    entity.extend_from_slice(chunk);
-                    entity.extend_from_slice(b"\r\n");
-                }
-                entity
+                mapi_mime::smime_entity(filename, bytes)
             });
         }
     }
@@ -566,7 +571,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 /// One attachment. `row_method` is the attachment table's `PidTagAttachMethod`: Outlook can
 /// leave it (and `PidTagAttachDataObject`) out of an embedded message's attachment object.
-fn attachment(message: &PstMsg, sub_node: NodeId, row_method: Option<i32>, depth: usize, cpid: Option<u32>) -> io::Result<Option<Attachment>> {
+fn attachment(message: &PstMsg, sub_node: NodeId, row_method: Option<i32>, depth: usize, cpid: Option<u32>, embed_budget: &mut usize) -> io::Result<Option<Attachment>> {
     // The crate looks an embedded message up where MS-PST does not always put it; when that
     // read fails for an embedded message, the attachment's own sub-node tree still holds it.
     let att = match message.attachment(sub_node) {
@@ -583,15 +588,16 @@ fn attachment(message: &PstMsg, sub_node: NodeId, row_method: Option<i32>, depth
     let display = s(PR_DISPLAY_NAME);
     let method = as_i32(get(PR_ATTACH_METHOD)).or(row_method).unwrap_or(0);
     if method == ATTACH_EMBEDDED_MSG {
-        if depth + 1 > MAX_EMBED_DEPTH {
+        if depth + 1 > MAX_EMBED_DEPTH || *embed_budget == 0 {
             return Ok(None);
         }
+        *embed_budget -= 1;
         let inner = match get(PR_ATTACH_DATA) {
             Some(PropertyValue::Object(object)) => message.embedded(object.node()).map(Some).or_else(|_| message.attachment_message(sub_node))?,
             _ => message.attachment_message(sub_node)?,
         };
         let Some(inner) = inner else { return Ok(None) };
-        let inner_parts = message_parts(&inner, depth + 1)?;
+        let inner_parts = message_parts(&inner, depth + 1, embed_budget)?;
         let base = display.or_else(|| inner_parts.subject.clone()).unwrap_or_else(|| "message".into());
         let name = if base.to_ascii_lowercase().ends_with(".eml") { base } else { format!("{base}.eml") };
         return Ok(Some(Attachment { filename: name, mime_type: None, content_id: None, body: AttachmentBody::Message(Box::new(inner_parts)) }));
