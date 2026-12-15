@@ -3380,6 +3380,111 @@ mod tests {
             panic!("accepted native refresh did not reach terminal status");
         }
 
+        /// `bind_account` for two accounts on one mock server.
+        fn bind_two_accounts(state: &Arc<DaemonState>, server: &MockImap) {
+            let row = |id: &str, email: &str| json!({
+                "id": id, "email": email, "authType": "password",
+                "imapHost": server.host(), "imapPort": server.port(), "imapSecure": false,
+            });
+            let stored = |id: &str, email: &str| json!({
+                "id": id, "email": email, "authType": "password", "password": "hunter2",
+                "imapHost": server.host(), "imapPort": server.port(), "imapSecure": false,
+            }).to_string();
+            std::fs::write(state.app_dir.join("accounts.json"), json!([
+                row("acc1", "user@example.com"), row("acc2", "second@example.com"),
+            ]).to_string()).unwrap();
+            state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(
+                &mailvault_core::accounts_doc::shared(&state.app_dir)).unwrap());
+            let credentials = state.app_dir.join("credentials.json");
+            std::fs::write(&credentials, json!({
+                "acc1": stored("acc1", "user@example.com"), "acc2": stored("acc2", "second@example.com"),
+            }).to_string()).unwrap();
+            std::env::set_var("MAILVAULT_TEST_CREDENTIALS", credentials);
+            std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        }
+
+        /// One account's unit held mid-run must not keep another account's
+        /// refresh queued: the refresh worker runs accounts side by side.
+        #[tokio::test]
+        async fn refresh_a_held_account_does_not_block_another_accounts_unit() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            bind_two_accounts(&state, &server);
+            let (entered, release) = crate::refresh_worker::test_hold_after_effect_read(&state);
+            let held = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"concurrent-held-acc1", "accountId":"acc1", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(held.error.is_none(), "acc1 refresh must ACK: {:?}", held.error);
+            tokio::time::timeout(std::time::Duration::from_secs(10), entered).await
+                .expect("acc1's unit must reach the post-effect gate")
+                .expect("post-effect gate signal");
+            let free = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"concurrent-free-acc2", "accountId":"acc2", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(free.error.is_none(), "acc2 refresh must ACK: {:?}", free.error);
+            let mut last = Value::Null;
+            for _ in 0..200 {
+                let status = boxed_request(&state, req("sync.refresh_status", json!({
+                    "requestId":"concurrent-free-acc2",
+                }))).await.result.unwrap();
+                last = status["receipts"][0].clone();
+                if last["status"] == "complete" || last["status"] == "failed" { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert_eq!(last["status"], json!("complete"),
+                "acc2's refresh must finish while acc1's unit is held, not wait behind it: {last:?}");
+            let still = boxed_request(&state, req("sync.refresh_status", json!({
+                "requestId":"concurrent-held-acc1",
+            }))).await.result.unwrap();
+            assert_eq!(still["receipts"][0]["status"], json!("running"), "acc1 is still held");
+            release.send(()).unwrap();
+            assert_eq!(terminal_refresh(&state, "concurrent-held-acc1").await["status"], json!("complete"));
+        }
+
+        /// A Complete refresh of a mailbox nothing has changed in must not list
+        /// every UID again: the fill already proved the cache whole last round.
+        /// A changed mailbox still lists.
+        #[tokio::test]
+        async fn refresh_complete_does_not_relist_an_unchanged_mailbox() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            let round = |id: &'static str| {
+                let state = Arc::clone(&state);
+                async move {
+                    let accepted = boxed_request(&state, req("sync.refresh", json!({
+                        "requestId":id, "mailbox":"INBOX", "reason":"manual",
+                    }))).await;
+                    assert!(accepted.error.is_none(), "Complete refresh must ACK: {:?}", accepted.error);
+                    let settled = terminal_refresh(&state, id).await;
+                    assert_eq!(settled["status"], json!("complete"), "Complete round {id}: {settled:?}");
+                }
+            };
+            round("unchanged-complete-1").await;
+            let before = server.count_commands("UID FETCH 1:*");
+            round("unchanged-complete-2").await;
+            assert_eq!(server.count_commands("UID FETCH 1:*") - before, 0,
+                "an unchanged mailbox must not be listed again by the Complete fill: {:?}",
+                server.commands());
+
+            // An expunge changes the mailbox: it must be listed and pruned.
+            server.reset_scenario(Scenario::new().mailbox(Mailbox::new("INBOX")));
+            let before = server.count_commands("UID FETCH 1:*");
+            round("changed-complete-3").await;
+            assert!(server.count_commands("UID FETCH 1:*") > before,
+                "a changed mailbox must still be listed: {:?}", server.commands());
+            assert_eq!(refresh_cached_headers(&state, "acc1", "INBOX").unwrap()["totalCached"], json!(0));
+        }
+
         #[tokio::test]
         async fn s4_real_imap_delta_prepares_source_bound_notification_red() {
             let _env_lock = crate::credentials::test_env_lock().lock()
@@ -5949,6 +6054,8 @@ mod tests {
                 }},
             }), None).unwrap();
 
+            // The Graph mock answers its script in order: A's units, then B's.
+            state.refresh.test_run_units_serially();
             // A's Inbox display name is a real unacknowledged listing pair:
             // Posteingang -> INBOX. B is already acknowledged and can write.
             let a_list = json!({"value": [refresh_graph_folder("fld-a-inbox", "Posteingang")],

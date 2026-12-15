@@ -14,6 +14,9 @@ use tokio::sync::{mpsc, watch};
 
 const MAX_LIVE: usize = 64;
 const MAX_TERMINAL: usize = 64;
+/// Units the worker runs at once. Each account still runs one unit at a time
+/// (`take_next`), so a slow or hung account holds one slot, never the round.
+const MAX_CONCURRENT_UNITS: usize = 4;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Intent {
@@ -139,7 +142,11 @@ struct Inner {
     records: HashMap<String, Record>,
     order: VecDeque<String>,
     queue: VecDeque<Unit>,
-    active: Option<TargetKey>,
+    /// Units running now; at most one per account.
+    active: HashSet<TargetKey>,
+    /// Test-only override of `MAX_CONCURRENT_UNITS` (`test_run_units_serially`).
+    #[cfg(test)]
+    max_concurrent: Option<usize>,
     last_refresh_time: Option<i64>,
     automatic_enabled: bool,
     context_revision: u64,
@@ -299,10 +306,22 @@ impl RefreshState {
         self.automatic_wake.notify_one();
     }
 
+    /// The next unit to run: none while `MAX_CONCURRENT_UNITS` run, never one
+    /// for an account that already has a unit running (its operation permit
+    /// would refuse it), and a manual unit before an automatic one.
     fn take_next(&self) -> Option<Unit> {
         let mut inner = self.lock();
-        let unit = inner.queue.pop_front()?;
-        inner.active = Some(unit.key.clone());
+        #[cfg(test)]
+        let cap = inner.max_concurrent.unwrap_or(MAX_CONCURRENT_UNITS);
+        #[cfg(not(test))]
+        let cap = MAX_CONCURRENT_UNITS;
+        if inner.active.len() >= cap { return None; }
+        let free = |unit: &Unit, active: &HashSet<TargetKey>|
+            !active.iter().any(|key| key.account_id == unit.key.account_id);
+        let position = inner.queue.iter().position(|unit| unit.manual && free(unit, &inner.active))
+            .or_else(|| inner.queue.iter().position(|unit| free(unit, &inner.active)))?;
+        let unit = inner.queue.remove(position)?;
+        inner.active.insert(unit.key.clone());
         for (id, _) in &unit.dependents {
             if let Some(record) = inner.records.get_mut(id) {
                 record.receipt.status = "running";
@@ -314,7 +333,7 @@ impl RefreshState {
 
     fn finish_unit(&self, unit: &Unit, result: AccountResult) -> Vec<Vec<Origin>> {
         let mut inner = self.lock();
-        if inner.active.as_ref() == Some(&unit.key) { inner.active = None; }
+        inner.active.remove(&unit.key);
         let mut latest = None;
         let mut classification = Vec::new();
         for (id, index) in &unit.dependents {
@@ -390,7 +409,7 @@ impl RefreshState {
 
     fn take_automatic_due_if_idle(&self) -> bool {
         let mut inner = self.lock();
-        if !inner.automatic_due || inner.active.is_some() || !inner.queue.is_empty()
+        if !inner.automatic_due || !inner.active.is_empty() || !inner.queue.is_empty()
             || inner.records.values().any(|record| record.intent.reason != Reason::Manual
                 && record.receipt.completed_at.is_none()) {
             return false;
@@ -504,6 +523,14 @@ impl RefreshState {
             });
         }
         Ok(json!({"instanceId":&state.refresh.instance_id,"accepted":true,"revision":revision}))
+    }
+
+    /// One unit at a time, for a test whose provider mock answers a fixed
+    /// script in order (the Graph mock), which concurrent accounts would
+    /// interleave.
+    #[cfg(test)]
+    pub(crate) fn test_run_units_serially(&self) {
+        self.lock().max_concurrent = Some(1);
     }
 
     #[cfg(test)]
@@ -1076,14 +1103,33 @@ pub(crate) fn start(state: &Arc<DaemonState>) {
                 if let Some(wake) = automatic_wake {
                     tokio::spawn(automatic_loop(weak.clone(), wake));
                 }
-                while receiver.recv().await.is_some() {
-                    let Some(state) = weak.upgrade() else { break };
-                    while let Some(unit) = state.refresh.take_next() {
-                        let outcome = Box::pin(run_unit(Arc::clone(&state), &unit)).await;
-                        for candidates in state.refresh.finish_unit(&unit, outcome) {
+                // Up to MAX_CONCURRENT_UNITS units side by side on this one
+                // thread: provider waits interleave, disk work goes to the
+                // blocking pool. A finished unit or a new admission refills.
+                let mut running = futures::stream::FuturesUnordered::new();
+                let mut open = true;
+                loop {
+                    match weak.upgrade() {
+                        Some(state) => while let Some(unit) = state.refresh.take_next() {
                             let state = Arc::clone(&state);
-                            tokio::spawn(async move { classify_candidates(state, candidates).await; });
-                        }
+                            running.push(Box::pin(async move {
+                                let outcome = run_unit(Arc::clone(&state), &unit).await;
+                                for candidates in state.refresh.finish_unit(&unit, outcome) {
+                                    let state = Arc::clone(&state);
+                                    tokio::spawn(async move { classify_candidates(state, candidates).await; });
+                                }
+                            }));
+                        },
+                        None if running.is_empty() => break,
+                        None => {}
+                    }
+                    if running.is_empty() {
+                        if !open || receiver.recv().await.is_none() { break; }
+                        continue;
+                    }
+                    tokio::select! {
+                        _ = futures::StreamExt::next(&mut running) => {}
+                        message = receiver.recv(), if open => { open = message.is_some(); }
                     }
                 }
             });
@@ -1216,11 +1262,11 @@ mod tests {
         assert!(state.take_automatic_due_if_idle());
         assert!(!state.take_automatic_due_if_idle(), "two elapsed ticks make one due attempt");
         state.mark_automatic_due();
-        state.lock().active = Some(TargetKey { account_id: "acc1".into(),
+        state.lock().active.insert(TargetKey { account_id: "acc1".into(),
             mailbox: "INBOX".into(), epoch: 1, origin_hash: "old".into(),
             extent: Extent::RefreshPage });
         assert!(!state.take_automatic_due_if_idle(), "active provider work retains due state");
-        state.lock().active = None;
+        state.lock().active.clear();
         assert!(state.take_automatic_due_if_idle(), "due attempt resumes after active work");
     }
 

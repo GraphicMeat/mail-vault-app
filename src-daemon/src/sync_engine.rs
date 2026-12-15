@@ -109,6 +109,21 @@ struct BackfillCompletion {
     cache_owner: Option<imap::NativeHeaderIdentity>,
 }
 
+/// What a strict Complete fill last proved whole: the same origin and cache
+/// owner, under the UIDVALIDITY, UIDNEXT and EXISTS the delta sync recorded.
+/// While the next delta sync records the same three and the cache still holds
+/// EXISTS rows, the mailbox has not changed and listing every UID again
+/// (`UID FETCH 1:*`, over a second on a 4,000-message inbox) proves nothing new.
+/// An expunge moves EXISTS (or fails the delta's count gate, which withholds
+/// the recorded total), an arrival moves UIDNEXT: either one lists again.
+#[derive(Clone, PartialEq, Eq)]
+struct VerifiedComplete {
+    completion: BackfillCompletion,
+    uid_validity: Option<u32>,
+    uid_next: Option<u32>,
+    total: u32,
+}
+
 /// One `sync.now { complete: true }` fill in flight (`SyncEngine::begin_fill`).
 /// Dropping it lowers the flag; `owner` is false for a second request that
 /// found the folder already being filled, which then leaves the walk to the
@@ -170,6 +185,9 @@ pub struct SyncEngine {
     /// Retained for that owner so an unfetchable mailbox cannot retry in a loop;
     /// never reported as `backfilling`, or the app would wait on it forever.
     backfill_gave_up: Mutex<HashMap<String, BackfillCompletion>>,
+    /// `account_id\x01mailbox` → what the last strict Complete fill proved
+    /// (`VerifiedComplete`); in memory, so a restart lists once more.
+    backfill_verified: Mutex<HashMap<String, VerifiedComplete>>,
     #[cfg(test)]
     backfill_pause: std::sync::Mutex<Option<Arc<tests::BackfillPause>>>,
     /// Shut while the host has no connectivity — every sync short-circuits
@@ -251,6 +269,7 @@ impl SyncEngine {
             backfilling: Mutex::new(HashSet::new()),
             fills: Arc::new(std::sync::Mutex::new(HashMap::new())),
             backfill_gave_up: Mutex::new(HashMap::new()),
+            backfill_verified: Mutex::new(HashMap::new()),
             #[cfg(test)]
             backfill_pause: std::sync::Mutex::new(None),
             net,
@@ -1485,6 +1504,10 @@ impl SyncEngine {
         if observed_marker.as_ref() == Some(&completion) {
             return Err("errors.syncHeadersIncomplete".into());
         }
+        let unchanged = self.verified_snapshot(&io, &completion, total).await;
+        if unchanged.is_some() && self.backfill_verified.lock().await.get(&key) == unchanged.as_ref() {
+            return Ok(());
+        }
         if !self.backfilling.lock().await.insert(key.clone()) {
             return Err("errors.operationRunning".into());
         }
@@ -1502,14 +1525,37 @@ impl SyncEngine {
         };
         let mut markers = self.backfill_gave_up.lock().await;
         if markers.get(&key) == observed_marker.as_ref() {
-            if mark_completion { markers.insert(key.clone(), completion); }
+            if mark_completion { markers.insert(key.clone(), completion.clone()); }
             else { markers.remove(&key); }
         }
         drop(markers);
+        let verified = match (&result, &short) {
+            (Ok(_), Ok(0)) => self.verified_snapshot(&io, &completion, total).await,
+            _ => None,
+        };
+        match verified {
+            Some(verified) => { self.backfill_verified.lock().await.insert(key, verified); }
+            None => { self.backfill_verified.lock().await.remove(&key); }
+        }
         result?;
         let short = short?;
         if short != 0 { return Err("errors.syncHeadersIncomplete".into()); }
         Ok(())
+    }
+
+    /// The cache as the delta sync just left it, as a `VerifiedComplete`, or
+    /// `None` when it does not hold exactly `total` rows under a total the sync
+    /// accounted for (a withheld count means the sync owes a listing).
+    async fn verified_snapshot(&self, io: &CacheCtx, completion: &BackfillCompletion, total: u32)
+        -> Option<VerifiedComplete> {
+        let (meta, rows) = cache_io(io, |io| Ok(io.meta_and_count())).await.ok()?;
+        let meta = meta?;
+        (meta.sync_total_emails == Some(total) && rows == total as usize).then(|| VerifiedComplete {
+            completion: completion.clone(),
+            uid_validity: meta.uid_validity,
+            uid_next: meta.sync_uid_next.or(meta.uid_next),
+            total,
+        })
     }
 
     /// Fill the sidecar cache up to the server's full message list.
