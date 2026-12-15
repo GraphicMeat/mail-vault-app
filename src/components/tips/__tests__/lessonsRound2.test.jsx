@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The owner's second round on the daily tips: the footer names tomorrow's tip
-// on every tip and opens a read-only preview of it; the sample window outlines
+// on every tip and delivers it now, live, into the lessons' thread; the sample window outlines
 // the part an option changes; tip 5 offers your own colours; tip 6 a big
 // playground, a "try it" card and the button colours; tip 7 a real swipe; tip 9
 // an Undo and a Reset sample; tip 11 the same wordy messages in every tab;
@@ -18,6 +18,7 @@ vi.mock('../../../services/api', async (importOriginal) => ({
   lifecycleSync: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleMarkSeen: vi.fn().mockResolvedValue({ rows: [] }),
   lifecycleDismiss: vi.fn().mockResolvedValue({ rows: [] }),
+  lifecycleDeliverTip: vi.fn().mockResolvedValue(null),
   previewNotificationSound: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../TagChips', () => ({ TagChips: () => null }));
@@ -35,6 +36,7 @@ const { TIPS } = await import('../../../data/tips.js');
 const { TipMessageView } = await import('../TipMessageView');
 const { LifecycleMessageView } = await import('../../LifecycleMessageView');
 const { TipsQuiz } = await import('../TipsQuiz');
+const { formatDateTime } = await import('../../../utils/dateFormat');
 
 const S = () => useSettingsStore.getState();
 const PREMIUM = { hasSubscription: true, premiumAccess: true, status: 'active' };
@@ -76,6 +78,7 @@ beforeEach(async () => {
   useLifecycleStore.setState({ rows: [], openId: null, peek: null });
   api.lifecycleSync.mockClear();
   api.lifecycleMarkSeen.mockClear();
+  api.lifecycleDeliverTip.mockReset().mockResolvedValue(null);
   useMailStore.setState({
     accounts: [{ id: 'acct-1', email: 'ann@example.com', name: 'Ann Lee' }],
     activeAccountId: 'acct-1', activeMailbox: 'INBOX', unifiedInbox: false, viewMode: 'all',
@@ -107,26 +110,28 @@ describe('A: the footer names tomorrow\'s tip on every tip', () => {
     }
   });
 
-  it('the link opens tomorrow\'s tip as a read-only preview in the reader, and delivers nothing', () => {
+  it('the link delivers tomorrow\'s lesson now into the thread, dated at the click, and opens it live', async () => {
+    const clickAt = Date.UTC(2026, 11, 12, 14, 30);
+    api.lifecycleDeliverTip.mockImplementation(async (n) => ({
+      id: `tip:${n}`, rows: [tipRow(2), { ...tipRow(n), atMs: clickAt, picked: true }],
+    }));
     useLifecycleStore.setState({ rows: [tipRow(2)], openId: 'tip:2' });
     render(<LifecycleMessageView onOpenBilling={vi.fn()} onOpenSettings={vi.fn()} />);
-    const layout = S().layoutMode;
-    fireEvent.click(screen.getByTestId('tip-tomorrow-link'));
+    await act(async () => { fireEvent.click(screen.getByTestId('tip-tomorrow-link')); });
+    expect(api.lifecycleDeliverTip).toHaveBeenCalledWith(3, expect.anything());
+    expect(useLifecycleStore.getState()).toMatchObject({ openId: 'tip:3', peek: null });
+    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:2', 'tip:3']);
     expect(screen.getByRole('heading', { name: t('tips.t3.title') })).toBeTruthy();
-    expect(present(screen.queryByTestId('tip-peek'), 'peek note').textContent).toContain(t('tips.peek.note'));
-    expect(useLifecycleStore.getState().peek).toBe(3);
-    // Read-only: its options change nothing.
+    expect(screen.queryByTestId('tip-peek')).toBeNull();
+    // Live: its options change the setting.
+    const layout = S().layoutMode;
     const other = layout === 'two-column' ? 'three-column' : 'two-column';
     fireEvent.click(present(option('layoutMode', other), 'option'));
-    expect(S().layoutMode).toBe(layout);
-    // Nothing delivered, nothing marked.
-    expect(useLifecycleStore.getState().rows.map((r) => r.id)).toEqual(['tip:2']);
-    expect(api.lifecycleMarkSeen).not.toHaveBeenCalled();
-    // Back returns to the tip it came from.
-    fireEvent.click(screen.getByTestId('tip-peek-back'));
-    expect(screen.getByRole('heading', { name: t('tips.t2.title') })).toBeTruthy();
-    expect(useLifecycleStore.getState().peek).toBeNull();
-    expect(useLifecycleStore.getState().openId).toBe('tip:2');
+    expect(S().layoutMode).toBe(other);
+    // The thread lists it with when it came.
+    const items = screen.getAllByTestId('lesson-thread-item').map((i) => i.textContent);
+    expect(items).toHaveLength(2);
+    expect(items[1]).toContain(formatDateTime(clickAt));
   });
 
   it('a preview can be opened with no tip open, and closing the reader ends it', () => {

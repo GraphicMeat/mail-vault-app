@@ -129,8 +129,8 @@ export const useLifecycleStore = create((set, get) => ({
   lessonTabs: null,
   leaveAsk: null,
   tabsCalled: false,
-  // A tip shown as a read-only preview in the reader (its number), opened from a tip's
-  // "Tomorrow" line or Settings > Help's lessons. App state only: nothing is delivered or
+  // A tip shown as a read-only preview in the reader (its number), opened from a lesson's
+  // reminder link, or in place of a lesson the daemon could not deliver (`pickTip`). App state only: nothing is delivered or
   // marked read, and it never reaches the daemon. It shows over an open tip; Back leaves it.
   peek: null,
   // "Stop these tips" was asked (LessonStopDialog): stop, every lesson now, or keep one a day.
@@ -179,7 +179,7 @@ export const useLifecycleStore = create((set, get) => ({
   },
 
   /**
-   * Lesson `n` picked in Settings > Help > Lessons: it arrives now in the lessons' thread (the
+   * Lesson `n` picked in Settings > Help > Lessons, or by a lesson's "Tomorrow" link: it arrives now in the lessons' thread (the
    * daemon's `lifecycle.deliver_tip`, kept and listed even with the lessons stopped) and opens in
    * the reader, live, in place of the open email. With no daemon it shows as its preview.
    */

@@ -33,15 +33,16 @@ export function TipBody({ tip, onOpenSettings, onDone, readOnly = false, lessonI
 }
 
 /**
- * The line that names tomorrow's tip, the next one in the registry whether it is approved or not:
- * a link that opens its preview in the reader (never delivers it). The last tip says it is the last.
+ * The line that names tomorrow's lesson, the next one in the registry: a link that delivers it now
+ * into the lessons' thread, dated at the click, and opens it live in the reader (`pickTip`; leaving
+ * this lesson asks as any way out does). The last lesson says it is the last.
  */
 function Tomorrow({ tip }) {
   const t = useT();
   const following = followingTip(tip.n);
   if (!following) return <span data-testid="tip-last">{t('tips.lastTip')}</span>;
   return (
-    <button type="button" data-testid="tip-tomorrow-link" onClick={() => lifecycle().peekTip(following.n)} className={`text-left ${LINK}`}>
+    <button type="button" data-testid="tip-tomorrow-link" onClick={() => leaveLesson(() => lifecycle().pickTip(following.n))} className={`text-left ${LINK}`}>
       <span data-testid="tip-tomorrow">{t('tips.tomorrow', { what: t(following.teaserKey || following.titleKey) })}</span>
     </button>
   );
@@ -124,7 +125,7 @@ const FOOTER = 'mt-8 pt-4 border-t border-mail-border flex flex-wrap items-cente
 /**
  * One daily tip in the reader (src/data/tips.js), in the lifecycle note's
  * frame: its art, the tip itself, and a footer that says what comes tomorrow
- * (a link to its preview) and offers the quiz (every setting at once, in the
+ * (a link that delivers it now) and offers the quiz (every setting at once, in the
  * reader; leaving a lesson for it asks as any way out does) or an end to the tips.
  */
 export function TipMessageView({ row, tip, onOpenSettings }) {
@@ -147,7 +148,7 @@ export function TipMessageView({ row, tip, onOpenSettings }) {
 /**
  * A tip as a read-only preview (lifecycleStore `peek`): drawn as it will arrive, under a line that
  * says it is a preview, its options inert. Nothing is delivered or marked read. Back returns to the
- * tip it was opened from; its own "Tomorrow" line opens the one after.
+ * tip it was opened from; its own "Tomorrow" line delivers the one after, as a lesson's does.
  */
 export function TipPeekView({ tip, onOpenSettings }) {
   const t = useT();

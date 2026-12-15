@@ -3,36 +3,14 @@
  * thread and works there. For each of the 25 lessons the spec picks it from Settings (the lessons
  * are off in this seed: a picked one arrives all the same), checks it opened live in the reader
  * (no read-only preview, nothing inert), then works every action it has: each tab, an option in
- * each group (the setting changes), Reset, "More in Settings", an explainer's buttons and Got it.
+ * each group, each by a real click (the setting changes), Reset, "More in Settings", an explainer's buttons and Got it.
  * Then the thread itself: one row in All inboxes and the top account's inbox only, every lesson
- * listed with when it came, Previous / Next, the footer's Tomorrow preview, the quiz, Stop, and
+ * listed with when it came, Previous / Next, the footer's Tomorrow (the next lesson, not re-dated), the quiz, Stop, and
  * Delete. Last, a lesson picked in the Settings window opens in the main window's reader.
  */
 
 import { waitForApp, waitForEmails, closeSettings } from './helpers.js';
-
-const THREAD = 'MailVault onboarding';
-const wait = (fn, timeoutMsg, timeout = 10_000) => browser.waitUntil(fn, { timeout, interval: 150, timeoutMsg });
-const setting = (key) => browser.execute((k) => window.__SETTINGS_STORE__.getState()[k], key);
-const click = (selector, index = 0) => browser.execute((s, i) => {
-  const el = document.querySelectorAll(s)[i];
-  if (!el) return false;
-  el.scrollIntoView({ block: 'center' });
-  el.click();
-  return true;
-}, selector, index);
-
-/** What the reader shows: its title, whether it is a live lesson (no preview, nothing inert). */
-const reader = () => browser.execute(() => {
-  const msg = document.querySelector('[data-testid="lifecycle-message"]');
-  if (!msg) return null;
-  return {
-    title: msg.querySelector('h2')?.textContent || '',
-    kind: msg.dataset.kind,
-    live: !msg.closest('[inert]') && !msg.querySelector('[inert]:has([data-testid="tip-option"]), [data-testid="tip-peek"]'),
-    date: msg.querySelector('[data-testid="lifecycle-message-date"]')?.textContent || '',
-  };
-});
+import { THREAD, wait, setting, click, reader, settingsOpen, settingsPage, openLessonsCard, pick, exerciseLesson, threadRows } from './lessonHelpers.js';
 
 /** What the app holds when a thread lookup fails: the lifecycle rows, the open one, the view. */
 const why = () => browser.execute(() => {
@@ -60,31 +38,6 @@ const why = () => browser.execute(() => {
 const waitThread = async (fn, msg, timeout = 10_000) => {
   try { await wait(fn, msg, timeout); } catch (error) { throw new Error(`${msg}: ${await why()}`); }
 };
-
-const settingsOpen = () => browser.execute(() => !!document.querySelector('[data-testid="settings-content"]'));
-const settingsPage = () => browser.execute(() => document.querySelector('[data-testid="settings-content"]')?.dataset.page || null);
-
-/** Settings > Help, the Lessons card: each row's title, in order. */
-async function openLessonsCard() {
-  await browser.execute(() => window.__MAIL_STORE__.getState().requestSettingsTab('help', { section: 'lessons' }));
-  await wait(async () => (await browser.execute(() => document.querySelectorAll('[data-testid="lesson-row"]').length)) === 25,
-    'Settings > Help did not list the 25 lessons');
-  return browser.execute(() => [...document.querySelectorAll('[data-testid="lesson-row"]')]
-    .map((row) => row.querySelectorAll('span')[1]?.textContent || ''));
-}
-
-/** Pick lesson `n` in Settings: Settings closes and the lesson opens live in the reader. */
-async function pick(n) {
-  const titles = await openLessonsCard();
-  const title = titles[n - 1];
-  expect(title).toBeTruthy();
-  await click('[data-testid="lesson-row"]', n - 1);
-  await wait(async () => (await reader())?.title === title, `lesson ${n} ("${title}") did not open in the reader`);
-  await wait(async () => !(await settingsOpen()), `Settings stayed open after picking lesson ${n}`);
-  const shown = await reader();
-  expect({ n, live: shown.live, dated: shown.date.length > 0 }).toEqual({ n, live: true, dated: true });
-  return title;
-}
 
 /**
  * The thread's row in the list (or pinned above it), if this view shows it. It sits among the mail
@@ -120,26 +73,6 @@ const threadRowNow = () => browser.execute((subject) => {
   return row ? { count: row.querySelector('[data-testid="lifecycle-thread-count"]')?.textContent || '1', unread: row.dataset.unread } : null;
 }, THREAD);
 
-/** Every option group in view: pick an option that is not on (and free), and see the setting take it. */
-async function exerciseOptions(n) {
-  const groups = await browser.execute(() => [...new Set([...document.querySelectorAll('[data-testid="lifecycle-message"] [data-testid="tip-option"]')]
-    .map((b) => b.dataset.setting))]);
-  for (const key of groups) {
-    const target = await browser.execute((k) => {
-      const all = [...document.querySelectorAll(`[data-testid="lifecycle-message"] [data-testid="tip-option"][data-setting="${k}"]`)];
-      const free = all.findIndex((b) => b.getAttribute('aria-pressed') !== 'true' && !b.disabled && !b.querySelector('[data-testid="tip-option-premium"]'));
-      return free < 0 ? null : { index: free, value: all[free].dataset.value };
-    }, key);
-    if (!target) continue;
-    await click(`[data-testid="lifecycle-message"] [data-testid="tip-option"][data-setting="${key}"]`, target.index);
-    await wait(() => browser.execute((k, v) => document.querySelector(
-      `[data-testid="lifecycle-message"] [data-testid="tip-option"][data-setting="${k}"][data-value="${CSS.escape(v)}"]`)
-      ?.getAttribute('aria-pressed') === 'true', key, target.value),
-    `lesson ${n}: picking ${key} = ${target.value} did not take`);
-  }
-  return groups.length;
-}
-
 describe('Lessons picked in Settings, and every action in them', function () {
   this.timeout(900_000);
   let titles;
@@ -157,19 +90,8 @@ describe('Lessons picked in Settings, and every action in them', function () {
     it(`lesson ${n}: arrives from Settings and every action in it works`, async function () {
       const title = await pick(n);
 
-      // Each tab switches, and each tab's options apply.
-      const tabs = await browser.execute(() => document.querySelectorAll('[data-testid="lifecycle-message"] .tip-tabs [role="tab"]').length);
-      let groups = 0;
-      if (tabs) {
-        for (let i = 0; i < tabs; i += 1) {
-          await click('[data-testid="lifecycle-message"] .tip-tabs [role="tab"]', i);
-          await wait(() => browser.execute((j) => document.querySelectorAll('[data-testid="lifecycle-message"] .tip-tabs [role="tab"]')[j]
-            ?.getAttribute('aria-selected') === 'true', i), `lesson ${n}: tab ${i + 1} did not switch`);
-          groups += await exerciseOptions(n);
-        }
-      } else {
-        groups = await exerciseOptions(n);
-      }
+      // Each tab switches, and every option a person can take in it changes the setting.
+      const { tabs, groups, taken } = await exerciseLesson(n);
 
       // Reset puts the lesson's settings back: the "is on" line goes.
       if (groups && await browser.execute(() => !!document.querySelector('[data-testid="lifecycle-message"] [data-testid="tip-reset"]'))) {
@@ -197,7 +119,7 @@ describe('Lessons picked in Settings, and every action in them', function () {
       // Got it (lesson 1's own, or an explainer's `done`) closes the lesson.
       const done = await browser.execute(() => !!document.querySelector(
         '[data-testid="lifecycle-message"] [data-testid="tip-got-it"], [data-testid="lifecycle-message"] [data-testid="tip-action"][data-kind="done"]'));
-      console.log(`LESSON ${n} "${title}": tabs=${tabs} option-groups=${groups} settings-links=${links} got-it=${done}`);
+      console.log(`LESSON ${n} "${title}": tabs=${tabs} option-groups=${groups} options-taken=${taken} settings-links=${links} got-it=${done}`);
       if (done) {
         await click('[data-testid="lifecycle-message"] [data-testid="tip-got-it"], [data-testid="lifecycle-message"] [data-testid="tip-action"][data-kind="done"]');
         await wait(async () => (await reader()) === null, `lesson ${n}: Got it did not close the lesson`);
@@ -246,11 +168,12 @@ describe('Lessons picked in Settings, and every action in them', function () {
     await wait(async () => (await reader())?.title === titles[4], 'Previous did not go back to lesson 5');
   });
 
-  it('the footer: Tomorrow previews the next lesson and Back returns; the quiz opens; Stop stops the daily lessons', async function () {
+  it('the footer: Tomorrow opens the next lesson (already in the thread: not again, not re-dated); the quiz opens; Stop stops the daily lessons', async function () {
+    const was = await threadRows();
     await click('[data-testid="tip-tomorrow-link"]');
-    await wait(() => browser.execute(() => !!document.querySelector('[data-testid="tip-peek"]')), 'Tomorrow did not open the preview');
-    await click('[data-testid="tip-peek-back"]');
-    await wait(async () => (await reader())?.title === titles[4] && (await reader()).live, 'Back did not return to the lesson');
+    await wait(async () => (await reader())?.title === titles[5] && (await reader()).live, 'Tomorrow on lesson 5 did not open lesson 6');
+    expect(await browser.execute(() => !!document.querySelector('[data-testid="tip-peek"]'))).toBe(false);
+    expect(await threadRows()).toEqual(was);
 
     await click('[data-testid="tip-quiz"]');
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="lifecycle-message"][data-kind="quiz"] [data-testid="quiz-question"]')),
