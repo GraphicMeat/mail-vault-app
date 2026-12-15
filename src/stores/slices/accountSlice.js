@@ -7,7 +7,7 @@
 import { send } from '../../services/transport.js';
 import { unboundAction } from './unboundAction';
 import { useSettingsStore } from '../settingsStore';
-import { isFoldedAccount } from '../../utils/folderModes';
+import { foldModeOf, isFoldedAccount } from '../../utils/folderModes';
 
 export const createAccountSlice = (set) => ({
   // Accounts
@@ -79,7 +79,7 @@ export const createAccountSlice = (set) => ({
   // view: a fold would hide it, so its account unfolds. The sidebar's own clicks do not come here.
   unfoldAccount: (accountId) => {
     const settings = useSettingsStore.getState();
-    if (isFoldedAccount(settings.foldedAccounts, accountId, settings.sidebarFolders)) settings.setAllFolded([accountId], false);
+    if (isFoldedAccount(settings.foldedAccounts, accountId, foldModeOf(settings))) settings.setAllFolded([accountId], false);
   },
 
   cancelArchive: () => {

@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appDataDir } from './mockImap.js';
 import {
-  waitForApp, waitForEmails, reloadApp, switchToFolder, folderHeaderText,
+  waitForApp, waitForEmails, reloadApp, switchToFolder, folderHeaderText, clickSidebarItem,
   openSettings, closeSettings, clickSettingsNav,
 } from './helpers.js';
 
@@ -180,24 +180,27 @@ describe('Sidebar folder modes and groups', function () {
     await wait(async () => !(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)))?.length, 'Unpin folder did not clear the pin');
   });
 
-  it('outside the account tree the account rows carry no fold chevron; the folder block folds from its own chevron', async function () {
+  it('outside the account tree the account rows carry no fold chevron; the folder block starts folded on selection and opens from its own chevron', async function () {
     await browser.execute(() => window.__SETTINGS_STORE__.setState({ sidebarFolders: 'shared', foldedAccounts: {} }));
     await switchToFolder(LUKE, 'INBOX');
-    await wait(async () => (await folderPaths()).includes('Sent'), 'Shared mode did not draw the folders');
     assert.equal(await foldState(LUKE), null, 'A shared-mode account row grew a fold chevron');
     assert.equal(await foldState(VADER), null, 'A shared-mode account row grew a fold chevron');
 
-    // The block's own fold: the folder block's chevron (the mail source switch is the list header's now), not one on an account or All Inboxes row.
+    // The block's own fold: the folder block's chevron, not one on an account or All Inboxes row.
     const headingToggle = 'return [...document.querySelectorAll(\'[data-testid="sidebar"] [data-testid="fold-toggle"]\')].find(item => !item.closest(\'.sidebar-account-row, .sidebar-unified-wrap\'))';
     const heading = () => browser.execute(`const toggle = (() => { ${headingToggle} })(); return toggle ? toggle.getAttribute('aria-expanded') : null;`);
     const clickHeading = () => browser.execute(`(() => { ${headingToggle} })().click()`);
-    assert.equal(await heading(), 'true', 'The Folders heading has no open fold chevron');
+    assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="folder-selector"] h2')), false, 'The Folders title is back');
+    // switchToFolder opened the block to click Inbox; selecting the account again folds it, Inbox included.
+    await clickSidebarItem(LUKE);
+    await wait(async () => (await heading()) === 'false' && (await folderPaths()).length === 0, 'Selecting the account did not fold its folders');
     await clickHeading();
-    await wait(async () => (await heading()) === 'false' && !(await folderPaths()).includes('Sent'), 'The Folders heading did not fold the block');
-    // An unfold outside the tree stores nothing.
+    await wait(async () => (await heading()) === 'true' && (await folderPaths()).includes('Sent'), 'The chevron did not unfold the block');
+    assert.equal((await settings(state => state.foldedAccounts))[accountId(LUKE)], false, 'The unfold was not stored');
     await clickHeading();
-    await wait(async () => (await folderPaths()).includes('Sent'), 'The Folders heading did not unfold the block');
-    assert.deepEqual(await settings(state => state.foldedAccounts), {}, 'An unfold outside the account tree must store nothing');
+    await wait(async () => (await heading()) === 'false' && !(await folderPaths()).includes('Sent'), 'The chevron did not fold the block');
+    await clickHeading();
+    await wait(async () => (await folderPaths()).includes('Sent'), 'The chevron did not unfold the block again');
   });
 
   it('Tabs mode draws the folders as chips above the list, and a chip opens its folder', async function () {

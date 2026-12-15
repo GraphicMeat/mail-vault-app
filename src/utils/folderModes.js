@@ -1,3 +1,4 @@
+import { normalizeSidebarParts } from './sidebarLayouts';
 // Which of an account's folders the sidebar draws for the Pinned only and Smart folder modes, the
 // Tabs chip row's contents, and the cleanup of the per-device fold and pin state. Pure: the settings
 // store, the sidebar, the phone drawer and the daemon-fed activity map meet here without importing
@@ -91,13 +92,20 @@ export function normalizeFoldedAccounts(raw) {
     .slice(-500));
 }
 
-/** Where an account nobody touched starts: folded in the account tree, never All Inboxes (`__unified`). */
-export const foldDefault = (id, mode) => mode === 'tree' && id !== '__unified';
+/**
+ * Where a folder block nobody touched starts: folded, as in the account tree, where All Inboxes
+ * (`__unified`) alone starts open. Outside the tree that covers accounts, All Inboxes and groups
+ * (`__group:<name>`) alike.
+ */
+export const foldDefault = (id, mode) => mode !== 'tree' || id !== '__unified';
+
+/** The folder mode a fold is judged in: the settings' pair as the sidebar draws it (a switcher has no tree). */
+export const foldModeOf = settings => normalizeSidebarParts(settings?.sidebarAccounts, settings?.sidebarFolders).sidebarFolders;
 
 /** The fold on screen: the saved choice, else the mode's default. */
 export const isFoldedAccount = (map, id, mode) => (typeof map?.[id] === 'boolean' ? map[id] : foldDefault(id, mode));
 
-/** `map` with `id` set to `folded`; a choice equal to the plain default (unfolded) is not stored. */
+/** `map` with `id` set to `folded`; an unfold is stored only where the mode starts it folded. */
 export function withFolded(map, id, folded, mode) {
   const { [id]: _was, ...rest } = map || {};
   if (folded) return normalizeFoldedAccounts({ ...rest, [id]: true });

@@ -153,14 +153,16 @@ describe('FolderTabs', () => {
     expect(chips().length).toBeGreaterThan(0);
   });
 
-  it('stands down over search results and an open view', () => {
+  it('stands down over search results, and over an open view shows none of the account folders', () => {
     useSearchStore.setState({ searchActive: true });
     const view = render(<FolderTabs />);
     expect(view.container.firstChild).toBeNull();
     view.unmount();
     useSearchStore.setState({ searchActive: false });
-    useViewStore.setState({ activeViewId: 'v1' });
-    expect(render(<FolderTabs />).container.firstChild).toBeNull();
+    useViewStore.setState({ activeViewId: 'v1', viewFolders: [] });
+    render(<FolderTabs />);
+    expect(screen.getByTestId('folder-tabs').querySelectorAll('button')).toHaveLength(0);
+    useViewStore.setState({ activeViewId: null });
   });
 
   it('shows the unified folders in All Inboxes and switches them', () => {
@@ -205,5 +207,43 @@ describe('FolderTabs', () => {
     expect(useFolderOpsStore.getState().nameDialog).toEqual({ mode: 'create', node: null });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: t('sidebar.allFolders') })).toBeNull());
     expect(screen.getByRole('dialog', { name: t('sidebar.folderCreateTitle') })).toBeTruthy();
+  });
+});
+
+describe('FolderTabs over an open view', () => {
+  const FOLDERS = [
+    { key: 'inbox', role: 'inbox', name: 'INBOX', count: 5, unread: 2, targets: {} },
+    { key: 'sent', role: 'sent', name: 'Sent', count: 0, targets: {} },
+    { key: 'box:Projects', name: 'Projects', count: 3, unread: 1, targets: {} },
+  ];
+  beforeEach(() => {
+    useViewStore.setState({ activeViewId: 'v1', viewFolders: FOLDERS, activeFolderKey: 'inbox', openViewFolder: vi.fn(async () => true) });
+  });
+  afterEach(() => useViewStore.setState({ activeViewId: null, viewFolders: [], activeFolderKey: null }));
+
+  it('draws the view folders as chips, the way an inbox draws its folders', () => {
+    render(<FolderTabs />);
+    expect(chipNames()).toEqual([t('sidebar.inbox'), 'Projects 1']);
+    expect(chips()[0].getAttribute('aria-current')).toBe('true');
+    expect(screen.queryByRole('button', { name: t('sidebar.allFolders') })).toBeNull();
+  });
+
+  it('a chip opens that folder of the view', () => {
+    const onOpenMail = vi.fn();
+    render(<FolderTabs onOpenMail={onOpenMail} />);
+    fireEvent.click(chips()[1]);
+    expect(useViewStore.getState().openViewFolder).toHaveBeenCalledWith('box:Projects');
+    expect(onOpenMail).toHaveBeenCalled();
+  });
+
+  it('draws nothing over a view outside tabs mode or while searching', () => {
+    useSettingsStore.setState({ sidebarFolders: 'shared' });
+    const { unmount } = render(<FolderTabs />);
+    expect(screen.queryByTestId('folder-tabs')).toBeNull();
+    unmount();
+    useSettingsStore.setState({ sidebarFolders: 'tabs' });
+    useSearchStore.setState({ searchActive: true });
+    render(<FolderTabs />);
+    expect(screen.queryByTestId('folder-tabs')).toBeNull();
   });
 });

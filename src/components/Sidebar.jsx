@@ -53,6 +53,7 @@ import { usePrivacyStore } from '../stores/privacyStore';
 import { useFocusStore } from '../stores/focusStore';
 import { SidebarMoreMenu, SidebarEditBar, SidebarEditPanel, SidebarStatusChips } from './sidebar/SidebarCustomize';
 import { normalizeSidebarParts } from '../utils/sidebarLayouts';
+
 import { isFoldedAccount, visibleFolderPaths } from '../utils/folderModes';
 import { OverlayScrollArea } from './ui/OverlayScrollArea';
 import { FolderSectionResizer } from './sidebar/FolderSectionResizer';
@@ -292,6 +293,9 @@ function TransferStatsHoverBubble({ pos, stats, onClick, onMouseEnter, onMouseLe
     document.body
   );
 }
+
+/** A group's own folder fold, beside the accounts' and All Inboxes' (`__unified`) in `foldedAccounts`. */
+const groupFoldKey = name => `__group:${name}`;
 
 export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup, onOpenAccounts, onOpenDataUsage, onReportBug, onReferFriend, onOpenInsights, onOpenNotes, onOpenContacts, onOpenMail, insightsOpen = false, notesOpen = false, contactsOpen = false }) {
   const t = useT();
@@ -745,8 +749,9 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const startCustomizing = () => { if (collapsed) toggleSidebarCollapsed(); setEditing(true); };
   const stopCustomizing = useCallback(() => setEditing(false), []);
   const togglePrivacy = () => { if (usePrivacyStore.getState().setEnabled(!privacyOn) === 'premium') onOpenSettings?.('billing'); };
-  // Fold all / Unfold all: every shown account, plus All Inboxes when it is drawn.
-  const foldIds = [...orderedAccounts.map(a => a.id), ...(showUnifiedInbox ? ['__unified'] : [])];
+  // Fold all / Unfold all: every shown account, All Inboxes when it is drawn, and every group.
+  const foldIds = [...orderedAccounts.map(a => a.id), ...(showUnifiedInbox ? ['__unified'] : []),
+    ...sections.filter(section => section.name).map(section => groupFoldKey(section.name))];
   const foldAll = () => setAllFolded(foldIds, true);
   const unfoldAll = () => setAllFolded(foldIds, false);
   const linkButtons = <>
@@ -1014,16 +1019,19 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const activeGroup = accountGroups?.[activeAccountId];
   const nestedGroup = unifiedInbox ? unifiedGroup
     : activeGroup && groupNav.collapsed?.[activeGroup] ? activeGroup : null;
-  // The fold of the folder block on screen: the selected account's, or All Inboxes' (`__unified`).
-  const foldKey = unifiedInbox ? '__unified' : activeAccountId;
+  // The fold of the folder block on screen: the selected account's, All Inboxes' (`__unified`), or the
+  // open group's own (`__group:<name>`), so All Inboxes' fold never hides a group's folders.
+  const foldKey = unifiedInbox ? (unifiedGroup ? groupFoldKey(unifiedGroup) : '__unified') : activeAccountId;
   const foldedOf = id => isFoldedAccount(foldedAccounts, id, sidebarFolders);
-  // A group's folders never fold: the `__unified` fold is All Inboxes' own and must not hide them.
-  const groupOpen = unifiedInbox && !!unifiedGroup;
-  const folded = groupOpen ? false : foldedOf(foldKey);
+  const folded = foldedOf(foldKey);
+  // Outside the account tree a folder block starts folded each time its row is selected, as a tree
+  // row starts; its chevron opens it. The tree keeps each row's fold, and Tabs has no block.
+  const foldOnSelect = id => { if (sidebarFolders !== 'tree' && sidebarFolders !== 'tabs') setAllFolded([id], true); };
+  const openGroup = name => { foldOnSelect(groupFoldKey(name)); groupNav.openGroup(name); };
   const renderFolderSelector = (heading = false, newFolder = false) => (
     <FolderSelector heading={heading} newFolder={newFolder} unifiedInbox={unifiedInbox} mailHidden={mailHidden} onOpenMail={onOpenMail}
       folderMode={folderMode} folded={folded} pinned={pinnedFolders?.[activeAccountId]} activity={folderActivity?.[activeAccountId]}
-      fold={groupOpen ? null : <FoldChevron name={shownAccountLabel} folded={folded} onToggle={() => toggleAccountFolded(foldKey)} />}
+      fold={<FoldChevron name={shownAccountLabel} folded={folded} onToggle={() => toggleAccountFolded(foldKey)} />}
       style={folderSectionStyle}
       onNewFolder={openNewFolder} accountId={activeAccountId} mailboxes={shownMailboxes}
       activeMailbox={activeViewId || mailHidden ? null : activeMailbox} expanded={expandedFolders}
@@ -1044,6 +1052,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       onClick={() => {
         if (chooser) closeChooser();
         if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
+        foldOnSelect('__unified');
         onOpenMail?.();
         setUnifiedInbox(true);
       }}>
@@ -1069,6 +1078,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         onActivate={() => {
           if (chooser) closeChooser();
           else if (nested) anchorPickedRow(account.id);
+          foldOnSelect(account.id);
           // A folded account in the tree opens its Inbox; anywhere else the folder open last.
           const lastMailbox = tree && foldedOf(account.id) ? 'INBOX' : useSettingsStore.getState().getLastMailbox(account.id);
           openMailFolder(account.id, lastMailbox || 'INBOX');
@@ -1254,7 +1264,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
                 <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} active={unifiedInbox && !unifiedGroup} group={null} />
               </div>}
               {nestedFolders && showUnifiedInbox && unifiedInbox && !unifiedGroup && renderFolderSelector()}
-              <AccountSections sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup}
+              <AccountSections sections={sections} {...groupNav} onOpenGroup={openGroup} onToggleGroup={groupNav.toggleGroup}
                 groupFoldSide={tree ? 'right' : 'left'} selectedGroup={tree ? null : groupNav.selectedGroup}
                 renderAfterHeader={nestedFolders ? name => name === nestedGroup && renderFolderSelector(false, !unifiedInbox)
                   : sidebarFolders === 'tree' ? renderTreeGroupBody : undefined}
@@ -1271,12 +1281,12 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         </section>
 
         {ownSection && <FolderSectionResizer />}
-        {!nested && sidebarFolders !== 'tabs' && sidebarFolders !== 'tree' && renderFolderSelector(true)}
+        {!nested && sidebarFolders !== 'tabs' && sidebarFolders !== 'tree' && renderFolderSelector(true, !unifiedInbox)}
         {shortcutsAt === 'bottom' && shortcutsBlock}
       </OverlayScrollArea>}
       {chooserPosition && useSwitcher && <AccountChooser position={chooserPosition} onClose={closeChooser}
         sections={sections} displayNames={displayNames}
-        renderAccount={renderAccount} unifiedRow={renderUnifiedRow(true)} onAddAccount={onAddAccount} groupNav={groupNav} />}
+        renderAccount={renderAccount} unifiedRow={renderUnifiedRow(true)} onAddAccount={onAddAccount} groupNav={{ ...groupNav, openGroup }} />}
 
       {!footerShown && !editing && linksShown && <div className="sidebar-footer sidebar-footer-links" data-testid="sidebar-links">
         <div className="sidebar-footer-actions">{linkButtons}</div>

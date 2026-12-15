@@ -39,7 +39,7 @@ function ViewCount({ mode = 'unread', total, unread, testId }) {
 const FOLDER_SPECIAL_USE = {
   inbox: '\\Inbox', sent: '\\Sent', drafts: '\\Drafts', archive: '\\Archive', junk: '\\Junk', trash: '\\Trash',
 };
-const folderNode = (folder) => {
+export const folderNode = (folder) => {
   const [only, ...more] = Object.entries(folder.targets || {});
   const [accountId, path] = only && !more.length ? only : [undefined, folder.name];
   return { accountId, node: { path, specialUse: FOLDER_SPECIAL_USE[folder.role] ?? null } };
@@ -127,9 +127,10 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
     </button>;
     if (collapsed || !open) return button;
     if (!foldable) return <React.Fragment key={view.id}>{button}{folderList(view)}</React.Fragment>;
-    // The chevron sits beside the row, not in it: a button cannot hold one.
+    // One row, as a group's is: the line carries the mark and the hover, the chevron sits inside it
+    // (a button cannot hold a button) with its own hover, a step darker than the row's.
     return <React.Fragment key={view.id}>
-      <div className="sidebar-view-line">
+      <div className={`sidebar-view-line${active ? ' is-active' : ''}`}>
         {button}
         <FoldChevron name={label} folded={!unfolded(view)} side="right" testId={`view-folders-fold-${view.id}`}
           onToggle={() => toggleFoldersOpen?.(view.id)} />

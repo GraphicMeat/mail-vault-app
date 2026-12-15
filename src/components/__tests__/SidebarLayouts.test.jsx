@@ -40,7 +40,7 @@ beforeEach(() => {
     sidebarDensity: 'comfortable', sidebarFooter: true, sidebarHidden: normalizeSidebarHidden(null),
     displayNames: { studio: 'Design studio' }, hiddenAccounts: { hidden: true },
     accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
-    expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
+    expandedFolders: {}, foldedAccounts: { studio: false, personal: false, __unified: false }, transferHoverEnabled: false, billingProfile: null,
     lastMailboxPerAccount: { personal: 'Archive' }, accountGroups: {}, collapsedAccountGroups: {},
   });
   useMailStore.setState({
@@ -77,14 +77,16 @@ describe('Sidebar layouts', () => {
     expect(nav.dataset).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'shared' });
     expect(nav.contains(switcher())).toBe(true);
     expect(screen.queryByTestId('sidebar-account-list')).toBeNull();
-    expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.getByRole('region', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
   });
 
   it('never nests folders under a switcher that has no account list', () => {
     useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'nested' });
     render(<Sidebar />);
     expect(switcher()).toBeTruthy();
-    expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.getByRole('region', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
     expect(screen.getByTestId('folder-selector')).toBeTruthy();
   });
 
@@ -206,7 +208,7 @@ describe('Sidebar layouts', () => {
       const list = screen.getByTestId('sidebar-account-list');
       expect(list.contains(selector())).toBe(true);
       expect(screen.getAllByTestId('folder-selector')).toHaveLength(1);
-      expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
+      expect(screen.queryByRole('region', { name: t('sidebar.folders') })).toBeNull();
       expect(before(row('Design studio'), selector())).toBe(true);
       expect(before(selector(), row('Personal'))).toBe(true);
       expect(within(selector()).getByRole('searchbox', { name: t('sidebar.findFolder') })).toBeTruthy();
@@ -295,7 +297,8 @@ describe('Sidebar layouts', () => {
 
     it('keeps the stacked Folders section for the other layouts', () => {
       render(<Sidebar />);
-      expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+      expect(screen.getByRole('region', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
       expect(screen.getByTestId('sidebar-account-list').contains(selector())).toBe(false);
     });
   });

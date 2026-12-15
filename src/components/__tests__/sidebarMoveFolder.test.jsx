@@ -36,7 +36,7 @@ beforeEach(() => {
   window.__TAURI__ = { core: { invoke: vi.fn() } };
   useSettingsStore.setState({
     sidebarCollapsed: false, sidebarStyle: 'list', sidebarAccounts: 'list', sidebarFolders: 'shared', hiddenAccounts: {}, accountOrder: [],
-    accountColors: {}, displayNames: {}, unreadPerAccount: {}, expandedFolders: {}, transferHoverEnabled: false,
+    accountColors: {}, displayNames: {}, unreadPerAccount: {}, expandedFolders: {}, foldedAccounts: { studio: false, personal: false }, transferHoverEnabled: false,
     backupGlobalEnabled: false, backupSchedules: {}, backupState: {}, billingProfile: null,
   });
   useViewStore.setState({ activeViewId: null });

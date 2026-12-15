@@ -106,7 +106,7 @@ describe('sidebar account groups', () => {
     expect(top.querySelector('.sidebar-unread-count')?.textContent).toBe('5');
   });
   it('the All Inboxes Inbox folder shows the unread sum while another folder is open', () => {
-    useSettingsStore.setState({ unreadPerAccount: { a: 2, b: 3, c: 4 } });
+    useSettingsStore.setState({ unreadPerAccount: { a: 2, b: 3, c: 4 }, foldedAccounts: { __unified: false } });
     useMailStore.setState({ unifiedInbox: true, unifiedGroup: null, unifiedFolder: 'INBOX' });
     const view = render(<Sidebar />);
     const inboxRow = () => screen.getAllByText(t('sidebar.inbox')).map(el => el.closest('.sidebar-folder-row')).find(Boolean);

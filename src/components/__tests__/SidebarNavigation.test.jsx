@@ -34,7 +34,7 @@ beforeEach(() => {
     sidebarDensity: 'comfortable', sidebarFooter: true, sidebarHidden: normalizeSidebarHidden(null),
     backupGlobalEnabled: false, backupSchedules: {}, backupState: {}, displayNames: { studio: 'Design studio' },
     hiddenAccounts: {}, accountOrder: [], accountColors: {}, unreadPerAccount: { personal: 3 },
-    expandedFolders: {}, transferHoverEnabled: false, billingProfile: null,
+    expandedFolders: {}, foldedAccounts: { studio: false, personal: false }, transferHoverEnabled: false, billingProfile: null,
   });
   useBackupStore.setState({ activeBackup: null });
   useViewStore.setState(viewStoreInitial, true);

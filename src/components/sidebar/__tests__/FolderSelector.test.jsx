@@ -65,13 +65,13 @@ describe('FolderSelector', () => {
     expect(base.onSelect).toHaveBeenCalledWith('Receipts');
   });
 
-  it('shows its Folders heading with New folder only in the section variant', () => {
-    const { rerender } = render(<FolderSelector {...base} heading />);
-    expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+  it('has no Folders title; the section names itself and New folder sits on the fold row when asked for', () => {
+    const { rerender } = render(<FolderSelector {...base} heading newFolder />);
+    expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
+    expect(screen.getByRole('region', { name: t('sidebar.folders') })).toBeTruthy();
     fireEvent.click(screen.getByTestId('new-folder-btn'));
     expect(base.onNewFolder).toHaveBeenCalled();
-    rerender(<FolderSelector {...base} />);
-    expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
+    rerender(<FolderSelector {...base} heading />);
     expect(screen.queryByTestId('new-folder-btn')).toBeNull();
   });
 

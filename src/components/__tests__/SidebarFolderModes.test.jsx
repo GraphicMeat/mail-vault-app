@@ -119,14 +119,14 @@ describe('fold chevron only where it folds something under the row', () => {
   });
 
   it('nested draws none on the rows; the block under the account folds it', () => {
-    useSettingsStore.setState({ sidebarFolders: 'nested' });
+    useSettingsStore.setState({ sidebarFolders: 'nested', foldedAccounts: { studio: false } });
     render(<Sidebar />);
     expect(chevrons().filter(c => c.closest('.sidebar-account-row, .sidebar-unified-wrap'))).toHaveLength(0);
     expect(blockFold().getAttribute('aria-label')).toBe(hide('Design studio'));
   });
 
   it('nested with All Inboxes open: the block folds All Inboxes', () => {
-    useSettingsStore.setState({ sidebarFolders: 'nested' });
+    useSettingsStore.setState({ sidebarFolders: 'nested', foldedAccounts: { __unified: false } });
     useMailStore.setState({ unifiedInbox: true });
     render(<Sidebar />);
     expect(blockFold().getAttribute('aria-label')).toBe(hide(t('sidebar.allInboxes')));
@@ -175,22 +175,29 @@ describe('All Inboxes and groups list the generic folders', () => {
     useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work' });
   };
   it('All Inboxes lists Inbox, Sent, Drafts, Junk, Trash, Archive', () => {
+    useSettingsStore.setState({ foldedAccounts: { __unified: false } });
     useMailStore.setState({ unifiedInbox: true });
     render(<Sidebar />);
     const text = screen.getByTestId('sidebar-folder-list').textContent;
     for (const label of labels()) expect(text).toContain(label);
   });
-  it('an open group lists them even when All Inboxes is folded', () => {
+  it('an open group lists them when its own fold is open, even when All Inboxes is folded', () => {
     groupSetup();
-    useSettingsStore.setState({ foldedAccounts: { __unified: true } });
+    useSettingsStore.setState({ foldedAccounts: { __unified: true, '__group:Work': false } });
     render(<Sidebar />);
     const text = screen.getByTestId('sidebar-folder-list').textContent;
     for (const label of labels()) expect(text).toContain(label);
   });
-  it('a group has no fold of its own on the folder block', () => {
+  it('a group has its own fold on the folder block, folded until opened, stored under __group:<name>', () => {
     groupSetup();
+    useSettingsStore.setState({ foldedAccounts: { __unified: false } });
     render(<Sidebar />);
-    expect(within(screen.getByTestId('folder-selector')).queryByTestId('fold-toggle')).toBeNull();
+    const fold = within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle');
+    expect(fold.getAttribute('aria-label')).toBe(show('Work'));
+    expect(screen.getByTestId('sidebar-folder-list').textContent).toBe('');
+    fireEvent.click(fold);
+    expect(useSettingsStore.getState().foldedAccounts['__group:Work']).toBe(false);
+    for (const label of labels()) expect(screen.getByTestId('sidebar-folder-list').textContent).toContain(label);
   });
   it('tree: an open group lists them under its header, folded All Inboxes or not', () => {
     groupSetup();
@@ -207,6 +214,7 @@ describe('All Inboxes and groups list the generic folders', () => {
     expect(within(block('__unified')).getByTestId('folder-unseen').textContent).toBe('7');
   });
   it('Junk opens the Junk role folder', () => {
+    useSettingsStore.setState({ foldedAccounts: { __unified: false } });
     useMailStore.setState({ unifiedInbox: true });
     render(<Sidebar />);
     fireEvent.click(within(screen.getByTestId('sidebar-folder-list')).getByText(junk));

@@ -1071,10 +1071,12 @@
 .quick-actions-picker-back:hover { color: var(--mail-text); background: var(--mail-surface-hover); }
 .quick-actions-chip-grip { touch-action: none; }
 
-/* An open view's row with its folders' chevron beside it (SidebarViews). */
+/* An open view's row with its folders' chevron inside it (SidebarViews), drawn like a group row:
+   the whole line hovers and carries the mark; hovering the chevron lights the chevron alone. */
 .sidebar-view-line {
   display: flex;
   align-items: center;
+  border-radius: 6px;
 }
 
 .sidebar-view-line > .sidebar-view-row {
@@ -1082,8 +1084,34 @@
   min-width: 0;
 }
 
+.sidebar-view-line > .sidebar-view-row:hover,
+.sidebar-view-line > .sidebar-view-row.is-active {
+  background: transparent;
+}
+
+.sidebar-view-line:hover:not(:has(> .sidebar-fold-toggle:hover)) {
+  background: var(--mail-surface-hover, rgba(127, 127, 127, 0.12));
+}
+
+.sidebar-view-line.is-active,
+.sidebar-view-line.is-active:hover {
+  background: var(--mail-accent-tint, rgba(127, 127, 127, 0.2));
+}
+
 .sidebar-view-line > .sidebar-fold-toggle {
-  margin-left: 2px;
+  margin-right: 4px;
+}
+
+/* The Views heading's fold lights as a whole, as a fold button does. */
+.sidebar-views-fold {
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin-left: -4px;
+}
+
+.sidebar-views-fold:hover {
+  background: var(--mail-surface-hover, rgba(127, 127, 127, 0.12));
+  color: var(--mail-text);
 }
 
 /* The accounts' unread badge, as on a selected account row. */

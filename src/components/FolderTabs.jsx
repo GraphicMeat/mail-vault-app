@@ -4,7 +4,8 @@ import '../styles/folder-tabs.css';
 import { useAccountStore } from '../stores/accountStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useSearchStore } from '../stores/searchStore';
-import { useViewStore } from '../stores/viewStore';
+import { useViewStore, viewFolderLabel } from '../stores/viewStore';
+import { folderNode } from './SidebarViews';
 import { useT } from '../i18n/index.js';
 import { Popover } from './ui/Popover';
 import { FolderTree, FolderIcon } from './FolderTree';
@@ -23,8 +24,9 @@ const PANEL_WIDTH = 300;
 /**
  * The Tabs folder mode: the folders as a chip row above the message list (Inbox, the pinned folders,
  * the system folders that exist, and the folder being read), with a `⋯` button that opens every folder
- * in a panel. Draws only in that mode and only over the plain mail list, not over search results or
- * an open view; EmailList mounts it between its header and its toolbar in every mode. Every click is
+ * in a panel. Over an open view the chips are the view's folders, as the sidebar lists them under the
+ * view's row. Draws only in that mode and never over search results; EmailList mounts it between its
+ * header and its toolbar in every mode. Every click is
  * a store write or the same folder open the sidebar makes, and a right click opens the sidebar's own
  * folder menu (sidebar/FolderOps.jsx): the chips are the account on screen's folders.
  */
@@ -32,8 +34,8 @@ export function FolderTabs(props) {
   const tabs = useSettingsStore(s => normalizeSidebarParts(s.sidebarAccounts, s.sidebarFolders).sidebarFolders === 'tabs');
   const searching = useSearchStore(s => !!s.searchActive);
   const viewOpen = useViewStore(s => !!s.activeViewId);
-  if (!tabs || searching || viewOpen) return null;
-  return <FolderTabsRow {...props} />;
+  if (!tabs || searching) return null;
+  return viewOpen ? <ViewFolderTabsRow {...props} /> : <FolderTabsRow {...props} />;
 }
 
 function Chip({ icon, label, active, count, pinned, onClick, onContextMenu }) {
@@ -73,6 +75,27 @@ export function FolderPanelBody({ accountId, mailboxes, activeMailbox, expanded,
 
 /** A chip's name: Inbox in the reader's language, as the list header names it; any other folder as its tree row does. */
 const chipLabel = (box, inboxName) => (String(box.path).toUpperCase() === 'INBOX' ? inboxName : mailboxLabel(box.name));
+
+/** An open view's folders as chips: the ones it finds mail in, each opening that folder of the view. */
+function ViewFolderTabsRow({ onOpenMail }) {
+  const t = useT();
+  const folders = useViewStore(s => s.viewFolders);
+  const activeKey = useViewStore(s => s.activeFolderKey);
+  const openViewFolder = useViewStore(s => s.openViewFolder);
+  const found = (folders || []).filter(folder => folder.count > 0);
+  return (
+    <nav className="folder-tabs" aria-label={t('sidebar.folderTabs')} data-testid="folder-tabs">
+      <div className="folder-tabs-scroll">
+        {found.map(folder => {
+          const { node, accountId } = folderNode(folder);
+          return <Chip key={folder.key} icon={<FolderIcon node={node} accountId={accountId} size={14} aria-hidden="true" className="folder-tab-icon" />}
+            label={viewFolderLabel(folder, t)} active={activeKey === folder.key} count={folder.unread || 0}
+            onClick={() => { onOpenMail?.(); return openViewFolder?.(folder.key); }} />;
+        })}
+      </div>
+    </nav>
+  );
+}
 
 function FolderTabsRow({ onOpenMail }) {
   const t = useT();

@@ -286,7 +286,7 @@
 .sidebar-account-tree { margin: 0 0 6px; padding-left: 14px; }
 /* The folder block's fold: beside the search, or alone with the word Folders while folded. */
 .sidebar-find-row > .sidebar-fold-toggle { margin-top: 5px; }
-.sidebar-find-folded { display: flex; align-items: center; min-height: 34px; margin: 0 0 6px; padding: 0 4px; color: var(--mail-text-muted); font-size: 12px; font-weight: 600; }
+.sidebar-find-folded { display: flex; flex: 1; align-items: center; min-height: 34px; margin: 0 0 6px; padding: 0 4px; color: var(--mail-text-muted); font-size: 12px; font-weight: 600; }
 [data-sidebar-density="compact"] .sidebar-find-row > .sidebar-fold-toggle { margin-top: 2px; }
 [data-sidebar-density="compact"] .sidebar-find-folded { min-height: 28px; margin-bottom: 4px; }
 

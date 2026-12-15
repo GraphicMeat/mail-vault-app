@@ -175,7 +175,7 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
     // An open view and the folders under it: none when folded behind the chevron, the Inbox alone, or all of them.
     const folders = value === 'all' ? [[Inbox, 'sidebar.inbox'], [Send, 'list.sent'], [Archive, 'common.archive']] : value === 'inbox' ? [[Inbox, 'sidebar.inbox']] : [];
     content = <div className="sidebar-views-preview" aria-hidden="true">
-      <span className="sidebar-view-line">
+      <span className="sidebar-view-line is-active">
         <span className="sidebar-view-row is-active"><Users size={14} /><span className="sidebar-view-name">{t('workspace.groupRowsSample')}</span></span>
         {value === 'fold' && <span className="sidebar-fold-toggle"><ChevronRight size={14} /></span>}
       </span>

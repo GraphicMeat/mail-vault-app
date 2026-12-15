@@ -55,23 +55,3 @@ describe('Pinned only on the drawn tree', () => {
     expect(screen.getByRole('button', { name: t('sidebar.moreFolders', { count: 2 }) })).toBeTruthy();
   });
 });
-
-describe('a folded account on the drawn tree', () => {
-  it('keeps a pinned folder whose parent the server never lists', () => {
-    draw({ folded: true, mailboxes: unlistedParent, pinned: ['Work/Clients'] });
-    expect(row('Work/Clients')).toBeTruthy();
-    expect(row('INBOX')).toBeNull();
-  });
-
-  it('keeps a pinned hoisted Gmail folder without an empty [Gmail] heading', () => {
-    draw({ folded: true, mailboxes: gmail, pinned: ['[Gmail]/Sent Mail'] });
-    expect(row('[Gmail]/Sent Mail')).toBeTruthy();
-    expect(row('[Gmail]')).toBeNull();
-  });
-
-  it('keeps the open Dovecot subfolder under its parent', () => {
-    draw({ folded: true, mailboxes: dovecot, activeMailbox: 'INBOX.Work.Clients' });
-    expect(row('INBOX.Work')).toBeTruthy();
-    expect(row('INBOX.Work.Clients').getAttribute('aria-current')).toBe('true');
-  });
-});

@@ -443,6 +443,22 @@ describe('folding the folders under the open view', () => {
     expect(screen.queryByTestId('view-folders-fold-v1')).toBeNull();
   });
 
+  it('the open view is one row, its chevron inside: the whole row is marked, as a group row is', () => {
+    useViewStoreMock.setState({ activeFolderKey: null });
+    render(<SidebarViews />);
+    const line = screen.getByTestId('view-row-v1').parentElement;
+    expect(line.classList.contains('sidebar-view-line')).toBe(true);
+    expect(line.contains(screen.getByTestId('view-folders-fold-v1'))).toBe(true);
+    expect(line.classList.contains('is-active')).toBe(true);
+  });
+
+  it('the row is not marked while one of its folders is the selection', () => {
+    useSettingsStoreMock.setState({ viewFoldersOpen: { v1: true } });
+    useViewStoreMock.setState({ activeFolderKey: 'box:Projects' });
+    render(<SidebarViews />);
+    expect(screen.getByTestId('view-row-v1').parentElement.classList.contains('is-active')).toBe(false);
+  });
+
   it('a view with no Inbox keeps its chevron so its folders stay reachable', () => {
     useViewStoreMock.setState({ viewFolders: FOLDERS.slice(1) });
     render(<SidebarViews />);

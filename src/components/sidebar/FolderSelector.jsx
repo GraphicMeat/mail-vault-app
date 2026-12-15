@@ -46,10 +46,11 @@ export function MailSourceSwitch({ value, onChange }) {
 
 /**
  * Folder selection: the fold of the block (`fold`) beside the folder search, then the folder list
- * of the account on screen (or All Inboxes). The mail source switch is the message list's. The sidebar mounts it in its own Folders
- * section (`heading`), or right under the selected account row, where New
- * folder sits on that row instead (`newFolder` puts it beside the search when
- * that row is hidden inside a collapsed group).
+ * of the account on screen (or All Inboxes, or a group). Folded, as an account tree row is, the block
+ * draws no folder at all, only the chevron and the word Folders. The mail source switch is the
+ * message list's. The sidebar mounts it as its own Folders section (`heading`: no title, the fold row
+ * names it), or right under the selected account row, where New folder sits on that row instead
+ * (`newFolder` puts it on the fold row when that row is hidden inside a collapsed group).
  */
 export function FolderSelector({
   heading = false, newFolder = false, unifiedInbox = false, mailHidden = false, onOpenMail, onNewFolder,
@@ -69,25 +70,21 @@ export function FolderSelector({
         <input type="search" value={query} onChange={event => setQuery(event.target.value)}
           aria-label={t('sidebar.findFolder')} placeholder={t('sidebar.findFolder')} />
       </label>}
-      {newFolder && !folded && <NewFolderButton onClick={onNewFolder} />}
+      {newFolder && <NewFolderButton onClick={onNewFolder} />}
     </div>}
     <OverlayScrollArea className="sidebar-folder-list" frameClassName="sidebar-folder-list-frame" data-testid="sidebar-folder-list">
-      {unifiedInbox ? <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} searchQuery={folded ? '' : query} folded={folded} /> : (
+      {folded ? null : unifiedInbox ? <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} searchQuery={query} /> : (
         <AccountFolders accountId={accountId} mailboxes={mailboxes} activeMailbox={activeMailbox} expanded={expanded}
           onToggle={onToggle} onSelect={onSelect} counts={counts} tagCloud={tagCloud}
-          onContextMenu={onContextMenu} searchQuery={folded ? '' : query}
+          onContextMenu={onContextMenu} searchQuery={query}
           flash={flash} onFlashEnd={onFlashEnd}
-          mode={folderMode} folded={folded} pinned={pinned} activity={activity} />
+          mode={folderMode} pinned={pinned} activity={activity} />
       )}
     </OverlayScrollArea>
   </>;
 
   if (!heading) return <div className="sidebar-folder-selector sidebar-folder-selector-nested" data-testid="folder-selector">{body}</div>;
   return <section className="sidebar-folder-section" aria-label={t('sidebar.folders')} data-testid="folder-selector" style={style}>
-    <div className="sidebar-section-heading">
-      <h2>{t('sidebar.folders')}</h2>
-      {!unifiedInbox && <NewFolderButton onClick={onNewFolder} />}
-    </div>
     {body}
   </section>;
 }

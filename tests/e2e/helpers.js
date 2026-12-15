@@ -465,9 +465,12 @@ export async function openCompose() {
  * first and clicks it silently.
  */
 export function clickSidebarItem(text) {
-  return browser.execute((needle) => {
+  return browser.execute((needle, FOLDED_BLOCK) => {
     const sidebar = document.querySelector('[data-testid="sidebar"]');
     if (!sidebar) return false;
+    // Selecting an account, All Inboxes or a group folds its folder block (as an account tree row
+    // starts folded): open it, so a folder row is there to click.
+    sidebar.querySelector(FOLDED_BLOCK)?.click();
     for (const el of sidebar.querySelectorAll('*')) {
       if (el.children.length === 0 && (el.textContent || '').trim() === needle) {
         el.click();
@@ -475,12 +478,18 @@ export function clickSidebarItem(text) {
       }
     }
     return false;
-  }, text);
+  }, text, FOLDED_BLOCK);
 }
 
-/** True when the sidebar's text contains `name` — a folder row or an account row. */
-export const sidebarHasFolder = (name) => browser.execute((needle) =>
-  (document.querySelector('[data-testid="sidebar"]')?.innerText || '').includes(needle), name);
+/** The chevron of a folded sidebar folder block (list modes; the tree and Tabs have none). */
+const FOLDED_BLOCK = '[data-testid="folder-selector"] .sidebar-find-row > [data-testid="fold-toggle"][aria-expanded="false"]';
+
+/** True when the sidebar's text contains `name` — a folder row or an account row. A folded folder block is opened first. */
+export const sidebarHasFolder = (name) => browser.execute((needle, folded) => {
+  const sidebar = document.querySelector('[data-testid="sidebar"]');
+  sidebar?.querySelector(folded)?.click();
+  return (sidebar?.innerText || '').includes(needle);
+}, name, FOLDED_BLOCK);
 
 /** The list header — the only thing that names the folder actually on screen. */
 export const folderHeaderText = () => browser.execute(() =>

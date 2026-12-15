@@ -62,7 +62,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useViewStore.setState({ activeViewId: null }); });
 
+// Every block starts folded outside the tree (Folder list folds like the account tree, below); these start open.
+const OPEN = { studio: false, personal: false, __unified: false };
+
 describe('Sidebar folding', () => {
+  beforeEach(() => useSettingsStore.setState({ foldedAccounts: OPEN }));
+
   it('chevron folds and unfolds folders', () => {
     render(<Sidebar />);
     const chevron = screen.getByRole('button', { name: hide('Design studio') });
@@ -71,30 +76,13 @@ describe('Sidebar folding', () => {
     fireEvent.click(chevron);
     const folded = screen.getByRole('button', { name: show('Design studio') });
     expect(folded.getAttribute('aria-expanded')).toBe('false');
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({ studio: true });
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ ...OPEN, studio: true });
     expect(rowOf('Clients')).toBeNull();
     expect(rowOf('Invoices')).toBeNull();
     fireEvent.click(folded);
     expect(screen.getByRole('button', { name: hide('Design studio') }).getAttribute('aria-expanded')).toBe('true');
     expect(rowOf('Clients')).toBeTruthy();
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({});
-  });
-
-  it('folded account keeps pinned folder', () => {
-    useSettingsStore.setState({ foldedAccounts: { studio: true }, pinnedFolders: { studio: ['Clients'] } });
-    render(<Sidebar />);
-    expect(rowOf('Clients')).toBeTruthy();
-    expect(rowOf('Invoices')).toBeNull();
-    expect(rowOf('Sent')).toBeNull();
-  });
-
-  it('active folder stays visible when folded', () => {
-    useSettingsStore.setState({ foldedAccounts: { studio: true } });
-    useMailStore.setState({ activeMailbox: 'Invoices' });
-    render(<Sidebar />);
-    expect(rowOf('Invoices').getAttribute('aria-current')).toBe('true');
-    expect(rowOf('Sent')).toBeNull();
-    expect(rowOf('INBOX')).toBeNull();
+    expect(useSettingsStore.getState().foldedAccounts).toEqual(OPEN);
   });
 
   it('pin from context menu shows pin glyph', () => {
@@ -118,13 +106,13 @@ describe('Sidebar folding', () => {
     expect(rowOf('Clients')).toBeNull();
     fireEvent.contextMenu(nav);
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.unfoldAll') }));
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({});
+    expect(useSettingsStore.getState().foldedAccounts).toEqual(OPEN);
     expect(rowOf('Clients')).toBeTruthy();
   });
 
   it('nested and separate layouts also fold', () => {
     for (const sidebarFolders of ['nested', 'separate']) {
-      useSettingsStore.setState({ sidebarFolders, foldedAccounts: {} });
+      useSettingsStore.setState({ sidebarFolders, foldedAccounts: OPEN });
       const view = render(<Sidebar />);
       expect(view.container.querySelector('[data-path="Clients"][data-testid="folder-row"]'), sidebarFolders).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: hide('Design studio') }));
@@ -138,15 +126,15 @@ describe('Sidebar folding', () => {
     render(<Sidebar />);
     expect(screen.getByText(t('list.sent'))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: hide(t('sidebar.allInboxes')) }));
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({ __unified: true });
-    expect(screen.queryByText(t('list.sent'))).toBeNull();
-    expect(screen.getByText(t('sidebar.inbox'))).toBeTruthy();
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ ...OPEN, __unified: true });
+    expect(within(list()).queryByText(t('list.sent'))).toBeNull();
+    expect(within(list()).queryByText(t('sidebar.inbox'))).toBeNull();
   });
 
   it('unfolds the account when a notification opens one of its folders', async () => {
     useSettingsStore.setState({ foldedAccounts: { studio: true, personal: true } });
     await openNotificationTarget({ accountId: 'studio', mailbox: 'Invoices' }, useMailStore.getState);
-    expect(useSettingsStore.getState().foldedAccounts).toEqual({ personal: true });
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ studio: false, personal: true });
   });
 
   it('folding and unfolding makes no daemon or store round trip', () => {
@@ -158,6 +146,8 @@ describe('Sidebar folding', () => {
 });
 
 describe('Sidebar pinned and smart modes', () => {
+  beforeEach(() => useSettingsStore.setState({ foldedAccounts: OPEN }));
+
   it('pinned mode shows more row and expands', () => {
     useSettingsStore.setState({ sidebarFolders: 'pinned', pinnedFolders: { studio: ['Clients'] } });
     render(<Sidebar />);
@@ -235,7 +225,7 @@ describe('Sidebar pinned and smart modes', () => {
   it('keeps the placement of shared for pinned and smart, and draws no folder block for tabs', () => {
     useSettingsStore.setState({ sidebarFolders: 'pinned' });
     const first = render(<Sidebar />);
-    expect(screen.getByRole('heading', { name: t('sidebar.folders') })).toBeTruthy();
+    expect(screen.getByRole('region', { name: t('sidebar.folders') })).toBeTruthy();
     expect(first.container.querySelector('[data-sidebar-folders="pinned"]')).toBeTruthy();
     first.unmount();
     useSettingsStore.setState({ sidebarFolders: 'tabs' });
@@ -426,5 +416,69 @@ describe('Sidebar account tree', () => {
     render(<Sidebar />);
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(screen.getByRole('group', { name: 'Work' }).querySelector('[data-testid="folder-row"]')).toBeNull();
+  });
+});
+
+describe('Folder list folds like the account tree', () => {
+  const findRow = () => screen.getByTestId('folder-selector').querySelector('.sidebar-find-row');
+
+  it('has no Folders heading; New folder sits on the fold row', () => {
+    useSettingsStore.setState({ foldedAccounts: { studio: false } });
+    render(<Sidebar />);
+    expect(screen.getByTestId('folder-selector').querySelector('h2')).toBeNull();
+    expect(within(findRow()).getByTestId('new-folder-btn')).toBeTruthy();
+  });
+
+  it('an untouched account starts folded and draws no folder, not even its Inbox', () => {
+    render(<Sidebar />);
+    expect(screen.getByRole('button', { name: show('Design studio') }).getAttribute('aria-expanded')).toBe('false');
+    expect(rowOf('INBOX')).toBeNull();
+    expect(rowOf('Clients')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: show('Design studio') }));
+    expect(rowOf('INBOX')).toBeTruthy();
+    expect(useSettingsStore.getState().foldedAccounts).toEqual({ studio: false });
+  });
+
+  it('a folded account draws neither its pinned nor its open folder', () => {
+    useSettingsStore.setState({ foldedAccounts: { studio: true }, pinnedFolders: { studio: ['Clients'] } });
+    useMailStore.setState({ activeMailbox: 'Invoices' });
+    render(<Sidebar />);
+    expect(rowOf('Clients')).toBeNull();
+    expect(rowOf('Invoices')).toBeNull();
+  });
+
+  it('All Inboxes starts folded with no Inbox row below, and unfolds to its folders', () => {
+    useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX' });
+    render(<Sidebar />);
+    expect(within(list()).queryByText(t('sidebar.inbox'))).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: show(t('sidebar.allInboxes')) }));
+    expect(within(list()).getByText(t('sidebar.inbox'))).toBeTruthy();
+    expect(within(list()).getByText(t('list.sent'))).toBeTruthy();
+  });
+
+  it('selecting All Inboxes folds its folders again', () => {
+    useSettingsStore.setState({ foldedAccounts: { __unified: false } });
+    render(<Sidebar />);
+    fireEvent.click(screen.getByTestId('all-inboxes-btn'));
+    expect(useSettingsStore.getState().foldedAccounts.__unified).toBe(true);
+  });
+
+  it('selecting an account folds its folders again', () => {
+    useSettingsStore.setState({ foldedAccounts: { personal: false } });
+    render(<Sidebar />);
+    fireEvent.click(screen.getByRole('button', { name: /Personal/ }));
+    expect(useSettingsStore.getState().foldedAccounts.personal).toBe(true);
+  });
+
+  it('a group inbox folds its folders too, starts folded, and folds again when selected', () => {
+    useSettingsStore.setState({ accountGroups: { studio: 'Work', personal: 'Work' } });
+    useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work', unifiedFolder: 'INBOX' });
+    const view = render(<Sidebar />);
+    expect(within(list()).queryByText(t('sidebar.inbox'))).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: show('Work') }));
+    expect(useSettingsStore.getState().foldedAccounts['__group:Work']).toBe(false);
+    expect(within(list()).getByText(t('list.sent'))).toBeTruthy();
+    fireEvent.click(view.container.querySelector('.sidebar-group-open'));
+    expect(useSettingsStore.getState().foldedAccounts['__group:Work']).toBe(true);
   });
 });

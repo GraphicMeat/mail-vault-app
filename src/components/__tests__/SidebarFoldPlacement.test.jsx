@@ -56,16 +56,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); useViewStore.setState({ activeViewId: null }); });
 
 describe('the folder fold sits in the folder block', () => {
-  it.each(['shared', 'separate', 'pinned', 'smart'])('%s: the heading holds no chevron, the one in the block folds', mode => {
+  it.each(['shared', 'separate', 'pinned', 'smart'])('%s: no heading, starts folded with no rows, the chevron in the block unfolds', mode => {
     useSettingsStore.setState({ sidebarFolders: mode });
     render(<Sidebar />);
-    const heading = screen.getByRole('heading', { name: t('sidebar.folders') }).parentElement;
-    expect(heading.querySelector('[data-testid="fold-toggle"]')).toBeNull();
-    const toggle = within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle');
-    fireEvent.click(toggle);
-    expect(useSettingsStore.getState().foldedAccounts.studio).toBe(true);
-    // Folded, the chevron stays in the block.
+    // The section has no title: the fold row names it, and the only chevron is the block's.
+    expect(screen.queryByRole('heading', { name: t('sidebar.folders') })).toBeNull();
+    const section = screen.getByRole('region', { name: t('sidebar.folders') });
+    expect(section.querySelectorAll('[data-testid="fold-toggle"]')).toHaveLength(1);
+    expect(screen.getByTestId('sidebar-folder-list').textContent).toBe('');
+    fireEvent.click(within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle'));
+    expect(useSettingsStore.getState().foldedAccounts.studio).toBe(false);
+    expect(screen.getByTestId('sidebar-folder-list').textContent).toContain('INBOX');
+    // Unfolded, the chevron stays in the block.
     expect(within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle')).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId('folder-selector')).getByTestId('fold-toggle'));
+    expect(useSettingsStore.getState().foldedAccounts.studio).toBe(true);
+    expect(screen.getByTestId('sidebar-folder-list').textContent).toBe('');
   });
 
   it.each([['account', false], ['All Inboxes', true]])('nested (%s): no chevron on the rows, one in the block', (_, unified) => {

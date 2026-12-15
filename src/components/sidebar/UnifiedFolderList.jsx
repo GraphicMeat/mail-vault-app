@@ -45,7 +45,7 @@ export function useUnifiedInboxUnread(scope) {
  * a group inbox is on screen too (`active` false): then no folder looks selected, and a click opens
  * All Inboxes first and then the folder.
  */
-export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', folded = false, active = true, group }) {
+export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMail, mailHidden = false, searchQuery = '', active = true, group }) {
   // A full page or an open view over the mail list leaves no folder looking selected.
   const current = useAccountStore(s => s.unifiedFolder);
   const viewOpen = useViewStore(s => !!s.activeViewId);
@@ -65,10 +65,7 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
   };
   const inboxUnread = useUnifiedInboxUnread(group);
   const query = searchQuery.trim().toLocaleLowerCase();
-  // Folded: only the folder being read stays (a search, meaning the list is unfolded in practice, lists all).
-  const folders = UNIFIED_FOLDERS().filter(folder => (!query || folder.name.toLocaleLowerCase().includes(query))
-    && (!folded || query || folder.id === unifiedFolder));
-  if (folded && !folders.length) return null;
+  const folders = UNIFIED_FOLDERS().filter(folder => !query || folder.name.toLocaleLowerCase().includes(query));
   if (!folders.length) return <p role="status" className="px-2 py-3 text-xs text-mail-text-muted">{tr('sidebar.noFoldersFound')}</p>;
 
   if (compact) {

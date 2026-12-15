@@ -21,7 +21,7 @@ import { applyQuickActionPreset } from '../utils/quickActionPresets';
 import { clampComposeSize } from '../utils/composeSize';
 import { ownAddresses } from '../utils/ownAddresses';
 import { resolveGroupName, normalizeGroupName, normalizeGroupColors, normalizeGroupStyle, normalizeGroupIcon, normalizeGroupIcons, normalizeGroupList, allGroups, isGroupColor } from '../services/accountGroups';
-import { normalizeFoldedAccounts, normalizePinnedFolders, isFoldedAccount, withFolded } from '../utils/folderModes';
+import { normalizeFoldedAccounts, normalizePinnedFolders, isFoldedAccount, withFolded, foldModeOf as foldMode } from '../utils/folderModes';
 import { groupColorKey } from '../utils/accountAvatar';
 import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
@@ -1313,12 +1313,12 @@ export const useSettingsStore = create(
       }),
       toggleAccountFolded: (id) => set(state => {
         if (typeof id !== 'string' || !id) return {};
-        const mode = state.sidebarFolders;
+        const mode = foldMode(state);
         return { foldedAccounts: withFolded(state.foldedAccounts, id, !isFoldedAccount(state.foldedAccounts, id, mode), mode) };
       }),
       setAllFolded: (ids, folded) => set(state => {
         let next = state.foldedAccounts || {};
-        for (const id of Array.isArray(ids) ? ids : []) next = withFolded(next, id, !!folded, state.sidebarFolders);
+        for (const id of Array.isArray(ids) ? ids : []) next = withFolded(next, id, !!folded, foldMode(state));
         return { foldedAccounts: next };
       }),
       togglePinnedFolder: (accountId, path) => set(state => {

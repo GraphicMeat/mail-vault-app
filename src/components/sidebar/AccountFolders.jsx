@@ -3,20 +3,20 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { FolderBubbles, FolderTree } from '../FolderTree';
 import { useT } from '../../i18n/index.js';
 import { buildMailboxTree, mailboxAncestors } from '../../services/workflows/mailboxTree';
-import { countFolders, foldedFolderPaths, pruneFolderTree, visibleFolderPaths } from '../../utils/folderModes';
+import { countFolders, pruneFolderTree, visibleFolderPaths } from '../../utils/folderModes';
 
 const NO_PINS = [];
 
 /**
  * One account's folders as the folder mode and the fold decide. Pinned only and Smart draw the folders
  * their rule keeps and put the rest behind a "More folders" / "Quiet folders" row that opens them in
- * place (this component's state: it resets with the account or the mode). A folded account draws only
- * its pinned folders and the folder being read. The open folder always draws, and folder search
+ * place (this component's state: it resets with the account or the mode). A folded account draws
+ * nothing, so its caller does not mount this. The open folder always draws, and folder search
  * still looks through every folder, so no mode makes one unreachable. `loading` says the list is on its
  * way; `onOpenInbox` says there is none saved yet and offers the account's Inbox instead.
  */
 export function AccountFolders({
-  accountId, mailboxes, mode = 'shared', folded = false, pinned = NO_PINS, activity, counts, activeMailbox,
+  accountId, mailboxes, mode = 'shared', pinned = NO_PINS, activity, counts, activeMailbox,
   tagCloud = false, searchQuery = '', loading = false, onOpenInbox = null, ...treeProps
 }) {
   const t = useT();
@@ -24,13 +24,12 @@ export function AccountFolders({
   useEffect(() => { setShowAll(false); }, [accountId, mode]);
   const searching = searchQuery.trim() !== '';
   const list = mailboxes || [];
-  const filtering = (mode === 'pinned' || mode === 'smart') && !folded;
+  const filtering = mode === 'pinned' || mode === 'smart';
 
   // The folders a rule keeps, by their own path; the parents they are drawn under come from the
   // tree (pruneFolderTree), and so does the count of what the "More folders" row holds.
   const tree = useMemo(() => buildMailboxTree(list), [list]);
   const plan = useMemo(() => {
-    if (folded) return { visible: foldedFolderPaths({ mailboxes: list, pinned, activePath: activeMailbox, parents: false }), hidden: 0 };
     if (!filtering) return { visible: null, hidden: 0 };
     const { shown } = visibleFolderPaths({
       mode, mailboxes: list.filter(box => !box.local), pinned, counts, activity, activePath: activeMailbox, now: Date.now(), parents: false,
@@ -38,7 +37,7 @@ export function AccountFolders({
     const hidden = countFolders(tree) - countFolders(pruneFolderTree(tree, shown));
     for (const box of list) if (box.local) shown.add(box.path);
     return { visible: shown, hidden };
-  }, [folded, filtering, mode, list, tree, pinned, counts, activity, activeMailbox]);
+  }, [filtering, mode, list, tree, pinned, counts, activity, activeMailbox]);
 
   // Parents that hold a pinned or open folder open themselves, whatever the saved tree state is.
   const reveal = useMemo(() => {

@@ -82,6 +82,8 @@ vi.mock('../../../stores/settingsStore', () => ({
       hiddenAccounts: {},
       getLastMailbox: () => 'INBOX',
       setLastMailbox: () => {},
+      foldedAccounts: {},
+      setAllFolded: () => {},
       emailListStyle: 'default',
       linkAlerts: {},
       linkSafetyEnabled: false,

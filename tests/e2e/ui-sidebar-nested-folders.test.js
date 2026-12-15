@@ -56,6 +56,14 @@ describe('Sidebar: folders under the account', function () {
       row?.click();
     });
     await browser.waitUntil(async () => (await placement()).afterSelected, { timeout: 5000 });
+    // Selecting the account folds its folders, as an account tree row starts; the chevron opens them.
+    assert.equal(await browser.execute(() => {
+      const fold = document.querySelector('[data-testid="folder-selector"] [data-testid="fold-toggle"]');
+      if (!fold || fold.getAttribute('aria-expanded') !== 'false') return false;
+      fold.click();
+      return true;
+    }), true, 'Selecting the account did not fold its folders');
+    await browser.waitUntil(async () => (await placement()).rows > 0, { timeout: 5000 });
     const shown = await placement();
     assert.ok(shown.inList, `selector not in the account list: ${JSON.stringify(shown)}`);
     assert.ok(shown.newFolderOnRow, `New folder missing on the selected row: ${JSON.stringify(shown)}`);
@@ -76,11 +84,12 @@ describe('Sidebar: folders under the account', function () {
       `[data-testid="folder-selector"] [data-testid="folder-row"][data-path="${CSS.escape(p)}"]`)?.getAttribute('aria-current') === 'true', target), { timeout: 10000 });
   });
 
-  it('brings the Folders section back with folders below the accounts', async () => {
+  it('brings the folder section back below the accounts', async () => {
     await pickLayout('With accounts');
     await browser.waitUntil(async () => (await placement()).folders === 'shared', { timeout: 5000 });
     const shown = await placement();
     assert.equal(shown.inList, false);
-    assert.equal(shown.heading, 1);
+    // No Folders title: the block's fold row names it.
+    assert.equal(shown.heading, 0);
   });
 });

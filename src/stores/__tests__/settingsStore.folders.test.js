@@ -12,20 +12,26 @@ const get = () => useSettingsStore.getState();
 beforeEach(() => get().resetSettings());
 
 describe('folded accounts', () => {
-  it('toggleAccountFolded round trip', () => {
+  it('toggleAccountFolded round trip: outside the tree every block starts folded, so an unfold is stored', () => {
     get().toggleAccountFolded('a');
-    expect(get().foldedAccounts).toEqual({ a: true });
+    expect(get().foldedAccounts).toEqual({ a: false });
     get().toggleAccountFolded('__unified');
-    expect(get().foldedAccounts).toEqual({ a: true, __unified: true });
+    expect(get().foldedAccounts).toEqual({ a: false, __unified: false });
     get().toggleAccountFolded('a');
-    expect(get().foldedAccounts).toEqual({ __unified: true });
+    expect(get().foldedAccounts).toEqual({ __unified: false, a: true });
   });
 
-  it('setAllFolded folds every id', () => {
-    get().setAllFolded(['a', 'b', '__unified'], true);
-    expect(get().foldedAccounts).toEqual({ a: true, b: true, __unified: true });
-    get().setAllFolded(['a', 'b', '__unified'], false);
-    expect(get().foldedAccounts).toEqual({});
+  it('setAllFolded folds every id, groups too', () => {
+    get().setAllFolded(['a', 'b', '__unified', '__group:Work'], true);
+    expect(get().foldedAccounts).toEqual({ a: true, b: true, __unified: true, '__group:Work': true });
+    get().setAllFolded(['a', 'b', '__unified', '__group:Work'], false);
+    expect(get().foldedAccounts).toEqual({ a: false, b: false, __unified: false, '__group:Work': false });
+  });
+
+  it('judges the fold in the mode the sidebar draws: a switcher has no tree', () => {
+    useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'tree' });
+    get().toggleAccountFolded('__unified');
+    expect(get().foldedAccounts).toEqual({ __unified: false });
   });
 });
 
