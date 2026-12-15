@@ -171,17 +171,32 @@ pub(crate) fn setup_menu_bar(app: &mut tauri::App) -> Result<CheckUpdatesItem, B
         }
         menu.append(&logs_submenu)?;
 
-        // Populate the Help menu (default menu creates it empty)
+        // Populate the Help menu (default menu creates it empty), and put the
+        // zoom of the key window, whichever it is, above View > Enter Full Screen.
         let shortcuts_item = MenuItem::with_id(app, "open_shortcuts", "Keyboard Shortcuts", true, Some("cmd+/"))?;
+        let zoom_items = [
+            MenuItem::with_id(app, "zoom_reset", "Actual Size", true, Some("cmd+0"))?,
+            MenuItem::with_id(app, "zoom_in", "Zoom In", true, Some("cmd+="))?,
+            MenuItem::with_id(app, "zoom_out", "Zoom Out", true, Some("cmd+-"))?,
+        ];
+        let zoom_sep = PredefinedMenuItem::separator(app)?;
         if let Ok(items) = menu.items() {
             for item in &items {
                 if let Some(sub) = item.as_submenu() {
-                    if sub.text().unwrap_or_default() == "Help" {
-                        let _ = sub.append(&website_item);
-                        let _ = sub.append(&blog_item);
-                        let _ = sub.append(&more_apps_item);
-                        let _ = sub.append(&shortcuts_item);
-                        break;
+                    match sub.text().unwrap_or_default().as_str() {
+                        "Help" => {
+                            let _ = sub.append(&website_item);
+                            let _ = sub.append(&blog_item);
+                            let _ = sub.append(&more_apps_item);
+                            let _ = sub.append(&shortcuts_item);
+                        }
+                        "View" => {
+                            for (at, zoom_item) in zoom_items.iter().enumerate() {
+                                let _ = sub.insert(zoom_item, at);
+                            }
+                            let _ = sub.insert(&zoom_sep, zoom_items.len());
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -263,6 +278,13 @@ pub(crate) fn setup_menu_events(app: &mut tauri::App) {
         } else if event.id().as_ref() == "open_more_apps" {
             use tauri_plugin_shell::ShellExt;
             let _ = app_handle_for_menu.shell().open("https://graphicmeat.com", None::<tauri_plugin_shell::open::Program>);
+        } else if let Some(step) = match event.id().as_ref() {
+            "zoom_in" => Some(mailvault_core::window_zoom::ZoomStep::In),
+            "zoom_out" => Some(mailvault_core::window_zoom::ZoomStep::Out),
+            "zoom_reset" => Some(mailvault_core::window_zoom::ZoomStep::Reset),
+            _ => None,
+        } {
+            zoom::step_focused_window(&app_handle_for_menu, step);
         } else if event.id().as_ref() == "open_shortcuts" {
             let _ = app_handle_for_menu.emit("open-shortcuts", ());
         } else if event.id().as_ref() == "quit_app" {

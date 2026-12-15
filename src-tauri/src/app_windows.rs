@@ -24,7 +24,7 @@ pub(crate) async fn open_email_window(app: tauri::AppHandle, html: String, title
     let html_file = cache_dir.join(format!("email-popup-{}.html", n));
     fs::write(&html_file, &html).map_err(|e| e.to_string())?;
 
-    WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         &app,
         &label,
         WebviewUrl::External(
@@ -35,9 +35,13 @@ pub(crate) async fn open_email_window(app: tauri::AppHandle, html: String, title
     )
     .title(&title)
     .inner_size(800.0, 600.0)
-    .center()
-    .build()
-    .map_err(|e| e.to_string())?;
+    .center();
+    // No app script runs here, so the page cannot catch Ctrl+= itself: WebView2's
+    // own zoom keys stand in on Windows. macOS uses View > Zoom In / Zoom Out.
+    #[cfg(windows)]
+    let builder = builder.zoom_hotkeys_enabled(true);
+    let window = builder.build().map_err(|e| e.to_string())?;
+    zoom::open_at_text_scale(&window);
 
     info!("Opened email in new window: {}", label);
     Ok(())
@@ -270,7 +274,10 @@ pub(crate) fn setup_main_window(app: &mut tauri::App) {
 }
 
 pub(crate) fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
-    if matches!(event, tauri::WindowEvent::Destroyed) { backup::retire_surface(window.label()); }
+    if matches!(event, tauri::WindowEvent::Destroyed) {
+        backup::retire_surface(window.label());
+        zoom::forget_window(window);
+    }
     // Paths from the latest native drop are the only ones the
     // webview may read back through read_dropped_files.
     if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {

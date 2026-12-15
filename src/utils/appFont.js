@@ -48,12 +48,14 @@ export function applyAppFont(id) {
 }
 
 // Native webview zoom, not a root font-size: the CSS mixes rem with ~250 px
-// sizes, so only zoom scales the whole UI evenly. Web preview/tests: no-op.
+// sizes, so only zoom scales the whole UI evenly. The shell owns the zoom
+// (src-tauri/src/zoom.rs): this size is the base of every window, the reading
+// pop-out included, under each window's own Cmd/Ctrl +/- step. Web preview/tests: no-op.
 export async function applyTextScale(value) {
   if (!window.__TAURI__) return;
   try {
-    const { getCurrentWebview } = await import('@tauri-apps/api/webview');
-    await getCurrentWebview().setZoom(normalizeTextScale(value));
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('set_text_scale', { scale: normalizeTextScale(value) });
   } catch (error) {
     console.warn('[appFont] zoom failed:', error);
   }

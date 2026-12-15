@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const setZoom = vi.fn(() => Promise.resolve());
-vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ setZoom }) }));
+// The shell owns webview zoom (src-tauri/src/zoom.rs): the Settings text size
+// is the base every window, the reading pop-out included, zooms from.
+const invoke = vi.fn(() => Promise.resolve());
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+const scalesSent = () => invoke.mock.calls.filter(([command]) => command === 'set_text_scale').map(([, args]) => args.scale);
 const loadFontFaces = vi.fn(() => Promise.resolve(true));
 vi.mock('../../services/fontService', () => ({ loadFontFaces: (...args) => loadFontFaces(...args) }));
 
@@ -12,7 +15,7 @@ const appliedFont = () => document.documentElement.style.getPropertyValue('--app
 
 afterEach(() => {
   delete window.__TAURI__;
-  setZoom.mockClear();
+  invoke.mockClear();
   loadFontFaces.mockClear();
 });
 
@@ -59,21 +62,21 @@ describe('a downloaded Google font as the app font', () => {
 });
 
 describe('text scale', () => {
-  it('zooms the webview inside Tauri', async () => {
+  it('hands the size to the shell, which zooms every window from it', async () => {
     window.__TAURI__ = {};
     await applyTextScale(1.25);
-    expect(setZoom).toHaveBeenCalledWith(1.25);
+    expect(scalesSent()).toEqual([1.25]);
   });
 
-  it('zooms an unknown factor back to 100%', async () => {
+  it('sends an unknown factor as 100%', async () => {
     window.__TAURI__ = {};
     await applyTextScale(7);
-    expect(setZoom).toHaveBeenCalledWith(1);
+    expect(scalesSent()).toEqual([1]);
   });
 
   it('does nothing outside Tauri', async () => {
     await applyTextScale(1.5);
-    expect(setZoom).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
   });
 });
 
@@ -96,19 +99,18 @@ describe('watching the settings store', () => {
     const store = fakeStore({ appFont: 'instrument-sans', textScale: 1 });
     watchTextAppearance(store);
     expect(appliedFont()).toBe(fontStack('instrument-sans'));
-    expect(setZoom).not.toHaveBeenCalled();
+    expect(scalesSent()).toEqual([]);
 
     store.hydrate({ appFont: 'inter', textScale: 1.25 });
     await Promise.resolve();
     await Promise.resolve();
     expect(appliedFont()).toBe(fontStack('inter'));
-    await vi.waitFor(() => expect(setZoom).toHaveBeenCalledTimes(1));
-    expect(setZoom).toHaveBeenLastCalledWith(1.25);
+    await vi.waitFor(() => expect(scalesSent()).toEqual([1.25]));
 
     store.set({ textScale: 0.9 });
-    await vi.waitFor(() => expect(setZoom).toHaveBeenLastCalledWith(0.9));
+    await vi.waitFor(() => expect(scalesSent()).toEqual([1.25, 0.9]));
     store.set({ language: 'de' });
     await Promise.resolve();
-    expect(setZoom).toHaveBeenCalledTimes(2);
+    expect(scalesSent()).toEqual([1.25, 0.9]);
   });
 });

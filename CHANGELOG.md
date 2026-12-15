@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Added: zoom each window with the keyboard. Cmd+= zooms in, Cmd+- zooms out and Cmd+0 returns to your text size (View > Zoom In, Zoom Out, Actual Size on a Mac; Ctrl on Windows and Linux, except in an email opened in its own window on Linux). Only the window in front changes, so a pop-out draft or email can be larger than the main window.
+- Fixed: an email opened in its own window ignored Settings > Appearance > Text size. It now opens at that size.
 - Changed: on the phone, a swiped row shows its action's icon and name on one line, and opens as wide as the name needs.
 - Changed: every action in an email's More menu on the phone has its icon next to its name.
 - Changed: on the phone, the bookmarks dock moves with a finger dragged on any of its pills, not only on the thin grip above them.

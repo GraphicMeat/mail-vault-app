@@ -81,6 +81,7 @@ mod notification_sound;
 mod spellcheck;
 mod vault;
 mod vault_flags;
+mod zoom;
 
 // Code split out of this file by concern. The glob re-exports keep every moved item
 // reachable as `crate::name`, which the sibling modules and the tests rely on.
@@ -225,6 +226,7 @@ fn main() {
     // app-side IMAP callers.
     let builder = builder
         .manage(NativeText::default())
+        .manage(zoom::ZoomState::default())
         .manage(native_lease::Leases::default())
         .manage(backup::NativeBackupAccess::default())
         .manage(bulk::HeldBulkPaths::default())
@@ -289,6 +291,9 @@ fn main() {
             app_windows::open_email_window,
             app_windows::open_compose_window,
             app_windows::open_auxiliary_window,
+            zoom::set_text_scale,
+            zoom::zoom_window,
+            zoom::e2e_zoom_levels,
             vault_flags::vault_apply_flags,
             vault_flags::vault_rename_mailbox,
             vault_flags::vault_adopt_mailbox_dirs,

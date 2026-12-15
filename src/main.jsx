@@ -12,6 +12,7 @@ import './services/workflows/bindStoreActions';
 import { wireConnectivityEvents, installNetMock } from './stores/connectivityStore';
 import { watchTextAppearance } from './utils/appFont';
 import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
+import { watchZoomShortcut } from './utils/zoomShortcut';
 import './styles/index.css';
 import './features/blitz';
 import { WindowCaption } from './components/WindowCaption';
@@ -41,6 +42,7 @@ watchTextAppearance(useSettingsStore);
 watchMenuBar(useSettingsStore);
 watchAppIcon(useSettingsStore);
 watchQuitShortcut();
+watchZoomShortcut();
 
 // Apply the persisted language once the store has hydrated — and NOT before.
 //

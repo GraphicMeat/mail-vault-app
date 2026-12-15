@@ -23,6 +23,7 @@ pub mod external_backup;
 pub mod clock;
 pub mod js_value;
 pub mod windows_mailto;
+pub mod window_zoom;
 pub mod backup;
 pub mod backup_access;
 pub mod fetch_mode;
