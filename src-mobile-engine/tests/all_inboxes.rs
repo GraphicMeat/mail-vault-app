@@ -238,3 +238,22 @@ fn the_single_folder_form_still_needs_its_account_and_folder() {
         assert!(matches!(err, RpcError::Invalid(_)), "{params}: {err:?}");
     }
 }
+
+/// A desktop account group's inbox: All Inboxes limited to the accounts named (`accountIds`).
+#[test]
+fn a_group_inbox_merges_only_its_accounts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let c = db(tmp.path());
+    for a in ["acc_a", "acc_b", "acc_c"] {
+        add_account(&c, a);
+        add_folder(&c, a, "INBOX");
+    }
+    add_row(&c, "acc_a", "INBOX", 1, 1_000);
+    add_row(&c, "acc_b", "INBOX", 2, 2_000);
+    add_row(&c, "acc_c", "INBOX", 3, 3_000);
+    let p = e.rpc("mobile.messages.page", json!({ "scope": "allInboxes", "accountIds": ["acc_a", "acc_c"], "limit": 50 })).unwrap();
+    let got: Vec<(&str, i64)> = p["rows"].as_array().unwrap().iter().map(|r| (r["accountId"].as_str().unwrap(), r["uid"].as_i64().unwrap())).collect();
+    assert_eq!((got, p["total"].as_i64()), (vec![("acc_c", 3), ("acc_a", 1)], Some(2)));
+    assert!(p["listGens"].get("acc_b").is_none(), "{p}");
+}

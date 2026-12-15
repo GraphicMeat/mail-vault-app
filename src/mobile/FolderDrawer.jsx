@@ -84,7 +84,7 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
+export default function FolderDrawer({ account, accounts = [], inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
@@ -214,13 +214,13 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
           <>
             <ul className="mv-folders">
               <li>
-                <button type="button" className="mv-folder mv-folder--active" aria-current="true" data-mv-drawer-all-inboxes onClick={onClose}>
+                <button type="button" className={inboxGroup ? 'mv-folder' : 'mv-folder mv-folder--active'} aria-current={inboxGroup ? undefined : 'true'} data-mv-drawer-all-inboxes onClick={inboxGroup && onAllInboxes ? onAllInboxes : onClose}>
                   <span className="mv-folder__icon"><AllInboxesIcon size={16} /></span>
                   <span className="mv-folder__name">{t('sidebar.allInboxes')}</span>
                 </button>
               </li>
             </ul>
-            <GroupedAccounts accounts={accounts} rowAs="div" renderAccount={(a) => (
+            <GroupedAccounts accounts={accounts} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={inboxGroup} renderAccount={(a) => (
               <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
             )} />
           </>

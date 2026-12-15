@@ -504,6 +504,9 @@ struct CursorPageParams {
     limit: u64,
     #[serde(default)]
     threads: bool,
+    /// All Inboxes only: these accounts' inboxes (a desktop account group's inbox).
+    #[serde(default)]
+    account_ids: Option<Vec<String>>,
 }
 
 /// The list's view of a row: a pending local change (`local_*`) wins over the server's value, and
@@ -615,7 +618,7 @@ fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: CursorPageParams = parse(params)?;
     let limit = p.limit.min(MAX_PAGE) as i64;
     let (account_id, folder) = match (p.scope, p.account_id, p.folder) {
-        (Some(Scope::AllInboxes), None, None) => return all_inboxes_page(engine, p.cursor, limit, p.threads),
+        (Some(Scope::AllInboxes), None, None) => return all_inboxes_page(engine, p.cursor, limit, p.threads, p.account_ids.as_deref()),
         (None, Some(a), Some(f)) => (a, f),
         (Some(_), ..) => return Err(RpcError::Invalid("scope takes no accountId or folder".into())),
         (None, ..) => return Err(RpcError::Invalid("accountId and folder are required".into())),
@@ -762,7 +765,7 @@ fn messages_thread(engine: &Engine, params: Value) -> Result<Value, RpcError> {
 /// The All Inboxes page: each account's inbox read through its own index (at most `limit + 1`
 /// rows each, after the cursor), then merged. `total` and `listGen` are sums over the inboxes; the
 /// sum moves whenever one inbox's generation does. `listGens` names each inbox's own.
-fn all_inboxes_page(engine: &Engine, cursor: Option<Cursor>, limit: i64, threads: bool) -> Result<Value, RpcError> {
+fn all_inboxes_page(engine: &Engine, cursor: Option<Cursor>, limit: i64, threads: bool, only: Option<&[String]>) -> Result<Value, RpcError> {
     let internal = |e: String| RpcError::Internal(e);
     // Each account's inbox as sync stores it (`INBOX`, any case). An account with no folder row
     // yet has no mail either; it is named the way sync will name it.
@@ -780,6 +783,11 @@ fn all_inboxes_page(engine: &Engine, cursor: Option<Cursor>, limit: i64, threads
             rows
         })
         .map_err(|e| internal(e.to_string()))?;
+    // A group's inbox: only its accounts.
+    let inboxes: Vec<(String, String)> = match only {
+        Some(ids) => inboxes.into_iter().filter(|(a, _)| ids.iter().any(|id| id == a)).collect(),
+        None => inboxes,
+    };
     // Each inbox's own generation too (`listGens`): an inbox's `mobile.folder.changed` names one,
     // so the page can tell an event it already holds from a newer one.
     let mut list_gen = 0_i64;

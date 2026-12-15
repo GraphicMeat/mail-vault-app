@@ -47,6 +47,27 @@ describe('account groups', () => {
     expect([...document.querySelectorAll('.mv-acct__email')].map((e) => e.textContent)).toEqual(['me@x.test']);
   });
 
+  it('as on desktop, a tap on the group opens its inbox; its arrow folds it', async () => {
+    const onOpenGroup = vi.fn();
+    render(<AccountSwitcher accounts={accounts} activeAccountId="a1" unread={{}} onSelect={() => {}} onAdd={() => {}} onClose={() => {}} onOpenGroup={onOpenGroup} />);
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-group="Work"]')); });
+    expect(onOpenGroup).toHaveBeenCalledWith('Work');
+    expect(engine.calls.some(([m]) => m === 'mobile.prefs.set')).toBe(false);
+    const fold = document.querySelector('[data-mv-group-fold="Work"]');
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => { fireEvent.click(fold); });
+    expect(engine.calls.at(-1)).toEqual(['mobile.prefs.set', { accountGroups: { ...groups, list: [{ ...groups.list[0], collapsed: true }] } }]);
+  });
+
+  it('All Inboxes\' drawer opens a group\'s inbox the same way, and marks the one open', async () => {
+    const onOpenGroup = vi.fn();
+    render(<FolderDrawer account={null} accounts={accounts} folders={[]} activeFolder={ALL_INBOXES} inboxGroup="Work" onSelect={() => {}} onSelectIn={() => {}} onClose={() => {}} onOpenGroup={onOpenGroup} />);
+    const row = document.querySelector('[data-mv-group="Work"]');
+    expect(row.getAttribute('aria-current')).toBe('true');
+    await act(async () => { fireEvent.click(row); });
+    expect(onOpenGroup).toHaveBeenCalledWith('Work');
+  });
+
   it('the group row follows the group style', () => {
     useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, accountGroups: groups, sidebarGroupStyle: 'trailing' } });
     render(<AccountSwitcher accounts={accounts} activeAccountId="a1" unread={{}} onSelect={() => {}} onAdd={() => {}} onClose={() => {}} />);

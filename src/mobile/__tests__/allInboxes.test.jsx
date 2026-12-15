@@ -56,6 +56,7 @@ vi.mock('../transport.js', () => ({
           expect(params.accountId).toBeUndefined();
           expect(params.folder).toBeUndefined();
           const rows = engine.accounts
+            .filter((a) => !params.accountIds || params.accountIds.includes(a.id))
             .flatMap((a) => (engine.rows[`${a.id}/INBOX`] || []).map((r) => ({ ...r, accountId: a.id, folder: 'INBOX' })))
             .sort(unifiedOrder);
           const listGens = Object.fromEntries(engine.accounts.map((a) => [a.id, engine.gens[a.id] ?? 1]));
@@ -146,6 +147,27 @@ async function unifiedStore() {
   return store;
 }
 const keysOf = (list) => Array.from({ length: list.total }, (_, i) => `${list.rowAt(i)?.accountId}:${list.rowAt(i)?.uid}`);
+
+describe('a group\'s inbox', () => {
+  it('opens All Inboxes limited to the group\'s accounts, and All Inboxes again opens them all', async () => {
+    engine.accounts = [acct('a1'), acct('a2'), acct('a3')];
+    engine.folders.a3 = [inbox(0)];
+    const store = createMobileStore();
+    await store.getState().init({ sync: false });
+    store.setState({ prefs: { ...store.getState().prefs, accountGroups: { list: [{ name: 'Work' }], members: { a2: 'Work', a3: 'Work' } } } });
+    await store.getState().selectGroup('Work');
+    const s = store.getState();
+    expect(s.inboxGroup).toBe('Work');
+    expect(s.activeFolder).toBe(ALL_INBOXES);
+    await s.list.ensure(0);
+    expect(callsOf('mobile.messages.page').at(-1)).toMatchObject({ scope: 'allInboxes', accountIds: ['a2', 'a3'] });
+    expect(keysOf(s.list)).toEqual(['a2:9', 'a2:5']);
+    await store.getState().selectAllInboxes();
+    expect(store.getState().inboxGroup).toBe(null);
+    await store.getState().list.ensure(0);
+    expect(callsOf('mobile.messages.page').at(-1).accountIds).toBeUndefined();
+  });
+});
 
 describe('All Inboxes store', () => {
   it('lists every inbox merged newest first through the one page RPC', async () => {

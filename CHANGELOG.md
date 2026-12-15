@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Added: on the phone, tapping an account group in the drawer or the account list opens the group's inbox (every inbox of its accounts, as on desktop); the arrow beside it folds the group.
 - Changed: on the phone, Customize Sidebar lists your accounts inside their groups, as on desktop, and the arrows move an account within its own group.
 - Fixed: the phone never showed new mail notifications unless you found the switch in Settings: they were off from the start, an import from the computer included. Once an account is added, MailVault now asks once, as Apple Mail does, and a yes turns them on.
 - Changed: on the phone, Billing lets you sign in with your account to get Premium: pick one of the phone's mail accounts as the billing address (or type another), as on desktop. The sign-in is offered while an App Store or Play subscription is active too.

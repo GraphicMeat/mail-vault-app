@@ -954,6 +954,12 @@ function App() {
     setPanel(null);
     useMobileStore.getState().selectAllInboxes();
   }, []);
+  // Desktop's group row: the group's inbox (All Inboxes of its accounts).
+  const inboxGroup = useMobileStore((s) => s.inboxGroup);
+  const onOpenGroup = useCallback((name) => {
+    setPanel(null);
+    useMobileStore.getState().selectGroup(name);
+  }, []);
   // All Inboxes marks each row with its account (desktop's account dot).
   const allInboxes = activeFolder === ALL_INBOXES;
   // Desktop's keyboard shortcuts (an iPad keyboard, shortcuts.js): the app's own here, the
@@ -1155,7 +1161,7 @@ function App() {
         </Button>
         <div className="mv-header__titles">
           <div className="mv-header__line">
-            <h1 className="mv-header__title" dir="auto">{allInboxes ? t('sidebar.allInboxes') : folderLabel(folder)}</h1>
+            <h1 className="mv-header__title" dir="auto">{allInboxes ? (inboxGroup || t('sidebar.allInboxes')) : folderLabel(folder)}</h1>
             {listState === 'ready' && total != null && (
               <span className="mv-header__count">{t('common.messageCount', { count: total })}</span>
             )}
@@ -1244,6 +1250,9 @@ function App() {
         <FolderDrawer
           account={account}
           accounts={shownAccounts}
+          inboxGroup={inboxGroup}
+          onOpenGroup={onOpenGroup}
+          onAllInboxes={onAllInboxes}
           folders={shownFolders}
           activeFolder={activeFolder}
           onSelect={onSelectFolder}
@@ -1279,8 +1288,10 @@ function App() {
           onSelect={onSelectAccount}
           onAdd={() => setPanel('add')}
           allInboxes={shownAccounts.length >= 2 && !allInboxesHidden ? { unread: shownAccounts.reduce((n, a) => n + (shownUnread[a.id] || 0), 0) } : null}
-          allInboxesActive={allInboxes}
+          allInboxesActive={allInboxes && !inboxGroup}
           onAllInboxes={onAllInboxes}
+          onOpenGroup={onOpenGroup}
+          activeGroup={allInboxes ? inboxGroup : null}
           onReauth={onSwitcherReauth}
           reauthBusy={Boolean(reauthState?.busy)}
           onClose={closePanel}

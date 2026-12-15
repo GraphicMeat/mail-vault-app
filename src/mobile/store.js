@@ -28,6 +28,7 @@ import { ALL_INBOXES } from './folders.js';
 import { errorCodeOf, errorKey } from './errors.js';
 import { oauthSignIn, oauthReauth, oauthSwitchToImap, cancelOAuth } from './oauth.js';
 import { PREF_DEFAULTS, readPrefs, applyLook, threadedList, visibleAccounts } from './prefs.js';
+import { groupedAccounts } from './accountGroups.js';
 import { followAppIcon } from './appIcon.js';
 import { loadMobileLocale } from './i18n.js';
 import { refreshTags } from './tags.js';
@@ -107,12 +108,14 @@ export { ALL_INBOXES };
 const isInboxPath = (path) => typeof path === 'string' && path.toUpperCase() === INBOX;
 
 /** The list of `folder`: one row per conversation when `threads` (engine `threads.rs`). */
-function listFor(accountId, folder, threads = false) {
+function listFor(accountId, folder, threads = false, accountIds = null) {
   const extra = threads ? { threads: true } : {};
   let list;
   if (folder === ALL_INBOXES) {
+    // A group's inbox (`accountIds`): All Inboxes of the group's accounts only.
+    const only = accountIds ? { accountIds } : {};
     list = createPageCache((cursor, limit) =>
-      daemonCall('mobile.messages.page', { scope: 'allInboxes', cursor, limit, ...extra }), PAGE_SIZE, { spansAccounts: true });
+      daemonCall('mobile.messages.page', { scope: 'allInboxes', cursor, limit, ...extra, ...only }), PAGE_SIZE, { spansAccounts: true });
   } else {
     list = createPageCache((cursor, limit) =>
       daemonCall('mobile.messages.page', { accountId, folder, cursor, limit, ...extra }), PAGE_SIZE);
@@ -154,11 +157,25 @@ export function createMobileStore() {
       set({ outbox });
     }
 
+    /** The accounts of a group's inbox (`inboxGroup`, desktop's account groups), or null. */
+    function groupIds(name, state = get()) {
+      if (!name) return null;
+      const group = groupedAccounts(visibleAccounts(state.accounts), state.prefs).find((g) => g.name === name);
+      return group && group.accounts.length ? group.accounts.map((a) => a.id) : null;
+    }
+
+    /** The accounts All Inboxes spans: every shown one, or the open group's. */
+    function spanAccounts(state = get()) {
+      const ids = groupIds(state.inboxGroup, state);
+      const shown = visibleAccounts(state.accounts);
+      return ids ? shown.filter((a) => ids.includes(a.id)) : shown;
+    }
+
     /** Whose drafts and reminders the drawer shows: the active account's, every shown one's in All Inboxes. */
     function localScope() {
-      const { activeAccountId, activeFolder, accounts } = get();
+      const { activeAccountId, activeFolder } = get();
       if (!activeAccountId) return [];
-      return activeFolder === ALL_INBOXES ? visibleAccounts(accounts).map((a) => a.id) : [activeAccountId];
+      return activeFolder === ALL_INBOXES ? spanAccounts().map((a) => a.id) : [activeAccountId];
     }
 
     /** The drafts of `localScope()`, newest first (the drawer's Drafts entry and list). */
@@ -202,7 +219,7 @@ export function createMobileStore() {
       const s = get();
       if (!s.list) return null;
       if (s.activeFolder === ALL_INBOXES) {
-        return isInboxPath(folder) && s.accounts.some((a) => a.id === accountId) ? s.list : null;
+        return isInboxPath(folder) && spanAccounts(s).some((a) => a.id === accountId) ? s.list : null;
       }
       return s.activeAccountId === accountId && s.activeFolder === folder ? s.list : null;
     }
@@ -212,9 +229,9 @@ export function createMobileStore() {
 
     /** The waiting-actions chip: the active account's count, or every account's in All Inboxes. */
     async function loadPending() {
-      const { activeAccountId, activeFolder, accounts } = get();
+      const { activeAccountId, activeFolder } = get();
       if (!activeAccountId) return;
-      const ids = activeFolder === ALL_INBOXES ? accounts.map((a) => a.id) : [activeAccountId];
+      const ids = activeFolder === ALL_INBOXES ? spanAccounts().map((a) => a.id) : [activeAccountId];
       const read = ++pendingRead;
       try {
         const replies = await Promise.all(ids.map((accountId) => daemonCall('mobile.actions.pending', { accountId })));
@@ -288,11 +305,12 @@ export function createMobileStore() {
     const loadFoldersQuietly = (accountId) => loadFolders(accountId).catch(() => undefined);
 
     /** Opens `folder` of `accountId`: a fresh list, remembered for the next launch. */
-    function open(accountId, folder) {
+    function open(accountId, folder, group = null) {
       flush();
       const spanned = get().activeFolder === ALL_INBOXES;
-      const list = listFor(accountId, folder, threadedList(get().prefs));
-      set({ activeAccountId: accountId, activeFolder: folder, list, listGen: null });
+      const inboxGroup = folder === ALL_INBOXES ? group : null;
+      const list = listFor(accountId, folder, threadedList(get().prefs), groupIds(inboxGroup));
+      set({ activeAccountId: accountId, activeFolder: folder, inboxGroup, list, listGen: null });
       writeStorage(STORAGE_ACCOUNT, accountId);
       writeStorage(STORAGE_FOLDER, JSON.stringify({ accountId, path: folder }));
       // Into or out of All Inboxes the chip counts other accounts, and so do Drafts and Follow up.
@@ -307,7 +325,7 @@ export function createMobileStore() {
     /** The preferences changed: a list of the other kind (conversations or messages) opens afresh. */
     function followPrefs(prefs) {
       const { list, activeAccountId, activeFolder } = get();
-      if (list && activeAccountId && activeFolder && list.threads !== threadedList(prefs)) open(activeAccountId, activeFolder);
+      if (list && activeAccountId && activeFolder && list.threads !== threadedList(prefs)) open(activeAccountId, activeFolder, get().inboxGroup);
     }
 
     /** `launch`: the app's first open; it syncs only under `refreshOnLaunch`. */
@@ -340,7 +358,7 @@ export function createMobileStore() {
       const s = get();
       if (s.list && s.activeFolder === ALL_INBOXES) {
         // Measured against that inbox's own generation: one the pages already hold does not reload.
-        if (isInboxPath(p.folder) && s.accounts.some((a) => a.id === p.accountId)) s.list.invalidate(p.listGen, undefined, p.accountId);
+        if (isInboxPath(p.folder) && spanAccounts(s).some((a) => a.id === p.accountId)) s.list.invalidate(p.listGen, undefined, p.accountId);
       } else if (p.accountId === s.activeAccountId && p.folder === s.activeFolder && s.list) {
         if (s.list.invalidate(p.listGen)) set({ listGen: s.list.listGen });
       }
@@ -425,6 +443,7 @@ export function createMobileStore() {
       pending: 0, // the active account's actions still to reach the server (every account's in All Inboxes)
       undo: null, // the deferred move or delete's toast: { id, kind, count, target }
       notice: null, // a one-line toast: { id, key }
+      inboxGroup: null, // the desktop account group whose inbox All Inboxes shows, or null
       outbox: [], // unsent messages: [{ id, accountId, subject, state, lastError, scheduledMs, notBeforeMs }]
       recentSearches: savedSearches(),
       drafts: [], // the active account's drafts (every shown account's in All Inboxes): [{ id, accountId, to, subject, updatedMs }]
@@ -1012,11 +1031,29 @@ export function createMobileStore() {
         await activate(id, saved === ALL_INBOXES ? INBOX : saved);
       },
 
+      /**
+       * Opens a desktop account group's inbox (desktop's sidebar group row): All Inboxes of the
+       * group's accounts, with an account of the group in front for compose.
+       */
+      async selectGroup(name) {
+        const ids = groupIds(name);
+        if (!ids) return;
+        const { activeAccountId, activeFolder, inboxGroup } = get();
+        const front = ids.includes(activeAccountId) ? activeAccountId : ids[0];
+        if (activeFolder !== ALL_INBOXES || inboxGroup !== name || front !== activeAccountId) {
+          if (front !== activeAccountId) set({ activeAccountId: front, folders: [] });
+          open(front, ALL_INBOXES, name);
+          if (front !== activeAccountId) loadFoldersQuietly(front);
+          if (get().autoSync) get().appState();
+        }
+        await get().refresh();
+      },
+
       /** Opens All Inboxes (two or more accounts), with the account in front kept for compose. */
       async selectAllInboxes() {
-        const { activeAccountId, activeFolder, accounts } = get();
+        const { activeAccountId, activeFolder, accounts, inboxGroup } = get();
         if (!activeAccountId || accounts.length < 2) return;
-        if (activeFolder !== ALL_INBOXES) {
+        if (activeFolder !== ALL_INBOXES || inboxGroup) {
           open(activeAccountId, ALL_INBOXES);
           // Every account's inbox is on screen now: each listens for new mail.
           if (get().autoSync) get().appState();
@@ -1055,9 +1092,9 @@ export function createMobileStore() {
        * into or out of All Inboxes; a failure is left to the next one.
        */
       async appState(foreground = isForeground(), resumed = false) {
-        const { activeAccountId: accountId, activeFolder, accounts } = get();
+        const { activeAccountId: accountId, activeFolder } = get();
         const params = accountId ? { foreground, accountId } : { foreground };
-        if (accountId && activeFolder === ALL_INBOXES) params.shownAccountIds = accounts.map((a) => a.id);
+        if (accountId && activeFolder === ALL_INBOXES) params.shownAccountIds = spanAccounts().map((a) => a.id);
         // Back in the front after being away: the engine replaces a listener whose connection may
         // have died silently meanwhile (a network change, a carrier NAT timeout).
         if (foreground && resumed) params.resumed = true;
@@ -1073,11 +1110,11 @@ export function createMobileStore() {
        * so the inbox gets that form (the folder list stays fresh) and any other folder is named.
        */
       async refresh() {
-        const { activeAccountId: accountId, activeFolder: folder, accounts } = get();
+        const { activeAccountId: accountId, activeFolder: folder } = get();
         if (!accountId) return;
         if (folder === ALL_INBOXES) {
-          // Every account's inbox (the inbox form also keeps each folder list fresh).
-          await Promise.all(accounts.map(async ({ id }) => {
+          // Every spanned account's inbox (the inbox form also keeps each folder list fresh).
+          await Promise.all(spanAccounts().map(async ({ id }) => {
             try {
               await daemonCall('mobile.sync.refresh', { accountId: id });
             } catch (err) {

@@ -86,7 +86,7 @@ function AllInboxesRow({ unread, active, onSelect }) {
   );
 }
 
-export default function AccountSwitcher({ accounts, activeAccountId, unread, onSelect, onAdd, onReauth, reauthBusy = false, onClose, allInboxes = null, allInboxesActive = false, onAllInboxes }) {
+export default function AccountSwitcher({ accounts, activeAccountId, unread, onSelect, onAdd, onReauth, reauthBusy = false, onClose, allInboxes = null, allInboxesActive = false, onAllInboxes, onOpenGroup = null, activeGroup = null }) {
   const t = useT();
   return (
     <Sheet kind="sheet" label={t('mobile.switcher.title')} onClose={onClose}>
@@ -96,7 +96,7 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
         {allInboxes && onAllInboxes && (
           <AllInboxesRow unread={allInboxes.unread} active={allInboxesActive} onSelect={onAllInboxes} />
         )}
-        <GroupedAccounts accounts={accounts} keepId={!(allInboxes && allInboxesActive) ? activeAccountId : null} renderAccount={(a) => (
+        <GroupedAccounts accounts={accounts} onOpenGroup={onOpenGroup} activeGroup={activeGroup} keepId={!(allInboxes && allInboxesActive) ? activeAccountId : null} renderAccount={(a) => (
           <AccountRow
             key={a.id}
             account={a}
