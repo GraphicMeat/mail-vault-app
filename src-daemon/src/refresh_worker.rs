@@ -318,7 +318,11 @@ impl RefreshState {
         if inner.active.len() >= cap { return None; }
         let free = |unit: &Unit, active: &HashSet<TargetKey>|
             !active.iter().any(|key| key.account_id == unit.key.account_id);
-        let position = inner.queue.iter().position(|unit| unit.manual && free(unit, &inner.active))
+        // The folder on screen first (a switch to Sent puts Sent ahead of the account's other
+        // queued folders), then manual, then the rest. A running unit is never preempted.
+        let view = inner.context.as_ref().and_then(|context| context.view.as_ref());
+        let position = inner.queue.iter().position(|unit| free(unit, &inner.active) && view.is_some_and(|view| shows(view, &unit.key)))
+            .or_else(|| inner.queue.iter().position(|unit| unit.manual && free(unit, &inner.active)))
             .or_else(|| inner.queue.iter().position(|unit| free(unit, &inner.active)))?;
         let unit = inner.queue.remove(position)?;
         inner.active.insert(unit.key.clone());
@@ -540,6 +544,17 @@ impl RefreshState {
 }
 
 use mailvault_core::clock::now_ms;
+
+/// Whether `view` shows the folder `key` refreshes.
+fn shows(view: &ContextView, key: &TargetKey) -> bool {
+    match view {
+        ContextView::Ordinary { account_id, mailbox } =>
+            *account_id == key.account_id && *mailbox == key.mailbox,
+        ContextView::Subtree { account_id, paths, .. } =>
+            *account_id == key.account_id && paths.iter().any(|path| *path == key.mailbox),
+        ContextView::Unified { folder } => folder.as_deref().unwrap_or("INBOX") == key.mailbox,
+    }
+}
 
 #[cfg(test)]
 mod race_test_pause {

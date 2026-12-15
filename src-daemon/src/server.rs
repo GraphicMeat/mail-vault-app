@@ -4355,6 +4355,73 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn refresh_lanes_visible_folder_runs_next_in_its_account() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            // INBOX stays out of the ordered set: the IDLE watcher that a
+            // context activates selects INBOX on its own session.
+            let server = MockImap::start(Scenario::new()
+                .mailbox(synthetic_mailbox("INBOX", 1))
+                .mailbox(synthetic_mailbox("Archive", 1))
+                .mailbox(synthetic_mailbox("Projects", 1))
+                .mailbox(synthetic_mailbox("Receipts", 1))
+                .mailbox(synthetic_mailbox("Sent", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            mailvault_core::settings_doc::SettingsDoc::shared(&state.app_dir).patch(&json!({
+                "mailvault-settings":{"state":{"refreshOnLaunch":false,"refreshInterval":0}},
+            }), None).unwrap();
+            let command_before = server.commands().len();
+            let pause = server.pause_command("SELECT");
+            let request = |id: &str, mailbox: &str| json!({"requestId":id,"accountId":"acc1",
+                "mailbox":mailbox,"reason":"manual"});
+            let held = boxed_request(&state, req("sync.refresh", request("lanes-held", "Archive"))).await;
+            assert!(held.error.is_none(), "{:?}", held.error);
+            let mut pause = tokio::task::spawn_blocking(move || {
+                assert!(pause.entered(std::time::Duration::from_secs(10)));
+                pause
+            }).await.unwrap();
+            let queued = [("lanes-projects", "Projects"), ("lanes-receipts", "Receipts"), ("lanes-sent", "Sent")];
+            for (id, mailbox) in queued {
+                let answer = boxed_request(&state, req("sync.refresh", request(id, mailbox))).await;
+                assert!(answer.error.is_none(), "{id}: {:?}", answer.error);
+                assert_eq!(answer.result.unwrap()["receipt"]["status"], json!("queued"));
+            }
+            let context = boxed_request(&state, req("sync.context", json!({
+                "launchId":"lanes-visible","revision":1,"phase":"resume",
+                "view":{"accountId":"acc1","mailbox":"Sent"},
+            }))).await;
+            assert_eq!(context.result.unwrap()["accepted"], json!(true));
+            pause.release();
+            for id in ["lanes-held", "lanes-projects", "lanes-receipts", "lanes-sent"] {
+                let receipt = terminal_refresh(&state, id).await;
+                assert_eq!(receipt["status"], json!("complete"), "{id}: {receipt}");
+            }
+            let mut order: Vec<String> = Vec::new();
+            for command in commands_named(&server, "SELECT").into_iter()
+                .skip(commands_named_before(&server, command_before)) {
+                let mut args = command.args.as_str();
+                let Some(mailbox) = next_arg(&mut args) else { continue };
+                if ["Projects", "Receipts", "Sent"].contains(&mailbox.as_str()) && !order.contains(&mailbox) {
+                    order.push(mailbox);
+                }
+            }
+            assert_eq!(order, vec!["Sent", "Projects", "Receipts"],
+                "LANES_RED: the newly visible folder must run next in its account; SELECT/FETCH trace={:?}",
+                refresh_provider_trace(&server, command_before));
+        }
+
+        fn commands_named_before(server: &MockImap, before: usize) -> usize {
+            server.commands().iter().take(before)
+                .filter_map(|line| parse_command(line))
+                .filter(|command| command.name == "SELECT")
+                .count()
+        }
+
+        #[tokio::test]
         async fn refresh_route_queued_original_rejects_changed_account_metadata() {
             let _env_lock = crate::credentials::test_env_lock().lock()
                 .unwrap_or_else(|error| error.into_inner());
