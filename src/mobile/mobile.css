@@ -2117,6 +2117,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-customize__label { margin: 12px 0 4px; font-size: 0.8125rem; font-weight: 600; color: var(--mail-text-muted); }
 .mv-customize__segments { margin: 0 0 8px; }
 .mv-customize__segments > button { min-height: 44px; }
+.mv-customize__group-name { padding: 8px 0 2px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mail-text-muted); }
+.mv-customize__group .mv-hide-views__row { padding-inline-start: 12px; }
 .mv-customize__arrows { display: inline-flex; gap: 4px; }
 .mv-customize__arrow { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--mail-text); }
 .mv-customize__arrow:disabled { opacity: 0.35; }

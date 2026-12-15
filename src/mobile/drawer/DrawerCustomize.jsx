@@ -2,7 +2,7 @@
 // under desktop's setting names so a desktop import carries them (utils/sidebarCustomize.js): a
 // switch per shortcut the drawer draws (`available`, `sidebarHidden`), where they sit (above or
 // below the folders, `sidebarShortcutsAt`), All Inboxes (`sidebarHidden.allInboxes`), the accounts'
-// order (`accountOrder`, arrows as desktop's), and the bottom bar (Focus and the privacy switch,
+// order inside their groups (`accountOrder`, arrows as desktop's, bounded to the group), and the bottom bar (Focus and the privacy switch,
 // `sidebarFooter`). Desktop's links row and download progress have no place on the phone: listed,
 // saying they are on desktop.
 import React from 'react';
@@ -12,6 +12,7 @@ import Sheet from '../Sheet.jsx';
 import { useMobileStore } from '../store.js';
 import { SHORTCUT_LABELS, moveVisibleAccount } from '../../utils/sidebarCustomize.js';
 import { orderedAccounts } from '../prefs.js';
+import { groupedAccounts } from '../accountGroups.js';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 
 const nameOf = (a) => (a.displayName && a.displayName !== a.email ? a.displayName : a.email);
@@ -35,9 +36,12 @@ export default function DrawerCustomize({ available = [], accounts = [], onClose
   // Every account in order, hidden ones too, so a hidden account keeps its place (desktop's
   // `moveVisibleAccount`).
   const everyAccount = useMobileStore((s) => s.accounts);
-  const move = (index, delta) => {
+  // Desktop's `EditAccountGroup`: the accounts inside their groups (ungrouped first), the arrows
+  // moving an account within its own group only.
+  const sections = groupedAccounts(accounts, prefs);
+  const move = (id, delta, groupIds) => {
     const fullIds = orderedAccounts(everyAccount?.length ? everyAccount : accounts, prefs.accountOrder).map((a) => a.id);
-    save({ accountOrder: moveVisibleAccount(fullIds, accounts.map((a) => a.id), accounts[index].id, delta) });
+    save({ accountOrder: moveVisibleAccount(fullIds, groupIds, id, delta) });
   };
   return (
     <Sheet kind="sheet" label={t('sidebar.customize.open')} onClose={onClose}>
@@ -55,19 +59,27 @@ export default function DrawerCustomize({ available = [], accounts = [], onClose
         </div>
         <h2 className="mv-sheet__title">{t('workspace.accounts')}</h2>
         <Row label={t('sidebar.allInboxes')} on={hidden.allInboxes !== true} onFlip={() => flip('allInboxes')} />
-        {accounts.length > 1 && accounts.map((a, i) => (
-          <div key={a.id} className="mv-hide-views__row" data-mv-customize-account={a.id}>
-            <span dir="auto">{nameOf(a)}</span>
-            <span className="mv-customize__arrows">
-              <button type="button" className="mv-customize__arrow" aria-label={t('sidebar.customize.moveUp', { name: nameOf(a) })} disabled={i === 0} onClick={() => move(i, -1)}>
-                <ChevronUp size={16} aria-hidden="true" />
-              </button>
-              <button type="button" className="mv-customize__arrow" aria-label={t('sidebar.customize.moveDown', { name: nameOf(a) })} disabled={i === accounts.length - 1} onClick={() => move(i, 1)}>
-                <ChevronDown size={16} aria-hidden="true" />
-              </button>
-            </span>
-          </div>
-        ))}
+        {accounts.length > 1 && sections.map((section) => {
+          const ids = section.accounts.map((a) => a.id);
+          return (
+            <div key={section.name ?? ''} className="mv-customize__group" role={section.name ? 'group' : undefined} aria-label={section.name || undefined}>
+              {section.name && <div className="mv-customize__group-name" dir="auto">{section.name}</div>}
+              {section.accounts.map((a, i) => (
+                <div key={a.id} className="mv-hide-views__row" data-mv-customize-account={a.id}>
+                  <span dir="auto">{nameOf(a)}</span>
+                  <span className="mv-customize__arrows">
+                    <button type="button" className="mv-customize__arrow" aria-label={t('sidebar.customize.moveUp', { name: nameOf(a) })} disabled={i === 0} onClick={() => move(a.id, -1, ids)}>
+                      <ChevronUp size={16} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="mv-customize__arrow" aria-label={t('sidebar.customize.moveDown', { name: nameOf(a) })} disabled={i === ids.length - 1} onClick={() => move(a.id, 1, ids)}>
+                      <ChevronDown size={16} aria-hidden="true" />
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        })}
         <h2 className="mv-sheet__title">{t('sidebar.customize.bottomBarHeading')}</h2>
         <Row label={t('sidebar.customize.bottomBar')} on={prefs.sidebarFooter !== false} onFlip={() => save({ sidebarFooter: prefs.sidebarFooter === false })} />
         <p className="mv-sheet__note">

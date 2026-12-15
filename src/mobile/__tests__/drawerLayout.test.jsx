@@ -165,6 +165,23 @@ describe('Customize Sidebar', () => {
     useMobileStore.setState({ accounts: [] });
   });
 
+  it('lists the accounts inside their groups, as desktop, each moving within its own group', async () => {
+    const a3 = { id: 'a3', email: 'cy@example.test', displayName: 'Cy' };
+    useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, accountGroups: { list: [{ name: 'Work' }], members: { a2: 'Work', a3: 'Work' } } } });
+    draw({ accounts: [a1, a2, a3] });
+    const sheet = open();
+    const work = within(sheet).getByRole('group', { name: 'Work' });
+    expect(work.textContent).toContain('Work');
+    expect(within(work).getByText('Bo')).toBeTruthy();
+    expect(within(work).getByText('Cy')).toBeTruthy();
+    expect(within(work).queryByText('Ada')).toBeNull();
+    // Bo leads its group: it cannot go up past it, though Ada is above in the list.
+    expect(within(work).getByRole('button', { name: t('sidebar.customize.moveUp', { name: 'Bo' }) }).disabled).toBe(true);
+    expect(within(sheet).getByRole('button', { name: t('sidebar.customize.moveDown', { name: 'Ada' }) }).disabled).toBe(true);
+    fireEvent.click(within(work).getByRole('button', { name: t('sidebar.customize.moveDown', { name: 'Bo' }) }));
+    await waitFor(() => expect(useMobileStore.getState().prefs.accountOrder).toEqual(['a1', 'a3', 'a2']));
+  });
+
   it('is there even with no shortcut to hide', () => {
     draw({ onView: undefined, onNotes: null, onContacts: null, onInsights: null });
     expect(shortcut('data-mv-drawer-customize-open')).toBeTruthy();
