@@ -103,7 +103,7 @@ ${related(d)}`;
   <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/tailwind.css?v=11">
   <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
-  <link rel="stylesheet" href="/assets/english-content.css?v=4">
+  <link rel="stylesheet" href="/assets/english-content.css?v=5">
   <link rel="stylesheet" href="/assets/email-client-reviews.css?v=20261002">
   <link rel="alternate" hreflang="en" href="${url}">
   <link rel="alternate" hreflang="x-default" href="${url}">

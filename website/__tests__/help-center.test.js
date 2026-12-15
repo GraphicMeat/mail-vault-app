@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { LOCALES, render, keyOf } from '../i18n/i18n.mjs';
 import { tagMedia, validateMedia } from '../../scripts/website-media-policy.mjs';
@@ -194,21 +194,66 @@ ${layout ? `<div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar"
 });
 
 
-describe('help center link colors', () => {
-  it('never recolors filled call-to-action buttons with the link accent', () => {
-    const css = readFileSync('website/assets/help-center.css', 'utf8');
-    const colorSelectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter(([, , body]) => /(^|;)\s*color\s*:/.test(body)).map(([, selector]) => selector.trim());
-    expect(colorSelectors.some(selector => selector.includes('.mv-help-main a'))).toBe(true);
-    const pages = ['website/guides/backup-email-before-closing-account.html', 'website/de/guides/backup-email-before-closing-account.html'];
+describe('filled call-to-action button text', () => {
+  const ruleCache = new Map();
+  const colorRules = css => {
+    if (!ruleCache.has(css)) ruleCache.set(css, [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map(([, selector, body]) => [selector.trim(), body.match(/(?:^|;)\s*color\s*:([^;]*)/)?.[1].trim()])
+      .filter(([selector, color]) => color && !selector.startsWith('@')));
+    return ruleCache.get(css);
+  };
+  const branches = selector => { const out = []; let depth = 0, start = 0;
+    for (let i = 0; i < selector.length; i++) { const c = selector[i]; if (c === '(') depth++; else if (c === ')') depth--; else if (c === ',' && !depth) { out.push(selector.slice(start, i)); start = i + 1; } }
+    return out.concat(selector.slice(start)).map(part => part.trim());
+  };
+  // [ids, classes, elements]; :not/:is take their argument's weight, :where none.
+  const specificity = selector => {
+    let s = selector.replace(/\\./g, 'x').replace(/:where\([^()]*\)/g, '');
+    while (/:(not|is|has)\(([^()]*)\)/.test(s)) s = s.replace(/:(not|is|has)\(([^()]*)\)/g, ' $2');
+    const ids = (s.match(/#[\w-]+/g) || []).length;
+    const classes = (s.match(/\.[\w-]+|\[[^\]]*\]|(?<!:):[\w-]+/g) || []).length;
+    const elements = (s.replace(/\[[^\]]*\]/g, '').match(/(?:^|[\s>+~])[a-z][\w-]*|::[\w-]+/gi) || []).length;
+    return [ids, classes, elements];
+  };
+  const outranks = (x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  const white = color => /^(#fff|#ffffff|white|rgb\(255 255 255\b)/i.test(color);
+  const englishPages = dir => readdirSync(dir, { withFileTypes:true }).flatMap(entry => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return /^(de|fr|es|it|ja|ko|zh|pt-br|node_modules|i18n|__tests__)$/.test(entry.name) ? [] : englishPages(path);
+    return entry.name.endsWith('.html') ? [path] : [];
+  });
+
+  it('is never recolored by a stylesheet rule, in light or dark mode', () => {
+    const pages = englishPages('website').filter(page => readFileSync(page, 'utf8').includes('lamp-bg'));
+    expect(pages).toContain('website/guides/backup-email-before-closing-account.html');
     let checked = 0;
+    const offenders = new Set();
     for (const page of pages) {
       const document = new JSDOM(readFileSync(page, 'utf8')).window.document;
-      for (const button of document.querySelectorAll('.mv-help-main a.lamp-bg')) {
-        checked++;
-        for (const selector of colorSelectors) expect(button.matches(selector), `${page}: "${selector}" recolors "${button.textContent.trim()}"`).toBe(false);
+      const buttons = [...document.querySelectorAll('a.lamp-bg.text-white')];
+      if (!buttons.length) continue;
+      const sheets = [...document.querySelectorAll('link[rel="stylesheet"][href^="/"]')]
+        .map(link => readFileSync('website' + link.getAttribute('href').split('?')[0], 'utf8'))
+        .concat([...document.querySelectorAll('style')].map(style => style.textContent));
+      const rules = sheets.flatMap(colorRules);
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle('dark', dark);
+        for (const button of buttons) {
+          checked++;
+          let winner = null;
+          for (const [selector, color] of rules) {
+            for (const branch of branches(selector)) {
+              let matches = false;
+              try { matches = button.matches(branch); } catch { /* selector jsdom cannot evaluate */ }
+              const weight = matches && (color.includes('!important') ? [99, 0, 0] : specificity(branch));
+              if (weight && (!winner || outranks(weight, winner.weight) >= 0)) winner = { weight, selector, color };
+            }
+          }
+          if (!winner || !white(winner.color)) offenders.add(`${page}${dark ? ' (dark)' : ''}: "${winner?.selector}" sets ${winner?.color} on "${button.textContent.trim()}"`);
+        }
       }
     }
     expect(checked).toBeGreaterThan(0);
+    expect([...offenders]).toEqual([]);
   });
 });
