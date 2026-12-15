@@ -487,10 +487,11 @@ describe('Viewer', () => {
     await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain(PNG));
     const doc = frame().getAttribute('srcdoc');
     expect(doc).not.toContain('cid:logo');
-    // Not on the phone yet: fetched like a tapped attachment, and its reference stays.
+    // Not on the phone yet and no scheme to load it by (no shell): its reference stays, and the
+    // page fetches nothing.
     expect(doc).toContain('cid:chart@x');
     expect(engine.calls).toContainEqual(['mobile.message.inlineImages', { accountId: 'a1', folder: 'INBOX', uid: 7 }]);
-    await waitFor(() => expect(engine.calls).toContainEqual(['mobile.attachment.fetch', { accountId: 'a1', folder: 'INBOX', uid: 7, section: '1.3' }]));
+    expect(engine.calls.filter(([m]) => m === 'mobile.attachment.fetch')).toEqual([]);
     // The drawn image is no chip; the others still are.
     expect(screen.queryByText('logo.png')).toBeNull();
     expect(screen.getByText('chart.png')).toBeTruthy();
@@ -517,32 +518,51 @@ describe('Viewer', () => {
     expect(frame()).not.toBe(first);
   });
 
-  // Each image that finished downloading used to put the mail in a new frame: a mail with several
-  // reloaded again and again while it was read (and lost a pinch zoom each time).
-  it('inline images fetched after the body arrive together, in one more frame', async () => {
+  // An image not on the phone loads inside the frame by itself, through the shell's scheme: the
+  // page fetches nothing and the frame never changes as images arrive (each one used to put the
+  // mail in a new frame, reloading it and losing a pinch zoom, or waited for the others).
+  it('an inline image not on the phone loads in place by its own URL, and the frame never changes for it', async () => {
     const PNG = 'data:image/png;base64,iVBORw0KGgo=';
     const part = (section, cid) => ({ section, filename: `${cid}.png`, mime: 'image/png', size: 90, contentId: `<${cid}@x>`, kind: 'file' });
-    engine.reply = body({
-      html: '<p><img src="cid:a@x"><img src="cid:b@x"><img src="cid:c@x"></p>',
-      attachments: [part('1.2', 'a'), part('1.3', 'b'), part('1.4', 'c')],
-    });
-    engine.inline = { images: { 'a@x': PNG }, missing: ['1.3', '1.4'] };
-    renderViewer();
-    await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain(PNG));
-    await waitFor(() => expect(engine.calls.filter(([m]) => m === 'mobile.attachment.fetch')).toHaveLength(2));
-    await settle();
-    const frames = new Set([frame()]);
-    engine.inline = { images: { 'a@x': PNG, 'b@x': PNG }, missing: ['1.4'] };
-    await act(async () => { engine.events['mobile.attachment.done']?.({ jobId: 13 }); });
-    await settle();
-    frames.add(frame());
-    expect(frame().getAttribute('srcdoc')).toContain('cid:b@x');
-    engine.inline = { images: { 'a@x': PNG, 'b@x': PNG, 'c@x': PNG }, missing: [] };
-    await act(async () => { engine.events['mobile.attachment.done']?.({ jobId: 14 }); });
-    await waitFor(() => expect(frame().getAttribute('srcdoc')).not.toContain('cid:c@x'));
-    frames.add(frame());
-    expect(frame().getAttribute('srcdoc')).not.toContain('cid:b@x');
-    expect(frames.size).toBe(2);
+    window.__TAURI__ = { core: { convertFileSrc: (p, proto) => `${proto}://localhost/${encodeURIComponent(p)}` } };
+    try {
+      engine.reply = body({
+        html: '<p><img src="cid:a@x"><img src="cid:b@x"><img src="cid:c@x"></p>',
+        attachments: [part('1.2', 'a'), part('1.3', 'b'), part('1.4', 'c')],
+      });
+      engine.inline = { images: { 'a@x': PNG }, missing: ['1.3', '1.4'], pending: { 'b@x': 'tok-b', 'c@x': 'tok-c' } };
+      renderViewer();
+      await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain('mvpart://localhost/tok-b'));
+      const doc = frame().getAttribute('srcdoc');
+      expect(doc).toContain(PNG);
+      expect(doc).toContain('mvpart://localhost/tok-c');
+      expect(doc).toContain('img-src data: cid: mvpart:;');
+      expect(doc).not.toMatch(/cid:[abc]@x/);
+      await settle();
+      const shown = frame();
+      expect(engine.calls.filter(([m]) => m === 'mobile.attachment.fetch')).toEqual([]);
+      await act(async () => { engine.events['mobile.attachment.done']?.({ jobId: 13 }); });
+      await settle();
+      expect(frame()).toBe(shown);
+      // An image drawn by URL is no chip, as a data: one is not.
+      expect(screen.queryByText('b.png')).toBeNull();
+    } finally {
+      delete window.__TAURI__;
+    }
+  });
+
+  it('a mail cannot use the inline image scheme itself', async () => {
+    window.__TAURI__ = { core: { convertFileSrc: (p, proto) => `${proto}://localhost/${encodeURIComponent(p)}` } };
+    try {
+      engine.reply = body({ html: '<p><img src="mvpart://localhost/stolen"><img src="http://mvpart.localhost/stolen"><img src="MVPART://localhost/x"></p>' });
+      renderViewer();
+      await waitFor(() => expect(frame()).toBeTruthy());
+      const doc = frame().getAttribute('srcdoc');
+      const body0 = doc.slice(doc.indexOf('</head>'));
+      expect(body0).not.toMatch(/mvpart/i);
+    } finally {
+      delete window.__TAURI__;
+    }
   });
 
   // A frame whose document changes (here the text size) loads again. On the same frame that load

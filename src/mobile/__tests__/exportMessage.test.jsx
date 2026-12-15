@@ -54,6 +54,13 @@ describe('export message', () => {
     expect(html.indexOf('data-mv-export-head')).toBeLessThan(html.indexOf('Hello'));
   });
 
+  it('an image the viewer loads by the shell\'s URL is in the file as data: the file opens anywhere', () => {
+    const prepared = prepareMailBody({ html: '<p><img src="mvpart://localhost/tok-b" alt="b"></p>' });
+    const html = exportDocument({ prepared, row, inline: { 'mvpart://localhost/tok-b': 'data:image/png;base64,QUJD' } });
+    expect(html).toContain('data:image/png;base64,QUJD');
+    expect(html).not.toContain('mvpart://localhost/tok-b');
+  });
+
   it('a file name from the subject, without path characters', () => {
     expect(exportName('Invoice: May/June', 'png', 'Export')).toBe('Invoice May June.png');
     expect(exportName('', 'html', 'Export')).toBe('Export.html');

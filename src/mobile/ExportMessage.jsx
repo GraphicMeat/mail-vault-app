@@ -32,8 +32,11 @@ const who = (p) => (p ? (p.name ? `${p.name} <${p.address || ''}>` : p.address |
  * desktop's header card (subject, From, To, Cc, Date) on top and "Exported from MailVault" below.
  * `mask` is privacy mode's (identity when off).
  */
-export function exportDocument({ prepared, row, cc = [], mask = (v) => v, date = new Date(row.dateMs) }) {
-  const doc = assembleMailFrame(prepared, { allowRemote: false, theme: 'light' });
+export function exportDocument({ prepared, row, cc = [], mask = (v) => v, date = new Date(row.dateMs), inline = null }) {
+  // An image the viewer loads by the shell's URL (inlineImages.js) goes in as data: the file is
+  // opened outside the app, where that URL means nothing.
+  let doc = assembleMailFrame(prepared, { allowRemote: false, theme: 'light' });
+  for (const [url, data] of Object.entries(inline || {})) doc = doc.split(url).join(data);
   const line = (label, value) => (value ? `<tr><td style="color:#6b7280;padding:2px 12px 2px 0;vertical-align:top">${esc(label)}</td><td style="padding:2px 0">${esc(value)}</td></tr>` : '');
   const list = (people, kind) => (people || []).map((p) => mask(who(p), kind)).filter(Boolean).join(', ');
   const from = mask(who({ name: row.fromName, address: row.fromAddress }), 'name');
@@ -85,7 +88,7 @@ export async function renderPng(html) {
   }
 }
 
-export default function ExportMessage({ row, cc, prepared, mask, onClose }) {
+export default function ExportMessage({ row, cc, prepared, mask, onClose, place = null, inlineUrls = null }) {
   const t = useT();
   const premium = usePremium();
   const [format, setFormat] = useState('image');
@@ -97,7 +100,14 @@ export default function ExportMessage({ row, cc, prepared, mask, onClose }) {
     if (phase === 'busy' || !prepared) return;
     setPhase('busy');
     try {
-      const html = exportDocument({ prepared, row, cc, mask });
+      // The images the viewer loads by URL, as data now that they are on the phone.
+      let inline = null;
+      if (place && inlineUrls && Object.keys(inlineUrls).length) {
+        const fresh = await daemonCall('mobile.message.inlineImages', place).catch(() => null);
+        inline = {};
+        for (const [cid, url] of Object.entries(inlineUrls)) if (fresh?.images?.[cid]) inline[url] = fresh.images[cid];
+      }
+      const html = exportDocument({ prepared, row, cc, mask, inline });
       const png = format === 'image';
       const file = await daemonCall('mobile.export.file', {
         name: exportName(mask ? mask(row.subject) : row.subject, png ? 'png' : 'html', title),

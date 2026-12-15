@@ -999,6 +999,32 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    /// An inline image that is not on the phone comes back with a token, not a fetch for the page
+    /// to run: the frame asks the shell's `mvpart:` handler for it by that token and it loads in
+    /// place, on its own, with no new frame. Only a token the engine gave answers.
+    #[test]
+    fn an_inline_image_not_on_the_phone_is_served_by_its_token() {
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(with_parts(1));
+        let server = MockImap::start(Scenario::new().mailbox(mb));
+        let f = fx(&server);
+        f.e.set_network(false, true);
+        f.download();
+        let ask = || f.e.rpc("mobile.message.inlineImages", json!({ "accountId": f.account, "folder": "INBOX", "uid": 1 })).unwrap();
+        let inline = ask();
+        assert_eq!(inline["images"], json!({}));
+        let token = inline["pending"]["logo@x"].as_str().unwrap_or_else(|| panic!("no token: {inline}")).to_string();
+        assert!(token.len() >= 32, "{token}");
+        let (mime, bytes) = f.e.inline_part(&token, std::time::Duration::from_secs(30)).expect("the part is served");
+        assert_eq!(mime, "image/png");
+        assert!(bytes.starts_with(b"\x89PNG"), "{bytes:?}");
+        assert!(f.e.inline_part("0123456789abcdef0123456789abcdef", std::time::Duration::from_secs(1)).is_none());
+        // On the phone now: a data: URL straight away, and no token.
+        let again = ask();
+        assert!(again["images"]["logo@x"].as_str().unwrap().starts_with("data:image/png;base64,"), "{again}");
+        assert_eq!(again["pending"], json!({}));
+    }
+
     #[test]
     fn set_refuses_what_is_not_a_window() {
         let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")));

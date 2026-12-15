@@ -1,7 +1,7 @@
 // The mail frame's document (Viewer.jsx puts it in a sandboxed iframe's srcdoc). Mail is hostile
 // input, and the frame is held by three things, none of which relies on cleaning the mail:
 //   - the iframe's sandbox (Viewer.jsx): no scripts, no same origin, popups only;
-//   - this CSP, the first element in <head>: nothing loads but inline styles and data: or cid:
+//   - this CSP, the first element in <head>: nothing loads but inline styles and data:, cid: or mvpart:
 //     images (https: images too once the user asked), no script source at all, no form posts;
 //   - a pass over the parsed mail that takes out what a CSP does not cover or that could sit
 //     before it: refresh and every other http-equiv <meta>, a referrer <meta>, the mail's own
@@ -52,12 +52,27 @@ import { TEXT_SCALES } from './prefs.js';
 const CSP_BASE = "default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:";
 const CSP_TAIL = "; font-src data:; form-action 'none'";
 
-/** The frame's CSP with remote images blocked. */
+/** The CSP for the frame with remote images blocked (no shell: no inline image scheme). */
 export const FRAME_CSP = `${CSP_BASE}${CSP_TAIL}`;
 
-/** The CSP for the frame: https: images only once the user allowed them. */
+/**
+ * The source of the shell's inline image scheme (inlineImages.js) as this platform serves it:
+ * `mvpart:` on iOS, `http://mvpart.localhost` on Android; null with no shell. Only that one
+ * form: on iOS `http://mvpart.localhost` would reach the phone's own loopback.
+ */
+export function partSource() {
+  const convert = typeof window !== 'undefined' ? window.__TAURI__?.core?.convertFileSrc : null;
+  if (typeof convert !== 'function') return null;
+  const url = String(convert('x', 'mvpart'));
+  if (url.startsWith('mvpart:')) return 'mvpart:';
+  const m = url.match(/^(https?:\/\/mvpart\.localhost)\//);
+  return m ? m[1] : null;
+}
+
+/** The CSP for the frame: the shell's inline image scheme, and https: images once allowed. */
 export function frameCsp(allowRemote) {
-  return `${CSP_BASE}${allowRemote ? ' https:' : ''}${CSP_TAIL}`;
+  const part = partSource();
+  return `${CSP_BASE}${part ? ` ${part}` : ''}${allowRemote ? ' https:' : ''}${CSP_TAIL}`;
 }
 
 const THEMES = {

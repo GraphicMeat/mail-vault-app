@@ -17,9 +17,12 @@
 //! have left more) and goes on from the recorded offset; a `.part` shorter than that, a meta that
 //! does not read, or one for another UIDVALIDITY or encoding starts over.
 //!
-//! Downloads run on their own worker threads ([`WORKERS`], background QoS), never on the RPC
-//! thread; `fetch` returns `{jobId}` at once, and a second fetch of a part that is queued or
-//! running returns the same job. Finished files form an LRU of at most [`CACHE_CAP`] bytes by
+//! Each download runs on a thread of its own (background QoS), never on the RPC thread, and never
+//! waits on another account's downloads. One account runs at most [`PER_ACCOUNT`] at once (each
+//! is a sign-in of its own, and servers refuse past 10-15 connections); the rest of that account's
+//! wait their turn. `fetch` returns `{jobId}` at once, and a second fetch of a part that is running
+//! returns the same job, unless that one has gone [`STUCK_AFTER`] without a byte: then a fresh one
+//! takes over, so a dead connection never holds a part for good. Finished files form an LRU of at most [`CACHE_CAP`] bytes by
 //! modification time, which `local` and `lease` bump; a leased file (open in the share sheet) is
 //! never evicted, and a lease lapses after [`LEASE_TTL`] so a share sheet that crashed cannot pin
 //! a file forever.
@@ -62,8 +65,12 @@ pub(crate) const CACHE_CAP: u64 = 500 * 1024 * 1024;
 pub(crate) const LEASE_TTL: Duration = Duration::from_secs(10 * 60);
 /// A `.part` whose meta was not written for this long is not resumed: it is deleted on open.
 pub(crate) const STALE_PART: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// Downloads that run at once; more wait in the queue.
-const WORKERS: usize = 2;
+/// Downloads of one account that run at once.
+const PER_ACCOUNT: usize = 3;
+/// A running download that wrote nothing for this long is given up for a fresh one.
+const STUCK_AFTER: Duration = Duration::from_secs(60);
+/// Inline image tokens kept for the shell's `mvpart:` handler (oldest dropped first).
+const KEEP_TOKENS: usize = 1024;
 pub(crate) const DIR: &str = "att";
 const PART: &str = ".part";
 const META: &str = ".part.meta";
@@ -115,13 +122,13 @@ pub(crate) fn valid_section(s: &str, graph: bool) -> bool {
     }
 }
 
-// ── The job table and workers ───────────────────────────────────────────────
+// ── The job table ───────────────────────────────────────────────
 
+/// A running download: its thread holds the rest.
 struct Job {
-    key: PartKey,
-    name: String,
-    uid_validity: i64,
     cancel: Arc<AtomicBool>,
+    /// When it started, or last made progress.
+    alive: Arc<Mutex<Instant>>,
 }
 
 struct Lease {
@@ -133,11 +140,11 @@ struct Lease {
 struct Table {
     next_job: u64,
     next_lease: u64,
-    /// Jobs queued or running, by id.
+    /// Jobs running, by id.
     jobs: HashMap<u64, Job>,
     by_key: HashMap<PartKey, u64>,
-    queue: VecDeque<u64>,
-    started: bool,
+    /// Downloads running now, by account (the waiting ones are not counted).
+    running: HashMap<String, usize>,
     stop: bool,
     leases: HashMap<u64, Lease>,
 }
@@ -155,6 +162,9 @@ struct State {
     dir: PathBuf,
     table: Mutex<Table>,
     cv: Condvar,
+    /// Inline image tokens (`mobile.message.inlineImages` `pending`): token -> the part and its
+    /// image type, oldest first.
+    tokens: Mutex<VecDeque<(String, PartKey, String)>>,
     /// Tests: the largest buffer one job held (raw chunk in, decoded bytes out).
     peak_buffer: AtomicU64,
     /// Unit tests: the cap and the lease lifetime, in place of [`CACHE_CAP`] and [`LEASE_TTL`].
@@ -213,6 +223,7 @@ impl State {
             dir,
             table: Mutex::new(Table::default()),
             cv: Condvar::new(),
+            tokens: Mutex::new(VecDeque::new()),
             peak_buffer: AtomicU64::new(0),
             #[cfg(test)]
             cap: AtomicU64::new(CACHE_CAP),
@@ -240,7 +251,7 @@ impl Attachments {
         Attachments { state: Arc::new(State::new(dir)) }
     }
 
-    /// Asks the workers to exit; a running job stops before its next write. Does not wait.
+    /// Refuses new downloads; a running one stops before its next write. Does not wait.
     pub(crate) fn stop(&self) {
         lock(&self.state.table).stop = true;
         self.state.cv.notify_all();
@@ -250,69 +261,107 @@ impl Attachments {
         self.state.peak_buffer.load(Ordering::SeqCst)
     }
 
-    /// Queues a download of `key` (file `name`) unless one is queued or running; its job id.
+    /// Starts a download of `key` (file `name`) on a thread of its own unless one is running; its
+    /// job id.
     fn enqueue(&self, shared: &Arc<Shared>, key: PartKey, name: String, uid_validity: i64) -> Result<u64, String> {
         let mut t = lock(&self.state.table);
         if t.stop {
             return Err("the engine is closing".into());
         }
-        if let Some(id) = t.by_key.get(&key) {
-            return Ok(*id);
-        }
-        if !t.started {
-            for i in 0..WORKERS {
-                let (state, shared) = (Arc::clone(&self.state), Arc::clone(shared));
-                std::thread::Builder::new()
-                    .name(format!("mv-engine-att-{i}"))
-                    .spawn(move || worker(state, shared))
-                    .map_err(|e| format!("attachment worker: {e}"))?;
+        if let Some(id) = t.by_key.get(&key).copied() {
+            let stuck = t.jobs.get(&id).is_some_and(|j| lock(&j.alive).elapsed() >= STUCK_AFTER);
+            if !stuck {
+                return Ok(id);
             }
-            t.started = true;
+            // Its connection died without a word: it is cancelled (it stops if it ever wakes) and
+            // a fresh download takes the part.
+            if let Some(j) = t.jobs.get(&id) {
+                j.cancel.store(true, Ordering::SeqCst);
+            }
+            t.by_key.remove(&key);
         }
         t.next_job += 1;
         let id = t.next_job;
-        t.by_key.insert(key.clone(), id);
-        t.jobs.insert(id, Job { key, name, uid_validity, cancel: Arc::new(AtomicBool::new(false)) });
-        t.queue.push_back(id);
-        self.state.cv.notify_one();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let alive = Arc::new(Mutex::new(Instant::now()));
+        let (state, shared) = (Arc::clone(&self.state), Arc::clone(shared));
+        let job = (key.clone(), name, Arc::clone(&cancel), Arc::clone(&alive));
+        std::thread::Builder::new()
+            .name(format!("mv-engine-att-{id}"))
+            .spawn(move || run_job(state, shared, id, job.0, job.1, uid_validity, job.2, job.3))
+            .map_err(|e| format!("attachment download: {e}"))?;
+        t.by_key.insert(key, id);
+        t.jobs.insert(id, Job { cancel, alive });
         Ok(id)
+    }
+
+    /// Waits until job `id` ended or `deadline` passed; true when it ended.
+    fn wait_job(&self, id: u64, deadline: Instant) -> bool {
+        let mut t = lock(&self.state.table);
+        loop {
+            if !t.jobs.contains_key(&id) {
+                return true;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || t.stop {
+                return false;
+            }
+            t = self.state.cv.wait_timeout(t, left).unwrap_or_else(|p| p.into_inner()).0;
+        }
+    }
+
+    /// A new token for an inline image part (`mime` its image type).
+    fn mint_token(&self, key: PartKey, mime: String) -> String {
+        let token = format!("{}{}", crate::compose::random_hex(), crate::compose::random_hex());
+        let mut tokens = lock(&self.state.tokens);
+        tokens.push_back((token.clone(), key, mime));
+        while tokens.len() > KEEP_TOKENS {
+            tokens.pop_front();
+        }
+        token
+    }
+
+    fn token(&self, token: &str) -> Option<(PartKey, String)> {
+        lock(&self.state.tokens).iter().find(|(t, _, _)| t == token).map(|(_, k, m)| (k.clone(), m.clone()))
     }
 }
 
-fn worker(state: Arc<State>, shared: Arc<Shared>) {
+/// One download, on its own thread: runs it, takes it off the table, then says how it ended.
+#[allow(clippy::too_many_arguments)]
+fn run_job(state: Arc<State>, shared: Arc<Shared>, id: u64, key: PartKey, name: String, uid_validity: i64, cancel: Arc<AtomicBool>, alive: Arc<Mutex<Instant>>) {
     crate::sync::background_qos();
-    loop {
-        let (id, key, name, uid_validity, cancel) = {
-            let mut t = lock(&state.table);
-            loop {
-                if t.stop {
-                    return;
-                }
-                if let Some(id) = t.queue.pop_front() {
-                    if let Some(j) = t.jobs.get(&id) {
-                        break (id, j.key.clone(), j.name.clone(), j.uid_validity, Arc::clone(&j.cancel));
-                    }
-                    continue;
-                }
-                t = state.cv.wait(t).unwrap_or_else(|p| p.into_inner());
-            }
-        };
-        let end = run(&state, &shared, id, &key, &name, uid_validity, &cancel);
-        // Off the table before the event, so a fetch after `done` starts afresh and a cancel after
-        // `failed` reports nothing to cancel.
-        {
-            let mut t = lock(&state.table);
-            t.jobs.remove(&id);
+    // Its account's turn: other accounts' downloads never count here.
+    {
+        let mut t = lock(&state.table);
+        while !t.stop && !cancel.load(Ordering::SeqCst) && t.running.get(&key.account_id).copied().unwrap_or(0) >= PER_ACCOUNT {
+            // Waiting for a turn is not being stuck.
+            *lock(&alive) = Instant::now();
+            t = state.cv.wait_timeout(t, Duration::from_secs(10)).unwrap_or_else(|p| p.into_inner()).0;
+        }
+        *t.running.entry(key.account_id.clone()).or_default() += 1;
+    }
+    *lock(&alive) = Instant::now();
+    let end = run(&state, &shared, id, &key, &name, uid_validity, &cancel);
+    // Off the table before the event, so a fetch after `done` starts afresh and a cancel after
+    // `failed` reports nothing to cancel. A job a fresh one replaced leaves the part to it.
+    {
+        let mut t = lock(&state.table);
+        t.jobs.remove(&id);
+        if t.by_key.get(&key) == Some(&id) {
             t.by_key.remove(&key);
         }
-        if matches!(end, End::Done(_)) {
-            crate::search::attachment_ready(&shared, &key.account_id, &key.folder, key.uid, &key.section);
+        if let Some(n) = t.running.get_mut(&key.account_id) {
+            *n = n.saturating_sub(1);
         }
-        match end {
-            End::Done(path) => shared.emit(ATTACHMENT_DONE, json!({ "jobId": id, "path": path.to_string_lossy() })),
-            End::Failed(code) => shared.emit(ATTACHMENT_FAILED, json!({ "jobId": id, "code": code })),
-            End::Closing => return,
-        }
+    }
+    state.cv.notify_all();
+    if matches!(end, End::Done(_)) {
+        crate::search::attachment_ready(&shared, &key.account_id, &key.folder, key.uid, &key.section);
+    }
+    match end {
+        End::Done(path) => shared.emit(ATTACHMENT_DONE, json!({ "jobId": id, "path": path.to_string_lossy() })),
+        End::Failed(code) => shared.emit(ATTACHMENT_FAILED, json!({ "jobId": id, "code": code })),
+        End::Closing => {}
     }
 }
 
@@ -370,7 +419,7 @@ fn run(state: &State, shared: &Shared, id: u64, key: &PartKey, name: &str, uid_v
     let final_path = state.path(name);
     let cancel = &|| cancel.load(Ordering::SeqCst);
     let out = (|| -> Result<(), Stop> {
-        // A job cancelled while it waited in the queue ends before any network work.
+        // A job cancelled before it started ends before any network work.
         checkpoint(shared, cancel)?;
         if let Some(found) = offline_file(shared, &key.account_id, name) {
             // The download pass has it.
@@ -518,6 +567,9 @@ fn download(
         // A download pass's (job 0) has nobody waiting on it.
         if id != 0 {
             shared.emit(ATTACHMENT_PROGRESS, json!({ "jobId": id, "received": offset, "total": total }));
+            if let Some(j) = lock(&state.table).jobs.get(&id) {
+                *lock(&j.alive) = Instant::now();
+            }
         }
     }
 }
@@ -739,7 +791,7 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         }
         None => false,
     };
-    // A job still in the queue is picked up, sees the flag before any network work, and ends.
+    // A job that has not reached the network yet sees the flag before any network work, and ends.
     Ok(json!({ "cancelled": found }))
 }
 
@@ -960,6 +1012,7 @@ pub(crate) fn inline_images(engine: &Engine, params: Value) -> Result<Value, Rpc
         })
         .map_err(internal)?;
     let mut images = serde_json::Map::new();
+    let mut pending = serde_json::Map::new();
     let mut missing = Vec::new();
     let mut total = 0u64;
     for (section, mime, size, cid) in rows {
@@ -976,6 +1029,7 @@ pub(crate) fn inline_images(engine: &Engine, params: Value) -> Result<Value, Rpc
         });
         let Some(path) = found else {
             if (size.max(0) as u64) <= INLINE_MAX {
+                pending.insert(bare, Value::String(engine.attachments().mint_token(key, mime)));
                 missing.push(section);
             }
             continue;
@@ -988,7 +1042,39 @@ pub(crate) fn inline_images(engine: &Engine, params: Value) -> Result<Value, Rpc
         total += len;
         images.insert(bare, Value::String(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))));
     }
-    Ok(json!({ "images": images, "missing": missing }))
+    Ok(json!({ "images": images, "pending": pending, "missing": missing }))
+}
+
+impl Engine {
+    /// The bytes of the inline image a `mobile.message.inlineImages` `pending` token names, with
+    /// its image type: the shell's `mvpart:` handler answers the mail frame with them, so each
+    /// image loads in place on its own. Not on the phone yet, it is downloaded now (a running
+    /// download of it is joined), waiting at most `wait`. `None` for a token the engine never gave
+    /// (or dropped), a download that failed or ran out of time, or a part over 5 MB.
+    pub fn inline_part(&self, token: &str, wait: Duration) -> Option<(String, Vec<u8>)> {
+        let deadline = Instant::now() + wait;
+        let (key, mime) = self.attachments().token(token)?;
+        let shared = self.shared();
+        let (name, validity) = name_of(shared, &key).ok()??;
+        let local = || offline_file(shared, &key.account_id, &name).or_else(|| {
+            let c = self.attachments().state.path(&name);
+            c.is_file().then_some(c)
+        });
+        let path = match local() {
+            Some(p) => p,
+            None => {
+                let id = self.attachments().enqueue(shared, key.clone(), name.clone(), validity).ok()?;
+                if !self.attachments().wait_job(id, deadline) {
+                    return None;
+                }
+                local()?
+            }
+        };
+        if fs::metadata(&path).ok()?.len() > INLINE_MAX {
+            return None;
+        }
+        Some((mime, fs::read(&path).ok()?))
+    }
 }
 
 /// Perf-gate seed only: `bytes` as the finished cache file of one part, as if it had been fetched
@@ -1202,6 +1288,120 @@ mod tests {
         assert_eq!(evict(state, &n3), 1);
         assert!(p1.is_file(), "the file leased mid-pass was deleted");
         assert!(!p2.exists() && p3.is_file());
+    }
+
+    /// Every download runs on its own: two that hang (their servers stop answering mid-fetch) never
+    /// hold back a third. With a shared pool of two workers the third waited behind them for good.
+    #[test]
+    fn a_hung_download_never_holds_back_another() {
+        use mock_imap::state::{Mailbox, Message};
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let raw = "From: a <a@example.com>\r\nSubject: s\r\nMessage-ID: <h@x>\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=\"m\"\r\n\r\n--m\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
+             --m\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"x.bin\"\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\naGVsbG8gd29ybGQ=\r\n--m--\r\n";
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64;
+        let server = || {
+            let mut mb = Mailbox::new("INBOX");
+            mb.add(Message::new(1, raw).with_internal_ms(now - 86_400_000));
+            mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb))
+        };
+        let servers = [server(), server(), server()];
+        let (_tmp, e) = engine();
+        let events: Arc<(Mutex<Vec<(String, Value)>>, Condvar)> = Arc::default();
+        let sink = Arc::clone(&events);
+        e.set_event_sink(move |n, v| {
+            sink.0.lock().unwrap().push((n.to_string(), v));
+            sink.1.notify_all();
+        });
+        let accounts: Vec<String> = servers
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let added = e
+                    .rpc(
+                        "mobile.accounts.add",
+                        json!({ "email": format!("u{i}@example.test"), "password": "pw", "imapHost": s.host(), "imapPort": s.port(), "security": "none", "smtpHost": s.host(), "smtpPort": s.smtp_port(), "smtpSecurity": "starttls" }),
+                    )
+                    .unwrap();
+                let account = added["account"]["id"].as_str().unwrap().to_string();
+                crate::sync::sync_now_for_test(e.shared(), &account, None);
+                account
+            })
+            .collect();
+        // The first two servers stop answering at the part's fetch.
+        let stalls = [servers[0].pause_command("FETCH"), servers[1].pause_command("FETCH")];
+        let fetch = |account: &str| {
+            e.rpc("mobile.attachment.fetch", json!({ "accountId": account, "folder": "INBOX", "uid": 1, "section": "2" })).unwrap()["jobId"].as_u64().unwrap()
+        };
+        fetch(&accounts[0]);
+        fetch(&accounts[1]);
+        assert!(stalls[0].entered(Duration::from_secs(30)) && stalls[1].entered(Duration::from_secs(30)), "both downloads reached the server");
+        let third = fetch(&accounts[2]);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut list = events.0.lock().unwrap();
+        loop {
+            if let Some((n, v)) = list.iter().find(|(n, v)| n != "mobile.attachment.progress" && n.starts_with("mobile.attachment.") && v["jobId"] == third) {
+                assert_eq!(n, ATTACHMENT_DONE, "{v}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "the third download waited behind the hung ones");
+            list = events.1.wait_timeout(list, Duration::from_millis(200)).unwrap().0;
+        }
+        drop(list);
+        drop(stalls);
+    }
+
+    /// Downloads of one account share its connections: six at once never sign in more than
+    /// [`PER_ACCOUNT`] times together (a server refuses past 10-15), and all six finish.
+    #[test]
+    fn one_accounts_downloads_stay_within_its_connections() {
+        use mock_imap::state::{Mailbox, Message};
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let mut raw = String::from("From: a <a@example.com>\r\nSubject: s\r\nMessage-ID: <six@x>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n--m\r\nContent-Type: text/plain\r\n\r\nhi\r\n");
+        for i in 0..6 {
+            raw.push_str(&format!("--m\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"f{i}.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\naGVsbG8gd29ybGQ=\r\n"));
+        }
+        raw.push_str("--m--\r\n");
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64;
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(Message::new(1, raw).with_internal_ms(now - 86_400_000));
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        let (_tmp, e) = engine();
+        let events: Arc<(Mutex<Vec<(String, Value)>>, Condvar)> = Arc::default();
+        let sink = Arc::clone(&events);
+        e.set_event_sink(move |n, v| {
+            sink.0.lock().unwrap().push((n.to_string(), v));
+            sink.1.notify_all();
+        });
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let account = added["account"]["id"].as_str().unwrap().to_string();
+        crate::sync::sync_now_for_test(e.shared(), &account, None);
+        let before = server.peak_connections();
+        let jobs: Vec<u64> = (2..=7)
+            .map(|section| {
+                e.rpc("mobile.attachment.fetch", json!({ "accountId": account, "folder": "INBOX", "uid": 1, "section": section.to_string() })).unwrap()["jobId"].as_u64().unwrap()
+            })
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut list = events.0.lock().unwrap();
+        loop {
+            let done = jobs.iter().filter(|j| list.iter().any(|(n, v)| n == ATTACHMENT_DONE && v["jobId"] == **j)).count();
+            if done == jobs.len() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{done} of {} finished: {list:?}", jobs.len());
+            list = events.1.wait_timeout(list, Duration::from_millis(200)).unwrap().0;
+        }
+        drop(list);
+        assert!(server.peak_connections() <= before.max(PER_ACCOUNT), "peak {} connections", server.peak_connections());
     }
 
     /// A cancel that lands after the last slice is written but before the rename wins: no

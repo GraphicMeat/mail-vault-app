@@ -27,6 +27,14 @@ use tauri_plugin_mv_native::{pick, MvNative, NativeError, PickKind};
 /// answers `INTERNAL` with the reason. The page can load and call before setup has opened it (on
 /// Android the webview loads while setup runs); such a call waits for it.
 const ENGINE_WAIT: Duration = Duration::from_secs(60);
+/// The longest an inline image's download may take before its frame request gets a 404.
+const INLINE_PART_WAIT: Duration = Duration::from_secs(120);
+
+/// The token of an `mvpart:` request path (`/<token>`): hex only, or nothing.
+fn inline_token(path: &str) -> Option<String> {
+    let t = path.trim_start_matches('/');
+    (!t.is_empty() && t.len() <= 64 && t.bytes().all(|b| b.is_ascii_hexdigit())).then(|| t.to_string())
+}
 
 /// Same name and argument shape `daemonClient.js` sends on desktop. `daemon_mode` is the desktop
 /// spawn policy and means nothing here. A call that can change whether the engine wants
@@ -488,6 +496,27 @@ pub fn run() {
         // On the builder, before any page loads: every navigation is decided from the start, and
         // if the native plugin below fails to load, links stay cancelled (nothing opens).
         .plugin(tauri_plugin_mv_native::nav_guard(NAV_LOG))
+        // A mail's inline image that is not on the phone yet: the frame loads
+        // `mvpart://localhost/<token>` (`http://mvpart.localhost/<token>` on Android) by itself,
+        // each image on its own, and the engine downloads it then (`Engine::inline_part`).
+        .register_asynchronous_uri_scheme_protocol("mvpart", |_ctx, request, responder| {
+            let token = inline_token(request.uri().path());
+            tauri::async_runtime::spawn_blocking(move || {
+                let found = token.and_then(|t| {
+                    let engine = background::wait_engine(ENGINE_WAIT).ok()?;
+                    engine.inline_part(&t, INLINE_PART_WAIT)
+                });
+                let response = match found {
+                    Some((mime, bytes)) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", mime)
+                        .header("Cache-Control", "private, max-age=31536000, immutable")
+                        .body(bytes),
+                    None => tauri::http::Response::builder().status(404).body(Vec::new()),
+                };
+                responder.respond(response.unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
+            });
+        })
         .setup(move |app| {
             init_tls_verifier();
             background::set_app(app.handle().clone());

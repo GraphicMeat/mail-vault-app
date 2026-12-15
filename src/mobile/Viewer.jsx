@@ -523,6 +523,11 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   // Inline `cid:` images, from the parts on the phone as `data:` URLs (inlineImages.js).
   const images = useInlineImages({ accountId, folder, uid: row.uid, html: rawHtml, attachments: body?.attachments });
   const html = useMemo(() => withInlineImages(rawHtml, images), [rawHtml, images]);
+  // The images the frame loads by the shell's URL, not data: (an export resolves them).
+  const inlineUrls = useMemo(
+    () => (images ? Object.fromEntries(Object.entries(images).filter(([, url]) => !url.startsWith('data:'))) : null),
+    [images],
+  );
   const linkSafety = useMobileStore((s) => s.prefs.linkSafetyEnabled !== false);
   const confirmLinks = useMobileStore((s) => s.prefs.linkSafetyEnabled !== false && s.prefs.linkSafetyClickConfirm !== false);
   const alerts = linkSafety ? body?.alerts : null;
@@ -694,6 +699,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
         onExport={hasContent ? () => { setMore(false); setExporting(true); } : null} />}
       {exporting && (
         <ExportMessage row={row} cc={body?.cc} prepared={prepared} onClose={closeExport}
+          place={{ accountId, folder, uid: row.uid }} inlineUrls={inlineUrls}
           mask={privacyOn ? (v, kind) => maskValue(v, kind, withParties(getPrivacyDict(), partiesOf(row))) : undefined} />
       )}
       {building && <ViewBuilder accountId={accountId} folder={folder} row={row} onClose={closeBuilder} />}

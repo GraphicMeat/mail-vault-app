@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { buildMailFrame, cleanToFixpoint, prepareMailBody, assembleMailFrame, FRAME_CSP } from '../mailFrame.js';
+import { buildMailFrame, cleanToFixpoint, prepareMailBody, assembleMailFrame, FRAME_CSP, frameCsp } from '../mailFrame.js';
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; font-src data:; form-action 'none'";
 const CSP_REMOTE = "default-src 'none'; style-src 'unsafe-inline'; img-src data: cid: https:; font-src data:; form-action 'none'";
@@ -56,6 +56,20 @@ describe('buildMailFrame', () => {
     expect(doc.body.getAttribute('bgcolor')).toBe('#eee');
     expect([...doc.querySelectorAll('style')].some((s) => s.textContent.includes('p{color:red}'))).toBe(true);
     expect(doc.body.querySelector('p').textContent).toBe('Hi');
+  });
+
+  it('names the shell\'s inline image scheme in the form this platform serves, and only that one', () => {
+    const shell = (url) => { window.__TAURI__ = { core: { convertFileSrc: (p) => `${url}${p}` } }; };
+    try {
+      shell('mvpart://localhost/');
+      expect(frameCsp(false)).toBe(CSP.replace('img-src data: cid:', 'img-src data: cid: mvpart:'));
+      shell('http://mvpart.localhost/');
+      expect(frameCsp(true)).toBe(CSP_REMOTE.replace('img-src data: cid:', 'img-src data: cid: http://mvpart.localhost'));
+      shell('https://evil.test/');
+      expect(frameCsp(false)).toBe(CSP);
+    } finally {
+      delete window.__TAURI__;
+    }
   });
 
   it('remote_images_blocked_unless_allowed', () => {
@@ -483,6 +497,10 @@ describe('the app CSP the frame inherits', () => {
   it('keeps inline styles allowed: style-src is not rewritten with hashes', () => {
     expect(directive('style-src')).toContain("'unsafe-inline'");
     expect(conf.app.security.dangerousDisableAssetCspModification).toEqual(['style-src']);
+  });
+
+  it('allows the inline image scheme, so a part not yet on the phone loads in place', () => {
+    expect(directive('img-src')).toEqual(expect.arrayContaining(['mvpart:', 'http://mvpart.localhost']));
   });
 
   it('allows https: images, so only the frame CSP decides when they load', () => {
