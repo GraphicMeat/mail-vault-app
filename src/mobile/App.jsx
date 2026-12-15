@@ -89,6 +89,7 @@ import { neighborRow } from './gestures/neighbors.js';
 import KeepDock from './KeepDock.jsx';
 import Toasts from './Toasts.jsx';
 import { resetPageZoom } from './pageZoom.js';
+import { askNotificationsOnce } from './notifyAsk.js';
 import Compose from './Compose.jsx';
 import OutboxRow from './Outbox.jsx';
 import DraftsList, { DraftRows } from './DraftsList.jsx';
@@ -1061,7 +1062,13 @@ function App() {
   // without seeing it. Held in state from then on: adding an account in the tour makes the store
   // 'ready' mid-way, and the tour must stay up. Settings' Replay tour opens it again.
   const [tour, setTour] = useState(null); // null | { steps }
+  // New mail notifications: once an account is here and the tour is not on the screen, the system
+  // is asked one time and a yes turns them on (notifyAsk.js), as Apple Mail starts.
   const [tourChecked, setTourChecked] = useState(NO_TOUR);
+  const hasAccount = accounts.length > 0;
+  useEffect(() => {
+    if (hasAccount && tourChecked && !tour && !PERF_BUILD) askNotificationsOnce();
+  }, [hasAccount, tourChecked, tour]);
   useEffect(() => {
     if (tourChecked || (status !== 'noAccount' && status !== 'ready')) return undefined;
     let live = true;
