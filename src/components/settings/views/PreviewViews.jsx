@@ -324,14 +324,14 @@ export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared', da
     sidebar = switcher ? switcherBox : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">{everyAccount({ active: false }).map((row, index) => index === 0 ? accountRow(0, { active: true }) : row)}</span>;
   } else if (shown === 'separate') {
     sidebar = <>
-      {switcher ? switcherBox : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">{heading('workspace.accounts')}{everyAccount()}</span>}
+      {switcher ? switcherBox : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">{everyAccount()}</span>}
       <span className="sidebar-layout-sample-folders sidebar-layout-sample-scroll">{heading('sidebar.folders')}{folderRows('shared', false)}</span>
     </>;
   } else {
     // Shared: one scroll, accounts then the selected account's folders.
     sidebar = switcher
       ? <>{switcherBox}<span className="sidebar-layout-sample-folders sidebar-layout-sample-scroll">{heading('sidebar.folders')}{folderRows('shared', false)}</span></>
-      : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">{heading('workspace.accounts')}{everyAccount()}{heading('sidebar.folders')}{folderRows('shared', false)}</span>;
+      : <span className="sidebar-layout-sample-accounts sidebar-layout-sample-scroll">{everyAccount()}{heading('sidebar.folders')}{folderRows('shared', false)}</span>;
   }
 
   const chips = <span className="sidebar-layout-sample-chips">
@@ -371,7 +371,6 @@ export function SidebarItemsPreview({ hidden = {}, at = 'top', footer = true }) 
     <Icon size={13} /><span>{t(label)}</span>
   </span>);
   const accounts = <>
-    <span className="sidebar-layout-sample-heading">{t('workspace.accounts')}</span>
     {['Prime Cut Studio', 'Rowan Marsh', 'Nell Okafor'].map((name, index) => <span className={`sidebar-layout-sample-row ${index === 0 ? 'sidebar-layout-sample-active' : ''}`} key={name}>
       <span className="sidebar-layout-sample-avatar">{name[0]}</span><span>{name}</span>
     </span>)}

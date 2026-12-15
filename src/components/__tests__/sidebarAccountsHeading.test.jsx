@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// The Accounts heading's Add account button is the size of a two-digit unread count: it is built
-// on the count's own box (`sidebar-unread-count`, sized by "00"), so one CSS rule sizes both.
+// The sidebar has no Accounts heading row (title and +); section headings keep their right inset.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { Sidebar } from '../Sidebar';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -37,23 +36,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const addButtonIn = (heading) => within(heading).getByRole('button', { name: t('sidebar.addAccount') });
-
-describe('Accounts heading Add account button', () => {
+describe('Accounts heading row', () => {
+  // The sidebar draws no "Accounts" heading with a + beside it: Add account lives in Settings >
+  // Accounts and in the switcher's chooser. With no account yet, the empty list keeps its own button.
   for (const layout of ['list', 'switcher']) {
-    it(`is a two-digit unread count's box (${layout})`, () => {
+    it(`is not drawn (${layout})`, () => {
       useSettingsStore.setState({ sidebarAccounts: layout });
-      render(<Sidebar />);
-      const heading = screen.getByRole('heading', { name: t('workspace.accounts') }).parentElement;
-      const add = addButtonIn(heading);
-      expect(add.classList.contains('sidebar-unread-count')).toBe(true);
-      expect(add.classList.contains('sidebar-add-account')).toBe(true);
-      const sizer = add.querySelector('.sidebar-add-account-sizer');
-      expect(sizer?.textContent).toBe('00');
-      expect(sizer?.getAttribute('aria-hidden')).toBe('true');
-      expect(add.querySelector('svg')).not.toBeNull();
+      const { container } = render(<Sidebar />);
+      expect(screen.queryByRole('heading', { name: t('workspace.accounts') })).toBeNull();
+      expect(screen.queryByRole('button', { name: t('sidebar.addAccount') })).toBeNull();
+      expect(container.querySelector('.sidebar-add-account')).toBeNull();
     });
   }
+
+  it('the empty list still offers Add account', () => {
+    useMailStore.setState({ accounts: [], activeAccountId: null });
+    render(<Sidebar />);
+    expect(screen.getByTestId('add-account-btn')).toBeTruthy();
+  });
 });
 
 describe('section heading right inset', () => {

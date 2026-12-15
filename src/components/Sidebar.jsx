@@ -293,19 +293,6 @@ function TransferStatsHoverBubble({ pos, stats, onClick, onMouseEnter, onMouseLe
   );
 }
 
-/**
- * The Accounts heading's Add account: the box of a two-digit unread count (the count's own class,
- * sized by a hidden "00"), the plus centred over it, so it matches the counts in every density.
- */
-function AddAccountButton({ onClick, label }) {
-  return (
-    <button type="button" className="sidebar-unread-count sidebar-add-account" onClick={onClick} title={label} aria-label={label}>
-      <span className="sidebar-add-account-sizer" aria-hidden="true">00</span>
-      <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
-    </button>
-  );
-}
-
 export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup, onOpenAccounts, onOpenDataUsage, onReportBug, onReferFriend, onOpenInsights, onOpenNotes, onOpenContacts, onOpenMail, insightsOpen = false, notesOpen = false, contactsOpen = false }) {
   const t = useT();
   const pa = usePrivateAttr();
@@ -1236,9 +1223,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         {shortcutsAt === 'top' && shortcutsBlock}
         <section className={`sidebar-account-section ${useSwitcher ? 'sidebar-switcher-section' : ''}`} aria-label={t('workspace.accounts')}>
           {useSwitcher ? <>
-            <div className="sidebar-section-heading"><h2>{t('workspace.accounts')}</h2>
-              <AddAccountButton onClick={onAddAccount} label={t('sidebar.addAccount')} />
-            </div>
             <div className="sidebar-account-row sidebar-switcher-row">
               <button type="button" ref={accountTriggerRef} className="sidebar-account-switcher"
                 aria-label={`${t('sidebar.switchAccount')}: ${shownAccountLabel}${!unifiedInbox && activeAccount && selectedAccountLabel !== activeAccount.email ? `, ${shownAccountEmail}` : ''}`}
@@ -1264,10 +1248,6 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             {!unifiedInbox && renderAccountNotice(activeAccount)}
             <BackupIndicator onOpenBackup={onOpenBackup} />
           </> : <>
-            <div className="sidebar-section-heading">
-              <h2>{t('workspace.accounts')}</h2>
-              <AddAccountButton onClick={onAddAccount} label={t('sidebar.addAccount')} />
-            </div>
             <OverlayScrollArea className="sidebar-account-list" frameClassName="sidebar-account-list-frame" data-testid="sidebar-account-list">
               {renderUnifiedRow()}
               {sidebarFolders === 'tree' && showUnifiedInbox && !unifiedFolded && <div className="sidebar-account-tree" data-testid="account-tree-folders" data-account="__unified">
