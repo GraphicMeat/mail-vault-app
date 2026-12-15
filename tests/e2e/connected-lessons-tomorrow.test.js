@@ -72,8 +72,8 @@ describe('Lessons through Tomorrow: one thread of all 25, each live', function (
         await wait(async () => (await sidebarFolders()).store === 'tabs', 'lesson 2: Tabs did not take back');
       }
 
-      const worked = await exerciseLesson(n);
-      console.log(`LESSON ${n} "${titles[n - 1]}" via Tomorrow: tabs=${worked.tabs} groups=${worked.groups} options-taken=${worked.taken}`);
+      const worked = await exerciseLesson(n, { cards: n === 2 });
+      console.log(`LESSON ${n} "${titles[n - 1]}" via Tomorrow: tabs=${worked.tabs} groups=${worked.groups} options-taken=${worked.taken} card-clicks=${worked.clicks}`);
     });
   }
 

@@ -10,7 +10,7 @@
  */
 
 import { waitForApp, waitForEmails, closeSettings } from './helpers.js';
-import { THREAD, wait, setting, click, reader, settingsOpen, settingsPage, openLessonsCard, pick, exerciseLesson, threadRows } from './lessonHelpers.js';
+import { THREAD, wait, setting, click, reader, settingsOpen, settingsPage, openLessonsCard, pick, exerciseLesson, threadRows, threadRow } from './lessonHelpers.js';
 
 /** What the app holds when a thread lookup fails: the lifecycle rows, the open one, the view. */
 const why = () => browser.execute(() => {
@@ -39,39 +39,6 @@ const waitThread = async (fn, msg, timeout = 10_000) => {
   try { await wait(fn, msg, timeout); } catch (error) { throw new Error(`${msg}: ${await why()}`); }
 };
 
-/**
- * The thread's row in the list (or pinned above it), if this view shows it. It sits among the mail
- * at the time the newest lesson came, and the mock mailbox holds mail dated years ahead above it:
- * the list is scrolled through until the row is drawn (or its end is reached).
- */
-async function threadRow() {
-  await browser.execute(() => {
-    const cell = document.querySelector('[data-index]');
-    let box = cell?.parentElement;
-    while (box && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-    if (box) box.scrollTop = 0;
-  });
-  for (let step = 0; step < 80; step += 1) {
-    const found = await threadRowNow();
-    if (found) return found;
-    const moved = await browser.execute(() => {
-      const cell = document.querySelector('[data-index]');
-      let box = cell?.parentElement;
-      while (box && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-      if (!box || box.scrollTop + box.clientHeight >= box.scrollHeight - 2) return false;
-      box.scrollTop += box.clientHeight * 0.8;
-      return true;
-    });
-    if (!moved) return threadRowNow();
-    await browser.pause(60);
-  }
-  return threadRowNow();
-}
-const threadRowNow = () => browser.execute((subject) => {
-  const row = [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
-    .find((r) => r.innerText.includes(subject));
-  return row ? { count: row.querySelector('[data-testid="lifecycle-thread-count"]')?.textContent || '1', unread: row.dataset.unread } : null;
-}, THREAD);
 
 describe('Lessons picked in Settings, and every action in them', function () {
   this.timeout(900_000);
@@ -90,8 +57,9 @@ describe('Lessons picked in Settings, and every action in them', function () {
     it(`lesson ${n}: arrives from Settings and every action in it works`, async function () {
       const title = await pick(n);
 
-      // Each tab switches, and every option a person can take in it changes the setting.
-      const { tabs, groups, taken } = await exerciseLesson(n);
+      // Each tab switches, and every option a person can take in it changes the setting: by its name
+      // and by a mouse click anywhere on its card.
+      const { tabs, groups, taken, clicks } = await exerciseLesson(n, { cards: true });
 
       // Reset puts the lesson's settings back: the "is on" line goes.
       if (groups && await browser.execute(() => !!document.querySelector('[data-testid="lifecycle-message"] [data-testid="tip-reset"]'))) {
@@ -119,7 +87,7 @@ describe('Lessons picked in Settings, and every action in them', function () {
       // Got it (lesson 1's own, or an explainer's `done`) closes the lesson.
       const done = await browser.execute(() => !!document.querySelector(
         '[data-testid="lifecycle-message"] [data-testid="tip-got-it"], [data-testid="lifecycle-message"] [data-testid="tip-action"][data-kind="done"]'));
-      console.log(`LESSON ${n} "${title}": tabs=${tabs} option-groups=${groups} options-taken=${taken} settings-links=${links} got-it=${done}`);
+      console.log(`LESSON ${n} "${title}": tabs=${tabs} option-groups=${groups} options-taken=${taken} card-clicks=${clicks} settings-links=${links} got-it=${done}`);
       if (done) {
         await click('[data-testid="lifecycle-message"] [data-testid="tip-got-it"], [data-testid="lifecycle-message"] [data-testid="tip-action"][data-kind="done"]');
         await wait(async () => (await reader()) === null, `lesson ${n}: Got it did not close the lesson`);
