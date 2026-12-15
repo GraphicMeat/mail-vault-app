@@ -24,6 +24,12 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - The daemon reports progress back via events; the app renders state and never computes it.
 - Background work never degrades the UI. Selecting, opening, deleting or flagging a message must feel instant while indexing, sync, backup or extraction runs; a lagging click is a defect. Background threads run at background QoS in small units, yield to foreground RPCs, and never hold a lock a foreground read waits on for more than one unit. Progress is a non-blocking chip, never a modal. Details in `architecture.md` (Process and Thread Model).
 
+## Shared UI Between Desktop and Phone
+
+- The phone UI (`src/mobile/`) and the desktop UI (`src/components/`) share components wherever the behaviour is the same: sidebar group rows, account sections, folder lists, badges, settings rows. Build a shared component (pure props, no store import, store adapters at the call site) and use it on both; never fork a second copy of a desktop component for the phone.
+- When touching a phone screen that duplicates a desktop component, move it onto the shared one in the same change where applicable. An ongoing goal: refactor the phone UI onto shared components as much as possible; only the platform shell (sheets, touch targets, safe areas) stays phone-only.
+- A feature added on one side lands on the other in the same change (parity), through the shared component.
+
 ## Canonical Commands
 
 - `npm run dev` for web-only development flow.

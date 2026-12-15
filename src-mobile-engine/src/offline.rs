@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -114,8 +114,9 @@ pub(crate) struct State {
     /// Metered (cellular, a hotspot) or not known yet: attachments wait.
     metered: AtomicBool,
     data_dir: OnceLock<PathBuf>,
-    /// Page passes (not downloads) waiting on the sync worker: a download pass in front gives way.
-    pub(crate) page_waiting: AtomicUsize,
+    /// Page passes (not downloads) waiting on each account's sync worker: a download pass of that
+    /// account in front gives way, and so does a long page pass or the folder list's counts.
+    page_waiting: Mutex<std::collections::HashMap<String, usize>>,
     wake: Mutex<u64>,
     cv: Condvar,
     /// Attachments a download could not fetch: `(account, folder, uid, section)` -> when to try
@@ -131,7 +132,7 @@ impl Default for State {
             constrained: AtomicBool::new(false),
             metered: AtomicBool::new(true),
             data_dir: OnceLock::new(),
-            page_waiting: AtomicUsize::new(0),
+            page_waiting: Mutex::new(Default::default()),
             wake: Mutex::new(0),
             cv: Condvar::new(),
             att_retry: Mutex::new(Default::default()),
@@ -584,6 +585,21 @@ fn front_round(shared: &Arc<Shared>, worker: &Worker) -> Round {
     }
 }
 
+/// Page passes of `account` waiting on its sync worker.
+pub(crate) fn set_page_waiting(shared: &Shared, account: &str, n: usize) {
+    let mut m = shared.offline.page_waiting.lock().unwrap_or_else(|p| p.into_inner());
+    if n == 0 {
+        m.remove(account);
+    } else {
+        m.insert(account.to_string(), n);
+    }
+}
+
+/// Whether a page pass of `account` waits on its sync worker.
+pub(crate) fn page_waiting(shared: &Shared, account: &str) -> bool {
+    shared.offline.page_waiting.lock().unwrap_or_else(|p| p.into_inner()).get(account).is_some_and(|n| *n > 0)
+}
+
 /// Whether a download pass of `account` stops now. A background run's stops at its deadline, when
 /// the app comes to the front or the platform ends the task; the foreground downloader's when the
 /// app leaves the front, at its slice's end, or as soon as a page pass waits behind it. Both stop
@@ -596,7 +612,7 @@ pub(crate) fn stop_download(shared: &Shared, account: &str, deadline: Option<Ins
     if front {
         deadline.is_some_and(|d| Instant::now() >= d)
             || !in_front(shared)
-            || shared.offline.page_waiting.load(Ordering::SeqCst) > 0
+            || page_waiting(shared, account)
             || shared.is_closing()
     } else {
         crate::background::stop_downloading(shared, deadline)

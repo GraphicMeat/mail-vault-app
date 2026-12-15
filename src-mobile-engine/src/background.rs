@@ -634,32 +634,32 @@ impl Engine {
         Ok(())
     }
 
+    /// The INBOX passes of a run: every account at once, each on its own sync worker, each until
+    /// the run's deadline; none started past 80% of the budget.
     fn inbox_run(&self, start: Instant, budget: Duration) -> Result<(Vec<NewMail>, Vec<Collected>), EngineError> {
         let deadline = start + budget;
         let last_start = start + budget.mul_f32(0.8);
         let accounts = self.candidates(ROTATION)?;
         let mut collected: Vec<Collected> = Vec::new();
-        let count = accounts.len();
-        for (i, account) in accounts.into_iter().enumerate() {
-            let now = Instant::now();
-            if now >= last_start {
+        let mut waits = Vec::with_capacity(accounts.len());
+        for account in accounts {
+            if Instant::now() >= last_start {
                 self.shared().log(&format!("[background] budget mostly spent; {} waits for the next run", account.id));
                 break;
             }
-            // An equal share of what is left; the last account may use all of it.
-            let share = deadline.saturating_duration_since(now) / (count - i) as u32;
-            let until = now + share;
-            let ticket = match self.sync_worker().enqueue_waited(self.shared(), &account.id, until) {
-                Ok(t) => t,
+            match self.sync_worker().enqueue_waited(self.shared(), &account.id, deadline) {
+                Ok(t) => waits.push((account, t)),
                 Err(e) => {
                     self.shared().log(&format!("[background] {}: {e}", account.id));
                     break;
                 }
-            };
-            match ticket.wait_until(until) {
+            }
+        }
+        for (account, ticket) in waits {
+            match ticket.wait_until(deadline) {
                 // Still on its watched folders: INBOX's news was collected as INBOX finished.
                 None => {
-                    self.shared().log(&format!("[background] {} did not finish in its share of the budget", account.id));
+                    self.shared().log(&format!("[background] {} did not finish in the budget", account.id));
                     match ticket.collected() {
                         Some(Ok(c)) => collected.extend(c),
                         None => {}

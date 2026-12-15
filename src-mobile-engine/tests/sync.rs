@@ -601,3 +601,102 @@ fn sync_records_list_and_automated_mail() {
     };
     assert_eq!((show(1), show(2)), (json!(true), json!(false)));
 }
+
+/// Adds another account on `server` to the fixture's engine; returns its id.
+fn add_other(f: &Fixture, server: &MockImap, email: &str) -> String {
+    let added = f
+        .engine
+        .rpc(
+            "mobile.accounts.add",
+            json!({ "email": email, "password": "pw-sync-test", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+        )
+        .unwrap();
+    added["account"]["id"].as_str().unwrap().to_string()
+}
+
+/// Whether the pass of `account` that started after event `from` ended idle within `within`.
+fn idle_within(events: &Events, from: usize, account: &str, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    loop {
+        let ended = events.all().iter().skip(from).any(|(n, v)| n == "mobile.sync.state" && v["accountId"] == account && v["state"] == "idle");
+        if ended {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Every account checks on its own thread: an account whose server stalls holds back no other.
+#[test]
+fn accounts_check_at_the_same_time() {
+    let slow = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])));
+    let fast = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "b", 1)])));
+    let f = setup(&slow);
+    let b = add_other(&f, &fast, "b@example.test");
+    f.sync(None);
+    let from = f.events.len();
+    f.engine.rpc("mobile.sync.refresh", json!({ "accountId": b })).unwrap();
+    f.events.wait_idle(from, &b);
+
+    let mut stall = slow.pause_command("SELECT");
+    let from = f.events.len();
+    f.refresh(None);
+    assert!(stall.entered(WAIT), "A's pass reached the stalled SELECT");
+    f.engine.rpc("mobile.sync.refresh", json!({ "accountId": b })).unwrap();
+    assert!(idle_within(&f.events, from, &b, Duration::from_secs(10)), "B waited behind A's stalled pass");
+    stall.release();
+    f.events.wait_idle(from, &f.account);
+}
+
+/// A refresh of the folder on screen reads that folder first, then the folder list.
+#[test]
+fn a_folder_refresh_reads_the_folder_then_lists() {
+    let server = MockImap::start(
+        Scenario::new()
+            .mailbox(inbox(vec![msg(1, "a", 1)]))
+            .mailbox(Mailbox::new("Sent").with_attrs(&["\\HasNoChildren", "\\Sent"]))
+            .mailbox(Mailbox::new("Other")),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    let before = server.commands().len();
+    f.sync(Some("Sent"));
+    let pass: Vec<String> = server.commands()[before..].iter().map(|c| c.to_uppercase()).collect();
+    let sent = pass.iter().position(|c| c.contains("SELECT") && c.contains("\"SENT\"")).unwrap_or_else(|| panic!("no SELECT Sent: {pass:?}"));
+    let list = pass.iter().position(|c| c.contains(" LIST ")).unwrap_or_else(|| panic!("the folder list never ran: {pass:?}"));
+    assert!(sent < list, "Sent after the folder list: {pass:?}");
+}
+
+/// The folder list gives way to the folder the user just opened: a refresh of Sent queued while
+/// the list reads each folder's counts runs before the rest of them.
+#[test]
+fn a_newly_opened_folder_goes_before_the_rest_of_the_folder_list() {
+    let mut s = Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])).mailbox(Mailbox::new("Sent").with_attrs(&["\\HasNoChildren", "\\Sent"]));
+    for i in 1..=6 {
+        s = s.mailbox(Mailbox::new(&format!("F{i}")));
+    }
+    let server = MockImap::start(s);
+    let f = setup(&server);
+    f.sync(None);
+    let mut stall = server.pause_command("STATUS");
+    let from = f.events.len();
+    f.refresh(None);
+    assert!(stall.entered(WAIT), "the list reached its first STATUS");
+    let at = server.commands().len();
+    f.refresh(Some("Sent"));
+    stall.release();
+    f.events.wait_idle(from, &f.account);
+    // Both passes done (the Sent one ends last).
+    let deadline = Instant::now() + WAIT;
+    while !server.commands()[at..].iter().any(|c| c.to_uppercase().contains("SELECT \"SENT\"")) {
+        assert!(Instant::now() < deadline, "Sent never synced");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let after: Vec<String> = server.commands()[at..].iter().map(|c| c.to_uppercase()).collect();
+    let sent = after.iter().position(|c| c.contains("SELECT \"SENT\"")).unwrap();
+    let statuses_before = after[..sent].iter().filter(|c| c.contains("STATUS")).count();
+    assert!(statuses_before <= 1, "the list read {statuses_before} more folders before Sent: {after:?}");
+}

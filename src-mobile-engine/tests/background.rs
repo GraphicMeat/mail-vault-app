@@ -249,9 +249,9 @@ fn a_run_out_of_budget_returns_in_time_and_keeps_unreturned_mail_for_next_time()
     deliver(&slow, "a new", false);
     deliver(&other, "b new", false);
     // A's server stalls in the middle of its pass (a dead network halfway). A goes first this run
-    // (the first account rotates from run to run).
+    // (the first account rotates from run to run), but every account checks on its own thread:
+    // B's news still arrives.
     let mut stall = slow.pause_command("SEARCH");
-    let b_logins = other.count_commands("LOGIN");
     f.engine.set_setting("bg.rotation", "0").unwrap();
     let budget = Duration::from_millis(1500);
     let t0 = Instant::now();
@@ -259,15 +259,13 @@ fn a_run_out_of_budget_returns_in_time_and_keeps_unreturned_mail_for_next_time()
     let took = t0.elapsed();
     assert!(took < budget + Duration::from_millis(500), "the run overran its budget: {took:?}");
     assert!(stall.entered(Duration::ZERO), "A's pass reached the stalled SEARCH");
-    assert!(got.is_empty(), "nothing finished in time: {:?}", subjects(&got));
-    assert_eq!(other.count_commands("LOGIN"), b_logins, "no account starts once the budget is mostly gone");
-    assert_eq!((f.watermark(&a), f.watermark(&b)), (Some(1), Some(1)), "the watermark moves only past returned mail");
+    assert_eq!(subjects(&got), vec!["b new"], "B is not held back by A");
+    assert_eq!((f.watermark(&a), f.watermark(&b)), (Some(1), Some(2)), "the watermark moves only past returned mail");
 
     // The network is back: the next run returns what the cut-short one did not.
     stall.release();
     let got = f.run(BUDGET);
-    assert_eq!(subjects(&got).len(), 2, "{:?}", subjects(&got));
-    assert!(subjects(&got).contains(&"a new") && subjects(&got).contains(&"b new"), "{:?}", subjects(&got));
+    assert_eq!(subjects(&got), vec!["a new"], "{:?}", subjects(&got));
     assert_eq!((f.watermark(&a), f.watermark(&b)), (Some(2), Some(2)));
     assert!(f.run(BUDGET).is_empty());
 }
@@ -496,7 +494,8 @@ fn one_slow_account_does_not_starve_the_next_one() {
 
     deliver(&slow, "a new", false);
     deliver(&other, "b new", false);
-    // A's server answers, but slowly: its pass outlives A's share of the budget. A goes first.
+    // A's server answers, but slowly. A goes first, yet every account checks on its own thread:
+    // B never waits for A, and A has the whole budget, not a share of it.
     slow.reset_scenario(
         Scenario::new()
             .mailbox(inbox(vec![msg(1, "a old"), msg(2, "a new").with_internal_ms(now_ms())]))
@@ -507,11 +506,12 @@ fn one_slow_account_does_not_starve_the_next_one() {
     let t0 = Instant::now();
     let got = f.run(budget);
     assert!(t0.elapsed() < budget + Duration::from_millis(700), "the run overran: {:?}", t0.elapsed());
-    assert_eq!(subjects(&got), vec!["b new"], "B is not starved by A");
-    assert_eq!(f.watermark(&a), Some(1), "A's cut-short pass keeps its mail for the next run");
-    // The next run starts with the other account, and A's mail comes then.
+    let mut got = subjects(&got);
+    got.sort();
+    assert_eq!(got, vec!["a new", "b new"], "B is not starved by A, and slow A still makes it");
+    assert_eq!((f.watermark(&a), f.watermark(&b)), (Some(2), Some(2)));
     slow.reset_scenario(Scenario::new().mailbox(inbox(vec![msg(1, "a old"), msg(2, "a new").with_internal_ms(now_ms())])));
-    assert_eq!(subjects(&f.run(BUDGET)), vec!["a new"]);
+    assert!(f.run(BUDGET).is_empty());
 }
 
 /// A burst bigger than one write chunk whose pass is cut after the first chunk (the run's budget
