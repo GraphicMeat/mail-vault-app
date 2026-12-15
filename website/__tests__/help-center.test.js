@@ -193,3 +193,22 @@ ${layout ? `<div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar"
   });
 });
 
+
+describe('help center link colors', () => {
+  it('never recolors filled call-to-action buttons with the link accent', () => {
+    const css = readFileSync('website/assets/help-center.css', 'utf8');
+    const colorSelectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => /(^|;)\s*color\s*:/.test(body)).map(([, selector]) => selector.trim());
+    expect(colorSelectors.some(selector => selector.includes('.mv-help-main a'))).toBe(true);
+    const pages = ['website/guides/backup-email-before-closing-account.html', 'website/de/guides/backup-email-before-closing-account.html'];
+    let checked = 0;
+    for (const page of pages) {
+      const document = new JSDOM(readFileSync(page, 'utf8')).window.document;
+      for (const button of document.querySelectorAll('.mv-help-main a.lamp-bg')) {
+        checked++;
+        for (const selector of colorSelectors) expect(button.matches(selector), `${page}: "${selector}" recolors "${button.textContent.trim()}"`).toBe(false);
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});

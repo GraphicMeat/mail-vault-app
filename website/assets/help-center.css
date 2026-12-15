@@ -30,8 +30,8 @@
 .mv-help-search button:hover { background:#3e35c8; }
 .mv-help-search [role=status] { margin:12px 0 0; font-size:.85rem; }
 .mv-help-breadcrumb { font-size:.84rem; color:var(--mv-muted); }
-.mv-help-breadcrumb a,.mv-help-main a:not(.mv-button) { color:var(--mv-accent); text-underline-offset:4px; }
-.mv-help-breadcrumb a:hover,.mv-help-main a:not(.mv-button):hover { text-decoration:underline; }
+.mv-help-breadcrumb a,.mv-help-main a:not(.mv-button):not(.lamp-bg) { color:var(--mv-accent); text-underline-offset:4px; }
+.mv-help-breadcrumb a:hover,.mv-help-main a:not(.mv-button):not(.lamp-bg):hover { text-decoration:underline; }
 .mv-help-directory { margin-top:24px; }
 .mv-help-group { margin-top:48px; }
 .mv-help-group>h2 { padding-top:24px; border-top:1px solid var(--mv-line); }
