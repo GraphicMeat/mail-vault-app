@@ -25,6 +25,7 @@ vi.mock('../transport.js', () => ({
       case 'mobile.premium.removeDevice': return run(engine.remove);
       case 'mobile.premium.webSignIn.state': return run(engine.signinState);
       case 'mobile.premium.refresh': return run(engine.refresh);
+      case 'mobile.premium.webSignIn.start': return { ok: true };
       default: throw fail('UNSUPPORTED');
     }
   }),
@@ -93,6 +94,38 @@ describe('Billing', () => {
     premiumOn('google');
     render(<Settings page="billing" onClose={() => {}} />);
     expect(opens(document.querySelector('[data-mv-manage]'))).toEqual(['https://play.google.com/store/account/subscriptions']);
+  });
+
+  // Sign in with an account: the phone's accounts are offered as the billing address, as desktop's
+  // address picker does, and the sign-in is there while a store subscription is on too.
+  it('signs in with one of the phone\'s accounts, or another address', async () => {
+    useMobileStore.setState({ accounts: [{ id: 'a1', email: 'ada@example.test' }, { id: 'a2', email: 'bo@example.test' }] });
+    render(<Settings page="billing" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: t('mobile.premium.web.prompt') }));
+    const pick = screen.getByRole('combobox', { name: t('mobile.premium.web.email') });
+    expect([...pick.options].map((o) => o.value)).toEqual(['ada@example.test', 'bo@example.test', '']);
+    expect(pick.value).toBe('ada@example.test');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.change(pick, { target: { value: 'bo@example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.premium.web.sendCode') }));
+    await waitFor(() => expect(engine.calls.find(([m]) => m === 'mobile.premium.webSignIn.start')?.[1].email).toBe('bo@example.test'));
+  });
+
+  it('another address is typed in', async () => {
+    useMobileStore.setState({ accounts: [{ id: 'a1', email: 'ada@example.test' }] });
+    render(<Settings page="billing" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: t('mobile.premium.web.prompt') }));
+    fireEvent.change(screen.getByRole('combobox', { name: t('mobile.premium.web.email') }), { target: { value: '' } });
+    const typed = screen.getByRole('textbox', { name: t('mobile.premium.web.otherAddress') });
+    fireEvent.change(typed, { target: { value: 'billing@example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.premium.web.sendCode') }));
+    await waitFor(() => expect(engine.calls.find(([m]) => m === 'mobile.premium.webSignIn.start')?.[1].email).toBe('billing@example.test'));
+  });
+
+  it('offers the website sign-in while a store subscription is on', async () => {
+    premiumOn('apple');
+    render(<Settings page="billing" onClose={() => {}} />);
+    expect(await screen.findByRole('button', { name: t('mobile.premium.web.prompt') })).toBeTruthy();
   });
 
   it('offers no link for a website subscription', async () => {

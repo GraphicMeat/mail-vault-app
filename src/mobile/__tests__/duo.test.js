@@ -199,6 +199,11 @@ describe('Duo styles', () => {
     expect(rule(':root.mv-duo .mv-app:has(> .mv-thread) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
   });
 
+  it('the drawer\'s close is the only rail pill while the drawer is open', () => {
+    // A pill of the screen under it (a docked email's close, a list's Back) would sit on it.
+    expect(rule(':root.mv-duo:has(.mv-drawer) [data-mv-back]:not(.mv-drawer [data-mv-back])')).toMatch(/display: none/);
+  });
+
   it("a title that leads its bar starts where a row's sender does (16pt in), on the Duo", () => {
     expect(rule('.mv-duo :is(.mv-compose__bar, .mv-settings__header)')).toMatch(/padding-inline-start: calc\(var\(--mv-safe-left\) \+ 16px\)/);
     expect(css).toMatch(/padding: 8px calc\(var\(--mv-safe-right\) \+ 16px\) 8px calc\(var\(--mv-safe-left\) \+ 16px\);/);

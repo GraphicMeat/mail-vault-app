@@ -6,7 +6,7 @@ import React from 'react';
 import {
   AlarmClock,
   Bell, BookTemplate, BookmarkCheck, BookmarkPlus, Check, ChevronDown, ChevronLeft, Clock, Eye, EyeOff,
-  FileText, FolderInput, Forward, Inbox, ListFilter, Mail, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
+  FileText, FolderInput, Forward, Inbox, Mail, Wand2, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
   Plus, RefreshCw, Share, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Tag, Trash2, Users, X,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
@@ -83,7 +83,8 @@ export const TemplateIcon = glyph(BookTemplate);
 export const AiIcon = glyph(Sparkles);
 /** The viewer's More: the message's tags, a view built from it, its export. */
 export const TagIcon = glyph(Tag);
-export const ViewIcon = glyph(ListFilter);
+/** The view builder: desktop's wand beside the sender (EmailSenderInfo.jsx). */
+export const ViewIcon = glyph(Wand2);
 export const ExportIcon = glyph(Share);
 
 /**

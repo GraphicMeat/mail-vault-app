@@ -27,6 +27,11 @@ export default function WebSignIn({ onDone }) {
   const [replaced, setReplaced] = useState(null); // { clientName } or {}
   const [noPremium, setNoPremium] = useState(false);
   const [looking, setLooking] = useState(false); // the engine is looking for the code mail
+  // Sign in with an account: the phone's accounts are the addresses offered, as desktop's address
+  // picker; `other` types one that is not an account here.
+  const accounts = useMobileStore((s) => s.accounts);
+  const addresses = [...new Set((accounts || []).filter((a) => !a?.hidden && a?.email).map((a) => a.email))];
+  const [other, setOther] = useState(false);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
@@ -136,6 +141,10 @@ export default function WebSignIn({ onDone }) {
       setLooking(!!state.active);
       if (state.found) verifyRef.current(true);
     } else {
+      const known = addresses.find((a) => a.toLowerCase() === email.trim().toLowerCase());
+      if (known) setEmail(known);
+      else if (!email.trim() && addresses.length) setEmail(addresses[0]);
+      setOther(!known && Boolean(email.trim()));
       setStep('email');
     }
   };
@@ -181,10 +190,27 @@ export default function WebSignIn({ onDone }) {
       }}
     >
       {step === 'email' ? (
-        <label className="mv-premium__field">
-          <span>{t('mobile.premium.web.email')}</span>
-          <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
+        <>
+          {addresses.length > 0 && (
+            <label className="mv-premium__field">
+              <span>{t('mobile.premium.web.email')}</span>
+              <select value={other ? '' : email} data-mv-signin-account onChange={(e) => {
+                const v = e.target.value;
+                setOther(!v);
+                setEmail(v);
+              }}>
+                {addresses.map((a) => <option key={a} value={a}>{a}</option>)}
+                <option value="">{t('mobile.premium.web.otherAddress')}</option>
+              </select>
+            </label>
+          )}
+          {(addresses.length === 0 || other) && (
+            <label className="mv-premium__field">
+              <span>{addresses.length ? t('mobile.premium.web.otherAddress') : t('mobile.premium.web.email')}</span>
+              <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+          )}
+        </>
       ) : (
         <>
           <p className="mv-premium__hint" dir="auto">{t('mobile.premium.web.codeSent', { email: email.trim() })}</p>

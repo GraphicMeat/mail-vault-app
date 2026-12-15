@@ -47,6 +47,7 @@ export default function DrawerCustomize({ available = [], accounts = [], onClose
         {available.map((key) => (
           <Row key={key} label={t(SHORTCUT_LABELS[key])} on={hidden[key] !== true} onFlip={() => flip(key)} />
         ))}
+        <h3 className="mv-customize__label">{t('sidebar.customize.position')}</h3>
         <div role="group" className="settings-segments mv-customize__segments" aria-label={t('sidebar.customize.position')}>
           {[['top', 'sidebar.customize.above'], ['bottom', 'sidebar.customize.below']].map(([value, label]) => (
             <button type="button" key={value} aria-pressed={at === value} onClick={() => save({ sidebarShortcutsAt: value })}>{t(label)}</button>

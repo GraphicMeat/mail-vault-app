@@ -5,6 +5,9 @@
 // sends it and about what (`mobile.views.keywordDetail`).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Wand2 } from 'lucide-react';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { t } from '../i18n.js';
 
@@ -59,8 +62,17 @@ describe('view builder', () => {
     const open = document.querySelector('.mv-viewer__header [data-mv-view-builder-open]');
     expect(open).toBeTruthy();
     expect(open.getAttribute('aria-label')).toBe(t('viewBuilder.open'));
+    // Desktop's wand (EmailSenderInfo.jsx), not the views' filter glyph.
+    const { container } = render(<Wand2 />);
+    const wand = [...container.querySelector('svg').classList].find((c) => c.startsWith('lucide-') && c !== 'lucide');
+    expect(open.querySelector('svg').classList.contains(wand)).toBe(true);
     fireEvent.click(open);
     expect(await screen.findByText(t('viewBuilder.title'), { selector: 'h2' })).toBeTruthy();
+  });
+
+  it('the From and To labels sit on their line\'s text baseline', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/mobile/mobile.css'), 'utf8');
+    expect(css).toMatch(/\.mv-viewer__line \{[^}]*align-items: baseline/);
   });
 
   it('makes a new view of the picked words and sender', async () => {

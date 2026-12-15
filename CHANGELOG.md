@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, Billing lets you sign in with your account to get Premium: pick one of the phone's mail accounts as the billing address (or type another), as on desktop. The sign-in is offered while an App Store or Play subscription is active too.
+- Changed: on the phone, Customize Sidebar names its Above and Below choice "Shortcuts position", as desktop does.
+- Fixed: on an iPhone Duo, the screen behind the full-screen drawer could show its Back button on top of the drawer's close button.
+- Fixed: on the phone, the view builder button beside an email's sender wears desktop's wand, and the From label lines up with the sender's name.
 - Fixed: on an iPhone Duo opened up or an iPad, a conversation covered the whole screen and its Back button was hidden. It now lists in the left column like the inbox, with the message area beside it, and Back shows.
 - Changed: on the phone, an open email has a button beside its sender for the view builder (add the email's words or sender to a saved view, or make a new view), as on desktop; it is still in More too.
 - Added: the phone signs in to Premium bought on the website the way the computer does. After "Send code", MailVault looks for the code mail in Inbox and Spam of the account that receives the address and signs you in when it arrives; you can still type the code.

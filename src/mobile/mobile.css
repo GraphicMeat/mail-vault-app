@@ -468,7 +468,7 @@ body {
   overflow: hidden;
 }
 .mv-viewer__meta { margin: 0; font-size: 0.875rem; line-height: 1.4; }
-.mv-viewer__line { display: flex; gap: 6px; min-width: 0; }
+.mv-viewer__line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .mv-viewer__line dt { flex: none; color: var(--mail-text-muted); }
 .mv-viewer__line dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .mv-viewer__name { font-weight: 600; }
@@ -1023,6 +1023,9 @@ body {
    over a docked email, hidden under such a layer too. The selection bar stops short of the rail. */
 :root.mv-duo .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
 :root.mv-duo .mv-app:has(> .mv-thread) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
+/* The drawer covers the screen: its close is the only rail pill while it is open (a docked email's
+   close or a list's Back under it would sit on it). */
+:root.mv-duo:has(.mv-drawer) [data-mv-back]:not(.mv-drawer [data-mv-back]) { display: none; }
 :root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
 :root.mv-duo .mv-app > .mv-fab {
   right: calc((var(--mv-duo-rail) - 56px) / 2);
@@ -1659,7 +1662,7 @@ body {
 .mv-premium__legal a { display: inline-block; min-height: 44px; line-height: 44px; }
 .mv-premium__web { margin-top: 20px; }
 .mv-premium__field { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; }
-.mv-premium__field input { min-height: 44px; padding: 0 12px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: inherit; font: inherit; font-size: 1rem; }
+.mv-premium__field :is(input, select) { min-height: 44px; padding: 0 12px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: inherit; font: inherit; font-size: 1rem; }
 
 
 /* Send later (SendLater.jsx) and the outbox's Scheduled section. */
@@ -2111,7 +2114,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-folder-tab__count { font-size: 0.75rem; color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
 .mv-folder-tab--more { padding: 0 10px; }
 .mv-customize { padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }
-.mv-customize__segments { margin: 8px 0; }
+.mv-customize__label { margin: 12px 0 4px; font-size: 0.8125rem; font-weight: 600; color: var(--mail-text-muted); }
+.mv-customize__segments { margin: 0 0 8px; }
 .mv-customize__segments > button { min-height: 44px; }
 .mv-customize__arrows { display: inline-flex; gap: 4px; }
 .mv-customize__arrow { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--mail-text); }

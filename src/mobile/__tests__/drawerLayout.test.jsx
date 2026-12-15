@@ -126,6 +126,9 @@ describe('Customize Sidebar', () => {
     }
     expect(within(sheet).getByRole('button', { name: t('sidebar.customize.above') })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: t('sidebar.customize.below') })).toBeTruthy();
+    // The position choice says what it moves, as desktop's heading does.
+    const group = within(sheet).getByRole('group', { name: t('sidebar.customize.position') });
+    expect(group.previousElementSibling.textContent).toBe(t('sidebar.customize.position'));
     // Desktop's rows the phone has no place for say where they are.
     expect(sheet.textContent).toContain(t('mobile.quickActions.onDesktop', { name: t('sidebar.customize.links') }));
     expect(sheet.textContent).toContain(t('mobile.quickActions.onDesktop', { name: t('sidebar.customize.progress') }));

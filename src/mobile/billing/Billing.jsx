@@ -155,7 +155,7 @@ export default function Billing({ feature = null }) {
             </Button>
           )}
           {problem && <p className="mv-premium__error" role="alert">{t(errorKey(problem))}</p>}
-          {(!active || webDone) && <WebSignIn key={signOuts} onDone={() => setWebDone(true)} />}
+          {(!active || webDone || !premium.web) && <WebSignIn key={signOuts} onDone={() => setWebDone(true)} />}
         </BillingPlanView>
 
         {!active && <p className="mv-premium__lead">{t('mobile.premium.heading')}</p>}

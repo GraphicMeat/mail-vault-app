@@ -332,7 +332,7 @@ describe('sign in with the website account', () => {
   const toCode = async () => {
     render(<Premium onClose={() => {}} />);
     await ready();
-    click('Already have Premium from the MailVault website? Sign in');
+    click(t('mobile.premium.web.prompt'));
     field('Email address', ' ada@example.test ');
     click('Send code');
     await screen.findByLabelText('Code');
@@ -397,7 +397,7 @@ describe('sign in with the website account', () => {
     engine.signinState = { email: 'ada@example.test', active: false, found: false };
     render(<Premium onClose={() => {}} />);
     await ready();
-    click('Already have Premium from the MailVault website? Sign in');
+    click(t('mobile.premium.web.prompt'));
     await waitFor(() => expect(screen.getByLabelText('Email address').value).toBe('ada@example.test'));
   });
 
@@ -450,7 +450,7 @@ describe('sign in with the website account', () => {
     engine.start = () => { throw fail('NETWORK'); };
     render(<Premium onClose={() => {}} />);
     await ready();
-    click('Already have Premium from the MailVault website? Sign in');
+    click(t('mobile.premium.web.prompt'));
     field('Email address', 'ada@example.test');
     click('Send code');
     expect((await screen.findByRole('alert')).textContent).toBe(t('mobile.error.NETWORK'));
@@ -508,7 +508,7 @@ describe('Settings', () => {
     expect(document.querySelectorAll('[data-mv-billing]')).toHaveLength(1);
     expect(screen.getByRole('radio', { name: /Yearly.*QQ 77\.7 per year/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Restore purchases' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Already have Premium from the MailVault website? Sign in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('mobile.premium.web.prompt') })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Terms of Use' }).getAttribute('href')).toBe('https://mailvaultapp.com/terms.html');
     expect(screen.getByRole('link', { name: 'Manage subscription' }).getAttribute('href')).toBe('https://apps.apple.com/account/subscriptions');
     // Never the web price or a way to buy on the web.
@@ -530,7 +530,7 @@ describe('Settings', () => {
     render(<Settings page="billing" onClose={() => {}} />);
     await ready();
     expect(screen.getByText(t('mobile.premium.deviceReplaced'))).toBeTruthy();
-    click('Already have Premium from the MailVault website? Sign in');
+    click(t('mobile.premium.web.prompt'));
     expect(screen.getByLabelText('Email address')).toBeTruthy();
   });
 });
@@ -579,7 +579,7 @@ describe('sign out of the website account', () => {
     expect(engine.calls.filter((c) => c[0] === 'mobile.premium.webSignOut')).toEqual([['mobile.premium.webSignOut', {}]]);
     // Free again: the plans and the website sign-in come back.
     await ready();
-    expect(screen.getByRole('button', { name: 'Already have Premium from the MailVault website? Sign in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('mobile.premium.web.prompt') })).toBeTruthy();
   });
 
   it('shows a failed sign-out', async () => {
