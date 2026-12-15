@@ -33,12 +33,14 @@ function fakeDb(customers = {}) {
         return [{ affectedRows: n }, []];
       }
       if (q.startsWith('INSERT INTO billing_signin_codes')) {
-        rows.push({ id: nextId++, email: p[0], code_hash: p[1], expires_at: p[2], attempts: 0, used_at: null });
+        rows.push({ id: nextId++, email: p[0], code_hash: p[1], expires_at: p[2], attempts: 0, used_at: null, request_id: p[4] ?? null });
         return [{ insertId: nextId - 1, affectedRows: 1 }, []];
       }
-      if (q.startsWith('SELECT id, code_hash FROM billing_signin_codes WHERE email = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 3')) {
-        const live = rows.filter((x) => x.email === p[0] && x.used_at == null && x.expires_at > p[1]).sort((a, b) => b.id - a.id).slice(0, 3);
-        return [live.map((r) => ({ id: r.id, code_hash: r.code_hash })), []];
+      // The live codes of an address, newest first (with or without their request ref).
+      const live = /^SELECT id, code_hash(, request_id)? FROM billing_signin_codes WHERE email = \? AND used_at IS NULL AND expires_at > \? ORDER BY id DESC LIMIT (\d+)$/.exec(q);
+      if (live) {
+        const found = rows.filter((x) => x.email === p[0] && x.used_at == null && x.expires_at > p[1]).sort((a, b) => b.id - a.id).slice(0, Number(live[2]));
+        return [found.map((r) => ({ id: r.id, code_hash: r.code_hash, ...(live[1] ? { request_id: r.request_id } : {}) })), []];
       }
       if (q.startsWith('UPDATE billing_signin_codes SET attempts = attempts + 1 WHERE id = ?')) {
         const r = rows.find((x) => x.id === p[0]);
@@ -422,3 +424,178 @@ describe('signin start route', () => {
     expect(route).toMatch(/outcome === 'limited'[\s\S]*set\('Retry-After'/);
   });
 });
+
+// Several devices can wait for a code for one address at once (desktop and phone, two phones). Each
+// start carries a request ref the device made; the mail's subject names it, so each device's
+// watcher reads only its own mail, and verifying with the ref spends only that device's code.
+describe('request-scoped sign-in codes', () => {
+  const EMAIL = 'reader@example.com';
+  const seq = () => (() => { let n = 400000; return () => n++; })();
+  const codeIn = (mailed) => mailed.text.match(/\b(\d{6})\b/)[1];
+
+  it('stores the ref with the code and names it in the subject', async () => {
+    const { signin, sent, db } = setup();
+    expect(await signin.start({ email: EMAIL, lang: 'de', requestId: 'K7Q2' })).toBe('ok');
+    await signin.drain();
+    expect(db.rows[0].request_id).toBe('K7Q2');
+    expect(sent[0].subject).toBe(`${mail.COPY.de.subject} · K7Q2`);
+    expect(sent[0].subject).not.toMatch(/\d{6}/);
+  });
+
+  it('a start without a ref mails the subject as before', async () => {
+    const { signin, sent, db } = setup();
+    await signin.start({ email: EMAIL });
+    await signin.drain();
+    expect(db.rows[0].request_id).toBeNull();
+    expect(sent[0].subject).toBe(mail.COPY.en.subject);
+  });
+
+  it('refuses a malformed ref without a row or a mail', async () => {
+    for (const requestId of ['k7q2', 'K7Q', 'K7Q2X', 'O0I1', '2345', 'K7 2', 42, { $ne: 1 }]) {
+      const { signin, sent, db } = setup();
+      expect(await signin.start({ email: EMAIL, requestId }), String(requestId)).toBe('invalid');
+      await signin.drain();
+      expect(sent).toHaveLength(0);
+      expect(db.rows).toHaveLength(0);
+    }
+    expect(RESPONSES.invalid).toEqual([400, { error: 'invalid_request' }]);
+  });
+
+  it('each device gets its own mail, even within the partner mailer\'s repeat window', async () => {
+    const { signin, sent } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.start({ email: EMAIL, requestId: 'BBB2' });
+    await signin.drain();
+    expect(new Set(sent.map((m) => m.subject)).size).toBe(2);
+  });
+
+  it('a device verifies with its ref and leaves the other device\'s code live', async () => {
+    const { signin, sent, db } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.start({ email: EMAIL, requestId: 'BBB2' });
+    await signin.drain();
+    const [a, b] = sent.map(codeIn);
+    expect(await signin.verify({ email: EMAIL, code: b, requestIds: ['BBB2'] })).toEqual({ customerId: 'cus_123' });
+    expect(db.rows.find((r) => r.request_id === 'AAAA').used_at).toBeNull();
+    expect(await signin.verify({ email: EMAIL, code: a, requestIds: ['AAAA'] })).toEqual({ customerId: 'cus_123' });
+  });
+
+  it('a single requestId string works like a list of one', async () => {
+    const { signin, sent } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.drain();
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[0]), requestId: 'AAAA' })).toEqual({ customerId: 'cus_123' });
+  });
+
+  it('never accepts another request\'s code', async () => {
+    const { signin, sent } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.start({ email: EMAIL, requestId: 'BBB2' });
+    await signin.drain();
+    const a = codeIn(sent[0]);
+    expect(await signin.verify({ email: EMAIL, code: a, requestIds: ['BBB2'] })).toEqual({ error: 'code_wrong' });
+  });
+
+  it('a resend\'s earlier code still works, and spending one spends the device\'s others', async () => {
+    const { signin, sent, db } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.start({ email: EMAIL, requestId: 'AAA2' });
+    await signin.start({ email: EMAIL, requestId: 'CCCC' });
+    await signin.drain();
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[0]), requestIds: ['AAAA', 'AAA2'] })).toEqual({ customerId: 'cus_123' });
+    expect(db.rows.filter((r) => r.used_at != null).map((r) => r.request_id).sort()).toEqual(['AAA2', 'AAAA']);
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[1]), requestIds: ['AAA2'] })).toEqual({ error: 'code_expired' });
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[2]), requestIds: ['CCCC'] })).toEqual({ customerId: 'cus_123' });
+  });
+
+  it('an old client (no ref) cannot spend a code another device asked for by ref', async () => {
+    const { signin, sent, db } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.drain();
+    const a = codeIn(sent[0]);
+    // Nothing of its own is live: expired, as for a code never asked for.
+    expect(await signin.verify({ email: EMAIL, code: a })).toEqual({ error: 'code_expired' });
+    expect(db.rows[0].used_at).toBeNull();
+    expect(await signin.verify({ email: EMAIL, code: a, requestIds: ['AAAA'] })).toEqual({ customerId: 'cus_123' });
+  });
+
+  it('an old client\'s code works without a ref and spends only codes asked for without one', async () => {
+    const { signin, sent, db } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL });
+    await signin.start({ email: EMAIL, requestId: 'BBB2' });
+    await signin.start({ email: EMAIL });
+    await signin.drain();
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[0]) })).toEqual({ customerId: 'cus_123' });
+    expect(db.rows.map((r) => r.used_at != null)).toEqual([true, false, true]);
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[1]), requestIds: ['BBB2'] })).toEqual({ customerId: 'cus_123' });
+  });
+
+  it('a wrong guess from any device still costs every live code an attempt', async () => {
+    const { signin, sent, db } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.start({ email: EMAIL, requestId: 'BBB2' });
+    await signin.drain();
+    for (let i = 0; i < 5; i++) await signin.verify({ email: EMAIL, code: '999999', requestIds: ['AAAA'] });
+    expect(db.rows.map((r) => r.attempts)).toEqual([5, 5]);
+    expect(await signin.verify({ email: EMAIL, code: codeIn(sent[1]), requestIds: ['BBB2'] })).toEqual({ error: 'code_expired' });
+  });
+
+  it('ignores malformed refs in verify', async () => {
+    const { signin, sent } = setup({ randomInt: seq() });
+    await signin.start({ email: EMAIL, requestId: 'AAAA' });
+    await signin.drain();
+    const a = codeIn(sent[0]);
+    for (const requestIds of [['aaaa'], 'nope', [{ $ne: 1 }], Array(20).fill('AAAA')]) {
+      expect((await signin.verify({ email: EMAIL, code: a, requestIds })).customerId, JSON.stringify(requestIds)).toBeUndefined();
+    }
+  });
+
+  it('the routes pass the ref through, and the table gains its column on a live database', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'api', 'server.js'), 'utf8');
+    const start = server.slice(server.indexOf("app.post('/api/billing/signin/start'"), server.indexOf("app.post('/api/billing/signin/verify'"));
+    expect(start).toMatch(/signinCode\.start\(\{[^}]*requestId/);
+    const verify = server.slice(server.indexOf("app.post('/api/billing/signin/verify'"));
+    expect(verify.slice(0, 600)).toMatch(/signinCode\.verify\(\{[^}]*requestIds?/);
+    const db = fs.readFileSync(path.join(__dirname, '..', 'api', 'database.js'), 'utf8');
+    // CREATE TABLE IF NOT EXISTS never changes an existing table: the column comes by ALTER, once.
+    expect(db).toMatch(/information_schema\.COLUMNS[\s\S]{0,300}request_id/);
+    expect(db).toMatch(/ALTER TABLE billing_signin_codes ADD COLUMN request_id/);
+  });
+});
+
+// The request ref column comes by ALTER on a table made before it. Two servers booting at once
+// can both try: the second's "Duplicate column" is fine. Any other failure stops the boot loudly,
+// rather than leave every new sign-in failing to insert (no code mailed, nothing said).
+describe('the request ref migration', () => {
+  const { addSigninRequestColumn } = require('../api/database.js');
+  const db = (present, alter) => {
+    const calls = [];
+    return {
+      calls,
+      async execute(sql) {
+        calls.push(sql);
+        if (/information_schema/.test(sql)) return [present ? [{ COLUMN_NAME: 'request_id' }] : [], []];
+        if (/^ALTER TABLE/.test(sql)) return alter();
+        throw new Error(`unexpected SQL: ${sql}`);
+      },
+    };
+  };
+  it('adds the column once, and not again', async () => {
+    expect(typeof addSigninRequestColumn).toBe('function');
+    const missing = db(false, async () => [{}, []]);
+    await addSigninRequestColumn(missing);
+    expect(missing.calls.filter((q) => q.startsWith('ALTER TABLE billing_signin_codes ADD COLUMN request_id'))).toHaveLength(1);
+    const present = db(true, async () => { throw new Error('no ALTER expected'); });
+    await addSigninRequestColumn(present);
+  });
+  it('takes a concurrent boot\'s duplicate column, and fails loudly on anything else', async () => {
+    expect(typeof addSigninRequestColumn).toBe('function');
+    const dup = Object.assign(new Error("Duplicate column name 'request_id'"), { code: 'ER_DUP_FIELDNAME', errno: 1060 });
+    await expect(addSigninRequestColumn(db(false, async () => { throw dup; }))).resolves.toBeUndefined();
+    const denied = Object.assign(new Error('ALTER command denied'), { code: 'ER_TABLEACCESS_DENIED_ERROR', errno: 1142 });
+    await expect(addSigninRequestColumn(db(false, async () => { throw denied; }))).rejects.toThrow(/request_id/);
+  });
+});
+

@@ -32,6 +32,8 @@ const watch = {
   signinWatchStatus: vi.fn().mockResolvedValue(null),
   claimSigninCode: vi.fn().mockResolvedValue(null),
   onSigninWatch: vi.fn((cb) => { tellWindows = cb; return () => {}; }),
+  // The real one draws at random; distinct valid refs stand in for it.
+  newRequestRef: (() => { let n = 0; return () => ['K7Q2', 'AB3C', 'ZZ99', 'M2N3'][n++ % 4]; })(),
 };
 vi.mock('../../../services/workflows/signinCodeWatch', () => watch);
 vi.mock('../../../services/workflows/billingSeat', () => ({ refreshAddressSignIn: vi.fn().mockResolvedValue(null) }));
@@ -74,7 +76,7 @@ describe('Billing code sign-in fills the code in', () => {
     screen.getByText(/checking your Inbox and Spam/i);
 
     await codeArrives();
-    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375', expect.any(Array)));
     expect(watch.claimSigninCode).toHaveBeenCalledWith('payer@mock.test');
     await waitFor(() => expect(hasPremiumAccess(useSettingsStore.getState().billingProfile)).toBe(true));
     expect(billing.fetchSubscriptionStatus).toHaveBeenCalledWith(expect.objectContaining({ customerId: 'cus_9' }));
@@ -104,7 +106,7 @@ describe('Billing code sign-in fills the code in', () => {
     screen.getByText(/checking your Inbox and Spam/i);
     expect(watch.startSigninWatch).not.toHaveBeenCalled();
     await codeArrives();
-    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375', expect.any(Array)));
   });
 
   it('a Billing opened after the code arrived signs in with it', async () => {
@@ -112,7 +114,7 @@ describe('Billing code sign-in fills the code in', () => {
     watch.signinWatchStatus.mockResolvedValue({ email: 'payer@mock.test', since: now - 60_000, startedAt: now - 60_000, active: false, found: true });
     watch.claimSigninCode.mockResolvedValue('806375');
     render(<BillingSettings />);
-    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375'));
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375', expect.any(Array)));
   });
 
   it('stops saying it is looking once the 10 minutes are up, and keeps the form for typing', async () => {
@@ -151,7 +153,7 @@ describe('Billing code sign-in fills the code in', () => {
     render(<BillingSettings />);
     screen.getByText(/manage your plan or devices here/i);
     fireEvent.click(screen.getByRole('button', { name: /Email me a code/i }));
-    await waitFor(() => expect(billing.signinStart).toHaveBeenCalledWith('payer@mock.test', expect.anything()));
+    await waitFor(() => expect(billing.signinStart).toHaveBeenCalledWith('payer@mock.test', expect.anything(), expect.any(String)));
     await screen.findByTestId('billing-code-form');
   });
 
@@ -179,4 +181,61 @@ describe('Billing code sign-in fills the code in', () => {
     await waitFor(() => expect(watch.startSigninWatch.mock.calls.at(-1)[0].startedAt).toBeGreaterThan(first.since));
     expect(watch.startSigninWatch.mock.calls.at(-1)[0].since).toBe(first.since);
   });
+
+  // Several devices can wait for a code for one address: each request carries a ref of its own,
+  // the watch reads only mail naming one of this computer's refs, and verify names them, so the
+  // server never takes another device's code here (nor spends it).
+  it('names each request, watches and verifies with this computer\'s refs only', async () => {
+    const REF = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/;
+    render(<BillingSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
+    await screen.findByTestId('billing-code-form');
+    const first = billing.signinStart.mock.calls[0][2];
+    expect(first).toMatch(REF);
+    expect(watch.startSigninWatch.mock.calls.at(-1)[0].requestIds).toEqual([first]);
+    fireEvent.click(screen.getByRole('button', { name: /Send a new code/i }));
+    await waitFor(() => expect(billing.signinStart).toHaveBeenCalledTimes(2));
+    const second = billing.signinStart.mock.calls[1][2];
+    expect(second).toMatch(REF);
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(watch.startSigninWatch.mock.calls.at(-1)[0].requestIds).toEqual([first, second]));
+    await codeArrives();
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375', [first, second]));
+  });
+
+  it('a Billing reopened after the code arrived verifies with the refs the watch kept', async () => {
+    const now = Date.now();
+    watch.signinWatchStatus.mockResolvedValue({ email: 'payer@mock.test', since: now - 60_000, startedAt: now - 60_000, active: false, found: true, requestIds: ['K7Q2'] });
+    watch.claimSigninCode.mockResolvedValue('806375');
+    render(<BillingSettings />);
+    await waitFor(() => expect(billing.signinVerify).toHaveBeenCalledWith('payer@mock.test', '806375', ['K7Q2']));
+  });
+
+  // Each request's code works 10 minutes from its own start: a code asked for 6 minutes after the
+  // first stays live after the first expired, and the watch still reads its mail.
+  it('keeps each request for its own 10 minutes', async () => {
+    const MIN = 60_000;
+    let now = 1_800_000_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      render(<BillingSettings />);
+      fireEvent.click(await screen.findByRole('button', { name: /Sign In to Premium/i }));
+      await screen.findByTestId('billing-code-form');
+      now += 6 * MIN;
+      fireEvent.click(screen.getByRole('button', { name: /Send a new code/i }));
+      await waitFor(() => expect(billing.signinStart).toHaveBeenCalledTimes(2));
+      const second = billing.signinStart.mock.calls[1][2];
+      now += 5 * MIN;
+      fireEvent.click(screen.getByRole('button', { name: /Send a new code/i }));
+      await waitFor(() => expect(billing.signinStart).toHaveBeenCalledTimes(3));
+      const third = billing.signinStart.mock.calls[2][2];
+      await waitFor(() => expect(watch.startSigninWatch).toHaveBeenCalledTimes(3));
+      const ask = watch.startSigninWatch.mock.calls[2][0];
+      expect(ask.requestIds).toEqual([second, third]);
+      expect(ask.since).toBe(now - 5 * MIN);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
+

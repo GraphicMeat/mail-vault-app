@@ -42,6 +42,11 @@ pub const NOTIFICATION_OPEN: &str = "mobile.notification.open";
 /// sign-out). The same shape as `mobile.premium.status`; never an id or a receipt.
 pub const PREMIUM_CHANGED: &str = "mobile.premium.changed";
 
+/// `{email, state: "found"|"expired"|"stopped"}`: the website sign-in's look for its code mail
+/// (`signin_watch.rs`) found the code (held in the engine for one `webSignIn.verify {found}`),
+/// ran out of its 10 minutes, or was stopped. Never the code.
+pub const PREMIUM_SIGNIN_CODE: &str = "mobile.premium.signinCode";
+
 /// `{id, accountId}`: a follow-up reminder's check found no reply (plan 4 Task 9); the reminder is
 /// listed in "Follow up" (`mobile.followup.list`) until dismissed.
 pub const FOLLOWUP_DUE: &str = "mobile.followup.due";
@@ -74,6 +79,7 @@ pub const EVENTS: &[&str] = &[
     FOLLOWUP_DUE,
     NOTIFICATION_OPEN,
     PREMIUM_CHANGED,
+    PREMIUM_SIGNIN_CODE,
     SEND_RESULT,
     SYNC_STATE,
     TAGS_ASSIGNED,

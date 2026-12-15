@@ -144,6 +144,8 @@ export default function ImportFromDesktop({ onImport, onDone, onCancel }) {
         imported: reply.imported ?? [],
         existing: reply.existing ?? [],
         skipped: reply.skipped ?? [],
+        // The computer's website Premium came with the code and this phone took it.
+        premium: reply.billing?.adopted === true,
       });
       setStep('result');
       return;
@@ -159,6 +161,7 @@ export default function ImportFromDesktop({ onImport, onDone, onCancel }) {
         <h1 id="mv-import-title" className="mv-add__title">{t('mobile.import.resultTitle')}</h1>
         <div className="mv-add__form">
           {nothing && <p className="mv-add__lead">{t('mobile.import.none')}</p>}
+          {result.premium && <p className="mv-add__lead" role="status" data-mv-import-premium>{t('mobile.import.premiumSetUp')}</p>}
           {result.imported.length > 0 && (
             <>
               <h2 className="mv-add__section" id="mv-import-added">{t('mobile.import.imported')}</h2>

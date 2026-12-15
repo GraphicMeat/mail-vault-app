@@ -184,9 +184,11 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
     let views = bundle.views.as_ref().map(|v| apply_views(engine, &here, v, &field_ids));
     let auto_tags = bundle.auto_tags.as_ref().map(|a| apply_auto_tags(engine, a));
     let groups = bundle.groups.as_ref().map(|g| apply_groups(engine, &ours, g));
+    // The desktop's website Premium: `{adopted}` (and the address when not taken), never the id.
+    let billing = bundle.billing.as_ref().map(|b| crate::premium::adopt_from_desktop(engine, b));
     Ok(json!({
         "ok": true, "imported": imported, "existing": existing, "skipped": skipped, "settingsApplied": settings_applied,
-        "tags": tags, "fields": fields, "views": views, "autoTags": auto_tags, "groups": groups,
+        "tags": tags, "fields": fields, "views": views, "autoTags": auto_tags, "groups": groups, "billing": billing,
     }))
 }
 

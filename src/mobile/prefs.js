@@ -41,14 +41,20 @@ export const PREF_DEFAULTS = Object.freeze({
   searchIndexAttachments: true,
   // Compose's "Templates": `[{name, body}]` (Settings > Mail preferences).
   templates: Object.freeze([]),
-  // Hide view mail (HideViewMailSheet.jsx): the picked views' mail leaves the folder lists.
+  // Hide view mail (HideViewMailSheet.jsx): the picked views' mail leaves the folder lists. A pick
+  // of null is desktop's "every view" (its default).
   hideViewMail: false,
-  hideViewMailViews: Object.freeze([]),
+  hideViewMailViews: null,
   // Desktop's notes about Premium pinned in the inbox (LifecycleNotes.jsx).
   lifecycleMessages: true,
   // Desktop's folder mode (FolderTabs.jsx, FolderDrawer.jsx) and Customize Sidebar's hidden map.
   sidebarFolders: 'shared',
   sidebarHidden: Object.freeze({}),
+  // Customize Sidebar (drawer/DrawerCustomize.jsx), desktop's names: the shortcuts above or below
+  // the folders, the bottom bar (Focus, the privacy switch), and the accounts' order (their ids).
+  sidebarShortcutsAt: 'top',
+  sidebarFooter: true,
+  accountOrder: Object.freeze([]),
   // Desktop's Explorer (Explorer.jsx): the folder as the list or the Explorer, and how it groups.
   emailListView: 'list',
   explorerGrouping: 'date',
@@ -213,9 +219,21 @@ export function readPrefs(reply) {
   return out;
 }
 
-/** The accounts the switcher, the drawer and All Inboxes list: every one not hidden. */
-export function visibleAccounts(accounts) {
-  return (accounts || []).filter((a) => !a?.hidden);
+/**
+ * The accounts the switcher, the drawer and All Inboxes list: every one not hidden, in `order`
+ * (Customize Sidebar's `accountOrder`, account ids), any account not in it after, as listed.
+ */
+export function visibleAccounts(accounts, order = []) {
+  return orderedAccounts(accounts, order).filter((a) => !a?.hidden);
+}
+
+/** Every account (hidden ones too) in `order` (account ids), any not in it after, as listed. */
+export function orderedAccounts(accounts, order = []) {
+  const list = (accounts || []).filter(Boolean);
+  if (!Array.isArray(order) || !order.length) return list;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const at = (a) => (rank.has(a.id) ? rank.get(a.id) : order.length);
+  return list.map((a, i) => [a, i]).sort(([x, i], [y, j]) => at(x) - at(y) || i - j).map(([a]) => a);
 }
 
 /**

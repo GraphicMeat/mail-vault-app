@@ -8,7 +8,7 @@ import React from 'react';
 import { render, screen, cleanup, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { t } from '../i18n.js';
 
-const engine = vi.hoisted(() => ({ calls: [], devices: null, remove: null }));
+const engine = vi.hoisted(() => ({ calls: [], devices: null, remove: null, signinState: null, refresh: null }));
 const fail = (code) => Object.assign(new Error(code), { code });
 
 vi.mock('../transport.js', () => ({
@@ -23,6 +23,8 @@ vi.mock('../transport.js', () => ({
       case 'mobile.settings.get': return { notifications: 'off', notificationPreview: true };
       case 'mobile.premium.devices': return run(engine.devices);
       case 'mobile.premium.removeDevice': return run(engine.remove);
+      case 'mobile.premium.webSignIn.state': return run(engine.signinState);
+      case 'mobile.premium.refresh': return run(engine.refresh);
       default: throw fail('UNSUPPORTED');
     }
   }),
@@ -50,6 +52,8 @@ beforeEach(() => {
   engine.calls = [];
   engine.devices = { available: false };
   engine.remove = null;
+  engine.signinState = null;
+  engine.refresh = null;
   useMobileStore.setState({ accounts: [], premium: { premium: false, source: null, expiresMs: null }, premiumLost: null,
     prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } });
 });
@@ -97,6 +101,52 @@ describe('Billing', () => {
     await waitFor(() => expect(engine.calls.some(([m]) => m === 'mobile.premium.devices')).toBe(true));
     expect(document.querySelector('[data-mv-manage]')).toBeNull();
     expect(document.querySelector('a[href*="stripe"], a[href*="mailvaultapp.com"]')).toBeNull();
+  });
+
+  // Desktop's Billing page: who is signed in, the plan, and when it renews or ends.
+  it('a website subscription shows who is signed in, the plan and when it renews or ends', async () => {
+    const end = NOW + 30 * 86_400_000;
+    const web = { email: 'payer@example.test', status: 'active', interval: 'year', cancelAtPeriodEnd: false, currentPeriodEnd: end };
+    // As the engine's status reaches the page (premium.js, WebSignIn).
+    act(() => useMobileStore.getState().setPremium({ premium: true, source: 'web', expiresMs: end, web }));
+    render(<Settings page="billing" onClose={() => {}} />);
+    const account = document.querySelector('[data-mv-web-account]');
+    expect(account?.textContent).toBe(t('mobile.premium.web.signedInAs', { email: 'payer@example.test' }));
+    expect(document.querySelector('[data-mv-web-plan]')?.textContent).toBe(t('settings.billing.premium', { billingProfile: t('settings.billing.yearly') }));
+    const renewal = document.querySelector('[data-mv-web-renewal]')?.textContent || '';
+    expect(renewal.startsWith(t('settings.billing.renews', { formatDate: '' }).trim())).toBe(true);
+    cleanup();
+    act(() => useMobileStore.getState().setPremium({ premium: true, source: 'web', expiresMs: end, web: { ...web, cancelAtPeriodEnd: true } }));
+    render(<Settings page="billing" onClose={() => {}} />);
+    expect((document.querySelector('[data-mv-web-renewal]')?.textContent || '').startsWith(t('settings.billing.accessUntil', { formatDate: '' }).trim())).toBe(true);
+  });
+
+  // A store subscription can be what keeps Premium on while a website account is signed in too:
+  // that account can still be signed out here.
+  it('offers the website sign-out whenever a website account is signed in, store or not', async () => {
+    const web = { email: 'payer@example.test', status: 'active', interval: 'month', cancelAtPeriodEnd: false, currentPeriodEnd: NOW + 86_400_000 };
+    act(() => useMobileStore.getState().setPremium({ premium: true, source: 'apple', expiresMs: NOW + 86_400_000, web }));
+    render(<Settings page="billing" onClose={() => {}} />);
+    expect(document.querySelector('[data-mv-web-sign-out]')).toBeTruthy();
+  });
+
+  it('checks the subscription with the server on demand, as desktop\'s refresh does', async () => {
+    premiumOn('web');
+    engine.refresh = () => ({ premium: true, source: 'web', expiresMs: NOW + 2 * 86_400_000 });
+    render(<Settings page="billing" onClose={() => {}} />);
+    const button = document.querySelector('[data-mv-premium-refresh]');
+    expect(button?.textContent).toBe(t('settings.billing.refreshSubscriptionStatus'));
+    await act(async () => { fireEvent.click(button); });
+    expect(engine.calls.find(([m]) => m === 'mobile.premium.refresh')?.[1]).toEqual({ force: true });
+    await waitFor(() => expect(useMobileStore.getState().premium.expiresMs).toBe(NOW + 2 * 86_400_000));
+  });
+
+  // The desktop's QR set Premium up and signed another device out: Billing says which one.
+  it('names the device a QR import signed out', async () => {
+    premiumOn('web');
+    engine.signinState = { email: null, active: false, found: false, replacedClient: { clientName: 'Old iPhone', platform: 'ios', lastSeenMs: 1 } };
+    render(<Settings page="billing" onClose={() => {}} />);
+    expect((await screen.findByText(t('mobile.premium.web.replaced', { name: 'Old iPhone' }))).textContent).toBeTruthy();
   });
 
   it('lists the devices, marks this phone, and removes another by its key', async () => {

@@ -74,7 +74,7 @@ import FolderTabs from './FolderTabs.jsx';
 import { usePrivacyOn, loadPrivacyNames } from './privacy.jsx';
 import TourPrompts from './onboarding/TourPrompts.jsx';
 import MailArrival from './MailArrival.jsx';
-import HideViewMailSheet, { hiddenViewIds } from './HideViewMailSheet.jsx';
+import HideViewMailSheet, { hiddenViewIds, foldersLessHidden, unreadLessHidden } from './HideViewMailSheet.jsx';
 import ShortcutsSheet from './ShortcutsSheet.jsx';
 import { useShortcuts, READER_SHORTCUTS } from './shortcuts.js';
 import { popTopLayer } from './backStack.js';
@@ -88,6 +88,7 @@ import EdgeZone from './gestures/EdgeZone.jsx';
 import { neighborRow } from './gestures/neighbors.js';
 import KeepDock from './KeepDock.jsx';
 import Toasts from './Toasts.jsx';
+import { resetPageZoom } from './pageZoom.js';
 import Compose from './Compose.jsx';
 import OutboxRow from './Outbox.jsx';
 import DraftsList, { DraftRows } from './DraftsList.jsx';
@@ -255,7 +256,10 @@ function App() {
   const syncState = useMobileStore((s) => s.syncState);
   // A hidden account (Settings > Accounts, or hidden on the desktop) stays out of the switcher,
   // the drawer and All Inboxes.
-  const shownAccounts = useMemo(() => visibleAccounts(accounts), [accounts]);
+  // In Customize Sidebar's order (`accountOrder`); All Inboxes can be hidden there (`sidebarHidden`).
+  const accountOrder = useMobileStore((s) => s.prefs.accountOrder);
+  const allInboxesHidden = useMobileStore((s) => s.prefs.sidebarHidden?.allInboxes === true);
+  const shownAccounts = useMemo(() => visibleAccounts(accounts, accountOrder), [accounts, accountOrder]);
   const sync = useMemo(() => {
     const ids = activeFolder === ALL_INBOXES ? shownAccounts.map((a) => a.id) : activeAccountId ? [activeAccountId] : [];
     return combinedSync(syncState, ids);
@@ -551,6 +555,10 @@ function App() {
     return () => clearTimeout(timer);
   }, [open]);
   const onClose = useCallback(() => setOpen(null), []);
+  // A page left pinch-zoomed by the message goes back to its own scale once the message closes.
+  useEffect(() => {
+    if (!open) resetPageZoom();
+  }, [open]);
   // `confirmBeforeDelete`: a delete asks first ({ run } while the question shows). A delete or move
   // of a conversation of several messages always asks, with their count ({ run, kind, count }):
   // the swipe acts on every message of it, those merged in by subject too.
@@ -830,11 +838,20 @@ function App() {
   const hiddenIds = hiddenViewIds(hidePrefs, savedViews);
   const hiddenKey = hiddenIds ? hiddenIds.join('\n') : '';
   const syncedAt = Object.values(syncState || {}).reduce((n, v) => (v?.state === 'idle' && v.at > n ? v.at : n), 0);
+  // The hidden mail per folder (`members`), so the badges leave it out as desktop's do.
+  const [hiddenMembers, setHiddenMembers] = useState(null);
   useEffect(() => {
     const viewIds = hiddenKey ? hiddenKey.split('\n') : null;
-    const timer = setTimeout(() => { daemonCall('mobile.views.setHidden', { viewIds }).catch(() => {}); }, viewIds ? 400 : 0);
-    return () => clearTimeout(timer);
+    let live = true;
+    const timer = setTimeout(() => {
+      daemonCall('mobile.views.setHidden', { viewIds })
+        .then((reply) => { if (live) setHiddenMembers(viewIds && reply?.members ? reply.members : null); })
+        .catch(() => {});
+    }, viewIds ? 400 : 0);
+    return () => { live = false; clearTimeout(timer); };
   }, [hiddenKey, syncedAt]);
+  const shownFolders = useMemo(() => foldersLessHidden(folders, activeAccountId, hiddenMembers), [folders, activeAccountId, hiddenMembers]);
+  const shownUnread = useMemo(() => unreadLessHidden(unread, hiddenMembers), [unread, hiddenMembers]);
   // Privacy mode (privacy.jsx): the names it masks in free text, read while it is on, again as
   // accounts change and after each sync (new correspondents).
   const privacyOn = usePrivacyOn();
@@ -1119,7 +1136,7 @@ function App() {
       : t('mobile.confirmConversation.delete', { count: askDelete.count });
   }
   // The compose button is on the screen while no message is open (always beside a docked one);
-  // the toasts rise above it then.
+  // the toasts sit beside it then.
   const fabShown = (split || !open) && !selecting;
   const activeRow = split && open ? { accountId: open.accountId, uid: open.row.uid } : null;
   return (
@@ -1167,7 +1184,7 @@ function App() {
       {hideOpen && <HideViewMailSheet views={savedViews} prefs={hidePrefs} onSave={onSaveHide} onClose={() => setHideOpen(false)} />}
       {/* Desktop's Tabs folder mode: the account's chips above its list. */}
       {folderTabs && !allInboxes && !searchOpen && folders.length > 0 && (
-        <FolderTabs folders={folders} accountId={activeAccountId} activeFolder={activeFolder} onSelect={onSelectFolder} onAll={openDrawer} />
+        <FolderTabs folders={shownFolders} accountId={activeAccountId} activeFolder={activeFolder} onSelect={onSelectFolder} onAll={openDrawer} />
       )}
       <OutboxRow initialOpen={DEMO_OUTBOX} />
       {/* Desktop's Premium notes, pinned where desktop pins them: an inbox or All Inboxes. */}
@@ -1220,7 +1237,7 @@ function App() {
         <FolderDrawer
           account={account}
           accounts={shownAccounts}
-          folders={folders}
+          folders={shownFolders}
           activeFolder={activeFolder}
           onSelect={onSelectFolder}
           onSelectIn={onSelectFolderIn}
@@ -1251,10 +1268,10 @@ function App() {
         <AccountSwitcher
           accounts={shownAccounts}
           activeAccountId={activeAccountId}
-          unread={unread}
+          unread={shownUnread}
           onSelect={onSelectAccount}
           onAdd={() => setPanel('add')}
-          allInboxes={shownAccounts.length >= 2 ? { unread: shownAccounts.reduce((n, a) => n + (unread[a.id] || 0), 0) } : null}
+          allInboxes={shownAccounts.length >= 2 && !allInboxesHidden ? { unread: shownAccounts.reduce((n, a) => n + (shownUnread[a.id] || 0), 0) } : null}
           allInboxesActive={allInboxes}
           onAllInboxes={onAllInboxes}
           onReauth={onSwitcherReauth}
@@ -1350,7 +1367,7 @@ function App() {
         />
       )}
       {selecting && <SelectionBar confirm={confirmBulk} />}
-      <Toasts lifted={fabShown || selecting} />
+      <Toasts lifted={selecting} besideFab={fabShown} />
       {focusOpen && <FocusSheet onClose={closeFocus} />}
       {/* Desktop's Focus lock covers everything, last in the tree. */}
       <FocusLock />

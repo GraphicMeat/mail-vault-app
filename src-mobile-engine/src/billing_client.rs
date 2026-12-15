@@ -63,6 +63,26 @@ pub(crate) struct WebAnswer {
     pub period_end_ms: Option<i64>,
     pub replaced: Option<Replaced>,
     pub server_ms: Option<i64>,
+    /// What desktop's Billing page shows of the subscription.
+    pub plan: Plan,
+}
+
+/// The website subscription as desktop's Billing page shows it: who is signed in, the plan, and
+/// when it renews or ends. Kept in the Premium cache (`premium.state`) and answered by
+/// `mobile.premium.status` as `web`; no id in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Plan {
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub interval: Option<String>,
+    #[serde(default)]
+    pub cancel_at_period_end: bool,
+    #[serde(default)]
+    pub current_period_end: Option<i64>,
 }
 
 /// What `register=1` sends beside the ids, so the account's device list names this phone. Kept as
@@ -312,25 +332,38 @@ pub(crate) fn web_status(customer_id: &str, client_id: &str, register: Option<&C
         period_end_ms: date_ms(&b["currentPeriodEnd"]),
         replaced,
         server_ms: r.server_ms,
+        plan: Plan {
+            email: text(&b["customerEmail"]),
+            status: text(&b["status"]),
+            interval: text(&b["interval"]),
+            cancel_at_period_end: b["cancelAtPeriodEnd"].as_bool().unwrap_or(false),
+            current_period_end: date_ms(&b["currentPeriodEnd"]),
+        },
     })
 }
 
-/// `POST /api/billing/signin/start {email, lang?}`: the server mails a 6-digit code (in `lang`
-/// when it has that language). `{ok: true}` whether or not the address is a subscriber's.
-pub(crate) fn signin_start(email: &str, lang: Option<&str>) -> Result<(), Fail> {
+/// `POST /api/billing/signin/start {email, lang?, requestId}`: the server mails a 6-digit code (in
+/// `lang` when it has that language), the request ref in the mail's subject. `{ok: true}` whether
+/// or not the address is a subscriber's.
+pub(crate) fn signin_start(email: &str, lang: Option<&str>, request_id: &str) -> Result<(), Fail> {
     let url = format!("{}/api/billing/signin/start", base());
-    let mut body = json!({ "email": email });
+    let mut body = json!({ "email": email, "requestId": request_id });
     if let Some(l) = lang {
         body["lang"] = json!(l);
     }
     classify(&call(|c| c.post(url).json(&body))?)
 }
 
-/// `POST /api/billing/signin/verify {email, code}` -> the customer id. The server's `error` is
-/// read whatever the HTTP status; a 4xx without a known one is [`Fail::Refused`].
-pub(crate) fn signin_verify(email: &str, code: &str) -> Result<String, Fail> {
+/// `POST /api/billing/signin/verify {email, code, requestIds?}` -> the customer id. `request_ids`:
+/// this phone's live request refs; the server matches and spends only their codes (none: only
+/// codes asked for without a ref). The server's `error` is read whatever the HTTP status; a 4xx
+/// without a known one is [`Fail::Refused`].
+pub(crate) fn signin_verify(email: &str, code: &str, request_ids: &[String]) -> Result<String, Fail> {
     let url = format!("{}/api/billing/signin/verify", base());
-    let body = json!({ "email": email, "code": code });
+    let mut body = json!({ "email": email, "code": code });
+    if !request_ids.is_empty() {
+        body["requestIds"] = json!(request_ids);
+    }
     let r = call(|c| c.post(url).json(&body))?;
     match r.body.get("error").and_then(Value::as_str) {
         Some("code_wrong") => return Err(Fail::CodeWrong),

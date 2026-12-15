@@ -13,6 +13,22 @@ import { ownAddresses } from '../../utils/ownAddresses';
 
 export const SIGNIN_WATCH_EVENT = 'signin-code-watch';
 
+// A request ref (website/api/signin-code.js REQUEST_REF, core signin_code): 4 chars with no
+// look-alikes, at least one a letter.
+const REF_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/** A new random request ref. Several devices can wait for a code for one address at once: each
+ * request names itself, the mail's subject carries the name, and only the device that asked reads
+ * that mail and spends its code. */
+export function newRequestRef() {
+  const pick = new Uint32Array(4);
+  for (;;) {
+    crypto.getRandomValues(pick);
+    const ref = Array.from(pick, n => REF_CHARS[n % REF_CHARS.length]).join('');
+    if (/[A-Z]/.test(ref)) return ref;
+  }
+}
+
 const api = () => import('../api');
 
 /** The accounts here that receive mail for `email` (its login, its aliases, its send-as). */
@@ -33,19 +49,20 @@ const quietly = async (fn, fallback = null) => {
 
 /**
  * Look for `email`'s code. `since` is the first live request (after a resend its mail may be
- * the only one that arrives), `startedAt` the latest. Replaces any watch already running.
+ * the only one that arrives), `startedAt` the latest, `requestIds` the refs of this computer's
+ * live requests (only mail naming one is read). Replaces any watch already running.
  */
-export async function startSigninWatch({ email, since, startedAt = since }) {
+export async function startSigninWatch({ email, since, startedAt = since, requestIds = [] }) {
   const accounts = accountsFor(email);
   if (!accounts.length) return;
-  await quietly(async () => (await api()).signinWatchStart({ email, since, startedAt, accounts }));
+  await quietly(async () => (await api()).signinWatchStart({ email, since, startedAt, accounts, requestIds }));
 }
 
 export async function stopSigninWatch() {
   await quietly(async () => (await api()).signinWatchStop());
 }
 
-/** `{email, since, startedAt, active, found}` or null. */
+/** `{email, since, startedAt, requestIds, active, found}` or null. */
 export async function signinWatchStatus() {
   return quietly(async () => (await api()).signinWatchStatus());
 }

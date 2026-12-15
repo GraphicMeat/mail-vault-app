@@ -135,7 +135,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
 
         // The accounts (with secrets), the desktop's settings (`settings`,
-        // optional) and account groups (`groups`, optional) sealed for the phone and shown as QR
+        // optional), account groups (`groups`, optional) and website Premium (`billing`,
+        // `{customerId?, email?}`, optional) sealed for the phone and shown as QR
         // frames: `{frames: [svg], count, skipped: [{email, reason}]}`. No
         // supported account is no frames, not an error.
         "transfer.phone_qr" => {
@@ -151,6 +152,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let settings = params.get("settings").filter(|v| v.is_object()).cloned();
             // The desktop's account groups (optional: an older app sends none).
             let groups = phone::groups::from_desktop(params.get("groups"));
+            // The desktop's website Premium (optional): the phone sets Premium up from it.
+            let billing = phone::PhoneBilling::from_desktop(params.get("billing"));
             let app_dir = state.app_dir.clone();
             // argon2 and the QR rendering both stay off the async worker.
             let built = blocking(move || -> Result<(Vec<String>, Vec<phone::Skipped>), String> {
@@ -184,7 +187,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                         None
                     }
                 };
-                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags, groups };
+                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags, groups, billing };
                 let qr = phone::encode_phone_qr_with_blocks(&password, &accounts, settings.as_ref(), blocks).map_err(|e| e.to_string())?;
                 let svgs = qr.frames.iter().map(|f| phone::qr_svg(f)).collect::<Result<Vec<_>, _>>()?;
                 Ok((svgs, qr.skipped))

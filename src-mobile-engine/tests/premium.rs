@@ -586,14 +586,20 @@ fn web_sign_in_needs_the_code_and_stores_customer_only_in_secrets() {
     let now = now_ms();
     stub().route(SIGNIN_START, Answer::Json(200, json!({ "ok": true })));
     assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL })), json!({ "ok": true }));
+    // Each start also names its request (`requestId`, a_sign_in_names_its_request_on_start_and_verify).
+    let without_ref = |r: &Req| {
+        let mut v = serde_json::from_str::<Value>(&r.body).unwrap();
+        v.as_object_mut().unwrap().remove("requestId");
+        v
+    };
     let started = stub().requests(SIGNIN_START);
-    assert_eq!(serde_json::from_str::<Value>(&started[0].body).unwrap(), json!({ "email": EMAIL }));
+    assert_eq!(without_ref(&started[0]), json!({ "email": EMAIL }));
     // The page's language rides along, so the mail reads in it; a malformed tag is dropped.
     assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL, "lang": "pt-BR" })), json!({ "ok": true }));
     assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL, "lang": "x y;z" })), json!({ "ok": true }));
     let started = stub().requests(SIGNIN_START);
-    assert_eq!(serde_json::from_str::<Value>(&started[1].body).unwrap(), json!({ "email": EMAIL, "lang": "pt-BR" }));
-    assert_eq!(serde_json::from_str::<Value>(&started[2].body).unwrap(), json!({ "email": EMAIL }));
+    assert_eq!(without_ref(&started[1]), json!({ "email": EMAIL, "lang": "pt-BR" }));
+    assert_eq!(without_ref(&started[2]), json!({ "email": EMAIL }));
     stub().route(SIGNIN_START, Answer::Json(429, json!({ "error": "rate_limited" })));
     assert_eq!(fx.err("mobile.premium.webSignIn.start", json!({ "email": EMAIL })).code(), "RATE_LIMITED");
     assert_eq!(fx.err("mobile.premium.webSignIn.start", json!({ "email": "" })).code(), "INVALID");
@@ -616,7 +622,8 @@ fn web_sign_in_needs_the_code_and_stores_customer_only_in_secrets() {
     assert_eq!(reply["premium"], true, "{reply}");
     assert_eq!(reply["source"], "web");
     assert!(reply.get("replacedClient").is_none(), "{reply}");
-    assert_eq!(serde_json::from_str::<Value>(&stub().requests(SIGNIN_VERIFY).last().unwrap().body).unwrap(), json!({ "email": EMAIL, "code": CODE }));
+    let verified = serde_json::from_str::<Value>(&stub().requests(SIGNIN_VERIFY).last().unwrap().body).unwrap();
+    assert_eq!((verified["email"].as_str(), verified["code"].as_str()), (Some(EMAIL), Some(CODE)), "{verified}");
     assert_eq!(fx.secret("premium.customer").as_deref(), Some(CUSTOMER));
     let install = fx.secret("premium.installId").unwrap();
 
@@ -1045,4 +1052,205 @@ fn signing_out_releases_this_phones_place() {
     stub().route(UNREGISTER, Answer::Drop);
     assert_eq!(fx.rpc("mobile.premium.webSignOut", json!({}))["premium"], false);
     assert_eq!(fx.secret("premium.customer"), None);
+}
+
+// ── Request refs, the code watch, plan details, Premium by QR ───────────────
+
+const SIGNIN_EVENT: &str = "mobile.premium.signinCode";
+
+fn is_ref(v: &Value) -> bool {
+    v.as_str().is_some_and(|r| r.len() == 4 && r.chars().all(|c| "ABCDEFGHJKMNPQRSTUVWXYZ23456789".contains(c)) && r.chars().any(|c| c.is_ascii_uppercase()))
+}
+
+fn body_of(r: &Req) -> Value {
+    serde_json::from_str(&r.body).unwrap()
+}
+
+/// Several devices can wait for a code for one address: each start names its request, and the
+/// verify names every live request of this phone, so the server matches only this phone's codes.
+#[test]
+fn a_sign_in_names_its_request_on_start_and_verify() {
+    let (_g, fx) = setup();
+    let now = now_ms();
+    stub().route(SIGNIN_START, Answer::Json(200, json!({ "ok": true })));
+    fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    let started = stub().requests(SIGNIN_START);
+    let (a, b) = (body_of(&started[0])["requestId"].clone(), body_of(&started[1])["requestId"].clone());
+    assert!(is_ref(&a) && is_ref(&b), "{a} {b}");
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(true, true, now + 30 * 24 * HOUR, None));
+    fx.sign_in().unwrap();
+    let verify = body_of(stub().requests(SIGNIN_VERIFY).last().unwrap());
+    assert_eq!(verify["requestIds"], json!([a, b]), "{verify}");
+    assert_eq!(verify["code"], CODE);
+    fx.rpc("mobile.premium.webSignOut", json!({}));
+}
+
+/// Desktop's Billing page shows who is signed in, the plan, and when it renews or ends.
+#[test]
+fn the_status_carries_the_website_plan() {
+    let (_g, fx) = setup();
+    let now = now_ms();
+    let end = now + 30 * 24 * HOUR;
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(true, true, end, None));
+    let reply = fx.sign_in().unwrap();
+    let plan = json!({ "email": EMAIL, "status": "active", "interval": "month", "cancelAtPeriodEnd": false, "currentPeriodEnd": end });
+    assert_eq!(reply["web"], plan, "{reply}");
+    assert_eq!(fx.status()["web"], plan);
+    assert!(!fx.status().to_string().contains(CUSTOMER));
+    stub().route(UNREGISTER, Answer::Json(200, json!({ "clientLimit": 5, "activeClientCount": 0, "activeClients": [] })));
+    fx.rpc("mobile.premium.webSignOut", json!({}));
+    assert_eq!(fx.status(), json!({ "premium": false, "source": null, "expiresMs": null }));
+}
+
+fn signin_mail(uid: u32, at: i64, subject: &str, code: &str) -> mock_imap::state::Message {
+    // RFC 2822 without the weekday, from the stub's ISO form.
+    let i = iso(at);
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][i[5..7].parse::<usize>().unwrap() - 1];
+    let date = format!("{} {month} {} {} +0000", &i[8..10], &i[0..4], &i[11..19]);
+    let raw = format!(
+        "From: MailVault <hello@mailvault.app>\r\nTo: {EMAIL}\r\nSubject: {subject}\r\nDate: {date}\r\n\
+         Message-ID: <code-{uid}@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYour sign-in code is {code}. It works for 10 minutes.\r\n"
+    );
+    mock_imap::state::Message::new(uid, raw).with_internal_ms(at)
+}
+
+fn wait_for(fx: &Fx, what: &str, secs: u64, done: impl Fn(&[(String, Value)]) -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    while std::time::Instant::now() < until {
+        if done(&fx.events.lock().unwrap()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("{what}: not within {secs} s; events: {:?}", fx.events.lock().unwrap().iter().map(|(n, _)| n.clone()).collect::<Vec<_>>());
+}
+
+/// Like desktop: after the code is asked for, the phone looks for its mail in Inbox and Spam of the
+/// account that receives the address, reads only the mail for its own request (another device's
+/// newer one stays unread), and signs in with it without the code ever reaching the page.
+#[test]
+fn the_phone_finds_its_own_code_and_signs_in_with_it() {
+    use mock_imap::state::Mailbox;
+    use mock_imap::{MockImap, Scenario};
+    let (_g, fx) = setup();
+    std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+    std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+    let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")).mailbox(Mailbox::new("Junk").with_attrs(&["\\HasNoChildren", "\\Junk"])));
+    let added = fx.rpc(
+        "mobile.accounts.add",
+        json!({ "email": EMAIL, "password": "pw-watch-test", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+    );
+    assert_eq!(added["ok"], true, "{added}");
+    // Adding an account starts no check by itself: from here on, any "checking" is the look's.
+    let before = fx.events.lock().unwrap().len();
+    stub().route(SIGNIN_START, Answer::Json(200, json!({ "ok": true })));
+    fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    let ours = body_of(&stub().requests(SIGNIN_START)[0])["requestId"].as_str().unwrap_or("NONE").to_string();
+    let now = now_ms();
+    server.mutate(|s| {
+        s.find_mut("Junk").unwrap().add(signin_mail(1, now, &format!("[SPAM] Your MailVault sign-in code \u{b7} {ours}"), "806375"));
+        s.find_mut("INBOX").unwrap().add(signin_mail(1, now + 1000, "Your MailVault sign-in code \u{b7} ZZ99", "111111"));
+    });
+    wait_for(&fx, "the code found", 40, |ev| ev.iter().any(|(n, p)| n == SIGNIN_EVENT && p["state"] == "found"));
+    let found = fx.events.lock().unwrap().iter().find(|(n, _)| n == SIGNIN_EVENT).unwrap().1.clone();
+    assert_eq!(found, json!({ "email": EMAIL, "state": "found" }));
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["found"], true);
+    // The look checks quietly: the header never says "Checking" for it, a user's refresh is not
+    // told one is running.
+    let states: Vec<Value> = fx.events.lock().unwrap()[before..].iter().filter(|(n, _)| n == "mobile.sync.state").map(|(_, p)| p.clone()).collect();
+    assert!(states.is_empty(), "the look announced sync states: {states:?}");
+
+    // No answer from the server: the found code is kept for another try.
+    stub().route(SIGNIN_VERIFY, Answer::Drop);
+    assert_eq!(fx.err("mobile.premium.webSignIn.verify", json!({ "email": EMAIL, "found": true })).code(), "NETWORK");
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["found"], true, "the code survives a failed try");
+
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(true, true, now + 30 * 24 * HOUR, None));
+    let reply = fx.rpc("mobile.premium.webSignIn.verify", json!({ "email": EMAIL, "found": true }));
+    assert_eq!(reply["premium"], true, "{reply}");
+    let verify = body_of(stub().requests(SIGNIN_VERIFY).last().unwrap());
+    assert_eq!(verify["code"], "806375", "{verify}");
+    assert_eq!(verify["requestIds"], json!([ours]));
+    // Held for one claim: a second found-code verify has nothing to use.
+    assert_eq!(fx.err("mobile.premium.webSignIn.verify", json!({ "email": EMAIL, "found": true })).code(), "INVALID");
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["found"], false);
+}
+
+#[test]
+fn cancel_stops_the_code_watch() {
+    let (_g, fx) = setup();
+    stub().route(SIGNIN_START, Answer::Json(200, json!({ "ok": true })));
+    fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["email"], EMAIL);
+    fx.rpc("mobile.premium.webSignIn.cancel", json!({}));
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["active"], false);
+}
+
+fn sealed_bundle(billing: Value) -> Vec<String> {
+    use mailvault_core::transfer::crypto::{Params, MIN_M_KIB};
+    use mailvault_core::transfer::phone::{frames, seal_with, PhoneBundle, MAX_FRAME_CHARS};
+    let bundle: PhoneBundle = serde_json::from_value(json!({
+        "v": 1,
+        "accounts": [{
+            "email": "qr@example.test", "kind": "imap", "auth": "password", "imapHost": "imap.example.test", "imapPort": 993,
+            "security": "ssl", "smtpHost": "smtp.example.test", "smtpPort": 587, "smtpSecurity": "starttls", "password": "imap-secret-1",
+        }],
+        "billing": billing,
+    }))
+    .unwrap();
+    frames(&seal_with(QR_PW, &bundle, Params { m_kib: MIN_M_KIB, t: 1, p: 1 }).unwrap(), MAX_FRAME_CHARS).unwrap()
+}
+
+const QR_PW: &str = "twelve-chars-or-more";
+
+/// The desktop's QR carries its website Premium: the phone takes the customer, registers itself as
+/// its own device (its own install id, never the desktop's) and is Premium.
+#[test]
+fn a_qr_import_sets_up_premium() {
+    let (_g, fx) = setup();
+    let now = now_ms();
+    stub().route(STATUS, web_status(true, true, now + 30 * 24 * HOUR, None));
+    let reply = fx.rpc("mobile.transfer.import", json!({ "frames": sealed_bundle(json!({ "customerId": CUSTOMER, "email": EMAIL })), "password": QR_PW }));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["billing"]["adopted"], true, "{reply}");
+    assert!(!reply.to_string().contains(CUSTOMER));
+    assert_eq!(fx.secret("premium.customer").as_deref(), Some(CUSTOMER));
+    wait_for(&fx, "Premium on", 20, |ev| ev.iter().any(|(n, p)| n == "mobile.premium.changed" && p["premium"] == true));
+    assert_eq!(fx.status()["source"], "web");
+    let install = fx.secret("premium.installId").unwrap();
+    let q = stub().requests(STATUS).last().unwrap().query.clone();
+    assert!(q.contains("register=1") && q.contains(&format!("clientId={install}")), "{q}");
+    assert!(!fx.logs.lock().unwrap().iter().any(|l| l.contains(CUSTOMER)));
+}
+
+/// A desktop signed in by address only hands the address over: the website sign-in starts with it.
+#[test]
+fn a_qr_import_with_only_an_email_prefills_the_sign_in() {
+    let (_g, fx) = setup();
+    let reply = fx.rpc("mobile.transfer.import", json!({ "frames": sealed_bundle(json!({ "email": EMAIL })), "password": QR_PW }));
+    assert_eq!(reply["billing"], json!({ "adopted": false, "email": EMAIL }), "{reply}");
+    assert_eq!(fx.secret("premium.customer"), None);
+    assert!(stub().all_requests().is_empty());
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["email"], EMAIL);
+}
+
+/// A QR import that signed another device out of the account says which one, as a sign-in does:
+/// kept for the Billing page (`webSignIn.state`), handed out once.
+#[test]
+fn a_qr_import_that_replaced_a_device_says_which() {
+    let (_g, fx) = setup();
+    let now = now_ms();
+    let replaced = json!({ "clientId": "old-phone-install-id", "clientName": "Old iPhone", "platform": "ios", "lastSeenAt": iso(now - HOUR) });
+    stub().route(STATUS, web_status(true, true, now + 30 * 24 * HOUR, Some(replaced)));
+    let reply = fx.rpc("mobile.transfer.import", json!({ "frames": sealed_bundle(json!({ "customerId": CUSTOMER })), "password": QR_PW }));
+    assert_eq!(reply["billing"]["adopted"], true, "{reply}");
+    wait_for(&fx, "Premium on", 20, |ev| ev.iter().any(|(n, p)| n == "mobile.premium.changed" && p["premium"] == true));
+    let state = fx.rpc("mobile.premium.webSignIn.state", json!({}));
+    assert_eq!(state["replacedClient"], json!({ "clientName": "Old iPhone", "platform": "ios", "lastSeenMs": now - HOUR }), "{state}");
+    assert!(!state.to_string().contains("old-phone-install-id"));
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["replacedClient"], Value::Null, "told once");
 }

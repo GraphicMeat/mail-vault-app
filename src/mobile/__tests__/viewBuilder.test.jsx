@@ -54,6 +54,15 @@ describe('view builder', () => {
     await waitFor(() => expect(engine.calls).toContainEqual(['mobile.views.keywords', { accountId: 'a1', folder: 'INBOX', uid: 7 }]));
   });
 
+  it('opens from its own button beside the sender, as on desktop', async () => {
+    render(<Viewer accountId="a1" folder="INBOX" row={row} onClose={() => {}} />);
+    const open = document.querySelector('.mv-viewer__header [data-mv-view-builder-open]');
+    expect(open).toBeTruthy();
+    expect(open.getAttribute('aria-label')).toBe(t('viewBuilder.open'));
+    fireEvent.click(open);
+    expect(await screen.findByText(t('viewBuilder.title'), { selector: 'h2' })).toBeTruthy();
+  });
+
   it('makes a new view of the picked words and sender', async () => {
     render(<ViewBuilder accountId="a1" folder="INBOX" row={row} onClose={() => {}} />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'kubernetes' }));

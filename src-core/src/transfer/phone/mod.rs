@@ -208,6 +208,53 @@ pub struct PhoneBundle {
     /// The desktop's account groups (`groups.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "settings::lenient_object")]
     pub groups: Option<PhoneGroups>,
+    /// The desktop's website Premium (`billing`), so the phone sets Premium up from the code.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "settings::lenient_object")]
+    pub billing: Option<PhoneBilling>,
+}
+
+/// The desktop's website Premium: the Stripe customer when its Premium is a website subscription
+/// (the phone registers as a device of its own with it, as after a verified sign-in code), and
+/// the billing address, which alone pre-fills the phone's website sign-in. Never the desktop's
+/// client id. The customer id is a secret: Debug leaves it out.
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PhoneBilling {
+    #[serde(rename = "customerId", default, skip_serializing_if = "Option::is_none")]
+    pub customer_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+impl PhoneBilling {
+    /// From the desktop app's `billing` param: a `cus_…` id and an address, each kept only when it
+    /// reads as one; None when neither does.
+    pub fn from_desktop(v: Option<&Value>) -> Option<PhoneBilling> {
+        let v = v?;
+        let customer_id = v["customerId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|c| c.starts_with("cus_") && c.len() <= 255 && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+            .map(str::to_string);
+        let email = v["email"].as_str().map(str::trim).filter(|e| e.contains('@') && e.len() <= 320).map(str::to_string);
+        (customer_id.is_some() || email.is_some()).then_some(PhoneBilling { customer_id, email })
+    }
+}
+
+impl Drop for PhoneBilling {
+    fn drop(&mut self) {
+        if let Some(c) = self.customer_id.as_mut() {
+            c.zeroize();
+        }
+    }
+}
+
+impl std::fmt::Debug for PhoneBilling {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PhoneBilling")
+            .field("customer_id", &self.customer_id.as_ref().map(|_| "<redacted>"))
+            .field("email", &self.email)
+            .finish()
+    }
 }
 
 /// The desktop's own data a phone code may carry beside the accounts and settings, each cut to
@@ -220,6 +267,8 @@ pub struct PhoneBlocks {
     pub auto_tags: Option<PhoneAutoTags>,
     /// Not cut to fit: small by nature ([`groups`]).
     pub groups: Option<PhoneGroups>,
+    /// Not cut to fit: a customer id and an address.
+    pub billing: Option<PhoneBilling>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -312,7 +361,7 @@ pub fn phone_bundle_with_settings(accounts: &Value, settings: Option<&Value>) ->
             Err(reason) => skipped.push(Skipped { email: text(a, "email").unwrap_or("").to_string(), reason }),
         }
     }
-    (PhoneBundle { v: PHONE_BUNDLE_VERSION, accounts: out, settings: settings::global_settings(settings), tags: None, fields: None, views: None, auto_tags: None, groups: None }, skipped)
+    (PhoneBundle { v: PHONE_BUNDLE_VERSION, accounts: out, settings: settings::global_settings(settings), tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None }, skipped)
 }
 
 /// A non-blank trimmed string field.
@@ -584,6 +633,8 @@ pub fn encode_phone_qr_blocks_with(password: &str, accounts: &Value, settings: O
     settings::fit(&mut bundle);
     // Only the accounts the code carries: a skipped one's data would spend the room for nothing.
     let carried: std::collections::HashSet<String> = bundle.accounts.iter().map(|a| a.email.trim().to_lowercase()).collect();
+    // The website Premium, whole: a few bytes, and never worth dropping.
+    bundle.billing = blocks.billing;
     // Groups next, whole: they are small, and the phone's account list needs them.
     bundle.groups = blocks.groups.map(|mut g| {
         g.retain_accounts(&carried);

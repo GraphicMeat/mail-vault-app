@@ -85,7 +85,7 @@ fn acct_settings() -> PhoneAccountSettings {
 }
 
 fn code(accounts: Vec<PhoneAccount>, settings: Option<PhoneSettings>) -> Vec<String> {
-    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts, settings, tags: None, fields: None, views: None, auto_tags: None, groups: None }, CHEAP).unwrap();
+    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts, settings, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None }, CHEAP).unwrap();
     frames(&sealed, MAX_FRAME_CHARS).unwrap()
 }
 

@@ -143,8 +143,8 @@ describe('Duo styles', () => {
     expect(rule('.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea)))')).toMatch(/justify-self: end/);
     expect(rule('.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex')).toMatch(/justify-content: flex-end/);
     expect(rule('.mv-duo [data-mv-help] [data-testid] > :last-child')).toMatch(/margin-inline-start: auto/);
-    // The drawer's Settings row.
-    expect(rule('.mv-duo .mv-drawer__footer .mv-folder')).toMatch(/justify-content: flex-end/);
+    // The drawer's own rows (Settings, Focus, Notes to Self...) stay left aligned, as every other drawer row.
+    expect(css).not.toMatch(/\.mv-drawer__footer[^{]*\{[^}]*(justify-content: flex-end|margin-inline-start: auto)/);
     // Nothing of it reaches another phone or an iPad.
     for (const sel of ['.setting-row-control', '.settings-editor-field-control', '[data-mv-help]', '.mv-drawer__footer']) {
       const lines = css.split('\n').filter((l) => l.includes(sel) && /justify|margin-inline-start: auto/.test(l));
@@ -183,6 +183,20 @@ describe('Duo styles', () => {
     expect(below).toMatch(/bottom: 60%/);
     // On the Duo the view lists above the docked email (10), so its Back pill shows in the rail.
     expect(rule(':root.mv-duo .mv-app--split > .mv-drafts.mv-view')).toMatch(/z-index: 11/);
+  });
+
+  it('split: a conversation lists in the left third like the inbox, the empty reader beside it, its Back in the rail', () => {
+    const thread = rule('.mv-app--split > .mv-thread');
+    expect(thread).toMatch(/right: auto/);
+    expect(thread).toMatch(/width: calc\(100% \/ 3\)/);
+    expect(thread).toMatch(/--mv-safe-right: 0px/);
+    const below = rule('.mv-app--split.mv-app--below > .mv-thread');
+    expect(below).toMatch(/width: auto/);
+    expect(below).toMatch(/bottom: 60%/);
+    expect(css).toMatch(/\[dir="rtl"\] \.mv-app--split > \.mv-thread \{[^}]*left: auto/);
+    // On the Duo it lists above the docked email or the empty reader (10), so its Back pill shows.
+    expect(rule(':root.mv-duo .mv-app--split > .mv-thread')).toMatch(/z-index: 11/);
+    expect(rule(':root.mv-duo .mv-app:has(> .mv-thread) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
   });
 
   it("a title that leads its bar starts where a row's sender does (16pt in), on the Duo", () => {

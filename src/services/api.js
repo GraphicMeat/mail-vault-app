@@ -558,8 +558,8 @@ export async function messageCode(subject, text) {
 // Billing's code sign-in watch (`message.signin_watch.*`): the daemon looks for
 // the mailed code in Inbox and Spam on a thread of its own, for 10 minutes or
 // until it is found, and tells every window `signin-code-watch {email, state}`.
-export async function signinWatchStart({ email, since, startedAt, accounts }) {
-  return tauriInvoke('message.signin_watch.start', { email, since, startedAt, accounts });
+export async function signinWatchStart({ email, since, startedAt, accounts, requestIds = [] }) {
+  return tauriInvoke('message.signin_watch.start', { email, since, startedAt, accounts, requestIds });
 }
 export async function signinWatchStop() {
   return tauriInvoke('message.signin_watch.stop', {});

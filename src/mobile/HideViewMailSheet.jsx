@@ -11,18 +11,44 @@ import { viewLabel } from '../utils/viewLabel.js';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
 
+/** The views picked: a pick of null (or none saved) is desktop's "every view". */
+const pickedOf = (prefs, views) => (Array.isArray(prefs?.hideViewMailViews) ? prefs.hideViewMailViews : (views || []).map((v) => v.id));
+
 /** The view ids the engine hides, or null when nothing is hidden. */
 export function hiddenViewIds(prefs, views) {
   if (!prefs?.hideViewMail) return null;
-  const picked = Array.isArray(prefs.hideViewMailViews) ? prefs.hideViewMailViews : [];
+  const picked = pickedOf(prefs, views);
   const live = (views || []).map((v) => v.id).filter((id) => picked.includes(id));
   return live.length ? live : null;
+}
+
+/** The hidden mail of one folder (`members` from `mobile.views.setHidden`), INBOX in any case. */
+function hiddenOf(members, accountId, path) {
+  const of = members?.[accountId];
+  if (!of) return null;
+  const key = Object.keys(of).find((k) => k === path || (String(k).toUpperCase() === 'INBOX' && String(path).toUpperCase() === 'INBOX'));
+  return key ? of[key] : null;
+}
+
+/** `folders` with each unread count less its hidden unread mail (desktop's `unreadByMailbox`). */
+export function foldersLessHidden(folders, accountId, members) {
+  if (!members?.[accountId] || !Array.isArray(folders)) return folders;
+  return folders.map((f) => {
+    const gone = hiddenOf(members, accountId, f.path)?.unread || 0;
+    return gone ? { ...f, unseen: Math.max(0, (f.unseen || 0) - gone) } : f;
+  });
+}
+
+/** Each account's inbox count (store `unread`) less its inbox's hidden unread mail. */
+export function unreadLessHidden(unread, members) {
+  if (!members) return unread;
+  return Object.fromEntries(Object.entries(unread || {}).map(([id, n]) => [id, Math.max(0, n - (hiddenOf(members, id, 'INBOX')?.unread || 0))]));
 }
 
 export default function HideViewMailSheet({ views, prefs, onSave, onClose }) {
   const t = useT();
   const [on, setOn] = useState(Boolean(prefs?.hideViewMail));
-  const [picked, setPicked] = useState(() => new Set(Array.isArray(prefs?.hideViewMailViews) ? prefs.hideViewMailViews : []));
+  const [picked, setPicked] = useState(() => new Set(pickedOf(prefs, views)));
   const all = views.length > 0 && views.every((v) => picked.has(v.id));
   const flip = (id) => setPicked((s) => {
     const next = new Set(s);

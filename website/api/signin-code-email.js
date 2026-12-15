@@ -136,9 +136,13 @@ const HERO_URL = 'https://mailvaultapp.com/assets/email/signin-code.jpg';
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "'SF Mono',SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
 
-function buildSigninCodeEmail(lang, code) {
+// `ref`: the request ref the asking device made (signin-code.js), added to the subject after a
+// language-neutral separator so each device's watcher finds its own mail. Without one the
+// subject is the plain localized one (the fixture and the apps' subject list follow that).
+function buildSigninCodeEmail(lang, code, ref = null) {
   const locale = resolveLocale(lang);
   const t = COPY[locale];
+  const subject = ref ? `${t.subject} · ${ref}` : t.subject;
   const e = escapeHtml;
   const text = [t.heading, '', t.intro, t.autofill, '', code, '', t.expires, '', t.whatTitle, t.whatIs, '', t.whatEvery, '', '--', t.ignore, t.footerBrand, ''].join('\n');
   // The code is spaced with letter-spacing, which also pads its right edge: the same left padding keeps it centred.
@@ -210,7 +214,7 @@ function buildSigninCodeEmail(lang, code) {
 </body>
 </html>
 `;
-  return { subject: t.subject, text, html };
+  return { subject, text, html };
 }
 
 module.exports = { COPY, buildSigninCodeEmail };

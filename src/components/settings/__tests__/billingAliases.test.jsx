@@ -112,7 +112,7 @@ describe('Billing address selector', () => {
     await signInWithCode(ALIAS);
     await waitFor(() => expect(fetchSubscriptionStatus).toHaveBeenCalled());
     expect(signinStart.mock.calls[0][0]).toBe(ALIAS.toLowerCase());
-    expect(signinVerify).toHaveBeenCalledWith(ALIAS.toLowerCase(), '123456');
+    expect(signinVerify).toHaveBeenCalledWith(ALIAS.toLowerCase(), '123456', [expect.stringMatching(/^[A-Z2-9]{4}$/)]);
     expect(fetchSubscriptionStatus.mock.calls[0][0]).toMatchObject({ email: ALIAS.toLowerCase(), customerId: 'cus_alias' });
   });
 
@@ -122,7 +122,7 @@ describe('Billing address selector', () => {
     render(<BillingSettings />);
     fireEvent.click(screen.getByRole('button', { name: t('settings.billing.signPremium') }));
     await screen.findByRole('textbox', { name: t('settings.billing.code') });
-    expect(signinStart).toHaveBeenCalledWith(LOGIN, 'en');
+    expect(signinStart).toHaveBeenCalledWith(LOGIN, 'en', expect.stringMatching(/^[A-Z2-9]{4}$/));
     expect(fetchSubscriptionStatus).not.toHaveBeenCalled();
   });
 

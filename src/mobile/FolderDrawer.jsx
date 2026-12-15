@@ -22,17 +22,20 @@
 // (shown while there are follow-up reminders, with the count that found no reply) opens the
 // reminders list; in All Inboxes both are every shown account's. The footer's Settings opens the
 // settings screen.
-// Desktop's saved views (`views`, with their counts) follow the folders, under desktop's Views
-// heading and each with desktop's icon, as on desktop's sidebar: a tap opens the view's mail
-// (ViewResults.jsx). The heading carries desktop's Edit and New (`onEditViews`, `onNewView`: Settings
-// > Views, the second on a new view), shown with no view as on desktop.
+// Desktop's shortcuts, as on desktop's sidebar: Insights, the saved views (`views`, with their
+// counts, under desktop's Views heading and each with desktop's icon; a tap opens the view's mail,
+// ViewResults.jsx; the heading carries desktop's Edit and New, `onEditViews`, `onNewView`), Notes to
+// Self and Contacts. They sit above the folders, or below them (`sidebarShortcutsAt`), each hidden
+// by desktop's `sidebarHidden` map. The footer is Settings, then desktop's bottom bar (Focus and the
+// privacy switch, `sidebarFooter`), then Customize Sidebar (drawer/DrawerCustomize.jsx).
+// The drawer covers the screen: its head ends with a close button, in reach of the right thumb.
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
 import { PrivacyToggle } from './privacy.jsx';
 import DrawerCustomize from './drawer/DrawerCustomize.jsx';
 import { visibleFolderPaths } from '../utils/folderModes.js';
 import { BarChart3, SlidersHorizontal, StickyNote, Timer, Users } from 'lucide-react';
-import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings, X } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
 import { useMobileStore } from './store.js';
@@ -130,11 +133,60 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
   const plan = pinnedOnly && !isFolded ? visibleFolderPaths({ mode: 'pinned', mailboxes: folders, pinned: pins, activePath: activeFolder }) : null;
   const keep = isFolded ? foldedFolderPaths({ mailboxes: folders, pinned: pins, activePath: activeFolder }) : plan && !showAll ? plan.shown : null;
   const shownFolders = keep ? folders.filter((f) => keep.has(f.path)) : folders;
-  // Customize Sidebar (drawer/DrawerCustomize.jsx): desktop's hidden map; the views are the shortcut the drawer has.
+  // Customize Sidebar (drawer/DrawerCustomize.jsx): desktop's hidden map, where the shortcuts sit
+  // and the bottom bar.
   const hidden = useMobileStore((s) => s.prefs.sidebarHidden) || {};
+  const shortcutsAt = useMobileStore((s) => s.prefs.sidebarShortcutsAt) === 'bottom' ? 'bottom' : 'top';
+  const footerShown = useMobileStore((s) => s.prefs.sidebarFooter) !== false;
   const [customizing, setCustomizing] = useState(false);
-  const shortcuts = onView ? ['views'] : [];
+  const shown = (key) => hidden[key] !== true;
   const accountName = account?.displayName && account.displayName !== account.email ? account.displayName : account?.email;
+  // Desktop's shortcuts: Insights, the views, Notes to Self, Contacts (Sidebar.jsx `shortcutsBlock`).
+  const shortcutRow = (key, onOpen, attr, Icon, label) => onOpen && shown(key) && (
+    <button type="button" className="mv-folder" {...{ [attr]: '' }} onClick={onOpen}>
+      <span className="mv-folder__icon"><Icon size={16} aria-hidden="true" /></span>
+      <span className="mv-folder__name">{t(label)}</span>
+    </button>
+  );
+  const insightsRow = shortcutRow('insights', onInsights, 'data-mv-insights-open', BarChart3, 'insights.title');
+  const notesRow = shortcutRow('notes', onNotes, 'data-mv-notes-open', StickyNote, 'notes.title');
+  const contactsRow = shortcutRow('contacts', onContacts, 'data-mv-contacts-open', Users, 'contacts.title');
+  const shortcutsBlock = (insightsRow || notesRow || contactsRow || (onView && shown('views'))) ? (
+    <div className={`mv-drawer__shortcuts mv-drawer__shortcuts--${shortcutsAt}`} data-mv-shortcuts>
+      {insightsRow}
+      {onView && shown('views') && (views.length > 0 || onEditViews || onNewView) && (
+        <div className={`mv-drawer__local mv-drawer__views${hidingViews ? ' mv-drawer__views--hiding' : ''}`} data-mv-views>
+          <div className="mv-drawer__heading-row">
+            <h3 className="mv-drawer__heading">{t('views.section')}</h3>
+            {onHideViews && views.length > 0 && (
+              <Button variant="ghost" size="touch" icon data-mv-views-hide aria-pressed={hidingViews} aria-label={t('list.hideViewMail')} title={t(hidingViews ? 'list.hideViewMailOn' : 'list.hideViewMailOff')} onClick={onHideViews}>
+                <EyeOff size={16} aria-hidden="true" />
+              </Button>
+            )}
+            {onEditViews && (
+              <Button variant="ghost" size="touch" icon data-mv-views-edit aria-label={t('views.edit')} title={t('views.edit')} onClick={onEditViews}>
+                <Pencil size={16} aria-hidden="true" />
+              </Button>
+            )}
+            {onNewView && (
+              <Button variant="ghost" size="touch" icon data-mv-views-new aria-label={t('views.new')} title={t('views.new')} onClick={onNewView}>
+                <Plus size={16} aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+          {views.map((v) => (
+            <button key={v.id} type="button" className="mv-folder" data-mv-view-open={v.id} onClick={() => onView(v)}>
+              <span className="mv-folder__icon"><ViewIcon icon={v.icon} size={16} /></span>
+              <span className="mv-folder__name" dir="auto">{viewLabel(v, t)}</span>
+              <ViewCount badge={viewBadge(countMode, viewCounts[v.id], viewUnread[v.id])} />
+            </button>
+          ))}
+        </div>
+      )}
+      {notesRow}
+      {contactsRow}
+    </div>
+  ) : null;
   return (
     <>
       <Sheet kind="drawer" label={t('mobile.drawer.title')} onClose={onClose} still={still} className={`mv-drawer-density-${density}`}>
@@ -153,7 +205,11 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
               {isFolded ? <ChevronRight size={16} className="mv-drawer__chevron" aria-hidden="true" /> : <ChevronDown size={16} className="mv-drawer__chevron" aria-hidden="true" />}
             </Button>
           )}
+          <Button variant="ghost" size="touch" icon data-mv-drawer-close data-mv-back aria-label={t('common.close')} onClick={onClose}>
+            <X size={18} aria-hidden="true" />
+          </Button>
         </div>
+        {shortcutsAt === 'top' && shortcutsBlock}
         {allInboxes ? (
           <>
             <ul className="mv-folders">
@@ -181,35 +237,6 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
             )}
           </>
         )}
-        {onView && hidden.views !== true && (views.length > 0 || onEditViews || onNewView) && (
-          <div className={`mv-drawer__local mv-drawer__views${hidingViews ? ' mv-drawer__views--hiding' : ''}`} data-mv-views>
-            <div className="mv-drawer__heading-row">
-              <h3 className="mv-drawer__heading">{t('views.section')}</h3>
-              {onHideViews && views.length > 0 && (
-                <Button variant="ghost" size="touch" icon data-mv-views-hide aria-pressed={hidingViews} aria-label={t('list.hideViewMail')} title={t(hidingViews ? 'list.hideViewMailOn' : 'list.hideViewMailOff')} onClick={onHideViews}>
-                  <EyeOff size={16} aria-hidden="true" />
-                </Button>
-              )}
-              {onEditViews && (
-                <Button variant="ghost" size="touch" icon data-mv-views-edit aria-label={t('views.edit')} title={t('views.edit')} onClick={onEditViews}>
-                  <Pencil size={16} aria-hidden="true" />
-                </Button>
-              )}
-              {onNewView && (
-                <Button variant="ghost" size="touch" icon data-mv-views-new aria-label={t('views.new')} title={t('views.new')} onClick={onNewView}>
-                  <Plus size={16} aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-            {views.map((v) => (
-              <button key={v.id} type="button" className="mv-folder" data-mv-view-open={v.id} onClick={() => onView(v)}>
-                <span className="mv-folder__icon"><ViewIcon icon={v.icon} size={16} /></span>
-                <span className="mv-folder__name" dir="auto">{viewLabel(v, t)}</span>
-                <ViewCount badge={viewBadge(countMode, viewCounts[v.id], viewUnread[v.id])} />
-              </button>
-            ))}
-          </div>
-        )}
         {onDrafts && !draftsPath && (
           <div className="mv-drawer__local">
             <button type="button" className="mv-folder" data-mv-drafts onClick={onDrafts}>
@@ -232,49 +259,36 @@ export default function FolderDrawer({ account, accounts = [], folders, activeFo
             </button>
           </div>
         )}
-        {onSettings && (
-          <div className="mv-drawer__local mv-drawer__footer">
+        {shortcutsAt === 'bottom' && shortcutsBlock}
+        <div className="mv-drawer__local mv-drawer__footer">
+          {onSettings && (
             <button type="button" className="mv-folder" data-mv-settings onClick={onSettings}>
               <span className="mv-folder__icon"><Settings size={16} aria-hidden="true" /></span>
               <span className="mv-folder__name">{t('mobile.settings.title')}</span>
             </button>
-            {/* Desktop's sidebar footer: Focus (FocusSession.jsx) and the privacy switch (privacy.jsx). */}
-            {onFocus && (
-              <button type="button" className="mv-folder" data-mv-focus-open onClick={onFocus}>
-                <span className="mv-folder__icon"><Timer size={16} aria-hidden="true" /></span>
-                <span className="mv-folder__name">{t('focus.title')}</span>
-              </button>
-            )}
-            {onNotes && (
-              <button type="button" className="mv-folder" data-mv-notes-open onClick={onNotes}>
-                <span className="mv-folder__icon"><StickyNote size={16} aria-hidden="true" /></span>
-                <span className="mv-folder__name">{t('notes.title')}</span>
-              </button>
-            )}
-            {onContacts && (
-              <button type="button" className="mv-folder" data-mv-contacts-open onClick={onContacts}>
-                <span className="mv-folder__icon"><Users size={16} aria-hidden="true" /></span>
-                <span className="mv-folder__name">{t('contacts.title')}</span>
-              </button>
-            )}
-            {onInsights && (
-              <button type="button" className="mv-folder" data-mv-insights-open onClick={onInsights}>
-                <span className="mv-folder__icon"><BarChart3 size={16} aria-hidden="true" /></span>
-                <span className="mv-folder__name">{t('insights.title')}</span>
-              </button>
-            )}
-            <PrivacyToggle />
-            {shortcuts.length > 0 && (
-              <button type="button" className="mv-folder" data-mv-drawer-customize-open onClick={() => setCustomizing(true)}>
-                <span className="mv-folder__icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
-                <span className="mv-folder__name">{t('sidebar.customize.open')}</span>
-              </button>
-            )}
-          </div>
-        )}
+          )}
+          {/* Desktop's bottom bar: Focus (FocusSession.jsx) and the privacy switch (privacy.jsx). */}
+          {footerShown && onFocus && (
+            <button type="button" className="mv-folder" data-mv-focus-open onClick={onFocus}>
+              <span className="mv-folder__icon"><Timer size={16} aria-hidden="true" /></span>
+              <span className="mv-folder__name">{t('focus.title')}</span>
+            </button>
+          )}
+          {footerShown && <PrivacyToggle />}
+          <button type="button" className="mv-folder" data-mv-drawer-customize-open onClick={() => setCustomizing(true)}>
+            <span className="mv-folder__icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
+            <span className="mv-folder__name">{t('sidebar.customize.open')}</span>
+          </button>
+        </div>
       </Sheet>
       {coloring && <FolderColorSheet folder={coloring.folder} accountId={coloring.accountId} pinned={(pinned[coloring.accountId] || []).includes(coloring.folder.path)} onTogglePin={() => togglePin(coloring.accountId, coloring.folder.path)} inTrash={inTrash(coloring)} onFolderOp={(op) => { setFolderOp({ op, ...coloring }); setColoring(null); }} onClose={() => setColoring(null)} />}
-      {customizing && <DrawerCustomize hidden={hidden} available={shortcuts} onSave={(next) => useMobileStore.getState().setPrefs({ sidebarHidden: next })} onClose={() => setCustomizing(false)} />}
+      {customizing && (
+        <DrawerCustomize
+          available={['insights', 'views', 'notes', 'contacts'].filter((k) => ({ insights: onInsights, views: onView, notes: onNotes, contacts: onContacts })[k])}
+          accounts={accounts}
+          onClose={() => setCustomizing(false)}
+        />
+      )}
       {folderOp && <FolderOpSheet op={folderOp.op} accountId={folderOp.accountId} folder={folderOp.folder} onDone={() => setFolderOp(null)} onClose={() => setFolderOp(null)} />}
     </>
   );

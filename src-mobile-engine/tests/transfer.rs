@@ -121,7 +121,7 @@ fn jmap(email: &str, auth: PhoneAuth) -> PhoneAccount {
 
 /// The frame texts the desktop shows for `accounts`, sealed with `password`.
 fn code(password: &str, accounts: Vec<PhoneAccount>) -> Vec<String> {
-    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
+    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
     let sealed = seal_with(password, &bundle, CHEAP).unwrap();
     frames(&sealed, MAX_FRAME_CHARS).unwrap()
 }
@@ -446,7 +446,7 @@ fn an_import_brings_the_desktop_tags_and_their_assignments() {
             PhoneTagged { email: "not-in-the-code@example.test".into(), tag: 0, keys: vec!["three@x".into()] },
         ],
     };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: None, groups: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: None, groups: None, billing: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let r = import(&e, &frames, PW);
     assert_eq!(r["ok"], true, "{r}");
@@ -517,7 +517,7 @@ fn an_import_brings_the_desktop_fields_and_their_values() {
             PhoneFieldValues { email: "o@outlook.test".into(), field: 1, values: vec![("two@x".into(), json!("hi"))] },
         ],
     };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: None, fields: Some(fields), views: None, auto_tags: None, groups: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test"), graph("o@outlook.test")], settings: None, tags: None, fields: Some(fields), views: None, auto_tags: None, groups: None, billing: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let r = import(&e, &frames, PW);
     assert_eq!(r["ok"], true, "{r}");
@@ -553,7 +553,7 @@ fn an_import_brings_the_desktop_fields_and_their_values() {
     assert_eq!(e.rpc("mobile.fields.list", json!({ "accountId": ann })).unwrap()["fields"].as_array().unwrap().len(), 2);
 
     // A block of another shape: the accounts still come, the fields do not.
-    let mut v = serde_json::to_value(PhoneBundle { v: 1, accounts: vec![imap("new@example.test")], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None }).unwrap();
+    let mut v = serde_json::to_value(PhoneBundle { v: 1, accounts: vec![imap("new@example.test")], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None }).unwrap();
     v["fields"] = json!({ "list": "nope" });
     let odd: PhoneBundle = serde_json::from_value(v).unwrap();
     let r = import(&e, &mailvault_core::transfer::phone::frames(&seal_with(PW, &odd, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap(), PW);
@@ -585,7 +585,7 @@ fn an_import_brings_the_desktop_views_it_can_follow() {
     };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
     let fields = PhoneFields { list: vec![PhoneField { id: "g1".into(), email: None, name: "Owner".into(), kind: "text".into(), options: vec![] }], values: vec![] };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: Some(fields), views: Some(views), auto_tags: None, groups: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: Some(fields), views: Some(views), auto_tags: None, groups: None, billing: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let r = import(&e, &frames, PW);
     assert_eq!(r["ok"], true, "{r}");
@@ -618,7 +618,7 @@ fn an_import_brings_the_desktop_auto_tag_rules_it_can_follow() {
     let endpoint = PhoneEndpoint { url: "https://ai.example.test/v1".into(), model: "m".into() };
     let rules = PhoneAutoTags { list: vec![rule("receipts", "work", Some(endpoint)), rule("orphan", "Missing", None)] };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
-    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: Some(rules), groups: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: Some(tags), fields: None, views: None, auto_tags: Some(rules), groups: None, billing: None };
     let frames = frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap();
     let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
     let r = import(&e, &frames, PW);
@@ -668,7 +668,7 @@ fn imported_views_take_the_desktop_order_and_drop_the_starters_it_deleted() {
         def: ViewDef { query: id.into(), ..ViewDef::default() },
     };
     let send = |list: Vec<PhoneView>, seeded: bool| {
-        let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: None, fields: None, views: Some(PhoneViews { list, seeded }), auto_tags: None, groups: None };
+        let bundle = PhoneBundle { v: 1, accounts: vec![imap("ann@example.test")], settings: None, tags: None, fields: None, views: Some(PhoneViews { list, seeded }), auto_tags: None, groups: None, billing: None };
         import(&e, &frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap(), PW)
     };
     send(vec![view("older", None)], false);
@@ -681,7 +681,7 @@ fn imported_views_take_the_desktop_order_and_drop_the_starters_it_deleted() {
 
 fn group_code(accounts: Vec<PhoneAccount>, groups: Value) -> Vec<String> {
     let groups = mailvault_core::transfer::phone::groups::from_desktop(Some(&groups));
-    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None, groups };
+    let bundle = PhoneBundle { v: 1, accounts, settings: None, tags: None, fields: None, views: None, auto_tags: None, groups, billing: None };
     frames(&seal_with(PW, &bundle, CHEAP).unwrap(), MAX_FRAME_CHARS).unwrap()
 }
 

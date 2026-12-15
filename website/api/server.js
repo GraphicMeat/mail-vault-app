@@ -638,10 +638,10 @@ const signinVerifyLimiter = rateLimit({
 });
 
 app.post('/api/billing/signin/start', signinStartLimiter, async (req, res) => {
-  const { email, lang } = req.body || {};
+  const { email, lang, requestId } = req.body || {};
   let outcome = 'ok';
   try {
-    outcome = await signinCode.start({ email, lang });
+    outcome = await signinCode.start({ email, lang, requestId });
   } catch (err) {
     console.error('[billing/signin/start]', err.message);
   }
@@ -652,9 +652,9 @@ app.post('/api/billing/signin/start', signinStartLimiter, async (req, res) => {
 });
 
 app.post('/api/billing/signin/verify', signinVerifyLimiter, async (req, res) => {
-  const { email, code } = req.body || {};
+  const { email, code, requestIds, requestId } = req.body || {};
   try {
-    const out = await signinCode.verify({ email, code });
+    const out = await signinCode.verify({ email, code, requestIds, requestId });
     if (out.customerId) return res.json({ customerId: out.customerId });
     const [status, body] = SIGNIN_RESPONSES[out.error];
     return res.status(status).json(body);

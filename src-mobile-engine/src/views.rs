@@ -19,7 +19,8 @@
 //!   offered by its address.
 //! - No attachment export, no keyword builder.
 //! - Hide view mail is one pick for every folder (desktop's all-accounts layer; its per-account
-//!   and per-folder picks are not on the phone), and leaves All Inboxes as it is.
+//!   and per-folder picks are not on the phone); it reaches All Inboxes too (`rpc.rs`
+//!   `all_inboxes_page`).
 //!
 //! # API
 //!

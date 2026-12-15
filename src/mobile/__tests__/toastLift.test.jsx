@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The toasts clear the compose button: while the button is on the screen the stack is lifted above
-// it (`mv-toasts--lifted`), and only then.
+// The toasts sit low: while the compose button is on the screen the stack sits beside it, 16px off
+// the bottom as the button does, its end clear of the button (`mv-toasts--fab`); over the selection
+// bar it is lifted above the bar (`mv-toasts--lifted`).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
 import { readFileSync } from 'node:fs';
@@ -52,41 +53,55 @@ const stack = () => document.querySelector('.mv-toasts');
 const fab = () => document.querySelector('[data-mv-compose]');
 
 describe('toasts and the compose button', () => {
-  it('Toasts is lifted only when asked', async () => {
+  it('Toasts sits beside the compose button or above the selection bar only when asked', async () => {
     vi.resetModules();
     const { default: Toasts } = await import('../Toasts.jsx');
     const { useMobileStore } = await import('../store.js');
     useMobileStore.setState({ notice: { id: 1, key: 'common.retry' } });
-    const r = render(<Toasts lifted />);
-    expect(stack().classList.contains('mv-toasts--lifted')).toBe(true);
-    r.rerender(<Toasts />);
+    const r = render(<Toasts besideFab />);
+    expect(stack().classList.contains('mv-toasts--fab')).toBe(true);
     expect(stack().classList.contains('mv-toasts--lifted')).toBe(false);
+    r.rerender(<Toasts lifted />);
+    expect(stack().classList.contains('mv-toasts--lifted')).toBe(true);
+    expect(stack().classList.contains('mv-toasts--fab')).toBe(false);
+    r.rerender(<Toasts />);
+    expect(stack().className).toBe('mv-toasts');
     useMobileStore.setState({ notice: null });
   });
 
-  it('the stack is lifted exactly while the compose button renders', async () => {
+  it('the stack sits beside the compose button exactly while the button renders', async () => {
     vi.resetModules();
     const { default: App } = await import('../App.jsx');
     const { useMobileStore } = await import('../store.js');
     render(<App />);
     const row = () => document.querySelector('[data-mv-list] [data-index="0"][data-loaded="1"]');
     await waitFor(() => expect(row()).toBeTruthy());
-    await act(async () => { useMobileStore.setState({ notice: { id: 1, key: 'common.retry' } }); });
+    await act(async () => { useMobileStore.setState({ notice: { id: 1, key: 'mobile.status.alreadyChecking' } }); });
     expect(fab()).toBeTruthy();
-    expect(stack().classList.contains('mv-toasts--lifted')).toBe(true);
-    // Opening a message takes the compose button away: the toasts go back down.
+    expect(stack().classList.contains('mv-toasts--fab')).toBe(true);
+    expect(stack().classList.contains('mv-toasts--lifted')).toBe(false);
+    // Opening a message takes the compose button away: the toasts clear the viewer's toolbar.
     await act(async () => { fireEvent.click(row()); });
     await waitFor(() => expect(document.querySelector('[data-mv-viewer-close]')).toBeTruthy());
     expect(fab()).toBeNull();
-    expect(stack().classList.contains('mv-toasts--lifted')).toBe(false);
+    expect(stack().className).toBe('mv-toasts');
     await act(async () => { fireEvent.click(document.querySelector('[data-mv-viewer-close]')); });
     await waitFor(() => expect(fab()).toBeTruthy());
-    expect(stack().classList.contains('mv-toasts--lifted')).toBe(true);
+    expect(stack().classList.contains('mv-toasts--fab')).toBe(true);
   });
 
-  it('lifted, the stack sits above the compose button (safe + 16 + 56)', () => {
+  it('beside the button the stack is 16px off the bottom, its end clear of the 56px button', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/mobile/mobile.css'), 'utf8');
-    expect(css).toMatch(/\.mv-toasts--lifted \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 84px\)/);
+    expect(css).toMatch(/\.mv-toasts--fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
+    expect(css).toMatch(/\.mv-toasts--fab \{[^}]*padding-inline-end: calc\(var\(--mv-safe-right\) \+ 84px\)/);
     expect(css).toMatch(/\.mv-fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)[^}]*height: 56px/);
+    // A split screen's button sits at the list column's end: the stack rises above it there. The
+    // Duo's button sits in its rail: the stack keeps clear of the rail.
+    expect(css).toMatch(/\.mv-app--split > \.mv-toasts--fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 84px\)/);
+    expect(css).toMatch(/:root\.mv-duo \.mv-app > \.mv-toasts--fab \{[^}]*padding-inline-end: calc\(var\(--mv-duo-rail\) \+ 8px\)/);
+    // The Duo's button stays low in the rail even split open: the stack stays low beside it.
+    expect(css).toMatch(/:root\.mv-duo \.mv-app > \.mv-toasts--fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
+    // Over the selection bar the stack stays above it.
+    expect(css).toMatch(/\.mv-toasts--lifted \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 84px\)/);
   });
 });

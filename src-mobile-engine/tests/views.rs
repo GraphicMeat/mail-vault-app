@@ -315,3 +315,31 @@ fn hide_view_mail_leaves_the_picked_views_messages_out_of_the_folder_list() {
     e.rpc("mobile.views.setHidden", json!({ "viewIds": null })).unwrap();
     assert_eq!(listed(&page(false)), [1, 2, 3], "off: everything again");
 }
+
+/// Hide view mail reaches All Inboxes too: every account's inbox leaves the picked views' mail
+/// out, flat and threaded, with the total counting what is left.
+#[test]
+fn hide_view_mail_leaves_view_mail_out_of_all_inboxes() {
+    let (_tmp, e) = seeded(
+        &[("a", "imap"), ("b", "imap")],
+        &[("a", "INBOX", None), ("b", "INBOX", None)],
+        &[
+            ("a", "INBOX", 1, "Starred", "x@example.test", 1, true, true, false, "<1@x>"),
+            ("a", "INBOX", 2, "Plain", "y@example.test", 2, true, false, false, "<2@x>"),
+            ("b", "INBOX", 3, "Starred b", "z@example.test", 3, false, true, false, "<3@x>"),
+            ("b", "INBOX", 4, "Plain b", "w@example.test", 4, false, false, false, "<4@x>"),
+        ],
+    );
+    let page = |threads: bool| e.rpc("mobile.messages.page", json!({ "scope": "allInboxes", "limit": 50, "threads": threads })).unwrap();
+    assert_eq!(uids(&page(false)).len(), 4);
+    e.rpc("mobile.views.setHidden", json!({ "viewIds": ["builtin-starred"] })).unwrap();
+    let flat = page(false);
+    assert_eq!((uids(&flat), flat["total"].as_i64()), (vec![("a".to_string(), 2), ("b".to_string(), 4)], Some(2)));
+    let threaded = page(true);
+    assert_eq!((uids(&threaded), threaded["total"].as_i64()), (vec![("a".to_string(), 2), ("b".to_string(), 4)], Some(2)), "threaded too");
+    // A page cut short by hidden rows still pages on to the rest.
+    let first = e.rpc("mobile.messages.page", json!({ "scope": "allInboxes", "limit": 1 })).unwrap();
+    assert_eq!(uids(&first), vec![("a".to_string(), 2)]);
+    e.rpc("mobile.views.setHidden", json!({ "viewIds": null })).unwrap();
+    assert_eq!(uids(&page(false)).len(), 4, "off: everything again");
+}

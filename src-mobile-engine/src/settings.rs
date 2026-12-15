@@ -46,6 +46,8 @@ pub(crate) enum Kind {
     Text(usize),
     /// A JSON list of at most this many bytes.
     List(usize),
+    /// A JSON list of at most this many bytes, or null (desktop's "every one" for a pick).
+    ListOrNull(usize),
     /// A JSON object of at most this many bytes (the page checks its shape).
     Object(usize),
     /// One of these numbers (desktop's `textScale`).
@@ -155,9 +157,10 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("searchIndexAttachments", Kind::Bool, "true"),
     ("importantSenders", Kind::List(64 * 1024), "[]"),
     ("templates", Kind::List(512 * 1024), "[]"),
-    // Hide view mail (desktop's names, so a desktop import carries them): on, and the views picked.
+    // Hide view mail (desktop's names, so a desktop import carries them): on, and the views picked;
+    // null (desktop's default) is every view.
     ("hideViewMail", Kind::Bool, "false"),
-    ("hideViewMailViews", Kind::List(16 * 1024), "[]"),
+    ("hideViewMailViews", Kind::ListOrNull(16 * 1024), "null"),
     // MailVault's notes about Premium pinned in the inbox (lifecycle.rs), desktop's switch.
     ("lifecycleMessages", Kind::Bool, "true"),
     // Desktop's folder mode and Customize Sidebar's hidden map (FolderTabs.jsx, FolderDrawer.jsx):
@@ -165,6 +168,11 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // the rest as all folders.
     ("sidebarFolders", Kind::OneOf(&["shared", "separate", "nested", "pinned", "smart", "tabs", "tree"]), "\"shared\""),
     ("sidebarHidden", Kind::Object(4 * 1024), "{}"),
+    // Customize Sidebar (desktop's names): the shortcuts above or below the folders, the bottom bar
+    // (Focus, the privacy switch), and the accounts' order (the phone's account ids).
+    ("sidebarShortcutsAt", Kind::OneOf(&["top", "bottom"]), "\"top\""),
+    ("sidebarFooter", Kind::Bool, "true"),
+    ("accountOrder", Kind::List(16 * 1024), "[]"),
     // Desktop's Explorer (explorer.rs, Explorer.jsx): the list or the Explorer, and how it groups.
     ("emailListView", Kind::OneOf(&["list", "explorer"]), "\"list\""),
     ("explorerGrouping", Kind::OneOf(&["date", "sender", "conversation"]), "\"date\""),
@@ -264,6 +272,7 @@ pub(crate) fn encode(kind: Kind, value: &Value) -> Option<String> {
         Kind::Int(lo, hi) => value.as_i64().filter(|n| (lo..=hi).contains(n)).map(|n| n.to_string()),
         Kind::Text(max) => value.as_str().filter(|s| s.chars().count() <= max && !s.contains(['\n', '\r'])).map(str::to_string),
         Kind::List(max) => value.is_array().then(|| value.to_string()).filter(|s| s.len() <= max),
+        Kind::ListOrNull(max) => (value.is_array() || value.is_null()).then(|| value.to_string()).filter(|s| s.len() <= max),
         Kind::Object(max) => value.is_object().then(|| value.to_string()).filter(|s| s.len() <= max),
         Kind::Num(allowed) => value.as_f64().filter(|n| allowed.contains(n)).map(|n| json!(n).to_string()),
         Kind::CustomPalette => is_custom_palette(value).then(|| value.to_string()).filter(|s| s.len() <= CUSTOM_PALETTE_MAX_BYTES),
@@ -282,7 +291,7 @@ pub(crate) fn decode(kind: Kind, stored: Option<String>, default: &str) -> Value
         },
         Kind::OneOf(_) | Kind::Text(_) => Some(json!(s)),
         Kind::Int(..) => s.parse::<i64>().ok().map(|n| json!(n)),
-        Kind::List(_) | Kind::Object(_) | Kind::CustomPalette => serde_json::from_str::<Value>(&s).ok(),
+        Kind::List(_) | Kind::ListOrNull(_) | Kind::Object(_) | Kind::CustomPalette => serde_json::from_str::<Value>(&s).ok(),
         Kind::Num(_) => s.parse::<f64>().ok().map(|n| json!(n)),
     };
     v.filter(|v| encode(kind, v).is_some()).unwrap_or_else(fallback)

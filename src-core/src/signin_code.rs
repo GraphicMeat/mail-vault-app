@@ -1,5 +1,6 @@
 //! Billing's code sign-in: which mail is MailVault's own sign-in mail, where
-//! a server keeps its Spam, and whether a mail is the one just asked for.
+//! a server keeps its Spam, whether a mail is the one just asked for, and the request refs that
+//! tell one device's sign-in mail from another's.
 //! The daemon's watch (`src-daemon/src/signin_watch.rs`) polls with these.
 
 use serde_json::Value;
@@ -30,6 +31,43 @@ pub fn is_signin_mail(subject: &str) -> bool {
     use unicode_normalization::UnicodeNormalization;
     let subject: String = subject.nfc().collect();
     SIGNIN_SUBJECTS.iter().any(|s| subject.contains(&s.nfc().collect::<String>()))
+}
+
+/// The chars a request ref is made of: no look-alikes (I, L, O, 0, 1).
+pub const REQUEST_REF_CHARS: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+/// How many chars a request ref has.
+pub const REQUEST_REF_LEN: usize = 4;
+
+/// A request ref (`website/api/signin-code.js` `REQUEST_REF`): 4 of [`REQUEST_REF_CHARS`], at
+/// least one a letter, so it never reads as a number to a code detector.
+pub fn is_request_ref(s: &str) -> bool {
+    s.chars().count() == REQUEST_REF_LEN && s.chars().all(|c| REQUEST_REF_CHARS.contains(c)) && s.chars().any(|c| c.is_ascii_uppercase())
+}
+
+/// A new random request ref. Several devices can wait for a code for one address at once: each
+/// start names its request, the server puts the ref in the mail's subject and matches a verify
+/// only to its own requests' codes.
+pub fn new_request_ref() -> String {
+    use rand::Rng;
+    let chars: Vec<char> = REQUEST_REF_CHARS.chars().collect();
+    let mut rng = rand::rng();
+    loop {
+        let r: String = (0..REQUEST_REF_LEN).map(|_| chars[rng.random_range(0..chars.len())]).collect();
+        if is_request_ref(&r) {
+            return r;
+        }
+    }
+}
+
+/// MailVault's sign-in mail asked for by one of `refs`: a sign-in subject naming the ref as the
+/// whole token after the ` · ` separator the server adds. No refs, no match: a watcher reads only
+/// its own requests' mail, never another device's.
+pub fn is_signin_mail_for<S: AsRef<str>>(subject: &str, refs: &[S]) -> bool {
+    if !is_signin_mail(subject) {
+        return false;
+    }
+    let mut tokens = subject.split('\u{b7}').skip(1).map(|rest| rest.trim_start().split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or(""));
+    tokens.any(|t| refs.iter().any(|r| is_request_ref(r.as_ref()) && t == r.as_ref()))
 }
 
 /// A header's time in epoch ms: RFC 3339 or RFC 2822, else 0.
@@ -94,6 +132,33 @@ mod tests {
         assert!(is_signin_mail("***SPAM*** MailVaultのログインコード "));
         assert!(!is_signin_mail("Your MailVault receipt"));
         assert!(!is_signin_mail(""));
+    }
+
+    #[test]
+    fn a_request_ref_is_four_unambiguous_chars_with_a_letter() {
+        for good in ["K7Q2", "AAAA", "ZZ99", "M2N3"] {
+            assert!(is_request_ref(good), "{good}");
+        }
+        for bad in ["", "K7Q", "K7Q2X", "k7q2", "O0I1", "L1AB", "2345", "K7 2", "K7Q\u{301}"] {
+            assert!(!is_request_ref(bad), "{bad:?}");
+        }
+        let made: std::collections::HashSet<String> = (0..200).map(|_| new_request_ref()).collect();
+        assert!(made.iter().all(|r| is_request_ref(r)), "{made:?}");
+        assert!(made.len() > 150, "random: {}", made.len());
+    }
+
+    #[test]
+    fn only_the_mail_for_this_request_counts() {
+        let refs = ["K7Q2", "AB3C"];
+        assert!(is_signin_mail_for("Your MailVault sign-in code · K7Q2", &refs));
+        assert!(is_signin_mail_for("[SPAM] MailVaultのログインコード · AB3C", &refs));
+        // Another device's request, the subject alone (an old server), or no ref of ours at all.
+        assert!(!is_signin_mail_for("Your MailVault sign-in code · ZZ99", &refs));
+        assert!(!is_signin_mail_for("Your MailVault sign-in code", &refs));
+        assert!(!is_signin_mail_for("Your MailVault sign-in code · K7Q2", &[] as &[&str]));
+        // The ref is a whole token after the separator, never part of a longer one.
+        assert!(!is_signin_mail_for("Your MailVault sign-in code · K7Q22", &refs));
+        assert!(!is_signin_mail_for("Your MailVault receipt · K7Q2", &refs));
     }
 
     #[test]

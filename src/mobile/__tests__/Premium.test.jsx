@@ -20,6 +20,7 @@ const engine = vi.hoisted(() => ({
   status: { premium: false, source: null, expiresMs: null },
   refresh: () => ({ premium: false, source: null, expiresMs: null }),
   handlers: new Map(),
+  signinState: null,
 }));
 
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -34,6 +35,8 @@ vi.mock('../transport.js', () => ({
       case 'mobile.premium.webSignIn.start': return run(engine.start);
       case 'mobile.premium.webSignIn.verify': return run(engine.verify);
       case 'mobile.premium.webSignOut': return run(engine.signOut);
+      case 'mobile.premium.webSignIn.state': return run(engine.signinState);
+      case 'mobile.premium.webSignIn.cancel': return { stopped: true };
       case 'mobile.settings.get': return { notifications: 'off', notificationPreview: true };
       case 'mobile.premium.devices': return { available: false };
       default: throw fail('UNSUPPORTED');
@@ -88,6 +91,7 @@ beforeEach(() => {
   engine.status = FREE;
   engine.refresh = FREE;
   engine.handlers = new Map();
+  engine.signinState = null;
   useMobileStore.setState({ premium: FREE, premiumLost: null, premiumLapsed: false, paywall: null, accounts: [],
     prefs: { ...useMobileStore.getState().prefs, settingsAdvanced: true } });
 });
@@ -345,6 +349,56 @@ describe('sign in with the website account', () => {
     expect(params).toMatchObject({ email: 'ada@example.test', code: '493817' });
     expect(useMobileStore.getState().premium).toEqual({ premium: true, source: 'web', expiresMs: EXPIRES });
     expect(screen.queryByText(/signed out of this account/)).toBeNull();
+  });
+
+  // Like desktop: the engine reads the code out of the mail (Inbox and Spam) and the form signs in
+  // with it. The code itself stays in the engine.
+  it('signs in with the code the phone found in the mail', async () => {
+    await toCode();
+    const heard = engine.handlers.get('mobile.premium.signinCode');
+    expect(typeof heard).toBe('function');
+    await act(async () => { heard({ email: 'ada@example.test', state: 'found' }); });
+    await screen.findByText(t('mobile.premium.web.done'));
+    const [, params] = engine.calls.find((c) => c[0] === 'mobile.premium.webSignIn.verify');
+    expect(params).toMatchObject({ email: 'ada@example.test', found: true });
+    expect(params.code).toBeUndefined();
+  });
+
+  it('a code found while a typed code is being checked waits its turn', async () => {
+    await toCode();
+    let finish;
+    engine.verify = () => new Promise((resolve) => { finish = resolve; });
+    field('Code', '493817');
+    click('Sign in');
+    await waitFor(() => expect(engine.calls.filter((c) => c[0] === 'mobile.premium.webSignIn.verify')).toHaveLength(1));
+    const heard = engine.handlers.get('mobile.premium.signinCode');
+    await act(async () => { heard({ email: 'ada@example.test', state: 'found' }); });
+    expect(engine.calls.filter((c) => c[0] === 'mobile.premium.webSignIn.verify')).toHaveLength(1);
+    await act(async () => { finish({ premium: true, source: 'web', expiresMs: EXPIRES }); });
+    await screen.findByText(t('mobile.premium.web.done'));
+  });
+
+  it('a code found for another address is not used', async () => {
+    await toCode();
+    const heard = engine.handlers.get('mobile.premium.signinCode');
+    expect(typeof heard).toBe('function');
+    await act(async () => { heard({ email: 'other@example.test', state: 'found' }); });
+    expect(engine.calls.some((c) => c[0] === 'mobile.premium.webSignIn.verify')).toBe(false);
+  });
+
+  it('cancelling stops the look for the mail', async () => {
+    await toCode();
+    click('Cancel');
+    await waitFor(() => expect(engine.calls.some((c) => c[0] === 'mobile.premium.webSignIn.cancel')).toBe(true));
+  });
+
+  // The desktop's QR handed over its billing address: the website sign-in starts with it.
+  it('starts with the address the desktop handed over', async () => {
+    engine.signinState = { email: 'ada@example.test', active: false, found: false };
+    render(<Premium onClose={() => {}} />);
+    await ready();
+    click('Already have Premium from the MailVault website? Sign in');
+    await waitFor(() => expect(screen.getByLabelText('Email address').value).toBe('ada@example.test'));
   });
 
   it('names the device a sign-in signed out', async () => {

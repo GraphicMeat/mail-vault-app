@@ -63,11 +63,9 @@ describe('drawer folder modes', () => {
     expect(screen.getByRole('button', { name: t('sidebar.fewerFolders') })).toBeTruthy();
   });
 
-  it('customize hides the views shortcut', () => {
-    const onSave = vi.fn();
-    render(<DrawerCustomize hidden={{}} available={['views']} onSave={onSave} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('switch', { name: t('views.section') }));
-    expect(onSave).toHaveBeenCalledWith({ views: true });
+  it('customize offers the views shortcut (its saving: drawerLayout.test.jsx)', () => {
+    render(<DrawerCustomize available={['views']} onClose={vi.fn()} />);
+    expect(screen.getByRole('switch', { name: t('views.section') }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('a hidden views shortcut leaves the drawer', () => {

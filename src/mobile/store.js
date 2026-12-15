@@ -623,7 +623,11 @@ export function createMobileStore() {
       setPremium(next) {
         const on = next?.premium === true;
         set((s) => ({
-          premium: { premium: on, source: on ? next.source ?? null : null, expiresMs: on ? next.expiresMs ?? null : null },
+          // `web`: the website account's plan (who, plan, renewal), while one is signed in here.
+          premium: {
+            premium: on, source: on ? next.source ?? null : null, expiresMs: on ? next.expiresMs ?? null : null,
+            ...(next?.web && typeof next.web === 'object' ? { web: next.web } : {}),
+          },
           premiumLost: on ? null : s.premiumLost,
           premiumLapsed: on ? false : s.premiumLapsed || s.premium.premium,
         }));

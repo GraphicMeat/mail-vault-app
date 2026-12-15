@@ -4,12 +4,15 @@
 //! account that receives the address, until the code is found, the code's 10
 //! minutes are up, or the app stops it (sign-out, a code typed by hand).
 //!
-//! - `message.signin_watch.start {email, since, startedAt, accounts}`: one watch
+//! - `message.signin_watch.start {email, since, startedAt, accounts, requestIds}`: one watch
 //!   at a time; a new start replaces the old one. `accounts` are the account
 //!   objects the app sends with any mail RPC (the app resolves which accounts
 //!   receive `email`, aliases included). `since` is the first live request
 //!   (after a resend only its mail may arrive), `startedAt` the latest: the
-//!   watch runs until `startedAt` + 10 min.
+//!   watch runs until `startedAt` + 10 min. `requestIds` are the refs this computer's
+//!   requests named (core `signin_code`): only mail whose subject names one is read, so a code
+//!   another device (a phone) asked for is never read or spent here. `status` hands them back,
+//!   so a reopened window verifies with them.
 //! - `message.signin_watch.stop`, `message.signin_watch.status`.
 //! - `message.signin_watch.claim {email}`: the found code, handed out once, so
 //!   two windows never both try it.
@@ -21,7 +24,7 @@
 //! It runs on its own named thread at background QoS, driving the daemon's
 //! runtime (`Handle::block_on`) so it shares the pooled sessions, and reads
 //! through the same handlers as the app's own RPCs (token injection, JMAP).
-use mailvault_core::signin_code::{in_window, is_signin_mail, junk_path, sent_at_ms, CODE_TTL_MS};
+use mailvault_core::signin_code::{in_window, is_signin_mail_for, junk_path, sent_at_ms, CODE_TTL_MS};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
@@ -36,8 +39,8 @@ use crate::state::DaemonState;
 pub(crate) const EVENT: &str = "signin-code-watch";
 
 type LookFuture = Pin<Box<dyn Future<Output = Result<Option<String>, String>> + Send>>;
-/// One look at one account: the code in the newest sign-in mail sent since `since`.
-pub(crate) type Lookup = Arc<dyn Fn(Arc<DaemonState>, Value, i64, i64) -> LookFuture + Send + Sync>;
+/// One look at one account: the code in the newest sign-in mail for one of the refs sent since `since`.
+pub(crate) type Lookup = Arc<dyn Fn(Arc<DaemonState>, Value, Arc<Vec<String>>, i64, i64) -> LookFuture + Send + Sync>;
 
 #[derive(Clone)]
 struct Watch {
@@ -45,6 +48,7 @@ struct Watch {
     email: String,
     since: i64,
     started_at: i64,
+    request_ids: Vec<String>,
     active: bool,
     code: Option<String>,
     stop: Arc<AtomicBool>,
@@ -64,7 +68,7 @@ fn tell(state: &DaemonState, email: &str, what: &str) {
 }
 
 /// Start looking for `email`'s code, replacing any watch already running.
-pub(crate) fn start(state: &Arc<DaemonState>, email: String, since: i64, started_at: i64, accounts: Vec<Value>) -> Result<(), String> {
+pub(crate) fn start(state: &Arc<DaemonState>, email: String, since: i64, started_at: i64, request_ids: Vec<String>, accounts: Vec<Value>) -> Result<(), String> {
     let reg = &state.signin_watch;
     let generation = {
         let mut g = lock(&reg.generation);
@@ -72,12 +76,13 @@ pub(crate) fn start(state: &Arc<DaemonState>, email: String, since: i64, started
         *g
     };
     let stop = Arc::new(AtomicBool::new(false));
-    let watch = Watch { generation, email: email.clone(), since, started_at, active: true, code: None, stop: Arc::clone(&stop) };
+    let refs = Arc::new(request_ids.clone());
+    let watch = Watch { generation, email: email.clone(), since, started_at, request_ids, active: true, code: None, stop: Arc::clone(&stop) };
     if let Some(old) = lock(&reg.watch).replace(watch) {
         old.stop.store(true, Ordering::SeqCst);
     }
     let tick = lock(&reg.tick_override).clone();
-    let lookup = lock(&reg.lookup_override).clone().unwrap_or_else(|| Arc::new(|s, a, since, now| Box::pin(look(s, a, since, now))));
+    let lookup = lock(&reg.lookup_override).clone().unwrap_or_else(|| Arc::new(|s, a, refs, since, now| Box::pin(look(s, a, refs, since, now))));
     let handle = tokio::runtime::Handle::current();
     let st = Arc::clone(state);
     info!("[signin-watch] looking for a sign-in code in {} account(s)", accounts.len());
@@ -85,7 +90,7 @@ pub(crate) fn start(state: &Arc<DaemonState>, email: String, since: i64, started
         .name("signin-code-watch".into())
         .spawn(move || {
             crate::job_support::background_qos();
-            handle.block_on(run(st, generation, accounts, since, started_at, stop, tick, lookup));
+            handle.block_on(run(st, generation, accounts, refs, since, started_at, stop, tick, lookup));
         })
         .map(|_| ())
         .map_err(|e| {
@@ -113,7 +118,7 @@ pub(crate) fn status(state: &DaemonState) -> Value {
     let mut slot = lock(&state.signin_watch.watch);
     drop_stale(state, &mut slot);
     match &*slot {
-        Some(w) => json!({"email": w.email, "since": w.since, "startedAt": w.started_at, "active": w.active, "found": w.code.is_some()}),
+        Some(w) => json!({"email": w.email, "since": w.since, "startedAt": w.started_at, "requestIds": w.request_ids, "active": w.active, "found": w.code.is_some()}),
         None => Value::Null,
     }
 }
@@ -148,7 +153,7 @@ fn finish(state: &DaemonState, generation: u64, code: Option<String>, what: &str
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run(state: Arc<DaemonState>, generation: u64, accounts: Vec<Value>, since: i64, started_at: i64, stop: Arc<AtomicBool>, tick: Option<Duration>, lookup: Lookup) {
+async fn run(state: Arc<DaemonState>, generation: u64, accounts: Vec<Value>, refs: Arc<Vec<String>>, since: i64, started_at: i64, stop: Arc<AtomicBool>, tick: Option<Duration>, lookup: Lookup) {
     let pause = |now: i64| tick.unwrap_or(if now - started_at < 60_000 { Duration::from_secs(4) } else { Duration::from_secs(8) });
     loop {
         tokio::time::sleep(pause(state.clock.now_ms())).await;
@@ -162,7 +167,7 @@ async fn run(state: Arc<DaemonState>, generation: u64, accounts: Vec<Value>, sin
             return;
         }
         for account in &accounts {
-            match lookup(Arc::clone(&state), account.clone(), since, now).await {
+            match lookup(Arc::clone(&state), account.clone(), Arc::clone(&refs), since, now).await {
                 Ok(Some(code)) if !stop.load(Ordering::SeqCst) => {
                     info!("[signin-watch] sign-in code found");
                     finish(&state, generation, Some(code), "found");
@@ -226,10 +231,10 @@ fn code_in(subject: &str, text: Option<&str>, html: Option<&str>) -> Option<Stri
     mailvault_core::verification_code::find_verification_code(subject, &text)
 }
 
-/// The newest sign-in mail in `account`'s Inbox and Spam since `since`, read for its code.
-async fn look(state: Arc<DaemonState>, account: Value, since: i64, now: i64) -> Result<Option<String>, String> {
+/// The newest sign-in mail for one of `refs` in `account`'s Inbox and Spam since `since`, read for its code.
+async fn look(state: Arc<DaemonState>, account: Value, refs: Arc<Vec<String>>, since: i64, now: i64) -> Result<Option<String>, String> {
     if account["oauth2Transport"] == "graph" {
-        return graph_look(&state, &account, since, now).await;
+        return graph_look(&state, &account, &refs, since, now).await;
     }
     let id = account["id"].clone();
     let mut folders = vec!["INBOX".to_string()];
@@ -250,7 +255,7 @@ async fn look(state: Arc<DaemonState>, account: Value, since: i64, now: i64) -> 
             let subject = h["subject"].as_str().unwrap_or("");
             let at = header_time(h);
             let Some(uid) = h["uid"].as_u64() else { continue };
-            if is_signin_mail(subject) && in_window(at, since, now) && newest.as_ref().is_none_or(|n| at > n.0) {
+            if is_signin_mail_for(subject, &refs) && in_window(at, since, now) && newest.as_ref().is_none_or(|n| at > n.0) {
                 newest = Some((at, uid as u32, mailbox.clone(), subject.to_string()));
             }
         }
@@ -261,7 +266,7 @@ async fn look(state: Arc<DaemonState>, account: Value, since: i64, now: i64) -> 
     Ok(code_in(&subject, email["text"].as_str(), email["html"].as_str()))
 }
 
-async fn graph_look(state: &Arc<DaemonState>, account: &Value, since: i64, now: i64) -> Result<Option<String>, String> {
+async fn graph_look(state: &Arc<DaemonState>, account: &Value, refs: &[String], since: i64, now: i64) -> Result<Option<String>, String> {
     let ids = json!({"accountId": account["id"], "accountEmail": account["email"]});
     let mut newest: Option<(i64, String, String)> = None;
     for folder in ["inbox", "junkemail"] {
@@ -280,7 +285,7 @@ async fn graph_look(state: &Arc<DaemonState>, account: &Value, since: i64, now: 
         for (i, h) in res["headers"].as_array().into_iter().flatten().enumerate() {
             let (Some(gid), subject) = (gids.get(i).and_then(Value::as_str), h["subject"].as_str().unwrap_or("")) else { continue };
             let at = header_time(h);
-            if is_signin_mail(subject) && in_window(at, since, now) && newest.as_ref().is_none_or(|n| at > n.0) {
+            if is_signin_mail_for(subject, refs) && in_window(at, since, now) && newest.as_ref().is_none_or(|n| at > n.0) {
                 newest = Some((at, gid.to_string(), subject.to_string()));
             }
         }
@@ -319,7 +324,7 @@ mod tests {
     fn fake(s: &Arc<DaemonState>, on: usize, code: &'static str) -> Arc<AtomicUsize> {
         let looks = Arc::new(AtomicUsize::new(0));
         let n = Arc::clone(&looks);
-        *s.signin_watch.lookup_override.lock().unwrap() = Some(Arc::new(move |_, _, _, _| {
+        *s.signin_watch.lookup_override.lock().unwrap() = Some(Arc::new(move |_, _, _, _, _| {
             let k = n.fetch_add(1, Ordering::SeqCst) + 1;
             Box::pin(async move { Ok((on != 0 && k >= on).then(|| code.to_string())) })
         }));
@@ -415,7 +420,7 @@ mod tests {
         let s = st();
         let emails = Arc::new(Mutex::new(Vec::<String>::new()));
         let seen = Arc::clone(&emails);
-        *s.signin_watch.lookup_override.lock().unwrap() = Some(Arc::new(move |_, account, _, _| {
+        *s.signin_watch.lookup_override.lock().unwrap() = Some(Arc::new(move |_, account, _, _, _| {
             seen.lock().unwrap().push(account["email"].as_str().unwrap_or("").to_string());
             Box::pin(async { Ok(None) })
         }));
@@ -431,6 +436,47 @@ mod tests {
         rpc(&s, "message.signin_watch.stop", json!({})).await;
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn status_hands_back_the_request_refs_for_a_reopened_window() {
+        let s = st();
+        fake(&s, 0, "");
+        let mut params = start_params(&s, "payer@mock.test");
+        params["requestIds"] = json!(["K7Q2", "AB3C"]);
+        rpc(&s, "message.signin_watch.start", params).await;
+        assert_eq!(rpc(&s, "message.signin_watch.status", json!({})).await["requestIds"], json!(["K7Q2", "AB3C"]));
+        rpc(&s, "message.signin_watch.stop", json!({})).await;
+    }
+
+    /// Two devices wait for a code for one address: the phone's mail is newer, and only this
+    /// computer's own (its request ref in the subject) may be read and claimed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reads_only_the_mail_for_its_own_request() {
+        use mock_imap::state::{Mailbox, Message};
+        use mock_imap::{MockImap, Scenario};
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let s = st();
+        let now = s.clock.now_ms();
+        let mail = |uid: u32, at: i64, ref_: &str, code: &str| {
+            let date = chrono::DateTime::from_timestamp_millis(at).unwrap().to_rfc2822();
+            let raw = format!(
+                "From: MailVault <hello@mailvault.app>\r\nTo: payer@mock.test\r\nSubject: Your MailVault sign-in code \u{b7} {ref_}\r\nDate: {date}\r\n\
+                 Message-ID: <code-{uid}@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYour sign-in code is {code}. It works for 10 minutes.\r\n"
+            );
+            Message::new(uid, raw).with_internal_ms(at)
+        };
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.add(mail(1, now - 20_000, "K7Q2", "806375"));
+        inbox.add(mail(2, now - 5_000, "ZZ99", "111111"));
+        let server = MockImap::start(Scenario::new().mailbox(inbox));
+        let account = json!({"id": "acc1", "email": "payer@mock.test", "password": "hunter2", "imapHost": server.host(), "imapPort": server.port()});
+        std::fs::write(s.app_dir.join("accounts.json"), json!([account]).to_string()).unwrap();
+        s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
+        let mut rx = s.events.subscribe();
+        rpc(&s, "message.signin_watch.start", json!({"email": "payer@mock.test", "since": now - 60_000, "startedAt": now - 30_000, "accounts": [account], "requestIds": ["K7Q2"]})).await;
+        assert_eq!(event(&mut rx).await["state"], "found");
+        assert_eq!(rpc(&s, "message.signin_watch.claim", json!({"email": "payer@mock.test"})).await["code"], "806375");
+    }
+
     /// The real reads: the mail sits in the server's Spam with a tagged subject.
     #[tokio::test(flavor = "multi_thread")]
     async fn finds_the_code_in_spam_on_the_server() {
@@ -441,7 +487,7 @@ mod tests {
         let now = s.clock.now_ms();
         let date = chrono::DateTime::from_timestamp_millis(now).unwrap().to_rfc2822();
         let raw = format!(
-            "From: MailVault <hello@mailvault.app>\r\nTo: payer@mock.test\r\nSubject: [SPAM] Your MailVault sign-in code\r\nDate: {date}\r\n\
+            "From: MailVault <hello@mailvault.app>\r\nTo: payer@mock.test\r\nSubject: [SPAM] Your MailVault sign-in code \u{b7} K7Q2\r\nDate: {date}\r\n\
              Message-ID: <code@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYour sign-in code is 806375. It works for 10 minutes.\r\n"
         );
         let mut spam = Mailbox::new("Junk").with_attrs(&["\\HasNoChildren", "\\Junk"]);
@@ -452,7 +498,7 @@ mod tests {
         std::fs::write(s.app_dir.join("accounts.json"), json!([account]).to_string()).unwrap();
         s.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&s.app_dir)).unwrap());
         let started = Instant::now();
-        let code = look(Arc::clone(&s), account, now - 1000, now).await.unwrap();
+        let code = look(Arc::clone(&s), account, Arc::new(vec!["K7Q2".to_string()]), now - 1000, now).await.unwrap();
         assert_eq!(code.as_deref(), Some("806375"));
         assert!(started.elapsed() < Duration::from_secs(20));
     }

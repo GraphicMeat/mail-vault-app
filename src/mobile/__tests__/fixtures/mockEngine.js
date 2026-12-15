@@ -121,6 +121,7 @@ export function installMockEngine(SHOT = { theme: 'light', palette: 'indigo' }) 
       case 'mobile.app.state': return {};
       case 'mobile.premium.status': return { premium: true, source: 'apple', expiresMs: now + 200 * DAY };
       case 'mobile.premium.refresh': return { premium: true, source: 'apple', expiresMs: now + 200 * DAY };
+      case 'mobile.premium.webSignIn.state': return { looking: false, found: false, email: null };
       case 'mobile.premium.devices': return { available: true, limit: 5, devices: [
         { key: 'k-phone', name: 'MailVault for iPhone', platform: 'ios', appVersion: '2.24.0', lastSeenMs: now, current: true },
         { key: 'k-mac', name: 'Bartholomew’s MacBook Pro 16-inch (2026)', platform: 'macos', appVersion: '2.23.1', lastSeenMs: now - 2 * 3600000, current: false }] };

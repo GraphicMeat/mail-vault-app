@@ -11,7 +11,7 @@ import {
   signinStart, signinVerify,
 } from '../../services/billingApi';
 import { notify } from '../../stores/focusStore';
-import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch } from '../../services/workflows/signinCodeWatch';
+import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch, newRequestRef } from '../../services/workflows/signinCodeWatch';
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startCheckout } from '../../services/checkout';
 import { PlanPicker, defaultPlanId, planCtaLabel } from '../billing/PlanPicker';
@@ -207,8 +207,13 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   // Email-code sign-in: the address the code went to (null = no code asked for yet).
   const [codeFor, setCodeFor] = useState(null);
   // The first live request for this address (its mail counts too) and the latest (the watch
-  // runs 10 minutes from it). Only mail sent after the first is read for the code.
-  const [codeAsk, setCodeAsk] = useState({ email: null, since: 0, startedAt: 0 });
+  // runs 10 minutes from it). Only mail sent after the first is read for the code. `requests`:
+  // this computer's live requests (`{id, at}`, the newest 3, each live 10 minutes from its own
+  // start); their refs (`requestIds`) go to the watch, which reads only mail naming one, and to
+  // verify, so the server never takes another device's code here.
+  // Held in a ref: only the next request and the verify read it, never the render.
+  const codeAskRef = useRef({ email: null, since: 0, startedAt: 0, requestIds: [], requests: [] });
+  const setCodeAsk = useCallback((ask) => { codeAskRef.current = ask; }, []);
   const [code, setCode] = useState('');
   // The daemon is still looking for the mail (false once its 10 minutes ran out or it stopped).
   const [codeLookingFor, setCodeLookingFor] = useState(false);
@@ -442,12 +447,13 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     setCodeError(null);
     setSignInNotice(null);
     const startedAt = Date.now();
+    const ref = newRequestRef();
     try {
-      await signinStart(email, getLocale());
-      const ask = {
-        email, startedAt,
-        since: codeAsk.email === email && startedAt - codeAsk.since < CODE_LIFETIME ? codeAsk.since : startedAt,
-      };
+      await signinStart(email, getLocale(), ref);
+      const prev = codeAskRef.current;
+      const live = prev.email === email ? (prev.requests || []).filter(r => startedAt - r.at < CODE_LIFETIME) : [];
+      const requests = [...live, { id: ref, at: startedAt }].slice(-3);
+      const ask = { email, startedAt, since: requests[0].at, requestIds: requests.map(r => r.id), requests };
       setCodeAsk(ask);
       setCodeFor(email);
       setCode('');
@@ -467,7 +473,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     setCodeBusy(true);
     setCodeError(null);
     try {
-      const cid = await signinVerify(email, typed.trim());
+      const ask = codeAskRef.current;
+      const cid = await signinVerify(email, typed.trim(), ask.email === email ? ask.requestIds : []);
       setCodeFor(null);
       setCode('');
       void stopSigninWatch();
@@ -509,7 +516,11 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     let gone = false;
     void signinWatchStatus().then(watch => {
       if (gone || !watch?.email || !(watch.active || watch.found) || codeForRef.current) return;
-      setCodeAsk({ email: watch.email, since: watch.since, startedAt: watch.startedAt });
+      // The daemon keeps the refs (oldest first), not each one's age: the oldest counts from the
+      // first request, the others from the latest.
+      const requestIds = watch.requestIds || [];
+      const requests = requestIds.map((id, i) => ({ id, at: i === 0 ? watch.since : watch.startedAt }));
+      setCodeAsk({ email: watch.email, since: watch.since, startedAt: watch.startedAt, requestIds, requests });
       setCodeFor(watch.email);
       setCodeLookingFor(!!watch.active);
       codeForRef.current = watch.email;

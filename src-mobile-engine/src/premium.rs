@@ -21,8 +21,18 @@
 //!   (`register=1`); every later check omits it, because the server's register path takes a
 //!   revoked client back with no limit check. `premium.webRegister` (a flag, not a secret) keeps
 //!   that first call pending across a failed attempt.
+//! - **Several devices at once** (desktop and phone, two phones): each `webSignIn.start` names its
+//!   request with a ref (core `signin_code::new_request_ref`), which the server puts in the mail's
+//!   subject. The phone's live refs for the address (`premium.signinPending`, the newest 3, no
+//!   secret) go with the verify, so the server matches and spends only this phone's codes, and
+//!   the code look (`signin_watch.rs`) reads only the mail naming one of them.
+//! - **Plan details:** the website status's address, plan state, interval and renewal or end date
+//!   go in the cache as `web` (`billing_client::Plan`), as desktop's Billing page shows them.
+//! - **QR import** ([`adopt_from_desktop`]): the desktop's website customer does what a right code
+//!   does (customer in the secret store, the registration pending, the check), off the import's
+//!   thread; a desktop with only an address leaves it for the sign-in form (`premium.webEmail`).
 
-use crate::billing_client::{self as bc, ClientInfo, Fail, Replaced};
+use crate::billing_client::{self as bc, ClientInfo, Fail, Plan, Replaced};
 use crate::db::{lock, Engine, Shared};
 use crate::events;
 use crate::rpc::{parse, RpcError};
@@ -35,6 +45,12 @@ use std::sync::{Mutex, RwLock};
 const INSTALL_ID: &str = "premium.installId";
 const CUSTOMER: &str = "premium.customer";
 const RECEIPT: &str = "premium.receipt";
+/// `{email, since, refs: [[ref, atMs]]}`: this phone's live sign-in requests (no secret).
+const SIGNIN_PENDING: &str = "premium.signinPending";
+/// The billing address a desktop's QR handed over without a customer: the sign-in starts with it.
+const WEB_EMAIL: &str = "premium.webEmail";
+/// How many of this phone's requests a verify names (the server's cap).
+const MAX_REFS: usize = 3;
 
 /// How far below the latest time seen the clock may be before the cache is stale.
 const DRIFT_MS: i64 = 5 * 60_000;
@@ -62,11 +78,15 @@ struct Cached {
     /// When the server last gave a definite answer; 0: never.
     #[serde(default)]
     checked_ms: i64,
+    /// The website subscription as desktop's Billing page shows it, while a website account is
+    /// signed in here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    web: Option<Plan>,
 }
 
 impl Cached {
     fn not_entitled(checked_ms: i64) -> Cached {
-        Cached { entitled: false, source: None, expires_ms: 0, checked_ms }
+        Cached { entitled: false, source: None, expires_ms: 0, checked_ms, web: None }
     }
 
     fn store_source(&self) -> Option<&'static str> {
@@ -97,6 +117,10 @@ pub(crate) struct Premium {
     minting: Mutex<()>,
     /// The secrets to scrub out of log lines and errors.
     scrub: RwLock<Vec<String>>,
+    /// The website sign-in's look for its code mail (`signin_watch.rs`).
+    pub(crate) signin: crate::signin_watch::Registry,
+    /// The device a QR import's sign-in signed out, until the Billing page reads it.
+    replaced: Mutex<Option<Replaced>>,
     #[cfg(debug_assertions)]
     clock: Mutex<Option<i64>>,
 }
@@ -146,15 +170,21 @@ pub(crate) fn active(shared: &Shared) -> bool {
     entitled_at(&st, now)
 }
 
-/// `{premium, source, expiresMs}`; `source` and `expiresMs` are null unless `premium`.
+/// `{premium, source, expiresMs}`; `source` and `expiresMs` are null unless `premium`. Plus
+/// `web: {email, status, interval, cancelAtPeriodEnd, currentPeriodEnd}` while a website account
+/// is signed in here (left out otherwise).
 fn status_json(shared: &Shared) -> Value {
     let on = active(shared);
     let st = lock(&shared.premium.state);
-    if on {
+    let mut out = if on {
         json!({ "premium": true, "source": st.cached.source, "expiresMs": st.cached.expires_ms })
     } else {
         json!({ "premium": false, "source": null, "expiresMs": null })
+    };
+    if let Some(plan) = &st.cached.web {
+        out["web"] = serde_json::to_value(plan).unwrap_or(Value::Null);
     }
+    out
 }
 
 /// Reads the cache and the latest time seen into memory. At open; a value that does not read is
@@ -373,7 +403,7 @@ fn check_store(receipt: &Receipt, install: &str, now: i64, restore: bool, app_tr
 
 /// The web subscription's answer, and the device a registering call replaced. A definite answer
 /// ends a pending registration.
-fn check_web(shared: &Shared, customer: &str, install: &str, info: Option<&ClientInfo>, now: i64) -> (Check, Option<Replaced>) {
+fn check_web(shared: &Shared, customer: &str, install: &str, info: Option<&ClientInfo>, now: i64) -> (Check, Option<Replaced>, Option<Plan>) {
     // A pending registration carries what the sign-in named this phone (an older flag, "1", none).
     let register = match info {
         Some(i) => Some(i.clone()),
@@ -385,7 +415,7 @@ fn check_web(shared: &Shared, customer: &str, install: &str, info: Option<&Clien
     };
     let w = match bc::web_status(customer, install, register.as_ref()) {
         Ok(w) => w,
-        Err(f) => return (Check::Failed(f), None),
+        Err(f) => return (Check::Failed(f), None, None),
     };
     if register.is_some() {
         if let Err(e) = shared.write(|c| c.execute("DELETE FROM settings WHERE key = ?1", [PREMIUM_WEB_REGISTER]).map(|_| ())) {
@@ -403,13 +433,15 @@ fn check_web(shared: &Shared, customer: &str, install: &str, info: Option<&Clien
     } else {
         Check::Not { source: WEB }
     };
-    (check, w.replaced)
+    (check, w.replaced, Some(w.plan))
 }
 
 /// Folds the answers into the cache. An entitled answer wins (the latest expiry); otherwise a
 /// definite no from the cached source clears it and a failed check keeps it. The error, if any:
 /// a replaced device first, then a refused receipt, then the first failure.
-fn settle(shared: &Shared, checks: &[Check], now: i64) -> Result<(), RpcError> {
+/// `web`: the website plan a web check just answered (`Some(None)`: no website account any more),
+/// `None` to keep the cached one.
+fn settle(shared: &Shared, checks: &[Check], now: i64, web: Option<Option<Plan>>) -> Result<(), RpcError> {
     let best = checks
         .iter()
         .filter_map(|c| match c {
@@ -418,9 +450,10 @@ fn settle(shared: &Shared, checks: &[Check], now: i64) -> Result<(), RpcError> {
         })
         .max_by_key(|(_, e)| *e);
     let current = cached(shared);
+    let web = web.unwrap_or_else(|| current.web.clone());
     let answered = checks.iter().any(|c| !matches!(c, Check::Failed(_)));
     if let Some((source, expires_ms)) = best {
-        record(shared, Cached { entitled: true, source: Some(source.into()), expires_ms, checked_ms: now }, Some(now))?;
+        record(shared, Cached { entitled: true, source: Some(source.into()), expires_ms, checked_ms: now, web }, Some(now))?;
         return Ok(());
     }
     let said_no = |s: &str| {
@@ -433,7 +466,9 @@ fn settle(shared: &Shared, checks: &[Check], now: i64) -> Result<(), RpcError> {
     if answered {
         let keep = current.entitled && current.source.as_deref().is_some_and(|s| !said_no(s));
         if !keep {
-            record(shared, Cached::not_entitled(now), Some(now))?;
+            record(shared, Cached { web, ..Cached::not_entitled(now) }, Some(now))?;
+        } else if web != current.web {
+            record(shared, Cached { web, ..current }, None)?;
         }
     }
     if checks.iter().any(|c| matches!(c, Check::Replaced)) {
@@ -478,7 +513,7 @@ pub(crate) fn refresh(engine: &Engine, params: Value) -> Result<Value, RpcError>
     let customer = secret_get(shared, CUSTOMER)?.filter(|s| !s.is_empty());
     let current = cached(shared);
     if receipt.is_none() && customer.is_none() {
-        if current.entitled {
+        if current.entitled || current.web.is_some() {
             record(shared, Cached::not_entitled(current.checked_ms), None)?;
         }
         return Ok(status_json(shared));
@@ -505,10 +540,15 @@ pub(crate) fn refresh(engine: &Engine, params: Value) -> Result<Value, RpcError>
         }
         checks.push(c);
     }
+    let mut web = None;
     if let Some(customer) = &customer {
-        checks.push(check_web(shared, customer, &install, None, now).0);
+        let (check, _, plan) = check_web(shared, customer, &install, None, now);
+        if plan.is_some() {
+            web = Some(plan);
+        }
+        checks.push(check);
     }
-    settle(shared, &checks, now)?;
+    settle(shared, &checks, now, web)?;
     Ok(status_json(shared))
 }
 
@@ -607,7 +647,7 @@ pub(crate) fn verify(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     if current.source.as_deref() == Some(WEB) && entitled_now(shared, now) {
         checks.push(Check::Entitled { source: WEB, expires_ms: current.expires_ms });
     }
-    settle(shared, &checks, now)?;
+    settle(shared, &checks, now, None)?;
     // The verdict on this receipt, whatever else keeps Premium on.
     if refused {
         return Err(RpcError::Premium("REFUSED"));
@@ -660,24 +700,107 @@ fn email(raw: &str) -> Result<String, RpcError> {
     Ok(e.to_string())
 }
 
-/// `mobile.premium.webSignIn.start {email, lang?}` -> `{ok: true}`: the server mails a code (it answers
-/// the same whether or not the address subscribes). `RATE_LIMITED`, `NETWORK`.
-pub(crate) fn sign_in_start(_engine: &Engine, params: Value) -> Result<Value, RpcError> {
+/// This phone's live sign-in requests for one address (`premium.signinPending`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct PendingSignIn {
+    email: String,
+    /// The first live request: its mail counts too.
+    since: i64,
+    /// `(ref, requested at)`, oldest first, at most [`MAX_REFS`].
+    refs: Vec<(String, i64)>,
+}
+
+impl PendingSignIn {
+    /// The refs still worth naming at `now` (a code works 10 minutes; a little clock slack).
+    fn live(&self, now: i64) -> Vec<String> {
+        use mailvault_core::signin_code::{CLOCK_SLACK_MS, CODE_TTL_MS};
+        self.refs.iter().filter(|(_, at)| now - at <= CODE_TTL_MS + CLOCK_SLACK_MS).map(|(r, _)| r.clone()).collect()
+    }
+}
+
+fn pending_signin(shared: &Shared) -> Option<PendingSignIn> {
+    shared.read(|c| get_in(c, SIGNIN_PENDING)).ok().flatten().and_then(|v| serde_json::from_str(&v).ok())
+}
+
+fn save_pending(shared: &Shared, p: Option<&PendingSignIn>) {
+    let r = match p {
+        Some(p) => match serde_json::to_string(p) {
+            Ok(text) => shared.write(|c| put_in(c, SIGNIN_PENDING, &text)),
+            Err(_) => return,
+        },
+        None => shared.write(|c| c.execute("DELETE FROM settings WHERE key = ?1", [SIGNIN_PENDING]).map(|_| ())),
+    };
+    if let Err(e) = r {
+        shared.log(&format!("[premium] keeping the sign-in requests: {e}"));
+    }
+}
+
+/// `mobile.premium.webSignIn.start {email, lang?}` -> `{ok: true}`: the server mails a code (it
+/// answers the same whether or not the address subscribes), its subject naming this request's
+/// ref; then the engine looks for that mail in the accounts here that receive the address
+/// (`signin_watch.rs`, `mobile.premium.signinCode`). `RATE_LIMITED`, `NETWORK`.
+pub(crate) fn sign_in_start(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: StartParams = parse(params)?;
     let email = email(&p.email)?;
     let lang = p.lang.as_deref().map(str::trim).filter(|l| !l.is_empty() && l.len() <= 16 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
-    match bc::signin_start(&email, lang) {
-        Ok(()) => Ok(json!({ "ok": true })),
-        Err(Fail::Refused) => Err(RpcError::Invalid("email is not an address".into())),
-        Err(f) => Err(fail(f)),
+    let request = mailvault_core::signin_code::new_request_ref();
+    match bc::signin_start(&email, lang, &request) {
+        Ok(()) => {}
+        Err(Fail::Refused) => return Err(RpcError::Invalid("email is not an address".into())),
+        Err(f) => return Err(fail(f)),
     }
+    let shared = engine.shared();
+    let now = crate::compose::now_ms();
+    let mut pending = pending_signin(shared)
+        .filter(|p| p.email.eq_ignore_ascii_case(&email))
+        .map(|mut p| {
+            p.refs.retain(|(_, at)| now - at <= mailvault_core::signin_code::CODE_TTL_MS);
+            p
+        })
+        .filter(|p| !p.refs.is_empty())
+        .unwrap_or_else(|| PendingSignIn { email: email.clone(), since: now, refs: Vec::new() });
+    pending.refs.push((request, now));
+    let extra = pending.refs.len().saturating_sub(MAX_REFS);
+    pending.refs.drain(..extra);
+    save_pending(shared, Some(&pending));
+    crate::signin_watch::start(shared, engine.sync_worker(), &email, pending.since, now, pending.refs.clone());
+    Ok(json!({ "ok": true }))
+}
+
+/// `mobile.premium.webSignIn.state {}` -> `{email, active, found, replacedClient}`: the address the
+/// sign-in form starts with (the pending request's, else the one a desktop's QR handed over, else
+/// null), whether the engine is still looking for the code mail, whether it holds a found code,
+/// and the device a QR import's sign-in signed out (`{clientName, platform, lastSeenMs}`, once).
+pub(crate) fn sign_in_state(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
+    let shared = engine.shared();
+    let watch = crate::signin_watch::state(shared);
+    let email = watch
+        .as_ref()
+        .map(|w| w.0.clone())
+        .or_else(|| pending_signin(shared).filter(|p| !p.live(crate::compose::now_ms()).is_empty()).map(|p| p.email))
+        .or_else(|| shared.read(|c| get_in(c, WEB_EMAIL)).ok().flatten());
+    let (active, found) = watch.map_or((false, false), |w| (w.1, w.2));
+    let replaced = lock(&shared.premium.replaced).take().map(|r| json!({ "clientName": r.client_name, "platform": r.platform, "lastSeenMs": r.last_seen_ms }));
+    Ok(json!({ "email": email, "active": active, "found": found, "replacedClient": replaced }))
+}
+
+/// `mobile.premium.webSignIn.cancel {}` -> `{stopped}`: stops the look for the code mail. The
+/// requests stay live: a code typed later still signs in.
+pub(crate) fn sign_in_cancel(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
+    Ok(json!({ "stopped": crate::signin_watch::stop(engine.shared()) }))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SignInParams {
     email: String,
-    code: String,
+    /// The typed code; or none with `found`.
+    #[serde(default)]
+    code: Option<String>,
+    /// Sign in with the code the engine found in the mail (`mobile.premium.signinCode` "found");
+    /// it never reaches the page.
+    #[serde(default)]
+    found: bool,
     /// What the account's device list calls this phone (default "MailVault for iPhone" /
     /// "MailVault for Android").
     #[serde(default)]
@@ -688,9 +811,11 @@ struct SignInParams {
     os_version: Option<String>,
 }
 
-/// `mobile.premium.webSignIn.verify {email, code, clientName?, appVersion?, osVersion?}` -> status,
-/// plus `replacedClient: {clientName, platform, lastSeenMs}` when this sign-in signed another
-/// device out (Ruling 12). Only a right code gives the engine the customer id; it goes to the
+/// `mobile.premium.webSignIn.verify {email, code | found: true, clientName?, appVersion?, osVersion?}`
+/// -> status, plus `replacedClient: {clientName, platform, lastSeenMs}` when this sign-in signed
+/// another device out (Ruling 12). `found`: the code the engine found in the mail, used once
+/// (`INVALID` when it holds none). The verify names this phone's live requests, so the server
+/// matches only their codes. Only a right code gives the engine the customer id; it goes to the
 /// secret store and this install registers with the account. `CODE_WRONG`, `CODE_EXPIRED`,
 /// `RATE_LIMITED`, `NETWORK` (the code was right: the next refresh finishes the registration),
 /// `DEVICE_REPLACED`. An account with no Premium answers the status (`premium` from any store
@@ -698,32 +823,76 @@ struct SignInParams {
 pub(crate) fn sign_in_verify(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: SignInParams = parse(params)?;
     let email = email(&p.email)?;
-    let code = p.code.trim().to_string();
+    let shared = engine.shared();
+    let _one = lock(&shared.premium.checks);
+    // The found code is read here and given up only on a definite answer: a try that got no
+    // answer (no network, rate limited) leaves it for the next.
+    let code = if p.found {
+        crate::signin_watch::peek(shared, &email).ok_or_else(|| RpcError::Invalid("no code was found in the mail".into()))?
+    } else {
+        p.code.as_deref().unwrap_or("").trim().to_string()
+    };
     if code.is_empty() || code.len() > 32 {
         return Err(RpcError::Invalid("code is not a sign-in code".into()));
     }
-    let shared = engine.shared();
-    let _one = lock(&shared.premium.checks);
     observe_clock(shared);
-    let customer = bc::signin_verify(&email, &code).map_err(|f| match f {
+    let refs = pending_signin(shared).filter(|p| p.email.eq_ignore_ascii_case(&email)).map(|p| p.live(crate::compose::now_ms())).unwrap_or_default();
+    let answer = bc::signin_verify(&email, &code, &refs);
+    if p.found && !matches!(answer, Err(Fail::Network | Fail::RateLimited)) {
+        crate::signin_watch::claim(shared, &email);
+    }
+    let customer = answer.map_err(|f| match f {
         // The server refused the request without judging the code (a malformed address).
         Fail::Refused => RpcError::Invalid("the server refused the sign-in request".into()),
         f => fail(f),
     })?;
-    secret_set(shared, CUSTOMER, &customer)?;
+    // Signed in: the requests are spent and the look is over.
+    crate::signin_watch::stop(shared);
+    save_pending(shared, None);
     let info = ClientInfo::phone(present(p.client_name), present(p.app_version), present(p.os_version));
+    take_customer(shared, &customer, info, false)
+}
+
+/// What a right code (or a desktop's QR) leads to: the customer in the secret store, this install
+/// registering with the account (pending until answered), the web check, the cache settled.
+/// Called with `checks` held.
+fn take_customer(shared: &Shared, customer: &str, info: ClientInfo, keep_replaced: bool) -> Result<Value, RpcError> {
+    keep_customer(shared, customer, &info)?;
+    check_customer(shared, customer, info, keep_replaced)
+}
+
+/// The customer in the secret store and this install's registration pending: what a later
+/// refresh finishes if the check that follows gets no answer.
+fn keep_customer(shared: &Shared, customer: &str, info: &ClientInfo) -> Result<(), RpcError> {
+    secret_set(shared, CUSTOMER, customer)?;
     // The pending registration keeps the names, so a later refresh that finishes it registers the
     // phone as this call would (no secret in it).
-    let pending = serde_json::to_string(&info).map_err(|e| RpcError::Internal(e.to_string()))?;
-    shared.write(|c| put_in(c, PREMIUM_WEB_REGISTER, &pending)).map_err(|e| RpcError::Internal(e.to_string()))?;
+    let pending = serde_json::to_string(info).map_err(|e| RpcError::Internal(e.to_string()))?;
+    shared.write(|c| put_in(c, PREMIUM_WEB_REGISTER, &pending)).map_err(|e| RpcError::Internal(e.to_string()))
+}
+
+/// The web check after [`keep_customer`], registering this install, and the cache settled.
+/// `keep_replaced`: no reply reaches the page (a QR import's check), so a device this signed out
+/// is kept for the Billing page (`webSignIn.state` `replacedClient`, told once), before the cache
+/// changes.
+fn check_customer(shared: &Shared, customer: &str, info: ClientInfo, keep_replaced: bool) -> Result<Value, RpcError> {
     let install = install_id(shared)?;
     let now = now(shared);
-    let (check, replaced) = check_web(shared, &customer, &install, Some(&info), now);
+    let (check, replaced, plan) = check_web(shared, customer, &install, Some(&info), now);
+    if keep_replaced {
+        if let Some(r) = &replaced {
+            *lock(&shared.premium.replaced) = Some(r.clone());
+        }
+    }
+    let mut web = plan.map(Some);
     match check {
         // The registration stays pending: the next refresh sends it.
         Check::Failed(f) => return Err(fail(f)),
         // No Premium on that account: nothing to keep.
-        Check::Not { .. } => secret_delete(shared, CUSTOMER)?,
+        Check::Not { .. } => {
+            secret_delete(shared, CUSTOMER)?;
+            web = Some(None);
+        }
         _ => {}
     }
     let lost_place = matches!(check, Check::Replaced);
@@ -733,7 +902,7 @@ pub(crate) fn sign_in_verify(engine: &Engine, params: Value) -> Result<Value, Rp
         // A sign-in speaks for the web: a store entitlement stays.
         checks.push(Check::Entitled { source, expires_ms: current.expires_ms });
     }
-    settle(shared, &checks, now)?;
+    settle(shared, &checks, now, web)?;
     if lost_place {
         return Err(RpcError::Premium("DEVICE_REPLACED"));
     }
@@ -742,6 +911,59 @@ pub(crate) fn sign_in_verify(engine: &Engine, params: Value) -> Result<Value, Rp
         reply["replacedClient"] = json!({ "clientName": r.client_name, "platform": r.platform, "lastSeenMs": r.last_seen_ms });
     }
     Ok(reply)
+}
+
+/// The desktop's website Premium from a QR import (`transfer.rs`): `{adopted: true}` when it
+/// carried a customer and this phone takes it (registering as a device of its own, never with
+/// the desktop's client id), checked on a thread of its own so the import does not wait out the
+/// network (`mobile.premium.changed` follows; a failed check is finished by the next refresh).
+/// `{adopted: false, email}` when it carried only the address (the sign-in form starts with it)
+/// or this phone is signed in to another website account already. The customer id is never in a
+/// reply or a log line.
+pub(crate) fn adopt_from_desktop(engine: &Engine, billing: &mailvault_core::transfer::phone::PhoneBilling) -> Value {
+    let shared = engine.shared();
+    let email = billing.email.as_deref().map(str::trim).filter(|e| e.contains('@')).map(str::to_string);
+    if let Some(e) = &email {
+        if let Err(err) = shared.write(|c| put_in(c, WEB_EMAIL, e)) {
+            shared.log(&format!("[premium] keeping the desktop's billing address: {err}"));
+        }
+    }
+    let not_adopted = json!({ "adopted": false, "email": email });
+    let Some(customer) = billing.customer_id.as_deref().map(str::trim).filter(|c| !c.is_empty()) else { return not_adopted };
+    shared.premium.remember(customer);
+    match secret_get(shared, CUSTOMER) {
+        Ok(Some(c)) if c == customer => return json!({ "adopted": true }),
+        Ok(Some(c)) if !c.is_empty() => return not_adopted,
+        Ok(_) => {}
+        Err(e) => {
+            shared.log(&format!("[premium] desktop Premium not taken: {e}"));
+            return not_adopted;
+        }
+    }
+    // Kept now, checked off the import's thread: a check that never runs is finished by the next
+    // refresh (the registration stays pending).
+    let info = ClientInfo::phone(None, None, None);
+    if let Err(e) = keep_customer(shared, customer, &info) {
+        shared.log(&format!("[premium] desktop Premium not taken: {}", e.code()));
+        return not_adopted;
+    }
+    let (st, customer) = (std::sync::Arc::clone(shared), customer.to_string());
+    let spawned = std::thread::Builder::new().name("mv-engine-premium-qr".into()).spawn(move || {
+        crate::sync::background_qos();
+        let _one = lock(&st.premium.checks);
+        observe_clock(&st);
+        if let Err(e) = check_customer(&st, &customer, info, true) {
+            st.log(&format!("[premium] the desktop's Premium on this phone: {}", e.code()));
+        }
+    });
+    match spawned {
+        Ok(_) => json!({ "adopted": true }),
+        // Kept: the next refresh checks it.
+        Err(e) => {
+            shared.log(&format!("[premium] the desktop's Premium check did not start: {e}"));
+            json!({ "adopted": true })
+        }
+    }
 }
 
 /// The page's handle for a device: a one-way hash of this install and the device's client id, so
@@ -831,9 +1053,13 @@ pub(crate) fn sign_out(engine: &Engine, _params: Value) -> Result<Value, RpcErro
     shared
         .write(|c| c.execute("DELETE FROM settings WHERE key = ?1", [PREMIUM_WEB_REGISTER]).map(|_| ()))
         .map_err(|e| RpcError::Internal(e.to_string()))?;
+    crate::signin_watch::stop(shared);
+    save_pending(shared, None);
     let current = cached(shared);
     if current.source.as_deref() == Some(WEB) {
         record(shared, Cached::not_entitled(current.checked_ms), None)?;
+    } else if current.web.is_some() {
+        record(shared, Cached { web: None, ..current }, None)?;
     }
     Ok(status_json(shared))
 }
@@ -855,7 +1081,7 @@ pub(crate) fn set_active_for_test(shared: &Shared, on: bool) {
     let now = now(shared);
     let mut st = lock(&shared.premium.state);
     st.cached = if on {
-        Cached { entitled: true, source: Some(APPLE.into()), expires_ms: now + 86_400_000, checked_ms: now }
+        Cached { entitled: true, source: Some(APPLE.into()), expires_ms: now + 86_400_000, checked_ms: now, web: None }
     } else {
         Cached::not_entitled(now)
     };
@@ -885,7 +1111,7 @@ mod tests {
 
     #[test]
     fn the_clock_guard_allows_five_minutes_of_drift() {
-        let st = State { cached: Cached { entitled: true, source: Some(APPLE.into()), expires_ms: 10_000_000, checked_ms: 1 }, high_water_ms: 5_000_000, persisted_high_ms: 0 };
+        let st = State { cached: Cached { entitled: true, source: Some(APPLE.into()), expires_ms: 10_000_000, checked_ms: 1, web: None }, high_water_ms: 5_000_000, persisted_high_ms: 0 };
         assert!(entitled_at(&st, 5_000_000 - DRIFT_MS));
         assert!(!entitled_at(&st, 5_000_000 - DRIFT_MS - 1));
         assert!(!entitled_at(&st, 10_000_000));

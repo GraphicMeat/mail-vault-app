@@ -208,10 +208,12 @@ async function initDatabase() {
       attempts INT NOT NULL DEFAULT 0,
       used_at BIGINT NULL,
       created_at BIGINT NOT NULL,
+      request_id CHAR(4) NULL,
       INDEX idx_email (email, id),
       INDEX idx_expires (expires_at)
     )
   `);
+  await addSigninRequestColumn(db);
 
   // App Store / Google Play subscriptions of phone installs (store-billing.js). One row per
   // store subscription: Apple originalTransactionId, or the root of a Play purchaseToken's
@@ -280,4 +282,23 @@ async function initDatabase() {
   console.log('Database tables initialized');
 }
 
-module.exports = { getPool, initDatabase };
+// The asking device's request ref on billing_signin_codes (signin-code.js). CREATE TABLE IF NOT
+// EXISTS leaves a table made before it as it was, so the column comes by ALTER, once (MySQL has no
+// ADD COLUMN IF NOT EXISTS). A server booting beside another can lose the race: its "Duplicate
+// column" means the column is there. Any other failure is thrown, so the boot says the database
+// is not ready instead of every new sign-in failing to store its code (and no code being mailed).
+async function addSigninRequestColumn(db) {
+  const [refColumn] = await db.execute(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_signin_codes' AND COLUMN_NAME = 'request_id'",
+  );
+  if (refColumn.length) return;
+  try {
+    await db.execute('ALTER TABLE billing_signin_codes ADD COLUMN request_id CHAR(4) NULL');
+  } catch (err) {
+    if (err && (err.code === 'ER_DUP_FIELDNAME' || err.errno === 1060)) return;
+    console.error('[signin] adding billing_signin_codes.request_id failed: sign-in codes cannot be stored', err && err.message);
+    throw new Error(`billing_signin_codes.request_id migration failed: ${err && err.message}`);
+  }
+}
+
+module.exports = { getPool, initDatabase, addSigninRequestColumn };

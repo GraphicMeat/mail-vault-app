@@ -91,8 +91,9 @@ body {
 }
 .mv-app { display: flex; flex-direction: column; }
 /* The edge swipe (gestures/EdgeZone.jsx) has no strip to hold the touch: the page pans vertically only, so
-   WebKit never takes a horizontal drag for itself and cancels it. Inner horizontal scrollers keep their own. */
-.mv-app { touch-action: pan-y; }
+   WebKit never takes a horizontal drag for itself and cancels it. Inner horizontal scrollers keep their own.
+   A pinch still zooms (and zooms back out) wherever the fingers land. */
+.mv-app { touch-action: pan-y pinch-zoom; }
 
 .mv-header {
   flex: none;
@@ -273,7 +274,7 @@ body {
   position: absolute;
   inset: 0;
   width: 100%;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
   box-sizing: border-box;
   display: flex;
@@ -412,6 +413,9 @@ body {
   padding: 0 calc(var(--mv-safe-right) + 16px) 8px calc(var(--mv-safe-left) + 16px);
   border-bottom: 1px solid var(--mail-border);
 }
+/* The view builder's button beside the sender (desktop's wand in EmailSenderInfo.jsx). */
+.mv-viewer__builder { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-inline-start: 4px; border: 0; border-radius: 8px; background: none; color: var(--mail-text-muted); vertical-align: middle; }
+.mv-viewer__builder:active { background: var(--mail-surface-hover); }
 .mv-viewer__bar { padding-top: var(--mv-safe-top); margin: 0 -8px; display: flex; align-items: center; justify-content: space-between; }
 /* BackButton (icons.jsx): every full-screen layer's back control. Its chevron points to where
    the layer came from, so it mirrors right to left. */
@@ -609,7 +613,14 @@ body {
   padding: 0 calc(var(--mv-safe-right) + 12px) 0 calc(var(--mv-safe-left) + 12px);
   pointer-events: none;
 }
-/* Above the compose button (.mv-fab: safe + 16px, 56px tall) while it is on the screen, with a 12px gap. */
+/* Beside the compose button (.mv-fab: safe + 16px from the bottom and the end, 56px wide): 16px off
+   the bottom as the button is, the end kept clear of it with a 12px gap. */
+.mv-toasts--fab { bottom: calc(var(--mv-safe-bottom) + 16px); padding-inline-end: calc(var(--mv-safe-right) + 84px); }
+/* A split screen's button sits at the list column's end, under the middle of the screen: the stack
+   rises above it there. The Duo's button sits in its rail: the stack keeps clear of the rail. */
+.mv-app--split > .mv-toasts--fab { bottom: calc(var(--mv-safe-bottom) + 84px); padding-inline-end: calc(var(--mv-safe-right) + 12px); }
+:root.mv-duo .mv-app > .mv-toasts--fab { bottom: calc(var(--mv-safe-bottom) + 16px); padding-inline-end: calc(var(--mv-duo-rail) + 8px); }
+/* Above the selection bar (.mv-selbar: safe + 12px) while it is up. */
 .mv-toasts--lifted { bottom: calc(var(--mv-safe-bottom) + 84px); }
 .mv-toast {
   pointer-events: auto;
@@ -703,9 +714,9 @@ body {
 .mv-sheet__grip { width: 36px; height: 4px; margin: 8px auto 4px; border-radius: 2px; background: var(--mail-border); }
 .mv-sheet__title { margin: 8px 8px 8px; font-size: 1rem; font-weight: 600; }
 .mv-drawer {
-  width: min(320px, 85%);
+  width: 100%;
   height: 100%;
-  padding: calc(var(--mv-safe-top) + 8px) 0 calc(var(--mv-safe-bottom) + 12px) var(--mv-safe-left);
+  padding: calc(var(--mv-safe-top) + 8px) var(--mv-safe-right) calc(var(--mv-safe-bottom) + 12px) var(--mv-safe-left);
   animation: mv-slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .mv-drawer__head { display: flex; align-items: center; padding: 8px; border-bottom: 1px solid var(--mail-border); }
@@ -1003,17 +1014,15 @@ body {
 /* Folded, the status cluster runs about 152pt down the rail: the pill sits under it. */
 :root.mv-duo:not(.mv-duo-open) [data-mv-back] { top: calc(var(--mv-safe-top) + 150px); }
 /* Settings and Help: each row's button (or toggle, or group of them) sits at the right end of its
-   row, as the Back pill does; a select or a text field keeps the row's width. The drawer's Settings
-   row too. */
+   row, as the Back pill does; a select or a text field keeps the row's width. */
 .mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea))) { justify-self: end; }
 .mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex { justify-content: flex-end; }
 .mv-duo [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
-.mv-duo .mv-drawer__footer .mv-folder { justify-content: flex-end; }
-.mv-duo .mv-drawer__footer .mv-folder__name { flex: 0 1 auto; }
 /* A docked email's close sits under a list's Back (a saved view beside it), and hides under a
    layer above the email, whose own Back takes the spot. Compose is a round pill low in the rail,
    over a docked email, hidden under such a layer too. The selection bar stops short of the rail. */
 :root.mv-duo .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
+:root.mv-duo .mv-app:has(> .mv-thread) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
 :root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
 :root.mv-duo .mv-app > .mv-fab {
   right: calc((var(--mv-duo-rail) - 56px) / 2);
@@ -1027,6 +1036,8 @@ body {
 .mv-duo .mv-viewer__framebox { margin-inline-end: var(--mv-safe-right); }
 /* A saved view lists beside a docked email: above it, so the view's Back pill shows in the rail. */
 :root.mv-duo .mv-app--split > .mv-drafts.mv-view { z-index: 11; }
+/* A conversation too: above the empty reader or a docked email (10), so its Back pill shows. */
+:root.mv-duo .mv-app--split > .mv-thread { z-index: 11; }
 /* A title that leads its bar (the Back moved to the right) starts where a row's sender does. */
 .mv-duo :is(.mv-compose__bar, .mv-settings__header) { padding-inline-start: calc(var(--mv-safe-left) + 16px); }
 .mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
@@ -1409,6 +1420,11 @@ body {
 .mv-drafts__open:disabled { opacity: 1; cursor: default; }
 .mv-drafts__to { font-size: 0.8125rem; color: var(--mail-text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mv-drawer__local { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--mail-border); }
+/* Desktop's shortcuts (Insights, Views, Notes to Self, Contacts): one block above the folders, set
+   off by a rule under it, or below them with the rule above. */
+.mv-drawer__shortcuts--top { padding-bottom: 8px; border-bottom: 1px solid var(--mail-border); }
+.mv-drawer__shortcuts--bottom { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--mail-border); }
+.mv-drawer__shortcuts .mv-drawer__local { margin-top: 0; padding-top: 0; border-top: 0; }
 
 /* Settings: a full-screen layer like the drafts list; every row is at least 44 pt. */
 .mv-settings {
@@ -1748,9 +1764,9 @@ body {
 /* A sheet's handle and the drawer are dragged away (gestures/useSheetDrag.js): the browser keeps
    only the vertical pan the drawer's own list needs. */
 .mv-sheet__grip, .mv-sheet__title { touch-action: none; }
-.mv-drawer { touch-action: pan-y; }
+.mv-drawer { touch-action: pan-y pinch-zoom; }
 /* The viewer's header keeps its vertical scroll; a horizontal swipe on it steps to the next message. */
-.mv-viewer__top { touch-action: pan-y; }
+.mv-viewer__top { touch-action: pan-y pinch-zoom; }
 
 /* The quick action wheel (quickActions/RowWheel.jsx): a held row neither shows the system's
    callout nor selects text, and while a finger slides over the wheel the list stays still. The
@@ -1798,6 +1814,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-app--split > .mv-fab { right: calc(200% / 3 + 16px); }
 /* A saved view lists in the same column as the inbox, the reader (or the empty pane) beside it. */
 .mv-app--split > .mv-drafts.mv-view { right: auto; width: calc(100% / 3); border-inline-end: 1px solid var(--mail-border); --mv-safe-right: 0px; }
+/* A conversation lists there too (ThreadView.jsx): the empty reader or the opened message beside it. */
+.mv-app--split > .mv-thread { right: auto; width: calc(100% / 3); border-inline-end: 1px solid var(--mail-border); --mv-safe-right: 0px; }
 .mv-viewer--docked { left: calc(100% / 3); --mv-safe-left: 0px; }
 .mv-viewer--docked .mv-viewer__bar { gap: 4px; }
 .mv-viewer--docked .mv-viewer__bar > .mv-viewer__toolbar {
@@ -1836,10 +1854,12 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 }
 .mv-app--split.mv-app--below > :is(header, .mv-list-wrap, .mv-status, .mv-issue, .mv-outbox, .mv-outbox-row, .mv-drafts__list) { --mv-safe-right: inherit; }
 .mv-app--split.mv-app--below > .mv-drafts.mv-view { right: 0; width: auto; bottom: 60%; border-inline-end: 0; border-bottom: 1px solid var(--mail-border); --mv-safe-right: inherit; }
+.mv-app--split.mv-app--below > .mv-thread { right: 0; width: auto; bottom: 60%; border-inline-end: 0; border-bottom: 1px solid var(--mail-border); --mv-safe-right: inherit; }
 .mv-app--split.mv-app--below > .mv-fab { right: calc(var(--mv-safe-right) + 16px); bottom: calc(60% + 16px); }
 .mv-viewer--docked.mv-viewer--below { left: 0; top: 40%; --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-top: 0px; }
 .mv-reader-empty.mv-reader-empty--below { left: 0; top: 40%; padding-top: 0; padding-left: var(--mv-safe-left); }
 [dir="rtl"] .mv-app--split { right: 0; left: auto; }
+[dir="rtl"] .mv-app--split > .mv-thread { right: 0; left: auto; }
 [dir="rtl"] .mv-app--split > .mv-fab { right: auto; left: calc(200% / 3 + 16px); }
 [dir="rtl"] .mv-viewer--docked { left: 0; right: calc(100% / 3); --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px)); --mv-safe-right: 0px; }
 [dir="rtl"] .mv-reader-empty { left: 0; right: calc(100% / 3); }
@@ -2091,6 +2111,11 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-folder-tab__count { font-size: 0.75rem; color: var(--mail-text-muted); font-variant-numeric: tabular-nums; }
 .mv-folder-tab--more { padding: 0 10px; }
 .mv-customize { padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 12px); }
+.mv-customize__segments { margin: 8px 0; }
+.mv-customize__segments > button { min-height: 44px; }
+.mv-customize__arrows { display: inline-flex; gap: 4px; }
+.mv-customize__arrow { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--mail-text); }
+.mv-customize__arrow:disabled { opacity: 0.35; }
 
 /* View builder (ViewBuilder.jsx): desktop's panel as a sheet. */
 .mv-vb { display: flex; flex-direction: column; gap: 12px; padding: 0 16px calc(var(--mv-safe-bottom, 0px) + 8px); max-height: 70vh; overflow-y: auto; }

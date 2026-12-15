@@ -96,20 +96,23 @@ export async function redeemActivation(token) {
 }
 
 /** Mail a 6-digit sign-in code to `email` (only when it is a billing customer's; the answer is
- * the same either way). */
-export async function signinStart(email, lang) {
+ * the same either way). `requestId` names this request (`newRequestRef`): the mail's subject
+ * carries it, so only this computer's watch reads that mail. */
+export async function signinStart(email, lang, requestId) {
   return billingFetch('/api/billing/signin/start', {
     ownLimit: true,
     method: 'POST',
-    body: JSON.stringify(lang ? { email, lang } : { email }),
+    body: JSON.stringify({ email, ...(lang ? { lang } : {}), ...(requestId ? { requestId } : {}) }),
   });
 }
 
-/** Trade the mailed code for the customer id. Throws with `code` 'code_wrong' or 'code_expired'. */
-export async function signinVerify(email, code) {
+/** Trade the mailed code for the customer id. `requestIds`: this computer's live request refs;
+ * the server matches (and spends) only their codes, never another device's. Throws with `code`
+ * 'code_wrong' or 'code_expired'. */
+export async function signinVerify(email, code, requestIds) {
   const { customerId } = await billingFetch('/api/billing/signin/verify', {
     method: 'POST',
-    body: JSON.stringify({ email, code }),
+    body: JSON.stringify({ email, code, ...(requestIds?.length ? { requestIds } : {}) }),
   });
   return customerId;
 }

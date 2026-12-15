@@ -217,7 +217,9 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.premium.removeDevice", crate::premium::remove_device),
     ("mobile.premium.status", crate::premium::status),
     ("mobile.premium.verify", crate::premium::verify),
+    ("mobile.premium.webSignIn.cancel", crate::premium::sign_in_cancel),
     ("mobile.premium.webSignIn.start", crate::premium::sign_in_start),
+    ("mobile.premium.webSignIn.state", crate::premium::sign_in_state),
     ("mobile.premium.webSignIn.verify", crate::premium::sign_in_verify),
     ("mobile.premium.webSignOut", crate::premium::sign_out),
     ("mobile.search.local", crate::search::local),
@@ -373,7 +375,9 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.premium.removeDevice", crate::premium::remove_device),
     ("mobile.premium.status", crate::premium::status),
     ("mobile.premium.verify", crate::premium::verify),
+    ("mobile.premium.webSignIn.cancel", crate::premium::sign_in_cancel),
     ("mobile.premium.webSignIn.start", crate::premium::sign_in_start),
+    ("mobile.premium.webSignIn.state", crate::premium::sign_in_state),
     ("mobile.premium.webSignIn.verify", crate::premium::sign_in_verify),
     ("mobile.premium.webSignOut", crate::premium::sign_out),
     ("mobile.search.local", crate::search::local),
@@ -785,11 +789,15 @@ fn all_inboxes_page(engine: &Engine, cursor: Option<Cursor>, limit: i64, threads
         list_gen += gen;
         list_gens.insert(account.clone(), json!(gen));
     }
+    // Hide view mail (`views.rs` `set_hidden`): each inbox leaves its hidden messages out, as a
+    // single folder's page does.
+    let hide = crate::db::lock(&engine.shared().view_hide).clone();
     engine
         .read(|c| {
             let mut total = 0;
             let mut rows = Vec::new();
             for (account, folder) in &inboxes {
+                let hidden = hide.as_ref().and_then(|h| h.get(&(account.clone(), folder.clone())));
                 // Strictly after `(d, u, a)` in (date, uid, account) DESC order: for an account
                 // below `a` the row `(d, u)` itself still follows; for any other, only what is below.
                 let bound = cursor.as_ref().map(|k| match &k.account_id {
@@ -799,11 +807,12 @@ fn all_inboxes_page(engine: &Engine, cursor: Option<Cursor>, limit: i64, threads
                 let page = if threads {
                     let gen = list_gens.get(account).and_then(Value::as_i64).unwrap_or(0);
                     let f = crate::threads::folder_threads(engine.shared(), c, account, folder, gen)?;
-                    total += f.threads.len() as i64;
-                    thread_heads(c, &f, account, folder, bound, limit + 1, None)?
+                    let gone = hidden.map_or(0, |h| f.threads.iter().filter(|t| t.members.iter().all(|m| h.contains(&m.uid))).count()) as i64;
+                    total += f.threads.len() as i64 - gone;
+                    thread_heads(c, &f, account, folder, bound, limit + 1, hidden)?
                 } else {
-                    total += count_listed(c, account, folder)?;
-                    listed_page(c, account, folder, bound, limit + 1)?
+                    total += (count_listed(c, account, folder)? - hidden.map_or(0, |h| h.len() as i64)).max(0);
+                    unhidden_page(c, account, folder, bound, limit + 1, hidden)?
                 };
                 for (mut key, mut row) in page {
                     key.account_id = Some(account.clone());

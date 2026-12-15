@@ -72,9 +72,29 @@ export async function phoneQr({ password }) {
     phoneSettings: phoneAccountSettings(s, a),
   }));
   const groups = phoneGroups(s, getOrderedAccounts(accounts));
+  const billing = phoneBilling(s);
   return daemonCall('transfer.phone_qr', {
     password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts), ...(groups ? { groups } : {}),
+    ...(billing ? { billing } : {}),
   });
+}
+
+const PREMIUM_STATUSES = ['trialing', 'active', 'past_due'];
+
+/**
+ * This computer's website Premium for the phone: `{customerId, email}` when its Premium is a
+ * website subscription the server grants (the phone registers as a device of its own; this
+ * computer's lost place does not matter), only `{email}` when signed in without a customer id or
+ * without Premium (the phone's website sign-in starts with it), else null. Read from the billing
+ * profile itself, never `hasPremiumAccess`: a share reward or the dev override is not a
+ * subscription the phone can take.
+ */
+export function phoneBilling(s) {
+  const p = s.billingProfile;
+  const email = String(s.billingEmail || p?.customerEmail || '').trim();
+  const grants = !!p?.hasSubscription && (typeof p.premiumAccess === 'boolean' ? p.premiumAccess : PREMIUM_STATUSES.includes(p.status));
+  if (p?.customerId && grants) return { customerId: p.customerId, ...(email ? { email } : {}) };
+  return email ? { email } : null;
 }
 
 /**
@@ -113,8 +133,10 @@ export function phoneGroups(s, orderedAccounts) {
 const PHONE_SHARED_PREF_KEYS = [
   'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarFolders', 'sidebarItems', 'sidebarGroupStyle', 'rowHighlight',
   'emailListView', 'viewCountMode', 'viewFolderMode', 'hideViewMail', 'hideViewMailViews', 'lifecycleMessages', 'sidebarHidden',
-  'explorerGrouping', 'explorerDateDepth',
+  'explorerGrouping', 'explorerDateDepth', 'sidebarShortcutsAt', 'sidebarFooter',
 ];
+// Sent even when null: desktop's null pick is "every view", which the phone keeps as null.
+const PHONE_NULLABLE_PREF_KEYS = new Set(['hideViewMailViews']);
 
 // The desktop settings the phone takes (the phone applies them on its first import that carries
 // them). AI goes as `aiEndpoint` (below). Never: backup*, snapshot*, cleanupRules, transferLimits,
@@ -137,7 +159,8 @@ function phoneGlobalSettings(s, theme, accounts = []) {
   if (theme?.palette) out.palette = theme.palette;
   // Custom's own colours, the phone checks each.
   if (theme?.palette === 'custom' && theme.customPalette) out.customPalette = theme.customPalette;
-  const prefs = Object.fromEntries(PHONE_SHARED_PREF_KEYS.filter(k => s[k] !== undefined && s[k] !== null).map(k => [k, s[k]]));
+  const prefs = Object.fromEntries(PHONE_SHARED_PREF_KEYS
+    .filter(k => s[k] !== undefined && (s[k] !== null || PHONE_NULLABLE_PREF_KEYS.has(k))).map(k => [k, s[k]]));
   if (Object.keys(prefs).length) out.prefs = prefs;
   const n = s.notificationSettings || {};
   if (typeof n.showPreview === 'boolean') out.notificationPreview = n.showPreview;

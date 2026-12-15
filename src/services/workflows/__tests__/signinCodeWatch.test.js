@@ -18,7 +18,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async (name, cb) => { he
 
 const { useMailStore } = await import('../../../stores/mailStore');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
-const { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch } = await import('../signinCodeWatch');
+const { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch, newRequestRef } = await import('../signinCodeWatch');
 
 const PAYER = { id: 'a1', email: 'payer@mock.test' };
 const OTHER = { id: 'a2', email: 'other@mock.test' };
@@ -32,7 +32,7 @@ beforeEach(() => {
 describe('signinCodeWatch', () => {
   it('hands the daemon only the accounts that receive the address', async () => {
     await startSigninWatch({ email: 'payer@mock.test', since: 1, startedAt: 2 });
-    expect(api.signinWatchStart).toHaveBeenCalledWith({ email: 'payer@mock.test', since: 1, startedAt: 2, accounts: [PAYER] });
+    expect(api.signinWatchStart).toHaveBeenCalledWith({ email: 'payer@mock.test', since: 1, startedAt: 2, accounts: [PAYER], requestIds: [] });
   });
 
   it('looks in the account an alias belongs to', async () => {
@@ -65,5 +65,16 @@ describe('signinCodeWatch', () => {
     expect(cb).toHaveBeenCalledWith({ email: 'payer@mock.test', state: 'found' });
     stop();
     await vi.waitFor(() => expect(heard).toBeNull());
+  });
+
+  it('names the requests whose mail it may read', async () => {
+    await startSigninWatch({ email: 'payer@mock.test', since: 1, startedAt: 2, requestIds: ['K7Q2', 'AB3C'] });
+    expect(api.signinWatchStart).toHaveBeenCalledWith({ email: 'payer@mock.test', since: 1, startedAt: 2, accounts: [PAYER], requestIds: ['K7Q2', 'AB3C'] });
+  });
+
+  it('makes request refs of 4 unambiguous chars with a letter, at random', () => {
+    const made = new Set(Array.from({ length: 200 }, () => newRequestRef()));
+    for (const r of made) expect(r).toMatch(/^(?=.*[A-Z])[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/);
+    expect(made.size).toBeGreaterThan(150);
   });
 });

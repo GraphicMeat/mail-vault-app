@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Fixed: on an iPhone Duo opened up or an iPad, a conversation covered the whole screen and its Back button was hidden. It now lists in the left column like the inbox, with the message area beside it, and Back shows.
+- Changed: on the phone, an open email has a button beside its sender for the view builder (add the email's words or sender to a saved view, or make a new view), as on desktop; it is still in More too.
+- Added: the phone signs in to Premium bought on the website the way the computer does. After "Send code", MailVault looks for the code mail in Inbox and Spam of the account that receives the address and signs you in when it arrives; you can still type the code.
+- Added: Settings > Billing on the phone shows the website account it is signed in as, the plan, and when it renews or ends, as on the computer, and has Refresh subscription status to check with the server now. The website account can be signed out there even while an App Store or Google Play subscription is what keeps Premium on.
+- Added: importing your accounts to the phone with the QR code also sets up the computer's website Premium on the phone, as a device of its own. A computer signed in by address only hands that address over, and the phone's website sign-in starts with it.
+- Fixed: when the computer and the phone (or two devices) asked for a Premium sign-in code for the same address at the same time, one device could read and use the other's code, and the second code mail often never arrived. Each request now has its own short reference in the mail's subject; only the device that asked reads that mail, and its code no longer cancels the other device's.
+- Changed: on the phone, a notice such as "Already checking for mail" sits 16pt above the bottom of the screen, beside the compose button, instead of higher up.
+- Changed: on the phone, the folder drawer covers the whole screen, so every row and count is in reach of either thumb; a close button sits at the right end of its top bar.
+- Changed: on the phone, the drawer lays out like the desktop sidebar: Insights, Views, Notes to Self and Contacts sit above the folders (or below them), then Settings, Focus session and the privacy switch, all left aligned.
+- Added: Customize Sidebar on the phone has the desktop's choices: show or hide each shortcut and All Inboxes, put the shortcuts above or below the folders, order the accounts, and show or hide the bottom bar. A desktop import brings your sidebar layout along.
+- Fixed: on the phone, Hide view mail left mail that belongs to your views in All Inboxes. It is now left out there too, unread counts leave it out as on desktop, and a desktop that hides the mail of every view (no view picked) does the same on the phone after an import.
+- Fixed: on the phone, an email zoomed in with two fingers could not always be zoomed all the way back out: a pinch that started outside the email's text was ignored. A pinch now works anywhere, and closing the email puts the page back to its normal size.
 - Changed: the sidebar no longer shows the Accounts heading with its + button above your accounts. Add an account in Settings > Accounts, or from the account switcher's list.
 - Added: zoom each window with the keyboard. Cmd+= zooms in, Cmd+- zooms out and Cmd+0 returns to your text size (View > Zoom In, Zoom Out, Actual Size on a Mac; Ctrl on Windows and Linux, except in an email opened in its own window on Linux). Only the window in front changes, so a pop-out draft or email can be larger than the main window.
 - Fixed: an email opened in its own window ignored Settings > Appearance > Text size. It now opens at that size.

@@ -347,7 +347,7 @@ fn nothing_to_send_is_no_frames() {
 
 #[test]
 fn open_refuses_another_version_and_garbage() {
-    let future = PhoneBundle { v: 2, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
+    let future = PhoneBundle { v: 2, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
     let sealed = seal_with(PW, &future, cheap()).unwrap();
     assert!(matches!(open(PW, &sealed).unwrap_err(), PhoneError::Invalid(_)));
     // sealed but not deflate
@@ -376,7 +376,7 @@ fn errors_name_no_secret() {
 #[test]
 fn production_seal_uses_the_export_parameters() {
     // header bytes 7..19 carry m, t, p
-    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
     let sealed = seal(PW, &bundle).unwrap();
     let u32_at = |i: usize| u32::from_le_bytes([sealed[i], sealed[i + 1], sealed[i + 2], sealed[i + 3]]);
     assert_eq!(Params { m_kib: u32_at(7), t: u32_at(11), p: u32_at(15) }, crypto::EXPORT_PARAMS);
@@ -386,7 +386,7 @@ fn production_seal_uses_the_export_parameters() {
 fn open_refuses_key_derivation_above_the_export_parameters() {
     // A crafted code must not make the phone derive with more memory or time than the desktop
     // ever seals with (1 GiB at the crypto ceiling). Refused from the header, before argon2.
-    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None }, cheap()).unwrap();
+    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None }, cheap()).unwrap();
     let e = crypto::EXPORT_PARAMS;
     for (at, value) in [(7, e.m_kib + 1), (11, e.t + 1), (15, e.p + 1)] {
         let mut s = sealed.clone();
@@ -397,7 +397,7 @@ fn open_refuses_key_derivation_above_the_export_parameters() {
 
 #[test]
 fn open_accepts_exactly_the_export_parameters() {
-    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
     assert_eq!(open(PW, &seal(PW, &bundle).unwrap()).unwrap(), bundle);
 }
 
@@ -998,7 +998,7 @@ fn a_phone_from_before_fields_reads_a_code_that_has_them() {
     }
     let fields = PhoneFields { list: vec![PhoneField { id: "g1".into(), email: None, name: "Owner".into(), kind: "text".into(), options: vec![] }], values: vec![] };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
-    let blocks = PhoneBlocks { tags: Some(tags.clone()), fields: Some(fields), views: None, auto_tags: None, groups: None };
+    let blocks = PhoneBlocks { tags: Some(tags.clone()), fields: Some(fields), views: None, auto_tags: None, groups: None, billing: None };
     let qr = encode_phone_qr_blocks_with(PW, &sample(), None, blocks, cheap()).unwrap();
     let full = decode_phone_bundle(PW, &qr.frames).unwrap();
     assert!(full.fields.is_some());
@@ -1293,3 +1293,23 @@ fn an_oversized_prefs_map_is_left_out_not_the_settings() {
     assert_eq!(got.theme.as_deref(), Some("dark"));
     assert_eq!(got.prefs, None);
 }
+
+/// The desktop's website Premium rides along (its customer id, or only its address), so the phone
+/// can set Premium up from the code. A phone that predates the block skips it (no
+/// `deny_unknown_fields`); a block that does not read is dropped, never the code.
+#[test]
+fn the_billing_block_round_trips_and_stays_out_of_debug() {
+    let bundle: PhoneBundle = serde_json::from_value(json!({
+        "v": 1, "accounts": [], "billing": { "customerId": "cus_SECRET01", "email": "payer@example.com" },
+    }))
+    .unwrap();
+    let back = serde_json::to_value(&bundle).unwrap();
+    assert_eq!(back["billing"], json!({ "customerId": "cus_SECRET01", "email": "payer@example.com" }));
+    let shown = format!("{bundle:?}");
+    assert!(shown.contains("billing") && !shown.contains("cus_SECRET01"), "{shown}");
+    let email_only: PhoneBundle = serde_json::from_value(json!({ "v": 1, "accounts": [], "billing": { "email": "payer@example.com" } })).unwrap();
+    assert_eq!(serde_json::to_value(&email_only).unwrap()["billing"], json!({ "email": "payer@example.com" }));
+    let odd: PhoneBundle = serde_json::from_value(json!({ "v": 1, "accounts": [], "billing": "cus_x" })).unwrap();
+    assert!(serde_json::to_value(&odd).unwrap().get("billing").is_none());
+}
+

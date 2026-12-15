@@ -45,6 +45,7 @@ mod folder_ops;
 mod snooze;
 pub mod secrets;
 mod settings;
+mod signin_watch;
 mod storage;
 mod sync;
 mod tags;

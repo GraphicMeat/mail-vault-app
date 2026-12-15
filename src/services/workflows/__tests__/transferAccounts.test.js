@@ -263,4 +263,49 @@ describe('phoneQr', () => {
     expect(settings.customPalette).toEqual({ dark: { seed: { bg: '#101010' } } });
     expect(settings.prefs).toMatchObject({ refreshInterval: 15, emailListStyle: 'default', layoutMode: 'two-column', sidebarGroupStyle: 'bubble' });
   });
+  it('sends desktop\'s sidebar layout, and a hide pick of every view as null', async () => {
+    h.existing = [acct('a', 'a@x.test')];
+    Object.assign(h.settings, { getOrderedAccounts: list => list, sidebarShortcutsAt: 'bottom', sidebarFooter: false, hideViewMail: true, hideViewMailViews: null });
+    try {
+      await phoneQr({ password: 'correct horse battery' });
+    } finally {
+      for (const k of ['sidebarShortcutsAt', 'sidebarFooter', 'hideViewMail', 'hideViewMailViews']) delete h.settings[k];
+    }
+    const { settings } = mockDaemonCall.mock.calls[0][1];
+    expect(settings.prefs).toMatchObject({ sidebarShortcutsAt: 'bottom', sidebarFooter: false, hideViewMail: true });
+    // Null is desktop's "every view": it goes as null, not left out.
+    expect(Object.hasOwn(settings.prefs, 'hideViewMailViews')).toBe(true);
+    expect(settings.prefs.hideViewMailViews).toBeNull();
+  });
+
+  // The phone sets Premium up from the code: the website customer when this computer's Premium is a
+  // website subscription, only the address when it is signed in by address, nothing otherwise (a
+  // share reward or the dev override is not the phone's to take).
+  describe('billing block', () => {
+    const run = async (patch) => {
+      h.existing = [acct('a', 'a@x.test')];
+      Object.assign(h.settings, { getOrderedAccounts: list => list, ...patch });
+      try {
+        await phoneQr({ password: 'correct horse battery' });
+      } finally {
+        for (const k of Object.keys(patch)) delete h.settings[k];
+      }
+      return mockDaemonCall.mock.calls[0][1].billing;
+    };
+    const profile = (extra) => ({ customerId: 'cus_9', hasSubscription: true, status: 'active', premiumAccess: true, clientAccessGranted: true, ...extra });
+
+    it('carries the customer and address of a website subscription', async () => {
+      expect(await run({ billingEmail: 'payer@x.test', billingProfile: profile() })).toEqual({ customerId: 'cus_9', email: 'payer@x.test' });
+    });
+    it('carries the customer even when this computer lost its own device place', async () => {
+      expect(await run({ billingEmail: 'payer@x.test', billingProfile: profile({ clientAccessGranted: false }) })).toEqual({ customerId: 'cus_9', email: 'payer@x.test' });
+    });
+    it('carries only the address when signed in without a customer id, or with no Premium', async () => {
+      expect(await run({ billingEmail: 'payer@x.test', billingProfile: profile({ customerId: null }) })).toEqual({ email: 'payer@x.test' });
+      expect(await run({ billingEmail: 'payer@x.test', billingProfile: profile({ status: 'canceled', premiumAccess: false }) })).toEqual({ email: 'payer@x.test' });
+    });
+    it('carries nothing without a billing address or profile', async () => {
+      expect(await run({ billingEmail: '', billingProfile: null, shareGrant: { expiresAt: Date.now() + 1e9 } })).toBeUndefined();
+    });
+  });
 });

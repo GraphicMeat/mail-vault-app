@@ -54,17 +54,23 @@ pub(crate) struct Job {
     /// front or a page pass waits, not when the app is in front.
     front: bool,
     deadline: Option<Instant>,
+    /// A pass for the engine's own look (the website sign-in's code mail, `signin_watch.rs`): no
+    /// sync-state events (the page's "Checking" line, pull-to-refresh's "Already checking" and
+    /// what follows an idle are for the user's checks), and it waits behind every other pass.
+    quiet: bool,
 }
 
 impl Job {
     pub(crate) fn new(account: &str, folder: Option<&str>) -> Job {
-        Job { account: account.to_string(), folder: folder.map(String::from), quick: false, download: false, front: false, deadline: None }
+        Job { account: account.to_string(), folder: folder.map(String::from), quick: false, download: false, front: false, deadline: None, quiet: false }
     }
 
     /// Running `self` also does everything `other` asks for. A full pass covers a quick one,
     /// never the other way round.
     fn covers(&self, other: &Job) -> bool {
         self.account == other.account
+            // A quiet pass never stands in for one the page hears about.
+            && (!self.quiet || other.quiet)
             && self.download == other.download
             && self.front == other.front
             && (!self.quick || other.quick)
@@ -161,7 +167,7 @@ impl Worker {
     /// what that pass left to notify.
     pub(crate) fn enqueue_waited(&self, shared: &Arc<Shared>, account: &str, deadline: Instant) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket { collect: true, ..Ticket::default() });
-        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: false, front: false, deadline: Some(deadline) };
+        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: false, front: false, deadline: Some(deadline), quiet: false };
         self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
@@ -170,7 +176,7 @@ impl Worker {
     /// and returns a ticket that ends with it.
     pub(crate) fn enqueue_download(&self, shared: &Arc<Shared>, account: &str, deadline: Instant) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket::default());
-        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: false, deadline: Some(deadline) };
+        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: false, deadline: Some(deadline), quiet: false };
         self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
@@ -179,7 +185,7 @@ impl Worker {
     /// stops at `deadline`, and returns a ticket that ends with it.
     pub(crate) fn enqueue_front_download(&self, shared: &Arc<Shared>, account: &str, deadline: Instant) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket::default());
-        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(deadline) };
+        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(deadline), quiet: false };
         self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
@@ -189,6 +195,16 @@ impl Worker {
     pub(crate) fn enqueue_inbox_waited(&self, shared: &Arc<Shared>, account: &str) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket::default());
         self.enqueue_with(shared, Job::new(account, Some("INBOX")), Some(Arc::clone(&ticket)))?;
+        Ok(ticket)
+    }
+
+    /// Queues a quiet pass ([`Job::quiet`]) of `account`'s folder list and INBOX (`folder: None`)
+    /// or of one folder, and returns a ticket that ends with it (the website sign-in's look for its
+    /// code mail, `signin_watch.rs`).
+    pub(crate) fn enqueue_pass_waited(&self, shared: &Arc<Shared>, account: &str, folder: Option<&str>) -> Result<Arc<Ticket>, String> {
+        let ticket = Arc::new(Ticket::default());
+        let job = Job { quiet: true, ..Job::new(account, folder) };
+        self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
 
@@ -253,7 +269,7 @@ impl Worker {
 /// Publishes how many page passes (not downloads) wait in the queue: a download in front stops
 /// for them ([`crate::offline::stop_download`]), a long page pass gives way to them.
 fn count_waiting(shared: &Shared, st: &QueueState) {
-    let n = st.pending.iter().filter(|(j, _)| !j.download).count();
+    let n = st.pending.iter().filter(|(j, _)| !j.download && !j.quiet).count();
     shared.offline.page_waiting.store(n, std::sync::atomic::Ordering::SeqCst);
 }
 
@@ -266,7 +282,9 @@ fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
                 if st.stop {
                     return;
                 }
-                if let Some(next) = st.pending.pop_front() {
+                // A quiet pass goes only when no other waits.
+                let at = st.pending.iter().position(|(j, _)| !j.quiet).unwrap_or(0);
+                if let Some(next) = st.pending.remove(at) {
                     count_waiting(&shared, &st);
                     break next;
                 }
@@ -402,13 +420,16 @@ fn run_job(shared: &Shared, job: &Job, inbox_done: &dyn Fn()) -> (Ended, bool) {
         .flatten()
         .is_some_and(|n| n != 0);
     if parked {
+        if job.quiet {
+            return (Ended::Failed(Code::NeedsAuth.as_str()), false);
+        }
         shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "error", "code": Code::NeedsAuth.as_str() }));
         return (Ended::Failed(Code::NeedsAuth.as_str()), false);
     }
     // A download pass fetches bodies of mail already listed, not new mail: the page's "Checking"
     // line is for checks only. The foreground downloader runs one per account after every check,
     // which kept the header checking with nothing left to check.
-    let announce = !job.download;
+    let announce = !job.download && !job.quiet;
     if announce {
         shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "syncing" }));
     }
@@ -469,7 +490,7 @@ pub(crate) fn sync_now_for_test(shared: &Shared, account: &str, folder: Option<&
 /// downloader's) on the calling thread.
 #[cfg(test)]
 pub(crate) fn download_now_for_test(shared: &Shared, account: &str, front: bool) -> Result<(), Fail> {
-    let job = Job { account: account.into(), folder: Some("INBOX".into()), quick: true, download: true, front, deadline: None };
+    let job = Job { account: account.into(), folder: Some("INBOX".into()), quick: true, download: true, front, deadline: None, quiet: false };
     sync_job(shared, &job, &std::cell::Cell::new(false))
 }
 
@@ -1790,7 +1811,7 @@ mod tests {
             }
         });
         crate::background::set_in_front(e.shared(), true);
-        let job = Job { account: account.clone(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(Instant::now() + std::time::Duration::from_secs(30)) };
+        let job = Job { account: account.clone(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(Instant::now() + std::time::Duration::from_secs(30)), quiet: false };
         let (ended, _) = run_job(e.shared(), &job, &|| {});
         assert!(matches!(ended, Ended::Done));
         assert_eq!(*seen.lock().unwrap(), Vec::<Value>::new());

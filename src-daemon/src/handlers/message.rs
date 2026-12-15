@@ -50,10 +50,19 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let since = params["since"].as_i64().unwrap_or(0);
             let started_at = params["startedAt"].as_i64().unwrap_or(since);
             let accounts = params["accounts"].as_array().cloned().unwrap_or_default();
+            // This computer's request refs: only mail naming one is read (another device's stays unread).
+            let request_ids: Vec<String> = params["requestIds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|r| mailvault_core::signin_code::is_request_ref(r))
+                .map(str::to_string)
+                .collect();
             if email.is_empty() || since <= 0 {
                 return Some(RpcResponse::error(id, crate::ipc::INVALID_PARAMS, "email and since are required".to_string()));
             }
-            done(id, crate::signin_watch::start(state, email, since, started_at, accounts).map(|()| json!({"watching": true})))
+            done(id, crate::signin_watch::start(state, email, since, started_at, request_ids, accounts).map(|()| json!({"watching": true})))
         }
         "message.signin_watch.stop" => done(id, Ok::<_, String>(json!({"stopped": crate::signin_watch::stop(state)}))),
         "message.signin_watch.status" => done(id, Ok::<_, String>(crate::signin_watch::status(state))),

@@ -221,6 +221,21 @@ describe('ImportFromDesktop', () => {
     expect(onDone).toHaveBeenCalledWith({ imported: ['ann@example.test'] });
   });
 
+  it('says Premium was set up when the code carried the computer\'s website Premium', async () => {
+    for (const [billing, shown] of [[{ adopted: true }, true], [{ adopted: false, email: 'ann@example.test' }, false], [null, false]]) {
+      const camera = cameraQueue();
+      const onImport = vi.fn(async () => ({ ok: true, imported: ['ann@example.test'], existing: [], skipped: [], billing }));
+      render(<ImportFromDesktop onImport={onImport} onDone={vi.fn()} onCancel={vi.fn()} />);
+      await scanAll(camera, [frame('aaaaaaaa', 1, 1)]);
+      fireEvent.change(screen.getByLabelText(t('mobile.import.password')), { target: { value: PW } });
+      await act(async () => { fireEvent.click(button('mobile.import.import')); });
+      await waitFor(() => expect(screen.getByRole('heading', { name: t('mobile.import.resultTitle') })).toBeTruthy());
+      expect(!!screen.queryByText(t('mobile.import.premiumSetUp')), JSON.stringify(billing)).toBe(shown);
+      expect(t('mobile.import.premiumSetUp')).not.toBe('mobile.import.premiumSetUp');
+      cleanup();
+    }
+  });
+
   it('Back from the steps is the caller\'s cancel', () => {
     const onCancel = vi.fn();
     render(<ImportFromDesktop onImport={vi.fn()} onDone={vi.fn()} onCancel={onCancel} />);

@@ -106,7 +106,7 @@ function partiesOf(row) {
   return [{ name: row.fromName }, ...(Array.isArray(row.to) ? row.to : [])];
 }
 
-function Header({ row, accountId, auth, onSender }) {
+function Header({ row, accountId, auth, onSender, onViewBuilder }) {
   const t = useT();
   // Privacy mode (privacy.jsx): the parties masked whole, the subject where it names someone.
   const mask = useMask();
@@ -134,6 +134,12 @@ function Header({ row, accountId, auth, onSender }) {
               <span className="mv-viewer__name">{name || address || t('explorer.unknownSender')}</span>
               {name && address && <span className="mv-viewer__address">{address}</span>}
             </button>
+            {/* Desktop's view builder button beside the sender: this email's words into a saved view. */}
+            {onViewBuilder && (
+              <button type="button" className="mv-viewer__builder" data-mv-view-builder-open aria-label={t('viewBuilder.open')} title={t('viewBuilder.open')} onClick={onViewBuilder}>
+                <ViewIcon />
+              </button>
+            )}
           </dd>
         </div>
         {to && (
@@ -616,7 +622,7 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
             </Button>
           )}
         </header>
-        <Header row={row} accountId={accountId} auth={body?.authenticationResults} onSender={() => setSenderOpen(true)} />
+        <Header row={row} accountId={accountId} auth={body?.authenticationResults} onSender={() => setSenderOpen(true)} onViewBuilder={() => setBuilding(true)} />
         <TagChips accountId={accountId} folder={folder} uid={row.uid} removable className="mv-viewer__tags" />
         <FieldStrip accountId={accountId} folder={folder} uid={row.uid} className="mv-viewer__fields" />
         <Attachments accountId={accountId} folder={folder} uid={row.uid} items={attachments} />
