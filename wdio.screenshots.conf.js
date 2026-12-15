@@ -28,6 +28,7 @@ import {
 } from './tests/e2e/mockImap.js';
 import { demoScenarios } from './scripts/screenshots/demoData.js';
 import { appCode } from './scripts/screenshots/locales.js';
+import { NEW_INSTALL_SIDEBAR_HIDDEN } from './src/utils/sidebarCustomize.js';
 import { PREMIUM_BILLING_PROFILE } from './scripts/screenshots/premiumSeed.js';
 import { writeCorpus } from './scripts/screenshots/search50kCorpus.mjs';
 import { withContactsCc } from './scripts/screenshots/contactsSeed.js';
@@ -113,6 +114,13 @@ function seedFrontendSettings(accounts) {
         layoutMode: 'three-column',   // Reading pane: Beside the list
         sidebarAccounts: 'list', sidebarFolders: 'shared', // Sidebar: account list, folders below
         sidebarDensity: 'compact',    // Sidebar density: Compact
+        // SHOTS_SIDEBAR=quiet: the sidebar a NEW install starts with (folders as tabs, no bottom
+        // bar, extra shortcuts hidden), with Views kept on because the views articles open one.
+        ...(process.env.SHOTS_SIDEBAR === 'quiet' ? {
+          sidebarFolders: 'tabs',
+          sidebarFooter: false,
+          sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN, views: false },
+        } : {}),
         sidebarBackupStatusLocation: 'avatar', // Backup status: On avatar
         emailListStyle: 'compact',    // Message rows: Two lines
         threadMode: 'expandable',     // Conversations: Expandable

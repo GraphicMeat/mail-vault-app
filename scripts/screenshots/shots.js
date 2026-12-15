@@ -345,6 +345,14 @@ async function shot(name, settle = SETTLE) {
     await raiseWindow();
   }
   await browser.pause(settle);
+  // SHOTS_REJECT_OFFLINE=1: a runner that lost its network paints the offline banner and a
+  // "No internet" line under each account. That is not the feature; skip the shot.
+  if (process.env.SHOTS_REJECT_OFFLINE === '1') {
+    const offline = await browser.execute((noInternet) =>
+      !!document.querySelector('[data-testid="offline-banner"]') || document.body.innerText.includes(noInternet),
+    L('sidebar.noInternet'));
+    if (offline) throw new Error('the app shows its offline state');
+  }
   const state = await probe();
   console.log(`[state] ${name}`, JSON.stringify({ ...state, text: state.text.slice(0, 120) }));
   // Clicking through the sidebar/list leaves a focus ring on whatever was
@@ -1798,7 +1806,7 @@ describe('MailVault marketing screenshots', function () {
     // accounts, so the view needs ONE thing: her address. It runs before
     // Archive & delete below, which really empties the mock server.
     const DESIGNER = 'isla@oakandlinen.example';
-    const DESIGNER_VIEW = 'Interior designer';
+    const DESIGNER_VIEW = MARKERS.designerView;
     const DESIGNER_ROW = 'Isla Whitcombe';
     const listHas = (needle) => browser.execute((n) =>
       [...document.querySelectorAll('[data-testid="email-row"]')].some((r) => (r.innerText || '').includes(n)), needle);

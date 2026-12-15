@@ -963,6 +963,8 @@ export function demoScenarios(code = 'en') {
     impersonation: S('Your card was declined — update payment to keep your order'),
     newsletter: S('MeatPad 0.9 — code folding, themes, and no cloud'),
     invoice: S('Invoice CC-2026-0413 — paid, no strings'),
+    /** The view the designer article makes, named in the reader's language. */
+    designerView: S('Interior designer'),
   };
 
   /**
