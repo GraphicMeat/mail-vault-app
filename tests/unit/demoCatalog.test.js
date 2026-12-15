@@ -20,10 +20,10 @@ describe('demoScenarios', () => {
     ]);
   });
 
-  it('exposes the six markers the capture script looks rows up by', () => {
+  it('exposes the seven markers the capture script looks rows up by', () => {
     const { MARKERS } = demoScenarios('en');
     expect(Object.keys(MARKERS).sort())
-      .toEqual(['impersonation', 'invoice', 'newsletter', 'phishing', 'replyTo', 'thread']);
+      .toEqual(['designerView', 'impersonation', 'invoice', 'newsletter', 'phishing', 'replyTo', 'thread']);
     expect(MARKERS.phishing).toMatch(/Action required/);
     expect(MARKERS.impersonation).toMatch(/card was declined/);
   });

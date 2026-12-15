@@ -348,9 +348,9 @@ async function shot(name, settle = SETTLE) {
   // SHOTS_REJECT_OFFLINE=1: a runner that lost its network paints the offline banner and a
   // "No internet" line under each account. That is not the feature; skip the shot.
   if (process.env.SHOTS_REJECT_OFFLINE === '1') {
-    const offline = await browser.execute((noInternet) =>
-      !!document.querySelector('[data-testid="offline-banner"]') || document.body.innerText.includes(noInternet),
-    L('sidebar.noInternet'));
+    const offline = await browser.execute((noInternet) => {
+      return !!document.querySelector('[data-testid="offline-banner"]') || document.body.innerText.includes(noInternet);
+    }, L('sidebar.noInternet'));
     if (offline) throw new Error('the app shows its offline state');
   }
   const state = await probe();
