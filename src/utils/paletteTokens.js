@@ -34,4 +34,8 @@ export const PALETTE_TOKENS = Object.freeze({
     dark: { 'bg': '#151312', 'surface': '#1f1b1a', 'surface-hover': '#292423', 'border': '#3b3431', 'border-strong': '#80716b', 'input-bg': '#181514', 'text': '#eee7e4', 'text-muted': '#ada09b', 'accent': '#b08c7e', 'accent-text': '#dfc4b8', 'accent-fill': '#734f42', 'accent-hover': '#825b4d', 'accent-tint': '#3b2c27', 'text-on-tint': '#e0d0c9', 'row-selected': '#3a3230', 'row-related': '#292423' },
     light: { 'bg': '#f5f1ef', 'surface': '#fdfbfa', 'surface-hover': '#eee7e3', 'border': '#e0d6d1', 'border-strong': '#877570', 'input-bg': '#fdfbfa', 'text': '#2c2321', 'text-muted': '#66564f', 'accent': '#92675a', 'accent-text': '#764f42', 'accent-fill': '#734f42', 'accent-hover': '#5e3f34', 'accent-tint': '#efdfd8', 'text-on-tint': '#5e4a43', 'row-selected': '#e6dcd7', 'row-related': '#efe9e5' },
   },
+  blue: {
+    dark: {'bg': '#0b1525', 'surface': '#101f34', 'surface-hover': '#182e49', 'border': '#293e58', 'border-strong': '#7189a7', 'input-bg': '#0d192a', 'text': '#eaf3ff', 'text-muted': '#afc3da', 'accent': '#68c1ff', 'accent-text': '#acdaff', 'accent-fill': '#0956a9', 'accent-hover': '#1065be', 'accent-tint': '#164e69', 'text-on-tint': '#d9f1ff', 'row-selected': '#1e3958', 'row-related': '#172b43'},
+    light: {'bg': '#f0f6ff', 'surface': '#ffffff', 'surface-hover': '#eaf4ff', 'border': '#d3e1f2', 'border-strong': '#657d9b', 'input-bg': '#ffffff', 'text': '#112b50', 'text-muted': '#405776', 'accent': '#086ca5', 'accent-text': '#084683', 'accent-fill': '#0956a9', 'accent-hover': '#064287', 'accent-tint': '#e2f4ff', 'text-on-tint': '#083e72', 'row-selected': '#d9ecff', 'row-related': '#eaf5ff'},
+  },
 });

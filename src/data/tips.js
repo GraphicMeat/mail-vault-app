@@ -162,6 +162,7 @@ export const TIPS = Object.freeze([
           { value: 'stone', labelKey: 'settings.colors.stone', hintKey: 'settings.colors.stoneDescription', preview: 'palette' },
           { value: 'sage', labelKey: 'settings.colors.sage', hintKey: 'settings.colors.sageDescription', preview: 'palette' },
           { value: 'clay', labelKey: 'settings.colors.clay', hintKey: 'settings.colors.clayDescription', preview: 'palette' },
+          { value: 'blue', labelKey: 'settings.colors.blue', hintKey: 'settings.colors.blueDescription', preview: 'palette' },
           { value: 'custom', labelKey: 'tips.t5.yourOwn', hintKey: 'settings.colors.customDescription', preview: 'customPalette' },
         ],
       },

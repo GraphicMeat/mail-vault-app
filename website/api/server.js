@@ -55,7 +55,8 @@ if (process.env.GRAPHICMEAT_ANALYTICS_URL) {
     apiKey: process.env.GRAPHICMEAT_ANALYTICS_KEY,
   });
 }
-app.use(analytics({
+const homeTest = require('./home-test');
+const tracker = analytics({
   siteId: 'mailvault',
   dbPath: path.join(__dirname, 'analytics.db'),
   apiKey: process.env.ANALYTICS_API_KEY,
@@ -63,7 +64,18 @@ app.use(analytics({
   // New users vs updates: GitHub installer downloads against the installer-file
   // clicks the tracker records here (dmg / setup.exe / deb links).
   github: 'GraphicMeat/mail-vault-app',
-}));
+});
+app.use(tracker);
+app.get('/_analytics/home-test', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!tracker.auth.isSession(req)) return res.status(401).send('<a href="/_analytics">Sign in to Meatlytics</a>, then reopen the comparison.');
+  try {
+    res.send(await homeTest.report(tracker.store.db, getPool()));
+  } catch (error) {
+    console.error('Homepage report failed', error.message);
+    res.status(503).send('Report unavailable');
+  }
+});
 
 // ---- GraphicMeat partner API ----
 //
@@ -1458,6 +1470,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
         const activationPeriodEnd = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
         if (computePremiumAccess(sub.status, sub.cancel_at_period_end, activationPeriodEnd ? new Date(activationPeriodEnd * 1000) : null)) {
           bumpMetric('sub_activated');
+          await homeTest.recordOutcome(db, event);
         }
         break;
       }
@@ -1492,6 +1505,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
         // 2025-03-31.basil moved invoice.subscription under parent.subscription_details.
         const invoiceSubId = invoice.subscription ?? invoice.parent?.subscription_details?.subscription;
         if (invoiceSubId) {
+          await homeTest.recordOutcome(db, event);
           await db.execute(
             `UPDATE billing_subscriptions SET latest_invoice_status = 'paid', updated_at = NOW()
              WHERE stripe_subscription_id = ?`,

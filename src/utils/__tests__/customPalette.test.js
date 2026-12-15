@@ -174,6 +174,6 @@ describe('preset token table', () => {
         for (const key of DESK_TOKENS) expect(modes[mode][key], `${palette} ${mode} ${key}`).toBe(sheet[key]);
       }
     }
-    expect(Object.keys(PALETTE_TOKENS)).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']);
+    expect(Object.keys(PALETTE_TOKENS)).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue']);
   });
 });

@@ -8,6 +8,7 @@
 // so the rule is enforced after payment: a web buyer whose email already had a
 // subscription has the trial ended on the spot (trial_end: 'now').
 
+const { checkoutTag } = require('./home-test');
 const crypto = require('crypto');
 
 const SESSION_ID = /^cs_(test|live)_[A-Za-z0-9]{8,}$/;
@@ -60,6 +61,11 @@ function webSessionParams({ priceId, interval, trialDays, successUrl, cancelUrl,
     metadata: { source: 'web', ...attributionMetadata(attribution) },
   };
   if (interval === 'yearly') params.subscription_data = { trial_period_days: trialDays };
+  const tag = checkoutTag(attribution?.home_test);
+  if (tag) {
+    params.metadata.home_test = tag;
+    params.subscription_data = { ...params.subscription_data, metadata: { home_test: tag } };
+  }
   return params;
 }
 

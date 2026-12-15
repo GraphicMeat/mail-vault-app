@@ -16,14 +16,31 @@ describe('English visual rollout',()=>{
  it('has one shared shell, a main landmark and matching language links on every page',()=>{
   for(const p of english){
    const d=new JSDOM(readFileSync(p,'utf8')).window.document;
-   expect(d.querySelectorAll('.mv-header').length,p).toBe(1);
+   const variant = d.documentElement.dataset.variant === 'b';
+   if (variant) {
+    expect(d.querySelectorAll('.locale select option'),p).toHaveLength(9);
+    expect(d.querySelector('footer img[alt="by Graphic Meat"]'),p).toBeTruthy();
+   }
+   expect(d.querySelectorAll(variant ? '.coast-head' : '.mv-header').length,p).toBe(1);
    expect(d.querySelectorAll('main').length,p).toBe(1);
-   expect(d.querySelectorAll('.mv-studio').length,p).toBe(1);
+   expect(d.querySelectorAll(variant ? '.makers' : '.mv-studio').length,p).toBe(1);
    expect(d.querySelector('#main'),p).not.toBeNull();
    const locale=d.querySelector('.mv-language a[hreflang="de"]');
    const alternate=d.querySelector('link[hreflang="de"]');
    if(alternate) expect(locale.getAttribute('href'),p).toBe(new URL(alternate.href).pathname);
    for(const script of d.querySelectorAll('script:not([src]):not([type="application/ld+json"]):not([type="application/json"])')) new Script(script.textContent,{filename:p});
+  }
+ });
+ it('links every guide, comparison and feature from the new homepage',()=>{
+  const d=new JSDOM(readFileSync(resolve(root,'b/index.html'),'utf8')).window.document;
+  const links=new Set([...d.querySelectorAll('#guides a')].map(a=>a.getAttribute('href')));
+  for(const folder of ['guides','features','compare']){
+   for(const file of readdirSync(resolve(root,folder)).filter(f=>f.endsWith('.html'))){
+    expect(links).toContain('/b/'+folder+'/'+file);
+   }
+  }
+  for(const href of ['/b/docs.html','/b/faq.html','/b/blog.html','/b/use-cases.html','/b/guides.html']){
+   expect(d.querySelector('footer a[href="'+href+'"]'),href).toBeTruthy();
   }
  });
  it('keeps local stylesheet and script dependencies resolvable',()=>{

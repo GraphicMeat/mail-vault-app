@@ -12,7 +12,7 @@ const charts = readFileSync(new URL('../../styles/insights-charts.css', import.m
 const FLOOR = 5.5;
 
 for (const mode of ['dark', 'light']) {
-  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']) {
+  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue']) {
     describe(`${mode} ${palette}`, () => {
       const base = tokens(css, `[data-theme="${mode}"] {`);
       const own = palette === 'indigo' ? {} : tokens(css, `[data-theme="${mode}"][data-palette="${palette}"] {`);

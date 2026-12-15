@@ -70,6 +70,7 @@ export function createMemoryStorageAdapter(initial = null) {
 export class DemoWorkspaceStorage {
   constructor({
     indexedDB = globalThis.indexedDB,
+    databaseName = DEMO_STORAGE_DB_NAME,
     now = () => Date.now(),
     schemaVersion = DEMO_STORAGE_SCHEMA,
     seedVersion = DEMO_SEED_VERSION,
@@ -77,6 +78,7 @@ export class DemoWorkspaceStorage {
     ttlMs = DEMO_STORAGE_TTL_MS,
     adapter = null,
   } = {}) {
+    this.databaseName = databaseName;
     this.indexedDB = indexedDB;
     this.now = now;
     this.schemaVersion = schemaVersion;
@@ -93,7 +95,7 @@ export class DemoWorkspaceStorage {
     if (!this.dbPromise) {
       this.dbPromise = new Promise((resolve, reject) => {
         let request;
-        try { request = this.indexedDB.open(DEMO_STORAGE_DB_NAME, DEMO_STORAGE_SCHEMA); } catch (error) { reject(error); return; }
+        try { request = this.indexedDB.open(this.databaseName, DEMO_STORAGE_SCHEMA); } catch (error) { reject(error); return; }
         request.onupgradeneeded = () => {
           const database = request.result;
           if (!database.objectStoreNames.contains(DEMO_STORAGE_STORE_NAME)) {

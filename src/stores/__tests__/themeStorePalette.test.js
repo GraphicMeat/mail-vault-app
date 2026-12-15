@@ -13,7 +13,7 @@ beforeEach(() => {
 
 describe('themeStore palettes', () => {
   it('lists every palette, in the order the pickers show them', () => {
-    expect(PALETTES).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom']);
+    expect(PALETTES).toEqual(['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom']);
   });
 
   it('accepts every listed palette and mirrors it on the root element', () => {

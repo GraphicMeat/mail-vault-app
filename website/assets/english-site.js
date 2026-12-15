@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const html = document.documentElement;
+  const coast = html.dataset.variant === 'b';
   const languageLinks = document.querySelectorAll('.mv-language a[hreflang], .mv-lang a[hreflang]');
   const pageLanguage = html.lang || 'en';
   let runtimeCopy = {};
@@ -18,7 +19,7 @@
       location.replace(target.pathname + location.search + location.hash);
       return;
     }
-    if (pageLanguage !== 'en') localStorage.setItem('mv-language', pageLanguage);
+    if (!coast && pageLanguage !== 'en') localStorage.setItem('mv-language', pageLanguage);
   } catch { /* language navigation also works without browser storage */ }
   languageLinks.forEach(link => link.addEventListener('click', () => {
     try { localStorage.setItem('mv-language', link.hreflang); } catch { /* optional preference */ }
@@ -111,6 +112,7 @@
   try {
     html.classList.toggle('dark', localStorage.theme === 'dark' || (!localStorage.theme && matchMedia('(prefers-color-scheme: dark)').matches));
   } catch { html.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches); }
+  if (coast) html.classList.remove('dark');
   // The bar's theme button, plus its twin in the phone menu.
   const themes = document.querySelectorAll('.mv-theme');
   function labelTheme() {
@@ -147,10 +149,12 @@
     if (e.key === 'Escape') menus.forEach(menu => { if (menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
   });
 
-  const locale = location.pathname.match(/^\/(?:de|fr|es|it|ja|ko|zh|pt-br)(?=\/|$)/)?.[0] || '';
+  const sitePath = coast ? location.pathname.slice(2) : location.pathname;
+  const locale = sitePath.match(/^\/(?:de|fr|es|it|ja|ko|zh|pt-br)(?=\/|$)/)?.[0] || '';
+  const siteRoot = (coast ? '/b' : '') + locale;
   function setBilling(period) {
     document.querySelectorAll('[data-billing-panel]').forEach(el => { el.hidden = el.dataset.billingPanel !== period; });
-    document.querySelectorAll('[data-premium-cta]').forEach(el => { el.href = locale + '/get-started.html?plan=' + period; });
+    document.querySelectorAll('[data-premium-cta]').forEach(el => { el.href = siteRoot + '/get-started.html?plan=' + period; });
   }
   document.querySelectorAll('input[name="billing"]').forEach(input => input.addEventListener('change', () => { if (input.checked) setBilling(input.value); }));
   const checked = document.querySelector('input[name="billing"]:checked');
@@ -170,6 +174,12 @@
   // A phone cannot run MailVault, so the homepage offers to email the link
   // instead (data-hero-platform="mobile"). Pages without that offer keep the fallback.
   const heroPlatform = mobile ? 'mobile' : mac ? 'mac' : windows ? 'windows' : linux ? 'linux' : '';
+  const arm = /aarch64|arm64|armv8/i.test(navigator.userAgent);
+  if (coast) {
+    html.dataset.coastPlatform = heroPlatform === 'linux'
+      ? (arm ? 'arm64' : 'amd64')
+      : heroPlatform;
+  }
   const ownPlatform = heroPlatform && document.querySelector('[data-platform="' + heroPlatform + '"]');
   if (ownPlatform) ownPlatform.parentElement.prepend(ownPlatform);
   // Only the visitor's own action stays. The homepage hero has no fallback and
@@ -178,7 +188,6 @@
     document.querySelectorAll('[data-hero-platform]').forEach(el => { el.hidden = el.dataset.heroPlatform !== heroPlatform; });
   }
   // One .deb button for Linux: pick the ARM build when the browser says so.
-  const arm = /aarch64|arm64|armv8/i.test(navigator.userAgent);
   if (arm) document.querySelectorAll('[data-linux-deb]').forEach(link => {
     link.dataset.download = 'arm64';
     link.dataset.acquisitionDownload = 'arm64';
@@ -197,14 +206,14 @@
     const own = mac ? 'mac' : windows ? 'windows' : linux ? (arm ? 'arm64' : 'amd64') : '';
     if (own) document.querySelectorAll('.mv-nav-download:not(.mv-secondary), .mv-mobile-menu nav a[href*="/get-started.html"]').forEach(link => { link.dataset.download = own; });
     document.querySelectorAll(installers.map(p => '[data-download="' + p + '"]').join()).forEach(link => {
-      link.href = locale + '/thank-you.html?platform=' + link.dataset.download + '&start=1';
+      link.href = (coast && !locale ? '/b/install.html' : siteRoot + '/thank-you.html') + '?platform=' + link.dataset.download + '&start=1';
       link.setAttribute('data-download-page', '');
     });
   }
 
   // Same anonymous aggregate event as the existing site; no app telemetry or IDs.
   const productionHost = ['mailvaultapp.com', 'www.mailvaultapp.com'].includes(location.hostname);
-  const pageVersion = 'homepage-en-20261002';
+  const pageVersion = coast ? 'coast-b' : 'homepage-en-20261002';
   function acquisitionEvent(name, properties = {}) {
     if (!productionHost) return;
     try {
@@ -214,13 +223,26 @@
         window.gm = queue;
       }
       window.gm(name, { page_version: pageVersion, ...properties });
+      if (window.mvHomeTest && name === 'download_action' && properties.destination === 'file') {
+        window.gm('installer_request', { platform: properties.platform });
+      }
     } catch { /* navigation must not depend on analytics */ }
   }
   function metric(event) {
     if (!productionHost) return;
     try { navigator.sendBeacon('/api/metrics/e', event); } catch { /* navigation must not depend on metrics */ }
   }
-  if (location.pathname === '/pricing.html') metric('pricing_view');
+  if (coast && !html.dataset.coastPage) {
+    acquisitionEvent(autoDownload ? 'install_view' : 'home_view', { platform: html.dataset.coastPlatform });
+    document.querySelectorAll('[data-get], [data-os]').forEach(link => link.addEventListener('click', () => {
+      acquisitionEvent('home_cta', {
+        placement: link.dataset.place || 'platforms',
+        destination: link.hash === '#send' ? 'send_link' : link.hash === '#download' ? 'platforms' : 'thank_you',
+        platform: link.dataset.os || html.dataset.coastPlatform,
+      });
+    }));
+  }
+  if (sitePath === '/pricing.html') metric('pricing_view');
   if (document.body.dataset.acquisitionPage === 'setup') {
     const setupView = () => acquisitionEvent('setup_view', { plan: selectedPlan });
     if (document.readyState === 'complete') setupView();
@@ -324,7 +346,7 @@
   try { voted = localStorage.getItem('mailvault-voted') === 'true'; } catch { /* hearts still work without storage */ }
   const reflectVote = () => voteButtons.forEach(button => button.setAttribute('aria-pressed', String(voted)));
   reflectVote();
-  if (voteButtons.length && !document.getElementById('want-this-btn')) {
+  if ((voteButtons.length || (coast && countNodes('github-stars').length)) && !document.getElementById('want-this-btn')) {
     // Unauthenticated GitHub API calls are capped per visitor, so reuse the
     // star count for the session instead of asking on every page.
     let stars = NaN;
@@ -336,7 +358,7 @@
         showCount('github-stars', repo.stargazers_count);
         try { sessionStorage.setItem('mv-github-stars', String(repo.stargazers_count)); } catch { /* optional cache */ }
       }).catch(() => {});
-    fetch('/api/votes').then(r => r.ok ? r.json() : Promise.reject()).then(data => showCount('vote-count', data.count)).catch(() => {});
+    if (voteButtons.length) fetch('/api/votes').then(r => r.ok ? r.json() : Promise.reject()).then(data => showCount('vote-count', data.count)).catch(() => {});
   }
   voteButtons.forEach(button => button.addEventListener('click', async () => {
     if (voted || button.disabled) return;

@@ -121,6 +121,22 @@
   --insights-level-4: #734f42;
   --insights-on-bubble: #ffffff;
 }
+[data-theme="dark"][data-palette="blue"] .insights-chart {
+  --insights-zero: #192c44;
+  --insights-level-1: #20405e;
+  --insights-level-2: #2d618d;
+  --insights-level-3: #488dcc;
+  --insights-level-4: #acdaff;
+  --insights-on-bubble: #0b1525;
+}
+[data-theme="light"][data-palette="blue"] .insights-chart {
+  --insights-zero: #edf5ff;
+  --insights-level-1: #d9edff;
+  --insights-level-2: #9ccdfb;
+  --insights-level-3: #4a93da;
+  --insights-level-4: #0956a9;
+  --insights-on-bubble: #ffffff;
+}
 .insights-chart button, .insights-chart input, .insights-chart select { font: inherit; }
 .insights-chart button { cursor: pointer; }
 .insights-chart :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--mail-accent); outline-offset: 2px; }

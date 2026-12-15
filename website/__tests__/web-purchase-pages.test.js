@@ -78,7 +78,10 @@ describe('/start ad landing', () => {
   it('is a noindex page outside the sitemap and the translated set', () => {
     expect(html()).toMatch(/<meta name="robots" content="noindex/);
     expect(html()).not.toMatch(/rel="canonical"/);
-    expect(html()).not.toMatch(/hreflang=/);
+    const doc = new JSDOM(html()).window.document;
+    expect(doc.querySelector('link[hreflang]')).toBeNull();
+    expect(doc.querySelectorAll('.mv-language a[hreflang]')).toHaveLength(9);
+    expect(doc.querySelector('.mv-language a[hreflang="de"]').getAttribute('href')).toBe('/de/pricing.html');
     expect(read('sitemap.xml')).not.toContain('/start');
   });
   it('carries the Meatlytics tag exactly like its siblings', () => {

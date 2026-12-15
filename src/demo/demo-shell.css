@@ -47,3 +47,16 @@ body[data-mailvault-demo][data-demo-panel="closed"] > .fixed.inset-0 { top: 48px
   body[data-mailvault-demo][data-demo-panel="closed"] > .fixed.inset-0 { top: 48px; right: 0; bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .demo-tour-backdrop, .demo-mobile-notice-backdrop, .demo-explanation { transition: none; } }
+.demo-language { position:relative; font-size:12px; font-weight:600; padding:8px; color:var(--mail-accent-text); }
+.demo-language select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+.demo-language:focus-within { outline:2px solid var(--mail-accent); }
+@media(max-width:940px){ .demo-pill { display:none; } }
+@media(max-width:620px){
+  .demo-brand { display:none; }
+  .demo-actions { width:100%; justify-content:space-between; }
+  .demo-actions .demo-button { padding:7px; }
+}
+@media(max-width:420px){
+  .demo-actions .demo-button { font-size:0; gap:0; min-height:34px; min-width:34px; }
+  .demo-download svg { display:none; }
+}

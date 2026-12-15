@@ -105,3 +105,12 @@ src-tauri-mobile/gen/android/.gradle/
 src-tauri-mobile/gen/android/local.properties
 src-tauri-mobile/gen/android/app/src/main/jniLibs/
 src-tauri-mobile/gen/apple/assets/
+
+# Generated editorial pages (npm run build:coast). Keep the two hand-written entries.
+/website/b/*.html
+!/website/b/index.html
+!/website/b/install.html
+/website/b/*/*.html
+/website/b/*/*/*.html
+/website/b/*/search-index.json
+/website/b/pages.json

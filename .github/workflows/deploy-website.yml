@@ -41,6 +41,10 @@ on:
       - 'scripts/update-demo-preview.mjs'
       - 'scripts/build-help-center.mjs'
       - 'scripts/website-release.mjs'
+      - 'scripts/prepare-home-test.mjs'
+      - 'scripts/build-coast.mjs'
+      - 'scripts/coast-topics.mjs'
+      - 'scripts/coast-features.mjs'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/deploy-website.yml'
@@ -69,7 +73,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Test browser demo adapters and persistence
-        run: npx vitest run src/demo/__tests__
+        run: npx vitest run src/demo/__tests__ website/__tests__/home-experiment.test.js website/__tests__/coast-pages.test.js
 
       - name: Build browser demo
         run: npm run build:demo
@@ -128,6 +132,14 @@ jobs:
         # The site is served as static files; Tailwind is compiled here so the
         # committed website/assets/tailwind.css can never go stale in production.
         run: npx -y tailwindcss@3.4.19 -c website/tailwind.config.js -i website/src/tailwind.css -o website/assets/tailwind.css --minify
+
+      - name: Build parallel editorial site
+        run: npm run build:coast
+
+      - name: Prepare optional Meatlytics homepage test
+        env:
+          MAILVAULT_HOME_TEST: ${{ vars.MAILVAULT_HOME_TEST }}
+        run: node scripts/prepare-home-test.mjs
 
       - name: Sync demo assets and retain active chunks
         run: |

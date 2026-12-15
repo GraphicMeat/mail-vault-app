@@ -1,0 +1,87 @@
+import { expect, it } from 'vitest';
+import { load } from 'cheerio';
+import { readFileSync } from 'node:fs';
+import { render } from '../../scripts/build-coast.mjs';
+import { prepare } from '../../scripts/prepare-home-test.mjs';
+
+it.each(['blog.html','features.html','de/features.html','guides.html','faq.html','guides/backup-email-linux.html',
+  'de/blog.html','ja/faq.html','pricing.html','get-started.html','billing-success.html'])(
+  'keeps %s in the editorial site without altering the source', file => {
+    const language = file.match(/^(de|ja)\//)?.[1] || 'en';
+    const html = render(file,language);
+    const $ = load(html);
+    expect($('meta[name=robots]').attr('content')).toContain('noindex');
+    expect($('.coast-head .locale option')).toHaveLength(9);
+    expect($('.coast-foot .brand')).toHaveLength(1);
+    expect($('.coast-head .brand').attr('href')).toBe(language === 'en' ? '/b/' : '/b/'+language+'/');
+    expect($('script[src^="/gm.js"]').attr('data-tag')).toBe('coast-b');
+    expect(prepare(html,'b/'+file,'coast-v1')).toContain('window.mvHomeTest');
+    const hrefs = $('a[href]').map((_,el)=>el.attribs.href).get();
+    expect(hrefs.filter(href=>href.startsWith('/') && href.includes('.html') && !href.startsWith('/b/'))).toEqual([]);
+    if (file.endsWith('blog.html')) expect($('#help-directory section').first().attr('id')).toBe('articles');
+    if (file === 'guides.html') expect($('#guides .mv-help-row a')).toHaveLength(28);
+    if (file === 'pricing.html') expect($('[data-web-checkout]').attr('action')).toBe('/api/billing/checkout-session');
+    const source = file === 'guides.html' ? 'docs.html' : file;
+    expect(readFileSync('website/'+source,'utf8')).not.toContain('data-variant="b"');
+  });
+
+it.each(['en','fr','de','it','es','ja','ko','zh','pt-br'])(
+  'keeps every %s entry reachable through one topic without search', language => {
+    const dir = language === 'en' ? '' : language+'/';
+    for (const [file,source,selector] of [
+      ['guides.html','docs.html','#guides tbody a'],
+      ['blog.html','blog.html','#articles tbody a'],
+      ['faq.html','faq.html','#questions .mv-faq-q a'],
+    ]) {
+      const original = load(readFileSync('website/'+dir+source,'utf8'));
+      const $ = load(render(dir+file,language));
+      const expected = original(selector).map((_,a) => {
+        const url = new URL(a.attribs.href, 'https://mailvaultapp.com/'+dir+source);
+        return '/b'+url.pathname+url.hash;
+      }).get();
+      const links = $('.topic-list .mv-help-row a').map((_,a)=>a.attribs.href).get();
+      expect(links.sort()).toEqual(expected.sort());
+      expect($('#topic-other')).toHaveLength(0);
+      expect($('#topics a').length).toBeGreaterThan(5);
+      $('#topics a').each((_,a) => {
+        const group = $(a.attribs.href);
+        expect(group).toHaveLength(1);
+        expect(group.find('.mv-help-row').length).toBe(Number($(a).find('span').text()));
+      });
+    }
+  });
+
+it('shows publication dates newest first and keeps topic browsing available', () => {
+  const $ = load(render('blog.html','en'));
+  const dates = $('#articles li time').map((_,el)=>el.attribs.datetime).get();
+  expect(dates.length).toBeGreaterThan(60);
+  expect(dates).toEqual([...dates].sort().reverse());
+  expect($('#articles .mv-help-group').last().attr('id')).toBe('topic-undated');
+  expect($('#topic-undated a[href*="local-email-storage-vs-cloud-email"]')).toHaveLength(1);
+  expect($('.blog-order a').last().attr('href')).toBe('/b/blog-topics.html');
+  const topic = load(render('blog-topics.html','en'));
+  const links = doc => doc('#articles li a').map((_,a)=>a.attribs.href).get().sort();
+  expect(links($)).toEqual(links(topic));
+  expect(topic('#topic-security')).toHaveLength(1);
+});
+
+it('preserves feature anchors, capabilities and screenshots in five groups', () => {
+  const source = load(readFileSync('website/features.html','utf8'));
+  const $ = load(render('features.html','en'));
+  expect($('.feature-group')).toHaveLength(5);
+  for(const section of source('.mv-feature-content section')){
+    const target = $('#'+section.attribs.id);
+    expect(target.is('details')).toBe(true);
+    expect(target.find('li')).toHaveLength(source(section).find('li').length);
+    expect(target.find('picture')).toHaveLength(source(section).find('picture').length);
+  }
+  expect($('.feature-intro').text()).toContain('Manual backups are free');
+  expect($('script[src*="features-page.js"]')).toHaveLength(0);
+});
+
+it('explains optional Premium alongside the download and distinguishes backup types', () => {
+  const $ = load(readFileSync('website/b/index.html', 'utf8'));
+  expect($('.hero .fine strong').text()).toBe('Free to use. Premium is optional.');
+  expect($('details').text()).toContain('back up your mail manually');
+  expect($('details').text()).toContain('Premium adds scheduled backups');
+});

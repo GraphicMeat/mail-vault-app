@@ -20,7 +20,7 @@ describe('chat bubbles on the teal palette', () => {
 });
 
 describe('chat bubbles on the muted palettes', () => {
-  for (const palette of ['mono', 'slate', 'stone', 'sage', 'clay']) {
+  for (const palette of ['mono', 'slate', 'stone', 'sage', 'clay', 'blue']) {
     for (const mode of ['dark', 'light']) {
       it(`${palette} ${mode}: sent text and links, and received links, stay readable on their own bubbles`, () => {
         const bubbles = chat(mode, palette);

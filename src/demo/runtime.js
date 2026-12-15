@@ -1,5 +1,6 @@
 import { createDemoBackend, ACCOUNTS } from './backend.js';
-import { DemoWorkspaceStorage, DEMO_STORAGE_SCHEMA, DEMO_SEED_VERSION } from './storage.js';
+import { NEW_INSTALL_SIDEBAR_HIDDEN } from '../utils/sidebarCustomize.js';
+import { DemoWorkspaceStorage, DEMO_STORAGE_DB_NAME, DEMO_STORAGE_SCHEMA, DEMO_SEED_VERSION } from './storage.js';
 
 // Defaults are installed into the backend before any React/store module is
 // imported. A restored workspace replaces them during initialization.
@@ -14,16 +15,32 @@ const settingsState = {
   insightsPreferences: { defaultPeriod: 'year', defaultMetric: 'volume' },
 };
 
+// Isolate variant preferences so a visit never replaces the control's saved workspace.
+export const coastDemo = new URLSearchParams(globalThis.location?.search).get('variant') === 'b';
+
+const settingsVersion = coastDemo ? 22 : 5;
+
 export function demoSettings() {
+  const appearance = coastDemo ? {
+    appIcon: 'blue',
+    quickActions: { defaults: { reader: {
+      mode: 'inline', palette: 'neutral',
+      entries: ['reply', 'forward', 'archive', 'move'].map(action => ({ id: action, action })),
+    } } },
+    sidebarFolders: 'tabs', sidebarDensity: 'compact', sidebarFooter: false,
+    sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN },
+  } : { appIcon: 'purple' };
   return {
-    'mailvault-settings': { state: settingsState, version: 5 },
-    'mailvault-theme': { state: { theme: 'dark', palette: 'graphite' }, version: 0 },
+    'mailvault-settings': { state: { ...settingsState, ...appearance }, version: settingsVersion },
+    'mailvault-theme': { state: coastDemo ? { theme: 'light', palette: 'blue' } : { theme: 'dark', palette: 'graphite' }, version: 0 },
   };
 }
 
 export const demoBackend = createDemoBackend({ initialSettings: demoSettings() });
 const files = new Map([['accounts.json', JSON.stringify(ACCOUNTS)]]);
-const storage = new DemoWorkspaceStorage();
+const storage = new DemoWorkspaceStorage({
+  databaseName: coastDemo ? DEMO_STORAGE_DB_NAME + '-coast' : DEMO_STORAGE_DB_NAME,
+});
 let initialized = false;
 let initializationPromise = null;
 let resetPromise = null;
@@ -203,7 +220,7 @@ export function bindDemoSettingsStore(store) {
     settingsWriteQueue = settingsWriteQueue.then(async () => {
       let current = {};
       try { current = JSON.parse(await demoBackend.invoke('read_settings_json')) || {}; } catch { /* defaults remain valid */ }
-      current['mailvault-settings'] = { state: snapshot, version: 5 };
+      current['mailvault-settings'] = { state: snapshot, version: settingsVersion };
       await demoBackend.invoke('write_settings_json', { data: JSON.stringify(current) });
       schedulePersist({ immediate: true });
     }).catch(() => {});

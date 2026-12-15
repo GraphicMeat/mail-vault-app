@@ -4982,6 +4982,8 @@
   "settings.colors.stoneDescription": "Warm grey-beige with a soft umber accent.",
   "settings.colors.sage": "Sage",
   "settings.colors.sageDescription": "Grey with a hint of green and an olive accent.",
+  "settings.colors.blue": "Blue",
+  "settings.colors.blueDescription": "Cool surfaces and deep blue controls to match the blue app icon.",
   "settings.colors.clay": "Clay",
   "settings.colors.clayDescription": "Grey with a hint of terracotta and a muted clay accent.",
   "settings.colors.custom": "Custom",

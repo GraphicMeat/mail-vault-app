@@ -25,7 +25,7 @@ const LOCALES = ['de', 'fr', 'es', 'it', 'pt-br', 'ja', 'ko', 'zh'];
 // Directories that hold no reader-facing prose, and hub pages that are nothing
 // but links to pages already indexed (they would return themselves for every
 // query).
-const SKIP_DIRS = new Set(['api', 'node_modules', 'src', 'i18n', 'assets', 'screenshots', 'oauth', ...LOCALES]);
+const SKIP_DIRS = new Set(['b', 'api', 'node_modules', 'src', 'i18n', 'assets', 'screenshots', 'oauth', ...LOCALES]);
 const SKIP_FILES = new Set([
   'faq.html', 'docs.html', 'blog.html', 'index.html', 'mentioned-in.html',
   'billing-cancel.html', 'billing-success.html', 'download-stats.html', 'changelog.html',

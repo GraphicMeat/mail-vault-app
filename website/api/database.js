@@ -180,6 +180,15 @@ async function initDatabase() {
     )
   `);
 
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS home_test_outcomes (
+      subscription_id VARCHAR(255) PRIMARY KEY,
+      tag VARCHAR(64) NOT NULL,
+      activated TINYINT NOT NULL DEFAULT 0,
+      paid TINYINT NOT NULL DEFAULT 0
+    )
+  `);
+
   // One-time tokens that turn a paid web checkout into an activated install.
   // Only the SHA-256 of the token is stored; used_at is the single-use lock.
   await db.execute(`

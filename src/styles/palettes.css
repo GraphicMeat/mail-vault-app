@@ -315,3 +315,49 @@
   --chat-received-text: #2c2321;
   --chat-received-border: #e0d6d1;
 }
+
+/* Blue follows the blue vault icon. Keep server blue separate from the deeper control ink. */
+[data-theme="dark"][data-palette="blue"] {
+  --mail-bg: #0b1525;
+  --mail-surface: #101f34;
+  --mail-surface-hover: #182e49;
+  --mail-border: #293e58;
+  --mail-border-strong: #7189a7;
+  --mail-input-bg: #0d192a;
+  --mail-text: #eaf3ff;
+  --mail-text-muted: #afc3da;
+  --mail-accent: #68c1ff;
+  --mail-accent-text: #acdaff;
+  --mail-accent-fill: #0956a9;
+  --mail-accent-hover: #1065be;
+  --mail-accent-tint: #164e69;
+  --mail-text-on-tint: #d9f1ff;
+  --mail-row-selected: #1e3958;
+  --mail-row-related: #172b43;
+  --chat-sent-bg: #0956a9;
+  --chat-received-bg: #182e49;
+  --chat-received-text: #eaf3ff;
+  --chat-received-border: #293e58;
+}
+[data-theme="light"][data-palette="blue"] {
+  --mail-bg: #f0f6ff;
+  --mail-surface: #ffffff;
+  --mail-surface-hover: #eaf4ff;
+  --mail-border: #d3e1f2;
+  --mail-border-strong: #657d9b;
+  --mail-input-bg: #ffffff;
+  --mail-text: #112b50;
+  --mail-text-muted: #405776;
+  --mail-accent: #086ca5;
+  --mail-accent-text: #084683;
+  --mail-accent-fill: #0956a9;
+  --mail-accent-hover: #064287;
+  --mail-accent-tint: #e2f4ff;
+  --mail-text-on-tint: #083e72;
+  --mail-row-selected: #d9ecff;
+  --mail-row-related: #eaf5ff;
+  --chat-sent-bg: #0956a9;
+  --chat-received-bg: #ffffff;
+  --chat-received-text: #112b50;
+  --chat-received-border: #d3e1f2;
+}

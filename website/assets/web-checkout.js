@@ -27,6 +27,13 @@
       input.value = value.slice(0, 200);
       form.appendChild(input);
     });
+    if (window.mvHomeTest) {
+      const arm = document.createElement('input');
+      arm.type = 'hidden';
+      arm.name = 'home_test';
+      arm.value = window.mvHomeTest;
+      form.appendChild(arm);
+    }
     const from = form.querySelector('[name="landing"]') || form.appendChild(Object.assign(document.createElement('input'), { type: 'hidden', name: 'landing' }));
     if (!from.value) from.value = landing;
     const plan = form.querySelector('[data-web-checkout-plan]');

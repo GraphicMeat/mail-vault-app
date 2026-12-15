@@ -11,6 +11,7 @@ const DARK_EMAIL_COLORS = {
   slate: { background: '#101317', text: '#e6e9ee' },
   stone: { background: '#141311', text: '#ece8e2' },
   sage: { background: '#121411', text: '#e7ebe4' },
+  blue: { background: '#0b1525', text: '#eaf3ff' },
   clay: { background: '#151312', text: '#eee7e4' },
 };
 const LIGHT_EMAIL_COLORS = { background: '#ffffff', text: '#333333' };
@@ -38,6 +39,7 @@ const PALETTE_CHAT_LINKS = {
   slate: { sent: '#e2e6ec', dark: '#c5cdd8', light: '#465260' },
   stone: { sent: '#ebe5dd', dark: '#d6cbbb', light: '#5d5143' },
   sage: { sent: '#e6eadf', dark: '#cdd4bf', light: '#4f5741' },
+  blue: { sent: '#e1f3ff', dark: '#acdaff', light: '#084683' },
   clay: { sent: '#efe2dc', dark: '#dfc4b8', light: '#764f42' },
 };
 export function getChatLinkColors(palette, theme = 'dark') {

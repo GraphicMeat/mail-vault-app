@@ -12,6 +12,7 @@
     "capture:demo-preview": "node scripts/capture-demo-preview.mjs",
     "update:demo-preview": "node scripts/update-demo-preview.mjs",
     "build:website-css": "tailwindcss -c website/tailwind.config.js -i website/src/tailwind.css -o website/assets/tailwind.css --minify",
+    "build:coast": "node scripts/build-coast.mjs",
     "build:search-index": "node scripts/build-search-index.mjs",
     "build:help-center": "node scripts/build-help-center.mjs",
     "preview": "vite preview",
@@ -65,6 +66,7 @@
     "zustand": "^4.4.7"
   },
   "devDependencies": {
+    "cheerio": "^1.2.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/cli": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2",

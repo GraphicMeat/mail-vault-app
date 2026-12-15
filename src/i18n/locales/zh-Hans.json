@@ -4982,6 +4982,8 @@
   "settings.colors.stoneDescription": "暖调灰米色，配柔和的赭褐色点缀。",
   "settings.colors.sage": "鼠尾草绿",
   "settings.colors.sageDescription": "略带绿意的灰色，配橄榄色点缀。",
+  "settings.colors.blue": "蓝色",
+  "settings.colors.blueDescription": "冷色背景和深蓝色控件，与蓝色应用图标相配。",
   "settings.colors.clay": "陶土",
   "settings.colors.clayDescription": "略带陶红的灰色，配柔和的陶土色点缀。",
   "settings.colors.custom": "自定义",

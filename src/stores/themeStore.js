@@ -10,7 +10,7 @@ export const selectTheme = (s) => s.captureTheme ?? s.theme;
 // Every desk palette, in the order the pickers show them. Graphite stays the
 // default; Teal and the muted greys (Mono, Slate, Stone, Sage, Clay) are extra
 // sets, not replacements. Custom is the person's own colours (utils/customPalette.js).
-export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'];
+export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom'];
 
 export const useThemeStore = create(
   persist(

@@ -80,6 +80,8 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=3080)
     args = parser.parse_args()
     handler = lambda *a, **kw: PreviewHandler(*a, directory=args.directory, **kw)
+    # Several stylesheets, scripts and fonts arrive together on mobile.
+    ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer((args.bind, args.port), handler)
     print(f'MailVault review: http://{args.bind}:{args.port} (no writes, no analytics)', flush=True)
     server.serve_forever()

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Info, RotateCcw, X, ChevronLeft, ChevronRight, Play, ExternalLink } from 'lucide-react';
-import { demoBackend, resetDemoSession } from './runtime.js';
+import { coastDemo, demoBackend, resetDemoSession } from './runtime.js';
 import { demoSitePath, normalizeDemoLocale } from './locale.js';
+import { LOCALES } from '../i18n/languages.js';
+import { setLocale, t } from '../i18n/index.js';
 import { demoTranslate } from './translations.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 
@@ -30,7 +32,7 @@ export function trackDemoAcquisition(name, { hostname = globalThis.location?.hos
       tracker.q = [];
       globalThis.window.gm = tracker;
     }
-    tracker?.(name, { page_version: 'homepage-en-20260922' });
+    tracker?.(name, { page_version: coastDemo ? 'coast-b' : 'homepage-en-20260922' });
   } catch { /* the demo must remain usable without analytics */ }
 }
 
@@ -150,6 +152,26 @@ export function DemoShell({ children }) {
   const appLanguage = useSettingsStore(s => s.language);
   const locale = normalizeDemoLocale(appLanguage) || 'en';
   const copy = (key) => ({ title: demoTranslate(locale, `copy.${key}.title`), body: demoTranslate(locale, `copy.${key}.body`) });
+  const guided = coastDemo && locale === 'en';
+  const downloadPath = guided ? '/b/#download' : (coastDemo ? '/b' : '') + demoSitePath('/get-started.html?plan=free', locale);
+  const [archived, setArchived] = useState(false);
+  useEffect(() => {
+    if (!guided) return;
+    return demoBackend.on('archive-progress', ({ payload }) => {
+      if (!payload?.active && payload?.completed > 0) setArchived(true);
+    });
+  }, [guided]);
+  useEffect(() => {
+    if (!guided || isMobileDemoDevice()) return;
+    let active = true;
+    whenElementReady(
+      () => [...document.querySelectorAll('[data-testid="email-row"]')]
+        .find(node => node.textContent?.includes('Your weekly workspace digest')),
+      row => { if (active && !lastInteractionRef.current) row.click(); },
+      6000,
+    );
+    return () => { active = false; };
+  }, [guided]);
   const [panelOpen, setPanelOpen] = useState(true);
   const [mobileNoticeOpen, setMobileNoticeOpen] = useState(isMobileDemoDevice);
   const [tourOpen, setTourOpen] = useState(false);
@@ -170,6 +192,7 @@ export function DemoShell({ children }) {
   useEffect(() => demoBackend.on('demo:state', ({ payload }) => {
     if (payload?.type === 'storage-status' && payload.status) setStorageStatus(payload.mode === 'memory' && payload.status !== 'expired' ? 'memory' : payload.status);
     const key = payload?.type === 'external-link' ? 'externalLink' : payload?.type === 'server-delete' ? 'delete' : payload?.type === 'vault-delete' ? 'localDelete' : payload?.type === 'archive' ? 'archive' : payload?.type === 'draft-saved' ? 'draft' : payload?.type === 'send' ? 'send' : payload?.type === 'flags' ? 'flags' : payload?.type === 'move' ? 'move' : payload?.type === 'import' ? 'import' : payload?.type === 'export' ? 'export' : payload?.type === 'migration' ? 'migration' : payload?.type === 'unsupported-network' && Date.now() - lastInteractionRef.current < 1500 ? 'unsupported' : null;
+    if (key === 'archive') setArchived(true);
     if (key) { setExplanationKey(key); setCustomExplanation(null); }
   }), []);
 
@@ -317,8 +340,21 @@ export function DemoShell({ children }) {
           <span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>
         </div>
         <nav className="demo-actions" aria-label={demoTranslate(locale, 'actions.aria')}>
-          <a href={demoSitePath('/', locale)} className="demo-link"><ExternalLink size={14} /> {demoTranslate(locale, 'actions.site')}</a>
-          <a href={demoSitePath('/get-started.html?plan=free', locale)} className="demo-link demo-download" onClick={() => trackDemoAcquisition('demo_download')}><ExternalLink size={14} /> {demoTranslate(locale, 'actions.download')}</a>
+          <label className="demo-language">
+            {locale.slice(0, 2).toUpperCase()}
+            <select aria-label={t('settings.language.tab')} value={locale} onChange={async event => {
+              const code = event.target.value;
+              await setLocale(code);
+              const url = new URL(window.location.href);
+              url.searchParams.set('lang', code);
+              window.history.replaceState(window.history.state, '', url);
+              setCustomExplanation(null);
+            }}>
+              {LOCALES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
+            </select>
+          </label>
+          <a href={(coastDemo ? '/b' : '') + demoSitePath('/', locale)} className="demo-link"><ExternalLink size={14} /> {demoTranslate(locale, 'actions.site')}</a>
+          <a href={downloadPath} className="demo-link demo-download" onClick={() => trackDemoAcquisition('demo_download')}><ExternalLink size={14} /> {demoTranslate(locale, 'actions.download')}</a>
           <button type="button" data-testid="demo-tour" className="demo-button demo-tour-button" onClick={() => { trackDemoAcquisition('demo_tour_start'); tourNavigatingRef.current = false; setTourStep(0); setTourOpen(true); }}><Play size={14} /> {demoTranslate(locale, 'actions.tour')}</button>
           <button type="button" data-testid="demo-reset" className="demo-button" onClick={reset}><RotateCcw size={14} /> {demoTranslate(locale, 'actions.reset')}</button>
           <button type="button" className="demo-icon-button" aria-label={demoTranslate(locale, panelOpen ? 'actions.hideExplanation' : 'actions.showExplanation')} onClick={() => setPanelOpen(open => !open)}><Info size={16} /></button>
@@ -329,6 +365,13 @@ export function DemoShell({ children }) {
         {panelOpen && (
           <aside className="demo-explanation" aria-label={demoTranslate(locale, 'explanation.aria')} data-testid="demo-explanation">
             <div className="demo-explanation-heading"><Info size={16} /><span>{demoTranslate(locale, 'explanation.heading')}</span><button type="button" className="demo-close" aria-label={demoTranslate(locale, 'explanation.hide')} onClick={() => setPanelOpen(false)}><X size={15} /></button></div>
+            {guided && (archived ? <>
+              <h2>Ready to back up your own inbox?</h2>
+              <a className="demo-link demo-download" href={downloadPath} onClick={() => trackDemoAcquisition('demo_download')}>Download MailVault free</a>
+            </> : <>
+              <h2>Try it with sample mail</h2>
+              <p>Open a message and choose Archive. Then select Vault to find the local copy. You can also search for “invoice” or select All Inboxes to explore three accounts.</p>
+            </>)}
             <h2>{explanation.title}</h2>
             <p>{explanation.body}</p>
             <p className="demo-simulation-note" role="status" data-testid="demo-storage-status">{demoTranslate(locale, storageCopyKey(storageStatus))}</p>

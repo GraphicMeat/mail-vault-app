@@ -55,7 +55,7 @@ const EXPECT = {
   3: { at: { tab: 'appearance', section: 'window', labelKey: 'workspace.readingPane' }, groups: { layoutMode: ['three-column', 'two-column'] } },
   4: { at: { tab: 'appearance', section: 'reading', labelKey: 'settings.appearance.threadMode' }, groups: { threadMode: ['grouped', 'expandable', 'flat'] } },
   5: { at: { tab: 'appearance', section: 'colors', labelKey: 'settings.appearance.theme' }, groups: {
-    theme: ['light', 'dark'], palette: ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'],
+    theme: ['light', 'dark'], palette: ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom'],
     appIcon: ['purple', 'teal', 'red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone'] } },
   6: { at: { tab: 'appearance', section: 'quick-actions', labelKey: 'quickActions.presets' }, groups: {
     quickActionPreset: ['mailvault', 'gmail', 'outlook', 'thunderbird'], quickActionPalette: ['neutral', 'semantic', 'custom'] } },

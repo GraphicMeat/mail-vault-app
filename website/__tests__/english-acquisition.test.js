@@ -418,6 +418,7 @@ describe('English acquisition journey', () => {
       const tag = tagOf(readFileSync(resolve(root, file), 'utf8'));
       if (!tag) continue;
       if (expected.has(file)) { seen.add(file); expect(tag, file).toBe(clipPages.has(file.replace(/^(?:de|fr|es|it|ja|ko|zh|pt-br)\//, '')) ? CLIPS_TAG : TAG); }
+      else if (file.startsWith('b/')) expect(tag, file).toBe('coast-b');
       else expect(tag, file).toBe('redesign-2026-09');
     }
     expect([...expected].filter(f => !seen.has(f))).toEqual([]);
@@ -556,5 +557,41 @@ describe('English acquisition journey', () => {
         }
       }
     }
+  });
+});
+
+describe('MailVault coastal variant', () => {
+  it.each([
+    ['Macintosh', 'mac'], ['Windows NT', 'windows'], ['Linux x86_64', 'amd64'],
+    ['Linux aarch64', 'arm64'], ['iPhone', 'mobile'], ['Macintosh', 'mobile', 5],
+  ])('routes %s to the matching action (%s)', (userAgent, platform, touchPoints) => {
+    const gm = vi.fn();
+    const {w, doc} = page('b/index.html', '', undefined, { userAgent, touchPoints, gm });
+    w.eval(readFileSync(resolve(root, 'b/coast.js'), 'utf8'));
+    const action = doc.querySelector('.hero [data-get]');
+    expect(action.href).toContain(platform === 'mobile' ? '#send' : '/b/install.html?platform=' + platform + '&start=1');
+    expect(gm).toHaveBeenCalledWith('home_view', { page_version: 'coast-b', platform });
+    expect(doc.querySelector('.brand img').src).toMatch(/\/mailvault-icon-blue.png$/);
+  });
+
+  it('keeps the expanded Premium list in sync with pricing and loads stars without votes', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ stargazers_count: 321 }) }));
+    const {doc} = page('b/index.html', '', fetch);
+    const pricing = page('pricing.html').doc;
+    const anchors = (root, selector) => [...root.querySelectorAll(selector)].map(link => link.hash).sort();
+    const features = anchors(doc, '.catalog a');
+    expect(features).toEqual(anchors(pricing, '.mv-premium-links a'));
+    expect(doc.querySelector('.catalog summary').textContent).toContain(String(features.length));
+    for (const hash of features) expect(pricing.querySelector(hash)).toBeTruthy();
+    await tick();
+    expect(doc.querySelector('[data-github-stars]').textContent).toBe('321');
+    expect(fetch.mock.calls.some(([url]) => url === '/api/votes')).toBe(false);
+  });
+
+  it('only shows instructions for the chosen installer and falls back when offline', async () => {
+    const {doc} = page('b/install.html', '?platform=windows&start=1', undefined, {userAgent:'Macintosh'});
+    await tick();
+    expect([...doc.querySelectorAll('[data-install]:not([hidden])')].map(e => e.dataset.install)).toEqual(['windows']);
+    expect(doc.querySelector('[data-download-status]').textContent).toContain('latest release page');
   });
 });

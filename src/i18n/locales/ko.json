@@ -4982,6 +4982,8 @@
   "settings.colors.stoneDescription": "부드러운 엄버 포인트 색상의 따뜻한 회베이지.",
   "settings.colors.sage": "세이지",
   "settings.colors.sageDescription": "은은한 녹색 기운의 회색에 올리브 포인트 색상.",
+  "settings.colors.blue": "블루",
+  "settings.colors.blueDescription": "파란 앱 아이콘에 어울리는 시원한 배경과 짙은 파란색 컨트롤입니다.",
   "settings.colors.clay": "클레이",
   "settings.colors.clayDescription": "은은한 테라코타 기운의 회색에 차분한 클레이 포인트 색상.",
   "settings.colors.custom": "사용자 지정",

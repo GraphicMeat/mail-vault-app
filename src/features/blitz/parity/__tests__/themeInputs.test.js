@@ -9,7 +9,7 @@ const drOptions = (palette) => {
 };
 
 describe('blitzThemeFor', () => {
-  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay']) {
+  for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue']) {
     it(`sends the same Dark Reader options the iframe enables (${palette})`, () => {
       const dr = drOptions(palette);
       expect(blitzThemeFor({ dark: true, palette })).toEqual({
