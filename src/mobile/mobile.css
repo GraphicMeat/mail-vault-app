@@ -1920,6 +1920,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-group__icon { flex: none; display: inline-flex; }
 .mv-group__bubble { flex: none; width: 10px; height: 10px; border-radius: 999px; }
 .mv-group__chevron { flex: none; }
+/* Desktop's group count: its accounts' unread, at the row's end. */
+.mv-group__count { flex: none; }
 /* Desktop's row: the group opens its inbox, its own 44pt arrow folds it. */
 .mv-group-item--split { display: flex; align-items: center; }
 .mv-group-item--split .mv-group { flex: 1; min-width: 0; min-height: 44px; padding-inline-start: 4px; }

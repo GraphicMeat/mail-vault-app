@@ -509,14 +509,23 @@ fn sync_session(shared: &Shared, backend: &mut dyn Backend, job: &Job, gave_way:
             return Ok(());
         }
     }
+    // A refresh (`folder: None`) of an account whose INBOX is known reads INBOX first and lists
+    // the folders after: the list's STATUS of every folder no longer holds new mail back.
+    let mut list_after = false;
     let folder = match &job.folder {
-        None => {
-            sync_folder_list(shared, backend, &job.account, &|| false)?;
-            match folder_path(shared, &job.account, "INBOX")? {
-                Some(p) => p,
-                None => return Ok(()),
+        None => match folder_path(shared, &job.account, "INBOX")? {
+            Some(p) => {
+                list_after = true;
+                p
             }
-        }
+            None => {
+                sync_folder_list(shared, backend, &job.account, &|| false)?;
+                match folder_path(shared, &job.account, "INBOX")? {
+                    Some(p) => p,
+                    None => return Ok(()),
+                }
+            }
+        },
         Some(f) => match folder_path(shared, &job.account, f)? {
             Some(p) => p,
             None => {
@@ -546,6 +555,10 @@ fn sync_session(shared: &Shared, backend: &mut dyn Backend, job: &Job, gave_way:
     if job.quick && out.is_ok() && !gave_way.get() {
         inbox_done();
         watched_pass(shared, backend, &job.account, job.deadline);
+    }
+    // A pass that gave way lists when it goes on.
+    if list_after && out.is_ok() && !gave_way.get() {
+        sync_folder_list(shared, backend, &job.account, &|| false)?;
     }
     out
 }
@@ -1820,6 +1833,41 @@ mod tests {
         run_job(e.shared(), &Job::new(&account, Some("INBOX")), &|| {});
         let states: Vec<String> = seen.lock().unwrap().iter().map(|v| v["state"].as_str().unwrap_or("").to_string()).collect();
         assert_eq!(states, ["syncing", "idle"]);
+    }
+
+    /// A refresh (the folder list and INBOX) of an account whose INBOX is known reads INBOX before
+    /// it lists every folder: the STATUS of each folder used to come first, so new mail waited for
+    /// a round trip per folder, once per account in All Inboxes or a group's inbox.
+    #[test]
+    fn a_refresh_reads_inbox_before_the_folder_list() {
+        use mock_imap::state::{Mailbox, Message};
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(Message::new(1, "From: a <a@example.com>\nSubject: s1\nMessage-ID: <o1@x>\n\nbody\n".to_string()).with_internal_ms(now_ms() - DAY_MS));
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb).mailbox(Mailbox::new("Later")));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        e.set_front_downloads_for_tests(false);
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let account = added["account"]["id"].as_str().unwrap().to_string();
+        // A never synced account lists first: INBOX is not known yet.
+        sync_ok(&e, &account, None);
+
+        let before = server.commands().len();
+        sync_ok(&e, &account, None);
+        let pass: Vec<String> = server.commands()[before..].iter().map(|c| c.to_uppercase()).collect();
+        let at = |f: &dyn Fn(&str) -> bool| pass.iter().position(|c| f(c)).unwrap_or_else(|| panic!("not in the pass: {pass:?}"));
+        let inbox = at(&|c| (c.contains("SELECT") || c.contains("EXAMINE")) && c.contains("INBOX"));
+        let list = at(&|c| c.contains(" LIST ") || c.contains(" XLIST "));
+        assert!(inbox < list, "INBOX after the folder list: {pass:?}");
+        // The list still runs, after INBOX.
+        assert!(pass.iter().any(|c| c.contains("STATUS") && c.contains("LATER")), "{pass:?}");
     }
 
     /// Removing a window whose messages own more than 200 body and attachment rows stays inside

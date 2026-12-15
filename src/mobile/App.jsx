@@ -1250,6 +1250,7 @@ function App() {
         <FolderDrawer
           account={account}
           accounts={shownAccounts}
+          unread={shownUnread}
           inboxGroup={inboxGroup}
           onOpenGroup={onOpenGroup}
           onAllInboxes={onAllInboxes}

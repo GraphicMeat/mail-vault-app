@@ -21,7 +21,7 @@ export function toggleGroup(name) {
   return setPrefs({ accountGroups: { ...raw, list } });
 }
 
-export function GroupRow({ group, as: Item = 'li', onOpen = null, active = false }) {
+export function GroupRow({ group, as: Item = 'li', onOpen = null, active = false, unread = 0 }) {
   const t = useT();
   const look = useMobileStore((s) => s.prefs.sidebarGroupStyle);
   const style = STYLES.includes(look) ? look : 'tinted';
@@ -37,6 +37,7 @@ export function GroupRow({ group, as: Item = 'li', onOpen = null, active = false
       {glyph}
       {style === 'bubble' && <span className="mv-group__bubble" aria-hidden="true" style={{ backgroundColor: color }} />}
       <span className="mv-group__name" dir="auto">{group.name}</span>
+      {unread > 0 && <span className="mv-badge mv-group__count" data-mv-group-unread={group.name} aria-label={t('mobile.unreadCount', { count: unread })}>{unread}</span>}
     </>
   );
   if (!onOpen) {
@@ -71,13 +72,15 @@ export function GroupRow({ group, as: Item = 'li', onOpen = null, active = false
 
 /**
  * `accounts` laid out by group: `renderAccount(account)` for each account shown, a `GroupRow`
- * (as `rowAs`) before each group's. A folded group hides its accounts, but never `keepId`'s.
+ * (as `rowAs`) before each group's, with its accounts' `unread` (desktop's group count). A folded
+ * group hides its accounts, but never `keepId`'s.
  */
-export function GroupedAccounts({ accounts, renderAccount, keepId = null, rowAs = 'li', onOpenGroup = null, activeGroup = null }) {
+export function GroupedAccounts({ accounts, renderAccount, keepId = null, rowAs = 'li', onOpenGroup = null, activeGroup = null, unread = {} }) {
   const prefs = useMobileStore((s) => s.prefs);
   return groupedAccounts(accounts, prefs).map((group) => (
     <React.Fragment key={group.name ?? ''}>
-      {group.name !== null && <GroupRow group={group} as={rowAs} onOpen={onOpenGroup} active={activeGroup === group.name} />}
+      {group.name !== null && <GroupRow group={group} as={rowAs} onOpen={onOpenGroup} active={activeGroup === group.name}
+        unread={group.accounts.reduce((n, a) => n + (unread?.[a.id] || 0), 0)} />}
       {group.accounts.filter((a) => group.name === null || !group.collapsed || a.id === keepId).map(renderAccount)}
     </React.Fragment>
   ));

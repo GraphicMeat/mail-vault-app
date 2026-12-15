@@ -96,7 +96,7 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
         {allInboxes && onAllInboxes && (
           <AllInboxesRow unread={allInboxes.unread} active={allInboxesActive} onSelect={onAllInboxes} />
         )}
-        <GroupedAccounts accounts={accounts} onOpenGroup={onOpenGroup} activeGroup={activeGroup} keepId={!(allInboxes && allInboxesActive) ? activeAccountId : null} renderAccount={(a) => (
+        <GroupedAccounts accounts={accounts} unread={unread} onOpenGroup={onOpenGroup} activeGroup={activeGroup} keepId={!(allInboxes && allInboxesActive) ? activeAccountId : null} renderAccount={(a) => (
           <AccountRow
             key={a.id}
             account={a}

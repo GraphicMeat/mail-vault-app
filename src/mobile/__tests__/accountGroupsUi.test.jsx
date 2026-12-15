@@ -68,6 +68,19 @@ describe('account groups', () => {
     expect(onOpenGroup).toHaveBeenCalledWith('Work');
   });
 
+  it('as on desktop, the drawer\'s head names the group whose inbox is open, not All Inboxes', () => {
+    render(<FolderDrawer account={null} accounts={accounts} folders={[]} activeFolder={ALL_INBOXES} inboxGroup="Work" onSelect={() => {}} onSelectIn={() => {}} onClose={() => {}} onSwitchAccount={() => {}} onOpenGroup={() => {}} />);
+    expect(document.querySelector('.mv-drawer__account').textContent).toBe('Work');
+  });
+
+  it('as on desktop, a group row carries its accounts\' unread count', () => {
+    render(<AccountSwitcher accounts={accounts} activeAccountId="a1" unread={{ a1: 5, a2: 3, a3: 4 }} onSelect={() => {}} onAdd={() => {}} onClose={() => {}} onOpenGroup={() => {}} />);
+    expect(document.querySelector('[data-mv-group-unread="Work"]')?.textContent).toBe('7');
+    cleanup();
+    render(<FolderDrawer account={null} accounts={accounts} unread={{ a2: 1 }} folders={[]} activeFolder={ALL_INBOXES} onSelect={() => {}} onSelectIn={() => {}} onClose={() => {}} onOpenGroup={() => {}} />);
+    expect(document.querySelector('[data-mv-group-unread="Work"]')?.textContent).toBe('1');
+  });
+
   it('the group row follows the group style', () => {
     useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, accountGroups: groups, sidebarGroupStyle: 'trailing' } });
     render(<AccountSwitcher accounts={accounts} activeAccountId="a1" unread={{}} onSelect={() => {}} onAdd={() => {}} onClose={() => {}} />);

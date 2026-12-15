@@ -55,16 +55,18 @@ import FolderList from './drawer/FolderList.jsx';
 import { readExpanded, writeExpanded } from './drawer/expanded.js';
 import { readFolded, writeFolded, readPinned, writePinned, toggledFolded, toggledPin } from './drawer/folderState.js';
 
-function DrawerHead({ account, allInboxes, onSwitchAccount }) {
+function DrawerHead({ account, allInboxes, group = null, onSwitchAccount }) {
   const t = useT();
   if (!account && !allInboxes) return null;
   const name = account?.displayName && account.displayName !== account.email ? account.displayName : account?.email;
+  // A group's inbox is named for the group, as desktop's account selector does.
+  const allName = group || t('sidebar.allInboxes');
   return (
     <Button
       variant="ghost"
       size="touch"
       className="mv-drawer__account justify-start"
-      aria-label={t('mobile.switcher.open', { email: allInboxes ? t('sidebar.allInboxes') : account.email })}
+      aria-label={t('mobile.switcher.open', { email: allInboxes ? allName : account.email })}
       onClick={onSwitchAccount}
     >
       {allInboxes ? (
@@ -72,7 +74,7 @@ function DrawerHead({ account, allInboxes, onSwitchAccount }) {
       ) : (
         <Avatar account={account} small issue={hasIssue(account)} />
       )}
-      <span className="mv-header__email" dir="auto">{allInboxes ? t('sidebar.allInboxes') : name}</span>
+      <span className="mv-header__email" dir="auto">{allInboxes ? allName : name}</span>
       <ChevronDownIcon className="mv-header__chevron" />
     </Button>
   );
@@ -84,7 +86,7 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
+export default function FolderDrawer({ account, accounts = [], unread = {}, inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
@@ -191,7 +193,7 @@ export default function FolderDrawer({ account, accounts = [], inboxGroup = null
     <>
       <Sheet kind="drawer" label={t('mobile.drawer.title')} onClose={onClose} still={still} className={`mv-drawer-density-${density}`}>
         <div className="mv-drawer__head">
-          <DrawerHead account={account} allInboxes={allInboxes} onSwitchAccount={onSwitchAccount} />
+          <DrawerHead account={account} allInboxes={allInboxes} group={inboxGroup} onSwitchAccount={onSwitchAccount} />
           {!allInboxes && account && folders.length > 0 && (
             <Button
               variant="ghost"
@@ -220,7 +222,7 @@ export default function FolderDrawer({ account, accounts = [], inboxGroup = null
                 </button>
               </li>
             </ul>
-            <GroupedAccounts accounts={accounts} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={inboxGroup} renderAccount={(a) => (
+            <GroupedAccounts accounts={accounts} unread={unread} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={inboxGroup} renderAccount={(a) => (
               <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
             )} />
           </>
