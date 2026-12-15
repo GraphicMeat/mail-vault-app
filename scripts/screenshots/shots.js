@@ -134,6 +134,8 @@ const DETAILS = {
   'archive-delete-choose': { selector: '.mail-dialog', pad: 16 },
   'archive-delete-confirm': { selector: '.mail-dialog', pad: 16 },
   'old-mail-reply': { selector: '[data-testid="compose-modal"]', pad: 16 },
+  'designer-view-editor': { selector: '[data-testid="designer-sender-field"]', pad: 16 },
+  'designer-hide-picker': { selector: '[data-testid="hide-view-mail-modal"]', pad: 16 },
 };
 
 // SHOTS_ONLY=email-list-view,thread-view narrows a run while iterating.
@@ -1788,6 +1790,151 @@ describe('MailVault marketing screenshots', function () {
       await browser.execute(() => document.querySelector('[data-testid="email-row"]')?.click());
       await expectState((s) => !s.viewerEmpty, 'no message open in the Needs reply view');
     });
+
+    // ── Inbox zero: one designer's mail, in a view, out of the inbox ──────
+    //
+    // The article's whole argument is the pair `designer-inbox-before` and
+    // `designer-inbox-after`, both All Inboxes. Isla writes to all three demo
+    // accounts, so the view needs ONE thing: her address. It runs before
+    // Archive & delete below, which really empties the mock server.
+    const DESIGNER = 'isla@oakandlinen.example';
+    const DESIGNER_VIEW = 'Interior designer';
+    const DESIGNER_ROW = 'Isla Whitcombe';
+    const listHas = (needle) => browser.execute((n) =>
+      [...document.querySelectorAll('[data-testid="email-row"]')].some((r) => (r.innerText || '').includes(n)), needle);
+
+    const openAllInboxes = async () => {
+      await resetToInbox();
+      await closeSettings();
+      await browser.pause(500);
+      if (!(await clickTestId('all-inboxes-btn'))) throw new Error('All Inboxes button not found');
+      await expectState((s) => s.rows > 0 && s.text.includes(L('sidebar.allInboxes')), 'unified inbox did not load', 30000);
+      await browser.pause(1200);
+    };
+
+    await step('designer-inbox-before', async () => {
+      await openAllInboxes();
+      await browser.waitUntil(() => listHas(DESIGNER_ROW),
+        { timeout: 30000, interval: 500, timeoutMsg: 'the designer\'s mail is not in All Inboxes' });
+      await browser.execute((n) => {
+        const row = [...document.querySelectorAll('[data-testid="email-row"]')].find((r) => (r.innerText || '').includes(n));
+        row?.scrollIntoView({ behavior: 'instant', block: 'center' });
+      }, DESIGNER_ROW);
+    });
+
+    await step('designer-view-editor', async () => {
+      await resetToInbox();
+      await openSettings();
+      await browser.pause(500);
+      if (!(await clickByText(L('views.section'), '[data-testid="settings-page"] button'))) throw new Error('views tab not found');
+      await expectState((s) => s.settings && s.settingsPage === 'views', 'views tab did not open');
+      // Three views of your own are free; make room if a run left one behind.
+      if (!(await browser.execute((name) => document.body.innerText.includes(name), DESIGNER_VIEW))) {
+        if (!(await clickTestId('views-new'))) throw new Error('new view button not found');
+        await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[data-testid="view-editor-form"]')),
+          { timeout: 8000, interval: 300, timeoutMsg: 'view editor did not open' });
+        await setField('view-name', DESIGNER_VIEW);
+        if (!(await clickTestId('view-icon-inbox'))) throw new Error('view icon not found');
+        // The only filter: her address, typed into Sender.
+        if (!(await browser.execute((address) => {
+          const host = document.querySelector('[data-testid="view-sender"]');
+          const input = host?.matches('input') ? host : host?.querySelector('input');
+          if (!input) return false;
+          input.focus();
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, address);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          return true;
+        }, DESIGNER))) throw new Error('sender field not found');
+        await browser.pause(1500);
+        await browser.waitUntil(() => browser.execute(() =>
+          !!document.querySelector('[data-testid="view-preview-rows"]')),
+        { timeout: 30000, interval: 500, timeoutMsg: 'the view preview found no designer mail' });
+      }
+      // Sender sits below the fold: tag its field for the close-up and bring it on screen.
+      if (!(await browser.execute(() => {
+        const field = document.getElementById('view-sender')?.closest('.view-query-entry')?.parentElement;
+        if (!field) return false;
+        field.setAttribute('data-testid', 'designer-sender-field');
+        field.scrollIntoView({ behavior: 'instant', block: 'center' });
+        return true;
+      }))) throw new Error('sender field not found for the close-up');
+      await expectState((s) => s.text.includes(DESIGNER), 'the address is not on screen in the editor');
+    });
+
+    await step('designer-view-list', async () => {
+      if (await browser.execute(() => !!document.querySelector('[data-testid="view-editor-form"]'))) {
+        if (!(await browser.execute(() => {
+          const btn = document.querySelector('[data-testid="view-editor-form"] button[type="submit"]');
+          if (!btn || btn.offsetHeight === 0) return false;
+          btn.click();
+          return true;
+        }))) throw new Error('view save button not found');
+        await expectState((s) => s.settingsPage === 'views' && s.text.includes(DESIGNER_VIEW), 'the designer view was not saved');
+      }
+      await closeSettings();
+      await browser.pause(600);
+      await openAllInboxes();
+      await browser.execute(() => {
+        const fold = document.querySelector('[data-testid="views-fold"]');
+        if (fold && fold.getAttribute('aria-expanded') === 'false') fold.click();
+      });
+      await browser.pause(400);
+      if (!(await browser.execute((name) => {
+        const row = [...document.querySelectorAll('[data-testid^="view-row-"]')]
+          .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(name));
+        if (!row) return false;
+        row.click();
+        return true;
+      }, DESIGNER_VIEW))) throw new Error('the designer view row is not in the sidebar');
+      await browser.waitUntil(() => browser.execute((n) =>
+        !document.querySelector('[data-testid="views-unavailable"]')
+        && [...document.querySelectorAll('[data-testid="email-row"]')].some((r) => (r.innerText || '').includes(n)), DESIGNER_ROW),
+      { timeout: 60000, interval: 500, timeoutMsg: 'the designer view listed none of her mail' });
+      await browser.pause(800);
+      // The search bar must not stand open over the list.
+      await browser.execute(() => {
+        const input = document.querySelector('[data-testid="mail-search-input"]');
+        if (input && input.offsetHeight > 0) document.querySelector('[data-testid="mail-search-toggle"]')?.click();
+      });
+      await browser.pause(500);
+      await browser.execute(() => document.querySelector('[data-testid="email-row"]')?.click());
+      await expectState((s) => !s.viewerEmpty, 'no message open in the designer view');
+    });
+
+    await step('designer-hide-picker', async () => {
+      await openAllInboxes();
+      if (!(await clickTestId('hide-view-mail-config'))) throw new Error('Hide view mail control not found');
+      await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[data-testid="hide-view-mail-modal"]')),
+        { timeout: 8000, interval: 200, timeoutMsg: 'the Hide view mail picker did not open' });
+      await browser.pause(800);
+      // Only her view: the starters (Needs reply, Starred, Attachments) stay in the inbox.
+      if (!(await browser.execute((name) => {
+        const pick = [...document.querySelectorAll('[data-testid="hide-view-mail-pick"]')]
+          .find((b) => (b.innerText || '').includes(name));
+        if (!pick) return false;
+        if (pick.getAttribute('aria-pressed') !== 'true') pick.click();
+        return true;
+      }, DESIGNER_VIEW))) throw new Error('the designer view is not offered in the picker');
+      await browser.pause(800);
+    });
+
+    await step('designer-inbox-after', async () => {
+      if (!(await clickTestId('hide-view-mail-ok'))) throw new Error('picker OK not clickable');
+      await browser.waitUntil(() => browser.execute(() => !document.querySelector('[data-testid="hide-view-mail-modal"]')),
+        { timeout: 8000, interval: 200, timeoutMsg: 'the picker did not close' });
+      await browser.waitUntil(() => browser.execute(() =>
+        document.querySelector('[data-testid="hide-view-mail-toggle"]')?.getAttribute('aria-pressed') === 'true'),
+      { timeout: 15000, interval: 300, timeoutMsg: 'Hide view mail did not switch on' });
+      await browser.waitUntil(async () => !(await listHas(DESIGNER_ROW)),
+        { timeout: 30000, interval: 500, timeoutMsg: 'the designer\'s mail is still in All Inboxes' });
+      await browser.pause(1200);
+    });
+
+    // Leave the toggle off so the shots after this one see the full inbox again.
+    await browser.execute(() => document.querySelector('[data-testid="hide-view-mail-toggle"]')?.click());
+    await browser.pause(600);
+
 
     await step('archive-delete-choose', async () => {
       await resetToInbox();

@@ -119,6 +119,10 @@ const CAST = {
   grill: 'Grill Theory <hello@grilltheory.co>',
   ledger: "Butcher's Ledger <statements@butchersledger.co>",
   drygoods: 'Dry Goods Supply <dispatch@drygoodssupply.co>',
+  // The interior designer fitting out the studio's new floor. Her mail lands in
+  // all three accounts: the article on views that keep one sender out of the
+  // inbox needs one address that every account hears from.
+  isla: 'Isla Whitcombe <isla@oakandlinen.example>',
 };
 
 const OWNER = 'Rowan Marsh <rowan@primecut.studio>';
@@ -730,6 +734,55 @@ function impersonationMessage(uid) {
 
 // ── Mailboxes ───────────────────────────────────────────────────────────────
 
+/** Isla Whitcombe's mail, one batch per account (uid ranges are per account). */
+function designerMessages(account, startUid) {
+  const dest = {
+    studio: OWNER,
+    personal: 'Rowan Marsh <rowan.marsh@gmail.com>',
+    billing: 'Prime Cut Studio <accounts@primecut.studio>',
+  }[account];
+  let uid = startUid;
+  const next = () => uid++;
+  if (account === 'personal') {
+    return [textMessage({
+      uid: next(), daysAgo: 1, hour: 18, minute: 20, seen: false, from: CAST.isla, to: dest,
+      subject: 'Walnut or oak for the shelving?',
+      body: 'Rowan, two sample boards are on their way to your flat, since you are home more than the studio. Pick the one you would rather lean on at midnight.\n\nIsla',
+    })];
+  }
+  if (account === 'billing') {
+    return [messageWithAttachment({
+      uid: next(), daysAgo: 3, hour: 14, from: CAST.isla, to: dest,
+      subject: 'Invoice OL-0231, design deposit',
+      filename: 'invoice-OL-0231.pdf',
+      body: 'Deposit invoice for the studio floor, as agreed. Payment terms are 14 days.\n\nIsla',
+    })];
+  }
+  return [
+    textMessage({
+      uid: next(), daysAgo: 0, hour: 9, minute: 41, seen: false, from: CAST.isla, to: dest,
+      subject: 'Moodboard v2 for the new studio floor',
+      body: 'Rowan,\n\nMoodboard v2 is attached to the shared folder: warmer greys, one deep green wall, brass lights over the long table.\n\nTell me what feels wrong.\n\nIsla',
+    }),
+    textMessage({
+      uid: next(), daysAgo: 2, hour: 16, minute: 5, from: CAST.isla, to: dest,
+      subject: 'Paint swatches: three greens',
+      body: 'The three greens are on the way. Look at them at four in the afternoon, not at nine, the light changes everything.\n\nIsla',
+    }),
+    messageWithAttachment({
+      uid: next(), daysAgo: 4, hour: 11, from: CAST.isla, to: dest,
+      subject: 'Quote: shelving and lighting',
+      filename: 'quote-shelving-lighting.pdf',
+      body: 'The quote for the shelving and the lighting is attached. It is valid for 30 days.\n\nIsla',
+    }),
+    textMessage({
+      uid: next(), daysAgo: 7, hour: 10, minute: 30, from: CAST.isla, to: dest,
+      subject: 'Site visit Thursday 10:00',
+      body: 'I will measure the new floor on Thursday at 10:00. Could someone let me in?\n\nIsla',
+    }),
+  ];
+}
+
 function box(name, messages, attrs = ['\\HasNoChildren']) {
   const maxUid = messages.reduce((max, m) => Math.max(max, m.uid), 0);
   return {
@@ -763,7 +816,7 @@ export function studioScenario() {
     }],
     state: {
       mailboxes: [
-        box('INBOX', [...filler, ...hero, ...thread, ...security]),
+        box('INBOX', [...filler, ...hero, ...thread, ...security, ...designerMessages('studio', 900)]),
         box('Sent', [
           ...threadSent(400),
           textMessage({
@@ -818,6 +871,7 @@ export function personalScenario() {
       body: 'Saturday the 12th, 10:00. Bring an apron and low expectations.',
     }),
     ...fillerMessages(310, 28, 6),
+    ...designerMessages('personal', 380),
   ];
   return {
     state: {
@@ -854,6 +908,7 @@ export function billingScenario() {
             body: 'Approved and scheduled for the 30th. Accounts have it, nobody has to chase anybody.\n\nDario',
           }),
           ...fillerMessages(330, 18, 4),
+          ...designerMessages('billing', 390),
         ]),
         box('Sent', fillerMessages(520, 4, 5), ['\\HasNoChildren', '\\Sent']),
         box('Archive', fillerMessages(580, 6, 60), ['\\HasNoChildren', '\\Archive']),
